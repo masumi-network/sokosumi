@@ -6,8 +6,8 @@ import { useState } from "react";
 import { TASKS_BOARD_EDGE_ROW_CLASS } from "@/app/tasks/constants";
 import { Button } from "@/components/ui/button";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { matchesMediaQuery } from "@/hooks/effects/use-media-query";
 import { useResizeObserver } from "@/hooks/effects/use-resize-observer";
+import { matchesMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
 interface EdgeColumn {

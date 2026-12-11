@@ -56,17 +56,20 @@ vi.mock("@/lib/db/prisma", () => ({
     user: { findUnique: async () => ({ email: "payer@acme.io" }) },
     workspace: { findUnique: async () => ({ organizationId: "org-1" }) },
     sokoBot: {
-      findFirst: async () => ({
-        id: "bot-1",
-        createdAt: new Date("2026-10-01T09:00:00Z"),
-        project: {
-          id: PROJECT,
-          workspaceId: "ws-1",
-          websiteUrl: "https://acme.example",
-          workspace: { organizationId: "org-1" },
-          brandBrain: null,
-        },
-      }),
+      findFirst: async ({ where }: { where: { projectId: string } }) =>
+        where.projectId === PROJECT && (await m.member())
+          ? {
+              id: "bot-1",
+              createdAt: new Date("2026-10-01T09:00:00Z"),
+              project: {
+                id: PROJECT,
+                workspaceId: "ws-1",
+                websiteUrl: "https://acme.example",
+                workspace: { organizationId: "org-1" },
+                brandBrain: null,
+              },
+            }
+          : null,
     },
     polarSubscription: { findFirst: m.subscription },
   },
@@ -169,12 +172,16 @@ describe("POST /v1/cmo/projects/{projectId}/top-up", () => {
     });
   });
 
-  it("asks only for a subscription of this Cuso that is active and has not ended", async () => {
+  it("asks only for a subscription of this Cuso that is active or trialing and has not ended", async () => {
     await startTopUp();
 
     expect(m.subscription).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { projectId: PROJECT, status: "active", endedAt: null },
+        where: {
+          projectId: PROJECT,
+          status: { in: ["active", "trialing"] },
+          endedAt: null,
+        },
       }),
     );
   });

@@ -41,6 +41,7 @@ const ABLY_PERMANENT_AUTH_ERROR_CODES = new Set([
 ]);
 
 export interface CalendarInvalidationSyncOptions {
+  invalidationIds?: readonly string[];
   maxBatches?: number;
   newestFirst?: boolean;
   revokedUserId?: string;
@@ -175,6 +176,7 @@ export const calendarInvalidationOutboxService = {
     let lastPermanentAuthError: unknown = null;
     let batches = 0;
     while (
+      options.invalidationIds?.length !== 0 &&
       options.shouldContinue() &&
       (options.maxBatches === undefined || batches < options.maxBatches)
     ) {
@@ -184,6 +186,9 @@ export const calendarInvalidationOutboxService = {
           publishedAt: null,
           failedAt: null,
           nextAttemptAt: { lte: now },
+          ...(options.invalidationIds
+            ? { id: { in: [...options.invalidationIds] } }
+            : {}),
           ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
           ...(options.revokedUserId
             ? {
@@ -521,7 +526,9 @@ export const calendarInvalidationOutboxService = {
       );
     }
 
-    await prunePublishedInvalidations();
+    if (options.invalidationIds === undefined) {
+      await prunePublishedInvalidations();
+    }
 
     return result;
   },

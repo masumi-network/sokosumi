@@ -4,7 +4,6 @@ import {
   socialPostMaxBytesForKind,
   socialPostProviderLabel,
 } from "@sokosumi/utils";
-import sharp from "sharp";
 
 import { badRequest } from "@/helpers/error";
 
@@ -47,6 +46,7 @@ export async function prepareSocialPostImage(
     bytes.byteLength <= maxBytes
   )
     return { bytes, mimeType };
+  const { default: sharp } = await import("sharp");
   const metadata = await sharp(bytes)
     .metadata()
     .catch(() => null);

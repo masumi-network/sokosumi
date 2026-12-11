@@ -4,6 +4,8 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { projectListItemSchema } from "@/schemas/project.schema";
+import { expectCursorPageSql, recordCursorPage } from "@/test/cursor-page-sql";
+import { onSplitLayout } from "@/test/split-layout";
 import mountListProjects from "./get";
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
@@ -72,6 +74,16 @@ describe.skipIf(!enabled)(
           },
         ],
       });
+      await prisma.task.create({
+        data: {
+          workspaceId,
+          projectId: olderId,
+          ownerId: userId,
+          name: "Visible project Task",
+          status: "READY",
+          createdAt: new Date("2026-01-02"),
+        },
+      });
       await networkDb.agent.create({
         data: {
           id: agentId,
@@ -100,6 +112,7 @@ describe.skipIf(!enabled)(
 
     afterAll(async () => {
       await networkDb.job.deleteMany({ where: { workspaceId } });
+      await prisma.task.deleteMany({ where: { workspaceId } });
       await prisma.workspace.deleteMany({
         where: { id: { in: [workspaceId, otherWorkspaceId] } },
       });
@@ -138,6 +151,7 @@ describe.skipIf(!enabled)(
       expect(first.status, JSON.stringify(firstBody)).toBe(200);
       expect(projectListItemSchema.parse(firstBody.data[0])).toMatchObject({
         id: olderId,
+        taskCount: 1,
         jobCount: 1,
         logo: "https://example.test/logo.png",
       });
@@ -151,6 +165,28 @@ describe.skipIf(!enabled)(
       expect(second.status, JSON.stringify(secondBody)).toBe(200);
       expect(projectListItemSchema.parse(secondBody.data[0]).id).toBe(newerId);
       expect(secondBody.meta.pagination.nextCursor).toBeNull();
+
+      const { body, statements } = await recordCursorPage(() =>
+        app.request("http://localhost/?limit=1"),
+      );
+      expect(body).toMatchObject({
+        data: firstBody.data,
+        meta: { pagination: firstBody.meta.pagination },
+      });
+      expectCursorPageSql(statements, "project", onSplitLayout ? 6 : 5, {
+        retained: olderId,
+        lookahead: newerId,
+      });
+      const aggregateProjectIds = statements.flatMap(({ text, values }) =>
+        [
+          ...text.matchAll(
+            /"[^"]+"\."(?:task|Job)"\."projectId" IN \(\$(\d+)\)/g,
+          ),
+        ].map(([, binding]) => values[Number(binding) - 1]),
+      );
+      expect(aggregateProjectIds).toEqual(
+        onSplitLayout ? [olderId] : [olderId, olderId],
+      );
     });
   },
 );

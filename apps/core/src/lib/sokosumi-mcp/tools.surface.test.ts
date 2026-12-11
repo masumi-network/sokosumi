@@ -277,10 +277,12 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     id: "p-1",
     from: "2026-11-01T00:00:00.000Z",
     to: "2026-12-01T00:00:00.000Z",
+    limit: 3000,
   },
   workspaces_calendar: {
     from: "2026-11-01T00:00:00.000Z",
     to: "2026-12-01T00:00:00.000Z",
+    limit: 3000,
   },
   workspaces_calendar_sources: {},
   workspaces_calendar_connections: {},

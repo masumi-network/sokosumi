@@ -1,9 +1,11 @@
 import { AGENT_NAME } from "../../lib/agent";
-import { type CusoArt, cusoArt } from "../cuso";
+import { type CusoArt, type CusoClip } from "../cuso";
+import { CusoVideo } from "../cuso-video";
 
 export type Scene =
   | "research"
   | "brand"
+  | "writing"
   | "planning"
   | "subscribe"
   | "launch"
@@ -12,16 +14,28 @@ export type Scene =
 const ART: Record<Scene, CusoArt> = {
   research: "researching",
   brand: "pointing",
-  planning: "thinking",
+  writing: "writing",
+  planning: "idea",
   subscribe: "correct",
   launch: "walking",
   hero: "pointing",
 };
 
+const CLIP: Record<Scene, CusoClip> = {
+  research: "research",
+  brand: "point",
+  writing: "write",
+  planning: "idea",
+  subscribe: "correct",
+  launch: "walk",
+  hero: "point",
+};
+
 const ALT: Record<Scene, string> = {
   research: `${AGENT_NAME} looking through a magnifier`,
   brand: `${AGENT_NAME} pointing`,
-  planning: `${AGENT_NAME} thinking`,
+  writing: `${AGENT_NAME} writing`,
+  planning: `${AGENT_NAME} planning`,
   subscribe: `${AGENT_NAME} holding up a check mark`,
   launch: `${AGENT_NAME} walking`,
   hero: `${AGENT_NAME} pointing at you`,
@@ -33,16 +47,21 @@ interface CusoSceneProps {
   now?: string | null;
   /** The label on Iris: he needs the owner. */
   calling?: boolean;
+  /** Override the clip/fallback for dynamic scene states. */
+  clip?: CusoClip;
+  fallback?: CusoArt;
 }
 
 /**
- * A step's lead, framed like the hire hero: Cuso's pose on the Iris stage. While he works, what he is doing pops out as a label and a bar runs
- * along the bottom.
+ * A step's lead: Cuso animated on an open stage. While he works, what he is
+ * doing sits quietly underneath with a thin progress track.
  */
 export function CusoScene({
   scene,
   now = null,
   calling = false,
+  clip,
+  fallback,
 }: CusoSceneProps) {
   return (
     <div
@@ -50,22 +69,18 @@ export function CusoScene({
         .filter(Boolean)
         .join(" ")}
     >
-      <img
-        className="ob-stage-art"
-        src={cusoArt(ART[scene])}
+      <CusoVideo
+        clip={clip ?? CLIP[scene]}
+        fallback={fallback ?? ART[scene]}
         alt={ALT[scene]}
-        width={640}
-        height={640}
+        size={180}
+        className="ob-scene-art"
       />
       {now ? (
-        // A new label pops in again.
+        // A new label settles in when the activity updates.
         <span
           key={now}
-          className={
-            calling
-              ? "ob-tilt ob-scene-now ob-scene-call"
-              : "ob-tilt ob-scene-now"
-          }
+          className={calling ? "ob-scene-now ob-scene-call" : "ob-scene-now"}
           aria-hidden="true"
         >
           {calling ? null : <span className="ob-box-dot" />}

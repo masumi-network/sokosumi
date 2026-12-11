@@ -219,6 +219,14 @@
     rankNum: document.getElementById("rankNum"),
     rankDelta: document.getElementById("rankDelta"),
     stageLoading: document.getElementById("stageLoading"),
+    ticketOverlay: document.getElementById("ticketOverlay"),
+    ticketCardWrap: document.getElementById("ticketCardWrap"),
+    ticketNumber: document.getElementById("ticketNumber"),
+    ticketAhead: document.getElementById("ticketAhead"),
+    ticketProgress: document.getElementById("ticketProgress"),
+    ticketCloseBtn: document.getElementById("ticketCloseBtn"),
+    ticketCopyBtn: document.getElementById("ticketCopyBtn"),
+    ticketDrawBtn: document.getElementById("ticketDrawBtn"),
     loadingTitle: document.getElementById("loadingTitle"),
     loadingText: document.getElementById("loadingText"),
     loadingCta: document.getElementById("loadingCta"),
@@ -284,6 +292,108 @@
 
   let state = null;
   let busy = false;
+  let ticketAutoTimer = null;
+  let ticketShownForCode = null;
+  const TICKET_AUTO_MS = 4800;
+
+  function ticketSeenKey(code) {
+    return `cmo_wl_ticket_seen_${String(code || "demo").toLowerCase()}`;
+  }
+
+  function hasSeenTicket(code) {
+    if (params.get("ticket") === "1" || (isDemo && demoStep === 1)) return false;
+    try {
+      return window.sessionStorage.getItem(ticketSeenKey(code)) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function markTicketSeen(code) {
+    try {
+      window.sessionStorage.setItem(ticketSeenKey(code), "1");
+    } catch {}
+  }
+
+  function clearTicketTimer() {
+    if (ticketAutoTimer) {
+      clearTimeout(ticketAutoTimer);
+      ticketAutoTimer = null;
+    }
+    els.ticketProgress?.classList.remove("is-running");
+  }
+
+  function dismissTicketOverlay() {
+    clearTicketTimer();
+    if (!els.ticketOverlay || els.ticketOverlay.hidden) return;
+    if (state?.referralCode) markTicketSeen(state.referralCode);
+    els.ticketOverlay.classList.add("is-leaving");
+    document.body.classList.remove("has-ticket-overlay");
+    window.setTimeout(() => {
+      if (!els.ticketOverlay) return;
+      els.ticketOverlay.hidden = true;
+      els.ticketOverlay.classList.remove("is-leaving", "is-open");
+    }, 280);
+  }
+
+  function animateTicketNumber(target) {
+    if (!els.ticketNumber) return;
+    const goal = Math.max(1, Number(target) || 1);
+    const reduced =
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced || goal <= 1) {
+      els.ticketNumber.textContent = goal.toLocaleString("en-US");
+      return;
+    }
+    const start = Math.max(1, Math.floor(goal * 0.45));
+    const startTime = performance.now();
+    const duration = 680;
+    function step(now) {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - (1 - t) ** 3;
+      const current = Math.round(start + (goal - start) * eased);
+      els.ticketNumber.textContent = current.toLocaleString("en-US");
+      if (t < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  function maybeShowTicketOverlay() {
+    if (!state || !els.ticketOverlay) return;
+    const code = state.referralCode || "demo";
+    if (ticketShownForCode === code) return;
+    if (hasSeenTicket(code)) return;
+    ticketShownForCode = code;
+    markTicketSeen(code);
+
+    const pos = Math.max(1, Number(state.position) || 1);
+    const ahead = Math.max(0, pos - 1);
+    if (els.ticketAhead) {
+      els.ticketAhead.textContent =
+        ahead === 0
+          ? "You're #1 in line"
+          : `${ahead.toLocaleString("en-US")} ahead`;
+    }
+    animateTicketNumber(pos);
+
+    els.ticketOverlay.hidden = false;
+    els.ticketOverlay.classList.remove("is-leaving");
+    void els.ticketOverlay.offsetWidth;
+    els.ticketOverlay.classList.add("is-open");
+    document.body.classList.add("has-ticket-overlay");
+
+    clearTicketTimer();
+    const keepOpenForPreview = params.get("ticket") === "hold";
+    if (!keepOpenForPreview) {
+      if (els.ticketProgress) {
+        els.ticketProgress.classList.remove("is-running");
+        void els.ticketProgress.offsetWidth;
+        els.ticketProgress.classList.add("is-running");
+      }
+      ticketAutoTimer = window.setTimeout(dismissTicketOverlay, TICKET_AUTO_MS);
+    }
+  }
 
   function hydrateCard(rawCard) {
     if (!rawCard) return null;
@@ -439,6 +549,7 @@
         els.s1RefBadge.hidden = !state.referredBy;
       }
       showPanel(els.stage1);
+      maybeShowTicketOverlay();
       return;
     }
 
@@ -580,7 +691,7 @@
     if (busy || !state) return;
     const card = hydrateCard(state.cusoCard || DEMO_CARD);
     const link = inviteLinkFor(state.referralCode);
-    const tweetText = `I got ${card.name} on the @cmoxyz waitlist! Join with my invite link and we both jump +25 spots:`;
+    const tweetText = `I got ${card.name} on the @cmo_xyz waitlist! Join with my invite link and we both jump +25 spots:`;
     const intentUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}&url=${encodeURIComponent(link)}`;
     window.open(intentUrl, "_blank", "noopener,noreferrer");
 
@@ -909,6 +1020,31 @@
     a.click();
     a.remove();
   }
+
+  els.ticketCloseBtn?.addEventListener("click", dismissTicketOverlay);
+  els.ticketDrawBtn?.addEventListener("click", dismissTicketOverlay);
+  els.ticketOverlay?.addEventListener("click", (ev) => {
+    if (ev.target === els.ticketOverlay) dismissTicketOverlay();
+  });
+  els.ticketCardWrap?.addEventListener("mouseenter", clearTicketTimer);
+  els.ticketCopyBtn?.addEventListener("click", async () => {
+    clearTicketTimer();
+    const link = inviteLinkFor(state?.referralCode || "");
+    try {
+      await navigator.clipboard.writeText(link);
+      els.ticketCopyBtn.textContent = "Copied!";
+    } catch {
+      els.ticketCopyBtn.textContent = "Copy failed";
+    }
+    window.setTimeout(() => {
+      if (els.ticketCopyBtn) els.ticketCopyBtn.textContent = "Copy invite link";
+    }, 1600);
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && els.ticketOverlay && !els.ticketOverlay.hidden) {
+      dismissTicketOverlay();
+    }
+  });
 
   els.capsuleBtn?.addEventListener("click", handleDraw);
   els.openCapsuleBtn?.addEventListener("click", handleDraw);

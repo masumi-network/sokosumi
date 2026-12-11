@@ -1,10 +1,12 @@
 import { ok, type Result } from "neverthrow";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { listTaskAssigneeOptions } from "@/app/tasks/utils/task-assignee-options";
 
 const getWorkspaceCalendarMock = vi.fn();
 const getWorkspaceCalendarSourcesMock = vi.fn();
 const getWorkspaceCalendarConnectionsMock = vi.fn();
 const listTaskAssigneeOptionsMock = vi.fn();
+const listAwayOnMock = vi.fn();
 const getProjectByIdMock = vi.fn();
 const getProjectCalendarMock = vi.fn();
 const getProjectFilterOptionsMock = vi.fn();
@@ -50,8 +52,12 @@ vi.mock("@/lib/clients/core.client", () => ({
   },
 }));
 vi.mock("@/app/tasks/utils/task-assignee-options", () => ({
-  listTaskAssigneeOptions: (organizationId: string | null) =>
-    listTaskAssigneeOptionsMock(organizationId),
+  ASSIGNEE_LEAVE_LIMIT: 100,
+  listTaskAssigneeOptions: (
+    ...args: Parameters<typeof listTaskAssigneeOptions>
+  ) => listTaskAssigneeOptionsMock(...args),
+  listAwayOn: (day: string) => listAwayOnMock(day),
+  readerToday: () => Promise.resolve("2026-11-30"),
 }));
 vi.mock("@/lib/services/project.service", () => ({
   projectService: {
@@ -64,6 +70,8 @@ vi.mock("@/lib/helpers/project-filter-options", () => ({
   getProjectFilterOptions: (projectId?: string) =>
     getProjectFilterOptionsMock(projectId),
 }));
+
+import { CoreApiRequestError } from "@/lib/clients/core.request";
 
 import {
   calendarRangeDays,
@@ -148,7 +156,10 @@ describe("loadWorkspaceCalendarPage", () => {
         },
       ],
       features: [],
-      people: PEOPLE,
+      people: [
+        ...PEOPLE,
+        { id: "person:team-row", name: "Team row", image: null, email: null },
+      ],
       canViewAs: true,
     });
     getWorkspaceCalendarConnectionsMock.mockResolvedValue({
@@ -162,7 +173,13 @@ describe("loadWorkspaceCalendarPage", () => {
         },
       ],
     });
-    listTaskAssigneeOptionsMock.mockResolvedValue([]);
+    listTaskAssigneeOptionsMock.mockImplementation(
+      async (...[, options]: Parameters<typeof listTaskAssigneeOptions>) => {
+        await Promise.all([options?.members, options?.away]);
+        return [];
+      },
+    );
+    listAwayOnMock.mockResolvedValue(new Map());
     getProjectFilterOptionsMock.mockResolvedValue([
       { id: "project-1", name: "Open" },
       { id: "project-2", name: "Closed" },
@@ -185,12 +202,15 @@ describe("loadWorkspaceCalendarPage", () => {
         "tasks,sokoBot,social,newsletter,marketing,contacts,leave,meetings",
       from: new Date("2026-11-30T00:00:00Z"),
       to: new Date("2026-12-07T00:00:00Z"),
-      limit: 100,
+      limit: 3000,
     });
     expect(query.collapse).toBeUndefined();
     expect(page.view).toBe("week");
     expect(page.todayKey).toBe("2026-11-30");
-    expect(page.people).toEqual(PEOPLE);
+    expect(page.people).toEqual([
+      ...PEOPLE,
+      { id: "person:team-row", name: "Team row", image: null, email: null },
+    ]);
     expect(page.canViewAs).toBe(true);
     expect(page.connections).toHaveLength(1);
     expect(page.projectOptions.map((option) => option.id)).toEqual([
@@ -198,33 +218,132 @@ describe("loadWorkspaceCalendarPage", () => {
     ]);
   });
 
-  it("folds runs per day for the Month and stitches a day Core split across pages", async () => {
+  it("reads the entries beside the sources and the team, not after them", async () => {
+    let releaseSources: () => void = () => undefined;
+    const sources = await getWorkspaceCalendarSourcesMock();
+    getWorkspaceCalendarSourcesMock.mockReturnValue(
+      new Promise((resolve) => {
+        releaseSources = () => resolve(sources);
+      }),
+    );
+    const page = loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
+    });
+    try {
+      await vi.waitFor(() =>
+        expect(getWorkspaceCalendarMock).toHaveBeenCalledTimes(1),
+      );
+    } finally {
+      releaseSources();
+      await page.catch(() => undefined);
+    }
+    expect((await page).items).toHaveLength(1);
+  });
+
+  it("passes on a failed Core range read after retrying outside the private cache", async () => {
+    getWorkspaceCalendarMock.mockRejectedValue(
+      new CoreApiRequestError("Key: to - to must be after from", {
+        status: 422,
+      }),
+    );
+    await expect(
+      loadWorkspaceCalendarPage({
+        searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
+      }),
+    ).rejects.toThrow("to must be after from");
+    expect(connectionMock).toHaveBeenCalledOnce();
+    expect(getWorkspaceCalendarMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens a month with one entries request and reuses its people and today's leave in the Task picker", async () => {
+    getWorkspaceCalendarMock.mockResolvedValue({
+      items: [
+        {
+          kind: "companyLeave",
+          userId: "user-1",
+          date: "2026-11-30",
+          from: "2026-11-29",
+          to: "2026-12-01",
+        },
+        {
+          kind: "companyLeave",
+          userId: "other",
+          date: "2026-12-01",
+          from: "2026-12-01",
+          to: "2026-12-02",
+        },
+      ],
+      pagination: { nextCursor: null },
+    });
+    await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "month", date: "2026-12-02" }),
+    });
+
+    expect(getWorkspaceCalendarMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ collapse: "day" }),
+    );
+    const [organizationId, shared] = listTaskAssigneeOptionsMock.mock.calls[0];
+    expect(organizationId).toBe("org-1");
+    await expect(shared.members).resolves.toMatchObject([
+      { id: "user-1", kind: "user" },
+    ]);
+    await expect(shared.away).resolves.toEqual(
+      new Map([["user-1", { from: "2026-11-29", to: "2026-12-01" }]]),
+    );
+    expect(listAwayOnMock).not.toHaveBeenCalled();
+  });
+
+  it("reads today's leave for the picker when the calendar shows a different week", async () => {
+    await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "week", date: "2026-11-15" }),
+    });
+
+    expect(listAwayOnMock).toHaveBeenCalledExactlyOnceWith("2026-11-30");
+  });
+
+  it("rejects a date it cannot place before starting any Core read", async () => {
+    getWorkspaceCalendarSourcesMock.mockRejectedValue(new Error("Core down"));
+    await expect(
+      loadWorkspaceCalendarPage({
+        searchParams: Promise.resolve({ view: "month", date: "2026-00-01" }),
+      }),
+    ).rejects.toThrow();
+    expect(getWorkspaceCalendarSourcesMock).not.toHaveBeenCalled();
+    expect(getProjectByIdMock).not.toHaveBeenCalled();
+  });
+
+  it("follows Core's Month cursors and preserves whole Folded day counts in order", async () => {
     getWorkspaceCalendarMock
       .mockResolvedValueOnce({
-        items: [run("a", "2026-12-01T01:00:00Z", "s1", 3)],
+        items: [run("a", "2026-12-01T01:00:00Z", "s1", 4)],
         pagination: { nextCursor: "c2" },
       })
       .mockResolvedValueOnce({
-        items: [
-          run("b", "2026-12-01T22:00:00Z", "s1", 1),
-          run("c", "2026-12-02T01:00:00Z", "s1", 2),
-        ],
+        items: [run("b", "2026-12-02T01:00:00Z", "s1", 2)],
+        pagination: { nextCursor: "c3" },
+      })
+      .mockResolvedValueOnce({
+        items: [run("c", "2026-12-03T01:00:00Z", "s1", 7)],
         pagination: { nextCursor: null },
       });
     const page = await loadWorkspaceCalendarPage({
       searchParams: Promise.resolve({ view: "month", date: "2026-12-15" }),
     });
-    expect(getWorkspaceCalendarMock.mock.calls[0]?.[0]).toMatchObject({
-      collapse: "day",
-    });
-    expect(getWorkspaceCalendarMock.mock.calls[1]?.[0]).toMatchObject({
-      cursor: "c2",
-    });
+    const queries = getWorkspaceCalendarMock.mock.calls.map(([query]) => query);
+    expect(queries.map((query) => query.cursor)).toEqual([
+      undefined,
+      "c2",
+      "c3",
+    ]);
+    for (const query of queries) {
+      expect(query).toMatchObject({ collapse: "day", limit: 3000 });
+    }
     expect(
       page.items.map((item) => [item.id, "count" in item ? item.count : null]),
     ).toEqual([
       ["a", 4],
-      ["c", 2],
+      ["b", 2],
+      ["c", 7],
     ]);
   });
 
@@ -352,6 +471,7 @@ describe("loadWorkspaceCalendarPage", () => {
       "project-1",
       expect.objectContaining({
         types: "tasks,sokoBot,social,newsletter,marketing",
+        limit: 3000,
       }),
     );
     expect(page.sources.map((source) => source.sourceId)).toEqual([

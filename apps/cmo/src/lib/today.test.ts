@@ -160,6 +160,57 @@ describe("the week", () => {
     );
     expect(waitingLine(cmoOverview({ strategy: null }))).toBeNull();
   });
+
+  it("counts only made posts as written, so it agrees with the month bar", () => {
+    const post = (id: string, format: string) => ({
+      ...cmoStrategy.calendar[0],
+      date: "2026-11-03",
+      id,
+      channel: "youtube",
+      title: id,
+      format,
+      status: "draft" as const,
+      draft: "Words",
+    });
+    const overview = cmoOverview({
+      ...cmoStrategyVersion(new Date("2026-11-02T09:00:00Z")),
+      strategy: {
+        ...cmoStrategy,
+        calendar: [post("made", "short"), post("making", "short")],
+      },
+      media: [
+        { entryId: "made", kind: "video", url: "https://cdn.example/v.mp4" },
+      ],
+      channels: [],
+    });
+    expect(waitingLine(overview)).toBe("1 post waits for YouTube.");
+    expect(
+      monthProgress(monthEntries(overview), new Set(["made"])).written,
+    ).toBe(1);
+  });
+
+  it("leaves a post that didn't go out to its own row, not the waiting count", () => {
+    const post = (id: string, notSent?: string) => ({
+      ...cmoStrategy.calendar[0],
+      date: "2026-11-03",
+      id,
+      channel: "linkedin",
+      title: id,
+      format: "post",
+      status: "draft" as const,
+      draft: "Words",
+      notSent,
+    });
+    const overview = cmoOverview({
+      ...cmoStrategyVersion(new Date("2026-11-02T09:00:00Z")),
+      strategy: {
+        ...cmoStrategy,
+        calendar: [post("waits"), post("failed", "LinkedIn refused it.")],
+      },
+      channels: [],
+    });
+    expect(waitingLine(overview)).toBe("1 post waits for LinkedIn.");
+  });
 });
 
 it("counts the month by where each post stands", () => {
@@ -172,19 +223,22 @@ it("counts the month by where each post stands", () => {
     status,
   });
   expect(
-    monthProgress([
-      entry("published"),
-      entry("published"),
-      entry("scheduled"),
-      entry("draft"),
-      entry("idea"),
-      {
-        ...entry("idea"),
-        id: "ad",
-        channel: "google_ads",
-        format: "search ad",
-      },
-    ]),
+    monthProgress(
+      [
+        entry("published"),
+        entry("published"),
+        entry("scheduled"),
+        entry("draft"),
+        entry("idea"),
+        {
+          ...entry("idea"),
+          id: "ad",
+          channel: "google_ads",
+          format: "search ad",
+        },
+      ],
+      new Set(),
+    ),
   ).toEqual({
     out: 2,
     scheduled: 1,
@@ -193,6 +247,25 @@ it("counts the month by where each post stands", () => {
     planned: 1,
     total: 5,
   });
+});
+
+it("counts a written post still waiting for its video as still to make", () => {
+  const draft = {
+    date: "2026-11-02",
+    channel: "instagram",
+    title: "Reel",
+    format: "talking_video",
+    status: "draft" as const,
+  };
+  expect(
+    monthProgress(
+      [
+        { ...draft, id: "made" },
+        { ...draft, id: "waits" },
+      ],
+      new Set(["made"]),
+    ),
+  ).toMatchObject({ written: 1, planned: 1, total: 2 });
 });
 
 it("counts a post that did not go out on its own and asks the owner to look", () => {
@@ -209,7 +282,7 @@ it("counts a post that did not go out on its own and asks the owner to look", ()
     ? { ...overview.strategy, calendar: [failed, ...rest] }
     : null;
   const withFailed = { ...overview, strategy, approvedStrategy: strategy };
-  expect(monthProgress(monthEntries(withFailed)).notSent).toBe(1);
+  expect(monthProgress(monthEntries(withFailed), new Set()).notSent).toBe(1);
   expect(needsYou(withFailed)).toContainEqual({
     id: "not-sent",
     title: "1 post didn't go out",
@@ -265,6 +338,7 @@ it("counts the month once, as it goes out, whatever Core's run still makes", () 
           ready: 8,
           total: 11,
           beyondPlan: ["beyond"],
+          parkedForChannel: [],
         },
       },
       new Date(`${first.date}T00:00:00Z`),
@@ -313,7 +387,7 @@ it("leaves a post X paused out of Needs you: it is still scheduled, and Core ret
     : null;
   const held = { ...overview, strategy, approvedStrategy: strategy };
   expect(needsYou(held).map((item) => item.id)).not.toContain("not-sent");
-  expect(monthProgress(monthEntries(held))).toMatchObject({
+  expect(monthProgress(monthEntries(held), new Set())).toMatchObject({
     notSent: 0,
     scheduled: 1,
   });
@@ -374,7 +448,7 @@ describe("todayLine", () => {
     );
     expect(line).toMatch(
       new RegExp(
-        `^Something on our side stopped your month at ${made.ready} of ${made.total}\\. We're fixing it, and I try again (tomorrow )?at \\d\\d:\\d\\d\\.$`,
+        `^Your month is delayed at ${made.ready} of ${made.total}\\. Something on our side stopped it; I try again (tomorrow )?at \\d\\d:\\d\\d\\.$`,
       ),
     );
   });
@@ -402,6 +476,56 @@ describe("todayLine", () => {
     expect(todayLine(at("starting"), 0)).toBe(
       `I'm making your month: ${made.ready} of ${made.total} ready.`,
     );
+  });
+
+  // A running month counts its posts; one with none shows nowhere.
+  const running = {
+    ...at("running"),
+    production: { ...hired.production, state: "running" as const, total: 1 },
+  };
+
+  it("names the month beside what needs the owner, never hiding it", () => {
+    expect(todayLine(running, 1)).toBe(
+      `One thing needs you. I'm still making your month: ${made.ready} of ${made.total} ready.`,
+    );
+    expect(todayLine(at("planning"), 1)).toBe(
+      "One thing needs you. I'm still planning your month.",
+    );
+    expect(todayLine(at("stuck"), 2)).toBe(
+      "2 things need you. Your month continues soon.",
+    );
+    expect(todayLine(at("blocked"), 1)).toBe(
+      "One thing needs you. Your month hasn't started yet.",
+    );
+    const givenUp = at("stuck");
+    expect(
+      todayLine(
+        {
+          ...givenUp,
+          production: {
+            ...givenUp.production,
+            writerFailed: true,
+            retryAt: null,
+          },
+        },
+        1,
+      ),
+    ).toBe("One thing needs you. I couldn't finish this month's posts.");
+    expect(todayLine(at("ready"), 1)).toBe(
+      "One thing needs you. The rest is on me.",
+    );
+  });
+
+  it("leaves the month out while Cuso is paused or out of credits: their banners speak", () => {
+    expect(todayLine({ ...running, subscriptionActive: false }, 1)).toBe(
+      "One thing needs you. The rest is on me.",
+    );
+    expect(
+      todayLine(
+        { ...running, billing: { ...running.billing, availableCredits: 0 } },
+        1,
+      ),
+    ).toBe("One thing needs you. The rest is on me.");
   });
 
   it("says nothing needs the owner only once the month is made", () => {

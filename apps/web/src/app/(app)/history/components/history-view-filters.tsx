@@ -174,6 +174,7 @@ export function HistoryViewFilters({
       searchPlaceholder={labels.searchPlaceholder}
       emptyResultsLabel={labels.emptyResults}
       sections={sections}
+      triggerClassName="max-sm:h-10 max-sm:min-w-10"
       activeCount={
         activeCount
           ? {

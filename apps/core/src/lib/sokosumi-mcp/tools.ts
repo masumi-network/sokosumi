@@ -2682,7 +2682,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "chats_send",
     operation: "POST /chats/rooms/{id}/messages",
     description:
-      "Post a message as you: `body.content` (Markdown), `body.parentMessageId` to reply in a Thread, and the mentioned ids in `body.mentionedUserIds`, `mentionedCoworkerIds` and `mentionedSokoBotIds`. A mentioned Coworker or Soko Bot, or the Soko Bot of a Soko Bot Direct, replies into the room. In a Direct with one Coworker and you alone, the Coworker replies only in Sokosumi Web.",
+      "Post a message as you: `body.content` (Markdown; `![alt](https://...)` and bare image/GIF links show as images), `body.parentMessageId` to reply in a Thread, and the mentioned ids in `body.mentionedUserIds`, `mentionedCoworkerIds` and `mentionedSokoBotIds`. A mentioned Coworker or Soko Bot, or the Soko Bot of a Soko Bot Direct, replies into the room. In a Direct with one Coworker and you alone, the Coworker replies only in Sokosumi Web.",
   },
   {
     name: "chats_upload_url",
@@ -2699,7 +2699,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "chats_edit_message",
     operation: "PATCH /chats/rooms/{id}/messages/{messageId}",
     description:
-      "Edit the text of a message you wrote: `body.content` is the new text.",
+      "Edit the text of a message you wrote: `body.content` is the new text (Markdown; `![alt](https://...)` and bare image/GIF links show as images).",
   },
   {
     name: "chats_delete_message",

@@ -165,6 +165,7 @@ describe("thread", () => {
           pillars: null,
           level: "all_in",
           beyondPlan: [],
+          parkedForChannel: [],
           withoutPicture: [],
           retryAt: null,
           writerFailed: false,
@@ -727,7 +728,7 @@ describe("pages", () => {
         connect={async () => ({ url: null, error: null })}
         disconnect={async () => ({ overview: null, error: null })}
         connectAds={async () => ({ url: null, error: null })}
-        addMailingList={async () => ({ overview: null, error: null })}
+        openNewsletter={() => {}}
         openSeo={() => {}}
         connectMeasurement={async () => ({ url: null, error: null })}
         onChange={() => {}}
@@ -761,7 +762,7 @@ describe("pages", () => {
           connect={async () => ({ url: null, error: null })}
           change={async () => ({ url: null, error: null })}
           connectAds={async () => ({ url: null, error: null })}
-          addMailingList={async () => ({ overview: null, error: null })}
+          openNewsletter={() => {}}
           openSeo={() => {}}
           connectMeasurement={async () => ({ url: null, error: null })}
           onChange={() => {}}
@@ -780,7 +781,7 @@ describe("pages", () => {
           compose={() => {}}
           connect={async () => ({ url: null, error: null })}
           connectAds={async () => ({ url: null, error: null })}
-          addMailingList={async () => ({ overview: null, error: null })}
+          openNewsletter={() => {}}
           openSeo={() => {}}
           connectMeasurement={async () => ({ url: null, error: null })}
           onChange={() => {}}
@@ -802,7 +803,7 @@ describe("pages", () => {
         compose={() => {}}
         connect={async () => ({ url: null, error: null })}
         connectAds={async () => ({ url: null, error: null })}
-        addMailingList={async () => ({ overview: null, error: null })}
+        openNewsletter={() => {}}
         openSeo={() => {}}
         connectMeasurement={async () => ({ url: null, error: null })}
         onChange={() => {}}
@@ -813,7 +814,7 @@ describe("pages", () => {
     expect(html).toMatch(/Meta ads[\s\S]*Connect/);
   });
 
-  it("imports a mailing list and shows its size once added", () => {
+  it("shows the mailing list size and opens Newsletter", () => {
     const channels = (mailingListSize: number) =>
       renderToStaticMarkup(
         <ChannelsPage
@@ -821,15 +822,15 @@ describe("pages", () => {
           compose={() => {}}
           connect={async () => ({ url: null, error: null })}
           connectAds={async () => ({ url: null, error: null })}
-          addMailingList={async () => ({ overview: null, error: null })}
+          openNewsletter={() => {}}
           openSeo={() => {}}
           connectMeasurement={async () => ({ url: null, error: null })}
           onChange={() => {}}
         />,
       );
-    expect(channels(0)).toContain("Add your list");
+    expect(channels(0)).toContain("No list yet");
+    expect(channels(0)).toContain("Open Newsletter");
     expect(channels(128)).toContain("128");
-    expect(channels(128)).toContain("Add more");
   });
 });
 
@@ -990,6 +991,20 @@ describe("renderInline", () => {
         "Die Grafik: Fee Clarity.",
         'It is here and live on <a href="https://x.com/acme" target="_blank" rel="noreferrer">x.com</a>.</p>',
       ].join("\n"),
+    );
+  });
+
+  it("opens a link that sits inside bold words", () => {
+    const html = renderToStaticMarkup(
+      <p>
+        {renderInline(
+          "**Tue, Dec 8 at [TOG Open House](https://www.meetup.com/tog/), Dublin 12.** A drop-in.",
+          web,
+        )}
+      </p>,
+    );
+    expect(html).toBe(
+      '<p><strong>Tue, Dec 8 at <a href="https://www.meetup.com/tog/" target="_blank" rel="noreferrer">TOG Open House</a>, Dublin 12.</strong> A drop-in.</p>',
     );
   });
 

@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   findMigrationOrderViolations,
+  findMultiRootMigrationOrderViolations,
   newestMigration,
 } from "./migration-prefix-order.js";
 
@@ -30,17 +31,11 @@ function listMigrationFolders(
   ref: string,
   cwd: string,
   env: NodeJS.ProcessEnv = process.env,
+  relDir = "prisma/migrations",
 ): string[] {
   return execFileSync(
     "git",
-    [
-      "ls-tree",
-      "-d",
-      "-z",
-      "--full-tree",
-      "--name-only",
-      `${ref}:./prisma/migrations`,
-    ],
+    ["ls-tree", "-d", "-z", "--full-tree", "--name-only", `${ref}:./${relDir}`],
     { cwd, env, encoding: "utf8" },
   )
     .split("\0")
@@ -164,15 +159,15 @@ describe("newestMigration", () => {
 // step. This test fails when the name read below drifts from the one CI sets.
 describe("the Test Packages step", () => {
   it("runs this file with the base ref set", () => {
-    const workflow = readFileSync(
-      join(packageRoot, "../../.github/workflows/ci.yml"),
+    const script = readFileSync(
+      join(packageRoot, "../../scripts/ci/migration-order.sh"),
       "utf8",
     );
-    const step = workflow
+    const command = script
       .split("\n")
       .find((line) => line.trimStart().startsWith(`${baseRefVariable}=`));
-    expect(step).toContain("pnpm --filter @sokosumi/database");
-    expect(step).toContain(
+    expect(command).toContain("pnpm --filter @sokosumi/database");
+    expect(command).toContain(
       relative(packageRoot, fileURLToPath(import.meta.url)),
     );
   });
@@ -216,14 +211,132 @@ describe("listMigrationFolders", () => {
       rmSync(repo, { recursive: true, force: true });
     }
   });
+
+  it("lists folders from a non-default migration root", () => {
+    const repo = mkdtempSync(join(tmpdir(), "migration-order-root-"));
+    try {
+      const shared = join(repo, "prisma/shared/migrations");
+      mkdirSync(join(shared, "20261207000000_baseline"), { recursive: true });
+      writeFileSync(join(shared, "20261207000000_baseline/migration.sql"), "");
+      writeFileSync(join(shared, "migration_lock.toml"), "");
+      const git = (...args: string[]) =>
+        execFileSync("git", args, { cwd: repo, env, stdio: "ignore" });
+      git("init", "-q");
+      git("add", "-f", ".");
+      git("commit", "-q", "-m", "base");
+      expect(
+        listMigrationFolders("HEAD", repo, env, "prisma/shared/migrations"),
+      ).toEqual(["20261207000000_baseline"]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
 });
 
-// CI sets MIGRATION_ORDER_BASE_REF to the PR merge commit's first parent, or
-// on workflow_dispatch to the default branch tip. Locally, run `git fetch
-// origin main` and merge `origin/main`. Then run
-// `MIGRATION_ORDER_BASE_REF=origin/main pnpm --filter @sokosumi/database
-// exec vitest run src/helpers/migration-prefix-order.test.ts`. The head side
-// reads the working tree, so remove untracked migration folders first.
+describe("findMultiRootMigrationOrderViolations", () => {
+  it("matches findMigrationOrderViolations on prisma/migrations and fixtures", () => {
+    const real = readdirSync(migrationsDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+    const cases: [readonly string[], readonly string[]][] = [
+      [real, real],
+      [[...real, "20260101000000_too_old", "notes"], real],
+      [real.slice(1), real],
+    ];
+    for (const [headFolders, baseFolders] of cases) {
+      const single = findMigrationOrderViolations(headFolders, baseFolders);
+      const multi = findMultiRootMigrationOrderViolations([
+        { root: "prisma/migrations", headFolders, baseFolders },
+      ]);
+      expect(multi).toEqual(
+        single.map((violation) => ({
+          root: "prisma/migrations",
+          ...violation,
+        })),
+      );
+    }
+  });
+
+  it("checks each root against its own newest base stamp", () => {
+    const sharedBase = ["20261207000000_baseline", "20261209000000_shared_new"];
+    const networkBase = ["20261207000000_baseline"];
+    expect(
+      findMultiRootMigrationOrderViolations([
+        { root: "shared", headFolders: sharedBase, baseFolders: sharedBase },
+        {
+          root: "network",
+          headFolders: [...networkBase, "20261208000000_network_only"],
+          baseFolders: networkBase,
+        },
+      ]),
+    ).toEqual([]);
+  });
+
+  it("tags out-of-order, unstamped, and removed violations by root in root order", () => {
+    const sharedBase = ["20261207000000_baseline"];
+    const networkBase = ["20261207000000_baseline", "20261208000000_net_two"];
+    expect(
+      findMultiRootMigrationOrderViolations([
+        {
+          root: "shared",
+          headFolders: [...sharedBase, "notes"],
+          baseFolders: sharedBase,
+        },
+        {
+          root: "network",
+          headFolders: [
+            "20261207000000_baseline",
+            "20261207120000_too_old",
+            "20261209000000_renamed",
+          ],
+          baseFolders: networkBase,
+        },
+      ]),
+    ).toEqual([
+      {
+        root: "network",
+        folder: "20261207120000_too_old",
+        reason: "not-after-base",
+      },
+      {
+        root: "network",
+        folder: "20261208000000_net_two",
+        reason: "removed",
+      },
+      { root: "shared", folder: "notes", reason: "unstamped" },
+    ]);
+  });
+
+  it("throws on empty roots, duplicate root names, or an empty base in any root", () => {
+    const valid = ["20261207000000_baseline"];
+    expect(() => findMultiRootMigrationOrderViolations([])).toThrow(
+      /At least one migration root/,
+    );
+    expect(() =>
+      findMultiRootMigrationOrderViolations([
+        { root: "", headFolders: valid, baseFolders: valid },
+      ]),
+    ).toThrow(/non-empty/);
+    expect(() =>
+      findMultiRootMigrationOrderViolations([
+        { root: "shared", headFolders: valid, baseFolders: valid },
+        { root: "shared", headFolders: valid, baseFolders: valid },
+      ]),
+    ).toThrow(/Duplicate migration root: shared/);
+    expect(() =>
+      findMultiRootMigrationOrderViolations([
+        { root: "shared", headFolders: valid, baseFolders: valid },
+        { root: "network", headFolders: valid, baseFolders: [] },
+      ]),
+    ).toThrow("The base lists no stamped migration folder.");
+  });
+});
+
+// CI sets MIGRATION_ORDER_BASE_REF to the PR merge commit's first parent, the
+// merge group's base SHA, or on workflow_dispatch to the default branch tip.
+// Locally, run `pnpm migration:order` to fetch and compare with `origin/main`.
+// If the branch is behind main, merge `origin/main` first. The head side
+// reads the working tree, including untracked migration folders.
 describe.skipIf(!baseRef)("prisma/migrations against the base ref", () => {
   it("adds only stamped folders after the base's newest and keeps the rest", () => {
     const head = readdirSync(migrationsDir, { withFileTypes: true })
@@ -242,5 +355,22 @@ describe.skipIf(!baseRef)("prisma/migrations against the base ref", () => {
         "A Preview that applied the old name needs `/reset-db <network>` on the PR.",
       ].join("\n"),
     ).toEqual([]);
+  });
+
+  it("matches findMultiRootMigrationOrderViolations for prisma/migrations against the base ref", () => {
+    const head = readdirSync(migrationsDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+    const base = listMigrationFolders(baseRef ?? "", packageRoot);
+    expect(
+      findMultiRootMigrationOrderViolations([
+        { root: "prisma/migrations", headFolders: head, baseFolders: base },
+      ]),
+    ).toEqual(
+      findMigrationOrderViolations(head, base).map((violation) => ({
+        root: "prisma/migrations",
+        ...violation,
+      })),
+    );
   });
 });

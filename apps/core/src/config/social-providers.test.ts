@@ -39,13 +39,13 @@ it.each([
   "opens TikTok to workspace %s (%s) once Core holds a Zernio key",
   (slug, id) => {
     vi.stubEnv("ZERNIO_API_KEY", "");
-    expect(socialProviderWorkspace(slug, id).tiktokEnabled).toBe(false);
+    expect(socialProviderWorkspace(slug).tiktokEnabled).toBe(false);
     expect(() =>
       requireSocialProviderEnabled("tiktok", project(slug, id)),
     ).toThrow(/coming soon/);
 
     vi.stubEnv("ZERNIO_API_KEY", "zernio-key");
-    expect(socialProviderWorkspace(slug, id).tiktokEnabled).toBe(true);
+    expect(socialProviderWorkspace(slug).tiktokEnabled).toBe(true);
     expect(() =>
       requireSocialProviderEnabled("tiktok", project(slug, id)),
     ).not.toThrow();
@@ -54,12 +54,10 @@ it.each([
 
 it("opens TikTok to an eval lane's stand-in account without a Zernio key", () => {
   vi.stubEnv("ZERNIO_API_KEY", "");
-  expect(socialProviderWorkspace("sokosumi-evals-3", "w").tiktokEnabled).toBe(
-    true,
+  expect(socialProviderWorkspace("sokosumi-evals-3").tiktokEnabled).toBe(true);
+  expect(socialProviderWorkspace("sokosumi-evals-3-copy").tiktokEnabled).toBe(
+    false,
   );
-  expect(
-    socialProviderWorkspace("sokosumi-evals-3-copy", "w").tiktokEnabled,
-  ).toBe(false);
 });
 
 describe("our own TikTok app acts only on the production deployment", () => {

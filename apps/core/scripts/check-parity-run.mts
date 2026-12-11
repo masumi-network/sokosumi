@@ -9,14 +9,15 @@ import listed from "../src/test/parity-baseline-files.json" with {
 import { parsePending } from "../src/test/split-layout-pending";
 
 const core = fileURLToPath(new URL("..", import.meta.url));
-for (const file of listed) {
+const suites = Object.keys(listed);
+for (const file of suites) {
   if (!statSync(join(core, file), { throwIfNoEntry: false })?.isFile())
     throw new Error(`Missing parity baseline file: ${file}`);
 }
 const pending = parsePending(
   readFileSync(join(core, "src/test/split-layout-pending.txt"), "utf8"),
 );
-const files = listed.filter(
+const files = suites.filter(
   (file) => process.env.SPLIT_LAYOUT_RUN !== "must-pass" || !pending.has(file),
 );
 if (!files.length) throw new Error("No parity baseline files selected.");

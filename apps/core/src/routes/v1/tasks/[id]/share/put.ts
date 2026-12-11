@@ -5,6 +5,7 @@ import { requireMutableTaskWriteAccess } from "@/helpers/access-control";
 import { badRequest } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
@@ -53,6 +54,22 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     if (task.visibility === TaskVisibility.PRIVATE) {
       throw badRequest("Private tasks cannot be shared publicly");
+    }
+
+    if (!networkUsesSharedSchema()) {
+      const share = await prisma.publicShare.upsert({
+        where: { taskId: id },
+        create: {
+          task: { connect: { id } },
+          allowSearchIndexing,
+          token: crypto.randomUUID(),
+        },
+        update: {
+          allowSearchIndexing,
+        },
+      });
+
+      return ok(c, taskShareSchema.parse(share));
     }
 
     const share = await prisma.publicShare.upsert({

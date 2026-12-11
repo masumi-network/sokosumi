@@ -56,7 +56,7 @@
             "values": ["<funded person>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<funded person's workspace>"]
           },
           {
@@ -207,7 +207,7 @@
             "values": ["<funded person>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<funded person's workspace>"]
           },
           {
@@ -263,7 +263,7 @@
             "values": ["<funded person>", "<time>", "<time>", "1234000000"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"public\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
             "values": [
               "<id 3>",
               "<time>",
@@ -274,23 +274,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"credit_consumption\" (\"id\",\"createdAt\",\"amount\",\"bucketId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5), ($6,$7,$8,$9,$10)",
+            "sql": "INSERT INTO \"public\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
             "values": [
-              "<id 4>",
               "<time>",
-              "617000000",
-              "<bucket expiring first of funded person>",
               "<id 3>",
-              "<id 5>",
-              "<time>",
-              "617000000",
-              "<bucket expiring later of funded person>",
-              "<id 3>"
+              ["<id 4>", "<id 5>"],
+              ["617000000", "617000000"],
+              [
+                "<bucket expiring first of funded person>",
+                "<bucket expiring later of funded person>"
+              ]
             ]
-          },
-          {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
-            "values": ["<id 3>", "1", "0"]
           },
           {
             "sql": "UPDATE \"public\".\"seo_audit_chat_turn\" SET \"transactionId\" = $1 WHERE (\"public\".\"seo_audit_chat_turn\".\"id\" = $2 AND 1=1) RETURNING \"public\".\"seo_audit_chat_turn\".\"id\", \"public\".\"seo_audit_chat_turn\".\"auditId\", \"public\".\"seo_audit_chat_turn\".\"userId\", \"public\".\"seo_audit_chat_turn\".\"visibility\", \"public\".\"seo_audit_chat_turn\".\"idempotencyKey\", \"public\".\"seo_audit_chat_turn\".\"requestHash\", \"public\".\"seo_audit_chat_turn\".\"question\", \"public\".\"seo_audit_chat_turn\".\"response\", \"public\".\"seo_audit_chat_turn\".\"actions\", \"public\".\"seo_audit_chat_turn\".\"scopeSnapshot\", \"public\".\"seo_audit_chat_turn\".\"status\", \"public\".\"seo_audit_chat_turn\".\"model\", \"public\".\"seo_audit_chat_turn\".\"costUsd\", \"public\".\"seo_audit_chat_turn\".\"usage\", \"public\".\"seo_audit_chat_turn\".\"transactionId\", \"public\".\"seo_audit_chat_turn\".\"leaseExpiresAt\", \"public\".\"seo_audit_chat_turn\".\"createdAt\", \"public\".\"seo_audit_chat_turn\".\"completedAt\"",
@@ -327,7 +321,8 @@
         "SELECT \"public\".\"seo_audit\".\"id\", \"public\".\"seo_audit\".\"projectId\", \"public\".\"seo_audit\".\"name\" FROM \"public\".\"seo_audit\" WHERE (\"public\".\"seo_audit\".\"id\" = $1 AND \"public\".\"seo_audit\".\"workspaceId\" = $2 AND \"public\".\"seo_audit\".\"deletedAt\" IS NULL AND \"public\".\"seo_audit\".\"archivedAt\" IS NULL) LIMIT $3 OFFSET $4": 4,
         "SELECT \"public\".\"seo_audit_chat_turn\".\"id\", \"public\".\"seo_audit_chat_turn\".\"auditId\", \"public\".\"seo_audit_chat_turn\".\"userId\", \"public\".\"seo_audit_chat_turn\".\"visibility\", \"public\".\"seo_audit_chat_turn\".\"idempotencyKey\", \"public\".\"seo_audit_chat_turn\".\"requestHash\", \"public\".\"seo_audit_chat_turn\".\"question\", \"public\".\"seo_audit_chat_turn\".\"response\", \"public\".\"seo_audit_chat_turn\".\"actions\", \"public\".\"seo_audit_chat_turn\".\"scopeSnapshot\", \"public\".\"seo_audit_chat_turn\".\"status\", \"public\".\"seo_audit_chat_turn\".\"model\", \"public\".\"seo_audit_chat_turn\".\"costUsd\", \"public\".\"seo_audit_chat_turn\".\"usage\", \"public\".\"seo_audit_chat_turn\".\"transactionId\", \"public\".\"seo_audit_chat_turn\".\"leaseExpiresAt\", \"public\".\"seo_audit_chat_turn\".\"createdAt\", \"public\".\"seo_audit_chat_turn\".\"completedAt\" FROM \"public\".\"seo_audit_chat_turn\" WHERE (\"public\".\"seo_audit_chat_turn\".\"auditId\" = $1 AND \"public\".\"seo_audit_chat_turn\".\"visibility\" = $2 AND \"public\".\"seo_audit_chat_turn\".\"userId\" = $3 AND \"public\".\"seo_audit_chat_turn\".\"status\" = $4 AND \"public\".\"seo_audit_chat_turn\".\"id\" <> $5) ORDER BY \"public\".\"seo_audit_chat_turn\".\"createdAt\" DESC, \"public\".\"seo_audit_chat_turn\".\"id\" DESC LIMIT $6 OFFSET $7": 1,
         "SELECT \"public\".\"task_schedule\".\"id\", \"public\".\"task_schedule\".\"createdAt\", \"public\".\"task_schedule\".\"updatedAt\", \"public\".\"task_schedule\".\"workspaceId\", \"public\".\"task_schedule\".\"organizationId\", \"public\".\"task_schedule\".\"ownerId\", \"public\".\"task_schedule\".\"creatorUserId\", \"public\".\"task_schedule\".\"creatorCoworkerId\", \"public\".\"task_schedule\".\"creatorSokoBotId\", \"public\".\"task_schedule\".\"state\"::text, \"public\".\"task_schedule\".\"expr\", \"public\".\"task_schedule\".\"timezone\", \"public\".\"task_schedule\".\"intervalDays\", \"public\".\"task_schedule\".\"anchorAt\", \"public\".\"task_schedule\".\"ruleEffectiveFrom\", \"public\".\"task_schedule\".\"epochId\", \"public\".\"task_schedule\".\"endsMode\"::text, \"public\".\"task_schedule\".\"endsOn\", \"public\".\"task_schedule\".\"targetRunCount\", \"public\".\"task_schedule\".\"releasedCount\", \"public\".\"task_schedule\".\"nextRunAt\", \"public\".\"task_schedule\".\"revision\", \"public\".\"task_schedule\".\"name\", \"public\".\"task_schedule\".\"description\", \"public\".\"task_schedule\".\"projectId\", \"public\".\"task_schedule\".\"visibility\"::text, \"public\".\"task_schedule\".\"assigneeId\", \"public\".\"task_schedule\".\"assigneeSokoBotId\", \"public\".\"task_schedule\".\"assigneeUserId\" FROM \"public\".\"task_schedule\" WHERE (\"public\".\"task_schedule\".\"workspaceId\" = $1 AND \"public\".\"task_schedule\".\"visibility\" = CAST($2::text AS \"public\".\"TaskVisibility\") AND \"public\".\"task_schedule\".\"description\"::text LIKE ($3 || '%')) ORDER BY \"public\".\"task_schedule\".\"createdAt\" DESC, \"public\".\"task_schedule\".\"id\" DESC LIMIT $4 OFFSET $5": 1,
-        "SELECT \"public\".\"workspace\".\"id\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" = $1 AND \"public\".\"workspace\".\"organizationId\" IS NULL AND (\"public\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $4 OFFSET $5": 4
+        "SELECT \"public\".\"workspace\".\"id\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" = $1 AND \"public\".\"workspace\".\"organizationId\" IS NULL AND (\"public\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $4 OFFSET $5": 4,
+        "SELECT payload->'strategy'->'brandTerms' AS terms FROM \"public\".\"project_seo_observation\" WHERE \"auditId\" = $1::uuid AND \"projectId\" IS NULL AND \"ownerId\" IS NULL AND kind = 'audit_full' AND jsonb_typeof(payload->'strategy'->'brandTerms') = 'array' ORDER BY \"observedAt\" DESC, \"createdAt\" DESC, id DESC LIMIT 1": 1
       }
     },
     "rows": {
@@ -480,7 +475,7 @@
             "values": ["<funded Organization's member>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<funded Organization's workspace>"]
           },
           {
@@ -493,11 +488,11 @@
             ]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<funded Organization's workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<funded Organization's Project>",
               "<funded Organization's workspace>"
@@ -526,7 +521,7 @@
             "values": ["<funded Organization>", "active", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"id\" DESC OFFSET $8",
             "values": [
               "<funded Organization>",
               "active",
@@ -539,7 +534,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
             "values": [
               "<funded Organization>",
               "active",
@@ -643,7 +638,7 @@
             "values": ["<funded Organization>", "active", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"id\" DESC OFFSET $8",
             "values": [
               "<funded Organization>",
               "active",
@@ -656,7 +651,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
             "values": [
               "<funded Organization>",
               "active",
@@ -708,7 +703,7 @@
             "values": ["<funded Organization>", "active", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"id\" DESC OFFSET $8",
             "values": [
               "<funded Organization>",
               "active",
@@ -721,7 +716,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
             "values": [
               "<funded Organization>",
               "active",
@@ -805,7 +800,7 @@
             "values": ["<funded Organization's member>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<funded Organization's workspace>"]
           },
           {
@@ -818,11 +813,11 @@
             ]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<funded Organization's workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<funded Organization's Project>",
               "<funded Organization's workspace>"
@@ -851,7 +846,7 @@
             "values": ["<funded Organization>", "active", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"id\" DESC OFFSET $8",
             "values": [
               "<funded Organization>",
               "active",
@@ -864,7 +859,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
             "values": [
               "<funded Organization>",
               "active",
@@ -932,7 +927,7 @@
             "values": ["<funded Organization>", "active", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"id\" DESC OFFSET $8",
             "values": [
               "<funded Organization>",
               "active",
@@ -945,7 +940,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
             "values": [
               "<funded Organization>",
               "active",
@@ -981,7 +976,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"public\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
             "values": [
               "<id 3>",
               "<time>",
@@ -992,28 +987,18 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"credit_consumption\" (\"id\",\"createdAt\",\"amount\",\"bucketId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5), ($6,$7,$8,$9,$10), ($11,$12,$13,$14,$15)",
+            "sql": "INSERT INTO \"public\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
             "values": [
-              "<id 4>",
               "<time>",
-              "308500000",
-              "<bucket Project credits of funded Organization>",
               "<id 3>",
-              "<id 5>",
-              "<time>",
-              "617000000",
-              "<bucket pool soon of funded Organization>",
-              "<id 3>",
-              "<id 6>",
-              "<time>",
-              "308500000",
-              "<bucket pool later of funded Organization>",
-              "<id 3>"
+              ["<id 4>", "<id 5>", "<id 6>"],
+              ["308500000", "617000000", "308500000"],
+              [
+                "<bucket Project credits of funded Organization>",
+                "<bucket pool soon of funded Organization>",
+                "<bucket pool later of funded Organization>"
+              ]
             ]
-          },
-          {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
-            "values": ["<id 3>", "1", "0"]
           },
           {
             "sql": "UPDATE \"public\".\"seo_audit_chat_turn\" SET \"transactionId\" = $1 WHERE (\"public\".\"seo_audit_chat_turn\".\"id\" = $2 AND 1=1) RETURNING \"public\".\"seo_audit_chat_turn\".\"id\", \"public\".\"seo_audit_chat_turn\".\"auditId\", \"public\".\"seo_audit_chat_turn\".\"userId\", \"public\".\"seo_audit_chat_turn\".\"visibility\", \"public\".\"seo_audit_chat_turn\".\"idempotencyKey\", \"public\".\"seo_audit_chat_turn\".\"requestHash\", \"public\".\"seo_audit_chat_turn\".\"question\", \"public\".\"seo_audit_chat_turn\".\"response\", \"public\".\"seo_audit_chat_turn\".\"actions\", \"public\".\"seo_audit_chat_turn\".\"scopeSnapshot\", \"public\".\"seo_audit_chat_turn\".\"status\", \"public\".\"seo_audit_chat_turn\".\"model\", \"public\".\"seo_audit_chat_turn\".\"costUsd\", \"public\".\"seo_audit_chat_turn\".\"usage\", \"public\".\"seo_audit_chat_turn\".\"transactionId\", \"public\".\"seo_audit_chat_turn\".\"leaseExpiresAt\", \"public\".\"seo_audit_chat_turn\".\"createdAt\", \"public\".\"seo_audit_chat_turn\".\"completedAt\"",
@@ -1053,11 +1038,13 @@
         "SELECT \"public\".\"project_seo_scope\".\"id\", \"public\".\"project_seo_scope\".\"projectId\", \"public\".\"project_seo_scope\".\"auditId\", \"public\".\"project_seo_scope\".\"name\", \"public\".\"project_seo_scope\".\"pageIds\", \"public\".\"project_seo_scope\".\"version\", \"public\".\"project_seo_scope\".\"createdAt\", \"public\".\"project_seo_scope\".\"updatedAt\" FROM \"public\".\"project_seo_scope\" WHERE (\"public\".\"project_seo_scope\".\"auditId\" = $1 AND \"public\".\"project_seo_scope\".\"projectId\" IS NULL) ORDER BY \"public\".\"project_seo_scope\".\"createdAt\" ASC OFFSET $2": 1,
         "SELECT \"public\".\"seo_audit\".\"id\", \"public\".\"seo_audit\".\"projectId\", \"public\".\"seo_audit\".\"name\" FROM \"public\".\"seo_audit\" WHERE (\"public\".\"seo_audit\".\"id\" = $1 AND \"public\".\"seo_audit\".\"workspaceId\" = $2 AND \"public\".\"seo_audit\".\"deletedAt\" IS NULL AND \"public\".\"seo_audit\".\"archivedAt\" IS NULL) LIMIT $3 OFFSET $4": 4,
         "SELECT \"public\".\"seo_audit_chat_turn\".\"id\", \"public\".\"seo_audit_chat_turn\".\"auditId\", \"public\".\"seo_audit_chat_turn\".\"userId\", \"public\".\"seo_audit_chat_turn\".\"visibility\", \"public\".\"seo_audit_chat_turn\".\"idempotencyKey\", \"public\".\"seo_audit_chat_turn\".\"requestHash\", \"public\".\"seo_audit_chat_turn\".\"question\", \"public\".\"seo_audit_chat_turn\".\"response\", \"public\".\"seo_audit_chat_turn\".\"actions\", \"public\".\"seo_audit_chat_turn\".\"scopeSnapshot\", \"public\".\"seo_audit_chat_turn\".\"status\", \"public\".\"seo_audit_chat_turn\".\"model\", \"public\".\"seo_audit_chat_turn\".\"costUsd\", \"public\".\"seo_audit_chat_turn\".\"usage\", \"public\".\"seo_audit_chat_turn\".\"transactionId\", \"public\".\"seo_audit_chat_turn\".\"leaseExpiresAt\", \"public\".\"seo_audit_chat_turn\".\"createdAt\", \"public\".\"seo_audit_chat_turn\".\"completedAt\" FROM \"public\".\"seo_audit_chat_turn\" WHERE (\"public\".\"seo_audit_chat_turn\".\"auditId\" = $1 AND \"public\".\"seo_audit_chat_turn\".\"visibility\" = $2 AND \"public\".\"seo_audit_chat_turn\".\"status\" = $3 AND \"public\".\"seo_audit_chat_turn\".\"id\" <> $4) ORDER BY \"public\".\"seo_audit_chat_turn\".\"createdAt\" DESC, \"public\".\"seo_audit_chat_turn\".\"id\" DESC LIMIT $5 OFFSET $6": 1,
-        "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC OFFSET $8": 4,
-        "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8": 4,
+        "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"id\" DESC OFFSET $8": 4,
+        "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8": 4,
         "SELECT \"public\".\"task_schedule\".\"id\", \"public\".\"task_schedule\".\"createdAt\", \"public\".\"task_schedule\".\"updatedAt\", \"public\".\"task_schedule\".\"workspaceId\", \"public\".\"task_schedule\".\"organizationId\", \"public\".\"task_schedule\".\"ownerId\", \"public\".\"task_schedule\".\"creatorUserId\", \"public\".\"task_schedule\".\"creatorCoworkerId\", \"public\".\"task_schedule\".\"creatorSokoBotId\", \"public\".\"task_schedule\".\"state\"::text, \"public\".\"task_schedule\".\"expr\", \"public\".\"task_schedule\".\"timezone\", \"public\".\"task_schedule\".\"intervalDays\", \"public\".\"task_schedule\".\"anchorAt\", \"public\".\"task_schedule\".\"ruleEffectiveFrom\", \"public\".\"task_schedule\".\"epochId\", \"public\".\"task_schedule\".\"endsMode\"::text, \"public\".\"task_schedule\".\"endsOn\", \"public\".\"task_schedule\".\"targetRunCount\", \"public\".\"task_schedule\".\"releasedCount\", \"public\".\"task_schedule\".\"nextRunAt\", \"public\".\"task_schedule\".\"revision\", \"public\".\"task_schedule\".\"name\", \"public\".\"task_schedule\".\"description\", \"public\".\"task_schedule\".\"projectId\", \"public\".\"task_schedule\".\"visibility\"::text, \"public\".\"task_schedule\".\"assigneeId\", \"public\".\"task_schedule\".\"assigneeSokoBotId\", \"public\".\"task_schedule\".\"assigneeUserId\" FROM \"public\".\"task_schedule\" WHERE (\"public\".\"task_schedule\".\"workspaceId\" = $1 AND \"public\".\"task_schedule\".\"visibility\" = CAST($2::text AS \"public\".\"TaskVisibility\") AND \"public\".\"task_schedule\".\"description\"::text LIKE ($3 || '%')) ORDER BY \"public\".\"task_schedule\".\"createdAt\" DESC, \"public\".\"task_schedule\".\"id\" DESC LIMIT $4 OFFSET $5": 1,
+        "SELECT \"public\".\"tracked_competitor\".\"id\", \"public\".\"tracked_competitor\".\"memberEditedAt\", \"public\".\"tracked_competitor\".\"createdAt\", \"public\".\"tracked_competitor\".\"projectId\", \"public\".\"tracked_competitor\".\"name\", \"public\".\"tracked_competitor\".\"websiteUrl\", \"public\".\"tracked_competitor\".\"pricingUrl\", \"public\".\"tracked_competitor\".\"instagramHandle\", \"public\".\"tracked_competitor\".\"facebookHandle\", \"public\".\"tracked_competitor\".\"source\"::text FROM \"public\".\"tracked_competitor\" WHERE (\"public\".\"tracked_competitor\".\"projectId\" = $1 AND \"public\".\"tracked_competitor\".\"removedAt\" IS NULL) ORDER BY \"public\".\"tracked_competitor\".\"createdAt\" ASC, \"public\".\"tracked_competitor\".\"id\" ASC OFFSET $2": 1,
         "SELECT \"public\".\"workspace\".\"id\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" = $1 AND \"public\".\"workspace\".\"organizationId\" = $2 AND (\"public\".\"workspace\".\"userId\" = $3 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $4 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $5 OFFSET $6": 4,
-        "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2": 4
+        "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2": 4,
+        "SELECT payload->'strategy'->'brandTerms' AS terms FROM \"public\".\"project_seo_observation\" WHERE \"auditId\" = $1::uuid AND \"projectId\" IS NULL AND \"ownerId\" IS NULL AND kind = 'audit_full' AND jsonb_typeof(payload->'strategy'->'brandTerms') = 'array' ORDER BY \"observedAt\" DESC, \"createdAt\" DESC, id DESC LIMIT 1": 1
       }
     },
     "rows": {
@@ -1228,7 +1215,7 @@
             "values": ["<free reply person>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<free reply person's workspace>"]
           },
           {
@@ -1382,7 +1369,7 @@
             "values": ["<free reply person>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<free reply person's workspace>"]
           },
           {
@@ -1441,7 +1428,7 @@
             "values": ["<free reply person>", "<time>", "<time>", "1000000000"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"public\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
             "values": [
               "<id 3>",
               "<time>",
@@ -1452,23 +1439,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"credit_consumption\" (\"id\",\"createdAt\",\"amount\",\"bucketId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5), ($6,$7,$8,$9,$10)",
+            "sql": "INSERT INTO \"public\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
             "values": [
-              "<id 4>",
               "<time>",
-              "500000000",
-              "<bucket expiring first of free reply person>",
               "<id 3>",
-              "<id 5>",
-              "<time>",
-              "500000000",
-              "<bucket expiring later of free reply person>",
-              "<id 3>"
+              ["<id 4>", "<id 5>"],
+              ["500000000", "500000000"],
+              [
+                "<bucket expiring first of free reply person>",
+                "<bucket expiring later of free reply person>"
+              ]
             ]
-          },
-          {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
-            "values": ["<id 3>", "1", "0"]
           },
           {
             "sql": "UPDATE \"public\".\"seo_audit_chat_turn\" SET \"transactionId\" = $1 WHERE (\"public\".\"seo_audit_chat_turn\".\"id\" = $2 AND 1=1) RETURNING \"public\".\"seo_audit_chat_turn\".\"id\", \"public\".\"seo_audit_chat_turn\".\"auditId\", \"public\".\"seo_audit_chat_turn\".\"userId\", \"public\".\"seo_audit_chat_turn\".\"visibility\", \"public\".\"seo_audit_chat_turn\".\"idempotencyKey\", \"public\".\"seo_audit_chat_turn\".\"requestHash\", \"public\".\"seo_audit_chat_turn\".\"question\", \"public\".\"seo_audit_chat_turn\".\"response\", \"public\".\"seo_audit_chat_turn\".\"actions\", \"public\".\"seo_audit_chat_turn\".\"scopeSnapshot\", \"public\".\"seo_audit_chat_turn\".\"status\", \"public\".\"seo_audit_chat_turn\".\"model\", \"public\".\"seo_audit_chat_turn\".\"costUsd\", \"public\".\"seo_audit_chat_turn\".\"usage\", \"public\".\"seo_audit_chat_turn\".\"transactionId\", \"public\".\"seo_audit_chat_turn\".\"leaseExpiresAt\", \"public\".\"seo_audit_chat_turn\".\"createdAt\", \"public\".\"seo_audit_chat_turn\".\"completedAt\"",
@@ -1505,7 +1486,8 @@
         "SELECT \"public\".\"seo_audit\".\"id\", \"public\".\"seo_audit\".\"projectId\", \"public\".\"seo_audit\".\"name\" FROM \"public\".\"seo_audit\" WHERE (\"public\".\"seo_audit\".\"id\" = $1 AND \"public\".\"seo_audit\".\"workspaceId\" = $2 AND \"public\".\"seo_audit\".\"deletedAt\" IS NULL AND \"public\".\"seo_audit\".\"archivedAt\" IS NULL) LIMIT $3 OFFSET $4": 4,
         "SELECT \"public\".\"seo_audit_chat_turn\".\"id\", \"public\".\"seo_audit_chat_turn\".\"auditId\", \"public\".\"seo_audit_chat_turn\".\"userId\", \"public\".\"seo_audit_chat_turn\".\"visibility\", \"public\".\"seo_audit_chat_turn\".\"idempotencyKey\", \"public\".\"seo_audit_chat_turn\".\"requestHash\", \"public\".\"seo_audit_chat_turn\".\"question\", \"public\".\"seo_audit_chat_turn\".\"response\", \"public\".\"seo_audit_chat_turn\".\"actions\", \"public\".\"seo_audit_chat_turn\".\"scopeSnapshot\", \"public\".\"seo_audit_chat_turn\".\"status\", \"public\".\"seo_audit_chat_turn\".\"model\", \"public\".\"seo_audit_chat_turn\".\"costUsd\", \"public\".\"seo_audit_chat_turn\".\"usage\", \"public\".\"seo_audit_chat_turn\".\"transactionId\", \"public\".\"seo_audit_chat_turn\".\"leaseExpiresAt\", \"public\".\"seo_audit_chat_turn\".\"createdAt\", \"public\".\"seo_audit_chat_turn\".\"completedAt\" FROM \"public\".\"seo_audit_chat_turn\" WHERE (\"public\".\"seo_audit_chat_turn\".\"auditId\" = $1 AND \"public\".\"seo_audit_chat_turn\".\"visibility\" = $2 AND \"public\".\"seo_audit_chat_turn\".\"userId\" = $3 AND \"public\".\"seo_audit_chat_turn\".\"status\" = $4 AND \"public\".\"seo_audit_chat_turn\".\"id\" <> $5) ORDER BY \"public\".\"seo_audit_chat_turn\".\"createdAt\" DESC, \"public\".\"seo_audit_chat_turn\".\"id\" DESC LIMIT $6 OFFSET $7": 1,
         "SELECT \"public\".\"task_schedule\".\"id\", \"public\".\"task_schedule\".\"createdAt\", \"public\".\"task_schedule\".\"updatedAt\", \"public\".\"task_schedule\".\"workspaceId\", \"public\".\"task_schedule\".\"organizationId\", \"public\".\"task_schedule\".\"ownerId\", \"public\".\"task_schedule\".\"creatorUserId\", \"public\".\"task_schedule\".\"creatorCoworkerId\", \"public\".\"task_schedule\".\"creatorSokoBotId\", \"public\".\"task_schedule\".\"state\"::text, \"public\".\"task_schedule\".\"expr\", \"public\".\"task_schedule\".\"timezone\", \"public\".\"task_schedule\".\"intervalDays\", \"public\".\"task_schedule\".\"anchorAt\", \"public\".\"task_schedule\".\"ruleEffectiveFrom\", \"public\".\"task_schedule\".\"epochId\", \"public\".\"task_schedule\".\"endsMode\"::text, \"public\".\"task_schedule\".\"endsOn\", \"public\".\"task_schedule\".\"targetRunCount\", \"public\".\"task_schedule\".\"releasedCount\", \"public\".\"task_schedule\".\"nextRunAt\", \"public\".\"task_schedule\".\"revision\", \"public\".\"task_schedule\".\"name\", \"public\".\"task_schedule\".\"description\", \"public\".\"task_schedule\".\"projectId\", \"public\".\"task_schedule\".\"visibility\"::text, \"public\".\"task_schedule\".\"assigneeId\", \"public\".\"task_schedule\".\"assigneeSokoBotId\", \"public\".\"task_schedule\".\"assigneeUserId\" FROM \"public\".\"task_schedule\" WHERE (\"public\".\"task_schedule\".\"workspaceId\" = $1 AND \"public\".\"task_schedule\".\"visibility\" = CAST($2::text AS \"public\".\"TaskVisibility\") AND \"public\".\"task_schedule\".\"description\"::text LIKE ($3 || '%')) ORDER BY \"public\".\"task_schedule\".\"createdAt\" DESC, \"public\".\"task_schedule\".\"id\" DESC LIMIT $4 OFFSET $5": 1,
-        "SELECT \"public\".\"workspace\".\"id\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" = $1 AND \"public\".\"workspace\".\"organizationId\" IS NULL AND (\"public\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $4 OFFSET $5": 4
+        "SELECT \"public\".\"workspace\".\"id\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" = $1 AND \"public\".\"workspace\".\"organizationId\" IS NULL AND (\"public\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $4 OFFSET $5": 4,
+        "SELECT payload->'strategy'->'brandTerms' AS terms FROM \"public\".\"project_seo_observation\" WHERE \"auditId\" = $1::uuid AND \"projectId\" IS NULL AND \"ownerId\" IS NULL AND kind = 'audit_full' AND jsonb_typeof(payload->'strategy'->'brandTerms') = 'array' ORDER BY \"observedAt\" DESC, \"createdAt\" DESC, id DESC LIMIT 1": 1
       }
     },
     "rows": {
@@ -1658,7 +1640,7 @@
             "values": ["<replaying person>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<replaying person's workspace>"]
           },
           {
@@ -1732,7 +1714,8 @@
         "SELECT \"public\".\"project_seo_scope\".\"id\", \"public\".\"project_seo_scope\".\"projectId\", \"public\".\"project_seo_scope\".\"auditId\", \"public\".\"project_seo_scope\".\"name\", \"public\".\"project_seo_scope\".\"pageIds\", \"public\".\"project_seo_scope\".\"version\", \"public\".\"project_seo_scope\".\"createdAt\", \"public\".\"project_seo_scope\".\"updatedAt\" FROM \"public\".\"project_seo_scope\" WHERE (\"public\".\"project_seo_scope\".\"auditId\" = $1 AND \"public\".\"project_seo_scope\".\"projectId\" IS NULL) ORDER BY \"public\".\"project_seo_scope\".\"createdAt\" ASC OFFSET $2": 1,
         "SELECT \"public\".\"seo_audit\".\"id\", \"public\".\"seo_audit\".\"projectId\", \"public\".\"seo_audit\".\"name\" FROM \"public\".\"seo_audit\" WHERE (\"public\".\"seo_audit\".\"id\" = $1 AND \"public\".\"seo_audit\".\"workspaceId\" = $2 AND \"public\".\"seo_audit\".\"deletedAt\" IS NULL AND \"public\".\"seo_audit\".\"archivedAt\" IS NULL) LIMIT $3 OFFSET $4": 4,
         "SELECT \"public\".\"task_schedule\".\"id\", \"public\".\"task_schedule\".\"createdAt\", \"public\".\"task_schedule\".\"updatedAt\", \"public\".\"task_schedule\".\"workspaceId\", \"public\".\"task_schedule\".\"organizationId\", \"public\".\"task_schedule\".\"ownerId\", \"public\".\"task_schedule\".\"creatorUserId\", \"public\".\"task_schedule\".\"creatorCoworkerId\", \"public\".\"task_schedule\".\"creatorSokoBotId\", \"public\".\"task_schedule\".\"state\"::text, \"public\".\"task_schedule\".\"expr\", \"public\".\"task_schedule\".\"timezone\", \"public\".\"task_schedule\".\"intervalDays\", \"public\".\"task_schedule\".\"anchorAt\", \"public\".\"task_schedule\".\"ruleEffectiveFrom\", \"public\".\"task_schedule\".\"epochId\", \"public\".\"task_schedule\".\"endsMode\"::text, \"public\".\"task_schedule\".\"endsOn\", \"public\".\"task_schedule\".\"targetRunCount\", \"public\".\"task_schedule\".\"releasedCount\", \"public\".\"task_schedule\".\"nextRunAt\", \"public\".\"task_schedule\".\"revision\", \"public\".\"task_schedule\".\"name\", \"public\".\"task_schedule\".\"description\", \"public\".\"task_schedule\".\"projectId\", \"public\".\"task_schedule\".\"visibility\"::text, \"public\".\"task_schedule\".\"assigneeId\", \"public\".\"task_schedule\".\"assigneeSokoBotId\", \"public\".\"task_schedule\".\"assigneeUserId\" FROM \"public\".\"task_schedule\" WHERE (\"public\".\"task_schedule\".\"workspaceId\" = $1 AND \"public\".\"task_schedule\".\"visibility\" = CAST($2::text AS \"public\".\"TaskVisibility\") AND \"public\".\"task_schedule\".\"description\"::text LIKE ($3 || '%')) ORDER BY \"public\".\"task_schedule\".\"createdAt\" DESC, \"public\".\"task_schedule\".\"id\" DESC LIMIT $4 OFFSET $5": 1,
-        "SELECT \"public\".\"workspace\".\"id\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" = $1 AND \"public\".\"workspace\".\"organizationId\" IS NULL AND (\"public\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $4 OFFSET $5": 4
+        "SELECT \"public\".\"workspace\".\"id\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" = $1 AND \"public\".\"workspace\".\"organizationId\" IS NULL AND (\"public\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $4 OFFSET $5": 4,
+        "SELECT payload->'strategy'->'brandTerms' AS terms FROM \"public\".\"project_seo_observation\" WHERE \"auditId\" = $1::uuid AND \"projectId\" IS NULL AND \"ownerId\" IS NULL AND kind = 'audit_full' AND jsonb_typeof(payload->'strategy'->'brandTerms') = 'array' ORDER BY \"observedAt\" DESC, \"createdAt\" DESC, id DESC LIMIT 1": 1
       }
     },
     "rows": {
@@ -1854,7 +1837,7 @@
             "values": ["<drained person>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<drained person's workspace>"]
           },
           {
@@ -2008,7 +1991,7 @@
             "values": ["<drained person>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<drained person's workspace>"]
           },
           {
@@ -2086,6 +2069,7 @@
         "SELECT \"public\".\"seo_audit_chat_turn\".\"id\", \"public\".\"seo_audit_chat_turn\".\"auditId\", \"public\".\"seo_audit_chat_turn\".\"userId\", \"public\".\"seo_audit_chat_turn\".\"visibility\", \"public\".\"seo_audit_chat_turn\".\"idempotencyKey\", \"public\".\"seo_audit_chat_turn\".\"requestHash\", \"public\".\"seo_audit_chat_turn\".\"question\", \"public\".\"seo_audit_chat_turn\".\"response\", \"public\".\"seo_audit_chat_turn\".\"actions\", \"public\".\"seo_audit_chat_turn\".\"scopeSnapshot\", \"public\".\"seo_audit_chat_turn\".\"status\", \"public\".\"seo_audit_chat_turn\".\"model\", \"public\".\"seo_audit_chat_turn\".\"costUsd\", \"public\".\"seo_audit_chat_turn\".\"usage\", \"public\".\"seo_audit_chat_turn\".\"transactionId\", \"public\".\"seo_audit_chat_turn\".\"leaseExpiresAt\", \"public\".\"seo_audit_chat_turn\".\"createdAt\", \"public\".\"seo_audit_chat_turn\".\"completedAt\" FROM \"public\".\"seo_audit_chat_turn\" WHERE (\"public\".\"seo_audit_chat_turn\".\"auditId\" = $1 AND \"public\".\"seo_audit_chat_turn\".\"visibility\" = $2 AND \"public\".\"seo_audit_chat_turn\".\"userId\" = $3 AND \"public\".\"seo_audit_chat_turn\".\"status\" = $4 AND \"public\".\"seo_audit_chat_turn\".\"id\" <> $5) ORDER BY \"public\".\"seo_audit_chat_turn\".\"createdAt\" DESC, \"public\".\"seo_audit_chat_turn\".\"id\" DESC LIMIT $6 OFFSET $7": 1,
         "SELECT \"public\".\"task_schedule\".\"id\", \"public\".\"task_schedule\".\"createdAt\", \"public\".\"task_schedule\".\"updatedAt\", \"public\".\"task_schedule\".\"workspaceId\", \"public\".\"task_schedule\".\"organizationId\", \"public\".\"task_schedule\".\"ownerId\", \"public\".\"task_schedule\".\"creatorUserId\", \"public\".\"task_schedule\".\"creatorCoworkerId\", \"public\".\"task_schedule\".\"creatorSokoBotId\", \"public\".\"task_schedule\".\"state\"::text, \"public\".\"task_schedule\".\"expr\", \"public\".\"task_schedule\".\"timezone\", \"public\".\"task_schedule\".\"intervalDays\", \"public\".\"task_schedule\".\"anchorAt\", \"public\".\"task_schedule\".\"ruleEffectiveFrom\", \"public\".\"task_schedule\".\"epochId\", \"public\".\"task_schedule\".\"endsMode\"::text, \"public\".\"task_schedule\".\"endsOn\", \"public\".\"task_schedule\".\"targetRunCount\", \"public\".\"task_schedule\".\"releasedCount\", \"public\".\"task_schedule\".\"nextRunAt\", \"public\".\"task_schedule\".\"revision\", \"public\".\"task_schedule\".\"name\", \"public\".\"task_schedule\".\"description\", \"public\".\"task_schedule\".\"projectId\", \"public\".\"task_schedule\".\"visibility\"::text, \"public\".\"task_schedule\".\"assigneeId\", \"public\".\"task_schedule\".\"assigneeSokoBotId\", \"public\".\"task_schedule\".\"assigneeUserId\" FROM \"public\".\"task_schedule\" WHERE (\"public\".\"task_schedule\".\"workspaceId\" = $1 AND \"public\".\"task_schedule\".\"visibility\" = CAST($2::text AS \"public\".\"TaskVisibility\") AND \"public\".\"task_schedule\".\"description\"::text LIKE ($3 || '%')) ORDER BY \"public\".\"task_schedule\".\"createdAt\" DESC, \"public\".\"task_schedule\".\"id\" DESC LIMIT $4 OFFSET $5": 1,
         "SELECT \"public\".\"workspace\".\"id\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" = $1 AND \"public\".\"workspace\".\"organizationId\" IS NULL AND (\"public\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $4 OFFSET $5": 4,
+        "SELECT payload->'strategy'->'brandTerms' AS terms FROM \"public\".\"project_seo_observation\" WHERE \"auditId\" = $1::uuid AND \"projectId\" IS NULL AND \"ownerId\" IS NULL AND kind = 'audit_full' AND jsonb_typeof(payload->'strategy'->'brandTerms') = 'array' ORDER BY \"observedAt\" DESC, \"createdAt\" DESC, id DESC LIMIT 1": 1,
         "UPDATE \"public\".\"credit_bucket\" SET \"amount\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"credit_bucket\".\"id\" = $3 AND 1=1) RETURNING \"public\".\"credit_bucket\".\"id\", \"public\".\"credit_bucket\".\"createdAt\", \"public\".\"credit_bucket\".\"updatedAt\", \"public\".\"credit_bucket\".\"amount\", \"public\".\"credit_bucket\".\"expiresAt\", \"public\".\"credit_bucket\".\"activatesAt\", \"public\".\"credit_bucket\".\"referenceId\", \"public\".\"credit_bucket\".\"referenceType\"::text, \"public\".\"credit_bucket\".\"referenceNote\", \"public\".\"credit_bucket\".\"sourceTransactionId\", \"public\".\"credit_bucket\".\"userId\", \"public\".\"credit_bucket\".\"organizationId\", \"public\".\"credit_bucket\".\"projectId\"": 1,
         "UPDATE \"public\".\"seo_audit_chat_turn\" SET \"status\" = $1, \"completedAt\" = $2, \"costUsd\" = $3 WHERE (\"public\".\"seo_audit_chat_turn\".\"id\" = $4 AND \"public\".\"seo_audit_chat_turn\".\"userId\" = $5 AND \"public\".\"seo_audit_chat_turn\".\"auditId\" = $6 AND \"public\".\"seo_audit_chat_turn\".\"status\" IN ($7,$8))": 1
       }
@@ -2203,7 +2187,7 @@
             "values": ["<first wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<first wins's workspace>"]
           },
           {
@@ -2372,7 +2356,7 @@
             "values": ["<first wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<first wins's workspace>"]
           },
           {
@@ -2526,7 +2510,7 @@
             "values": ["<first wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<first wins's workspace>"]
           },
           {
@@ -2582,7 +2566,7 @@
             "values": ["<first wins>", "<time>", "<time>", "1234000000"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"public\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
             "values": [
               "<id 5>",
               "<time>",
@@ -2593,18 +2577,14 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"credit_consumption\" (\"id\",\"createdAt\",\"amount\",\"bucketId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5)",
+            "sql": "INSERT INTO \"public\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
             "values": [
-              "<id 6>",
               "<time>",
-              "1234000000",
-              "<bucket only bucket of first wins>",
-              "<id 5>"
+              "<id 5>",
+              ["<id 6>"],
+              ["1234000000"],
+              ["<bucket only bucket of first wins>"]
             ]
-          },
-          {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
-            "values": ["<id 5>", "1", "0"]
           },
           {
             "sql": "UPDATE \"public\".\"seo_audit_chat_turn\" SET \"transactionId\" = $1 WHERE (\"public\".\"seo_audit_chat_turn\".\"id\" = $2 AND 1=1) RETURNING \"public\".\"seo_audit_chat_turn\".\"id\", \"public\".\"seo_audit_chat_turn\".\"auditId\", \"public\".\"seo_audit_chat_turn\".\"userId\", \"public\".\"seo_audit_chat_turn\".\"visibility\", \"public\".\"seo_audit_chat_turn\".\"idempotencyKey\", \"public\".\"seo_audit_chat_turn\".\"requestHash\", \"public\".\"seo_audit_chat_turn\".\"question\", \"public\".\"seo_audit_chat_turn\".\"response\", \"public\".\"seo_audit_chat_turn\".\"actions\", \"public\".\"seo_audit_chat_turn\".\"scopeSnapshot\", \"public\".\"seo_audit_chat_turn\".\"status\", \"public\".\"seo_audit_chat_turn\".\"model\", \"public\".\"seo_audit_chat_turn\".\"costUsd\", \"public\".\"seo_audit_chat_turn\".\"usage\", \"public\".\"seo_audit_chat_turn\".\"transactionId\", \"public\".\"seo_audit_chat_turn\".\"leaseExpiresAt\", \"public\".\"seo_audit_chat_turn\".\"createdAt\", \"public\".\"seo_audit_chat_turn\".\"completedAt\"",
@@ -2641,7 +2621,7 @@
             "values": ["<first wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<first wins's workspace>"]
           },
           {
@@ -2718,7 +2698,7 @@
             "values": ["<first wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<first wins's workspace>"]
           },
           {
@@ -2796,6 +2776,7 @@
         "SELECT \"public\".\"seo_audit_chat_turn\".\"id\", \"public\".\"seo_audit_chat_turn\".\"auditId\", \"public\".\"seo_audit_chat_turn\".\"userId\", \"public\".\"seo_audit_chat_turn\".\"visibility\", \"public\".\"seo_audit_chat_turn\".\"idempotencyKey\", \"public\".\"seo_audit_chat_turn\".\"requestHash\", \"public\".\"seo_audit_chat_turn\".\"question\", \"public\".\"seo_audit_chat_turn\".\"response\", \"public\".\"seo_audit_chat_turn\".\"actions\", \"public\".\"seo_audit_chat_turn\".\"scopeSnapshot\", \"public\".\"seo_audit_chat_turn\".\"status\", \"public\".\"seo_audit_chat_turn\".\"model\", \"public\".\"seo_audit_chat_turn\".\"costUsd\", \"public\".\"seo_audit_chat_turn\".\"usage\", \"public\".\"seo_audit_chat_turn\".\"transactionId\", \"public\".\"seo_audit_chat_turn\".\"leaseExpiresAt\", \"public\".\"seo_audit_chat_turn\".\"createdAt\", \"public\".\"seo_audit_chat_turn\".\"completedAt\" FROM \"public\".\"seo_audit_chat_turn\" WHERE (\"public\".\"seo_audit_chat_turn\".\"auditId\" = $1 AND \"public\".\"seo_audit_chat_turn\".\"visibility\" = $2 AND \"public\".\"seo_audit_chat_turn\".\"userId\" = $3 AND \"public\".\"seo_audit_chat_turn\".\"status\" = $4 AND \"public\".\"seo_audit_chat_turn\".\"id\" <> $5) ORDER BY \"public\".\"seo_audit_chat_turn\".\"createdAt\" DESC, \"public\".\"seo_audit_chat_turn\".\"id\" DESC LIMIT $6 OFFSET $7": 2,
         "SELECT \"public\".\"task_schedule\".\"id\", \"public\".\"task_schedule\".\"createdAt\", \"public\".\"task_schedule\".\"updatedAt\", \"public\".\"task_schedule\".\"workspaceId\", \"public\".\"task_schedule\".\"organizationId\", \"public\".\"task_schedule\".\"ownerId\", \"public\".\"task_schedule\".\"creatorUserId\", \"public\".\"task_schedule\".\"creatorCoworkerId\", \"public\".\"task_schedule\".\"creatorSokoBotId\", \"public\".\"task_schedule\".\"state\"::text, \"public\".\"task_schedule\".\"expr\", \"public\".\"task_schedule\".\"timezone\", \"public\".\"task_schedule\".\"intervalDays\", \"public\".\"task_schedule\".\"anchorAt\", \"public\".\"task_schedule\".\"ruleEffectiveFrom\", \"public\".\"task_schedule\".\"epochId\", \"public\".\"task_schedule\".\"endsMode\"::text, \"public\".\"task_schedule\".\"endsOn\", \"public\".\"task_schedule\".\"targetRunCount\", \"public\".\"task_schedule\".\"releasedCount\", \"public\".\"task_schedule\".\"nextRunAt\", \"public\".\"task_schedule\".\"revision\", \"public\".\"task_schedule\".\"name\", \"public\".\"task_schedule\".\"description\", \"public\".\"task_schedule\".\"projectId\", \"public\".\"task_schedule\".\"visibility\"::text, \"public\".\"task_schedule\".\"assigneeId\", \"public\".\"task_schedule\".\"assigneeSokoBotId\", \"public\".\"task_schedule\".\"assigneeUserId\" FROM \"public\".\"task_schedule\" WHERE (\"public\".\"task_schedule\".\"workspaceId\" = $1 AND \"public\".\"task_schedule\".\"visibility\" = CAST($2::text AS \"public\".\"TaskVisibility\") AND \"public\".\"task_schedule\".\"description\"::text LIKE ($3 || '%')) ORDER BY \"public\".\"task_schedule\".\"createdAt\" DESC, \"public\".\"task_schedule\".\"id\" DESC LIMIT $4 OFFSET $5": 2,
         "SELECT \"public\".\"workspace\".\"id\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" = $1 AND \"public\".\"workspace\".\"organizationId\" IS NULL AND (\"public\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $4 OFFSET $5": 8,
+        "SELECT payload->'strategy'->'brandTerms' AS terms FROM \"public\".\"project_seo_observation\" WHERE \"auditId\" = $1::uuid AND \"projectId\" IS NULL AND \"ownerId\" IS NULL AND kind = 'audit_full' AND jsonb_typeof(payload->'strategy'->'brandTerms') = 'array' ORDER BY \"observedAt\" DESC, \"createdAt\" DESC, id DESC LIMIT 1": 2,
         "UPDATE \"public\".\"seo_audit_chat_turn\" SET \"status\" = $1, \"completedAt\" = $2, \"costUsd\" = $3 WHERE (\"public\".\"seo_audit_chat_turn\".\"id\" = $4 AND \"public\".\"seo_audit_chat_turn\".\"userId\" = $5 AND \"public\".\"seo_audit_chat_turn\".\"auditId\" = $6 AND \"public\".\"seo_audit_chat_turn\".\"status\" IN ($7,$8))": 1
       }
     },
@@ -2968,7 +2949,7 @@
             "values": ["<second wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<second wins's workspace>"]
           },
           {
@@ -3137,7 +3118,7 @@
             "values": ["<second wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<second wins's workspace>"]
           },
           {
@@ -3291,7 +3272,7 @@
             "values": ["<second wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<second wins's workspace>"]
           },
           {
@@ -3350,7 +3331,7 @@
             "values": ["<second wins>", "<time>", "<time>", "1234000000"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"public\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
             "values": [
               "<id 5>",
               "<time>",
@@ -3361,18 +3342,14 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"credit_consumption\" (\"id\",\"createdAt\",\"amount\",\"bucketId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5)",
+            "sql": "INSERT INTO \"public\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
             "values": [
-              "<id 6>",
               "<time>",
-              "1234000000",
-              "<bucket only bucket of second wins>",
-              "<id 5>"
+              "<id 5>",
+              ["<id 6>"],
+              ["1234000000"],
+              ["<bucket only bucket of second wins>"]
             ]
-          },
-          {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
-            "values": ["<id 5>", "1", "0"]
           },
           {
             "sql": "UPDATE \"public\".\"seo_audit_chat_turn\" SET \"transactionId\" = $1 WHERE (\"public\".\"seo_audit_chat_turn\".\"id\" = $2 AND 1=1) RETURNING \"public\".\"seo_audit_chat_turn\".\"id\", \"public\".\"seo_audit_chat_turn\".\"auditId\", \"public\".\"seo_audit_chat_turn\".\"userId\", \"public\".\"seo_audit_chat_turn\".\"visibility\", \"public\".\"seo_audit_chat_turn\".\"idempotencyKey\", \"public\".\"seo_audit_chat_turn\".\"requestHash\", \"public\".\"seo_audit_chat_turn\".\"question\", \"public\".\"seo_audit_chat_turn\".\"response\", \"public\".\"seo_audit_chat_turn\".\"actions\", \"public\".\"seo_audit_chat_turn\".\"scopeSnapshot\", \"public\".\"seo_audit_chat_turn\".\"status\", \"public\".\"seo_audit_chat_turn\".\"model\", \"public\".\"seo_audit_chat_turn\".\"costUsd\", \"public\".\"seo_audit_chat_turn\".\"usage\", \"public\".\"seo_audit_chat_turn\".\"transactionId\", \"public\".\"seo_audit_chat_turn\".\"leaseExpiresAt\", \"public\".\"seo_audit_chat_turn\".\"createdAt\", \"public\".\"seo_audit_chat_turn\".\"completedAt\"",
@@ -3409,7 +3386,7 @@
             "values": ["<second wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<second wins's workspace>"]
           },
           {
@@ -3483,7 +3460,7 @@
             "values": ["<second wins>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<second wins's workspace>"]
           },
           {
@@ -3558,6 +3535,7 @@
         "SELECT \"public\".\"seo_audit_chat_turn\".\"id\", \"public\".\"seo_audit_chat_turn\".\"auditId\", \"public\".\"seo_audit_chat_turn\".\"userId\", \"public\".\"seo_audit_chat_turn\".\"visibility\", \"public\".\"seo_audit_chat_turn\".\"idempotencyKey\", \"public\".\"seo_audit_chat_turn\".\"requestHash\", \"public\".\"seo_audit_chat_turn\".\"question\", \"public\".\"seo_audit_chat_turn\".\"response\", \"public\".\"seo_audit_chat_turn\".\"actions\", \"public\".\"seo_audit_chat_turn\".\"scopeSnapshot\", \"public\".\"seo_audit_chat_turn\".\"status\", \"public\".\"seo_audit_chat_turn\".\"model\", \"public\".\"seo_audit_chat_turn\".\"costUsd\", \"public\".\"seo_audit_chat_turn\".\"usage\", \"public\".\"seo_audit_chat_turn\".\"transactionId\", \"public\".\"seo_audit_chat_turn\".\"leaseExpiresAt\", \"public\".\"seo_audit_chat_turn\".\"createdAt\", \"public\".\"seo_audit_chat_turn\".\"completedAt\" FROM \"public\".\"seo_audit_chat_turn\" WHERE (\"public\".\"seo_audit_chat_turn\".\"auditId\" = $1 AND \"public\".\"seo_audit_chat_turn\".\"visibility\" = $2 AND \"public\".\"seo_audit_chat_turn\".\"userId\" = $3 AND \"public\".\"seo_audit_chat_turn\".\"status\" = $4 AND \"public\".\"seo_audit_chat_turn\".\"id\" <> $5) ORDER BY \"public\".\"seo_audit_chat_turn\".\"createdAt\" DESC, \"public\".\"seo_audit_chat_turn\".\"id\" DESC LIMIT $6 OFFSET $7": 2,
         "SELECT \"public\".\"task_schedule\".\"id\", \"public\".\"task_schedule\".\"createdAt\", \"public\".\"task_schedule\".\"updatedAt\", \"public\".\"task_schedule\".\"workspaceId\", \"public\".\"task_schedule\".\"organizationId\", \"public\".\"task_schedule\".\"ownerId\", \"public\".\"task_schedule\".\"creatorUserId\", \"public\".\"task_schedule\".\"creatorCoworkerId\", \"public\".\"task_schedule\".\"creatorSokoBotId\", \"public\".\"task_schedule\".\"state\"::text, \"public\".\"task_schedule\".\"expr\", \"public\".\"task_schedule\".\"timezone\", \"public\".\"task_schedule\".\"intervalDays\", \"public\".\"task_schedule\".\"anchorAt\", \"public\".\"task_schedule\".\"ruleEffectiveFrom\", \"public\".\"task_schedule\".\"epochId\", \"public\".\"task_schedule\".\"endsMode\"::text, \"public\".\"task_schedule\".\"endsOn\", \"public\".\"task_schedule\".\"targetRunCount\", \"public\".\"task_schedule\".\"releasedCount\", \"public\".\"task_schedule\".\"nextRunAt\", \"public\".\"task_schedule\".\"revision\", \"public\".\"task_schedule\".\"name\", \"public\".\"task_schedule\".\"description\", \"public\".\"task_schedule\".\"projectId\", \"public\".\"task_schedule\".\"visibility\"::text, \"public\".\"task_schedule\".\"assigneeId\", \"public\".\"task_schedule\".\"assigneeSokoBotId\", \"public\".\"task_schedule\".\"assigneeUserId\" FROM \"public\".\"task_schedule\" WHERE (\"public\".\"task_schedule\".\"workspaceId\" = $1 AND \"public\".\"task_schedule\".\"visibility\" = CAST($2::text AS \"public\".\"TaskVisibility\") AND \"public\".\"task_schedule\".\"description\"::text LIKE ($3 || '%')) ORDER BY \"public\".\"task_schedule\".\"createdAt\" DESC, \"public\".\"task_schedule\".\"id\" DESC LIMIT $4 OFFSET $5": 2,
         "SELECT \"public\".\"workspace\".\"id\" FROM \"public\".\"workspace\" LEFT JOIN \"public\".\"organization\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"workspace\".\"organizationId\") WHERE (\"public\".\"workspace\".\"id\" = $1 AND \"public\".\"workspace\".\"organizationId\" IS NULL AND (\"public\".\"workspace\".\"userId\" = $2 OR (EXISTS(SELECT \"t1\".\"organizationId\" FROM \"public\".\"member\" AS \"t1\" WHERE (\"t1\".\"userId\" = $3 AND (\"j0\".\"id\") = (\"t1\".\"organizationId\") AND \"t1\".\"organizationId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL)))) LIMIT $4 OFFSET $5": 8,
+        "SELECT payload->'strategy'->'brandTerms' AS terms FROM \"public\".\"project_seo_observation\" WHERE \"auditId\" = $1::uuid AND \"projectId\" IS NULL AND \"ownerId\" IS NULL AND kind = 'audit_full' AND jsonb_typeof(payload->'strategy'->'brandTerms') = 'array' ORDER BY \"observedAt\" DESC, \"createdAt\" DESC, id DESC LIMIT 1": 2,
         "UPDATE \"public\".\"seo_audit_chat_turn\" SET \"status\" = $1, \"completedAt\" = $2, \"costUsd\" = $3 WHERE (\"public\".\"seo_audit_chat_turn\".\"id\" = $4 AND \"public\".\"seo_audit_chat_turn\".\"userId\" = $5 AND \"public\".\"seo_audit_chat_turn\".\"auditId\" = $6 AND \"public\".\"seo_audit_chat_turn\".\"status\" IN ($7,$8))": 1
       }
     },
@@ -3662,5 +3640,6 @@
       "uuidVersions": ["7", "7"],
       "timesWithinTheCall": [true, true, true]
     }
-  }
+  },
+  "__recordedOnHead": true
 }

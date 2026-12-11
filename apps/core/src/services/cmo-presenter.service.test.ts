@@ -41,7 +41,10 @@ import sharp from "sharp";
 
 import {
   clearCmoPresenter,
+  getCmoVideoSettings,
+  hasConsentedCmoPresenter,
   setCmoPresenter,
+  setCmoVideoSettings,
   talkingVideoPresenter,
 } from "./cmo-presenter.service";
 
@@ -144,5 +147,85 @@ describe("talkingVideoPresenter", () => {
       await talkingVideoPresenter({ ...scope, presenter: "nobody" }),
     ).toEqual({ kind: "stock", id: "maya" });
     expect(findUniqueMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("hasConsentedCmoPresenter", () => {
+  it("returns true only when both presenterFileId and presenterConsentAt are set", async () => {
+    findUniqueMock.mockResolvedValueOnce({
+      presenterFileId: "file-1",
+      presenterConsentAt: consentAt,
+    });
+    expect(await hasConsentedCmoPresenter("project-1")).toBe(true);
+
+    findUniqueMock.mockResolvedValueOnce({
+      presenterFileId: "file-1",
+      presenterConsentAt: null,
+    });
+    expect(await hasConsentedCmoPresenter("project-1")).toBe(false);
+  });
+});
+
+describe("CMO video settings", () => {
+  it("returns defaults when Project.cmoVideoSettings is unset", async () => {
+    findUniqueMock.mockResolvedValueOnce({ cmoVideoSettings: null });
+    expect(await getCmoVideoSettings("project-1")).toEqual({
+      music: true,
+      broll: true,
+      defaultPresenter: null,
+      defaultVoice: null,
+    });
+  });
+
+  it("merges partial updates and persists them on Project.cmoVideoSettings", async () => {
+    findUniqueMock.mockResolvedValueOnce({
+      cmoVideoSettings: {
+        music: true,
+        broll: true,
+        defaultPresenter: null,
+        defaultVoice: null,
+      },
+    });
+    projectUpdateMock.mockResolvedValueOnce({ id: "project-1" });
+
+    const saved = await setCmoVideoSettings({
+      ...scope,
+      settings: {
+        music: false,
+        defaultPresenter: "jonas",
+        defaultVoice: "Chris",
+      },
+    });
+
+    expect(saved).toEqual({
+      music: false,
+      broll: true,
+      defaultPresenter: "jonas",
+      defaultVoice: "Chris",
+    });
+    expect(projectUpdateMock).toHaveBeenCalledWith({
+      where: { id: "project-1" },
+      data: { cmoVideoSettings: saved },
+      select: { id: true },
+    });
+  });
+
+  it("rejects unknown presenter or voice values", async () => {
+    findUniqueMock.mockResolvedValue({ cmoVideoSettings: null });
+
+    await expect(
+      setCmoVideoSettings({
+        ...scope,
+        settings: { defaultPresenter: "unknown-person" },
+      }),
+    ).rejects.toThrow("Choose a listed presenter or automatic.");
+
+    await expect(
+      setCmoVideoSettings({
+        ...scope,
+        settings: { defaultVoice: "NotAVoice" },
+      }),
+    ).rejects.toThrow("Choose a listed voice or automatic.");
+    expect(projectUpdateMock).not.toHaveBeenCalled();
   });
 });

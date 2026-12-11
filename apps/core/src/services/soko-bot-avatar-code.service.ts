@@ -1,3 +1,4 @@
+import type { Prisma } from "@sokosumi/database";
 import {
   buildAvatarSvg,
   formatAvatarCode,
@@ -6,13 +7,14 @@ import {
 } from "@sokosumi/soko-bot";
 import { put } from "@vercel/blob";
 import { HTTPException } from "hono/http-exception";
-import sharp from "sharp";
 import { getEnv } from "@/config/env";
 import { conflict, unprocessableEntity } from "@/helpers/error";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
+import { serializableTransaction } from "@/lib/db/transaction";
 import { recordCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { requireNotLiveCuso } from "@/services/cmo-cuso.service";
 
 /**
  * A Soko Bot's face is a feature code (`v1.<animal>.<bg>…`) drawn as SVG. The
@@ -31,6 +33,7 @@ export async function renderAvatarCode(code: string): Promise<string> {
   if (!look) throw new Error(`Invalid avatar code: ${code}`);
   const token = getEnv().BLOB_READ_WRITE_TOKEN;
   if (!token) throw new Error("BLOB_READ_WRITE_TOKEN is not configured");
+  const { default: sharp } = await import("sharp");
   const image = await sharp(Buffer.from(buildAvatarSvg(look)))
     .resize(STILL_SIZE, STILL_SIZE)
     .webp({ quality: STILL_QUALITY })
@@ -53,7 +56,15 @@ const taken = () =>
   });
 
 /** Give a bot the look of `code`. 422 for a bad code, 409 when another bot has it. */
-export async function setSokoBotAvatarCode(sokoBotId: string, code: string) {
+export async function setSokoBotAvatarCode(
+  sokoBotId: string,
+  code: string,
+  /** An admin's new look: a live Cuso is CMO's (ADR 0066). */
+  options: { refuseLiveCuso?: boolean } = {},
+) {
+  // First, so a live Cuso answers 409 read-only whatever the code, and a
+  // refusal uploads nothing.
+  if (options.refuseLiveCuso) await requireNotLiveCuso(sokoBotId);
   if (!parseAvatarCode(code)) {
     throw unprocessableEntity("Not a valid avatar code", {
       kind: "avatar_code_invalid",
@@ -65,12 +76,20 @@ export async function setSokoBotAvatarCode(sokoBotId: string, code: string) {
   });
   if (holder) throw taken();
   const avatarImageUrl = await renderAvatarCode(code);
-  try {
-    await prisma.sokoBot.update({
+  const write = (db: Prisma.TransactionClient | typeof prisma) =>
+    db.sokoBot.update({
       where: { id: sokoBotId },
       data: { avatarCode: code, avatarImageUrl },
       select: { id: true },
     });
+  try {
+    if (!options.refuseLiveCuso) await write(prisma);
+    // Checked again with the write: a version change in between conflicts and retries.
+    else
+      await serializableTransaction(async (tx) => {
+        await requireNotLiveCuso(sokoBotId, tx);
+        await write(tx);
+      }, "The bot changed while its look was saved. Try again.");
   } catch (error) {
     if (isPrismaUniqueViolation(error)) throw taken();
     throw error;

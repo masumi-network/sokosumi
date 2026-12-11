@@ -86,13 +86,17 @@ export function useTaskFormAttachments(
       labels.uploadFileError,
       labels.uploadingFile,
       labels.uploadingFiles,
+      setDescription,
       uploadControllers,
     ],
   );
 
-  const handleRemoveAttachment = useCallback((url: string) => {
-    setDescription((prev) => removeTaskAttachmentLinks(prev, [url]));
-  }, []);
+  const handleRemoveAttachment = useCallback(
+    (url: string) => {
+      setDescription((prev) => removeTaskAttachmentLinks(prev, [url]));
+    },
+    [setDescription],
+  );
 
   return {
     pendingUploadFiles,

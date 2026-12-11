@@ -1,13 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { getEnv } from "@/config/env";
 import { mapTransactionHistoryRow } from "@/helpers/transaction-history";
 import { findTransactionHistoryPage } from "@/lib/credits/history";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { SeoActor } from "@/schemas/project-seo.schema";
+import { onSplitLayout } from "@/test/split-layout";
 import { createSeoAudit } from "./seo-audit.service";
 import { listSeoChat, sendSeoChat } from "./seo-chat.service";
+
+const mainnet = () => createNetworkScope("mainnet").networkDb;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -75,20 +79,19 @@ async function fixture(credits: number, organization = false, project = false) {
       data: { projectId },
     });
   }
-  const bucket = await prisma.creditBucket.create({
+  const sourceTransaction = await mainnet().transaction.create({
     data: {
-      ...(organizationId
-        ? { organization: { connect: { id: organizationId } } }
-        : { user: { connect: { id: userId } } }),
-      ...(projectId ? { project: { connect: { id: projectId } } } : {}),
+      userId,
+      organizationId,
       amount: convertCreditsToCents(credits),
-      sourceTransaction: {
-        create: {
-          userId,
-          organizationId,
-          amount: convertCreditsToCents(credits),
-        },
-      },
+    },
+  });
+  const bucket = await mainnet().creditBucket.create({
+    data: {
+      ...(organizationId ? { organizationId } : { userId }),
+      ...(projectId ? { projectId } : {}),
+      amount: convertCreditsToCents(credits),
+      sourceTransactionId: sourceTransaction.id,
     },
   });
   const actor: SeoActor = {
@@ -134,20 +137,21 @@ describe.skipIf(!enabled)("SEO chat usage charges on PostgreSQL", () => {
         project,
       );
       // An unrelated wallet must never fund this reply.
-      await prisma.creditBucket.create({
+      const unrelatedTopUp = await mainnet().transaction.create({
+        data: { userId: actor.userId, amount: convertCreditsToCents(10) },
+      });
+      await mainnet().creditBucket.create({
         data: {
-          user: { connect: { id: actor.userId } },
+          userId: actor.userId,
           amount: convertCreditsToCents(10),
-          sourceTransaction: {
-            create: { userId: actor.userId, amount: convertCreditsToCents(10) },
-          },
+          sourceTransactionId: unrelatedTopUp.id,
         },
       });
       const request = input();
       const generate = vi.fn(async () => modelReply);
       const first = await sendSeoChat(actor, request, { generate });
       expect(first.creditsCharged).toBe(0.1234);
-      await prisma.creditBucket.update({
+      await mainnet().creditBucket.update({
         where: { id: bucket.id },
         data: { amount: convertCreditsToCents(0.1234) },
       });
@@ -157,13 +161,17 @@ describe.skipIf(!enabled)("SEO chat usage charges on PostgreSQL", () => {
       expect(generate).toHaveBeenCalledTimes(1);
       const turn = await prisma.seoAuditChatTurn.findUniqueOrThrow({
         where: { id: first.id },
-        include: { transaction: { include: { creditConsumptions: true } } },
+      });
+      expect(turn.transactionId).toEqual(expect.any(String));
+      const transaction = await mainnet().transaction.findUnique({
+        where: { id: turn.transactionId! },
+        include: { creditConsumptions: true },
       });
       expect(turn.usage).toEqual({
         ...modelReply.usage,
         billing: { projectId },
       });
-      expect(turn.transaction).toMatchObject({
+      expect(transaction).toMatchObject({
         userId: actor.userId,
         organizationId: actor.organizationId,
         amount: -convertCreditsToCents(0.1234),
@@ -201,7 +209,9 @@ describe.skipIf(!enabled)("SEO chat usage charges on PostgreSQL", () => {
     }
     const result = await pending;
     expect(generate).toHaveBeenCalledTimes(1);
-    expect((await listSeoChat(actor)).turns).toHaveLength(1);
+    const history = await listSeoChat(actor);
+    expect(history.turns).toHaveLength(1);
+    expect(history.turns[0]?.creditsCharged).toBe(0.1234);
     expect(result.creditsCharged).toBe(0.1234);
   });
 
@@ -211,7 +221,7 @@ describe.skipIf(!enabled)("SEO chat usage charges on PostgreSQL", () => {
     await expect(
       sendSeoChat(actor, request, {
         generate: async () => {
-          await prisma.creditBucket.update({
+          await mainnet().creditBucket.update({
             where: { id: bucket.id },
             data: { amount: 0n },
           });
@@ -230,7 +240,7 @@ describe.skipIf(!enabled)("SEO chat usage charges on PostgreSQL", () => {
       costUsd: modelReply.costUsd,
     });
     expect(
-      await prisma.transaction.count({
+      await mainnet().transaction.count({
         where: { userId: actor.userId, amount: { lt: 0n } },
       }),
     ).toBe(0);
@@ -277,7 +287,7 @@ describe.skipIf(!enabled)("SEO chat usage charges on PostgreSQL", () => {
       results.find((result) => result.status === "rejected"),
     ).toMatchObject({ reason: { status: 422 } });
     expect(
-      await prisma.transaction.count({
+      await mainnet().transaction.count({
         where: { userId: actor.userId, amount: { lt: 0n } },
       }),
     ).toBe(1);
@@ -299,9 +309,13 @@ describe.skipIf(!enabled)("SEO chat usage charges on PostgreSQL", () => {
     });
     const turn = await prisma.seoAuditChatTurn.findUniqueOrThrow({
       where: { id: result.id },
-      include: { transaction: { include: { creditConsumptions: true } } },
     });
-    expect(turn.transaction?.creditConsumptions).toMatchObject([
+    expect(turn.transactionId).toEqual(expect.any(String));
+    const transaction = await mainnet().transaction.findUnique({
+      where: { id: turn.transactionId! },
+      include: { creditConsumptions: true },
+    });
+    expect(transaction?.creditConsumptions).toMatchObject([
       { bucketId: bucket.id, amount: convertCreditsToCents(0.1234) },
     ]);
   });
@@ -310,7 +324,7 @@ describe.skipIf(!enabled)("SEO chat usage charges on PostgreSQL", () => {
     const { actor, bucket, projectId } = await fixture(1, true, true);
     if (!projectId) throw new Error("Missing billing Project");
     // Spend the Organization pool while retaining the approved Project context.
-    await prisma.creditBucket.update({
+    await mainnet().creditBucket.update({
       where: { id: bucket.id },
       data: { projectId: null },
     });
@@ -389,10 +403,129 @@ describe.skipIf(!enabled)("SEO chat usage charges on PostgreSQL", () => {
         costUsd: modelReply.costUsd,
       });
       expect(
-        await prisma.transaction.count({
+        await mainnet().transaction.count({
           where: { userId: actor.userId, amount: { lt: 0n } },
         }),
       ).toBe(0);
     }
   });
+
+  it("shows each turn's own Mainnet debit in history and replay without mixing turns or unrelated debits", async () => {
+    const { actor } = await fixture(2);
+    const firstRequest = input();
+    const failedRequest = input();
+    const zeroCostRequest = input();
+    const first = await sendSeoChat(actor, firstRequest, {
+      generate: async () => modelReply,
+    });
+    await expect(
+      sendSeoChat(actor, failedRequest, {
+        generate: async () => ({ ...modelReply, text: "unusable" }),
+      }),
+    ).rejects.toThrow();
+    const third = await sendSeoChat(actor, zeroCostRequest, {
+      generate: async () => ({ ...modelReply, costUsd: 0 }),
+    });
+    await mainnet().transaction.create({
+      data: {
+        userId: actor.userId,
+        amount: -convertCreditsToCents(5),
+      },
+    });
+    const history = await listSeoChat(actor);
+    expect(history.turns).toHaveLength(3);
+    expect(history.turns.find((turn) => turn.id === first.id)).toMatchObject({
+      status: "completed",
+      creditsCharged: 0.1234,
+    });
+    expect(history.turns.find((turn) => turn.id === third.id)).toMatchObject({
+      status: "completed",
+      creditsCharged: 0.1,
+    });
+    expect(
+      history.turns.find(
+        (turn) => turn.id !== first.id && turn.id !== third.id,
+      ),
+    ).toMatchObject({
+      status: "failed",
+      creditsCharged: null,
+    });
+    expect(
+      (
+        await sendSeoChat(actor, firstRequest, {
+          generate: async () => {
+            throw new Error("Unexpected model call on replay");
+          },
+        })
+      ).creditsCharged,
+    ).toBe(0.1234);
+    expect(
+      (
+        await sendSeoChat(actor, failedRequest, {
+          generate: async () => {
+            throw new Error("Unexpected model call on replay");
+          },
+        })
+      ).creditsCharged,
+    ).toBeNull();
+  });
+
+  it.runIf(onSplitLayout)(
+    "reads Mainnet debits and leaves Preprod untouched when Preprod is on",
+    async () => {
+      const { actor } = await fixture(2);
+      const firstRequest = input();
+      const first = await sendSeoChat(actor, firstRequest, {
+        generate: async () => modelReply,
+      });
+      const stored = await prisma.seoAuditChatTurn.findUniqueOrThrow({
+        where: { id: first.id },
+      });
+      expect(stored.transactionId).toEqual(expect.any(String));
+      const previousPreprod = getEnv().NETWORK_PREPROD_ENABLED;
+      getEnv().NETWORK_PREPROD_ENABLED = true;
+      const preprod = createNetworkScope("preprod").networkDb;
+      try {
+        await preprod.transaction.create({
+          data: {
+            id: stored.transactionId!,
+            userId: actor.userId,
+            amount: -convertCreditsToCents(99),
+          },
+        });
+        expect((await listSeoChat(actor)).turns[0]?.creditsCharged).toBe(
+          0.1234,
+        );
+        expect(
+          (
+            await sendSeoChat(actor, firstRequest, {
+              generate: async () => {
+                throw new Error("Unexpected model call on replay");
+              },
+            })
+          ).creditsCharged,
+        ).toBe(0.1234);
+        const second = await sendSeoChat(actor, input(), {
+          generate: async () => ({ ...modelReply, costUsd: 0 }),
+        });
+        expect(second.creditsCharged).toBe(0.1);
+        expect(
+          await preprod.transaction.count({ where: { userId: actor.userId } }),
+        ).toBe(1);
+        expect(
+          await preprod.creditBucket.count({ where: { userId: actor.userId } }),
+        ).toBe(0);
+        expect(
+          await preprod.creditConsumption.count({
+            where: { transaction: { userId: actor.userId } },
+          }),
+        ).toBe(0);
+      } finally {
+        await preprod.transaction.deleteMany({
+          where: { userId: actor.userId },
+        });
+        getEnv().NETWORK_PREPROD_ENABLED = previousPreprod;
+      }
+    },
+  );
 });

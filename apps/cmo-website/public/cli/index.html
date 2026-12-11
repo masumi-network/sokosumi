@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CLI &amp; MCP | CMO.XYZ — Run your AI CMO from the terminal</title>
+  <meta name="description" content="Run Cuso, your AI Chief Marketing Officer, straight from your terminal or coding agent. Interactive TUI, @file.md context, pipeable JSON output, and 33 live MCP tools at mcp.cmo.xyz." />
+  <meta name="theme-color" content="#ffffff" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="mcp-server" content="https://mcp.cmo.xyz" />
+  <script src="/legal-theme.js"></script>
+  <link rel="canonical" href="https://www.cmo.xyz/cli" />
+  <link rel="alternate" type="text/plain" title="Agent instructions (llms.txt)" href="/llms.txt" />
+  <link rel="mcp-server" href="https://mcp.cmo.xyz" />
+  <link rel="icon" href="/assets/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
+  <link rel="apple-touch-icon" href="/assets/apple-icon.png" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="CMO.XYZ" />
+  <meta property="og:title" content="CMO.XYZ CLI &amp; MCP — Your AI CMO, in your terminal." />
+  <meta property="og:description" content="Talk to Cuso in an interactive terminal harness, attach local markdown files with @file.md, or connect Claude Code, Codex, Hermes, and OpenClaw over MCP." />
+  <meta property="og:url" content="https://www.cmo.xyz/cli" />
+  <meta property="og:image" content="https://www.cmo.xyz/assets/og-image.png?v=4" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="CMO.XYZ CLI &amp; MCP — Your AI CMO, in your terminal." />
+  <meta name="twitter:description" content="Interactive terminal agent harness + 33 live MCP tools for your AI CMO." />
+  <meta name="twitter:image" content="https://www.cmo.xyz/assets/og-image.png?v=4" />
+  <link rel="stylesheet" href="/home.css" />
+  <link rel="stylesheet" href="/cli.css" />
+  <link rel="stylesheet" href="/cookie-consent.css" />
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="container">
+    <nav class="nav" aria-label="Primary">
+      <a class="brand" href="/" aria-label="CMO.XYZ home">
+        <img class="brand__light" src="/assets/logo/cmo-xyz-dela-black.svg" alt="CMO.XYZ" width="820" height="106" />
+        <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
+      </a>
+      <div class="nav-actions">
+        <a class="nav-login" href="/cli" aria-current="page" data-cta="nav_cli">CLI</a>
+        <a class="nav-login" href="/pricing" data-cta="nav_pricing">Pricing</a>
+        <a class="nav-login" href="https://app.cmo.xyz/login" data-cta="nav_login">Log in</a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main">
+    <!-- HERO: TERMINAL FIRST -->
+    <section class="cli-hero container" aria-label="CMO.XYZ Terminal">
+      <div class="cli-hero-head">
+        <h1 class="display cli-h1">
+          Your AI CMO, <span class="cli-hl">in your terminal.</span>
+        </h1>
+        <p class="cli-lead">
+          Chat with Cuso from your shell, attach local files with <code>@file.md</code>, or wire your coding agent straight into <code>mcp.cmo.xyz</code>.
+        </p>
+
+        <div class="cli-install" aria-label="Install CMO CLI">
+          <div class="cli-install__bar">
+            <div class="cli-install__tabs" role="tablist" aria-label="Install method">
+              <button class="cli-tab" type="button" role="tab" aria-selected="true" data-install-tab="npx">npx</button>
+              <button class="cli-tab" type="button" role="tab" aria-selected="false" data-install-tab="npm">npm</button>
+              <button class="cli-tab" type="button" role="tab" aria-selected="false" data-install-tab="pnpm">pnpm</button>
+              <button class="cli-tab" type="button" role="tab" aria-selected="false" data-install-tab="mcp">Claude MCP</button>
+            </div>
+            <span class="cli-install__meta" data-install-meta>Node 20+ · Zero install</span>
+          </div>
+          <div class="cli-install__cmd-row">
+            <code class="cli-install__code">
+              <span class="cli-prompt-sigil" aria-hidden="true">$</span>
+              <span data-install-code>npx @cmo-xyz/cli</span>
+            </code>
+            <button class="cli-copy-btn" type="button" data-install-copy data-cta="cli_copy_install">
+              <span data-copy-label>Copy</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="cli-hero-sublinks">
+          <a href="/llms.txt" data-cta="cli_llms_txt">Read llms.txt →</a>
+        </div>
+      </div>
+
+      <!-- MAIN HERO ELEMENT: REAL CMO.XYZ ASCII TERMINAL -->
+      <div class="cli-hero-stage" id="cliHeroTerminal">
+        <div class="cli-term-tabs" role="tablist" aria-label="Terminal examples">
+          <button class="cli-term-tab" type="button" role="tab" aria-selected="true" data-term-tab="release">
+            <span class="cli-term-dot" aria-hidden="true"></span>
+            <span>Ship a release</span>
+          </button>
+          <button class="cli-term-tab" type="button" role="tab" aria-selected="false" data-term-tab="trends">
+            <span class="cli-term-dot" aria-hidden="true"></span>
+            <span>Trends &amp; Strategy</span>
+          </button>
+          <button class="cli-term-tab" type="button" role="tab" aria-selected="false" data-term-tab="seo">
+            <span class="cli-term-dot" aria-hidden="true"></span>
+            <span>SEO &amp; Competitors</span>
+          </button>
+          <button class="cli-term-tab" type="button" role="tab" aria-selected="false" data-term-tab="json">
+            <span class="cli-term-dot" aria-hidden="true"></span>
+            <span>Pipe --json</span>
+          </button>
+        </div>
+
+        <div class="cli-terminal">
+          <div class="cli-terminal__chrome">
+            <span class="cli-terminal__dots" aria-hidden="true">
+              <span class="cli-dot-r"></span>
+              <span class="cli-dot-y"></span>
+              <span class="cli-dot-g"></span>
+            </span>
+            <span class="cli-terminal__title" data-term-title>cmo — ~/acme-app</span>
+            <button class="cli-copy-btn cli-copy-btn--term" type="button" data-term-copy data-cta="cli_copy_scene">
+              <span data-copy-label>Copy</span>
+            </button>
+          </div>
+
+          <div class="cli-terminal__body">
+            <!-- Exact Ink TUI Welcome Card with ASCII CMO.XYZ Logo -->
+            <div class="cli-tui-welcome" data-term-welcome>
+              <pre class="cli-ascii" aria-label="CMO.XYZ ASCII logo"><span class="cli-ascii-cmo"> ██████╗ ███╗   ███╗  ██████╗ </span><span class="cli-ascii-xyz">      ██╗  ██╗ ██╗   ██╗ ███████╗</span>
+<span class="cli-ascii-cmo">██╔════╝ ████╗ ████║ ██╔═══██╗</span><span class="cli-ascii-xyz">      ╚██╗██╔╝ ╚██╗ ██╔╝ ╚══███╔╝</span>
+<span class="cli-ascii-cmo">██║      ██╔████╔██║ ██║   ██║</span><span class="cli-ascii-xyz">       ╚███╔╝   ╚████╔╝    ███╔╝ </span>
+<span class="cli-ascii-cmo">██║      ██║╚██╔╝██║ ██║   ██║</span><span class="cli-ascii-xyz">       ██╔██╗    ╚██╔╝    ███╔╝  </span>
+<span class="cli-ascii-cmo">╚██████╗ ██║ ╚═╝ ██║ ╚██████╔╝</span><span class="cli-ascii-xyz">  ██╗ ██╔╝ ██╗    ██║    ███████╗</span>
+<span class="cli-ascii-cmo"> ╚═════╝ ╚═╝     ╚═╝  ╚═════╝ </span><span class="cli-ascii-xyz">  ╚═╝ ╚═╝  ╚═╝    ╚═╝    ╚══════╝</span></pre>
+              <div class="cli-tui-meta">
+                <span class="cli-t-muted">Your AI CMO in the terminal · powered by Cuso</span>
+                <span class="cli-tui-status">
+                  <span class="cli-t-bold" data-term-brand>acme.com</span>
+                  <span class="cli-t-green" data-term-conn>● connected</span>
+                </span>
+              </div>
+              <div class="cli-tui-quick" data-term-quick>
+                <span><strong class="cli-t-iris">/status</strong> <span class="cli-t-muted">overview</span></span>
+                <span><strong class="cli-t-iris">/brand</strong> <span class="cli-t-muted">Brand Brain</span></span>
+                <span><strong class="cli-t-iris">/plan</strong> <span class="cli-t-muted">strategy</span></span>
+                <span><strong class="cli-t-iris">/posts</strong> <span class="cli-t-muted">drafts</span></span>
+                <span><strong class="cli-t-iris">/seo</strong> <span class="cli-t-muted">SEO audit</span></span>
+                <span><strong class="cli-t-iris">/trends</strong> <span class="cli-t-muted">breakouts</span></span>
+              </div>
+            </div>
+
+            <!-- Live Transcript Output -->
+            <pre class="cli-terminal__lines" data-term-lines></pre>
+
+            <!-- Exact Ink TUI Input Prompt -->
+            <div class="cli-terminal__foot">
+              <div class="cli-terminal__input-bar">
+                <div class="cli-terminal__input-left">
+                  <span class="cli-t-iris">cmo&gt;</span>
+                  <span data-term-prompt></span>
+                  <span class="cli-cursor" aria-hidden="true"></span>
+                </div>
+              </div>
+              <div class="cli-terminal__hint">Enter to send · Tab to complete /commands · @file.md to attach · Ctrl+C to exit</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- THREE MODES -->
+    <section class="cli-section container" aria-label="Three ways to run Cuso">
+      <div class="sec-head">
+        <h2 class="display">Built for terminal-first founders.</h2>
+        <p>Same Brand Brain, publishing calendar, and guardrails as app.cmo.xyz, right where you already ship.</p>
+      </div>
+      <div class="u-tray">
+        <div class="cli-pillars">
+          <div class="cli-pillar">
+            <div>
+              <div class="cli-pillar__kicker">1 · Interactive Harness</div>
+              <h3 class="cli-pillar__title">Full-screen Cuso TUI</h3>
+              <p class="cli-pillar__copy">Run <code>cmo</code> to chat with Cuso right from your repo. Steer your strategy, rewrite drafts, switch brands, and attach changelogs or briefs with <code>@file.md</code>.</p>
+            </div>
+            <div class="cli-pillar__foot">
+              <span>$ cmo</span>
+              <span class="cuso-stage cuso-stage--sm" data-cuso-video>
+                <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+                  <source src="/assets/cuso/anim/cuso-idea.mov" type='video/mp4; codecs="hvc1"' />
+                  <source src="/assets/cuso/anim/cuso-idea.webm" type="video/webm" />
+                </video>
+                <img class="cuso-stage__fallback pose--light" src="/assets/cuso/idea-gs.svg" alt="Cuso idea" />
+                <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/idea-gs-dark.svg" alt="Cuso idea" />
+              </span>
+            </div>
+          </div>
+
+          <div class="cli-pillar">
+            <div>
+              <div class="cli-pillar__kicker">2 · Scriptable &amp; Pipeable</div>
+              <h3 class="cli-pillar__title">One-shot prompts &amp; JSON</h3>
+              <p class="cli-pillar__copy">Trigger Cuso from a release script, GitHub Action, or cron job. Pass <code>-p</code> for a single turn and <code>--json</code> to pipe clean structured output straight into <code>jq</code>.</p>
+            </div>
+            <div class="cli-pillar__foot">
+              <span>$ cmo -p "..." --json</span>
+              <span class="cuso-stage cuso-stage--sm" data-cuso-video>
+                <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+                  <source src="/assets/cuso/anim/cuso-watch.mov" type='video/mp4; codecs="hvc1"' />
+                  <source src="/assets/cuso/anim/cuso-watch.webm" type="video/webm" />
+                </video>
+                <img class="cuso-stage__fallback pose--light" src="/assets/cuso/watching-gs.svg" alt="Cuso watching" />
+                <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/watching-gs-dark.svg" alt="Cuso watching" />
+              </span>
+            </div>
+          </div>
+
+          <div class="cli-pillar">
+            <div>
+              <div class="cli-pillar__kicker">3 · Direct MCP Access</div>
+              <h3 class="cli-pillar__title">33 live tools, 9 playbooks</h3>
+              <p class="cli-pillar__copy">Inspect every live tool with <code>cmo tools</code> or invoke any <code>cuso_*</code> tool directly for SEO audits, trend breakouts, competitor intel, and calendar ops.</p>
+            </div>
+            <div class="cli-pillar__foot">
+              <span>$ cmo call cuso_seo_read</span>
+              <span class="cuso-stage cuso-stage--sm" data-cuso-video>
+                <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+                  <source src="/assets/cuso/anim/cuso-correct.mov" type='video/mp4; codecs="hvc1"' />
+                  <source src="/assets/cuso/anim/cuso-correct.webm" type="video/webm" />
+                </video>
+                <img class="cuso-stage__fallback pose--light" src="/assets/cuso/correct-gs.svg" alt="Cuso checkmark" />
+                <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/correct-gs-dark.svg" alt="Cuso checkmark" />
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONNECT ANY AGENT VIA MCP -->
+    <section class="cli-section container" aria-label="Connect any coding agent via MCP">
+      <div class="cli-mcp-band">
+        <div>
+          <span class="cli-pillar__kicker">Streamable HTTP MCP</span>
+          <h2 class="display cli-mcp-title">Or plug Cuso into your own agent.</h2>
+          <p class="cli-pillar__copy">
+            Point Claude Code, Codex, Hermes, Meta Muse, or OpenClaw at <strong>https://mcp.cmo.xyz</strong>. Your agent gets 33 tools, live Brand Brain &amp; calendar resources, and 9 built-in marketing playbooks out of the box.
+          </p>
+          <div class="cli-mcp-pills">
+            <span class="cli-mcp-pill">33 MCP tools</span>
+            <span class="cli-mcp-pill">Live brand resources</span>
+            <span class="cli-mcp-pill">9 SEP-2640 playbooks</span>
+            <span class="cli-mcp-pill">12-advisor Council</span>
+          </div>
+        </div>
+
+        <div class="cli-mcp-box">
+          <div class="cli-mcp-box__top">
+            <div class="cli-mcp-box__tabs" role="tablist" aria-label="MCP config format">
+              <button class="cli-mcp-tab" type="button" role="tab" aria-selected="true" data-mcp-tab="claude">Claude Code</button>
+              <button class="cli-mcp-tab" type="button" role="tab" aria-selected="false" data-mcp-tab="json">mcp.json</button>
+              <button class="cli-mcp-tab" type="button" role="tab" aria-selected="false" data-mcp-tab="curl">Direct CLI</button>
+            </div>
+            <button class="cli-copy-btn cli-copy-btn--term" type="button" data-mcp-copy data-cta="cli_copy_mcp">
+              <span data-copy-label>Copy</span>
+            </button>
+          </div>
+          <pre class="cli-mcp-box__pre" data-mcp-pre></pre>
+        </div>
+      </div>
+
+      <div class="cli-trust-bar">
+        <ul class="cli-trust-list">
+          <li>
+            <svg class="cli-trust-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>
+            <span>Human approval required before publishing</span>
+          </li>
+          <li>
+            <svg class="cli-trust-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>
+            <span>Paid ad spend always waits for your OK</span>
+          </li>
+          <li>
+            <svg class="cli-trust-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>
+            <span>OAuth 2.1 PKCE &amp; revocable agent tokens</span>
+          </li>
+        </ul>
+        <a class="cli-trust-link" href="/llms.txt">Read llms.txt →</a>
+      </div>
+    </section>
+
+    <!-- CLOSING BAND -->
+    <section class="closing-section container">
+      <div class="closing-band">
+        <span class="cuso-stage cuso-stage--lg" data-cuso-video>
+          <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+            <source src="/assets/cuso/anim/cuso-point.mov" type='video/mp4; codecs="hvc1"' />
+            <source src="/assets/cuso/anim/cuso-point.webm" type="video/webm" />
+          </video>
+          <img class="cuso-stage__fallback pose--light" src="/assets/cuso/pointing-gs.svg" alt="Cuso pointing" />
+          <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/pointing-gs-dark.svg" alt="Cuso pointing" />
+        </span>
+        <div>
+          <h2 class="display">Ready to run marketing from your shell?</h2>
+          <p class="closing-sub">Run <code>npx @cmo-xyz/cli</code> in your repo or plug <code>https://mcp.cmo.xyz</code> into your coding agent. Same Brand Brain, calendar, and approval guardrails.</p>
+          <div class="cli-closing-actions">
+            <a class="cmo-btn" href="/#waitlist" data-cta="cli_closing_waitlist">Join the waitlist →</a>
+            <a class="cmo-btn cmo-btn--quiet" href="https://app.cmo.xyz/login" data-cta="cli_closing_login">Log in to app</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer__top">
+        <a class="brand brand--footer" href="/" aria-label="CMO.XYZ home">
+          <img class="brand__light" src="/assets/logo/cmo-xyz-dela-black.svg" alt="CMO.XYZ" width="820" height="106" />
+          <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
+        </a>
+        <nav class="footer__links" aria-label="Footer">
+          <a href="/cli">CLI</a>
+          <a href="/pricing">Pricing</a>
+          <a href="/terms">Terms</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/imprint">Imprint</a>
+          <a href="/dpa">DPA</a>
+          <a href="/ai-act">EU AI Act</a>
+          <a href="mailto:business@utxo.ag">Contact</a>
+          <button class="cookie-settings" type="button" data-cookie-settings>
+            <svg class="privacy-icon" width="26" height="12" viewBox="0 0 30 14" aria-hidden="true"><path fill="#fff" d="M7 .5h8l-3.6 13H7a6.5 6.5 0 0 1 0-13z"/><path fill="#06f" d="M15 .5h8a6.5 6.5 0 0 1 0 13h-11.6z"/><path fill="none" stroke="#06f" d="M7 .5h16a6.5 6.5 0 0 1 0 13H7a6.5 6.5 0 0 1 0-13z"/><path fill="none" stroke="#06f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="m4.6 7.1 2.1 2.1 3.8-4.3"/><path fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" d="m17.6 4.6 4.6 4.8m0-4.8-4.6 4.8"/></svg>
+            Your Privacy Choices
+          </button>
+        </nav>
+      </div>
+      <div class="footer__bottom">
+        <div class="footer__meta">
+          <span>&copy; 2026 Sumico, Inc.</span>
+          <span class="foot-ai">
+            <img src="/assets/ai-generated.png" alt="AI-generated content mark" width="22" height="22" />
+            <span>Some content on this site is AI generated.</span>
+          </span>
+        </div>
+        <button class="theme-toggle" type="button" data-theme-toggle>Theme: System</button>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/home.js" defer></script>
+  <script src="/cli.js" defer></script>
+  <script src="/analytics.js" defer></script>
+  <script src="/cookie-consent.js" data-analytics="G-82QM6MPVWK" data-gtm="GTM-PH85H6XS" defer></script>
+</body>
+</html>

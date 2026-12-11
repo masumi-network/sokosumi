@@ -104,8 +104,10 @@ async function hasValidEip3009Signature(
     return false;
   }
 
+  // Outside the try: a verifier that cannot load is a server fault for the
+  // caller's error path (500, Sentry), never an "invalid signature" verdict.
+  const { verifyTypedData } = await import("viem");
   try {
-    const { verifyTypedData } = await import("viem");
     return await verifyTypedData({
       address: charged.evmWalletAddress as Address,
       domain: {

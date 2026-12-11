@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { DEFAULT_SOKO_BOT_VERSION_ID } from "@sokosumi/soko-bot";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createNetworkScope } from "@/lib/db/network-scope";
 
 /**
  * The plan Core keeps for an owner request (planLoop), against PostgreSQL
@@ -8,6 +9,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  * plan and held to it, and a new chat starting a plan of its own. Only the
  * version is stubbed, to one with planLoop on.
  */
+
+const mainnetDb = createNetworkScope("mainnet").networkDb;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -102,10 +105,10 @@ describe.skipIf(!enabled)("planLoop against PostgreSQL", () => {
       },
     });
     // Event turns are billed: the owner has a balance to start them on.
-    const grant = await prisma.transaction.create({
+    const grant = await mainnetDb.transaction.create({
       data: { userId: ownerId, amount: 100_000n * 10_000_000_000n },
     });
-    await prisma.creditBucket.create({
+    await mainnetDb.creditBucket.create({
       data: {
         userId: ownerId,
         amount: grant.amount,
@@ -727,6 +730,7 @@ describe.skipIf(!enabled)("planLoop against PostgreSQL", () => {
             toolCallId: `blocker-${turnId}-${n}`,
             capability: "upload_file",
             inputHash: `hash-${n}`,
+            createdAt: new Date(n),
             ...extra,
           },
         });
@@ -742,6 +746,61 @@ describe.skipIf(!enabled)("planLoop against PostgreSQL", () => {
       await updatePlan(open, threeSteps);
       await call(open, 1, { status: "FAILED", errorKind: "refused" });
       await expect(check(open)).resolves.toMatch(ownerPrompt);
+    });
+
+    it("resolves a refusal followed by a success at the same instant", async () => {
+      const chat = await turn("CHAT");
+      await updatePlan(chat, threeSteps);
+      const createdAt = new Date("2026-01-02T03:04:05.001Z");
+      const receipt = { turnId: chat, capability: "upload_file", createdAt };
+      // Insert in reverse UUIDv7 order so a timestamp sort alone can misread the retry.
+      await prisma.sokoBotToolCall.createMany({
+        data: [
+          {
+            ...receipt,
+            id: "019b7ca9-8c89-7001-8000-000000000000",
+            toolCallId: "completed",
+            inputHash: "completed",
+            status: "COMPLETED",
+          },
+          {
+            ...receipt,
+            id: "019b7ca9-8c89-7000-8000-000000000000",
+            toolCallId: "refused",
+            inputHash: "refused",
+            status: "FAILED",
+            errorKind: "refused",
+          },
+        ],
+      });
+
+      e3.evaluate.mockReset();
+      e3.evaluate.mockResolvedValue({
+        answers: new Map([
+          [
+            "decision",
+            {
+              type: "choice",
+              choice: "abstain",
+              probabilities: { abstain: 1 },
+            },
+          ],
+        ]),
+        costUsd: 0,
+      });
+      e3.enabled = true;
+      try {
+        await expect(check(chat)).resolves.toMatch(
+          /^Your plan still lists open steps/,
+        );
+        expect(e3.evaluate).toHaveBeenCalledWith(
+          expect.objectContaining({
+            state: expect.objectContaining({ unresolvedCoreRefusals: [] }),
+          }),
+        );
+      } finally {
+        e3.enabled = false;
+      }
     });
 
     it("does not push a request whose finished child left a watch running, and only that request", async () => {

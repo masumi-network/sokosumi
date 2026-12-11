@@ -445,7 +445,7 @@ function mapTaskSummary(
     number: task.number,
     identifier: formatTaskIdentifier(task.project?.identifier, task.number),
     name: task.name,
-    // Only the assigned Coworker, the SEO worker, reads a full audit's request line.
+    // Only the assigned Coworker, the SEO worker, reads machine SEO request lines.
     description:
       isCoworkerAuthContext(authContext) &&
       authContext.coworkerId === task.assigneeId
@@ -554,7 +554,7 @@ export function mapTask(
 }
 
 /** How many open sub-tasks a list item names; the counter covers the rest. */
-export const OPEN_SUBTASKS_LIMIT = 3;
+const OPEN_SUBTASKS_LIMIT = 3;
 
 export function mapTaskListItem(
   task: TaskListItemWithIncludes,

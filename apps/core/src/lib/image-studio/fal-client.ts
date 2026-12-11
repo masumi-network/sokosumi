@@ -615,6 +615,7 @@ async function uploadReferenceOnce(options: {
   const upload = await fetch(body.upload_url, {
     method: "PUT",
     headers: { "content-type": options.contentType },
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     body: options.bytes as unknown as BodyInit,
     signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
   });
@@ -662,12 +663,16 @@ export function isAllowedMediaUrl(candidate: string): boolean {
  * response that lies about `content-length` therefore cannot make Core buffer
  * an unbounded amount.
  */
-export async function downloadMedia(
+export async function downloadMedia<T = never>(
   url: string,
   maxBytes: number,
   /** What to call the bytes when the host sends no content type. */
   fallbackContentType = "image/png",
-): Promise<{ bytes: Uint8Array; contentType: string }> {
+  streamMedia?: (
+    body: ReadableStream<Uint8Array>,
+    contentType: string,
+  ) => Promise<T> | undefined,
+): Promise<{ bytes: Uint8Array; contentType: string } | T> {
   let current = url;
   for (let hop = 0; ; hop += 1) {
     if (!isAllowedMediaUrl(current)) {
@@ -679,6 +684,7 @@ export async function downloadMedia(
     });
 
     if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => {});
       if (hop >= MAX_REDIRECTS) throw new Error("too many redirects");
       const location = response.headers.get("location");
       if (!location) throw new Error("redirect without a location");
@@ -688,29 +694,65 @@ export async function downloadMedia(
     }
 
     if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
       throw new Error(`image download failed (${response.status})`);
     }
 
     const declared = Number(response.headers.get("content-length") ?? "0");
     if (Number.isFinite(declared) && declared > maxBytes) {
+      await response.body?.cancel().catch(() => {});
       throw new Error(`image is larger than ${maxBytes} bytes`);
     }
     if (!response.body) throw new Error("image response had no body");
 
-    const chunks: Uint8Array[] = [];
+    const contentType =
+      response.headers.get("content-type") ?? fallbackContentType;
     let total = 0;
     const reader = response.body.getReader();
+    async function readChunk() {
+      const { done, value } = await reader.read();
+      if (done) return;
+      total += value.byteLength;
+      // Enforced per chunk: `content-length` is a claim, the body is the
+      // fact, and waiting for the end to find out is the whole problem.
+      if (total > maxBytes) {
+        throw new Error(`image is larger than ${maxBytes} bytes`);
+      }
+      return value;
+    }
+
+    const chunks: Uint8Array[] = [];
     try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value.byteLength;
-        // Enforced per chunk: `content-length` is a claim, the body is the
-        // fact, and waiting for the end to find out is the whole problem.
-        if (total > maxBytes) {
-          throw new Error(`image is larger than ${maxBytes} bytes`);
+      if (streamMedia) {
+        let downloadError: unknown;
+        const body = new ReadableStream<Uint8Array>(
+          {
+            async pull(controller) {
+              try {
+                const chunk = await readChunk();
+                if (chunk) controller.enqueue(chunk);
+                else controller.close();
+              } catch (error) {
+                downloadError = error;
+                throw error;
+              }
+            },
+            cancel: (reason) => reader.cancel(reason),
+          },
+          { highWaterMark: 0 },
+        );
+        try {
+          const stored = streamMedia(body, contentType);
+          if (stored) return await stored;
+        } catch (error) {
+          // The upload can wrap a rejection from the download in its own error.
+          throw downloadError ?? error;
         }
-        chunks.push(value);
+      }
+      for (;;) {
+        const chunk = await readChunk();
+        if (!chunk) break;
+        chunks.push(chunk);
       }
     } finally {
       await reader.cancel().catch(() => {});
@@ -722,9 +764,6 @@ export async function downloadMedia(
       bytes.set(chunk, offset);
       offset += chunk.byteLength;
     }
-    return {
-      bytes,
-      contentType: response.headers.get("content-type") ?? fallbackContentType,
-    };
+    return { bytes, contentType };
   }
 }

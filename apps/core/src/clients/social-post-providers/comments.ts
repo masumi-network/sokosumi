@@ -62,7 +62,7 @@ const COMPOSIO_COMMENT_TOOLS = {
 } as const;
 
 /** Instagram rejects longer replies; the others allow more. */
-export const SOCIAL_COMMENT_REPLY_MAX = 300;
+const SOCIAL_COMMENT_REPLY_MAX = 300;
 const X_REPLY_MAX = 280;
 
 /** The reply's length as its network counts it, and the most it may be. */

@@ -74,6 +74,7 @@ interface Rendered {
   plans?: CmoSubscriptionPlan[];
   phase?: "choosing" | "confirming";
   plan?: Strategy | null;
+  vipFreeMonth?: boolean;
   onCheckout?: (
     interval: "month" | "year",
     tier: string,
@@ -85,6 +86,7 @@ async function render({
   plans = cmoPlans,
   phase = "choosing",
   plan = null,
+  vipFreeMonth = false,
   onCheckout = async () => ({ url: null, error: null }),
   onShowPlans = () => {},
 }: Rendered = {}) {
@@ -94,6 +96,7 @@ async function render({
         plans={plans}
         phase={phase}
         strategy={plan}
+        vipFreeMonth={vipFreeMonth}
         onCheckout={onCheckout}
         onShowPlans={onShowPlans}
       />,
@@ -331,28 +334,71 @@ describe("CheckoutStep", () => {
     expect(container.querySelector(".ob-save")?.textContent).toBe("Save 13%");
   });
 
-  it("puts the quote, the guarantee and Cancel any time by the button, said once", async () => {
+  it("shows Cancel any time without the 14-day refund line or Florian Haller quote", async () => {
     await render();
-    expect(container.querySelector(".ob-quote blockquote")?.textContent).toBe(
-      "“CMO.xyz complements and connects our established agency offerings. Agentic services enable interaction, and with it the thread that ties together all of our AI applications and services.”",
+    expect(container.querySelector(".ob-quote")).toBeNull();
+    expect(text()).not.toContain("Florian Haller");
+    expect(text()).not.toContain(
+      "Not happy in the first 14 days? Full refund.",
     );
-    expect(
-      container.querySelector(".ob-quote figcaption")?.textContent,
-    ).toContain("Florian HallerCEO, Serviceplan Group");
-    const photo = container.querySelector<HTMLImageElement>(".ob-quote img");
-    expect(photo?.getAttribute("src")).toBe("/florian-haller.webp");
-    expect(photo?.getAttribute("alt")).toBe("Florian Haller");
     const assure = container.querySelector(".ob-assure")?.textContent ?? "";
     expect(assure).toContain("Cancel any time.");
-    expect(assure).toContain("Not happy in the first 14 days? Full refund.");
     expect(text().split("Cancel any time").length - 1).toBe(1);
   });
 
-  it("says what credits buy in prices, not a count of what a plan makes", async () => {
+  it("includes the /pricing feature bullets inside each plan card", async () => {
     await render();
-    expect(container.querySelector(".ob-credits-buy")?.textContent).toBe(
-      "Credits pay for everything Cuso makes: a picture costs 1 to 4 credits, a short video about 10 to 15, a talking video about 150 to 250.",
+    expect(cards()[0]).toContain("Google Search Ads setup and weekly tuning");
+    expect(cards()[0]).toContain(
+      "Weekly SEO, GEO & AEO audits and Monday check-ins",
     );
+    expect(cards()[1]).toContain("Everything in Starter");
+    expect(cards()[1]).toContain(
+      "Full approval control: edit, pause, or undo any post",
+    );
+    expect(cards()[2]).toContain("Everything in Growth");
+    expect(cards()[2]).toContain(
+      "Direct onboarding call with the founding team",
+    );
+  });
+
+  it("omits the per-piece credits breakdown footnote", async () => {
+    await render();
+    expect(container.querySelector(".ob-credits-buy")).toBeNull();
+    expect(text()).not.toContain("Credits pay for everything Cuso makes");
+  });
+
+  it("shows a $0 first-month cut on Monthly and 2 + 1 months free on Yearly for VIP invites", async () => {
+    await render({ vipFreeMonth: true });
+    expect(container.querySelector(".ob-vip-banner")?.textContent).toContain(
+      "1 month free",
+    );
+    expect(container.querySelector(".ob-vip-banner")?.textContent).toContain(
+      "Auto-renews monthly, cancel any time.",
+    );
+    expect(cards()[0]).toContain("$200 a month");
+    expect(cards()[0]).toContain("$0 first month");
+    expect(cards()[0]).toContain("Then $200/mo, auto-renews");
+    expect(cards()[0]).toContain("Cancel any time before renewal");
+    expect(cards()[1]).toContain("$500 a month");
+    expect(cards()[1]).toContain("$0 first month");
+    expect(button("Start Growth for $0 today")).toBeTruthy();
+    const assure = container.querySelector(".ob-assure")?.textContent ?? "";
+    expect(assure).toContain("$0 today, then $500/mo (auto-renews).");
+    expect(assure).toContain("Cancel any time before renewal.");
+    expect(assure.split("Cancel any time").length - 1).toBe(1);
+
+    // Yearly toggle shows 2 + 1 months free and keeps $0 first month today.
+    await press("Yearly");
+    expect(container.querySelector(".ob-vip-banner")?.textContent).toContain(
+      "2 + 1 months free",
+    );
+    expect(cards()[0]).toContain("$0 first month");
+    expect(cards()[0]).toContain("Then $2,000/yr ($167/mo)");
+    expect(cards()[0]).toContain(
+      "2 + 1 months free · Auto-renews, cancel any time",
+    );
+    expect(button("Start Growth for $0 today")).toBeTruthy();
   });
 
   it("sends the person to Polar with the interval and the plan they picked", async () => {
@@ -418,15 +464,15 @@ describe("CheckoutStep", () => {
     expect(text()).not.toContain("Start ");
   });
 
-  it("leads with a compact Cuso avatar, groups price and deliverables inside cards, and places the Start CTA ahead of the quote and credits note", async () => {
+  it("leads with a full-size 176px Cuso avatar matching Strategy/Branding, groups price and deliverables inside cards, and places the Start CTA ahead of legal notice", async () => {
     await render();
-    // Compact 72px avatar in choosing phase (no tall Iris portrait scene competing with picked card).
+    // Same 176px avatar size as Strategy and Branding steps.
     const avatar = container.querySelector<HTMLElement>(
-      ".ob-lead .cuso-avatar",
+      ".ob-lead .ob-subscribe-cuso",
     );
     expect(avatar).toBeTruthy();
-    expect(avatar?.style.width).toBe("72px");
-    expect(avatar?.style.height).toBe("72px");
+    expect(avatar?.style.width).toBe("176px");
+    expect(avatar?.style.height).toBe("176px");
     expect(container.querySelector(".ob-lead .ob-scene")).toBeNull();
 
     // Each card groups billing and dollar saving in the price block, separate from deliverables.
@@ -441,14 +487,12 @@ describe("CheckoutStep", () => {
     expect(includesBlock).toContain("10,000 AI credits a month");
     expect(includesBlock).not.toContain("Yearly saves");
 
-    // Vertical order: plan cards -> Start CTA -> guarantee & legal -> quote -> credits footnote.
+    // Vertical order: plan cards -> Start CTA -> cancel terms & legal (no quote).
     const plansEl = container.querySelector(".ob-plan-options");
     const startEl = container.querySelector(".ob-start");
     const assureEl = container.querySelector(".ob-assure");
     const legalEl = container.querySelector(".legal-notice");
-    const quoteEl = container.querySelector(".ob-quote");
-    const creditsEl = container.querySelector(".ob-credits-buy");
-    const ordered = [plansEl, startEl, assureEl, legalEl, quoteEl, creditsEl];
+    const ordered = [plansEl, startEl, assureEl, legalEl];
     expect(ordered.every(Boolean)).toBe(true);
     for (let i = 0; i < ordered.length - 1; i += 1) {
       const relation = ordered[i]!.compareDocumentPosition(ordered[i + 1]!);

@@ -76,6 +76,8 @@ apps/core/src/services/soko-bot-lab.service.ts | simulateSokoBotTaskEvent | soko
 apps/core/src/services/soko-bot-lab.service.ts | simulateSokoBotTaskEvent | sokoBotDelegation.update
 apps/core/src/services/soko-bot-proactive.service.ts | findAttentionItems | sokoBotDelegation.findMany
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | relation delegations
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | scope.networkTable("soko_bot_delegation_job")
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sharedTable("soko_bot_delegation")
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sharedTable("soko_bot_delegation")
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.create
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.create
@@ -92,6 +94,7 @@ apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | soko
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.updateMany
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | write delegationJobLink
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | write delegationJobLink
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | settlePreprodReservation | sokoBotDelegation.updateMany
 apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | scope.networkTable("soko_bot_delegation_job")
 apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | scope.networkTable("soko_bot_delegation_job")
 apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | scope.networkTable("soko_bot_delegation_job")
@@ -99,6 +102,7 @@ apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | sh
 apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | sharedTable("soko_bot_delegation")
 apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | sharedTable("soko_bot_delegation")
 apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | sharedTable("soko_bot_delegation")
+apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | sokoBotDelegation.findUnique
 apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | sokoBotDelegation.updateMany
 apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | write delegationJobLink
 apps/core/src/services/soko-bot-runtime/delegated-poll.ts | repeatedPollRefusal | relation jobLink
@@ -141,6 +145,7 @@ apps/web/src/app/(app)/personal-assistant/components/chat/message-row.tsx | Turn
 apps/web/src/components/admin/soko-bots/admin-turns-panel.tsx | AdminTurnsPanel | read .delegations
 apps/web/src/lib/soko-bot/chat-state.ts | toChatTurn | read .delegations
 apps/web/src/lib/soko-bot/chat-state.ts | toChatTurn | relation delegations
+packages/database/scripts/network-rehearsal/checks.ts | sokoBotDelegationTagsGate | qualified("soko_bot_delegation")
 packages/database/scripts/network-rehearsal/move.ts | move | linkNetworkCheckGate("soko_bot_delegation")
 packages/database/scripts/network-rehearsal/runner.ts | rehearse | linkNetworkCheckGate("soko_bot_delegation")
 packages/soko-bot/src/scenarios.ts | evaluateScenario | read .delegations

@@ -1,6 +1,5 @@
 import { ssrfSafeFetch } from "@sokosumi/net";
 import { isOwnedProjectLogoUrl } from "@sokosumi/utils";
-import sharp from "sharp";
 
 import { capturePage, withBrowser } from "@/lib/site-capture";
 
@@ -56,6 +55,7 @@ export async function fitSitePage(
   screenshot: Uint8Array,
   frame: { width: number; height: number } = FRAME,
 ): Promise<Uint8Array> {
+  const { default: sharp } = await import("sharp");
   const resized = sharp(screenshot).resize({ width: frame.width });
   const { height = 0 } = await sharp(await resized.toBuffer()).metadata();
   const { dominant } = await sharp(screenshot).stats();
@@ -81,6 +81,7 @@ export interface TalkingVideoEndCard {
 export async function fitEndCardLogo(
   bytes: Uint8Array,
 ): Promise<Pick<TalkingVideoEndCard, "logo" | "dark">> {
+  const { default: sharp } = await import("sharp");
   const fitted = sharp(bytes, { density: 300 })
     .resize({ ...END_CARD_LOGO_BOX, fit: "inside", withoutEnlargement: false })
     .ensureAlpha();

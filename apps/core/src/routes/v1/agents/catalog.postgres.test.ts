@@ -105,6 +105,7 @@ const recording = recordingBaseline() && !onSplitLayout;
 if (enabled) {
   try {
     await prepareCatalogDatabase();
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: Test setup releases its database and rethrows import failures.
     await import("@/test-fixtures/core-session");
   } catch (error) {
     await releaseCatalogDatabase();
@@ -149,8 +150,8 @@ it
       );
     }
     const scope = createNetworkScope(scopeNetwork);
-    const { networkKey } = await import("@/lib/network");
-    const key = networkKey(scopeNetwork, "x402-buy-side-readiness");
+    const { readinessKey } = await import("@/lib/agent-catalog/readiness");
+    const key = readinessKey(scopeNetwork, "x402");
     const shared = scope.sharedDb;
     const app = new Hono();
     app.use(coreEvlogMiddleware());

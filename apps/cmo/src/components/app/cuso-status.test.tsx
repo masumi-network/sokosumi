@@ -37,6 +37,7 @@ const production = (
   pillars: null,
   level: "all_in" as const,
   beyondPlan: [],
+  parkedForChannel: [],
   withoutPicture: [],
   retryAt: null,
   writerFailed: false,
@@ -54,10 +55,11 @@ const cases = [
     },
     pose: "reading",
     art: "researching",
+    clip: "research",
     line: "Learning",
   },
   {
-    name: "planning the month works actively without the confused pose",
+    name: "planning the month shows idea without confused",
     patch: {
       ...approved,
       channels: [channel],
@@ -65,28 +67,107 @@ const cases = [
       production: production({ state: "planning", ready: 0, total: 6 }),
     },
     pose: "reading",
-    art: "researching",
+    art: "idea",
+    clip: "idea",
     line: "Planning your month",
   },
   {
-    name: "making the month works actively and counts",
+    name: "writing posts shows his writing pose",
+    patch: {
+      ...approved,
+      channels: [channel],
+      production: production({
+        state: "running",
+        written: 4,
+        ready: 0,
+        total: 11,
+      }),
+    },
+    pose: "reading",
+    art: "writing",
+    clip: "write",
+    line: "1 of 1 made",
+  },
+  {
+    name: "making visuals shows his painting pose",
+    patch: {
+      ...approved,
+      channels: [channel],
+      production: production({
+        state: "running",
+        written: 11,
+        pictured: 2,
+        needPictures: 5,
+        ready: 4,
+      }),
+    },
+    pose: "reading",
+    art: "creating",
+    clip: "create",
+    line: "1 of 1 made",
+  },
+  {
+    name: "scheduling posts finishes with his checkmark pose",
     patch: {
       ...approved,
       channels: [channel],
       production: production({ state: "running", ready: 8 }),
     },
     pose: "reading",
-    art: "researching",
+    art: "correct",
+    clip: "correct",
     // The month's posts, as Today and the Calendar count them, not the
     // pieces Core's run still makes (8 of 11).
     line: "1 of 1 made",
+  },
+  {
+    name: "chatting / thinking uses his thinking pose",
+    patch: {
+      ...approved,
+      channels: [channel],
+      botStatus: "RUNNING" as const,
+      production: production({}),
+    },
+    pose: "thinking",
+    art: "thinking",
+    clip: "think",
+    line: "Working",
+  },
+  {
+    name: "waiting for a channel uses his watching pose",
+    patch: {
+      ...approved,
+      channels: [],
+      production: production({}),
+    },
+    pose: "needs-you",
+    art: "watching",
+    clip: "watch",
+    line: "Waiting for a channel",
   },
   {
     name: "a plan waiting for approval needs the owner",
     patch: {},
     pose: "needs-you",
     art: "pointing",
+    clip: "point",
     line: "need you",
+  },
+  {
+    name: "paused out of credits shows his confused pose",
+    patch: {
+      ...approved,
+      channels: [channel],
+      billing: {
+        ...cmoOverview().billing,
+        availableCredits: 0,
+      },
+      production: production({}),
+    },
+    pose: "needs-you",
+    art: "confused",
+    clip: "confused",
+    line: "Out of credits",
   },
   {
     name: "a fresh report shows reporting",
@@ -98,6 +179,7 @@ const cases = [
     },
     pose: "reporting",
     art: "friendly",
+    clip: "idle",
     line: null,
   },
   {
@@ -110,11 +192,12 @@ const cases = [
     },
     pose: "done",
     art: "correct",
+    clip: "correct",
     line: null,
   },
 ];
 
-it.each(cases)("Cuso's status: $name", ({ patch, pose, art, line }) => {
+it.each(cases)("Cuso's status: $name", ({ patch, pose, art, clip, line }) => {
   const html = renderToStaticMarkup(
     <CusoStatus
       overview={cmoOverview(patch)}
@@ -124,8 +207,9 @@ it.each(cases)("Cuso's status: $name", ({ patch, pose, art, line }) => {
     />,
   );
   expect(html).toContain(`data-art="${art}"`);
+  expect(html).toContain(`data-clip="${clip}"`);
   expect(html).toContain(`data-pose="${pose}"`);
-  // His bubble always says the state in words; the drawing is decoration.
+  // His bubble always says the state in words; the character stage is decoration.
   expect(html).toContain('class="cuso-says"');
   expect(html).toMatch(/class="cuso-figure" aria-hidden="true"/);
   if (line) expect(html).toContain(line);
@@ -146,9 +230,22 @@ it("points at the owner whenever something needs them, on every page", () => {
   for (const view of ["chat", "calendar", "settings"] as const) {
     expect(cusoBubble(overview, view, NOW)).toMatchObject({
       art: "pointing",
+      clip: "point",
       line: expect.stringMatching(/(One thing needs you|\d+ things need you)/),
     });
   }
+});
+
+it("on Today, turns his pill into a button that shows what needs the owner", () => {
+  const home = renderToStaticMarkup(
+    <CusoStatus
+      overview={cmoOverview()}
+      view="today"
+      now={NOW}
+      onOpen={() => {}}
+    />,
+  );
+  expect(home).toMatch(/<button type="button" class="cuso-says"[^>]*Show it/);
 });
 
 it("speaks about the page while nothing needs the owner", () => {
@@ -170,10 +267,16 @@ it("keeps saying what he makes while he works, whatever the page", () => {
   const making = cmoOverview({
     ...approved,
     channels: [channel],
-    production: production({ state: "running", ready: 8 }),
+    production: production({
+      state: "running",
+      written: 2,
+      ready: 0,
+      total: 11,
+    }),
   });
   expect(cusoBubble(making, "chat", NOW)).toMatchObject({
-    art: "researching",
+    art: "writing",
+    clip: "write",
     line: "1 of 1 made",
   });
 });
@@ -193,41 +296,63 @@ it("opens Today from a pill link on every page but Today itself", () => {
   expect(home).toContain("On schedule");
 });
 
-it("stands in his spotlight, the still of his pose until the rig is live", () => {
+it("renders landing-style transparent video and theme-aware SVG fallbacks on the sidebar stage", () => {
   const html = renderToStaticMarkup(
     <CusoStatus overview={calm} view="chat" now={NOW} onOpen={() => {}} />,
   );
-  expect(html).toMatch(
-    /<span class="cuso-figure" aria-hidden="true"><svg class="cuso-scenery".*?<\/svg><span class="cuso-ground"><\/span><span class="cuso-poses" data-art="[a-z]+"><span class="cuso-shadow"><\/span><img class="cuso-still"/,
-  );
-  // The brand guide's 2D drawing, never a PNG.
+  expect(html).toContain('class="cuso-figure" aria-hidden="true"');
+  expect(html).toContain('class="cuso-figure-stage"');
+  expect(html).toContain("/cuso/anim/cuso-idle.webm");
+  expect(html).toContain("/cuso/anim/cuso-idle.mov");
   expect(html).toContain(
     `src="/cuso/${cusoBubble(calm, "chat", NOW).art}.svg"`,
   );
+  expect(html).toContain(
+    `src="/cuso/${cusoBubble(calm, "chat", NOW).art}-dark.svg"`,
+  );
   expect(html).not.toContain(".png");
+  expect(html).not.toContain("cuso-scenery");
+  expect(html).not.toContain("poses.svg");
 });
 
-it("looks things up on SEO, Competitors and Trends while nothing else goes on", () => {
-  expect(cusoBubble(calm, "seo", NOW).art).toBe("researching");
-  expect(cusoBubble(calm, "competitors", NOW).art).toBe("researching");
-  expect(cusoBubble(calm, "trends", NOW).art).toBe("researching");
-  expect(cusoBubble(calm, "trends", NOW).line).toBe(
-    "Watching what works right now",
-  );
-  expect(cusoBubble(calm, "chat", NOW).art).not.toBe("researching");
+it("looks things up on SEO, watches Competitors/Trends, and thinks on Brain while nothing else goes on", () => {
+  expect(cusoBubble(calm, "seo", NOW)).toMatchObject({
+    art: "researching",
+    clip: "research",
+  });
+  expect(cusoBubble(calm, "competitors", NOW)).toMatchObject({
+    art: "watching",
+    clip: "watch",
+  });
+  expect(cusoBubble(calm, "trends", NOW)).toMatchObject({
+    art: "watching",
+    clip: "watch",
+    line: "Watching what works right now",
+  });
+  expect(cusoBubble(calm, "strategy", NOW)).toMatchObject({
+    art: "idea",
+    clip: "idea",
+  });
+  expect(cusoBubble(calm, "brain", NOW)).toMatchObject({
+    art: "thinking",
+    clip: "think",
+  });
+  expect(cusoBubble(calm, "chat", NOW).art).toBe("friendly");
   // What needs the owner still comes first.
   expect(cusoBubble(cmoOverview(), "seo", NOW).art).toBe("pointing");
 });
 
-it("says the month stopped on every page, never a calm page line", () => {
+it("says the month stopped on every page with confused art, never a calm page line", () => {
   const stuck = cmoOverview({
     ...approved,
     channels: [channel],
     production: production({ state: "stuck", ready: 4 }),
   });
   for (const view of ["today", "calendar", "settings"] as const) {
-    const line = cusoBubble(stuck, view, NOW).line;
-    expect(line).toMatch(/^Stopped at \d+ of \d+$/);
+    const bubble = cusoBubble(stuck, view, NOW);
+    expect(bubble.line).toMatch(/^Stopped at \d+ of \d+$/);
+    expect(bubble.art).toBe("confused");
+    expect(bubble.clip).toBe("confused");
   }
 });
 
@@ -235,10 +360,11 @@ it("counts the month while the next run is about to start, not on schedule", () 
   const starting = cmoOverview({
     ...approved,
     channels: [channel],
-    production: production({ state: "starting", ready: 4 }),
+    production: production({ state: "starting", written: 4, ready: 4 }),
   });
   expect(cusoBubble(starting, "today", NOW)).toMatchObject({
-    art: "researching",
+    art: "writing",
+    clip: "write",
     busy: true,
     line: expect.stringMatching(/^\d+ of \d+ made$/),
   });

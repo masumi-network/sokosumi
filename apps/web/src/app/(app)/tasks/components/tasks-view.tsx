@@ -272,7 +272,9 @@ function TasksBoard(props: TasksBoardProps) {
       <div
         className={cn(
           "content-in flex min-h-0 flex-1 flex-col gap-4",
-          viewMode === "board" ? "max-h-[calc(100dvh-150px)]" : "max-h-full",
+          viewMode === "board"
+            ? "max-h-[calc(100dvh-150px-var(--app-strip-height,0px))]"
+            : "max-h-full",
         )}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-4">

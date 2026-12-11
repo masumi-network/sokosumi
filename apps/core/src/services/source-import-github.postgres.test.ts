@@ -226,6 +226,7 @@ describe.skipIf(!enabled)("GitHub-linked import against PostgreSQL", () => {
     process.env.DATABASE_URL = provisionedDatabase.url;
 
     try {
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: Test setup releases its database and rethrows import failures.
       const { default: prisma } = await import("@/lib/db/prisma");
 
       await assertNoForeignPendingWork();

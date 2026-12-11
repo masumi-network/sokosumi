@@ -29,5 +29,5 @@ export function useMarkdownEditorValueSync(
       }
     }
     isInternalChange.current = false;
-  }, [value, convertMarkdownToHtml]);
+  }, [value, convertMarkdownToHtml, editorRef, isInternalChange]);
 }

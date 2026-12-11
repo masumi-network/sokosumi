@@ -8,6 +8,14 @@ export const GLOBAL_MESSAGE_PATHS = [
   "CookieConsent",
 ] as const;
 
+/** Public auth pages inherit Library and Components from the root provider. */
+export const AUTH_PAGE_MESSAGE_PATHS = [
+  "Auth",
+  "App.Account.OAuthCallback",
+  "App.Account.OAuthConsent",
+  "App.Error",
+] as const;
+
 /** Auth + invitation/join flows + workspace gate shell. */
 export const AUTH_MESSAGE_PATHS = [
   "Auth",
@@ -69,7 +77,6 @@ export const APP_SHELL_MESSAGE_PATHS = [
   "App.Channels.UnreadNav",
   "App.Channels.Visibility",
   "App.Channels.archivedChannels",
-  "App.Channels.chats",
   "App.Channels.coworkerBadge",
   "App.Channels.createChannel",
   "App.Channels.directMessages",
@@ -106,6 +113,10 @@ export const APP_SHELL_MESSAGE_PATHS = [
   "App.HistorySearchDialog",
   "App.LowCreditsNotice",
   "App.Metadata",
+  "App.Network.LinkPrompt",
+  "App.Network.MainnetOnly",
+  "App.Network.Notice",
+  "App.Network.Strip",
   "App.NoticeDialog",
   "App.PageSearch",
   "App.ProjectScope",
@@ -117,6 +128,7 @@ export const APP_SHELL_MESSAGE_PATHS = [
   "App.Sidebar",
   "App.Tables.attach",
   "App.Tasks.Actions",
+  "App.Tasks.AgentBrief",
   "App.Tasks.Away",
   "App.Tasks.Composer",
   "App.Tasks.Detail.personalWorkspace",
@@ -171,7 +183,7 @@ export const ROUTE_MESSAGE_PATHS = {
     "App.Tasks.personalAssistant",
   ],
   ads: ["App.Ads"],
-  agents: ["App.Chat", "App.SokoBots"],
+  agents: ["App.Chat", "App.Network.NotFound", "App.SokoBots"],
   billing: ["App.Credits", "App.Organizations", "App.Subscriptions"],
   calendar: [
     "App.Calendar",
@@ -264,6 +276,7 @@ export const ROUTE_MESSAGE_PATHS = {
     "App.Tasks.Schedules.Dialog",
   ],
   studio: [
+    "App.Drive.uploadButton",
     "App.Projects.Detail.brand",
     "App.Projects.Detail.brandCard",
     "App.Studio",

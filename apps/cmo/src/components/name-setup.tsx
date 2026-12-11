@@ -4,8 +4,9 @@ import { useActionState } from "react";
 
 import type { NameFormState } from "../app/name-actions";
 import { useFocusFirstInvalid } from "../hooks/effects/use-focus-first-invalid";
+import { AGENT_NAME } from "../lib/agent";
+import { CusoVideo } from "./cuso-video";
 import { FormAlert, FormField } from "./form-field";
-import { Logo } from "./logo";
 import { SubmitButton } from "./submit-button";
 
 interface NameSetupProps {
@@ -33,12 +34,26 @@ export function NameSetup({ saveName, signOut }: NameSetupProps) {
   const formRef = useFocusFirstInvalid(state.attempt);
 
   return (
-    <main className="hero">
-      <div className="hero-copy">
-        <h1>What is your name?</h1>
+    <main className="name-setup">
+      <div className="name-setup-inner">
+        <div className="name-setup-lead">
+          <CusoVideo
+            clip="idle"
+            fallback="friendly"
+            alt={`${AGENT_NAME} waving hello`}
+            size={160}
+            className="name-setup-cuso"
+          />
+          <h1>What is your name?</h1>
+          <p className="muted">So {AGENT_NAME} knows who he's working with.</p>
+        </div>
         {/* Sign out skips validation: the empty required fields would
             otherwise block leaving. */}
-        <form key={state.attempt} ref={formRef} className="fields">
+        <form
+          key={state.attempt}
+          ref={formRef}
+          className="name-setup-card fields"
+        >
           <FormAlert message={errors.form} />
           <FormField
             id="first-name"
@@ -58,13 +73,11 @@ export function NameSetup({ saveName, signOut }: NameSetupProps) {
             defaultValue={state.lastName}
             error={errors.lastName}
           />
-          <div className="actions">
+          <div className="name-setup-actions">
             <SubmitButton className="button" formAction={formAction}>
               Continue
             </SubmitButton>
-          </div>
-          {/* Leaving is possible, not the second choice of the first screen. */}
-          <div className="actions">
+            {/* Leaving is possible, not the second choice of the first screen. */}
             <SubmitButton
               className="button button-ghost button-small"
               formAction={signOut}
@@ -75,7 +88,6 @@ export function NameSetup({ saveName, signOut }: NameSetupProps) {
           </div>
         </form>
       </div>
-      <Logo lockup="primary" className="hero-logo" />
     </main>
   );
 }

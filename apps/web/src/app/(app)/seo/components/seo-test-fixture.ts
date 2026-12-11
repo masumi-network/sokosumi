@@ -7,7 +7,7 @@ export async function openCheckOptions(user: {
 }) {
   await user.click(
     within(screen.getByRole("dialog")).getByRole("button", {
-      name: "Change options",
+      name: /^Change options/,
     }),
   );
 }

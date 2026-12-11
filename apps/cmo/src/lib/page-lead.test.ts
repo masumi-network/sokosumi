@@ -331,7 +331,7 @@ describe("trendsLead", () => {
     ).toEqual({
       kicker: "What's working · TikTok · last 7 days",
       title: "3 breakout posts right now.",
-      line: "2 rising formats showing up across multiple accounts right now.",
+      line: "2 rising formats showing up across networks and in your market right now.",
     });
   });
 

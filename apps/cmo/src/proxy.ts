@@ -1,4 +1,8 @@
-import { listCmoCusos, redeemCmoVipInvite } from "@sokosumi/core-client";
+import {
+  claimCmoReferral,
+  listCmoCusos,
+  redeemCmoVipInvite,
+} from "@sokosumi/core-client";
 import { type NextRequest, NextResponse } from "next/server";
 
 import { getAuth, hasSessionCookie, renewSession } from "./lib/auth";
@@ -7,7 +11,12 @@ import { LAST_CUSO_COOKIE, lastCusoCookie } from "./lib/last-cuso";
 import { CMO_SIGN_IN_ERROR } from "./lib/sign-in-errors";
 import { SIGNED_OUT_COOKIE } from "./lib/signed-out";
 import { viewFromPath } from "./lib/views";
-import { parseVipToken, VIP_INVITE_COOKIE } from "./lib/vip-invite";
+import {
+  parseReferralCode,
+  parseVipToken,
+  REFERRAL_COOKIE,
+  VIP_INVITE_COOKIE,
+} from "./lib/vip-invite";
 
 /**
  * Renews Sokosumi access before a page renders. When renewal changes the
@@ -69,6 +78,39 @@ export async function proxy(request: NextRequest) {
         }
       }
     }
+    const referralCode = parseReferralCode(
+      request.cookies.get(REFERRAL_COOKIE)?.value,
+    );
+    if (signedIn && request.cookies.has(REFERRAL_COOKIE)) {
+      const clearReferralCookie = () => {
+        response.cookies.delete(REFERRAL_COOKIE);
+        if (/(^|\.)cmo\.xyz$/i.test(request.nextUrl.hostname)) {
+          response.cookies.set({
+            name: REFERRAL_COOKIE,
+            value: "",
+            path: "/",
+            domain: ".cmo.xyz",
+            maxAge: 0,
+          });
+        }
+      };
+      if (!referralCode) {
+        clearReferralCookie();
+      } else {
+        const claimed = await asSignedInPersonInPage(request.headers)
+          .then((person) =>
+            claimCmoReferral({ ...person, body: { code: referralCode } }),
+          )
+          .catch(() => undefined);
+        const status = claimed?.response?.status;
+        if (
+          status !== undefined &&
+          (status < 500 || status === 404 || status === 409)
+        ) {
+          clearReferralCookie();
+        }
+      }
+    }
     // An address that names a Cuso's Project (the picker, a shared link, a
     // provider callback) opens him; this device opens him next time too.
     // Pages render as Server Components, which cannot set cookies.
@@ -104,8 +146,8 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     {
-      // Files in public/ (icons, logo, mascot) are static; skip renewal.
-      source: "/((?!api/|_next/|.*\\.[a-z0-9]+$).*)",
+      // Files in public/ (icons, logo, mascot) and public /share/ links skip renewal.
+      source: "/((?!api/|_next/|share/|.*\\.[a-z0-9]+$).*)",
       // Server actions sign in and out themselves. Prefetch must not rotate
       // the refresh token. Next strips these headers before proxy() runs, so
       // only the matcher can see them. Next reads the matcher as a literal,

@@ -33,8 +33,73 @@
   </header>
 
   <main class="s3-main">
+    <!-- FULL-PAGE TICKET CELEBRATION OVERLAY -->
+    <div class="ticket-overlay" id="ticketOverlay" role="dialog" aria-modal="true" aria-labelledby="ticketHeading" hidden>
+      <div class="ticket-overlay__rays" aria-hidden="true"></div>
+      <div class="ticket-overlay__confetti" aria-hidden="true">
+        <svg class="t-star t-star--1" viewBox="0 0 24 24" width="40" height="40"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#ffffff" stroke="#000000" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <svg class="t-star t-star--2" viewBox="0 0 24 24" width="32" height="32"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#fde047" stroke="#000000" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <svg class="t-star t-star--3" viewBox="0 0 24 24" width="38" height="38"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#ffffff" stroke="#000000" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <svg class="t-star t-star--4" viewBox="0 0 24 24" width="30" height="30"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#fde047" stroke="#000000" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <svg class="t-star t-star--5" viewBox="0 0 24 24" width="44" height="44"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#000000" stroke="#000000" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        <svg class="t-star t-star--6" viewBox="0 0 24 24" width="34" height="34"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#fde047" stroke="#000000" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <span class="t-bit t-bit--1"></span>
+        <span class="t-bit t-bit--2"></span>
+        <span class="t-bit t-bit--3"></span>
+        <span class="t-bit t-bit--4"></span>
+        <span class="t-bit t-bit--5"></span>
+        <span class="t-bit t-bit--6"></span>
+        <span class="t-bit t-bit--7"></span>
+        <span class="t-bit t-bit--8"></span>
+      </div>
+
+      <button type="button" class="ticket-overlay__close" id="ticketCloseBtn" aria-label="Continue to card pack">×</button>
+
+      <div class="ticket-overlay__inner" id="ticketCardWrap">
+        <h2 class="ticket-overlay__title display" id="ticketHeading">You're in line!</h2>
+
+        <div class="paper-ticket">
+          <div class="paper-ticket__top">
+            <span>PAPER TICKET</span>
+            <strong>CMO.XYZ</strong>
+          </div>
+          <div class="paper-ticket__no">No.</div>
+          <div class="paper-ticket__num display" id="ticketNumber">1</div>
+
+          <div class="paper-ticket__tear" aria-hidden="true">
+            <span class="paper-ticket__notch paper-ticket__notch--l"></span>
+            <span class="paper-ticket__dash"></span>
+            <span class="paper-ticket__notch paper-ticket__notch--r"></span>
+          </div>
+
+          <div class="paper-ticket__ahead" id="ticketAhead">0 ahead</div>
+          <p class="paper-ticket__sub">Invite friends to jump +25 spots each, or draw your Cuso card right now.</p>
+          <div class="paper-ticket__progress" aria-hidden="true">
+            <span class="paper-ticket__progress-fill" id="ticketProgress"></span>
+          </div>
+        </div>
+
+        <p class="ticket-overlay__note">
+          Ticket's yours. Tear open your Cuso card pack next to claim your card and move up the line.
+        </p>
+
+        <div class="ticket-overlay__actions">
+          <button type="button" class="ticket-btn ticket-btn--white" id="ticketCopyBtn">Copy invite link</button>
+          <button type="button" class="ticket-btn ticket-btn--black" id="ticketDrawBtn">Draw my Cuso card →</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Loading / Empty fallback -->
     <section class="stage-panel is-active" id="stageLoading">
+      <span class="cuso-stage flow-cuso" data-cuso-video>
+        <video class="cuso-stage__vid" muted playsinline loop preload="auto" aria-hidden="true">
+          <source src="/assets/cuso/anim/cuso-research.mov" type='video/mp4; codecs="hvc1"' />
+          <source src="/assets/cuso/anim/cuso-research.webm" type="video/webm" />
+        </video>
+        <img class="cuso-stage__fallback pose--light" src="/assets/cuso/researching-gs.svg" alt="Cuso checking your spot" />
+        <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/researching-gs-dark.svg" alt="Cuso checking your spot" />
+      </span>
       <div class="step-counter">CMO.XYZ Waitlist</div>
       <h1 class="s3-h1" id="loadingTitle">Loading your spot...</h1>
       <p class="s3-lead" id="loadingText">Checking your waitlist position with Cuso.</p>
@@ -45,6 +110,14 @@
 
     <!-- STEP 1: Sealed Cuso Card Pack -->
     <section class="stage-panel" id="stage1">
+      <span class="cuso-stage flow-cuso" data-cuso-video>
+        <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+          <source src="/assets/cuso/anim/cuso-idle.mov" type='video/mp4; codecs="hvc1"' />
+          <source src="/assets/cuso/anim/cuso-idle.webm" type="video/webm" />
+        </video>
+        <img class="cuso-stage__fallback pose--light" src="/assets/cuso/friendly-gs.svg" alt="Cuso waving" />
+        <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/friendly-gs-dark.svg" alt="Cuso waving" />
+      </span>
       <div class="step-counter">Step 1 of 3</div>
       <h1 class="s3-h1">You're <span class="s3-hl" id="s1Pos">#1</span> in line.</h1>
       <p class="s3-lead" id="s1Lead">You're on the list. You don't need to do anything else, and we'll reach out by email when your spot opens. Want to move up a few spots? Open your Cuso card pack.</p>
@@ -182,6 +255,14 @@
 
     <!-- STEP 3: Copy Personal Invite Link -->
     <section class="stage-panel" id="stage3">
+      <span class="cuso-stage flow-cuso" data-cuso-video>
+        <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+          <source src="/assets/cuso/anim/cuso-correct.mov" type='video/mp4; codecs="hvc1"' />
+          <source src="/assets/cuso/anim/cuso-correct.webm" type="video/webm" />
+        </video>
+        <img class="cuso-stage__fallback pose--light" src="/assets/cuso/correct-gs.svg" alt="Cuso celebrating" />
+        <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/correct-gs-dark.svg" alt="Cuso celebrating" />
+      </span>
       <div class="step-counter" id="s3Meta">Step 3 of 3</div>
       <h1 class="s3-h1">Now <span class="s3-hl" id="s3Pos">#1</span>. You're all set.</h1>
       <p class="s3-lead">You don't need to do anything else. We'll reach out by email as soon as your spot opens. Want to move up faster? Share your invite link and both you and your friend jump <strong>+25 spots</strong>.</p>
@@ -249,7 +330,7 @@
 
   <script src="/home.js"></script>
   <script src="/waitlist-flow.js"></script>
-  <script src="/cookie-consent.js" data-analytics="G-82QM6MPVWK"></script>
+  <script src="/cookie-consent.js" data-analytics="G-82QM6MPVWK" data-gtm="GTM-PH85H6XS"></script>
   <script src="/analytics.js"></script>
 </body>
 </html>

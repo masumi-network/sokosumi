@@ -59,11 +59,16 @@ describe("autoResultCards (E14)", () => {
     expect(ACTION_RESULT_CARD_KINDS.link_tasks).toBeNull();
   });
 
-  it("is opted in only on v40, v41, and v42 and stays off on every frozen and CMO version", () => {
+  it("is opted in only on v40 to v43 and stays off on every frozen and CMO version", () => {
     const optedIn = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS].filter(
       (version) => version.autoResultCards === true,
     );
-    expect(optedIn.map((version) => version.id)).toEqual(["v40", "v41", "v42"]);
+    expect(optedIn.map((version) => version.id)).toEqual([
+      "v40",
+      "v41",
+      "v42",
+      "v43",
+    ]);
     for (const version of SOKO_BOT_PRODUCT_VERSIONS) {
       expect(versionShowsResultCards(version)).toBe(false);
     }

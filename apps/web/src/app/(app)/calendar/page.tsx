@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { CalendarCreateTaskModal } from "@/app/calendar/components/calendar-create-task-modal";
 import { WorkspaceCalendar } from "@/app/calendar/components/workspace-calendar";
 import { SocialCalendarPreviewProvider } from "@/app/social/components/social-calendar-preview";
-import { CreateTaskModalProvider } from "@/app/tasks/components/create-task-modal";
+import {
+  CreateTaskModal,
+  CreateTaskModalProvider,
+} from "@/app/tasks/components/create-task-modal";
 import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
 import { CALENDAR_PREFS_COOKIE, parseCalendarPrefs } from "./calendar-prefs";
 import { calendarUrl } from "./calendar-url";
@@ -74,7 +76,9 @@ export default async function CalendarPage({
           workspaceId={page.workspaceId}
         />
       </SocialCalendarPreviewProvider>
-      <CalendarCreateTaskModal
+      {/* A Calendar slot opens the ordinary create form with the slot's time as
+          its Run at; the Task is created like any other (ADR 0041). */}
+      <CreateTaskModal
         coworkerOptions={page.coworkerOptions}
         projectOptions={page.projectOptions}
       />

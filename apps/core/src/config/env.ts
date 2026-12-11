@@ -209,6 +209,15 @@ const baseEnvSchema = z.object({
   // CMO's OAuth client id: only its tokens may write through `/v1/cmo/**`
   // (ADR 0066). Unset refuses every such write.
   CMO_OAUTH_CLIENT_ID: z.string().trim().min(1).optional(),
+  // First-party `@cmo-xyz/cli` public PKCE OAuth client id: identifies a human
+  // sitting at our own terminal CLI so interactive strategy approval can happen
+  // in-terminal while external MCP agents stay bound to ADR 0077 browser links.
+  // Auto-provisioned in `oauthClient` on first `/oauth2/authorize` request.
+  CMO_CLI_OAUTH_CLIENT_ID: z
+    .string()
+    .trim()
+    .min(1)
+    .default("cmo-cli-first-party"),
 
   // Polar sells CMO plans and Project top-ups (ADR 0068). All three are needed;
   // without them the Polar routes and the Polar webhook answer 503.
@@ -493,6 +502,29 @@ const baseEnvSchema = z.object({
   VERCEL_SANDBOX_PROJECT_ID: z.string().min(1).optional(),
   SOKO_BOT_CREDITS_PER_USD: z.coerce.number().positive().default(100),
   SOKO_BOT_MIN_TURN_CREDITS: z.coerce.number().positive().default(0.1),
+  /**
+   * Most credits Soko Bot x402 calls may charge one workspace in any 24 hours,
+   * member-asked turns included. 500 credits is $5 at 100 credits per USD.
+   */
+  SOKO_BOT_X402_DAILY_CREDITS: z.coerce.number().positive().default(500),
+  /**
+   * Workspaces whose Soko Bot may find and pay x402 resources, comma
+   * separated. Empty (the default) turns x402 off for every bot; `*` turns it
+   * on for every workspace except the eval lanes.
+   */
+  SOKO_BOT_X402_WORKSPACE_IDS: z
+    .string()
+    .default("")
+    .transform((value: string) =>
+      value.trim() === "" ? [] : value.split(",").map((id) => id.trim()),
+    )
+    .pipe(z.array(z.string().min(1))),
+  /**
+   * Automatic guest research before the daily stand-up (Contacts web
+   * enrichment and one x402 call, within each owner's per-brief budget).
+   * `off` stops it for every bot; the owner's own setting applies on `on`.
+   */
+  SOKO_BOT_MEETING_RESEARCH: z.enum(["on", "off"]).default("on"),
   /** Most credits one hire may commit on a turn no owner asked for. */
   SOKO_BOT_UNATTENDED_MAX_HIRE_CREDITS: z.coerce
     .number()

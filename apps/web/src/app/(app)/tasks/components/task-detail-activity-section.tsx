@@ -1,4 +1,5 @@
 import type { Task } from "@sokosumi/core-client";
+import { TaskFileOrigin, TaskStatus } from "@sokosumi/core-client";
 import {
   resolveIpfsOrHttpUrl,
   type SubscriptionPlanName,
@@ -108,6 +109,18 @@ export async function TaskActivitySectionContent({
     : knownUserById;
   const agentNameById = buildAgentNameById(agents);
   const seoResult = seoTaskResultLink(task.seoAudit);
+  const hasSeoReportAttached =
+    task.files.some((file) => file.origin === TaskFileOrigin.TASK_OUTPUT) ||
+    task.events.some((event) =>
+      Boolean(event.comment?.trimStart().startsWith("# SEO")),
+    );
+  const pendingResultNotice =
+    task.status === TaskStatus.COMPLETED &&
+    Boolean(task.seoAudit) &&
+    task.seoAudit?.resultAvailable === false &&
+    !hasSeoReportAttached
+      ? t("attachingSeoReport")
+      : undefined;
   const canComment = canCommentOnTaskForViewer({
     taskWorkspaceOrganizationId: task.workspace.organizationId ?? null,
     taskOwnerId: task.ownerId,
@@ -151,6 +164,7 @@ export async function TaskActivitySectionContent({
       canComment={canComment}
       tableSource={taskTableSource(task)}
       taskName={task.name}
+      pendingResultNotice={pendingResultNotice}
       resultLink={
         seoResult
           ? {

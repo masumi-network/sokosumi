@@ -3,9 +3,10 @@
  * its tag names, and to no other. Split layout, Preprod on: a Preprod turn's
  * follow-up lands in Preprod's table with its tag and generation; a Preprod
  * turn's update, delete and list reach Preprod's schedules only; a console
- * create under a Preprod request lands in Mainnet's table; a Job that exists
- * in the other Network only is refused by the check before the insert; a
- * Preprod create while Preprod is off keeps `networkStamp`'s refusal.
+ * create, update or delete under a Preprod request lands in Mainnet's table;
+ * a Job that exists in the other Network only is refused by the check before
+ * the insert; a Preprod create while Preprod is off keeps `networkStamp`'s
+ * refusal.
  */
 // First: the `/v1` router needs `.openapi` on the schemas `@sokosumi/utils` exports.
 import "@hono/zod-openapi";
@@ -397,10 +398,12 @@ describe.skipIf(!enabled)("Soko Bot schedule writers by Network", () => {
     ]);
   });
 
-  it("a console create under a Preprod request lands in Mainnet's table", async () => {
-    const { default: mountPost } = await import(
-      "@/routes/v1/soko-bots/me/schedules/post"
-    );
+  /** The console's `/v1/soko-bots` routes, called under a Preprod request scope. */
+  const preprodConsole = (
+    ...mounts: ((
+      app: ReturnType<typeof honoModule.createNestedOpenAPIHono>,
+    ) => void)[]
+  ) => {
     const app = honoModule.createNestedOpenAPIHono().onError(errorHandler);
     app.use("*", async (c, next) => {
       c.set("requestId", randomUUID());
@@ -415,8 +418,16 @@ describe.skipIf(!enabled)("Soko Bot schedule writers by Network", () => {
       await next();
     });
     const routes = honoModule.createNestedOpenAPIHono();
-    mountPost(routes);
+    for (const mount of mounts) mount(routes);
     app.route("/v1/soko-bots", routes);
+    return app;
+  };
+
+  it("a console create under a Preprod request lands in Mainnet's table", async () => {
+    const { default: mountPost } = await import(
+      "@/routes/v1/soko-bots/me/schedules/post"
+    );
+    const app = preprodConsole(mountPost);
     const response = await app.request("/v1/soko-bots/me/schedules", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -432,6 +443,63 @@ describe.skipIf(!enabled)("Soko Bot schedule writers by Network", () => {
     expect(await rows("mainnet")).toMatchObject([
       { name: "Console", network: "mainnet", preprodGeneration: null },
     ]);
+  });
+
+  it("a console update and delete under a Preprod request change Mainnet's schedule only, on both route forms", async () => {
+    const [{ default: mountPatch }, { default: mountDelete }, byId] =
+      await Promise.all([
+        import("@/routes/v1/soko-bots/me/schedules/[scheduleId]/patch"),
+        import("@/routes/v1/soko-bots/me/schedules/[scheduleId]/delete"),
+        import("@/routes/v1/soko-bots/by-id/schedules"),
+      ]);
+    const app = preprodConsole(
+      mountPatch,
+      mountDelete,
+      byId.mountSokoBotScheduleByIdRoutes,
+    );
+    await tool(preprodTurn(), "create_schedule", {
+      name: "Preprod",
+      timezone: "UTC",
+      runAt: future(),
+      prompt: "Preprod.",
+      jobId: await seedJob("preprod"),
+    });
+    const preprod = await rows("preprod");
+    expect(preprod).toHaveLength(1);
+    const mainnet = (name: string) =>
+      service.createSokoBotSchedule({
+        network: "mainnet",
+        userId,
+        workspaceId,
+        sokoBotId: botId,
+        name,
+        timezone: "UTC",
+        cronExpression: "0 9 * * *",
+        prompt: "Console.",
+      });
+    const paths = [
+      `/v1/soko-bots/me/schedules/${(await mainnet("By me")).id}`,
+      `/v1/soko-bots/${botId}/schedules/${(await mainnet("By id")).id}`,
+    ];
+    for (const path of paths) {
+      const response = await app.request(path, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled: false }),
+      });
+      expect(response.status, await response.clone().text()).toBe(200);
+    }
+    expect(await rows("mainnet")).toMatchObject([
+      { name: "By id", enabled: false, network: "mainnet" },
+      { name: "By me", enabled: false, network: "mainnet" },
+    ]);
+    expect(await rows("preprod")).toEqual(preprod);
+    for (const path of paths) {
+      const response = await app.request(path, { method: "DELETE" });
+      expect(response.status, await response.clone().text()).toBe(200);
+    }
+    expect(await rows("mainnet")).toEqual([]);
+    expect(await rows("preprod")).toEqual(preprod);
   });
 
   it("completeness: after every writer ran, Mainnet's table has no Preprod row and Preprod's only Preprod rows", async () => {

@@ -67,6 +67,13 @@ const WORST_FIRST: SeoVitalStatus[] = [
   "too_little_data",
   "good",
 ];
+/** Table row order: measured pages always lead (slowest first, then passing), followed by unmeasured pages. */
+const SITE_SPEED_ROW_ORDER: readonly SeoVitalStatus[] = [
+  "poor",
+  "needs_improvement",
+  "good",
+  "too_little_data",
+];
 
 export interface SeoDeviceVerdict {
   device: SeoSpeedDevice["device"];
@@ -136,6 +143,8 @@ export interface SeoPageVerdict {
   verdict: SeoSpeedVerdict;
   over: SeoVital[];
   worst: SeoVitalStatus;
+  /** Highest measured LCP (ms) across the deciding devices, so rows show how fast the page actually loaded. */
+  worstLcp: number | null;
   /** The source of the devices that decided the verdict. Null: no device decided one. */
   source: SeoSpeedSource | "mixed" | null;
   /** A pass that does not hold for both mobile and desktop: each device that passed, once. Null for a pass of both. */
@@ -163,6 +172,15 @@ export function seoPageVerdict(rows: SeoSpeedDevice[]): SeoPageVerdict {
       : devices.filter((device) => device.verdict === verdict);
   const sources = new Set(deciding.map((device) => device.source));
   const over = new Set(deciding.flatMap((device) => device.over));
+  const metricValues = (metric: SeoVital) =>
+    deciding
+      .map(
+        (device) =>
+          device.vitals.find((entry) => entry.metric === metric)?.value ?? null,
+      )
+      .filter((value): value is number => value != null);
+  const lcps = metricValues("lcp");
+  const worstLcp = lcps.length ? Math.max(...lcps) : null;
   return {
     verdict,
     over: SEO_VITALS.filter((metric) => over.has(metric)),
@@ -170,6 +188,7 @@ export function seoPageVerdict(rows: SeoSpeedDevice[]): SeoPageVerdict {
       WORST_FIRST.find((status) =>
         deciding.some((device) => device.worst === status),
       ) ?? "too_little_data",
+    worstLcp,
     source: sources.size > 1 ? "mixed" : (deciding[0]?.source ?? null),
     // A pass holds only for the devices that passed. A device without a verdict, or one the caller left out (the
     // site speed table shows it), is not within the limits: the pass names its devices unless both passed.
@@ -184,12 +203,61 @@ export function seoPageVerdict(rows: SeoSpeedDevice[]): SeoPageVerdict {
   };
 }
 
-/** The table's rows: the slowest pages lead, then the pages without a verdict; pages of the audit before added ones. */
+export type SeoSpeedUnmeasuredReason =
+  | { kind: "template_covered"; template: string }
+  | { kind: "no_visitor_data" }
+  | { kind: "unknown" };
+
+/** Explains why a site-speed row has no direct measurement, using structured Core status + shared template group. */
+export function seoSpeedUnmeasuredReason(
+  row: SeoSiteSpeedRow,
+  measuredGroups: ReadonlySet<string> = new Set(),
+): SeoSpeedUnmeasuredReason {
+  if (!row.devices.length) return { kind: "unknown" };
+  const allLabUncheckedAndFieldEmpty = row.devices.every(
+    (device) =>
+      device.lab.status === "not_checked" &&
+      (device.field.status === "no_data" ||
+        device.field.status === "not_checked"),
+  );
+  if (
+    row.group &&
+    measuredGroups.has(row.group) &&
+    allLabUncheckedAndFieldEmpty
+  ) {
+    return { kind: "template_covered", template: row.group };
+  }
+  if (
+    row.devices.some((device) => device.field.status === "no_data") &&
+    row.devices.every(
+      (device) =>
+        (device.field.status === "no_data" ||
+          device.field.status === "not_checked") &&
+        (device.lab.status === "not_checked" ||
+          device.lab.status === "no_data"),
+    )
+  ) {
+    return { kind: "no_visitor_data" };
+  }
+  return { kind: "unknown" };
+}
+
+/** The table's rows: measured pages lead (slowest first, then passing), followed by unmeasured pages; audited before added. */
 export function seoSiteSpeedRows(siteSpeed: ProjectSeoSiteSpeed) {
+  const measuredGroups = new Set(
+    siteSpeed.rows
+      .filter(
+        (row) =>
+          Boolean(row.group) &&
+          row.devices.some((device) => device.lab.status === "measured"),
+      )
+      .map((row) => row.group as string),
+  );
   return siteSpeed.rows
     .map((row) => ({
       row,
       verdict: seoPageVerdict(row.devices),
+      unmeasured: seoSpeedUnmeasuredReason(row, measuredGroups),
       trend: seoPageTrend(row.devices),
       /** Core sent earlier weeks for a device, comparable or not. */
       history: row.devices.some(
@@ -198,9 +266,13 @@ export function seoSiteSpeedRows(siteSpeed: ProjectSeoSiteSpeed) {
     }))
     .sort(
       (a, b) =>
-        WORST_FIRST.indexOf(a.verdict.worst) -
-          WORST_FIRST.indexOf(b.verdict.worst) ||
-        Number(b.row.audited) - Number(a.row.audited),
+        SITE_SPEED_ROW_ORDER.indexOf(a.verdict.worst) -
+          SITE_SPEED_ROW_ORDER.indexOf(b.verdict.worst) ||
+        Number(b.row.audited) - Number(a.row.audited) ||
+        (a.verdict.worst === "too_little_data"
+          ? Number(b.unmeasured.kind === "template_covered") -
+            Number(a.unmeasured.kind === "template_covered")
+          : (b.verdict.worstLcp ?? -1) - (a.verdict.worstLcp ?? -1)),
     );
 }
 

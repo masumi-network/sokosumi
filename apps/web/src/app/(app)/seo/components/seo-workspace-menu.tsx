@@ -3,6 +3,8 @@
 import {
   Archive,
   ChartNoAxesCombined,
+  Files,
+  FileText,
   Lightbulb,
   ListPlus,
   MoreHorizontal,
@@ -11,7 +13,7 @@ import {
   Settings2,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,10 +24,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -37,11 +40,75 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { MIN_PAGES_FOR_SELECTIONS } from "./seo-pages";
 import { SeoReportFileSelection } from "./seo-report-files";
+import { defaultPlanReport, seoPlanReports } from "./seo-report-plan-model";
+import { MIN_PAGES_FOR_SELECTIONS } from "./seo-traffic-overview-model";
 import { useArchiveSeoAudit } from "./use-archive-seo-audit";
-import type { SeoReportFileProps } from "./use-seo-report-files";
+import {
+  type SeoReportFileProps,
+  useSeoReportFiles,
+} from "./use-seo-report-files";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
+
+/**
+ * The PDF of the audit whose plan is in view, as one item of the menu. It mounts with the open menu, so its files
+ * load only then. While they load the item waits; a check without a PDF says so. A failed load shows nothing:
+ * Report files, above it, offers the retry.
+ */
+function SeoAuditPdfMenuItem({
+  model,
+  taskId,
+  observedAt,
+}: {
+  model: SeoReportFileProps["model"];
+  taskId: string;
+  observedAt: Date;
+}) {
+  const t = useTranslations("App.Seo");
+  const fileText = useTranslations("Components.DocumentViewer");
+  const newTabId = useId();
+  const { files, error } = useSeoReportFiles(
+    {
+      model,
+      versions: [
+        {
+          taskId,
+          at: observedAt,
+          kind: "audit_full",
+          canRecover: false,
+        },
+      ],
+    },
+    true,
+  );
+  if (error) return null;
+  const pdf = files?.find((file) => file.format === "pdf");
+  if (!pdf)
+    return (
+      <DropdownMenuItem disabled>
+        <FileText aria-hidden />
+        {files ? t("planMessage.pdfMissing") : t("chat.openPdfShort")}
+      </DropdownMenuItem>
+    );
+  return (
+    <>
+      <span className="sr-only" id={newTabId}>
+        {fileText("openInNewTab")}
+      </span>
+      <DropdownMenuItem asChild>
+        <a
+          href={pdf.url}
+          aria-describedby={newTabId}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <FileText aria-hidden />
+          {t("chat.openPdfShort")}
+        </a>
+      </DropdownMenuItem>
+    </>
+  );
+}
 
 interface SeoArchiveAuditDialogProps {
   auditId: string;
@@ -91,6 +158,8 @@ function SeoArchiveAuditDialog({
             {t("cancel")}
           </AlertDialogCancel>
           <AlertDialogAction
+            // Archiving takes the audit off the list: the confirm wears the destructive look, not Cancel's.
+            className={buttonVariants({ variant: "destructive" })}
             disabled={archive.error === "archiveUnavailable"}
             loading={archive.pending}
             onClick={(event) => {
@@ -114,21 +183,30 @@ export function SeoWorkspaceMenu({
 }: {
   listProjectId?: string | null;
   versions: SeoReportFileProps["versions"];
-  model: SeoReportFileProps["model"] & Pick<SeoWorkspaceModel, "setDialog">;
+  model: SeoReportFileProps["model"] &
+    Pick<SeoWorkspaceModel, "setDialog"> &
+    Partial<Pick<SeoWorkspaceModel, "pickedPlanId">>;
   unavailable: boolean;
 }) {
   const t = useTranslations("App.Seo");
-  const [showResults, setShowResults] = useState(false);
+  // The report files of the checks, or the Google results of one: both open from here in one dialog.
+  const [fileView, setFileView] = useState<"files" | "console" | null>(null);
   const consoleVersions = versions.filter(
     (v) =>
       v.kind === "audit_full" ||
       model.data.auditSearchConsole?.some((e) => e.taskId === v.taskId) ||
       model.data.auditSearchConsoleRetryTaskIds?.includes(v.taskId),
   );
-  if (showResults && !consoleVersions.length) setShowResults(false);
+  const fileVersions = fileView === "console" ? consoleVersions : versions;
+  if (fileView && !fileVersions.length) setFileView(null);
   const [confirmingArchive, setConfirmingArchive] = useState(false);
   const manageTrigger = useRef<HTMLButtonElement>(null);
   const { auditId, auditName } = model.data;
+  // The audit of the plan in view, as the Agent tab picks it.
+  const planReports = seoPlanReports(model.data);
+  const planReport =
+    planReports.find((report) => report.id === model.pickedPlanId) ??
+    defaultPlanReport(planReports);
   return (
     <>
       <DropdownMenu>
@@ -149,7 +227,7 @@ export function SeoWorkspaceMenu({
         <DropdownMenuContent
           align="end"
           onCloseAutoFocus={(event) => {
-            if (confirmingArchive || showResults) event.preventDefault();
+            if (confirmingArchive || fileView) event.preventDefault();
           }}
         >
           {(consoleVersions.length > 0 ||
@@ -161,7 +239,7 @@ export function SeoWorkspaceMenu({
               {consoleVersions.length > 0 && (
                 <DropdownMenuItem
                   disabled={unavailable}
-                  onSelect={() => setShowResults(true)}
+                  onSelect={() => setFileView("console")}
                 >
                   <ChartNoAxesCombined aria-hidden />
                   {t("reportFiles.consoleResults")}
@@ -198,6 +276,22 @@ export function SeoWorkspaceMenu({
             <Lightbulb className="size-4" />
             {t("improve.catalog.title")}
           </DropdownMenuItem>
+          {versions.length > 0 ? (
+            <DropdownMenuItem
+              disabled={unavailable}
+              onSelect={() => setFileView("files")}
+            >
+              <Files aria-hidden />
+              {t("reportFiles.title")}
+            </DropdownMenuItem>
+          ) : null}
+          {planReport?.sourceTaskId && !unavailable ? (
+            <SeoAuditPdfMenuItem
+              model={model}
+              taskId={planReport.sourceTaskId}
+              observedAt={planReport.observedAt}
+            />
+          ) : null}
           {model.data.availableActions.canEdit ? (
             <>
               <DropdownMenuSeparator />
@@ -245,15 +339,18 @@ export function SeoWorkspaceMenu({
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
-      {showResults && consoleVersions.length > 0 && (
+      {fileView && fileVersions.length > 0 && (
         <Dialog
           open
           onOpenChange={(open) => {
-            if (!open) setShowResults(false);
+            if (!open) setFileView(null);
           }}
         >
           <DialogContent
-            aria-describedby={undefined}
+            // The Google results have no description; the report files keep theirs.
+            {...(fileView === "console"
+              ? { "aria-describedby": undefined }
+              : {})}
             className="max-h-[85dvh] grid-cols-1 overflow-y-auto"
             onCloseAutoFocus={(event) => {
               event.preventDefault();
@@ -261,12 +358,22 @@ export function SeoWorkspaceMenu({
             }}
           >
             <DialogHeader>
-              <DialogTitle>{t("reportFiles.consoleResults")}</DialogTitle>
+              <DialogTitle>
+                {fileView === "console"
+                  ? t("reportFiles.consoleResults")
+                  : t("reportFiles.title")}
+              </DialogTitle>
+              {fileView === "files" ? (
+                <DialogDescription>
+                  {t("reportFiles.description")}
+                </DialogDescription>
+              ) : null}
             </DialogHeader>
             <SeoReportFileSelection
+              key={fileView}
               model={model}
-              versions={consoleVersions}
-              view="console"
+              versions={fileVersions}
+              view={fileView}
             />
           </DialogContent>
         </Dialog>

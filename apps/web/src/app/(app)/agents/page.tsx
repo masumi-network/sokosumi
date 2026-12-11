@@ -9,10 +9,7 @@ import { coworkerCanChat } from "@/app/chat/utils/coworker-utils";
 import { PersonAvatar } from "@/app/contacts/components/contact-visuals";
 import { CreateSokoBotDialog } from "@/app/soko-bots/components/create-soko-bot-dialog.client";
 import { ArchivedBotRows } from "@/app/soko-bots/components/managed-bot-sections";
-import {
-  loadSokoBotsManagement,
-  type ManagedBot,
-} from "@/app/soko-bots/managed-bots";
+import type { ManagedBot } from "@/app/soko-bots/managed-bots";
 import { CoworkerAvatar } from "@/components/agents/coworker-avatar";
 import { AgentStatus } from "@/components/agents/directory/agent-status";
 import {
@@ -42,6 +39,7 @@ import { cn } from "@/lib/utils";
 
 import {
   loadAgentsBotDirectory,
+  loadAgentsBotManagement,
   loadAgentsCatalog,
   loadAgentsCoworkers,
 } from "./agents-page-data";
@@ -203,7 +201,7 @@ async function SokoBotsSection() {
     getTranslations("App.SokoBots"),
     getFormatter(),
     loadAgentsBotDirectory(),
-    loadSokoBotsManagement(),
+    loadAgentsBotManagement(),
   ]);
   const personal = directory?.bots.filter(isPersonal) ?? [];
   const shared = directory?.bots.filter((bot) => !isPersonal(bot)) ?? [];

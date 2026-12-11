@@ -109,7 +109,7 @@ export default function Sidebar({
         <div className="flex w-full flex-col gap-0">
           <SidebarContextPanel chats={chatList}>
             {/* The project scope titles the nav groups it scopes; the chat
-              area after them, under its own Chats heading, is outside it. */}
+              area after them is outside it. */}
             <Suspense fallback={null}>
               <SidebarProjectScope />
             </Suspense>
@@ -128,12 +128,11 @@ export default function Sidebar({
         position where a DM row lands flush against it the chip reads as one
         more room. It marks the footer as chrome.
       */}
-      <SidebarFooter className="border-sidebar-border relative mt-auto shrink-0 px-0">
+      <SidebarFooter className="border-sidebar-border relative mt-auto shrink-0 gap-0 p-0">
         <AnnouncementCards />
-        {/* No bottom padding of its own: `SidebarFooter` already contributes
-            8px there, matching the 8px this adds on the sides. The inset only
-            grows on phones, where the home indicator sits in that 8px. */}
-        {/* Room for the account row, fixed at the bottom of the rail and the sidebar (SidebarAccountRow). */}
+        {/* Zero padding on `SidebarFooter` so its height matches the fixed
+            `h-12` `SidebarAccountRow` at the bottom of the rail and sidebar
+            without leaving an empty band above the account row hairline. */}
         <div aria-hidden className="hidden h-12 md:block" />
       </SidebarFooter>
     </ShadcnSidebar>

@@ -14,7 +14,7 @@ function WorklistHarness({
   returned,
   showReturnedRow = false,
 }: {
-  focusStrategy: boolean;
+  focusStrategy: false | "strategy" | "list";
   onFocusHandled: () => void;
   showFilters?: boolean;
   showSecondFilter?: boolean;
@@ -93,7 +93,7 @@ describe("useSeoWorklistFocus", () => {
 
       rerender(
         <WorklistHarness
-          focusStrategy={true}
+          focusStrategy="strategy"
           onFocusHandled={onFocusHandled}
         />,
       );
@@ -111,12 +111,23 @@ describe("useSeoWorklistFocus", () => {
     }
   });
 
+  it("a jump to the list lands on its first row, not on the strategy row", () => {
+    const onFocusHandled = vi.fn();
+
+    render(
+      <WorklistHarness focusStrategy="list" onFocusHandled={onFocusHandled} />,
+    );
+
+    expect(screen.getByRole("button", { name: "First action" })).toHaveFocus();
+    expect(onFocusHandled).toHaveBeenCalledExactlyOnceWith();
+  });
+
   it("still invokes onFocusHandled when focusStrategy is true without a strategy row", () => {
     const onFocusHandled = vi.fn();
 
     render(
       <WorklistHarness
-        focusStrategy={true}
+        focusStrategy="strategy"
         onFocusHandled={onFocusHandled}
         showStrategyRow={false}
       />,

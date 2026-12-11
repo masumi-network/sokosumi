@@ -4,9 +4,10 @@ import "./design-system.css";
 import {
   type CusoArt,
   CusoAvatar,
+  CusoPicture,
   type Pose as CusoPose,
-  cusoArt,
 } from "../../components/cuso";
+import { CusoVideo } from "../../components/cuso-video";
 import { type Lockup, Logo } from "../../components/logo";
 import { StatusDisc } from "../../components/status";
 import { AGENT_NAME } from "../../lib/agent";
@@ -62,10 +63,11 @@ const SWATCHES: Swatch[] = [
   { name: "Card", token: "--card" },
   { name: "Text", token: "--foreground" },
   { name: "Muted text", token: "--muted" },
-  { name: "Ink line", token: "--line" },
+  { name: "Outline", token: "--line" },
   { name: "Hairline", token: "--border" },
-  { name: "Button line", token: "--control-line" },
-  { name: "Button line, strong", token: "--control-line-strong" },
+  { name: "Outline, strong", token: "--control-line-strong" },
+  { name: "Field line", token: "--field-line" },
+  { name: "Where you are", token: "--here" },
   { name: "Iris", token: "--primary" },
   { name: "Iris hover", token: "--primary-hover" },
   { name: "On Iris", token: "--primary-foreground" },
@@ -94,17 +96,13 @@ const TYPE: TypeStep[] = [
 ];
 
 const RADII: Radius[] = [
-  { name: "Button", token: "--radius-button" },
+  { name: "Box", token: "--radius" },
   { name: "Mark", token: "--radius-mark" },
-  { name: "Control", token: "--radius-control" },
-  { name: "Card", token: "--radius-card" },
-  { name: "Pill", token: "--radius-pill" },
 ];
 
 const SHADOWS = [
   { name: "Button shadow", className: "ds-shadow-button" },
-  { name: "Shadow", className: "ds-shadow" },
-  { name: "Big shadow", className: "ds-shadow-big" },
+  { name: "Where you are", className: "ds-shadow" },
 ];
 
 const ART: CusoArt[] = [
@@ -112,8 +110,13 @@ const ART: CusoArt[] = [
   "friendly",
   "pointing",
   "thinking",
-  "correct",
   "researching",
+  "watching",
+  "idea",
+  "writing",
+  "creating",
+  "correct",
+  "confused",
 ];
 
 const POSES: Pose[] = [
@@ -343,7 +346,7 @@ function Board({ scheme }: BoardProps) {
         <ul className="ds-scenes">
           {ART.map((art) => (
             <li key={art}>
-              <img src={cusoArt(art)} alt="" width={160} height={160} />
+              <CusoPicture art={art} size={160} />
             </li>
           ))}
         </ul>
@@ -351,12 +354,12 @@ function Board({ scheme }: BoardProps) {
 
       <Section title="Hero stage">
         <div className="ds-stage">
-          <img
-            className="ds-stage-art"
-            src={cusoArt("walking")}
+          <CusoVideo
+            clip="walk"
+            fallback="walking"
             alt="Cuso walking"
-            width={200}
-            height={200}
+            fluid
+            className="ds-stage-art"
           />
           <span className="ob-tilt ob-tilt-a">Reads your site</span>
           <span className="ob-tilt ob-tilt-b">Writes the month</span>

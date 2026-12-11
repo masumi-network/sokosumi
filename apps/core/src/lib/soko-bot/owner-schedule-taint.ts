@@ -965,7 +965,7 @@ interface OrgChannelRow {
 
 type QueryMethod = (args: never) => PromiseLike<unknown>;
 
-// shortcut: an owner's schedule authority is Mainnet's until 30-5
+// Schedules are Mainnet's: the taint check reads an owner's schedule in Mainnet's tables.
 function taintScope() {
   return createNetworkScope("mainnet");
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import type {
+  SendSeoAuditChatRequest,
   SeoAuditChatHistory,
   SeoAuditChatTurn,
 } from "@sokosumi/core-client";
@@ -46,11 +47,19 @@ async function readSeoChat(
   return response.json();
 }
 
-export function useSeoChat(model: SeoWorkspaceModel) {
+export function useSeoChat(
+  model: SeoWorkspaceModel,
+  options?: {
+    enabled?: boolean;
+    defaultPlan?: SendSeoAuditChatRequest["plan"];
+  },
+) {
   const t = useTranslations("App.Seo");
   const { data: session } = useSession();
   const queryClient = useQueryClient();
-  const [question, setQuestion] = useState("");
+  const [localQuestion, setLocalQuestion] = useState("");
+  const question = model.chatQuestion ?? localQuestion;
+  const setQuestion = model.setChatQuestion ?? setLocalQuestion;
   const [sending, setSending] = useState(false);
   // The question in flight. The thread shows it before Core answers.
   const [pending, setPending] = useState<string | null>(null);
@@ -63,7 +72,14 @@ export function useSeoChat(model: SeoWorkspaceModel) {
   const pendingAttempt = useRef<{ fingerprint: string; key: string } | null>(
     null,
   );
-  useSeoChatLifecycle(alive, controller, pendingAttempt);
+  const retireRef = useRef<(() => void) | undefined>(undefined);
+  retireRef.current = () => {
+    if (sendingRef.current) {
+      sendingRef.current = false;
+      model.setChatSending?.(false);
+    }
+  };
+  useSeoChatLifecycle(alive, controller, pendingAttempt, retireRef);
   const auditId = model.data.auditId;
   const key = seoChatKey(
     session?.session.activeOrganizationId,
@@ -71,6 +87,7 @@ export function useSeoChat(model: SeoWorkspaceModel) {
     auditId,
   );
   const endpoint = seoChatEndpoint(auditId);
+  const enabled = options?.enabled ?? model.chatOpen;
   const history = useQuery<SeoAuditChatHistory>({
     queryKey: key,
     queryFn: async ({ signal }) => {
@@ -86,7 +103,7 @@ export function useSeoChat(model: SeoWorkspaceModel) {
         throw new DOMException("SEO viewer changed", "AbortError");
       return data;
     },
-    enabled: model.chatOpen && !!auditId && !!session?.user.id,
+    enabled: enabled && !!auditId && !!session?.user.id,
     // The sheet reads the record new each time it opens.
     staleTime: 0,
     refetchOnWindowFocus: false,
@@ -110,6 +127,7 @@ export function useSeoChat(model: SeoWorkspaceModel) {
     }
     sendingRef.current = true;
     setSending(true);
+    model.setChatSending?.(true);
     setPending(text);
     // The last reply is no longer the news: this question is.
     setSentId(null);
@@ -123,11 +141,21 @@ export function useSeoChat(model: SeoWorkspaceModel) {
     };
     const scope = Object.fromEntries(
       Object.entries(model.filters).filter(
-        ([name, value]) => name !== "tab" && value !== null,
+        ([name, value]) => name !== "tab" && name !== "focus" && value !== null,
       ),
     );
     const draft = prompt === undefined ? model.chatDraft : null;
-    const plan = draft?.plan;
+    const candidatePlan = draft?.plan ?? options?.defaultPlan;
+    const planObservation = candidatePlan
+      ? model.data.observations.find(
+          (row) => row.id === candidatePlan.observationId,
+        )
+      : undefined;
+    // Revalidate the plan reference against current availability so a stale queued draft cannot bypass a revoked Task plan.
+    const plan =
+      candidatePlan && planObservation?.auditPlanChatAvailable !== false
+        ? candidatePlan
+        : undefined;
     const fingerprint = JSON.stringify([auditId, scope, text, plan]);
     if (pendingAttempt.current?.fingerprint !== fingerprint)
       pendingAttempt.current = { fingerprint, key: crypto.randomUUID() };
@@ -191,6 +219,7 @@ export function useSeoChat(model: SeoWorkspaceModel) {
       await history.refetch();
     } finally {
       sendingRef.current = false;
+      model.setChatSending?.(false);
       if (controller.current === requestController) controller.current = null;
       if (alive.current) {
         setSending(false);

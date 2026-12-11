@@ -1,13 +1,14 @@
 import type { Task } from "@sokosumi/core-client";
 import {
+  hasSeoTaskRequest,
   isTaskEditableStatus,
   removeSeoTaskRequest,
   removeTaskContextAttachmentLinks,
-  SEO_PRIVATE_MARKERS,
   type TaskAssigneeKind,
 } from "@sokosumi/utils";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
+import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 import { Fragment, Suspense } from "react";
 import { TaskContextSection } from "@/app/tasks/components/task-context-section";
@@ -43,7 +44,6 @@ import {
 import { buildTaskStatusLabels } from "@/app/tasks/utils/task-status-labels";
 import { mapTaskToTaskWithCoworker } from "@/app/tasks/utils/task-view-model";
 import { getProjectFilterOptions } from "@/lib/helpers/project-filter-options";
-import { agentService } from "@/lib/services/agent.service";
 import { coworkerService } from "@/lib/services/coworker.service";
 import { designMdService } from "@/lib/services/design-md.service";
 import { userService } from "@/lib/services/user.service";
@@ -56,9 +56,7 @@ import {
 
 type PrivateReads = ReturnType<typeof startPrivateTaskDetailReads>;
 export type SessionResult = Awaited<PrivateReads["sessionPromise"]>;
-export type AgentsResult = Awaited<
-  ReturnType<typeof agentService.getAvailableAgentsWithCreditsPrice>
->;
+export type AgentsResult = Awaited<PrivateReads["agentsPromise"]>;
 type CoworkersResult = Awaited<
   ReturnType<typeof coworkerService.listCoworkers>
 >;
@@ -79,6 +77,27 @@ interface TaskDetailViewProps {
 }
 
 /**
+ * Defers an uncached Core read until the live request (`connection()`), so a
+ * runtime prefetch suspends the consuming `<Suspense>` slot instead of calling
+ * Core (and `crypto.randomUUID()` for `x-request-id`) while prerendering.
+ */
+function deferUntilConnection<T>(read: () => Promise<T>): Promise<T> {
+  const promise = connection().then(read);
+  // Consumed inside a `<Suspense>` child after `getTranslations` settles;
+  // mark handled so an early prerender abort never fires unhandledRejection.
+  promise.catch(() => undefined);
+  return promise;
+}
+
+function isFocusedSeoCheckTask(task: Task): boolean {
+  const kind = task.seoAudit?.kind;
+  if (kind !== undefined) {
+    return kind !== "audit_full" && kind !== "crawl_next";
+  }
+  return hasSeoTaskRequest(task.description, "seo_job");
+}
+
+/**
  * Read-only-capable task detail view shared by the user-facing
  * `/tasks/[taskId]` route and the admin `/admin/tasks/[taskId]` route. The user
  * route loads the task through the workspace-scoped Core read; the admin route
@@ -90,26 +109,39 @@ export async function TaskDetailView({
   relatedTaskHrefBasePath,
 }: TaskDetailViewProps) {
   const taskId = task.id;
-  const coworkersPromise = coworkerService.listCoworkers().catch(() => []);
+  const coworkersPromise = deferUntilConnection(() =>
+    coworkerService.listCoworkers().catch((error: unknown) => {
+      unstable_rethrow(error);
+      return [];
+    }),
+  );
   // The assignee field and the "Add sub-task" picker are the only readers,
   // and a finished Task opens neither.
   const assigneeOptionsPromise =
     forceReadOnly || isFinalizedTaskStatus(task.status)
       ? Promise.resolve([])
-      : listTaskAssigneeOptions(task.workspace.organizationId ?? null);
+      : deferUntilConnection(() =>
+          listTaskAssigneeOptions(task.workspace.organizationId ?? null),
+        );
   // Started with the other reads so the Project picker adds no waterfall.
   const projectOptionsPromise =
     forceReadOnly || !isTaskEditableStatus(task.status)
       ? Promise.resolve([])
-      : getProjectFilterOptions().catch((error: unknown) => {
-          unstable_rethrow(error);
-          return null;
-        });
-  const agentsPromise = agentService.getAvailableAgentsWithCreditsPrice();
-  const membersPromise = userService.getMyMembersWithOrganizations();
-  const workspaceAccessPromise = userService.getWorkspaceAccess();
+      : deferUntilConnection(() =>
+          getProjectFilterOptions().catch((error: unknown) => {
+            unstable_rethrow(error);
+            return null;
+          }),
+        );
+  const membersPromise = deferUntilConnection(() =>
+    userService.getMyMembersWithOrganizations(),
+  );
+  const workspaceAccessPromise = deferUntilConnection(() =>
+    userService.getWorkspaceAccess(),
+  );
   const {
     sessionPromise,
+    agentsPromise,
     currentPlanPromise,
     hasAssignedSeatPromise,
     mentionableUsersPromise,
@@ -532,7 +564,9 @@ async function TaskDetailActionsSlot({
     getTranslations("App.Tasks"),
     getTranslations("Components.MembersTable.Header"),
     sessionPromise.then((session) =>
-      session?.user.id ? designMdService.resolveEffectiveDesignMd() : null,
+      session?.user.id
+        ? deferUntilConnection(() => designMdService.resolveEffectiveDesignMd())
+        : null,
     ),
   ]);
   const { task: taskWithCoworker, agentNameById } = buildTaskDetailContext(
@@ -594,12 +628,9 @@ async function TaskDetailActionsSlot({
               name: task.name,
               tags: task.tags,
               workspaceTags: task.workspaceTags,
-              // A full audit's and a crawl continuation's request line hold approved price terms, which no
-              // reader sees. A focused check's line carries no price and lets the repeated Task start, so it stays.
               description: task.description
                 ? removeSeoTaskRequest(
                     removeTaskContextAttachmentLinks(task.description),
-                    SEO_PRIVATE_MARKERS,
                   )
                 : null,
               projectId: task.projectId,
@@ -610,6 +641,7 @@ async function TaskDetailActionsSlot({
             }
           : undefined
       }
+      isFocusedSeoCheck={isFocusedSeoCheckTask(task)}
       sendToChat={
         !forceReadOnly &&
         hasAssignedSeat &&

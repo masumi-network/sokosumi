@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import sharp from "sharp";
 import { runFfmpeg } from "@/lib/ffmpeg";
 
 /**
@@ -37,6 +36,7 @@ export async function stubImage(
   seed: string,
 ): Promise<{ bytes: Uint8Array; contentType: string }> {
   const [r = 0, g = 0, b = 0] = createHash("sha256").update(seed).digest();
+  const { default: sharp } = await import("sharp");
   const bytes = await sharp({
     create: { width: 1024, height: 1024, channels: 3, background: { r, g, b } },
   })

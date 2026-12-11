@@ -17,6 +17,7 @@ import {
 } from "./write-probes.js";
 
 export interface Check {
+  wayBack?: boolean;
   name: string;
   pass: boolean;
   detail: string;
@@ -27,7 +28,11 @@ export interface Summary {
   checksum: string;
 }
 
-export async function summarizeTable(db: Client, table: CatalogObject) {
+export async function summarizeTable(
+  db: Client,
+  table: Pick<CatalogObject, "schema" | "name">,
+  only = false,
+) {
   // One streaming aggregate and zero binds. Independent sums of the two
   // halves of MD5 preserve row multiplicity and ignore heap order.
   const {
@@ -36,7 +41,7 @@ export async function summarizeTable(db: Client, table: CatalogObject) {
     SELECT count(*)::text AS count,
       coalesce(sum(('x' || left(hash, 16))::bit(64)::bigint), 0)::text || ':' ||
       coalesce(sum(('x' || right(hash, 16))::bit(64)::bigint), 0)::text AS checksum
-    FROM (SELECT md5(row_to_json(t)::text) AS hash FROM ${qualified(table.schema, table.name)} t) hashes
+    FROM (SELECT md5(row_to_json(t)::text) AS hash FROM ${only ? "ONLY " : ""}${qualified(table.schema, table.name)} t) hashes
   `);
   return summary;
 }
@@ -185,8 +190,19 @@ export function taskEventTagsGate(db: Client, { shared }: Layout) {
     db,
     "Preprod-tagged Task events",
     `
-    SELECT count(*) AS preprod_task_events FROM ${qualified(shared, "taskEvent")}
-    WHERE network = 'preprod'
+    SELECT pg_catalog.count(*) AS preprod_task_events FROM ${qualified(shared, "taskEvent")}
+    WHERE network OPERATOR(pg_catalog.=) 'preprod'::pg_catalog.text
+  `,
+  );
+}
+
+export function sokoBotDelegationTagsGate(db: Client, { shared }: Layout) {
+  return zeroGate(
+    db,
+    "Preprod-tagged Soko Bot delegations",
+    `
+    SELECT pg_catalog.count(*) AS preprod_soko_bot_delegations FROM ${qualified(shared, "soko_bot_delegation")}
+    WHERE network OPERATOR(pg_catalog.=) 'preprod'::pg_catalog.text
   `,
   );
 }
@@ -198,8 +214,8 @@ export function sokoBotScheduleTagsGate(db: Client, { mainnet }: Layout) {
     db,
     "Preprod-tagged Soko Bot schedules",
     `
-    SELECT count(*) AS preprod_soko_bot_schedules FROM ${qualified(mainnet, "soko_bot_schedule")}
-    WHERE network = 'preprod'
+    SELECT pg_catalog.count(*) AS preprod_soko_bot_schedules FROM ${qualified(mainnet, "soko_bot_schedule")}
+    WHERE network OPERATOR(pg_catalog.=) 'preprod'::pg_catalog.text
   `,
   );
 }
@@ -210,6 +226,34 @@ export function historyJobTagsGate(db: Client, { shared }: Layout) {
     "History JOB Network tags",
     `SELECT count(*) AS untagged_jobs FROM ${qualified(shared, "history")}
      WHERE kind = 'JOB' AND network IS NULL`,
+  );
+}
+
+// A Task's stored History amount matches history_task_amount: the sum of
+// negative Transaction amounts linked to its events through Mainnet's link table.
+export function taskHistoryAmountsGate(
+  db: Client,
+  { shared, mainnet }: Layout,
+) {
+  return zeroGate(
+    db,
+    `TASK History amounts (${mainnet})`,
+    `
+    SELECT pg_catalog.count(*) AS task_history_rows_differing
+    FROM ${qualified(shared, "history")} h
+    LEFT JOIN (
+      SELECT e."taskId", pg_catalog.sum(t.amount OPERATOR(pg_catalog.*) (-1)) AS amount
+      FROM ${qualified(shared, "taskEvent")} e
+      JOIN ${qualified(mainnet, "task_event_charge")} c
+        ON c."taskEventId" OPERATOR(pg_catalog.=) e.id
+      JOIN ${qualified(mainnet, "Transaction")} t
+        ON t.id OPERATOR(pg_catalog.=) c."transactionId"
+      WHERE t.amount OPERATOR(pg_catalog.<) 0
+      GROUP BY e."taskId"
+    ) r ON r."taskId" OPERATOR(pg_catalog.=) h."entityId"
+    WHERE h.kind OPERATOR(pg_catalog.=) 'TASK'::${qualified(shared, "HistoryKind")}
+      AND h.amount IS DISTINCT FROM COALESCE(r.amount, 0)
+  `,
   );
 }
 
@@ -518,6 +562,9 @@ async function probeTransaction(
   await db.query("BEGIN");
   try {
     await db.query("SET LOCAL track_functions = 'pl'");
+    await db.query(
+      "ALTER SEQUENCE shared.calendar_invalidation_revision_seq CACHE 1",
+    );
     await db.query(`SET LOCAL ROLE ${quote(role.name)}`);
     const useSchema = (schema: string) =>
       db.query("SELECT pg_catalog.set_config('search_path', $1, true)", [

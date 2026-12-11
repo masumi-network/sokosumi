@@ -5,6 +5,7 @@ export const VIEW_PATHS = {
   strategy: "/strategy",
   calendar: "/calendar",
   seo: "/seo",
+  newsletter: "/newsletter",
   results: "/results",
   competitors: "/competitors",
   trends: "/trends",
@@ -22,4 +23,10 @@ export function viewFromPath(pathname: string): View | null {
   const path = pathname.replace(/\/+$/, "") || "/";
   const found = Object.entries(VIEW_PATHS).find(([, href]) => href === path);
   return found ? (found[0] as View) : null;
+}
+
+/** Canonical address for a page, pinned to a Project when one is known. */
+export function cusoPath(view: View, projectId?: string | null): string {
+  const path = VIEW_PATHS[view];
+  return projectId ? `${path}?project=${encodeURIComponent(projectId)}` : path;
 }

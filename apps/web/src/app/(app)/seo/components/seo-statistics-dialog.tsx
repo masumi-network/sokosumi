@@ -48,6 +48,8 @@ export function SeoStatisticsDialog({
         // No button takes the first focus: one Enter must not start a Google approval. A dialog
         // opened for one source focuses its section, so the next Tab reaches that source's control;
         // else the dialog itself. A control may still be loading here, so none is chosen.
+        // The dialog takes the focus as a place to start from, not as a control: no ring round all of it.
+        className="outline-none"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           const content = event.currentTarget as HTMLElement | null;

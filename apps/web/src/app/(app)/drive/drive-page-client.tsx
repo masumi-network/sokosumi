@@ -98,6 +98,7 @@ import {
   DriveViewTabs,
 } from "@/app/drive/components/drive-view-tabs";
 import { PROJECTS_LIST_CARD_MIN_H_CLASS } from "@/app/projects/constants";
+import { useDriveOrganizationName } from "@/components/drive/use-drive-organization-name";
 import { PageSearchField } from "@/components/page-search-field";
 import {
   AlertDialog,
@@ -129,10 +130,9 @@ import { FileTypeIcon } from "@/components/ui/file-icon";
 import { Input } from "@/components/ui/input";
 import { ListGridViewSwitch } from "@/components/ui/list-grid-view-switch";
 import { getEnvPublicConfig } from "@/config/env.public";
-import { useDriveOrganizationName } from "@/hooks/effects/use-drive-organization-name";
 import { useDriveWorkspaceSwitchUrlReset } from "@/hooks/effects/use-drive-workspace-switch-url-reset";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { useIsMobile } from "@/hooks/effects/use-mobile";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useSession } from "@/lib/auth/auth.client";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
 import { isDocumentFile } from "@/lib/documents/is-document";
@@ -1722,7 +1722,7 @@ function DrivePageWorkspace({
               </>
             )}
             {!isTasksView && isWorkspaceView && (
-              <div className="hidden items-center gap-2 @2xl:flex">
+              <div className="hidden items-center gap-1.5 @2xl:flex">
                 {/* No search field here. The catalog's own is the first thing
                     on the page, directly under the tabs, and two search boxes
                     over one list is the duplication this tab was merged to
@@ -1730,8 +1730,8 @@ function DrivePageWorkspace({
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  className="gap-1.5"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-foreground gap-1.5"
                   onClick={openCreateFolderDialog}
                 >
                   <FolderPlus className="size-4" aria-hidden />
@@ -1740,8 +1740,8 @@ function DrivePageWorkspace({
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  className="gap-1.5"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-foreground gap-1.5"
                   onClick={createDocument}
                 >
                   <FileText className="size-4" aria-hidden />
@@ -1750,8 +1750,8 @@ function DrivePageWorkspace({
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  className="gap-1.5"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-foreground gap-1.5"
                   onClick={() => setLinkSheetDialogOpen(true)}
                 >
                   <FileSpreadsheet className="size-4" aria-hidden />

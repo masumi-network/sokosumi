@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Pricing | CMO.XYZ</title>
-  <meta name="description" content="Simple monthly and yearly plans for CMO.XYZ. Starter at $200/mo, Growth at $500/mo, and Scale at $1,000/mo. Pay yearly and get two months free." />
+  <meta name="description" content="Simple yearly and monthly plans for CMO.XYZ. Starting at $167/mo billed yearly (2 months free), with social media, Google Ads, Meta Ads tracking, and weekly SEO audits included." />
   <meta name="theme-color" content="#ffffff" />
   <meta name="color-scheme" content="light dark" />
   <script src="/legal-theme.js"></script>
@@ -15,12 +15,12 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="CMO.XYZ" />
   <meta property="og:title" content="Pricing | CMO.XYZ" />
-  <meta property="og:description" content="The marketing hire you can afford. Plans start at $200/mo, with social media, Google Ads, Meta Ad competitor tracking, and weekly SEO audits included." />
+  <meta property="og:description" content="The marketing hire you can afford. Plans start at $167/mo billed yearly, with social media, Google Ads, Meta Ad competitor tracking, and weekly SEO audits included." />
   <meta property="og:url" content="https://www.cmo.xyz/pricing" />
   <meta property="og:image" content="https://www.cmo.xyz/assets/og-image.png?v=4" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Pricing | CMO.XYZ" />
-  <meta name="twitter:description" content="The marketing hire you can afford. Plans start at $200/mo, with two months free on yearly billing." />
+  <meta name="twitter:description" content="The marketing hire you can afford. Plans start at $167/mo billed yearly with two months free." />
   <meta name="twitter:image" content="https://www.cmo.xyz/assets/og-image.png?v=4" />
   <link rel="stylesheet" href="/home.css" />
   <link rel="stylesheet" href="/pricing.css" />
@@ -36,6 +36,7 @@
         <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
       </a>
       <div class="nav-actions">
+        <a class="nav-login" href="/cli" data-cta="nav_cli">CLI</a>
         <a class="nav-login" href="/pricing" aria-current="page">Pricing</a>
         <a class="nav-login" href="https://app.cmo.xyz/login" data-cta="nav_login">Log in</a>
       </div>
@@ -45,24 +46,34 @@
   <main id="main">
     <!-- HERO -->
     <section class="pr-hero container">
-      <div class="pr-hero-head">
-        <div class="pr-hero-copy">
-          <h1 class="display pr-h1">
-            The marketing hire <span class="pr-hl">you can afford.</span>
-          </h1>
-          <p class="pr-lead">
-            A head of marketing, for the price of a tool. Join the waitlist and add your website. When your spot opens, Cuso shows you a strategy and your first example posts before you subscribe.
-          </p>
+      <div class="pr-hero-copy">
+        <span class="cuso-stage pr-hero-cuso" data-cuso-video>
+          <video class="cuso-stage__vid" muted playsinline loop preload="auto" aria-hidden="true">
+            <source src="/assets/cuso/anim/cuso-idea.mov" type='video/mp4; codecs="hvc1"' />
+            <source src="/assets/cuso/anim/cuso-idea.webm" type="video/webm" />
+          </video>
+          <img class="cuso-stage__fallback pose--light" src="/assets/cuso/idea-gs.svg" alt="Cuso" />
+          <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/idea-gs-dark.svg" alt="Cuso" />
+        </span>
+        <h1 class="display pr-h1">
+          The marketing hire <span class="pr-hl">you can afford.</span>
+        </h1>
+        <p class="pr-lead">
+          A head of marketing, for the price of a tool. Drop your website, review your full strategy and example posts first, and only subscribe if you love what Cuso builds.
+        </p>
+        <div class="pr-ref-banner" data-ref-banner hidden>
+          <span class="pr-ref-banner__pill" data-ref-pill>1 month free</span>
+          <span class="pr-ref-banner__text" data-ref-copy>First month $0 · Auto-renews monthly, cancel anytime.</span>
         </div>
-
         <div class="pr-toggle-wrap">
           <div class="pr-toggle" role="group" aria-label="Billing interval">
-            <button class="pr-toggle__btn" type="button" data-billing-btn="monthly" aria-pressed="true">
-              Monthly
-            </button>
-            <button class="pr-toggle__btn" type="button" data-billing-btn="yearly" aria-pressed="false">
+            <button class="pr-toggle__btn" type="button" data-billing-btn="yearly" aria-pressed="true">
               <span>Yearly</span>
-              <span class="pr-toggle__badge">2 months free</span>
+              <span class="pr-toggle__badge" data-yearly-badge>2 months free</span>
+            </button>
+            <button class="pr-toggle__btn" type="button" data-billing-btn="monthly" aria-pressed="false">
+              <span>Monthly</span>
+              <span class="pr-toggle__badge" data-monthly-vip-badge hidden>1st month $0</span>
             </button>
           </div>
         </div>
@@ -79,19 +90,28 @@
             </div>
             <p class="pr-card__desc">Consistent daily marketing across social, search ads, and SEO.</p>
             <div class="pr-card__price-row">
-              <span class="pr-card__price" data-plan-price>$200</span>
+              <span class="pr-card__price" data-plan-price>$167</span>
               <span class="pr-card__unit" data-plan-unit>/mo</span>
+              <span class="pr-card__strike" data-plan-strike>$200</span>
             </div>
-            <p class="pr-card__billing-note" data-plan-note>$2,000/yr if billed yearly</p>
+            <p class="pr-card__billing-note" data-plan-note><strong>Billed $2,000/yr</strong> · Save $400</p>
             <div class="pr-card__highlights">
               <div class="pr-card__metric">
                 <span class="pr-card__metric-dot" aria-hidden="true"></span>
-                <span>About 340 posts a month on six networks</span>
+                <span>~340 posts/mo on 6 networks</span>
               </div>
               <div class="pr-card__metric">
                 <span class="pr-card__metric-dot" aria-hidden="true"></span>
-                <span>10,000 AI credits a month</span>
+                <span>10,000 AI credits / month</span>
               </div>
+            </div>
+            <div class="pr-card__networks" aria-label="Included networks">
+              <span class="pr-card__net-icon" title="LinkedIn"><svg viewBox="0 32 448 448" width="15" height="15" aria-hidden="true"><path fill="#0a66c2" d="M416 32H31.9C14.3 32 0 46.5 0 64.3v383.4C0 465.5 14.3 480 31.9 480H416c17.6 0 32-14.5 32-32.3V64.3c0-17.8-14.4-32.3-32-32.3z"/><path fill="#fff" d="M135.4 416H69V202.2h66.5V416zm-33.2-243c-21.3 0-38.5-17.3-38.5-38.5S80.9 96 102.2 96c21.2 0 38.5 17.3 38.5 38.5 0 21.3-17.2 38.5-38.5 38.5zm282.1 243h-66.4V312c0-24.8-.5-56.7-34.5-56.7-34.6 0-39.9 27-39.9 54.9V416h-66.4V202.2h63.7v29.2h.9c8.9-16.8 30.6-34.5 62.9-34.5 67.2 0 79.7 44.3 79.7 101.9V416z"/></svg></span>
+              <span class="pr-card__net-icon" title="X"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg></span>
+              <span class="pr-card__net-icon" title="Instagram"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><defs><radialGradient id="ig-pr" cx="7.2" cy="25.7" r="30.7" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffd600"/><stop offset="0.25" stop-color="#ff7a00"/><stop offset="0.5" stop-color="#ff0069"/><stop offset="0.75" stop-color="#d300c5"/><stop offset="1" stop-color="#7638fa"/></radialGradient></defs><rect width="24" height="24" rx="6" fill="url(#ig-pr)"/><rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="16.4" cy="7.6" r="1" fill="#fff"/></svg></span>
+              <span class="pr-card__net-icon" title="Facebook"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12.044" r="12" fill="#0866ff"/><path fill="#fff" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245A12 12 0 0 1 9.101 23.691Z"/></svg></span>
+              <span class="pr-card__net-icon" title="TikTok"><svg viewBox="-1 -1 26 26" width="15" height="15" aria-hidden="true"><path fill="#25f4ee" transform="translate(-0.9 -0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="#fe2c55" transform="translate(0.9 0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="currentColor" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg></span>
+              <span class="pr-card__net-icon" title="YouTube"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="#ff0000" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"/><path fill="#fff" d="M9.545 15.568V8.432L15.818 12z"/></svg></span>
             </div>
             <ul class="pr-card__list">
               <li>
@@ -108,7 +128,7 @@
               </li>
               <li>
                 <svg class="pr-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>
-                <span>Weekly SEO audits and Monday check-ins</span>
+                <span>Weekly SEO, GEO &amp; AEO audits and Monday check-ins</span>
               </li>
               <li>
                 <svg class="pr-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>
@@ -123,21 +143,31 @@
               <h2 class="pr-card__name">Growth</h2>
               <span class="pr-card__tag">Strong start</span>
             </div>
-            <p class="pr-card__desc">Higher publishing cadence with 2.5x creative credits for short videos and ad tests.</p>
+            <p class="pr-card__desc">Higher cadence with 2.5x AI credits for short videos and ad tests.</p>
             <div class="pr-card__price-row">
-              <span class="pr-card__price" data-plan-price>$500</span>
+              <span class="pr-card__price" data-plan-price>$417</span>
               <span class="pr-card__unit" data-plan-unit>/mo</span>
+              <span class="pr-card__strike" data-plan-strike>$500</span>
             </div>
-            <p class="pr-card__billing-note" data-plan-note>$5,000/yr if billed yearly</p>
+            <p class="pr-card__billing-note" data-plan-note><strong>Billed $5,000/yr</strong> · Save $1,000</p>
             <div class="pr-card__highlights">
               <div class="pr-card__metric">
                 <span class="pr-card__metric-dot" aria-hidden="true"></span>
-                <span>About 500 posts a month on six networks</span>
+                <span>~500 posts/mo on 6 networks</span>
               </div>
               <div class="pr-card__metric">
                 <span class="pr-card__metric-dot" aria-hidden="true"></span>
-                <span>25,000 AI credits a month</span>
+                <span>25,000 AI credits / month</span>
               </div>
+            </div>
+            <div class="pr-card__networks" aria-label="Included networks and paid channels">
+              <span class="pr-card__net-icon" title="LinkedIn"><svg viewBox="0 32 448 448" width="15" height="15" aria-hidden="true"><path fill="#0a66c2" d="M416 32H31.9C14.3 32 0 46.5 0 64.3v383.4C0 465.5 14.3 480 31.9 480H416c17.6 0 32-14.5 32-32.3V64.3c0-17.8-14.4-32.3-32-32.3z"/><path fill="#fff" d="M135.4 416H69V202.2h66.5V416zm-33.2-243c-21.3 0-38.5-17.3-38.5-38.5S80.9 96 102.2 96c21.2 0 38.5 17.3 38.5 38.5 0 21.3-17.2 38.5-38.5 38.5zm282.1 243h-66.4V312c0-24.8-.5-56.7-34.5-56.7-34.6 0-39.9 27-39.9 54.9V416h-66.4V202.2h63.7v29.2h.9c8.9-16.8 30.6-34.5 62.9-34.5 67.2 0 79.7 44.3 79.7 101.9V416z"/></svg></span>
+              <span class="pr-card__net-icon" title="X"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg></span>
+              <span class="pr-card__net-icon" title="Instagram"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect width="24" height="24" rx="6" fill="url(#ig-pr)"/><rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="16.4" cy="7.6" r="1" fill="#fff"/></svg></span>
+              <span class="pr-card__net-icon" title="TikTok"><svg viewBox="-1 -1 26 26" width="15" height="15" aria-hidden="true"><path fill="#25f4ee" transform="translate(-0.9 -0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="#fe2c55" transform="translate(0.9 0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="currentColor" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg></span>
+              <span class="pr-card__net-icon" title="YouTube"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="#ff0000" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"/><path fill="#fff" d="M9.545 15.568V8.432L15.818 12z"/></svg></span>
+              <span class="pr-card__net-icon" title="Google Ads"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="#fbbc04" d="M2.9 16.6 9 6a3.1 3.1 0 1 1 5.4 3.1L8.3 19.7a3.1 3.1 0 1 1-5.4-3.1Z"/><path fill="#4285f4" d="m14.9 6 6.1 10.6a3.1 3.1 0 1 1-5.4 3.1L9.5 9.1A3.1 3.1 0 1 1 14.9 6Z"/><circle cx="5.6" cy="18.2" r="3.1" fill="#34a853"/></svg></span>
+              <span class="pr-card__net-icon" title="Meta Ads"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="#0866ff" stroke-width="2.5" stroke-linecap="round" d="M3 15.5c0-4 2.2-7.5 4.6-7.5 3.4 0 5.6 8 8.8 8 1.7 0 2.6-1.4 2.6-3.3 0-2.6-1.5-4.7-3.4-4.7-3 0-5.3 8-8.9 8C4.5 16 3 15.6 3 15.5Z"/></svg></span>
             </div>
             <ul class="pr-card__list">
               <li>
@@ -154,7 +184,7 @@
               </li>
               <li>
                 <svg class="pr-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>
-                <span>Faster creative iteration based on weekly performance</span>
+                <span>Faster creative iteration from weekly performance</span>
               </li>
               <li>
                 <svg class="pr-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>
@@ -169,21 +199,32 @@
               <h2 class="pr-card__name">Scale</h2>
               <span class="pr-card__tag">Everything included</span>
             </div>
-            <p class="pr-card__desc">Maximum monthly output for teams pushing video, social, and search every day.</p>
+            <p class="pr-card__desc">Maximum monthly output for teams pushing video, social, and search daily.</p>
             <div class="pr-card__price-row">
-              <span class="pr-card__price" data-plan-price>$1,000</span>
+              <span class="pr-card__price" data-plan-price>$833</span>
               <span class="pr-card__unit" data-plan-unit>/mo</span>
+              <span class="pr-card__strike" data-plan-strike>$1,000</span>
             </div>
-            <p class="pr-card__billing-note" data-plan-note>$10,000/yr if billed yearly</p>
+            <p class="pr-card__billing-note" data-plan-note><strong>Billed $10,000/yr</strong> · Save $2,000</p>
             <div class="pr-card__highlights">
               <div class="pr-card__metric">
                 <span class="pr-card__metric-dot" aria-hidden="true"></span>
-                <span>All 840 posts a month on six networks</span>
+                <span>All 840 posts/mo on 6 networks</span>
               </div>
               <div class="pr-card__metric">
                 <span class="pr-card__metric-dot" aria-hidden="true"></span>
-                <span>50,000 AI credits a month</span>
+                <span>50,000 AI credits / month</span>
               </div>
+            </div>
+            <div class="pr-card__networks" aria-label="All included channels">
+              <span class="pr-card__net-icon" title="LinkedIn"><svg viewBox="0 32 448 448" width="15" height="15" aria-hidden="true"><path fill="#0a66c2" d="M416 32H31.9C14.3 32 0 46.5 0 64.3v383.4C0 465.5 14.3 480 31.9 480H416c17.6 0 32-14.5 32-32.3V64.3c0-17.8-14.4-32.3-32-32.3z"/><path fill="#fff" d="M135.4 416H69V202.2h66.5V416zm-33.2-243c-21.3 0-38.5-17.3-38.5-38.5S80.9 96 102.2 96c21.2 0 38.5 17.3 38.5 38.5 0 21.3-17.2 38.5-38.5 38.5zm282.1 243h-66.4V312c0-24.8-.5-56.7-34.5-56.7-34.6 0-39.9 27-39.9 54.9V416h-66.4V202.2h63.7v29.2h.9c8.9-16.8 30.6-34.5 62.9-34.5 67.2 0 79.7 44.3 79.7 101.9V416z"/></svg></span>
+              <span class="pr-card__net-icon" title="X"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg></span>
+              <span class="pr-card__net-icon" title="Instagram"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect width="24" height="24" rx="6" fill="url(#ig-pr)"/><rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="16.4" cy="7.6" r="1" fill="#fff"/></svg></span>
+              <span class="pr-card__net-icon" title="TikTok"><svg viewBox="-1 -1 26 26" width="15" height="15" aria-hidden="true"><path fill="#25f4ee" transform="translate(-0.9 -0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="#fe2c55" transform="translate(0.9 0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="currentColor" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg></span>
+              <span class="pr-card__net-icon" title="YouTube"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="#ff0000" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"/><path fill="#fff" d="M9.545 15.568V8.432L15.818 12z"/></svg></span>
+              <span class="pr-card__net-icon" title="Google Ads"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="#fbbc04" d="M2.9 16.6 9 6a3.1 3.1 0 1 1 5.4 3.1L8.3 19.7a3.1 3.1 0 1 1-5.4-3.1Z"/><path fill="#4285f4" d="m14.9 6 6.1 10.6a3.1 3.1 0 1 1-5.4 3.1L9.5 9.1A3.1 3.1 0 1 1 14.9 6Z"/><circle cx="5.6" cy="18.2" r="3.1" fill="#34a853"/></svg></span>
+              <span class="pr-card__net-icon" title="Meta Ads"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="#0866ff" stroke-width="2.5" stroke-linecap="round" d="M3 15.5c0-4 2.2-7.5 4.6-7.5 3.4 0 5.6 8 8.8 8 1.7 0 2.6-1.4 2.6-3.3 0-2.6-1.5-4.7-3.4-4.7-3 0-5.3 8-8.9 8C4.5 16 3 15.6 3 15.5Z"/></svg></span>
+              <span class="pr-card__net-icon" title="SEO &amp; Search Console"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="#4285f4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34a853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#fbbc05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#ea4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg></span>
             </div>
             <ul class="pr-card__list">
               <li>
@@ -192,7 +233,7 @@
               </li>
               <li>
                 <svg class="pr-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>
-                <span>Full 840 posts/mo publishing volume across all 6 networks</span>
+                <span>Full 840 posts/mo volume across all 6 networks</span>
               </li>
               <li>
                 <svg class="pr-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>
@@ -213,59 +254,61 @@
 
         <div class="pr-terms-bar">
           <ul class="pr-terms-bar__items">
-            <li>Not happy in the first 14 days? Full refund.</li>
-            <li>Cancel any time.</li>
-            <li>Ad spend is extra, and you set the budget.</li>
+            <li><svg class="pr-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>Cancel any time</li>
+            <li><svg class="pr-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>You control your ad budget</li>
           </ul>
           <span>
-            Need a bigger plan?
-            <a class="pr-terms-bar__call" href="https://cal.com/patricktobler" target="_blank" rel="noopener" data-cta="pricing_call">Schedule a call →</a>
+            Questions?
+            <a class="pr-terms-bar__call" href="https://cal.com/patricktobler" target="_blank" rel="noopener" data-cta="pricing_call">Book a call →</a>
           </span>
         </div>
       </div>
     </section>
 
-    <!-- HOW CREDITS WORK + EARLY ACCESS -->
-    <section class="pr-section container">
-      <div class="pr-split">
-        <div class="pr-panel pr-panel--tray">
-          <div>
-            <span class="pr-eyebrow">AI Credits</span>
-            <h2 class="display pr-h2" style="margin-top:12px;">Credits pay for everything Cuso makes.</h2>
-            <p class="pr-body" style="margin-top:10px;">
-              Every plan includes a monthly pool of AI credits for creative production and Cuso's own work. No per-seat fees, no hidden overages.
-            </p>
+    <!-- ALL 10 PLATFORMS INCLUDED -->
+    <section class="pr-section container" aria-label="Supported platforms">
+      <div class="pr-platforms-bar">
+        <p class="pr-platforms-bar__label">Every plan connects and automates your whole marketing stack</p>
+        <div class="pr-platforms-grid">
+          <div class="pr-platform-chip">
+            <svg viewBox="0 32 448 448" width="18" height="18" aria-hidden="true"><path fill="#0a66c2" d="M416 32H31.9C14.3 32 0 46.5 0 64.3v383.4C0 465.5 14.3 480 31.9 480H416c17.6 0 32-14.5 32-32.3V64.3c0-17.8-14.4-32.3-32-32.3z"/><path fill="#fff" d="M135.4 416H69V202.2h66.5V416zm-33.2-243c-21.3 0-38.5-17.3-38.5-38.5S80.9 96 102.2 96c21.2 0 38.5 17.3 38.5 38.5 0 21.3-17.2 38.5-38.5 38.5zm282.1 243h-66.4V312c0-24.8-.5-56.7-34.5-56.7-34.6 0-39.9 27-39.9 54.9V416h-66.4V202.2h63.7v29.2h.9c8.9-16.8 30.6-34.5 62.9-34.5 67.2 0 79.7 44.3 79.7 101.9V416z"/></svg>
+            <span>LinkedIn</span>
           </div>
-          <div class="pr-credit-rows">
-            <div class="pr-credit-cell">
-              <div class="pr-credit-cell__cost">1–4 cr</div>
-              <div class="pr-credit-cell__label">Pictures</div>
-              <p class="pr-credit-cell__sub">Branded graphics, carousels, and ad visuals.</p>
-            </div>
-            <div class="pr-credit-cell">
-              <div class="pr-credit-cell__cost">10–15 cr</div>
-              <div class="pr-credit-cell__label">Short videos</div>
-              <p class="pr-credit-cell__sub">Reels, TikToks, Shorts, and motion cuts.</p>
-            </div>
-            <div class="pr-credit-cell">
-              <div class="pr-credit-cell__cost">150–250 cr</div>
-              <div class="pr-credit-cell__label">Talking videos</div>
-              <p class="pr-credit-cell__sub">Scripted presenter videos with B-roll and music.</p>
-            </div>
+          <div class="pr-platform-chip">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg>
+            <span>X</span>
           </div>
-        </div>
-
-        <div class="pr-panel">
-          <div>
-            <span class="pr-eyebrow">Before you pay</span>
-            <h2 class="display pr-h2" style="margin-top:12px;">See your plan first.</h2>
-            <p class="pr-body" style="margin-top:10px;">
-              Early access opens in small weekly batches so every Cuso launches cleanly. When your spot opens, you drop your website, review your full marketing strategy and first example posts, and only subscribe if you like what you see.
-            </p>
+          <div class="pr-platform-chip">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect width="24" height="24" rx="6" fill="url(#ig-pr)"/><rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="16.4" cy="7.6" r="1" fill="#fff"/></svg>
+            <span>Instagram</span>
           </div>
-          <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
-            <a class="cmo-btn" href="/#waitlist" style="text-decoration:none;" data-cta="pricing_promise_waitlist">Join the waitlist</a>
-            <a class="nav-login" href="https://cal.com/patricktobler" target="_blank" rel="noopener" style="border-color:var(--line-color);" data-cta="pricing_promise_call">Need a custom plan? Book a call</a>
+          <div class="pr-platform-chip">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12.044" r="12" fill="#0866ff"/><path fill="#fff" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245A12 12 0 0 1 9.101 23.691Z"/></svg>
+            <span>Facebook</span>
+          </div>
+          <div class="pr-platform-chip">
+            <svg viewBox="-1 -1 26 26" width="18" height="18" aria-hidden="true"><path fill="#25f4ee" transform="translate(-0.9 -0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="#fe2c55" transform="translate(0.9 0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="currentColor" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg>
+            <span>TikTok</span>
+          </div>
+          <div class="pr-platform-chip">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#ff0000" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"/><path fill="#fff" d="M9.545 15.568V8.432L15.818 12z"/></svg>
+            <span>YouTube</span>
+          </div>
+          <div class="pr-platform-chip">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#fbbc04" d="M2.9 16.6 9 6a3.1 3.1 0 1 1 5.4 3.1L8.3 19.7a3.1 3.1 0 1 1-5.4-3.1Z"/><path fill="#4285f4" d="m14.9 6 6.1 10.6a3.1 3.1 0 1 1-5.4 3.1L9.5 9.1A3.1 3.1 0 1 1 14.9 6Z"/><circle cx="5.6" cy="18.2" r="3.1" fill="#34a853"/></svg>
+            <span>Google Ads</span>
+          </div>
+          <div class="pr-platform-chip">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="#0866ff" stroke-width="2.5" stroke-linecap="round" d="M3 15.5c0-4 2.2-7.5 4.6-7.5 3.4 0 5.6 8 8.8 8 1.7 0 2.6-1.4 2.6-3.3 0-2.6-1.5-4.7-3.4-4.7-3 0-5.3 8-8.9 8C4.5 16 3 15.6 3 15.5Z"/></svg>
+            <span>Meta Ads</span>
+          </div>
+          <div class="pr-platform-chip">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285f4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34a853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#fbbc05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#ea4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+            <span>SEO · GEO · AEO</span>
+          </div>
+          <div class="pr-platform-chip">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="16.5" y="2.5" width="4.5" height="19" rx="2.25" fill="#f9ab00"/><rect x="9.75" y="9" width="4.5" height="12.5" rx="2.25" fill="#e37400"/><circle cx="5.25" cy="19.25" r="2.25" fill="#e37400"/></svg>
+            <span>Analytics</span>
           </div>
         </div>
       </div>
@@ -281,37 +324,68 @@
       </div>
       <div class="pr-included-grid">
         <div class="pr-included-card">
-          <h3>Social media on 6 networks</h3>
-          <p>Daily posts, carousels, and short videos written in your brand voice for X, LinkedIn, Instagram, Facebook, TikTok, and YouTube Shorts.</p>
+          <div class="matrix-logos" aria-hidden="true">
+            <span class="matrix-logo-box"><svg viewBox="0 32 448 448" width="20" height="20"><path fill="#0a66c2" d="M416 32H31.9C14.3 32 0 46.5 0 64.3v383.4C0 465.5 14.3 480 31.9 480H416c17.6 0 32-14.5 32-32.3V64.3c0-17.8-14.4-32.3-32-32.3z"/><path fill="#fff" d="M135.4 416H69V202.2h66.5V416zm-33.2-243c-21.3 0-38.5-17.3-38.5-38.5S80.9 96 102.2 96c21.2 0 38.5 17.3 38.5 38.5 0 21.3-17.2 38.5-38.5 38.5zm282.1 243h-66.4V312c0-24.8-.5-56.7-34.5-56.7-34.6 0-39.9 27-39.9 54.9V416h-66.4V202.2h63.7v29.2h.9c8.9-16.8 30.6-34.5 62.9-34.5 67.2 0 79.7 44.3 79.7 101.9V416z"/></svg></span>
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg></span>
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="20" height="20"><rect width="24" height="24" rx="6" fill="url(#ig-pr)"/><rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="16.4" cy="7.6" r="1" fill="#fff"/></svg></span>
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12.044" r="12" fill="#0866ff"/><path fill="#fff" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245A12 12 0 0 1 9.101 23.691Z"/></svg></span>
+            <span class="matrix-logo-box"><svg viewBox="-1 -1 26 26" width="20" height="20"><path fill="#25f4ee" transform="translate(-0.9 -0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="#fe2c55" transform="translate(0.9 0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="currentColor" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg></span>
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="21" height="21"><path fill="#ff0000" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"/><path fill="#fff" d="M9.545 15.568V8.432L15.818 12z"/></svg></span>
+          </div>
+          <div>
+            <h3>Social media on 6 networks</h3>
+            <p>Daily posts, carousels, and short videos written in your brand voice for LinkedIn, X, Instagram, Facebook, TikTok, and YouTube Shorts.</p>
+          </div>
         </div>
+
         <div class="pr-included-card">
-          <h3>Google Search Ads</h3>
-          <p>Keyword research, ad copy variants, and weekly bid and query tuning. You stay in control of the ad budget you set.</p>
+          <div class="matrix-logos" aria-hidden="true">
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="20" height="20"><path fill="#fbbc04" d="M2.9 16.6 9 6a3.1 3.1 0 1 1 5.4 3.1L8.3 19.7a3.1 3.1 0 1 1-5.4-3.1Z"/><path fill="#4285f4" d="m14.9 6 6.1 10.6a3.1 3.1 0 1 1-5.4 3.1L9.5 9.1A3.1 3.1 0 1 1 14.9 6Z"/><circle cx="5.6" cy="18.2" r="3.1" fill="#34a853"/></svg></span>
+          </div>
+          <div>
+            <h3>Google Search Ads</h3>
+            <p>Keyword research, ad copy variants, and weekly bid and query tuning. You stay in control of the ad budget you set.</p>
+          </div>
         </div>
+
         <div class="pr-included-card">
-          <h3>Meta Ad tracking</h3>
-          <p>Watches competitor ad libraries every week so Cuso spots winning hooks and creative angles in your category.</p>
+          <div class="matrix-logos" aria-hidden="true">
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="21" height="21"><path fill="none" stroke="#0866ff" stroke-width="2.5" stroke-linecap="round" d="M3 15.5c0-4 2.2-7.5 4.6-7.5 3.4 0 5.6 8 8.8 8 1.7 0 2.6-1.4 2.6-3.3 0-2.6-1.5-4.7-3.4-4.7-3 0-5.3 8-8.9 8C4.5 16 3 15.6 3 15.5Z"/></svg></span>
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="20" height="20"><rect width="24" height="24" rx="6" fill="url(#ig-pr)"/><rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="16.4" cy="7.6" r="1" fill="#fff"/></svg></span>
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12.044" r="12" fill="#0866ff"/><path fill="#fff" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245A12 12 0 0 1 9.101 23.691Z"/></svg></span>
+          </div>
+          <div>
+            <h3>Meta Ad tracking</h3>
+            <p>Watches competitor ad libraries every week so Cuso spots winning hooks and fresh creative angles in your category.</p>
+          </div>
         </div>
+
         <div class="pr-included-card">
-          <h3>Weekly SEO audits</h3>
-          <p>Crawl checks, metadata recommendations, and search-intent content ideas rolled into your weekly Monday check-in.</p>
+          <div class="matrix-logos" aria-hidden="true">
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="20" height="20"><path fill="#4285f4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34a853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#fbbc05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#ea4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg></span>
+            <span class="matrix-logo-box"><svg viewBox="0 0 24 24" width="20" height="20"><rect x="16.5" y="2.5" width="4.5" height="19" rx="2.25" fill="#f9ab00"/><rect x="9.75" y="9" width="4.5" height="12.5" rx="2.25" fill="#e37400"/><circle cx="5.25" cy="19.25" r="2.25" fill="#e37400"/></svg></span>
+          </div>
+          <div>
+            <h3>Weekly SEO, GEO &amp; AEO audits &amp; analytics</h3>
+            <p>Connects Search Console and Google Analytics to find search and AI-answer gaps, draft full SEO, GEO, and AEO articles, and report real clicks every Monday.</p>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- CUSTOMER QUOTE -->
-    <section class="pr-section container" aria-label="Customer quote">
-      <blockquote class="pr-quote">
-        <img class="pr-quote__photo" src="/assets/florian-haller.webp" alt="Florian Haller" width="72" height="72" loading="lazy" decoding="async" />
-        <div>
-          <p class="pr-quote__text">
-            "CMO.xyz complements and connects our established agency offerings. Agentic services enable interaction, and with it the thread that ties together all of our AI applications and services."
-          </p>
-          <footer class="pr-quote__by">
-            <strong>Florian Haller</strong> · CEO, Serviceplan Group
-          </footer>
+    <!-- BOOK A CALL WITH PATRICK -->
+    <section class="pr-section container" aria-label="Book a call">
+      <div class="pr-call-banner">
+        <div class="pr-call-banner__left">
+          <img class="pr-call-banner__face" src="/assets/patrick-tobler.webp" alt="Patrick Tobler" width="76" height="76" decoding="async" />
+          <div>
+            <div class="pr-call-banner__meta">Patrick Tobler · Co-founder, CMO.XYZ</div>
+            <h2 class="pr-call-banner__title">Want to walk through your setup first?</h2>
+            <p class="pr-call-banner__sub">Need a custom plan, multiple brands, or a quick walkthrough before you subscribe? Book 15 minutes directly with me.</p>
+          </div>
         </div>
-      </blockquote>
+        <a class="cmo-btn pr-call-banner__cta" href="https://cal.com/patricktobler" target="_blank" rel="noopener" data-cta="pricing_promise_call">Book a call →</a>
+      </div>
     </section>
 
     <!-- FAQ -->
@@ -320,11 +394,37 @@
         <div class="pr-faq-aside">
           <h2 class="display pr-h2">Questions</h2>
           <p class="pr-body" style="margin-top:10px;">Everything you should know before subscribing.</p>
+          <span class="cuso-stage pr-faq-cuso" data-cuso-video>
+            <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+              <source src="/assets/cuso/anim/cuso-research.mov" type='video/mp4; codecs="hvc1"' />
+              <source src="/assets/cuso/anim/cuso-research.webm" type="video/webm" />
+            </video>
+            <img class="cuso-stage__fallback pose--light" src="/assets/cuso/researching-gs.svg" alt="Cuso researching" />
+            <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/researching-gs-dark.svg" alt="Cuso researching" />
+          </span>
         </div>
         <div class="pr-faq-list">
           <details class="pr-faq-item" open>
             <summary>What does it cost to start?</summary>
-            <p>It is free to start. You see your strategy and first example posts before you pay. Plans start at $200 a month.</p>
+            <p>It is free to start. You see your strategy and first example posts before you pay. Plans start at $167/mo billed yearly ($200/mo billed monthly).</p>
+          </details>
+          <details class="pr-faq-item">
+            <summary>How do AI credits work?</summary>
+            <p>Every plan includes a monthly pool of AI credits that pay for everything Cuso produces — with no per-seat fees and no hidden overages.</p>
+            <div class="pr-faq-credits">
+              <div class="pr-faq-credit-pill">
+                <strong>1–4 credits</strong>
+                <span>Branded pictures, carousels &amp; ad visuals</span>
+              </div>
+              <div class="pr-faq-credit-pill">
+                <strong>10–15 credits</strong>
+                <span>Short videos, Reels, TikToks &amp; Shorts</span>
+              </div>
+              <div class="pr-faq-credit-pill">
+                <strong>150–250 credits</strong>
+                <span>Scripted talking videos with B-roll</span>
+              </div>
+            </div>
           </details>
           <details class="pr-faq-item">
             <summary>Do I approve posts before they go out?</summary>
@@ -336,7 +436,7 @@
           </details>
           <details class="pr-faq-item">
             <summary>Can I switch plans or cancel?</summary>
-            <p>Yes, any time. Not happy in the first 14 days? Full refund. After that, your plan runs until the end of the month or year you paid for.</p>
+            <p>Yes, any time. Your plan runs until the end of the month or year you paid for.</p>
           </details>
           <details class="pr-faq-item">
             <summary>Does Cuso use my own photos and brand assets?</summary>
@@ -344,7 +444,7 @@
           </details>
           <details class="pr-faq-item">
             <summary>What if I need a bigger plan or multiple brands?</summary>
-            <p>Schedule a call with our team at <a href="https://cal.com/patricktobler" target="_blank" rel="noopener">cal.com/patricktobler</a> and we will tailor volume and onboarding for your setup.</p>
+            <p>Schedule a call directly with Patrick at <a href="https://cal.com/patricktobler" target="_blank" rel="noopener">cal.com/patricktobler</a> and we will tailor volume and onboarding for your setup.</p>
           </details>
         </div>
       </div>
@@ -353,18 +453,27 @@
     <!-- CLOSING WAITLIST BAND -->
     <section class="closing-section container">
       <div class="closing-band">
-        <img class="pose-lg pose--light" src="/assets/cuso/pointing-gs.svg" alt="Cuso pointing" />
-        <img class="pose-lg pose--dark" src="/assets/cuso/pointing-gs-dark.svg" alt="Cuso pointing" />
+        <span class="cuso-stage cuso-stage--lg" data-cuso-video>
+          <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+            <source src="/assets/cuso/anim/cuso-point.mov" type='video/mp4; codecs="hvc1"' />
+            <source src="/assets/cuso/anim/cuso-point.webm" type="video/webm" />
+          </video>
+          <img class="cuso-stage__fallback pose--light" src="/assets/cuso/pointing-gs.svg" alt="Cuso pointing" />
+          <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/pointing-gs-dark.svg" alt="Cuso pointing" />
+        </span>
         <div>
-          <h2 class="display">Get early access to CMO.XYZ</h2>
-          <p class="closing-sub">We onboard new companies in small weekly batches so every Cuso launches cleanly.</p>
-          <div class="waitlist-wrap">
+          <h2 class="display" data-closing-title>Get early access to CMO.XYZ</h2>
+          <p class="closing-sub" data-closing-sub>We onboard new companies in small weekly batches so every Cuso launches cleanly.</p>
+          <div class="waitlist-wrap" data-closing-waitlist>
             <form class="closing-form" data-waitlist data-endpoint="/api/waitlist" novalidate>
               <label class="sr-only" for="pricing-closing-email">Work email</label>
               <input class="cmo-input" id="pricing-closing-email" name="email" type="email" autocomplete="email" placeholder="you@company.com" data-error="pricing-waitlist-msg" required />
               <button class="cmo-btn" type="submit">Join the waitlist</button>
             </form>
             <p id="pricing-waitlist-msg" class="waitlist-msg" data-waitlist-msg role="status" aria-live="polite"></p>
+          </div>
+          <div class="pr-closing-ref" data-closing-ref hidden>
+            <a class="cmo-btn" href="https://app.cmo.xyz/signup" data-closing-ref-cta data-cta="pricing_closing_ref">Claim 1 month free →</a>
           </div>
         </div>
       </div>
@@ -379,6 +488,7 @@
           <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
         </a>
         <nav class="footer__links" aria-label="Footer">
+          <a href="/cli">CLI</a>
           <a href="/pricing">Pricing</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
@@ -409,6 +519,6 @@
   <script src="/pricing.js" defer></script>
   <script src="/waitlist.js" defer></script>
   <script src="/analytics.js" defer></script>
-  <script src="/cookie-consent.js" data-analytics="G-82QM6MPVWK" defer></script>
+  <script src="/cookie-consent.js" data-analytics="G-82QM6MPVWK" data-gtm="GTM-PH85H6XS" defer></script>
 </body>
 </html>

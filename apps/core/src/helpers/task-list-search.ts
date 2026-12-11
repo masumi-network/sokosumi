@@ -6,11 +6,11 @@ import { taskDescriptionMatches } from "@/helpers/seo-audit-search-hits";
 import prisma from "@/lib/db/prisma";
 import { resolveTaskRefToId } from "./task-ref";
 
-type ReadPage<Row> = (
+type ReadPage = (
   where: Prisma.TaskWhereInput,
   take: number,
   cursor?: string,
-) => Promise<Row[]>;
+) => PromiseLike<{ id: string }[]>;
 
 const RESULT_MATCH_LENGTH = 160;
 // Short, so the match shows within a card's two lines and a list row's one.
@@ -42,12 +42,10 @@ export function resultMatchExcerpt(comment: string, search: string): string {
  * name or identifier, then tag or description, then a done comment (the
  * result). Rows found only by their result come with an excerpt.
  */
-export async function searchTaskList<Row extends { id: string }>({
+export async function prepareTaskListSearch({
   search,
   workspaceId,
   where,
-  take,
-  cursor,
   readPage,
   rawReaderCoworkerId,
 }: {
@@ -56,10 +54,8 @@ export async function searchTaskList<Row extends { id: string }>({
   /** The Coworker that reads raw descriptions of its own Tasks (see `taskDescriptionMatches`). */
   rawReaderCoworkerId?: string | null;
   where: Prisma.TaskWhereInput;
-  take: number;
-  cursor?: string;
-  readPage: ReadPage<Row>;
-}): Promise<[Row[], number, Map<string, string>]> {
+  readPage: ReadPage;
+}) {
   const text = {
     contains: escapeLikeText(search),
     mode: "insensitive",
@@ -110,7 +106,7 @@ export async function searchTaskList<Row extends { id: string }>({
   );
   const resultRank = ranks.length - 1;
   const resultIds = new Set<string>();
-  async function readMatches() {
+  async function read(take: number, cursor: string | undefined) {
     let rank = 0;
     if (cursor) {
       while (
@@ -122,7 +118,7 @@ export async function searchTaskList<Row extends { id: string }>({
       )
         rank++;
     }
-    const rows: Row[] = [];
+    const rows: { id: string }[] = [];
     for (let at = rank; at < ranks.length && rows.length < take; at++) {
       const page = await readPage(
         ranks[at],
@@ -134,12 +130,13 @@ export async function searchTaskList<Row extends { id: string }>({
     }
     return rows;
   }
-  async function readResultMatches() {
+  async function readResultMatches(pageIds: string[]) {
     const matches = new Map<string, string>();
-    if (resultIds.size === 0) return matches;
+    const ids = pageIds.filter((id) => resultIds.has(id));
+    if (ids.length === 0) return matches;
     const events = await prisma.taskEvent.findMany({
       where: {
-        taskId: { in: [...resultIds] },
+        taskId: { in: ids },
         status: TaskStatus.COMPLETED,
         comment: text,
       },
@@ -152,11 +149,12 @@ export async function searchTaskList<Row extends { id: string }>({
     return matches;
   }
 
-  const [rows, count] = await Promise.all([
-    readMatches(),
-    prisma.task.count({
-      where: { AND: [where, { OR: [primary, secondary, result] }] },
-    }),
-  ]);
-  return [rows, count, await readResultMatches()];
+  return {
+    read,
+    count: () =>
+      prisma.task.count({
+        where: { AND: [where, { OR: [primary, secondary, result] }] },
+      }),
+    readResultMatches,
+  };
 }

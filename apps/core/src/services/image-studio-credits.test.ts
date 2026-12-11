@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * The money contract for image generation: **charge on success**.
@@ -33,6 +34,11 @@ const {
   requireProjectAccessMock,
   createTaskEventTransactionMock,
   getBalanceMock,
+  downloadMediaMock,
+  stagePutMock,
+  stageRenameMock,
+  stageDeleteMock,
+  publishStudioAssetToFilesMock,
 } = vi.hoisted(() => ({
   jobAggregateMock: vi.fn(),
   jobCountMock: vi.fn(),
@@ -50,10 +56,15 @@ const {
   requireProjectAccessMock: vi.fn(),
   createTaskEventTransactionMock: vi.fn(),
   getBalanceMock: vi.fn(),
+  downloadMediaMock: vi.fn(),
+  stagePutMock: vi.fn(),
+  stageRenameMock: vi.fn(),
+  stageDeleteMock: vi.fn(),
+  publishStudioAssetToFilesMock: vi.fn(),
 }));
 
 vi.mock("@/services/image-studio-drive.service", () => ({
-  publishStudioAssetToFiles: vi.fn(),
+  publishStudioAssetToFiles: publishStudioAssetToFilesMock,
 }));
 vi.mock("@/config/env", () => ({
   getEnv: getEnvMock,
@@ -109,14 +120,13 @@ vi.mock("@/lib/image-studio/fal-client", async () => ({
     "@/lib/image-studio/fal-client",
   )),
   submitToQueue: submitToQueueMock,
-  downloadMedia: vi.fn(async () => ({
-    bytes: pngBytes(1024, 1024),
-    contentType: "image/png",
-  })),
+  downloadMedia: downloadMediaMock,
 }));
 
 vi.mock("@vercel/blob", () => ({
-  put: vi.fn(async () => ({ pathname: "projects/p/image-studio/job-1-abc" })),
+  put: stagePutMock,
+  rename: stageRenameMock,
+  del: stageDeleteMock,
 }));
 
 vi.mock("@/helpers/task-credits", async () => ({
@@ -131,6 +141,7 @@ vi.mock("@/services/image-studio-assets.service", () => ({
 }));
 
 import { CORE_API_ERROR_KINDS, convertCreditsToCents } from "@sokosumi/utils";
+import { LIMITS } from "@/config/constants";
 import { unprocessableEntity } from "@/helpers/error";
 import type { MainnetScope } from "@/lib/db/network-scope";
 import { imageModel } from "@/lib/image-studio/catalog";
@@ -212,6 +223,13 @@ function settleableJob(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  downloadMediaMock.mockResolvedValue({
+    bytes: pngBytes(1024, 1024),
+    contentType: "image/png",
+  });
+  stagePutMock.mockResolvedValue({
+    pathname: "projects/p/image-studio/job-1-abc",
+  });
   getEnvMock.mockReturnValue({
     FAL_KEY: "k",
     IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN: "studio-private-store-token",
@@ -237,6 +255,202 @@ beforeEach(() => {
   assetCreateMock.mockResolvedValue({ id: "asset-1" });
   createTaskEventTransactionMock.mockResolvedValue("txn-debit-1");
   submitToQueueMock.mockResolvedValue({ kind: "queued", requestId: "fal-1" });
+});
+
+describe("settling a streamed raster", () => {
+  const url = "https://v3b.fal.media/files/a.png";
+
+  function expectFailedStage(source: "result" | "storage", reason: string) {
+    expect(stageDeleteMock).toHaveBeenCalledWith(
+      stagePutMock.mock.calls[0]?.[0],
+      expect.objectContaining({ token: "studio-private-store-token" }),
+    );
+    expect(jobUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        id: "job-1",
+        settleLeaseOwner:
+          jobUpdateManyMock.mock.calls[0]?.[0].data.settleLeaseOwner,
+      },
+      data: { settleLeaseAt: null, settleLeaseOwner: null },
+    });
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          unreachableSource: source,
+          lastPollError: expect.stringContaining(reason),
+        }),
+      }),
+    );
+    expect(assetCreateMock).not.toHaveBeenCalled();
+    expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+    expect(publishStudioAssetToFilesMock).not.toHaveBeenCalled();
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  beforeEach(async () => {
+    const fal = await vi.importActual<
+      typeof import("@/lib/image-studio/fal-client")
+    >("@/lib/image-studio/fal-client");
+    downloadMediaMock.mockImplementationOnce(fal.downloadMedia);
+    jobFindUniqueMock.mockResolvedValue(settleableJob());
+  });
+
+  it("keeps the byte checksum, stable name and header dimensions", async () => {
+    const bytes = pngBytes(320, 240);
+    const checksum = createHash("sha256").update(bytes).digest("hex");
+    const path = `projects/project-1/image-studio/job-1-${checksum.slice(0, 16)}`;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, 7));
+        controller.enqueue(bytes.subarray(7));
+        controller.close();
+      },
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(stream)));
+    stagePutMock.mockImplementationOnce(
+      async (_path, body: ReadableStream<Uint8Array>) => {
+        expect(new Uint8Array(await new Response(body).arrayBuffer())).toEqual(
+          bytes,
+        );
+      },
+    );
+    stageRenameMock.mockResolvedValueOnce({ pathname: path });
+
+    await settleWithMedia(scope, "job-1", url);
+
+    const stage = stagePutMock.mock.calls[0]?.[0];
+    expect(stage).toMatch(
+      /^projects\/project-1\/image-studio\/job-1\.staging\//,
+    );
+    expect(stagePutMock).toHaveBeenCalledWith(
+      stage,
+      expect.any(ReadableStream),
+      expect.objectContaining({ access: "private", ttlDays: 1 }),
+    );
+    expect(stageRenameMock).toHaveBeenCalledWith(
+      stage,
+      path,
+      expect.objectContaining({ access: "private", contentType: "image/png" }),
+    );
+    expect(assetCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          blobPathname: path,
+          bytes: 24,
+          checksum,
+          width: 320,
+          height: 240,
+        }),
+      }),
+    );
+    expect(createTaskEventTransactionMock).toHaveBeenCalledTimes(1);
+    expect(publishStudioAssetToFilesMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        studioBlobPathname: path,
+        sizeBytes: bytes.byteLength,
+      }),
+    );
+    expect(assetCreateMock).toHaveBeenCalledBefore(
+      publishStudioAssetToFilesMock,
+    );
+  });
+
+  it("discards staging and releases the lease when the stream crosses the cap", async () => {
+    const cancel = vi.fn();
+    const chunk = new Uint8Array(1024 * 1024);
+    let remaining = 25;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (remaining-- === 0) controller.close();
+          else controller.enqueue(chunk);
+        },
+        cancel,
+      },
+      { highWaterMark: 0 },
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(stream, {
+          headers: {
+            "content-length": String(LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES),
+          },
+        }),
+      ),
+    );
+    let written = 0;
+    stagePutMock.mockImplementationOnce(
+      async (_path, body: ReadableStream<Uint8Array>) => {
+        try {
+          for await (const chunk of body) written += chunk.byteLength;
+        } catch {
+          throw new Error("upload request failed");
+        }
+      },
+    );
+
+    await settleWithMedia(scope, "job-1", url);
+
+    expect(written).toBe(LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expectFailedStage("result", "25165824");
+    expect(stageRenameMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["stage put", "stage rename", "CDN read"] as const)(
+    "deletes the stage and releases its lease after a failed %s",
+    async (failure) => {
+      const bytes = pngBytes(320, 240);
+      let firstChunk = true;
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            if (firstChunk) {
+              firstChunk = false;
+              controller.enqueue(bytes);
+            } else if (failure === "CDN read") {
+              controller.error(new Error("CDN disconnected"));
+            } else {
+              controller.close();
+            }
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(stream)));
+      stagePutMock.mockImplementationOnce(
+        async (_path, body: ReadableStream<Uint8Array>) => {
+          try {
+            await new Response(body).arrayBuffer();
+          } catch {
+            throw new Error("upload request failed");
+          }
+          if (failure === "stage put")
+            throw new Error("Studio put unavailable");
+        },
+      );
+      stageRenameMock.mockRejectedValueOnce(
+        new Error("Studio rename unavailable"),
+      );
+
+      await settleWithMedia(scope, "job-1", url);
+
+      const reasons = {
+        "stage put": "Studio put unavailable",
+        "stage rename": "Studio rename unavailable",
+        "CDN read": "CDN disconnected",
+      };
+      expectFailedStage(
+        failure === "CDN read" ? "result" : "storage",
+        reasons[failure],
+      );
+      expect(stageRenameMock).toHaveBeenCalledTimes(
+        failure === "stage rename" ? 1 : 0,
+      );
+    },
+  );
 });
 
 describe("submitting quotes, and takes nothing", () => {

@@ -27,6 +27,7 @@ export const SCREENS = [
   "launch",
   "launch-connected",
   "subscribe",
+  "subscribe-vip",
   "subscribe-confirming",
 ] as const;
 
@@ -66,12 +67,61 @@ function daily(
  */
 const fullMonth: Strategy = {
   ...richPlan,
+  focus: {
+    ...richPlan.focus,
+    segment: "Product teams of ten to fifty",
+    problem:
+      "Launches slip when specs, vendors, and engineering timelines drift apart.",
+    objections: [
+      "Can our team migrate active launches without missing this quarter's release?",
+      "Who owns support after kickoff when hardware specs change mid-sprint?",
+    ],
+  },
+  ladder: {
+    entry: {
+      what: "Launch readiness checklist",
+      why: "Shows teams the exact bottlenecks slowing their current release.",
+    },
+    core: {
+      what: "14-day trial of Rocket Pro",
+      why: "Lets one product squad run a full launch cycle with zero commitment.",
+    },
+    next: {
+      what: "Rocket Pro team plan ($99/mo)",
+      why: "Rolls out across every engineering and launch squad.",
+    },
+  },
   channels: [
-    { channel: "x", cadence: "6 a day", role: "main" },
-    { channel: "linkedin", cadence: "1 a day", role: "main" },
-    { channel: "instagram", cadence: "9 a day", role: "main" },
-    { channel: "tiktok", cadence: "7 a day", role: "main" },
-    { channel: "youtube", cadence: "7 a day", role: "main" },
+    {
+      channel: "linkedin",
+      cadence: "1 a day",
+      role: "primary",
+      why: "Where engineering and product leads compare vendors.",
+    },
+    {
+      channel: "x",
+      cadence: "6 a day",
+      role: "primary",
+      why: "Fast daily launch lessons that build founder trust.",
+    },
+    {
+      channel: "youtube",
+      cadence: "7 a day",
+      role: "supporting",
+      why: "Short walkthroughs of real launches and test burns.",
+    },
+    {
+      channel: "instagram",
+      cadence: "9 a day",
+      role: "syndicated",
+      why: "Reels and carousels cross-posted from the build bay.",
+    },
+    {
+      channel: "tiktok",
+      cadence: "7 a day",
+      role: "syndicated",
+      why: "Vertical clips repurposed from YouTube Shorts.",
+    },
   ],
   calendar: [
     ...daily("x", "post", 3, "How we build"),
@@ -206,12 +256,16 @@ export function screenOverview(screen: Screen): CmoOverview {
       });
     // Approved, nobody paid yet: the CMO plan checkout (ADR 0068).
     case "subscribe":
+    case "subscribe-vip":
     case "subscribe-confirming":
       return draft({
         ...cmoStrategyVersion(new Date("2026-10-05T09:10:00Z")),
         onboardingStep: "checkout",
         brandBrain: richBrain,
         strategy: fullMonth,
+        ...(screen === "subscribe-vip"
+          ? { billing: cmoBilling({ vipFreeMonth: true }) }
+          : {}),
       });
     // A no on a check that the strategy does not show yet.
     case "plan-unfitted":

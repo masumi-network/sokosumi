@@ -71,24 +71,28 @@ export function driveItemsPanelClass(
   const { fillsThePage = true } = options;
   return cn(
     DRIVE_SURFACE_PANEL_CLASS,
-    viewMode === "grid" ? "p-3 sm:p-4" : "p-2",
+    viewMode === "grid" ? "p-3" : "p-1.5",
     fillsThePage && PROJECTS_LIST_CARD_MIN_H_CLASS,
   );
 }
 
 export function driveItemsListClass(viewMode: FilesViewMode): string {
-  return viewMode === "grid" ? DRIVE_ITEMS_GRID_CLASS : "flex flex-col gap-2";
+  return viewMode === "grid"
+    ? DRIVE_ITEMS_GRID_CLASS
+    : "bg-background divide-border divide-y overflow-hidden rounded-lg border border-border";
 }
 
 export function driveRecentsDayItemsClass(viewMode: FilesViewMode): string {
-  return viewMode === "grid" ? DRIVE_ITEMS_GRID_CLASS : "flex flex-col gap-2";
+  return viewMode === "grid"
+    ? DRIVE_ITEMS_GRID_CLASS
+    : "bg-background divide-border divide-y overflow-hidden rounded-lg border border-border";
 }
 
 export function driveItemArticleClass(viewMode: FilesViewMode): string {
   return viewMode === "grid"
-    ? "group bg-background relative flex items-center gap-3 rounded-xl border border-border p-3.5 hover:bg-card-background-hover transition-colors"
+    ? "group bg-background relative flex items-center gap-3 rounded-lg border border-border p-3.5 hover:bg-card-background-hover transition-colors"
     : cn(
-        "group bg-background relative flex items-center gap-1 rounded-lg border border-border px-2.5 hover:bg-quinary transition-colors",
+        "group relative flex items-center gap-1 px-3 hover:bg-quinary transition-colors",
         DRIVE_LIST_ROW_LAYOUT_CLASS,
       );
 }
@@ -96,13 +100,13 @@ export function driveItemArticleClass(viewMode: FilesViewMode): string {
 export function driveItemBodyClass(viewMode: FilesViewMode): string {
   return viewMode === "grid"
     ? "flex min-w-0 flex-1 items-center gap-3"
-    : "flex min-w-0 flex-1 items-center gap-4 py-3 px-2";
+    : "flex min-w-0 flex-1 items-center gap-3.5 py-3 px-1";
 }
 
 export function driveItemIconWellClass(viewMode: FilesViewMode): string {
   return viewMode === "grid"
-    ? "bg-card-background border border-border flex size-9 shrink-0 items-center justify-center rounded-lg"
-    : "flex size-8 shrink-0 items-center justify-center";
+    ? "flex size-8 shrink-0 items-center justify-center"
+    : "flex size-7 shrink-0 items-center justify-center";
 }
 
 /** Matches Lucide Folder `size-5`; flex centers the svg (keeps 40×48 aspect). */

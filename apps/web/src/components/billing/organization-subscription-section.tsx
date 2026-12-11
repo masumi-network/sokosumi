@@ -214,6 +214,7 @@ export function OrganizationSubscriptionSection({
       returnPath,
       router,
       t,
+      tSubscriptions,
     ],
   );
 

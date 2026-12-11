@@ -1,18 +1,26 @@
 import * as processModule from "node:child_process";
 import {
   appendFileSync,
+  chmodSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { migrateDeployWithRetry } from "../../src/helpers/migrate-deploy-retry.js";
-import { buildArtifact, packageRoot, targetVariable } from "./artifact.js";
+import {
+  buildArtifact,
+  deployConfigText,
+  packageRoot,
+  targetVariable,
+  verifyArtifact,
+} from "./artifact.js";
 import { childEnvironment, runDeployChild } from "./child.js";
 import { childOutcome } from "./output.js";
 
@@ -35,6 +43,13 @@ vi.mock("node:child_process", async () => ({
 const realSpawn = (
   await vi.importActual<typeof processModule>("node:child_process")
 ).spawn;
+vi.mock("node:fs", async () => {
+  const actual = await vi.importActual<typeof import("node:fs")>("node:fs");
+  return { ...actual, readFileSync: vi.fn(actual.readFileSync) };
+});
+const realReadFileSync = (
+  await vi.importActual<typeof import("node:fs")>("node:fs")
+).readFileSync;
 
 function fixture() {
   const temp = mkdtempSync(join(packageRoot, ".network-deploy-"));
@@ -170,15 +185,162 @@ it.each([
         Object.assign(artifact.roles, { other: artifact.roles.shared });
         break;
     }
-    const pinned =
-      ["duplicate", "missing role", "extra role"].includes(defect) ||
-      defect.startsWith("edited ")
-        ? artifact
-        : buildArtifact(shared, network);
     await expect(
-      runDeployChild({ ...request, artifact: pinned }),
+      (async () => {
+        const pinned =
+          ["duplicate", "missing role", "extra role"].includes(defect) ||
+          defect.startsWith("edited ")
+            ? artifact
+            : buildArtifact(shared, network);
+        return runDeployChild({ ...request, artifact: pinned });
+      })(),
     ).rejects.toThrow(/^deployment config refused$/);
     expect(processModule.spawn).not.toHaveBeenCalled();
+  },
+  childDeadline,
+);
+
+it("requires the canonical config bytes when building the artifact", () => {
+  const { shared, network } = fixture();
+  appendFileSync(join(network, "prisma.config.ts"), " ");
+  expect(() => buildArtifact(shared, network)).toThrow(
+    /^deployment config refused$/,
+  );
+  expect(processModule.spawn).not.toHaveBeenCalled();
+});
+
+it("a deploy config and everything it loads is pinned", () => {
+  const { shared, network } = fixture();
+  const directory = join(network, "..");
+  writeFileSync(join(directory, "node_modules"), "");
+  expect(() => buildArtifact(shared, network)).toThrow(
+    `a deploy config and everything it loads is pinned: ${directory}`,
+  );
+  expect(processModule.spawn).not.toHaveBeenCalled();
+});
+
+it("pins the package the deploy config resolves in", () => {
+  const { shared, network } = fixture();
+  const manifest = join(packageRoot, "package.json");
+  vi.mocked(readFileSync).mockImplementation(((
+    ...args: Parameters<typeof readFileSync>
+  ) =>
+    args[0] === manifest
+      ? JSON.stringify({ name: "other" })
+      : realReadFileSync(...args)) as typeof readFileSync);
+  onTestFinished(() => {
+    vi.mocked(readFileSync).mockImplementation(realReadFileSync);
+  });
+  expect(() => buildArtifact(shared, network)).toThrow(
+    `a deploy config and everything it loads is pinned: ${packageRoot}`,
+  );
+  expect(processModule.spawn).not.toHaveBeenCalled();
+});
+
+it.each(["dependency", "package"])(
+  "pins everything the deploy config loads: %s",
+  (source) => {
+    const temp = mkdtempSync(join(packageRoot, ".network-deploy-"));
+    onTestFinished(() => rmSync(temp, { recursive: true, force: true }));
+    const shared = join(temp, "shared"),
+      network = join(temp, "network");
+    cpSync(join(fixtures, "shared"), shared, { recursive: true });
+    cpSync(join(fixtures, "network"), network, { recursive: true });
+    const directory =
+      source === "dependency" ? join(network, "node_modules/prisma") : network;
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(
+      join(directory, "package.json"),
+      JSON.stringify({
+        name: "prisma",
+        exports: { "./config": "./config.cjs" },
+      }),
+    );
+    writeFileSync(
+      join(directory, "config.cjs"),
+      "exports.defineConfig = x => x; exports.env = name => process.env[name];",
+    );
+    expect(() => buildArtifact(shared, network)).toThrow(
+      `a deploy config and everything it loads is pinned: ${network}`,
+    );
+    expect(processModule.spawn).not.toHaveBeenCalled();
+  },
+);
+
+it(
+  "requires the loader to resolve the artifact's schema and migrations",
+  async () => {
+    const { shared, network } = fixture();
+    const directory = join(network, "canonical");
+    mkdirSync(directory);
+    cpSync(
+      join(network, "prisma.config.ts"),
+      join(directory, "prisma.config.ts"),
+    );
+    symlinkSync(
+      join(network, "schema.prisma"),
+      join(directory, "schema.prisma"),
+    );
+    symlinkSync(join(network, "migrations"), join(directory, "migrations"));
+    rmSync(join(network, "prisma.config.ts"));
+    symlinkSync(
+      join(directory, "prisma.config.ts"),
+      join(network, "prisma.config.ts"),
+    );
+    const artifact = buildArtifact(shared, network);
+    await expect(
+      verifyArtifact(artifact, {
+        shared: { [targetVariable]: "postgresql://fixture/shared" },
+        mainnet: { [targetVariable]: "postgresql://fixture/mainnet" },
+        preprod: { [targetVariable]: "postgresql://fixture/preprod" },
+      }),
+    ).rejects.toThrow(/^deployment config refused$/);
+    expect(processModule.spawn).not.toHaveBeenCalled();
+  },
+  childDeadline,
+);
+
+it.each(["missing", "directory", "unreadable", "outside", "symlink outside"])(
+  "requires a readable config file inside the package: %s",
+  (state) => {
+    const { shared, network } = fixture();
+    const config = join(network, "prisma.config.ts");
+    let directory = network;
+    if (state === "outside" || state === "symlink outside") {
+      const outside = mkdtempSync(join(tmpdir(), "deploy-config-"));
+      onTestFinished(() => rmSync(outside, { recursive: true, force: true }));
+      cpSync(network, outside, { recursive: true });
+      if (state === "outside") directory = outside;
+      else {
+        rmSync(config);
+        symlinkSync(join(outside, "prisma.config.ts"), config);
+      }
+    } else if (state === "unreadable") chmodSync(config, 0);
+    else {
+      rmSync(config);
+      if (state === "directory") mkdirSync(config);
+    }
+    expect(() => buildArtifact(shared, directory)).toThrow();
+    expect(processModule.spawn).not.toHaveBeenCalled();
+  },
+);
+
+it(
+  "resolves the canonical config to each role's files and target with Prisma",
+  async () => {
+    const { shared, network, artifact } = fixture();
+    for (const directory of [shared, network])
+      expect(readFileSync(join(directory, "prisma.config.ts"), "utf8")).toBe(
+        deployConfigText,
+      );
+    const environments = {
+      shared: { [targetVariable]: "postgresql://fixture/shared" },
+      mainnet: { [targetVariable]: "postgresql://fixture/mainnet" },
+      preprod: { [targetVariable]: "postgresql://fixture/preprod" },
+    };
+    await expect(verifyArtifact(artifact, environments)).resolves.toEqual(
+      artifact,
+    );
   },
   childDeadline,
 );
@@ -342,18 +504,21 @@ it.each([
   );
 });
 
-it.each(["field", "query", "both"])(
-  "preserves required channel binding from the admitted %s",
+it.each(["neither", "field", "query", "both"])(
+  "requires channel binding with %s supplied",
   (source) => {
     const prismaUrl =
       destination.prismaUrl +
-      (source === "field" ? "" : "&channel_binding=require");
+      (source === "field" || source === "neither"
+        ? ""
+        : "&channel_binding=require");
     const url = new URL(
       childEnvironment(
         {
           ...destination,
           prismaUrl,
-          channelBinding: source === "query" ? undefined : "require",
+          channelBinding:
+            source === "query" || source === "neither" ? undefined : "require",
         },
         "id",
       )[targetVariable],
@@ -558,7 +723,7 @@ it("preserves the default retry after a CLI warning", async () => {
 it(
   "redacts a real executable lookup failure and a config error on both streams",
   async () => {
-    const { artifact, shared, network } = fixture();
+    const { artifact, shared } = fixture();
     const stdout = vi.spyOn(process.stdout, "write");
     const stderr = vi.spyOn(process.stderr, "write");
     const consoles = (["debug", "info", "log", "warn", "error"] as const).map(
@@ -572,14 +737,18 @@ it(
       expect((await runDeployChild({ ...request, artifact })).output).toBe(
         "step=deploy role=shared exit=1",
       );
-      writeFileSync(
-        join(shared, "prisma.config.ts"),
-        'console.log("canary-db"); console.error("canary-pw"); throw new Error("canary-host")',
-      );
+      const env = {
+        [targetVariable]: "canary-db",
+        DEBUG: "prisma:config:*",
+      };
       await expect(
-        runDeployChild({
-          ...request,
-          artifact: buildArtifact(shared, network),
+        verifyArtifact(artifact, { shared: env, mainnet: env, preprod: env }),
+      ).resolves.toEqual(artifact);
+      await expect(
+        verifyArtifact(artifact, {
+          shared: { DEBUG: env.DEBUG },
+          mainnet: env,
+          preprod: env,
         }),
       ).rejects.toThrow(/^deployment config refused$/);
       expect(

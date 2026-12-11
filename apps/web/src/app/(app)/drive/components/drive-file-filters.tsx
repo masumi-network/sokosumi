@@ -324,7 +324,15 @@ export function DriveFileFilters({
       {hideDesktopTrigger ? null : (
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>
-            <Button variant="outline" className="gap-2">
+            <Button
+              size="sm"
+              variant={activeCount > 0 ? "secondary" : "ghost"}
+              className={
+                activeCount > 0
+                  ? "gap-1.5 text-xs"
+                  : "text-muted-foreground hover:text-foreground gap-1.5 text-xs"
+              }
+            >
               <ListFilter className="size-4" />
               {activeCount > 0
                 ? t("filterButtonWithCount", { count: activeCount })

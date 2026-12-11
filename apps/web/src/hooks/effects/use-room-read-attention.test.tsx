@@ -124,6 +124,50 @@ describe("useRoomReadAttention", () => {
     expect(markThreadReadAction).toHaveBeenCalledWith("room-1", "thread-1");
   });
 
+  it("rechecks read attention on new content and room switches", async () => {
+    vi.mocked(markOrganizationChatRoomReadAction).mockResolvedValueOnce({
+      ok: false,
+      error: { code: "INTERNAL_SERVER_ERROR", message: "failed" },
+    });
+    const props = options();
+    const { rerender } = renderHook(useRoomReadAttention, {
+      initialProps: props,
+    });
+    await act(async () => {});
+    expect(markOrganizationChatRoomReadAction).toHaveBeenCalledExactlyOnceWith(
+      "room-1",
+    );
+
+    // The failed write leaves the room eligible to retry. New metadata for
+    // the same room must still wait for a read trigger.
+    const renamed = { ...props, room: { ...props.room, name: "Renamed" } };
+    rerender(renamed);
+    expect(markOrganizationChatRoomReadAction).toHaveBeenCalledTimes(1);
+
+    const messages = [
+      ...props.messages,
+      { id: "message-2", content: "New message" },
+    ];
+    rerender({ ...renamed, messages });
+    await act(async () => {});
+    expect(markOrganizationChatRoomReadAction).toHaveBeenCalledTimes(2);
+    expect(markOrganizationChatRoomReadAction).toHaveBeenLastCalledWith(
+      "room-1",
+    );
+
+    rerender({
+      ...renamed,
+      messages,
+      room: room("room-2"),
+      committedRoomId: "room-2",
+    });
+    await act(async () => {});
+    expect(markOrganizationChatRoomReadAction).toHaveBeenCalledTimes(3);
+    expect(markOrganizationChatRoomReadAction).toHaveBeenLastCalledWith(
+      "room-2",
+    );
+  });
+
   it.each(["visibilitychange", "focus"])(
     "reads a hidden mount on %s without a changed message ID",
     async (eventName) => {

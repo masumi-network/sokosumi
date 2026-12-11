@@ -1,5 +1,4 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import { renderNewsletterUnsubscribePage } from "@sokosumi/email";
 import { getEmailLocale } from "@sokosumi/utils";
 
 import { jsonErrorResponse } from "@/helpers/openapi";
@@ -30,6 +29,7 @@ export default function mount(app: OpenAPIHono) {
     const subscriber = await unsubscribeNewsletterSubscriber(token);
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");
+    const { renderNewsletterUnsubscribePage } = await import("@sokosumi/email");
     return c.html(
       await renderNewsletterUnsubscribePage({
         name: subscriber.newsletter.name,

@@ -10,7 +10,6 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useQueryStates } from "nuqs";
 import { useRef, useState, useTransition } from "react";
-import { useDebouncedCallback } from "use-debounce";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageSearchActions } from "@/components/page-search-actions";
 import { PageSearchField } from "@/components/page-search-field";
@@ -21,7 +20,8 @@ import {
 } from "@/components/ui/holder-surface";
 import { getEnvPublicConfig } from "@/config/env.public";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { useNewsletterSearchCancel } from "@/hooks/effects/use-newsletter-search-cancel";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
+import { useScheduledTimeout } from "@/hooks/effects/use-scheduled-timeout";
 import { cn } from "@/lib/utils";
 import { newsletterHref } from "../newsletter-tabs";
 import { DraftIssueButton } from "./draft-issue-dialog";
@@ -58,10 +58,10 @@ export function Issues({
     shallow: false,
     startTransition,
   });
-  const debouncedSearch = useDebouncedCallback((q: string) => {
+  const commitSearch = useLatestRef((q: string) => {
     setPendingPage(null);
     void setQuery({ q, cursor: null });
-  }, getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME);
+  });
   const navKey = `${projectId}\0${query.q}\0${query.cursor ?? ""}`;
   const [prevNavKey, setPrevNavKey] = useState(navKey);
   const [searchValue, setSearchValue] = useState(query.q);
@@ -69,9 +69,9 @@ export function Issues({
     setPrevNavKey(navKey);
     setSearchValue(query.q);
   }
-  useNewsletterSearchCancel({ navKey, debouncedSearch });
+  const searchTimer = useScheduledTimeout(navKey);
   useEventListener("window", "popstate", () => {
-    debouncedSearch.cancel();
+    searchTimer.cancel();
     setSearchValue(query.q);
   });
   const searching = Boolean(searchValue.trim());
@@ -109,12 +109,15 @@ export function Issues({
             onValueChange={(q) => {
               setSearchValue(q);
               if (!q) {
-                debouncedSearch.cancel();
+                searchTimer.cancel();
                 setPendingPage(null);
                 void setQuery({ q: "", cursor: null });
                 return;
               }
-              debouncedSearch(q);
+              searchTimer.schedule(
+                () => commitSearch.current(q),
+                getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME,
+              );
             }}
           />
           {issues.length || searching ? newIssue : null}
@@ -203,7 +206,7 @@ export function Issues({
               disabled={!pagination.cursor || pending}
               loading={pending && pendingPage === "first"}
               onClick={() => {
-                debouncedSearch.cancel();
+                searchTimer.cancel();
                 setSearchValue(query.q);
                 setPendingPage("first");
                 void setQuery({ cursor: null });
@@ -216,7 +219,7 @@ export function Issues({
               disabled={!pagination.nextCursor || pending}
               loading={pending && pendingPage === "next"}
               onClick={() => {
-                debouncedSearch.cancel();
+                searchTimer.cancel();
                 setSearchValue(query.q);
                 setPendingPage("next");
                 void setQuery({ cursor: pagination.nextCursor });

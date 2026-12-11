@@ -4,6 +4,7 @@ import { seoTaskDescription } from "@sokosumi/utils";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { expectCursorPageSql, recordCursorPage } from "@/test/cursor-page-sql";
 import mountGetTasks from "./get";
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
@@ -462,6 +463,33 @@ describe.skipIf(!enabled)("GET /tasks for Home's My day", () => {
     expect(second.data.map((task) => task.name)).toEqual(["Due 6"]);
     expect(second.meta.pagination.total).toBe(6);
     expect(second.meta.pagination.nextCursor).toBeNull();
+  });
+
+  it("keeps the Task page in due date order when a later row has more comments", async () => {
+    const later = await prisma.task.findFirstOrThrow({
+      where: { workspaceId, name: "Due 2" },
+    });
+    await prisma.taskEvent.create({
+      data: { taskId: later.id, status: TaskStatus.RUNNING, comment: "Update" },
+    });
+    const first = await prisma.task.findFirstOrThrow({
+      where: { workspaceId, name: "Due 1" },
+    });
+    const { body, statements } = await recordCursorPage(() =>
+      createApp().request(
+        "http://localhost/?scope=mine&sort=dueOn&q=Due&dueOnTo=2026-11-10&limit=1",
+      ),
+    );
+    expect(body).toMatchObject({
+      data: [{ id: first.id, name: "Due 1", commentsCount: 0 }],
+      meta: {
+        pagination: { cursor: null, limit: 1, total: 6, nextCursor: first.id },
+      },
+    });
+    expectCursorPageSql(statements, "task", 27, {
+      retained: first.id,
+      lookahead: later.id,
+    });
   });
 
   it("names a parent's first three open sub-tasks in sub-task order", async () => {

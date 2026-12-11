@@ -1,14 +1,6 @@
 import { waitUntil } from "@vercel/functions";
 import { Hono } from "hono";
-import {
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
 import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
@@ -168,6 +160,9 @@ vi.mock("@/services/agent-sync.service", () => ({
   },
 }));
 
+vi.mock("@/services/agent-sync.x402-spec", () => ({
+  syncX402Specs: vi.fn(async () => ({ read: 0, stored: 0, failed: 0 })),
+}));
 vi.mock("@/services/agent-sync.x402-readiness", () => ({
   syncX402BuySideReadiness: syncX402BuySideReadinessMock,
 }));
@@ -274,18 +269,15 @@ vi.mock("@vercel/functions", () => ({
 }));
 
 /**
- * Imported in a hook, not statically and not inside an `it`.
+ * A top-level await loads the router after these fixtures are initialized.
  *
  * Static fails: the router's graph calls the mocked `getEnv` at module scope,
  * and while `vi.mock` is hoisted the consts its factory closes over are not —
  * `ReferenceError: Cannot access 'LOCK_TIMEOUT_MS' before initialization`.
  * Inside the first `it`, the ~1.5s graph load runs against `testTimeout`.
+ * A `beforeAll` puts that same load against the hook timeout.
  */
-let syncRouter: Hono;
-
-beforeAll(async () => {
-  ({ default: syncRouter } = await import("./index"));
-});
+const { default: syncRouter } = await import("./index");
 
 function createApp() {
   const app = new Hono();
@@ -419,8 +411,17 @@ describe("sync routes", () => {
       sent: 0,
       reachedEnd: true,
     });
-    releaseDueTaskSchedulesMock.mockResolvedValue({ released: 0, ended: 0 });
-    releaseDueRunAtsMock.mockResolvedValue({ released: 0, failed: 0 });
+    releaseDueTaskSchedulesMock.mockResolvedValue({
+      released: 0,
+      ended: 0,
+      failed: 0,
+      invalidationIds: [],
+    });
+    releaseDueRunAtsMock.mockResolvedValue({
+      released: 0,
+      failed: 0,
+      invalidationIds: [],
+    });
     syncProjectClosesMock.mockResolvedValue({
       claimed: 0,
       processedSchedules: 0,
@@ -511,6 +512,17 @@ describe("sync routes", () => {
   });
 
   it("releases due Task Schedules, then Run ats, then Calendar invalidations, then fails SEO analyses of ended Tasks", async () => {
+    releaseDueTaskSchedulesMock.mockResolvedValueOnce({
+      released: 1,
+      ended: 0,
+      failed: 0,
+      invalidationIds: ["schedule-invalidation"],
+    });
+    releaseDueRunAtsMock.mockResolvedValueOnce({
+      released: 1,
+      failed: 0,
+      invalidationIds: ["run-at-invalidation"],
+    });
     const app = createApp();
 
     const response = await app.request("http://localhost/sync/task-schedules", {
@@ -529,6 +541,7 @@ describe("sync routes", () => {
     expect(releaseDueTaskSchedulesMock).toHaveBeenCalledWith(executionOptions);
     expect(releaseDueRunAtsMock).toHaveBeenCalledWith(executionOptions);
     expect(syncCalendarInvalidationsMock).toHaveBeenCalledWith({
+      invalidationIds: ["schedule-invalidation", "run-at-invalidation"],
       newestFirst: true,
       shouldContinue: expect.any(Function),
     });

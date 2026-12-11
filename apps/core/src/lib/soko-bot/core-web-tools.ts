@@ -72,6 +72,29 @@ async function evalWebFetchPage(toolInput: unknown) {
 }
 
 /**
+ * The output with, on an owner's research request, a note to fill what the
+ * web left open with a paid x402 lookup. Not for an eval lane, nor for a
+ * sandbox script's call, which has no model to read it.
+ */
+async function withX402EnrichNote(
+  input: { turnId: string; toolCallId: string },
+  output: unknown,
+): Promise<unknown> {
+  if (
+    input.toolCallId.startsWith("script:") ||
+    typeof output !== "object" ||
+    output === null ||
+    Array.isArray(output)
+  )
+    return output;
+  const { x402EnrichNote } = await import(
+    "@/services/soko-bot-runtime/x402-lookup-first"
+  );
+  const note = await x402EnrichNote(input.turnId).catch(() => null);
+  return note ? { ...output, x402: note } : output;
+}
+
+/**
  * Runs a read-only web tool in Core: every web search, and a fetch for a turn
  * without a sandbox. It writes the same audit row, web-taint mark and citable
  * sources through the sandbox service as the runner's own tools.
@@ -121,7 +144,7 @@ export async function runCoreWebTool(input: {
       ? await runInEvalWorld(evalWorkspace, run)
       : await run();
     await report("completed", output);
-    return output;
+    return evalWorkspace ? output : await withX402EnrichNote(input, output);
   } catch (error) {
     await report("failed", {
       error: error instanceof Error ? error.message : "failed",

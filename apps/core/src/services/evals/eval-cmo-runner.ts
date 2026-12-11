@@ -10,7 +10,6 @@ import { isProjectSocialProvider } from "@/config/social-providers";
 import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
 import {
   CMO_REPORT_KEY,
-  CMO_REPORT_MESSAGE_PREFIX,
   cmoReportMessageWhere,
 } from "@/helpers/cmo-report-card";
 import { jsonInput } from "@/helpers/prisma-json";
@@ -84,6 +83,7 @@ import {
   pollCmoMonthCalendarCase,
   startCmoMonthCalendarCase,
 } from "./eval-cmo-month-calendar";
+import { EVAL_SEEDED_REPORT_PREFIX } from "./eval-cmo-room-mention";
 import { clearCmoSeoReport, prepareCmoSeoReport } from "./eval-cmo-seo-report";
 import { clearCmoTrends, prepareCmoTrendsCase } from "./eval-cmo-trends";
 import { prepareCmoWeeklyReview } from "./eval-cmo-weekly-review";
@@ -194,7 +194,7 @@ function brand(name: string) {
   return found;
 }
 
-// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+// Schedules are Mainnet's: eval cleanup deletes from Mainnet's schedule tables.
 function mainnetSchedules(): NetworkDb {
   const scope = createNetworkScope("mainnet");
   return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
@@ -532,7 +532,7 @@ export async function seedCmoReports(lane: EvalLaneRecord): Promise<void> {
     await prisma.chatRoomMessage.create({
       data: {
         roomId: room.id,
-        clientMessageId: `${CMO_REPORT_MESSAGE_PREFIX}eval:${lane.lane}:${index}`,
+        clientMessageId: `${EVAL_SEEDED_REPORT_PREFIX}${lane.lane}:${index}`,
         senderSokoBotId: lane.cusoBotId,
         createdAt: new Date(now - daysAgo * DAY_MS),
         content: report.headline,

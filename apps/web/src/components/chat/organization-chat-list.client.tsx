@@ -1,10 +1,6 @@
 "use client";
 
-import {
-  type ChatRoom,
-  type ChatRoomInvitation,
-  type StarredChatRoomOrder,
-} from "@sokosumi/core-client";
+import type { ChatRoom, ChatRoomInvitation } from "@sokosumi/core-client";
 import { Users } from "lucide-react";
 import { MotionConfig, useReducedMotion } from "motion/react";
 import Link from "next/link";
@@ -65,11 +61,7 @@ import {
   UnreadInboxPinnedRooms,
   UnreadInboxSection,
 } from "./chat-unread-inbox-section";
-import {
-  ChatMarkAllReadButton,
-  ChatUnreadNavRows,
-  ChatUnreadsFilterChip,
-} from "./chat-unread-nav-rows";
+import { ChatUnreadNavRows } from "./chat-unread-nav-rows";
 import { DirectRoomAvatarStack } from "./direct-room-avatar-stack";
 import {
   isDirectWithSokoBot,
@@ -90,11 +82,7 @@ import {
   SokoBotRowRoleContext,
   useLiveSokoBotStatus,
 } from "./personal-assistant-chrome-store";
-import {
-  resolveChatsAttention,
-  resolveSectionAttention,
-  roomHasUnread,
-} from "./room-attention";
+import { resolveSectionAttention, roomHasUnread } from "./room-attention";
 import { beginRoomAttentionRefresh } from "./room-read-overlay";
 import { selectElsewhereRows } from "./select-elsewhere-rows";
 import { SidebarSectionShowMoreRow } from "./sidebar-section-show-more-row";
@@ -129,13 +117,6 @@ interface OrganizationChatListProps {
    */
   paintOnly?: boolean;
   /**
-   * Head the list with Chats, as the nav groups are headed: the heading folds
-   * the whole chat area and carries the Unreads chip. The sidebar does; the
-   * phone's Chats page is titled Chats already, so its Catch up row keeps the
-   * chip instead.
-   */
-  withChatsHeading?: boolean;
-  /**
    * Your bot's row under Direct messages. Rendered twice: once in the
    * section to be seen (`view`), once above the list as its one poll
    * (`publish`, see `SokoBotRowRoleContext`).
@@ -155,7 +136,6 @@ export function OrganizationChatList({
   isOrgOwnerOrAdmin = false,
   dismissSheetOnNavigate = true,
   paintOnly = false,
-  withChatsHeading = false,
   directFooter,
   afterCatchUp,
   elsewherePins,
@@ -180,6 +160,7 @@ export function OrganizationChatList({
     replaceRoom,
     replaceAllRooms,
     applyPinnedOrder,
+    settlePinnedOrder,
   } = useOrganizationChatRooms({
     rooms,
     archivedRooms,
@@ -198,7 +179,6 @@ export function OrganizationChatList({
     replaceAllRooms,
   });
   // In memory only, as the nav groups' are: the area comes back on reload.
-  const [chatsOpen, setChatsOpen] = useState(true);
   const [pinnedOpen, setPinnedOpen] = useState(true);
   const [pinnedReorderMode, setPinnedReorderMode] = useState(false);
   const reorderRequestRef = useRef(0);
@@ -357,8 +337,7 @@ export function OrganizationChatList({
   // Reordering lives on the full Pinned section's header, which the filter
   // replaces; its Pinned group shows every pin, fixed. Folding Chats folds
   // Pinned with it, so it ends the mode the same way.
-  const canReorderPinned =
-    chatsOpen && pinnedOpen && pinned.length > 1 && !unreadOnly;
+  const canReorderPinned = pinnedOpen && pinned.length > 1 && !unreadOnly;
   // A pending invitation stays under the filter, in External, and keeps the
   // reader from being caught up: it is addressed to them and waits on them,
   // which is why a closed section already marks it as a mention
@@ -386,11 +365,6 @@ export function OrganizationChatList({
       : undefined;
   }
 
-  function applyOrderToBothStores(order: StarredChatRoomOrder[]) {
-    applyPinnedOrder(order);
-    applyOtherWorkspacePinnedOrder(order);
-  }
-
   function handleReorderPinned(roomIds: string[]) {
     const request = ++reorderRequestRef.current;
     // Local sort keys for now; Core writes its own, which its answer brings.
@@ -400,7 +374,9 @@ export function OrganizationChatList({
       roomId,
       starredAt: new Date(base + index),
     }));
-    applyOrderToBothStores(localOrder);
+    // Pending: the list holds back a read again until Core answers.
+    applyPinnedOrder(localOrder, true);
+    applyOtherWorkspacePinnedOrder(localOrder);
 
     async function reloadAfterFailure() {
       // A newer reorder owns the list now.
@@ -410,10 +386,16 @@ export function OrganizationChatList({
       // have landed, so no local snapshot is safe to put back.
       readOtherWorkspaceRoomsAgain();
       const requestRevision = beginRoomAttentionRefresh();
-      const roomsResult = await listOrganizationChatRoomsAction();
-      if (roomsResult.ok && request === reorderRequestRef.current) {
-        replaceAllRooms(roomsResult.value.rooms, requestRevision);
-      }
+      const roomsResult = await listOrganizationChatRoomsAction().catch(
+        () => null,
+      );
+      // A newer reorder holds reads back until its own answer.
+      if (request !== reorderRequestRef.current) return;
+      // Ends the hold even when this read failed; a read it held reads again.
+      settlePinnedOrder(
+        !!roomsResult?.ok &&
+          replaceAllRooms(roomsResult.value.rooms, requestRevision),
+      );
     }
 
     void reorderPinnedOrganizationChatRoomsAction(roomIds).then((result) => {
@@ -422,7 +404,8 @@ export function OrganizationChatList({
       // Core's keys in both stores: the next read of one sorts against the
       // other, which still holds these. That read also brings what a dropped
       // read held, and the other workspaces' copies are stale now.
-      applyOrderToBothStores(result.value);
+      applyPinnedOrder(result.value);
+      applyOtherWorkspacePinnedOrder(result.value);
       readOtherWorkspaceRoomsAgain();
     }, reloadAfterFailure);
   }
@@ -489,7 +472,7 @@ export function OrganizationChatList({
       aria-current={isTeamActive ? "page" : undefined}
       // Its own 40px box (32px from `md`), clear of the room menu's: the
       // gap is that menu's hit area reaching left (DESIGN.md, Touch targets).
-      className="text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground mr-1.5 flex size-10 shrink-0 items-center justify-center rounded-md transition-colors md:mr-0.5 md:size-8"
+      className="text-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-accent-foreground mr-1.5 flex size-10 shrink-0 items-center justify-center rounded-md transition-colors md:mr-0.5 md:size-8"
     >
       <Users className="size-4 md:size-3.5" aria-hidden />
       <span className="sr-only">{tSokoBot("team")}</span>
@@ -528,7 +511,7 @@ export function OrganizationChatList({
     );
   }, [archivedRows]);
 
-  // Catch up, then the sections: the block the Chats heading folds.
+  // Catch up, then the sections.
   const chatArea = (
     <SidebarGroupContent className="space-y-2">
       <ChatUnreadNavRows
@@ -536,9 +519,7 @@ export function OrganizationChatList({
         markAllRooms={listedRooms}
         dismissSheetOnNavigate={dismissSheetOnNavigate}
         unreadOnly={unreadOnly}
-        onUnreadOnlyChange={
-          withChatsHeading ? undefined : handleUnreadOnlyChange
-        }
+        onUnreadOnlyChange={handleUnreadOnlyChange}
       />
       {afterCatchUp}
       {/* Outside the keyed list below: the Unreads filter does not touch them,
@@ -754,47 +735,10 @@ export function OrganizationChatList({
       <MotionConfig
         transition={reduceMotion ? { duration: 0 } : UNREAD_FILTER_TRANSITION}
       >
-        {withChatsHeading ? (
-          <Collapsible open={chatsOpen} onOpenChange={setChatsOpen}>
-            {/* Folded, the heading says what the rooms under it hold, as a
-                folded section's does. */}
-            <ChatSidebarSectionHeader
-              isOpen={chatsOpen}
-              closedAttention={resolveChatsAttention(
-                [...listedRooms, ...elsewhereRooms],
-                { hasPendingInvitation: pendingRows.length > 0 },
-              )}
-              inlineAction={
-                <>
-                  <ChatMarkAllReadButton
-                    rooms={listedRooms}
-                    unreadOnly={unreadOnly}
-                  />
-                  <ChatUnreadsFilterChip
-                    unreadOnly={unreadOnly}
-                    onUnreadOnlyChange={handleUnreadOnlyChange}
-                  />
-                </>
-              }
-            >
-              {t("chats")}
-            </ChatSidebarSectionHeader>
-            {/* A pinned row being dragged leaves the block's box too; see
-                Pinned's own content below. `canReorderPinned` carries
-                `chatsOpen`, so folding clips as any section does. */}
-            <SidebarSectionContent
-              className={cn(isReorderingPinned && "overflow-visible")}
-            >
-              {chatArea}
-            </SidebarSectionContent>
-          </Collapsible>
-        ) : (
-          chatArea
-        )}
+        {chatArea}
       </MotionConfig>
       {/* Your bot's one poll, above everything that remounts or folds (the
-          All unreads filter's keyed list, Direct messages, the Chats
-          heading): the bot rows drawn in there only show its status. */}
+          All unreads filter's keyed list, Direct messages): the bot rows drawn in there only show its status. */}
       <SokoBotRowRoleContext value="publish">
         {directFooter}
       </SokoBotRowRoleContext>

@@ -415,11 +415,21 @@ export function ChatRoomSidebarRow({
       return true;
     }
 
+    function rollBack() {
+      if (!applyResult(null)) return;
+      toast.error(tActions("actionFailed"));
+      // The click-time copy misses anything that landed while the action
+      // was out, such as a new message. Core has both, so read it again.
+      if (optimisticRoom) {
+        notifyOrganizationChatRoomsChanged({ collections: ["active"] });
+      }
+    }
+
     startTransition(async () => {
       try {
         const result = await action(room.id);
         if (!result.ok) {
-          if (applyResult(null)) toast.error(tActions("actionFailed"));
+          rollBack();
           return;
         }
         applyResult(result.value);
@@ -432,7 +442,7 @@ export function ChatRoomSidebarRow({
           notifyOrganizationChatRoomsChanged({ collections: ["active"] });
         }
       } catch {
-        if (applyResult(null)) toast.error(tActions("actionFailed"));
+        rollBack();
       }
     });
   }
@@ -702,7 +712,7 @@ export function ChatRoomSidebarRow({
                       className={cn(
                         // The box stays 32px so the `…` keeps its column under the section's
                         // `+`; the pseudo-element carries the touch target out to 44px.
-                        "text-muted-foreground relative size-8 opacity-100 after:absolute after:-inset-1.5 md:size-7 md:after:-inset-0.5 motion-safe:transition-opacity motion-safe:duration-150 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/room-row:opacity-100 [@media(hover:hover)]:group-hover/room-row:opacity-100 data-[state=open]:opacity-100",
+                        "text-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-accent-foreground relative size-8 opacity-100 after:absolute after:-inset-1.5 md:size-7 md:after:-inset-0.5 motion-safe:transition-opacity motion-safe:duration-150 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/room-row:opacity-100 [@media(hover:hover)]:group-hover/room-row:opacity-100 data-[state=open]:opacity-100",
                       )}
                       aria-label={tActions("roomMenu", { name: label })}
                     >

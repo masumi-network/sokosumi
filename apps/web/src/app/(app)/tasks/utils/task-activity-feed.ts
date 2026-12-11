@@ -1,5 +1,6 @@
 import type { TaskEvent } from "@sokosumi/core-client";
 import { TaskStatus } from "@sokosumi/core-client";
+import { isInternalTaskActivityEvent } from "./task-event-charge-presentation";
 
 /** Visible comments when the thread is collapsed. More than this → group chrome. */
 export const TASK_ACTIVITY_VISIBLE_COMMENT_LIMIT = 5;
@@ -8,7 +9,16 @@ export const TASK_ACTIVITY_VISIBLE_COMMENT_LIMIT = 5;
 export const TASK_ACTIVITY_MESSAGE_LIST = "task-activity";
 
 export function isTaskActivityComment(event: TaskEvent): boolean {
-  return event.comment != null;
+  return event.comment != null && !isInternalTaskActivityEvent(event);
+}
+
+export function visibleTaskCommentCount(
+  events: readonly TaskEvent[],
+  commentCountProp: number | undefined,
+): number {
+  const local = events.filter(isTaskActivityComment).length;
+  const hidden = events.filter(isInternalTaskActivityEvent).length;
+  return Math.max((commentCountProp ?? 0) - hidden, local);
 }
 
 export function sortTaskEventsAscending(
@@ -37,7 +47,9 @@ export function taskActivityFeedFromEvents(
   events: TaskEvent[];
   pagination: { commentCount: number; latestCommentId: string | null };
 } {
-  const ordered = sortTaskEventsAscending(events);
+  const ordered = sortTaskEventsAscending(
+    events.filter((event) => !isInternalTaskActivityEvent(event)),
+  );
   const comments = ordered.filter(isTaskActivityComment);
   const pagination = {
     commentCount: comments.length,
@@ -60,7 +72,9 @@ export function taskActivityFeedFromEvents(
 export function getLatestTaskEventId(
   events: readonly TaskEvent[],
 ): string | null {
-  const ordered = sortTaskEventsAscending(events);
+  const ordered = sortTaskEventsAscending(
+    events.filter((event) => !isInternalTaskActivityEvent(event)),
+  );
   return ordered.at(-1)?.id ?? null;
 }
 
@@ -101,7 +115,9 @@ export function buildTaskActivityFeedItems(
     commentsExpanded: boolean;
   },
 ): TaskActivityFeedItem[] {
-  const ordered = sortTaskEventsAscending(events);
+  const ordered = sortTaskEventsAscending(
+    events.filter((event) => !isInternalTaskActivityEvent(event)),
+  );
   const { commentCount, commentsExpanded } = options;
 
   if (commentsExpanded || commentCount <= TASK_ACTIVITY_VISIBLE_COMMENT_LIMIT) {

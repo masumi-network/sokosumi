@@ -409,6 +409,7 @@ describe("POST /v1/cmo/projects/{projectId}/checkout", () => {
   });
 
   it("answers 404 to a person outside the Cuso's organization", async () => {
+    m.prisma.sokoBot.findFirst.mockResolvedValue(null);
     m.prisma.member.findFirst.mockResolvedValue(null);
     const response = await startCheckout({
       interval: "month",

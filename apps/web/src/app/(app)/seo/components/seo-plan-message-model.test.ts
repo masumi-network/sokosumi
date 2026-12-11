@@ -4,7 +4,9 @@ import type {
 } from "@sokosumi/core-client";
 import { expect, it } from "vitest";
 import {
+  seoPlanCleanText,
   seoPlanExcerpt,
+  seoPlanIsMechanicalFallback,
   seoPlanLead,
   seoPlanMessage,
   seoPlanReasoning,
@@ -79,6 +81,26 @@ it("shows no written plan for a report without one, or without its summary", () 
   expect(
     seoPlanMessage({ actions: [] }, report({ summary: undefined }), none),
   ).toBeNull();
+});
+
+it("reads a plan with a thesis and no summary, and shows a repeated fact once", () => {
+  const message = seoPlanMessage(
+    { actions: [] },
+    report({
+      summary: undefined,
+      thesis: "One price first, then the guides.",
+      insights: [
+        { fact: "2 prices on 1 page", source: "crawl" },
+        { fact: "2 prices on 1 page", source: "search_console" },
+      ],
+    }),
+    none,
+  );
+  expect(message).toMatchObject({
+    summary: "",
+    thesis: "One price first, then the guides.",
+    insights: [{ fact: "2 prices on 1 page", source: "crawl" }],
+  });
 });
 
 it("gives a step the actions of its own report only, and keeps a step whose action is gone", () => {
@@ -380,12 +402,7 @@ it("keeps for the fold of remaining recommendations the waiting actions no step 
     }),
     (row) => (row.id === "r" ? "critical" : null),
   );
-  // The worst issue first, then the plan's own order.
-  expect(message?.remaining.map((row) => row.action.id)).toEqual([
-    "r",
-    "c1",
-    "c2",
-  ]);
+  expect(message?.remaining.map((row) => row.id)).toEqual(["c1", "c2", "r"]);
   expect(message?.remaining.length).toBe(3);
   expect(message?.dismissedSteps.map((row) => row.review)).toEqual([
     {
@@ -402,6 +419,20 @@ it("keeps for the fold of remaining recommendations the waiting actions no step 
     none,
   );
   expect(kept?.remaining).toEqual([]);
+});
+
+it("leads with the thesis alone and keeps the summary and strategy whole for the fold, without the text the thesis says", () => {
+  expect(
+    seoPlanLead(
+      "The audit found two prices. The page also lacks a title.",
+      "Fix the price first.",
+      "Fix the price first.",
+    ),
+  ).toEqual({
+    lead: "Fix the price first.",
+    summaryRest: "The audit found two prices. The page also lacks a title.",
+    directionRest: "",
+  });
 });
 
 it("leads with the evidence and the direction, one sentence each, and keeps the rest for the fold", () => {
@@ -521,7 +552,7 @@ it("promotes no fix whose only findings the owner dismissed, also when the write
     action: "Add a favicon",
     actions: [fix],
   });
-  expect(restored?.remaining.map((row) => row.action.id)).toEqual(["orphan"]);
+  expect(restored?.remaining.map((row) => row.id)).toEqual(["orphan"]);
   // A fix with a Task stays on its step: the plan shows the work in progress.
   const started = {
     ...fix,
@@ -545,4 +576,101 @@ it("promotes no fix whose only findings the owner dismissed, also when the write
       none,
     )?.steps[0].action,
   ).toBe("Add a favicon");
+});
+
+it("orders active levers before held levers, counts active steps per lever, and computes linked keys and remaining severities", () => {
+  const fix = action("fix-1", { status: "implemented" });
+  const guide = action("guide-1");
+  const extraCritical = action("extra-crit");
+  const extraMinor = action("extra-min");
+  const message = seoPlanMessage(
+    { actions: [fix, guide, extraCritical, extraMinor] },
+    report({
+      levers: [
+        { lever: "internal_links", status: "not_now", why: "Already clean." },
+        { lever: "foundations", status: "in_plan", why: "Fix offer first." },
+        { lever: "content", status: "in_plan", why: "Upgrade cycle guide." },
+      ],
+      steps: [
+        step({ kind: "fix", actionIds: ["fix-1"] }),
+        step({ kind: "access", actionIds: [] }),
+        step({ kind: "content", actionIds: ["guide-1"] }),
+      ],
+    }),
+    (row) =>
+      row.id === "extra-crit"
+        ? "critical"
+        : row.id === "extra-min"
+          ? "minor"
+          : null,
+  );
+  expect(
+    message?.levers.map(({ lever, status, why, stepCount, steps }) => ({
+      lever,
+      status,
+      why,
+      stepCount,
+      stepCountMatches: steps.length === stepCount,
+    })),
+  ).toEqual([
+    {
+      lever: "foundations",
+      status: "in_plan",
+      why: "Fix offer first.",
+      stepCount: 2,
+      stepCountMatches: true,
+    },
+    {
+      lever: "content",
+      status: "in_plan",
+      why: "Upgrade cycle guide.",
+      stepCount: 1,
+      stepCountMatches: true,
+    },
+    {
+      lever: "internal_links",
+      status: "not_now",
+      why: "Already clean.",
+      stepCount: 0,
+      stepCountMatches: true,
+    },
+  ]);
+  expect(message?.doneStepCount).toBe(1);
+  expect([...(message?.linkedActionKeys ?? [])]).toEqual([
+    `${seoTestObservation(data).id}:fix-1`,
+    `${seoTestObservation(data).id}:guide-1`,
+  ]);
+  expect(message?.remainingSeverity).toEqual([
+    { severity: "critical", count: 1 },
+    { severity: "minor", count: 1 },
+  ]);
+});
+
+it("strips internal strategy-row telemetry and identifies mechanical fallback openings", () => {
+  expect(
+    seoPlanCleanText(
+      "Follow these 7 steps in order. The audit found matching monthly search history for 14 of 45 strategy rows.",
+    ),
+  ).toBe("Follow these 7 steps in order.");
+  expect(
+    seoPlanIsMechanicalFallback(
+      "The audit checked 10 pages.",
+      "Follow these 7 steps in order. The audit found matching monthly search history for 14 of 45 strategy rows.",
+      undefined,
+    ),
+  ).toBe(true);
+  expect(
+    seoPlanIsMechanicalFallback(
+      "The audit checked 10 pages.",
+      "Follow these 7 steps in order.",
+      "Fix the download button above the fold first.",
+    ),
+  ).toBe(false);
+  expect(
+    seoPlanIsMechanicalFallback(
+      "The audit found two prices on the page.",
+      "Follow these 2 steps in order.",
+      undefined,
+    ),
+  ).toBe(false);
 });

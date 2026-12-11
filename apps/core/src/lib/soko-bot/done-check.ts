@@ -716,7 +716,7 @@ async function ownerBlocker(turnId: string): Promise<boolean> {
   if (decision) return true;
   const calls = await prisma.sokoBotToolCall.findMany({
     where: { turnId },
-    orderBy: { createdAt: "asc" },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { capability: true, status: true, errorKind: true },
   });
   return calls.some(
@@ -765,7 +765,7 @@ async function completionEvidence(
       // Read all settled calls plus in-flight uncertain (PENDING/UNKNOWN)
       // external effects so reads never evict earlier writes and unresolved
       // receipts are never dropped.
-      orderBy: { createdAt: "asc" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: {
         turnId: true,
         capability: true,

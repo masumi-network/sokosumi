@@ -25,7 +25,8 @@ import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
 import type { AdActions } from "../ads";
 import { cmoPause } from "../app/paused";
 import { ChannelIcon } from "../channel-icon";
-import { type CusoArt, cusoArt } from "../cuso";
+import { type CusoArt, type CusoClip } from "../cuso";
+import { CusoVideo } from "../cuso-video";
 import { MonthProgressBox } from "../month-progress-status";
 import { StatusDisc } from "../status";
 import { money } from "../strategy-core";
@@ -145,6 +146,7 @@ function isNextRedirectError(error: unknown): boolean {
 }
 
 interface LaunchCelebrationCopy {
+  clip: CusoClip;
   art: CusoArt;
   alt: string;
   heading: string;
@@ -186,8 +188,9 @@ function launchCelebrationCopy(
   if (pause) {
     const fixPayment = pause === "fixPayment";
     return {
-      art: "pointing",
-      alt: `${AGENT_NAME} pointing`,
+      clip: "confused",
+      art: "confused",
+      alt: `${AGENT_NAME} is paused`,
       heading: `${AGENT_NAME} is paused.`,
       intro: fixPayment
         ? `Your last payment failed, so ${AGENT_NAME} cannot plan or post until it goes through.`
@@ -204,8 +207,9 @@ function launchCelebrationCopy(
 
   if (overview.billing.availableCredits <= 0) {
     return {
-      art: "pointing",
-      alt: `${AGENT_NAME} pointing`,
+      clip: "confused",
+      art: "confused",
+      alt: `${AGENT_NAME} is paused`,
       heading: `${AGENT_NAME} is paused.`,
       intro: `${AGENT_NAME} is out of credits, so new planning and post generation wait until you top up. Already-scheduled posts can still go out.`,
       statusBox: {
@@ -225,16 +229,15 @@ function launchCelebrationCopy(
         ? `Planning stopped before your month was written. ${AGENT_NAME} tries again ${retryWhen(production.retryAt, overview.timeZone)}.`
         : stoppedNote(production, production.total, overview.timeZone);
     return {
-      art: "thinking",
-      alt: `${AGENT_NAME} thinking`,
-      heading: givenUp
-        ? "Month planning stopped."
-        : `${AGENT_NAME} paused for now.`,
+      clip: "confused",
+      art: "confused",
+      alt: `${AGENT_NAME} hit a snag`,
+      heading: givenUp ? "Month planning stopped." : "Your month is delayed.",
       intro: givenUp
         ? `${AGENT_NAME} couldn't finish planning your month yet. Open Today to check status; our team has been told.`
         : `${AGENT_NAME} hit a snag before finishing your month. Open Today to check status; he will try again automatically.`,
       statusBox: {
-        title: givenUp ? "Month planning stopped" : "Month generation paused",
+        title: givenUp ? "Month planning stopped" : "Month delayed",
         detail,
       },
       thisMonthValue: formatMonth(
@@ -246,8 +249,9 @@ function launchCelebrationCopy(
 
   if (production.state === "blocked") {
     return {
-      art: "thinking",
-      alt: `${AGENT_NAME} thinking`,
+      clip: "confused",
+      art: "confused",
+      alt: `${AGENT_NAME} is waiting`,
       heading: "Waiting to start your month.",
       intro: `${AGENT_NAME} could not start your month yet. Open Today to check status.`,
       statusBox: {
@@ -266,6 +270,7 @@ function launchCelebrationCopy(
   if (production.state === "waiting" && !hasApproved) {
     const detail = `Approve your strategy so ${AGENT_NAME} can plan and schedule your month.`;
     return {
+      clip: "point",
       art: "pointing",
       alt: `${AGENT_NAME} pointing`,
       heading: `${AGENT_NAME} is waiting for your strategy.`,
@@ -282,8 +287,9 @@ function launchCelebrationCopy(
   }
 
   return {
+    clip: "backflip",
     art: "correct",
-    alt: `${AGENT_NAME} holding up a check mark`,
+    alt: `${AGENT_NAME} celebrating`,
     heading: `${AGENT_NAME} is on it.`,
     intro: `${AGENT_NAME} makes your month now and posts on your strategy's schedule. Pause or change any post from the calendar.`,
     statusBox: null,
@@ -335,16 +341,15 @@ export function LaunchStep({
   // Undefined until the founder acts: then the return notice no longer shows.
   const [error, setError] = useState<string | null | undefined>(undefined);
   const shownError = error === undefined ? notice : error;
-  // The reason shows below the networks, often off screen from the row the
-  // founder pressed: bring it into view when a connection fails.
-  const alertRef = useRef<HTMLParagraphElement>(null);
-  useScrollIntoViewWhen(alertRef, Boolean(error), {
-    block: "nearest",
-    resetKey: error,
-  });
   const [celebrating, setCelebrating] = useState(false);
   const [openingToday, setOpeningToday] = useState(false);
   const [openTodayError, setOpenTodayError] = useState<string | null>(null);
+  // Bring any connection error (inline or returning from OAuth) into view.
+  const alertRef = useRef<HTMLParagraphElement>(null);
+  useScrollIntoViewWhen(alertRef, Boolean(shownError || openTodayError), {
+    block: "nearest",
+    resetKey: shownError ?? openTodayError,
+  });
   const [, startTransition] = useTransition();
   const updateCelebrating = (next: boolean) => {
     if (next && (pending !== null || openingToday)) return;
@@ -423,10 +428,18 @@ export function LaunchStep({
       floorTotal,
       liveProgress,
     );
+    const parkedCount = (production.parkedForChannel ?? []).length;
     const summary = [
       {
         term: "This month",
         value: celebration.thisMonthValue,
+      },
+      {
+        term: "Parked for later",
+        value:
+          parkedCount > 0
+            ? `${parkedCount} ${parkedCount === 1 ? "post" : "posts"} (no credits spent until connected)`
+            : "",
       },
       {
         term: "Ad budget",
@@ -446,12 +459,13 @@ export function LaunchStep({
     return (
       <section className="ob-launch ob-launch-done">
         <div className="ob-celebration-panel">
-          <div className="card ob-celebration">
-            <img
-              src={cusoArt(celebration.art)}
+          <div className="ob-celebration">
+            <CusoVideo
+              clip={celebration.clip}
+              fallback={celebration.art}
               alt={celebration.alt}
-              width={320}
-              height={320}
+              size={260}
+              className="ob-celebration-cuso"
             />
           </div>
         </div>
@@ -538,7 +552,7 @@ export function LaunchStep({
         </h1>
         <p className="muted">
           {accounts
-            ? "I'm making your month now. Connect where I post."
+            ? "Connect the channels you want active. I only generate posts for connected channels, so you save credits on the rest."
             : "I'm making your month now."}
         </p>
       </div>
@@ -551,6 +565,7 @@ export function LaunchStep({
               const account = overview.channels.find(
                 (channel) => channel.provider.toLowerCase() === key,
               );
+              const plannedCount = floor ? (floor.get(key) ?? 0) : pieces(key);
               return (
                 <li key={key} className="ob-network">
                   <ChannelIcon channel={key} size={22} />
@@ -559,9 +574,17 @@ export function LaunchStep({
                     <p className="ob-small muted">
                       {key === "seo"
                         ? "Page fixes and articles you paste into your site."
-                        : floor
-                          ? `At least ${floor.get(key) ?? 0} posts a month go here`
-                          : `${pieces(key)} of ${calendar.length} posts go here`}
+                        : done
+                          ? plannedCount === 0
+                            ? "Generates right away"
+                            : floor
+                              ? `At least ${plannedCount} posts a month · generates right away`
+                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} · generates right away`
+                          : plannedCount === 0
+                            ? "Paused until connected (no credits spent)"
+                            : floor
+                              ? `At least ${plannedCount} posts paused until connected (no credits spent)`
+                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} paused until connected (no credits spent)`}
                     </p>
                   </div>
                   {key === "seo" ? (
@@ -600,6 +623,16 @@ export function LaunchStep({
             })}
           </ul>
         </div>
+      ) : null}
+
+      {shownError || openTodayError ? (
+        <p ref={alertRef} className="alert" role="alert">
+          {shownError
+            ? /configured|unavailable|set up/i.test(shownError)
+              ? "Connecting accounts isn't available here yet."
+              : shownError
+            : openTodayError}
+        </p>
       ) : null}
 
       {talkingVideos ? (
@@ -665,16 +698,6 @@ export function LaunchStep({
         </div>
       ) : null}
 
-      {shownError || openTodayError ? (
-        <p ref={alertRef} className="alert" role="alert">
-          {shownError
-            ? /configured|unavailable|set up/i.test(shownError)
-              ? "Connecting accounts isn't available here yet."
-              : shownError
-            : openTodayError}
-        </p>
-      ) : null}
-
       <button
         type="button"
         className="button ob-wide"
@@ -698,7 +721,7 @@ export function LaunchStep({
       ) : null}
       <p className="ob-small muted">
         {waiting
-          ? `Connect ${joinNames(required.map(channelLabel), "or")} to launch.`
+          ? `Connect ${joinNames(required.map(channelLabel), "or")} to launch, or skip for now and I'll still make 2 sample posts right away.`
           : `${AGENT_NAME} only does what your approved strategy says, and you can disconnect any time.`}
       </p>
     </section>

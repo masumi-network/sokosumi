@@ -1,5 +1,10 @@
 import { randomBytes } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
+import { getNextMonthlyPeriodEnd } from "@sokosumi/database/helpers";
+import {
+  applyPolarSubscriptionFreeMonth,
+  extendPolarSubscriptionBillingPeriod,
+} from "@/clients/polar.client";
 import { getEnv } from "@/config/env";
 import { badRequest, conflict, notFound } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
@@ -52,6 +57,8 @@ const CANONICAL_COLUMNS = [
   { name: "Inviter Avatar", type: "text", options: [] as string[] },
   { name: "VIP Note", type: "text", options: [] as string[] },
   { name: "Claimed User ID", type: "text", options: [] as string[] },
+  { name: "Referrer User ID", type: "text", options: [] as string[] },
+  { name: "Referral Rewarded Order ID", type: "text", options: [] as string[] },
 ] as const;
 
 const DOMAIN_RE =
@@ -166,6 +173,8 @@ interface ParsedRow {
   inviterAvatar: string | null;
   vipNote: string | null;
   claimedUserId: string | null;
+  referrerUserId: string | null;
+  referralRewardedOrderId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -257,6 +266,8 @@ function parseRows(
       inviterAvatar: readStr(v, cols["Inviter Avatar"]),
       vipNote: readStr(v, cols["VIP Note"]),
       claimedUserId: readStr(v, cols["Claimed User ID"]),
+      referrerUserId: readStr(v, cols["Referrer User ID"]),
+      referralRewardedOrderId: readStr(v, cols["Referral Rewarded Order ID"]),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };
@@ -681,6 +692,44 @@ export async function hasCmoVipTableAccess(userId: string): Promise<boolean> {
 }
 
 /**
+ * Checks whether an email address matches an active VIP invite row in the CMO
+ * waitlist table, for pre-account registration flows (`cuso_register`).
+ * Returns `false` gracefully when the table does not exist in local/test DBs.
+ */
+export async function hasCmoVipEmailAccess(rawEmail: string): Promise<boolean> {
+  const email = rawEmail.trim().toLowerCase();
+  if (!email) return false;
+  if (!prisma.dataTable?.findUnique || !prisma.tableRow?.findMany) {
+    return false;
+  }
+  const tableId = getEnv().CMO_WAITLIST_TABLE_ID;
+  const table = await prisma.dataTable
+    .findUnique({
+      where: { id: tableId },
+      include: { columns: { orderBy: { position: "asc" } } },
+    })
+    .catch(() => null);
+  if (!table || table.archivedAt) return false;
+
+  const cols = mapColumnsByName(table.columns);
+  if (!cols["VIP Token"] && !cols["Claimed User ID"]) return false;
+
+  const rows = await prisma.tableRow.findMany({
+    where: { tableId: table.id, archivedAt: null },
+    select: { id: true, values: true, createdAt: true, updatedAt: true },
+  });
+  const parsed = parseRows(rows, cols);
+
+  return parsed.some(
+    (row) =>
+      row.status !== "archived" &&
+      row.email.toLowerCase() === email &&
+      (row.status === "vip_invited" ||
+        (row.status === "registered" && Boolean(row.vipToken))),
+  );
+}
+
+/**
  * Whether this user qualifies for the automatic Polar 1-month free discount
  * (`CMO_VIP_FREE_MONTH_DISCOUNT_ID`) on their monthly CMO checkout.
  */
@@ -689,4 +738,363 @@ export async function hasCmoVipFreeMonthEligibility(
 ): Promise<boolean> {
   if (!getEnv().CMO_VIP_FREE_MONTH_DISCOUNT_ID) return false;
   return await hasCmoVipTableAccess(userId);
+}
+
+export interface CmoReferralSummary {
+  referralCode: string;
+  shareUrl: string;
+  referralsCount: number;
+  rewardedCount: number;
+}
+
+function buildReferralShareUrl(referralCode: string): string {
+  const origin = getEnv().CMO_WEBSITE_BASE_URL.replace(/\/+$/, "");
+  return `${origin}/pricing?ref=${encodeURIComponent(referralCode)}`;
+}
+
+/**
+ * Returns (or provisions) the signed-in CMO user's personal referral link and
+ * counts how many friends signed up and earned a free month.
+ */
+export async function getOrCreateCmoReferral(
+  userId: string,
+): Promise<CmoReferralSummary> {
+  const { tableId, cols } = await loadTableAndEnsureColumns(true);
+  const [rows, user] = await Promise.all([
+    prisma.tableRow.findMany({
+      where: { tableId, archivedAt: null },
+      select: { id: true, values: true, createdAt: true, updatedAt: true },
+    }),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, emailVerified: true, name: true },
+    }),
+  ]);
+  const parsed = parseRows(rows, cols);
+  const verifiedEmail =
+    user?.emailVerified === true ? user.email.trim().toLowerCase() : null;
+
+  let ownRow = parsed.find(
+    (row) => row.status !== "archived" && row.claimedUserId === userId,
+  );
+  if (!ownRow && verifiedEmail) {
+    ownRow = parsed.find(
+      (row) =>
+        row.status !== "archived" && row.email.toLowerCase() === verifiedEmail,
+    );
+  }
+
+  let referralCode = ownRow?.referralCode ?? null;
+  if (!ownRow) {
+    referralCode = `cmo_${generateShortCode(5, 8)}`;
+    const values: Record<string, Prisma.InputJsonValue> = {};
+    if (cols.Email && user?.email) {
+      values[cols.Email] = user.email.trim().toLowerCase();
+    }
+    if (cols.Name && user?.name) values[cols.Name] = user.name.trim();
+    if (cols.Status) values[cols.Status] = "registered";
+    if (cols["Referral Code"]) values[cols["Referral Code"]] = referralCode;
+    if (cols["Claimed User ID"]) values[cols["Claimed User ID"]] = userId;
+    await prisma.tableRow.create({
+      data: { tableId, values },
+    });
+  } else if (!referralCode || ownRow.claimedUserId !== userId) {
+    referralCode = referralCode ?? `cmo_${generateShortCode(5, 8)}`;
+    const rawRow = rows.find((r) => r.id === ownRow.id);
+    const nextValues: Record<string, Prisma.InputJsonValue | null> = {
+      ...(valuesObject(rawRow?.values) as Record<
+        string,
+        Prisma.InputJsonValue | null
+      >),
+    };
+    if (cols["Referral Code"]) nextValues[cols["Referral Code"]] = referralCode;
+    if (cols["Claimed User ID"] && !ownRow.claimedUserId) {
+      nextValues[cols["Claimed User ID"]] = userId;
+    }
+    await prisma.tableRow.update({
+      where: { id: ownRow.id },
+      data: {
+        values: nextValues as Prisma.InputJsonObject,
+        version: { increment: 1 },
+      },
+    });
+  }
+
+  const codeLower = referralCode.toLowerCase();
+  const referred = parsed.filter(
+    (row) =>
+      row.status !== "archived" &&
+      row.claimedUserId !== userId &&
+      (row.referrerUserId === userId ||
+        row.referredBy?.toLowerCase() === codeLower),
+  );
+  const rewardedCount = referred.filter((row) =>
+    Boolean(row.referralRewardedOrderId),
+  ).length;
+
+  return {
+    referralCode,
+    shareUrl: buildReferralShareUrl(referralCode),
+    referralsCount: referred.length,
+    rewardedCount,
+  };
+}
+
+/**
+ * Claims an in-app referral code for a signed-in recipient so they immediately
+ * skip the waitlist and qualify for a free first month, and links their account
+ * to the referrer so the referrer automatically receives a free month when the
+ * recipient subscribes.
+ */
+export async function claimCmoReferral(
+  userId: string,
+  rawCode: string,
+): Promise<{ claimed: true; alreadyClaimed: boolean }> {
+  const code = rawCode.trim();
+  if (!code) {
+    throw badRequest("Missing referral code");
+  }
+
+  const { tableId, cols } = await loadTableAndEnsureColumns(true);
+  const [rows, user] = await Promise.all([
+    prisma.tableRow.findMany({
+      where: { tableId, archivedAt: null },
+      select: { id: true, values: true, createdAt: true, updatedAt: true },
+    }),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, emailVerified: true, name: true },
+    }),
+  ]);
+  const parsed = parseRows(rows, cols);
+  const referrerRow = parsed.find(
+    (row) =>
+      row.status !== "archived" &&
+      row.referralCode &&
+      row.referralCode.toLowerCase() === code.toLowerCase(),
+  );
+  if (!referrerRow) {
+    throw notFound("This referral link is not valid");
+  }
+
+  const normalizedEmail = user?.email ? user.email.trim().toLowerCase() : null;
+  if (
+    referrerRow.claimedUserId === userId ||
+    (normalizedEmail &&
+      referrerRow.email &&
+      referrerRow.email.toLowerCase() === normalizedEmail)
+  ) {
+    throw conflict("You cannot use your own referral link");
+  }
+
+  const existingOwn = parsed.find(
+    (row) =>
+      row.status !== "archived" &&
+      (row.claimedUserId === userId ||
+        (normalizedEmail &&
+          row.email &&
+          row.email.toLowerCase() === normalizedEmail)),
+  );
+  if (existingOwn?.referrerUserId) {
+    return { claimed: true, alreadyClaimed: true };
+  }
+
+  // Resolve the referrer's user ID either directly from Claimed User ID or by email.
+  let referrerUserId = referrerRow.claimedUserId;
+  if (!referrerUserId && referrerRow.email) {
+    const referrerUser = await prisma.user.findUnique({
+      where: { email: referrerRow.email.toLowerCase() },
+      select: { id: true },
+    });
+    referrerUserId = referrerUser?.id ?? null;
+  }
+
+  if (existingOwn) {
+    const rawRow = rows.find((r) => r.id === existingOwn.id);
+    const nextValues: Record<string, Prisma.InputJsonValue | null> = {
+      ...(valuesObject(rawRow?.values) as Record<
+        string,
+        Prisma.InputJsonValue | null
+      >),
+    };
+    if (cols["Claimed User ID"]) nextValues[cols["Claimed User ID"]] = userId;
+    if (cols.Status) nextValues[cols.Status] = "registered";
+    if (cols["Referred By"]) {
+      nextValues[cols["Referred By"]] = referrerRow.referralCode;
+    }
+    if (cols["Referrer User ID"] && referrerUserId) {
+      nextValues[cols["Referrer User ID"]] = referrerUserId;
+    }
+    if (cols["VIP Token"] && !existingOwn.vipToken) {
+      nextValues[cols["VIP Token"]] = generateVipToken();
+    }
+    await prisma.tableRow.update({
+      where: { id: existingOwn.id },
+      data: {
+        values: nextValues as Prisma.InputJsonObject,
+        version: { increment: 1 },
+      },
+    });
+  } else {
+    const values: Record<string, Prisma.InputJsonValue> = {};
+    if (cols.Email && normalizedEmail) values[cols.Email] = normalizedEmail;
+    if (cols.Name && user?.name) values[cols.Name] = user.name.trim();
+    if (cols.Status) values[cols.Status] = "registered";
+    if (cols["Referral Code"]) {
+      values[cols["Referral Code"]] = `cmo_${generateShortCode(5, 8)}`;
+    }
+    if (cols["Referred By"] && referrerRow.referralCode) {
+      values[cols["Referred By"]] = referrerRow.referralCode;
+    }
+    if (cols["Referrer User ID"] && referrerUserId) {
+      values[cols["Referrer User ID"]] = referrerUserId;
+    }
+    if (cols["Claimed User ID"]) values[cols["Claimed User ID"]] = userId;
+    if (cols["VIP Token"]) values[cols["VIP Token"]] = generateVipToken();
+    await prisma.tableRow.create({
+      data: { tableId, values },
+    });
+  }
+
+  return { claimed: true, alreadyClaimed: false };
+}
+
+/**
+ * Rewards the referrer with 1 free month when their referred recipient creates
+ * their first paid CMO subscription (`order.paid` with `subscription_create`).
+ * Idempotent per recipient row via `Referral Rewarded Order ID`.
+ */
+export async function rewardCmoReferrerForPaidOrder(input: {
+  recipientUserId: string;
+  polarOrderId: string;
+}): Promise<{
+  rewarded: boolean;
+  method?: "discount" | "period_extension" | "signup_credit";
+}> {
+  if (!prisma.dataTable?.findUnique || !prisma.tableRow?.findMany) {
+    return { rewarded: false };
+  }
+  const tableId = getEnv().CMO_WAITLIST_TABLE_ID;
+  const table = await prisma.dataTable
+    .findUnique({
+      where: { id: tableId },
+      include: { columns: { orderBy: { position: "asc" } } },
+    })
+    .catch(() => null);
+  if (!table || table.archivedAt) return { rewarded: false };
+
+  const cols = mapColumnsByName(table.columns);
+  if (
+    !cols["Claimed User ID"] ||
+    !cols["Referrer User ID"] ||
+    !cols["Referral Rewarded Order ID"]
+  ) {
+    return { rewarded: false };
+  }
+
+  const rows = await prisma.tableRow.findMany({
+    where: { tableId: table.id, archivedAt: null },
+    select: { id: true, values: true, createdAt: true, updatedAt: true },
+  });
+  const parsed = parseRows(rows, cols);
+  const recipientRow = parsed.find(
+    (row) =>
+      row.status !== "archived" &&
+      row.claimedUserId === input.recipientUserId &&
+      Boolean(row.referrerUserId) &&
+      row.referrerUserId !== input.recipientUserId &&
+      !row.referralRewardedOrderId,
+  );
+  if (!recipientRow || !recipientRow.referrerUserId) {
+    return { rewarded: false };
+  }
+
+  const referrerUserId = recipientRow.referrerUserId;
+
+  // Record the rewarded order ID first so webhook retries cannot double-grant.
+  const rawRecipient = rows.find((r) => r.id === recipientRow.id);
+  const updatedValues: Record<string, Prisma.InputJsonValue | null> = {
+    ...(valuesObject(rawRecipient?.values) as Record<
+      string,
+      Prisma.InputJsonValue | null
+    >),
+    [cols["Referral Rewarded Order ID"]]: input.polarOrderId,
+  };
+  await prisma.tableRow.update({
+    where: { id: recipientRow.id },
+    data: {
+      values: updatedValues as Prisma.InputJsonObject,
+      version: { increment: 1 },
+    },
+  });
+
+  // Find the referrer's active CMO Polar subscription across their organizations.
+  const memberships = await prisma.member.findMany({
+    where: { userId: referrerUserId },
+    select: { organizationId: true },
+  });
+  const orgIds = memberships.map((m) => m.organizationId);
+  const activeSub =
+    orgIds.length > 0
+      ? await prisma.polarSubscription.findFirst({
+          where: {
+            organizationId: { in: orgIds },
+            endedAt: null,
+          },
+          orderBy: { createdAt: "desc" },
+          select: {
+            polarSubscriptionId: true,
+            interval: true,
+            currentPeriodEnd: true,
+          },
+        })
+      : null;
+
+  if (activeSub) {
+    const discountId = getEnv().CMO_VIP_FREE_MONTH_DISCOUNT_ID;
+    if (activeSub.interval === "month" && discountId) {
+      const applied = await applyPolarSubscriptionFreeMonth(
+        activeSub.polarSubscriptionId,
+        discountId,
+      ).catch(() => false);
+      if (applied) {
+        return { rewarded: true, method: "discount" };
+      }
+    }
+    const baseEnd =
+      activeSub.currentPeriodEnd > new Date()
+        ? activeSub.currentPeriodEnd
+        : new Date();
+    const extended = await extendPolarSubscriptionBillingPeriod(
+      activeSub.polarSubscriptionId,
+      getNextMonthlyPeriodEnd(baseEnd, baseEnd),
+    ).catch(() => false);
+    if (extended) {
+      return { rewarded: true, method: "period_extension" };
+    }
+  }
+
+  // Referrer has no active paid subscription yet: ensure their row qualifies
+  // for a free first month when they subscribe.
+  const referrerRow = parsed.find(
+    (row) => row.status !== "archived" && row.claimedUserId === referrerUserId,
+  );
+  if (referrerRow && cols["VIP Token"] && !referrerRow.vipToken) {
+    const rawReferrer = rows.find((r) => r.id === referrerRow.id);
+    const nextRefValues: Record<string, Prisma.InputJsonValue | null> = {
+      ...(valuesObject(rawReferrer?.values) as Record<
+        string,
+        Prisma.InputJsonValue | null
+      >),
+      [cols["VIP Token"]]: generateVipToken(),
+    };
+    await prisma.tableRow.update({
+      where: { id: referrerRow.id },
+      data: {
+        values: nextRefValues as Prisma.InputJsonObject,
+        version: { increment: 1 },
+      },
+    });
+  }
+  return { rewarded: true, method: "signup_credit" };
 }

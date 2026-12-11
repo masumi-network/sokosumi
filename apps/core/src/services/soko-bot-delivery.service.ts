@@ -408,6 +408,7 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
   if (claimed.count !== 1) return false;
   try {
     const { emitChatMessageNotifications, persistChatHumanMentions } =
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: The delivery failure path owns retry or expiry after the lease is claimed.
       await import("@/helpers/chat-human-mentions");
     // A ref: assigned inside the transaction callback, which control flow
     // analysis cannot see.
@@ -422,7 +423,7 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
         data: { leaseUntil: new Date(Date.now() + LEASE_MS) },
       });
       if (owned.count !== 1) return null;
-      // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+      // Schedules are Mainnet's: a delivery's schedule run is read in Mainnet's tables.
       const scheduleScope = createNetworkScope("mainnet");
       const delivery = !sharedTxAsNetworkDb(scheduleScope, tx)
         ? await readDeliveryOnSplitTx(scheduleScope, tx, id)
@@ -590,6 +591,7 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
         include: { turn: true },
       });
     }, "Soko Bot delivery collided with another operation");
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: The delivery failure path owns retry or expiry after the lease is claimed.
     const { publishChatRoomMessageRealtimeById } = await import(
       "@/helpers/chat-room-message-realtime"
     );

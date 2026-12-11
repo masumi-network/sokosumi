@@ -30,6 +30,8 @@ test('links map to funnel events', () => {
   assert.deepEqual(linkEvent('https://cal.com/patricktobler', 'final_call'), ['schedule_call', { cta_location: 'final_call' }]);
   assert.deepEqual(linkEvent('mailto:business@utxo.ag'), ['contact_click', { cta_location: 'inline' }]);
   assert.deepEqual(linkEvent('#pricing'), ['nav_click', { nav_target: 'pricing', cta_location: 'inline' }]);
+  assert.deepEqual(linkEvent('/waitlist', 'hero'), ['waitlist_click', { cta_location: 'hero' }]);
+  assert.deepEqual(linkEvent('/pricing', 'nav_pricing'), ['pricing_click', { cta_location: 'nav_pricing' }]);
   assert.equal(linkEvent('/privacy'), null);
   assert.equal(linkEvent('https://www.google.com/preferences/source?q=cmo.xyz'), null);
 });
@@ -47,4 +49,28 @@ test('clicks send nothing without consent and send the event with it', () => {
   const sent = [];
   load({ gtag: (...args) => sent.push(args) }).listeners.click({ target: link('https://app.cmo.xyz/signup', 'hero') });
   assert.deepEqual(sent.map((args) => args[1]), ['cta_click', 'sign_up_start']);
+});
+
+test('reads redesigned pricing page .pr-card items with active billing variant', () => {
+  const card = (name, price) => ({
+    querySelector: (selector) => selector === '.pr-card__name'
+      ? { textContent: name }
+      : { textContent: price },
+  });
+  const document = {
+    readyState: 'complete',
+    addEventListener() {},
+    querySelector: (selector) => selector === '[data-billing-btn][aria-pressed="true"]'
+      ? { dataset: { billingBtn: 'yearly' } }
+      : null,
+    querySelectorAll: (selector) => selector === '.pr-card' ? [card('Starter', '$167'), card('Growth', '$417')] : [],
+    getElementById: () => null,
+    documentElement: { scrollHeight: 2000 },
+  };
+  const window = {};
+  vm.runInNewContext(source, { window, document, addEventListener() {}, URL });
+  assert.deepEqual(JSON.parse(JSON.stringify(window.cmoAnalytics.plans())), [
+    { item_id: 'starter', item_name: 'Starter', item_category: 'plan', item_variant: 'year', price: 167, index: 0 },
+    { item_id: 'growth', item_name: 'Growth', item_category: 'plan', item_variant: 'year', price: 417, index: 1 },
+  ]);
 });

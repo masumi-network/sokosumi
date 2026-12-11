@@ -1,5 +1,3 @@
-import sharp from "sharp";
-
 /**
  * Stamps who opened a file, and when, across every page or image, so a copy
  * that leaves the room still names where it came from. Faint and diagonal,
@@ -67,6 +65,7 @@ export async function watermarkImage(
   bytes: Uint8Array,
   text: string,
 ): Promise<{ bytes: Uint8Array; contentType: string }> {
+  const { default: sharp } = await import("sharp");
   const image = sharp(bytes, { failOn: "none" }).rotate();
   const { width = 1024, height = 1024, format } = await image.metadata();
   const size = Math.max(12, Math.round(Math.min(width, height) / 28));

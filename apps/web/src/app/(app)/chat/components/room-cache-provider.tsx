@@ -22,8 +22,8 @@ import {
 } from "@/app/chat/utils/room-transcript-cache";
 import { getLatestMembershipVisibleRoomsSnapshot } from "@/components/chat/membership-visible-rooms-store";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { useIntentPrefetch } from "@/hooks/effects/use-intent-prefetch";
 import { useRoomCacheSessionLifecycle } from "@/hooks/effects/use-room-cache-session-lifecycle";
+import { useIntentPrefetch } from "@/hooks/use-intent-prefetch";
 import { markPageOnScreen } from "@/lib/navigation/navigation-start";
 import { CHAT_MESSAGE_PARAM } from "@/lib/utils/notification-href";
 import { shouldUseCoworkerRoomStream } from "./room-helpers";

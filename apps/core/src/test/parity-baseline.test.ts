@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { globSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  baselineCommand,
+  baselineUpdate,
   baselineValue,
   expectRecordedParity,
   recordingBaseline,
@@ -16,6 +16,7 @@ import listed from "./parity-baseline-files.json" with { type: "json" };
 
 it("lists every test that uses a parity recording", () => {
   const core = fileURLToPath(new URL("../..", import.meta.url));
+  const suites = Object.keys(listed);
   const callers = globSync("src/**/*.test.ts", { cwd: core }).filter((file) => {
     if (
       [
@@ -31,13 +32,39 @@ it("lists every test that uses a parity recording", () => {
   });
   const changes = [
     ...callers
-      .filter((file) => !listed.includes(file))
+      .filter((file) => !suites.includes(file))
       .map((file) => `Add ${file} to parity-baseline-files.json`),
-    ...listed
+    ...suites
       .filter((file) => !callers.includes(file))
       .map((file) => `Remove ${file} from parity-baseline-files.json`),
   ];
   expect(changes).toEqual([]);
+});
+
+it("lists existing fixtures for each recorded suite", () => {
+  const core = fileURLToPath(new URL("../..", import.meta.url));
+  for (const [suite, fixtures] of Object.entries(listed)) {
+    expect(fixtures, suite).not.toHaveLength(0);
+    for (const file of fixtures) {
+      expect(
+        statSync(join(core, file), { throwIfNoEntry: false })?.isFile(),
+        file,
+      ).toBe(true);
+    }
+  }
+});
+
+it("prints the exact recorder command and every fixture for a suite", () => {
+  const file = "src/routes/v1/jobs/reads.postgres.test.ts";
+  const testPath = fileURLToPath(new URL(`../../${file}`, import.meta.url));
+  const update = baselineUpdate(testPath);
+  expect(update.split("\n")).toContain(
+    `RECORD_BASE=1 pnpm --filter @sokosumi/core test:record-baseline ${file}`,
+  );
+  expect(update).toContain("apps/core/src/routes/v1/jobs/reads.base.json");
+  expect(update).toContain(
+    "apps/core/src/routes/v1/jobs/reads-original-task.base.json",
+  );
 });
 
 afterEach(() => vi.unstubAllEnvs());
@@ -99,9 +126,7 @@ describe("recorded parity baseline", () => {
     const message = failure(() =>
       expectRecordedParity(actual, expected, { business }),
     );
-    expect(message).toContain(
-      `results are identical; re-record with ${baselineCommand()}`,
-    );
+    expect(message).toContain(`Business results match.\n${baselineUpdate()}`);
     expect(message).toContain("$.statements[0].values[0]");
     expect(message).not.toContain("private-binding");
     for (const mode of [undefined, "1"]) {

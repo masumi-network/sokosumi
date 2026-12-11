@@ -3,6 +3,7 @@ import {
   parseTaskContextFromDescription,
   type TaskContextSelectionSnapshot,
 } from "@sokosumi/utils";
+import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 
 import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
@@ -24,6 +25,7 @@ export async function TaskContextSection({
   description,
   project,
 }: TaskContextSectionProps) {
+  await connection();
   const session = await getSession();
   const defaultBrand = session?.user.id
     ? await designMdService.resolveEffectiveDesignMd()

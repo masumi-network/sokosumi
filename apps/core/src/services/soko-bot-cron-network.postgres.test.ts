@@ -6,7 +6,7 @@
  * only Preprod's and, before the turn's start, names none of Mainnet's. The
  * purge with each scope removes only its own Network's spent schedules.
  * Split layout only. A Preprod occurrence's real start (refused at cut a's
- * Mainnet bind until 30-5) is pinned in `soko-bot-schedule-resume`.
+ * Mainnet bind: a turn's start binds its schedule run in Mainnet's tables) is pinned in `soko-bot-schedule-resume`.
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -21,6 +21,7 @@ import {
 
 import type { NetworkScope } from "@/lib/db/network-scope";
 import { expectCoreLog } from "@/test/core-log";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout } from "@/test/split-layout";
 
@@ -64,6 +65,7 @@ const enabled =
   onSplitLayout;
 const HOUR = 60 * 60 * 1_000;
 const NETWORKS = ["mainnet", "preprod"] as const;
+const inspect = networkStatementInspector();
 type Network = (typeof NETWORKS)[number];
 
 describe.skipIf(!enabled)("the schedule cron on one Network", () => {
@@ -272,7 +274,17 @@ describe.skipIf(!enabled)("the schedule cron on one Network", () => {
     onTestFinished(() => start.mockRestore());
     try {
       const result = await run();
-      return { result, texts: [...recorder.texts], beforeStart, start };
+      return {
+        result,
+        texts: [...recorder.texts],
+        recording: {
+          texts: [...recorder.texts],
+          statements: [...recorder.statements],
+          clients: [...recorder.clients],
+        },
+        beforeStart,
+        start,
+      };
     } finally {
       recorder.restore();
     }
@@ -308,8 +320,7 @@ describe.skipIf(!enabled)("the schedule cron on one Network", () => {
       ]);
       expect(await state(theirs)).toEqual(before);
       // Mainnet's tick never names Preprod's tables; Preprod's names none
-      // of Mainnet's until the turn starts (the start binds in Mainnet's
-      // tables until 30-5).
+      // of Mainnet's until the turn starts (a turn's start binds its schedule run in Mainnet's tables).
       const claimTexts =
         network === "preprod"
           ? tick.texts.slice(0, tick.beforeStart ?? tick.texts.length)
@@ -339,6 +350,76 @@ describe.skipIf(!enabled)("the schedule cron on one Network", () => {
       expect(names(purged.texts, other)).toEqual([]);
     },
   );
+
+  it("Mainnet's tick, purge and stop rule reach no Preprod relation while Preprod is open", async () => {
+    await openPreprod();
+    const due = new Date(Date.now() - HOUR);
+    const old = new Date(Date.now() - 2 * retentionMs);
+    const own = await seed("mainnet", { nextRunAt: due });
+    const preprodDue = await seed("preprod", { nextRunAt: due });
+    const preprodSpent = await seed("preprod", {
+      nextRunAt: old,
+      enabled: false,
+      lastRunAt: old,
+    });
+    const preprodBefore = await Promise.all([
+      state(preprodDue),
+      state(preprodSpent),
+    ]);
+    const mainnet = createNetworkScope("mainnet");
+
+    const tick = await recorded(() =>
+      cron.syncDueSchedules(mainnet, { shouldContinue: () => true }),
+    );
+    expect(tick.start).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ sokoBotId: own.botId, network: "mainnet" }),
+    );
+    await inspect(tick.recording, "mainnet");
+
+    const purged = await recorded(() => purge(mainnet));
+    await inspect(purged.recording, "mainnet");
+
+    const { requireScheduledRunMayEnd } = await import(
+      "./soko-bot-runtime/schedule-scope"
+    );
+    const runTurn = await prisma.sokoBotTurn.create({
+      data: {
+        sokoBotId: own.botId,
+        requestedByUserId: own.schedule.requestedByUserId,
+        workspaceId: own.schedule.workspaceId,
+        source: "SCHEDULE",
+        status: "RUNNING",
+        clientTurnId: `schedule:${own.schedule.id}:${randomUUID()}`,
+        userMessage: "Check the Job.",
+        capabilityNames: [],
+        deadlineAt: new Date(Date.now() + HOUR),
+      },
+    });
+    await own.db.sokoBotScheduleRun.create({
+      data: {
+        scheduleId: own.schedule.id,
+        scheduledFor: new Date(),
+        status: "CLAIMED",
+        turnId: runTurn.id,
+        prompt: "Check the Job.",
+      },
+    });
+    const stop = await recorded(() =>
+      requireScheduledRunMayEnd(prisma, runTurn.id, "delete_schedule", {
+        scheduleId: own.schedule.id,
+      }).catch((error: unknown) => error),
+    );
+    // Without an authorized stop rule the run may not end its schedule.
+    expect(stop.result).toBeInstanceOf(Error);
+    expect(String(stop.result)).toMatch(
+      /unless its owner authorized a stop rule/,
+    );
+    await inspect(stop.recording, "mainnet");
+
+    expect(await Promise.all([state(preprodDue), state(preprodSpent)])).toEqual(
+      preprodBefore,
+    );
+  });
 
   it("C7: a fault after the run's end rolls the run's end back with the settlement", async () => {
     const own = await seed("mainnet", {

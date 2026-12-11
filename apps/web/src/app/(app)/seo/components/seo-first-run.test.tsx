@@ -45,6 +45,9 @@ const { setupViewer } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/actions/seo/action", () => ({ mutateSeo: vi.fn() }));
+vi.mock("@/lib/actions/competitors/action", () => ({
+  addCompetitor: vi.fn(),
+}));
 vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => ({
     data: {
@@ -1039,7 +1042,7 @@ describe("SEO audit first run", () => {
     expect(
       within(screen.getByRole("group", { name: "Checks" })).getByRole(
         "button",
-        { name: "Nov 12" },
+        { name: "Nov 12 5 rule issues" },
       ),
     ).toHaveAttribute("aria-pressed", "true");
     expect(
@@ -1061,18 +1064,14 @@ describe("SEO audit first run", () => {
     const latestView = render(page(<SeoWorkspace workspace={workspace} />));
     const runs = within(screen.getByRole("group", { name: "Checks" }));
     const newest = runs.getByRole("button", {
-      name: "Nov 12 5 issues in this check",
+      name: /Nov 12 5 rule issues/,
     });
     const older = runs.getByRole("button", {
-      name: "Nov 10 6 issues in this check",
+      name: "Nov 10 6 rule issues",
     });
     expect(newest).toHaveAttribute("aria-pressed", "true");
     expect(older).toHaveAttribute("aria-pressed", "false");
     await user.click(older);
-    expect(older).toHaveAttribute("aria-pressed", "false");
-    await user.click(
-      screen.getByRole("button", { name: "Show the check from Nov 10" }),
-    );
     await waitFor(() => expect(older).toHaveAttribute("aria-pressed", "true"));
     expect(newest).toHaveAttribute("aria-pressed", "false");
     // The row shows the pick: the date fields stay closed.
@@ -1084,25 +1083,18 @@ describe("SEO audit first run", () => {
     expect(screen.queryByText(/Earlier check/)).toBeNull();
     // The way back leaves with its line: focus stays in the row.
     expect(newest).toHaveFocus();
-    // A press on an entry picks it too.
+    // A direct press picks an entry and returns to the newest without a second popup click.
     await user.click(older);
-    expect(older).toHaveAttribute("aria-pressed", "false");
-    await user.click(
-      screen.getByRole("button", { name: "Show the check from Nov 10" }),
-    );
     await waitFor(() => expect(older).toHaveAttribute("aria-pressed", "true"));
     await user.click(newest);
-    await user.click(
-      screen.getByRole("button", { name: "Show the check from Nov 12" }),
-    );
     await waitFor(() => expect(newest).toHaveAttribute("aria-pressed", "true"));
     latestView.unmount();
     await renderWorkspace(workspace, "?to=2026-11-11");
     await user.click(
-      screen.getByRole("button", { name: /Nov 10 6 issues/, pressed: true }),
-    );
-    await user.click(
-      screen.getByRole("button", { name: "Show the check from Nov 10" }),
+      screen.getByRole("button", {
+        name: /Nov 10 6 rule issues/,
+        pressed: true,
+      }),
     );
     expect(await screen.findByText(/Earlier check \(Nov 10\)/)).toBeVisible();
   });
@@ -1357,12 +1349,11 @@ describe("SEO audit first run", () => {
       network(workspace);
       await renderWorkspace(workspace, "?tab=rankings");
       expect(screen.getByText(keywords)).toBeVisible();
-      await userEvent.click(
-        screen.getByRole("button", { name: "Competitors" }),
+      await userEvent.click(screen.getByRole("tab", { name: "Competitors" }));
+      expect(screen.getByRole("tab", { name: "Competitors" })).toHaveAttribute(
+        "aria-selected",
+        "true",
       );
-      expect(
-        screen.getByRole("button", { name: "Competitors" }),
-      ).toHaveAttribute("aria-pressed", "true");
       expect(screen.getByText(competitors)).toBeVisible();
     },
   );
@@ -1727,6 +1718,44 @@ describe("SEO agent chat", () => {
     expect(
       within(sheet).queryByRole("button", { name: copy.agent.prompts.howToDo }),
     ).toBeNull();
+  });
+
+  it("asks a failed question of the reader again from the turn, and leaves a teammate's failed question alone", async () => {
+    const user = userEvent.setup();
+    const workspace = chatWorkspace();
+    const failed = (question: string, authorId: string) => ({
+      ...turn(question, ""),
+      response: null,
+      status: "failed",
+      author: { id: authorId, name: authorId },
+    });
+    const turns: object[] = [
+      failed("Why did clicks fall?", setupViewer.id),
+      failed("Which page is slow?", "teammate"),
+    ];
+    const posts: string[] = [];
+    network(workspace, {
+      chat: (init) => {
+        if (init?.method !== "POST")
+          return Response.json({ sharing: "shared", turns });
+        posts.push(JSON.parse(String(init.body)).question);
+        const answered = turn(posts[0], "Clicks fell on the home page.");
+        turns.push(answered);
+        return Response.json(answered);
+      },
+    });
+    await renderWorkspace(workspace);
+    const sheet = await openChat(user);
+    expect(await within(sheet).findAllByText(copy.chat.failed)).toHaveLength(2);
+    // One button: a re-ask of the teammate's question would carry the reader's name.
+    const again = within(sheet).getByRole("button", {
+      name: copy.chat.askAgain,
+    });
+    await user.click(again);
+    expect(
+      await within(sheet).findByText("Clicks fell on the home page."),
+    ).toBeVisible();
+    expect(posts).toEqual(["Why did clicks fall?"]);
   });
 
   it("opens the sheet on a touch screen with focus on the thread, so no keyboard covers the answer", async () => {

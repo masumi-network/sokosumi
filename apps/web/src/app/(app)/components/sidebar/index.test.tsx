@@ -28,7 +28,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-vi.mock("@/hooks/effects/use-mobile", () => ({
+vi.mock("@/hooks/use-mobile", () => ({
   MOBILE_BREAKPOINT: 768,
   useIsMobile: () => false,
 }));
@@ -133,4 +133,11 @@ it("places workspace selection above the phone drawer panels", () => {
       row &&
       row.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+});
+
+it("keeps SidebarFooter flush with the fixed account row height", () => {
+  const { container } = renderSidebar();
+  const footer = container.querySelector('[data-slot="sidebar-footer"]');
+  expect(footer).toHaveClass("p-0", "gap-0");
+  expect(footer).not.toHaveClass("p-2", "gap-2");
 });

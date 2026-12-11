@@ -379,10 +379,11 @@ type SiteSearch = {
  */
 export async function siteSearchesFor(
   projectId: string,
+  latestAudit = latestCmoSeoAudit(projectId),
 ): Promise<Map<string, SiteSearch>> {
   const [gsc, audit] = await Promise.all([
     storedSearchConsole(projectId),
-    latestCmoSeoAudit(projectId),
+    latestAudit,
   ]);
   const searches = new Map<string, SiteSearch>();
   for (const keyword of audit?.payload.keywords ?? [])

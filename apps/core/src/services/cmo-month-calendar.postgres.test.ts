@@ -233,6 +233,7 @@ function answerEvery(fail?: (prompt: string) => boolean) {
           why: "Serves its pillar",
           claim: `Claim of ${id}`,
           story: null,
+          sourceIds: [],
         })),
       },
       usage: { inputTokens: 1000, outputTokens: 400 },
@@ -266,7 +267,7 @@ const production = (
   subscribed = true,
 ) =>
   readCmoProduction(cuso, {
-    connected: new Set(),
+    connected: new Set(["x", "linkedin"]),
     subscribed,
     now: new Date(),
   });

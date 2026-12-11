@@ -111,6 +111,7 @@ export function sharedTxAsNetworkDb(
   void scope.network;
   if (!networkUsesSharedSchema()) return null;
   assertMainnetScope(scope);
+  // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
   return tx as unknown as NetworkDb;
 }
 

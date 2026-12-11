@@ -1,8 +1,8 @@
 import "@hono/zod-openapi";
 
-import type { Pool } from "pg";
+import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
+import { expectCursorPageSql, recordCursorPage } from "@/test/cursor-page-sql";
 import { copyHistoricalTaskEventDatabase } from "@/test/historical-task-event-database";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
@@ -22,16 +22,15 @@ vi.mock("@vercel/functions", async (load) => ({
   attachDatabasePool(pool: Pool) {
     pools.push(pool);
     pool.on("connect", (client) => {
-      const query = client.query.bind(client) as (
-        ...args: unknown[]
-      ) => unknown;
       (client as { query: unknown }).query = (...args: unknown[]) => {
         const config = args[0] as Omit<Statement, "pid"> | string;
         statements.push({
           pid: (client as typeof client & { processID: number }).processID,
           ...(typeof config === "string" ? { text: config } : config),
         });
-        return query(...args);
+        return (
+          Client.prototype.query as (...args: unknown[]) => unknown
+        ).apply(client, args);
       };
     });
   },
@@ -97,6 +96,12 @@ async function seed() {
   const botKey = await createSokoBotKey(owner.id);
   const bot = await prisma.sokoBot.findFirstOrThrow({
     where: { userId: owner.id },
+  });
+  // Recorded requests must not depend on a write that runs after a response:
+  // both keys start already used, so the lastUsedAt throttle never writes here.
+  await prisma.coworkerApiKey.updateMany({
+    where: { OR: [{ coworkerId: assignee.id }, { sokoBotId: bot.id }] },
+    data: { lastUsedAt: new Date(Date.now() + 86_400_000) },
   });
   const { linkFixtureEvents, setHistoricalEventDebit } = await import(
     "@/test/charge-link"
@@ -403,6 +408,58 @@ describe.runIf(enabled)("Task event readers", () => {
         meta: { pagination: { total: 1, nextCursor: null } },
       });
     }
+  });
+
+  it("pages Coworker events before reading their projections", async () => {
+    const first = await world.prisma.taskEvent.findFirstOrThrow({
+      where: { taskId: "reader-task", status: "CREATED" },
+      select: { id: true },
+    });
+    const lookahead = await world.prisma.taskEvent.findFirstOrThrow({
+      where: { taskId: "reader-task", comment: "mainnet" },
+      select: { id: true },
+    });
+    const request = () =>
+      world.request("/coworkers/me/events?limit=1", world.coworkerToken);
+    await request();
+    const { body, statements } = await recordCursorPage(request);
+    expect(body).toMatchObject({
+      data: [{ id: first.id, taskId: "reader-task", status: "CREATED" }],
+      meta: {
+        pagination: {
+          cursor: null,
+          limit: 1,
+          total: onSplitLayout ? 13 : 8,
+          nextCursor: first.id,
+        },
+      },
+    });
+    expectCursorPageSql(statements, "taskEvent", onSplitLayout ? 16 : 17, {
+      retained: first.id,
+      lookahead: lookahead.id,
+    });
+    expect(statements.map(({ text }) => text)).toContain(
+      "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+    );
+
+    const poll = await recordCursorPage(() =>
+      world.request(
+        "/coworkers/me/events?limit=1&includeTotal=false",
+        world.coworkerToken,
+      ),
+    );
+    expect(poll.body).toMatchObject({
+      data: [{ id: first.id, taskId: "reader-task", status: "CREATED" }],
+      meta: {
+        pagination: {
+          cursor: null,
+          limit: 1,
+          total: null,
+          nextCursor: first.id,
+        },
+      },
+    });
+    expect(poll.statements).toHaveLength(onSplitLayout ? 12 : 13);
   });
 
   it.each([

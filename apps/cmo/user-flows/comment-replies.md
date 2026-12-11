@@ -4,9 +4,9 @@
 
 **Steps**
 
-1. Does nothing: once Instagram, Facebook or YouTube is connected, Cuso goes through new comments every day.
+1. Does nothing: once Instagram, Facebook, YouTube, X, LinkedIn, or TikTok is connected, Cuso checks new comments every day.
 2. Cuso answers the easy ones (thanks, simple questions) in the brand's voice, up to 20 a day.
-3. Reads the daily note in chat: what he answered, and the comments he left for the owner (a complaint, a price question, a possible customer).
+3. Reads the daily note in chat and on Today: what he answered, and the comments he left for the owner (a complaint, a price question, a possible customer).
 4. Answers those himself.
 
 **They expect**
@@ -15,4 +15,4 @@
 - To see what was said on their behalf.
 - Leads and complaints never get a canned answer.
 
-**Today:** no LinkedIn (no read access) and no X (needs paid search).
+**Notes:** Instagram, Facebook, and YouTube read comments per post through Composio; X checks account mentions; LinkedIn and TikTok read and reply through Zernio for accounts connected via Zernio.

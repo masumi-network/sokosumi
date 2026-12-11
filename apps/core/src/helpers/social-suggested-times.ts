@@ -2,11 +2,11 @@ import { socialPostInteractions } from "@/helpers/social-post-engagement";
 import type { SocialAccountMetric } from "@/schemas/social-account-statistics.schema";
 import type { SocialPostMetrics } from "@/schemas/social-post-statistics.schema";
 
-export const SUGGESTED_TIMES_LOOKBACK_DAYS = 90;
-export const SUGGESTED_TIMES_MIN_SCORED_POSTS = 8;
-export const SUGGESTED_TIMES_MIN_HOUR_POSTS = 2;
-export const SUGGESTED_TIMES_MIN_HOURS = 2;
-export const SUGGESTED_TIMES_MAX_HOURS = 3;
+const SUGGESTED_TIMES_LOOKBACK_DAYS = 90;
+const SUGGESTED_TIMES_MIN_SCORED_POSTS = 8;
+const SUGGESTED_TIMES_MIN_HOUR_POSTS = 2;
+const SUGGESTED_TIMES_MIN_HOURS = 2;
+const SUGGESTED_TIMES_MAX_HOURS = 3;
 
 const DAY_MS = 86_400_000;
 

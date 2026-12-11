@@ -22,7 +22,7 @@ describe("useSidebarEdgeWidthLifecycle", () => {
     };
     const captured = { width: -1 };
 
-    function Probe() {
+    function Probe({ tick: _tick }: { tick?: number }) {
       const ref = useRef<HTMLDivElement>(null);
       const { width } = useSidebarEdgeWidthLifecycle(ref, restoreTimer);
       captured.width = width;
@@ -33,13 +33,20 @@ describe("useSidebarEdgeWidthLifecycle", () => {
       );
     }
 
-    const { container, unmount } = render(<Probe />);
+    const { container, rerender, unmount } = render(<Probe tick={1} />);
     expect(captured.width).toBe(312);
 
     const wrapper = container.querySelector('[data-slot="sidebar-wrapper"]');
     expect(wrapper?.getAttribute("data-resizing")).toBe("true");
 
+    // Unrelated rerender must not clear the pending timer or data-resizing attribute.
+    const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
+    rerender(<Probe tick={2} />);
+    expect(wrapper?.getAttribute("data-resizing")).toBe("true");
+    expect(clearTimeoutSpy).not.toHaveBeenCalled();
+
     unmount();
+    expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
     expect(wrapper?.hasAttribute("data-resizing")).toBe(false);
 
     vi.advanceTimersByTime(300);

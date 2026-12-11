@@ -108,14 +108,10 @@ class TableWidget extends WidgetType {
     table.className = "cm-rendered-table";
     Object.assign(table.style, {
       width: "100%",
-      borderCollapse: "separate",
-      borderSpacing: "0",
-      border: "1px solid var(--border)",
-      borderRadius: "var(--radius-md)",
-      overflow: "hidden",
+      borderCollapse: "collapse",
       margin: "12px 0",
       fontSize: "14px",
-      lineHeight: "20px",
+      lineHeight: "22px",
       cursor: "text",
     });
     const row = (cells: string[], tag: "th" | "td") => {
@@ -124,11 +120,11 @@ class TableWidget extends WidgetType {
         const cell = document.createElement(tag);
         cell.textContent = text;
         cell.style.textAlign = align[i] ?? "left";
-        cell.style.padding = "8px 14px";
+        cell.style.padding = "8px 16px 8px 0";
         cell.style.borderBottom = "1px solid var(--border)";
         if (tag === "th") {
           cell.style.fontWeight = "600";
-          cell.style.background = "var(--card-background)";
+          cell.style.color = "var(--muted-foreground)";
         }
         tr.appendChild(cell);
       });
@@ -444,12 +440,8 @@ export const documentTheme = EditorView.theme({
     textUnderlineOffset: "3px",
   },
   ".cm-quote": {
-    borderLeft: "2px solid var(--control-border)",
-    background: "var(--card-background)",
-    paddingLeft: "14px",
-    paddingRight: "12px",
-    borderTopRightRadius: "var(--radius-sm)",
-    borderBottomRightRadius: "var(--radius-sm)",
+    borderLeft: "2px solid var(--border)",
+    paddingLeft: "16px",
     color: "var(--muted-foreground)",
   },
   ".cm-codeblock": {

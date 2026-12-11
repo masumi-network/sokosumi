@@ -6,7 +6,7 @@ import {
   sokoBotProvideJobInputSchema as provideJobInputSchema,
 } from "@sokosumi/soko-bot";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
-import { forbidden, serviceUnavailable } from "@/helpers/error";
+import { forbidden } from "@/helpers/error";
 import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
 import {
   networkStamp,
@@ -22,6 +22,7 @@ import {
   findResolvableSokoBotDecision,
   isAuthorizedReconciledForeignDecision,
 } from "@/helpers/soko-bot-management";
+import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
 import {
   assertMainnetScope,
   type NetworkScope,
@@ -64,6 +65,14 @@ export type ConfirmationTurn = Pick<
   "id" | "network" | "preprodGeneration"
 >;
 
+export function decisionInputEvent(
+  jobId: string,
+  workspaceId: string,
+  ownerId: string,
+) {
+  return { jobId, job: { workspaceId, ownerId } };
+}
+
 export async function prepareDecision(
   runtime: RuntimeOperations,
   /** Null only when the bot accepts its own card in a turn for nobody. */
@@ -74,12 +83,33 @@ export async function prepareDecision(
   confirmation?: ConfirmationTurn,
   requestScope?: NetworkScope,
 ) {
-  const decision = await findResolvableSokoBotDecision(
-    resolverUserId,
-    decisionId,
-    accepted,
-    ownerConfirmed,
-  );
+  const decision =
+    (await findResolvableSokoBotDecision(
+      resolverUserId,
+      decisionId,
+      accepted,
+      ownerConfirmed,
+    )) ??
+    // A reject of a processing Preprod decision is refused like any other.
+    // Every other reject that finds nothing answers before its caller is read.
+    (!accepted &&
+    isPreprodOn() &&
+    (await prisma.sokoBotPendingDecision.findFirst({
+      where: {
+        id: decisionId,
+        status: "PROCESSING",
+        toolName: { in: ["hire_agent", "provide_job_input"] },
+        turn: { network: "preprod" },
+      },
+      select: { id: true },
+    }))
+      ? await findResolvableSokoBotDecision(
+          resolverUserId,
+          decisionId,
+          true,
+          ownerConfirmed,
+        )
+      : null);
   if (!decision) {
     if (
       accepted &&
@@ -98,6 +128,58 @@ export async function prepareDecision(
   }
   // Whoever answers, the decision acts for the member who asked.
   const actingUserId = sokoBotActingUserId(decision);
+  const externalDecision =
+    decision.toolName === "hire_agent" ||
+    decision.toolName === "provide_job_input";
+  const preprodSeller =
+    externalDecision && decision.turn.network === "preprod" && isPreprodOn();
+  const workspaceId = decision.workspaceId;
+  const allowed = async (userId: string, db: Prisma.TransactionClient) =>
+    (await authorizedPreprodWorkspaces({ userId }, [workspaceId], db)).has(
+      workspaceId,
+    );
+  async function requireResolverAccess(db: Prisma.TransactionClient) {
+    if (
+      ownerConfirmed &&
+      (!resolverUserId || !(await allowed(resolverUserId, db)))
+    )
+      throw forbidden("You have no Preprod access in this workspace", {
+        kind: CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
+      });
+  }
+  function requireRequestNetwork() {
+    if (requestScope && requestScope.network !== "preprod")
+      throw forbidden("The approval must use the turn's Network", {
+        kind: CORE_API_ERROR_KINDS.NETWORK_MISMATCH,
+      });
+  }
+  // Whoever ends a Preprod seller decision, or answers one asked by another
+  // member, uses Preprod in this Workspace now and names the turn's Network,
+  // before anything is read for the answer or changed. The acting member's own
+  // lost access expires the decision instead, unless an attempt may have been
+  // sent. A recovery checks access again in the transaction that writes it.
+  if (preprodSeller) {
+    const own =
+      accepted && (!ownerConfirmed || resolverUserId === actingUserId);
+    const processing = decision.status === "PROCESSING";
+    const attempt =
+      own && processing
+        ? await prisma.sokoBotDelegation.findUnique({
+            where: {
+              turnId_toolCallId: {
+                turnId: decision.turnId,
+                toolCallId: `decision:${decision.id}`,
+              },
+            },
+            select: { outcome: true },
+          })
+        : null;
+    if (!own || (attempt && attempt.outcome !== "failed"))
+      await requireResolverAccess(prisma);
+    if (!own || processing) requireRequestNetwork();
+  }
+  if (!accepted && decision.status !== "PENDING")
+    throw new SokoBotRuntimeValidationError("Pending decision not found");
   if (
     decision.status === "PENDING" &&
     decision.expiresAt.getTime() <= Date.now()
@@ -182,9 +264,6 @@ export async function prepareDecision(
     throw stale();
   }
   const decisionToolCallId = `decision:${decision.id}`;
-  const externalDecision =
-    decision.toolName === "hire_agent" ||
-    decision.toolName === "provide_job_input";
   const actionContext: SokoBotActionContext = {
     scope,
     provenance,
@@ -245,30 +324,31 @@ export async function prepareDecision(
     });
   };
 
-  const preprodHire =
-    scope.network === "preprod" && decision.toolName === "hire_agent";
-  async function requireHireAccess(db: Prisma.TransactionClient) {
+  async function requireSellerAccess(db: Prisma.TransactionClient) {
     await requirePreprodTurnMayProceed({ id: actionContext.turn.id }, { db });
     const member = actingMemberOf(actionContext);
-    const workspaceId = actionContext.turn.workspaceId;
-    const allowed = async (userId: string) =>
-      (await authorizedPreprodWorkspaces({ userId }, [workspaceId], db)).has(
-        workspaceId,
-      );
-    if (!(await allowed(member))) {
+    // Acting takes the member's own place in the Workspace, whatever their
+    // platform role.
+    const acts = await db.workspace.findFirst({
+      where: sokoBotWorkspaceAccessWhere(member, workspaceId),
+      select: { id: true },
+    });
+    if (!acts || !(await allowed(member, db))) {
       throw new DetachedNetworkRefusal(
         CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
       );
     }
-    if (
-      resolverUserId !== member &&
-      ownerConfirmed &&
-      (!resolverUserId || !(await allowed(resolverUserId)))
-    ) {
-      throw forbidden("You have no Preprod access in this workspace", {
-        kind: CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
-      });
-    }
+    if (resolverUserId === member || !ownerConfirmed) return;
+    await requireResolverAccess(db);
+    const answers = await findResolvableSokoBotDecision(
+      resolverUserId,
+      decisionId,
+      true,
+      true,
+      db,
+    );
+    if (!answers)
+      throw new SokoBotRuntimeValidationError("Pending decision not found");
   }
 
   let resumeProcessing = false;
@@ -300,6 +380,7 @@ export async function prepareDecision(
         const actingMember = actingMemberOf(actionContext);
         const outcome = await serializableTransaction(async (tx) => {
           await networkStamp(provenance, tx);
+          await requireResolverAccess(tx);
           const [snap] = await tx.$queryRaw<
             {
               outcome: string | null;
@@ -449,13 +530,11 @@ export async function prepareDecision(
           ? await scope.networkDb.jobInput.findUnique({
               where: {
                 eventId: proposal.eventId,
-                event: {
-                  jobId: proposal.jobId,
-                  job: {
-                    workspaceId: decision.workspaceId,
-                    ownerId: actingMemberOf(actionContext),
-                  },
-                },
+                event: decisionInputEvent(
+                  proposal.jobId,
+                  decision.workspaceId,
+                  actingMemberOf(actionContext),
+                ),
               },
               select: { id: true },
             })
@@ -481,6 +560,7 @@ export async function prepareDecision(
         const targetId = recoveredEntityId;
         const result = await serializableTransaction(async (tx) => {
           await networkStamp(provenance, tx);
+          await requireResolverAccess(tx);
           if (existingDelegation) {
             const sameJob =
               existingDelegation.jobId === null
@@ -603,31 +683,19 @@ export async function prepareDecision(
     );
   }
 
-  if (preprodHire) {
+  if (preprodSeller) {
     try {
-      await requireHireAccess(prisma);
-      if (requestScope && requestScope.network !== scope.network) {
-        throw forbidden("The approval must use the turn's Network", {
-          kind: CORE_API_ERROR_KINDS.NETWORK_MISMATCH,
-        });
-      }
+      await requireSellerAccess(prisma);
+      requireRequestNetwork();
     } catch (error) {
       if (!ownerConfirmed) await expireStaleDecision(decision.id);
       else await handleRefusal(error);
       throw error;
     }
-  } else if (scope.network === "preprod" && externalDecision) {
-    // Resolved inside its own turn, nobody would answer it later: it ends
-    // here. An owner's approval stays open for the seller ticket 30-4 adds.
-    if (!ownerConfirmed) await expireStaleDecision(decision.id);
-    // The scoped seller, payment and Job input path belongs to ticket 30.
-    throw serviceUnavailable("A new Preprod seller request is unavailable", {
-      reportToSentry: false,
-    });
   }
 
   // A fresh hire books a Mainnet Job. A confirming request must be able to use that Network too.
-  if (!preprodHire && decision.toolName === "hire_agent" && requestScope)
+  if (!preprodSeller && decision.toolName === "hire_agent" && requestScope)
     requireMainnetMasumiPayment(requestScope);
 
   if (!resumeProcessing) {
@@ -657,6 +725,6 @@ export async function prepareDecision(
     acknowledgeExternalReceipt,
     resumeProcessing,
     retryMarker,
-    requireHireAccess: preprodHire ? requireHireAccess : undefined,
+    requireSellerAccess: preprodSeller ? requireSellerAccess : undefined,
   };
 }

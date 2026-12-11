@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@sokosumi/database";
+import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import {
   afterAll,
@@ -21,6 +22,7 @@ import {
   retriedTransaction,
   serializableTransaction,
 } from "@/lib/db/transaction";
+import { requireSeoTaskStartBalance } from "@/lib/seo/analysis-price";
 import {
   requestSeoAnalysisSchema,
   type SeoActor,
@@ -357,7 +359,7 @@ describe.skipIf(!enabled)("concurrent SEO checks per audit", () => {
             Array<{ pid: number }>
           >`SELECT pg_backend_pid() AS pid`
         )[0].pid;
-        await tx.$queryRaw`SELECT id FROM "seo_audit" WHERE id=${auditId}::uuid`;
+        await tx.$queryRaw`SELECT id FROM ${sharedTable("seo_audit")} WHERE id=${auditId}::uuid`;
         if (attempt++ === 0) snapshot.resolve();
         return requestProjectSeoAnalysisInTransaction(actor, input, tx);
       }, "Retry check");
@@ -552,6 +554,40 @@ describe.skipIf(!enabled)("concurrent SEO checks per audit", () => {
       (await prisma.task.findUniqueOrThrow({ where: { id: releasedTaskId! } }))
         .status,
     ).toBe("READY");
+  });
+  it("refuses to reopen an automated check's Task while another check is open within its lease", async () => {
+    // A CMO rankings check: no schedule and no Soko Bot on its Task.
+    const automated = await requestProjectSeoAnalysis(
+      { ...actor, automated: true },
+      request(),
+    );
+    await prisma.task.update({
+      where: { id: automated.taskId! },
+      data: { status: "FAILED" },
+    });
+    const open = await requestProjectSeoAnalysis(actor, request());
+    const reopen = () =>
+      prisma.$transaction((tx) =>
+        applyGuardedTaskStatusUpdate({
+          tx,
+          taskId: automated.taskId!,
+          expectedStatus: "FAILED",
+          eventStatus: "READY",
+        }),
+      );
+    await expect(reopen()).rejects.toMatchObject({
+      status: 409,
+      cause: { kind: CORE_API_ERROR_KINDS.SEO_AUDIT_ACTIVE_CHECK },
+    });
+    await leaseExpired(open.taskId!);
+    await reopen();
+    // The stored mark stays out of the approved request the Task start compares.
+    const task = await prisma.task.findUniqueOrThrow({
+      where: { id: automated.taskId! },
+    });
+    await expect(
+      prisma.$transaction((tx) => requireSeoTaskStartBalance(tx, task)),
+    ).resolves.toBeUndefined();
   });
   it("releases a monitor Run past an open check whose Task left its lease", async () => {
     const stuck = await requestProjectSeoAnalysis(actor, request());
@@ -807,7 +843,7 @@ describe.skipIf(!enabled)("concurrent SEO checks per audit", () => {
     await prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`
-          SELECT id FROM project_seo_analysis WHERE id = ${check.id}::uuid FOR UPDATE
+          SELECT id FROM ${sharedTable("project_seo_analysis")} WHERE id = ${check.id}::uuid FOR UPDATE
         `;
         const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
           SELECT pg_backend_pid() AS pid
@@ -960,19 +996,19 @@ describe.skipIf(!enabled)("concurrent SEO checks per audit", () => {
           await prisma.$transaction([
             prisma.$executeRaw`SET LOCAL session_replication_role = replica`,
             prisma.$executeRaw`
-            INSERT INTO "Transaction" (id, amount, "updatedAt", "userId") VALUES (${debitId}, -1, now(), ${payer})
+            INSERT INTO ${netTable("mainnet", "Transaction")} (id, amount, "updatedAt", "userId") VALUES (${debitId}, -1, now(), ${payer})
           `,
           ]);
           await prisma.$executeRaw`
-          INSERT INTO "taskEvent" (id, "updatedAt", "taskId", cents, network)
+          INSERT INTO ${sharedTable("taskEvent")} (id, "updatedAt", "taskId", cents, network)
           VALUES (${eventId}, now(), ${taskId}, 1, 'mainnet')
         `;
           await prisma.$executeRaw`
-          INSERT INTO task_event_charge ("taskEventId", network, "transactionId") VALUES (${eventId}, 'mainnet', ${debitId})
+          INSERT INTO ${netTable("mainnet", "task_event_charge")} ("taskEventId", network, "transactionId") VALUES (${eventId}, 'mainnet', ${debitId})
         `;
         } else {
           await prisma.$executeRaw`
-          INSERT INTO "taskEvent" (id, "updatedAt", "taskId", "userId", comment)
+          INSERT INTO ${sharedTable("taskEvent")} (id, "updatedAt", "taskId", "userId", comment)
           VALUES (${eventId}, now(), ${taskId}, ${payer}, 'Comment')
         `;
         }
@@ -985,7 +1021,7 @@ describe.skipIf(!enabled)("concurrent SEO checks per audit", () => {
       const gate = prisma.$transaction(
         async (tx) => {
           await tx.$queryRaw`
-          SELECT id FROM history WHERE kind = 'TASK' AND "entityId" = ${tasks.get("M")!.id} FOR NO KEY UPDATE
+          SELECT id FROM ${sharedTable("history")} WHERE kind = 'TASK' AND "entityId" = ${tasks.get("M")!.id} FOR NO KEY UPDATE
         `;
           [{ pid: gatePid }] = await tx.$queryRaw<{ pid: number }[]>`
           SELECT pg_backend_pid() AS pid
@@ -1009,7 +1045,8 @@ describe.skipIf(!enabled)("concurrent SEO checks per audit", () => {
               projectIds: [],
               sokoBotIds: [],
             });
-          else await tx.$executeRaw`DELETE FROM "user" WHERE id = ${payer}`;
+          else
+            await tx.$executeRaw`DELETE FROM ${sharedTable("user")} WHERE id = ${payer}`;
         },
         { timeout: 10_000 },
       );
@@ -1032,7 +1069,7 @@ describe.skipIf(!enabled)("concurrent SEO checks per audit", () => {
         await gate;
       }
       const [swept, deleted] = await Promise.allSettled([run.sweep, deletion]);
-      await prisma.$executeRaw`DELETE FROM "Transaction" WHERE "userId" = ${payer}`;
+      await prisma.$executeRaw`DELETE FROM ${netTable("mainnet", "Transaction")} WHERE "userId" = ${payer}`;
       await prisma.user.deleteMany({ where: { id: payer } });
       expect(run.waiting).toBe(false);
       expect(swept).toEqual({ status: "fulfilled", value: 2 });

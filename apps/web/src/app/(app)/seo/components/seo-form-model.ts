@@ -6,6 +6,7 @@ import type {
 import {
   normalizeWebsiteUrl,
   SEO_FULL_AUDIT_MAX_SECONDS,
+  seoAuditSiteHost,
   seoMaxCredits,
 } from "@sokosumi/utils";
 import type { SeoCommand } from "@/lib/actions/seo/types";
@@ -84,7 +85,7 @@ export function allowedSeoAnalysisKinds(
   const hosts = new Set(
     workspace.pages
       .filter((page) => pageIds.has(page.id))
-      .map((page) => new URL(page.url).host),
+      .map((page) => seoAuditSiteHost(page.url) ?? new URL(page.url).host),
   );
   return SEO_ANALYSIS_KINDS.filter((kind) =>
     kind === "audit_full"

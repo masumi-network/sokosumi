@@ -14,7 +14,7 @@ if (process.env.CI !== undefined)
 if (process.env.RECORD_BASE !== "1")
   throw new Error("Set RECORD_BASE=1 to replace a recorded parity fixture.");
 const file = process.argv[2];
-if (process.argv.length !== 3 || !files.includes(file))
+if (process.argv.length !== 3 || !Object.hasOwn(files, file))
   throw new Error(
     "Pass exactly one complete src/...postgres.test.ts path listed in src/test/parity-baseline-files.json.",
   );
@@ -123,6 +123,12 @@ try {
     (path) =>
       !beforeFixtures.get(path)?.equals(readFileSync(resolve(core, path))),
   );
+  const fixtures: Record<string, readonly string[]> = files;
+  const unlisted = written.filter((path) => !fixtures[file].includes(path));
+  if (unlisted.length)
+    throw new Error(
+      `List these fixtures for ${file} in src/test/parity-baseline-files.json: ${unlisted.join(", ")}`,
+    );
   if (written.length)
     run(
       "pnpm",

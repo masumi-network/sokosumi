@@ -100,7 +100,9 @@ describe("listTaskAssigneeOptions", () => {
   });
 
   it("reuses members already loaded by the Tasks page", async () => {
-    const options = await listTaskAssigneeOptions("org-1", [MEMBER_OPTION]);
+    const options = await listTaskAssigneeOptions("org-1", {
+      members: [MEMBER_OPTION],
+    });
 
     expect(listTaskAssigneeMemberOptionsMock).not.toHaveBeenCalled();
     expect(options.map((option) => option.id)).toEqual([

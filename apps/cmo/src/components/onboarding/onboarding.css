@@ -1,9 +1,8 @@
 /*
- * First run, four steps. Each is one centred column that Cuso leads: him,
- * what he says, the one thing to do, then the details folded into rows.
- * Follows design-system.md: a thick ink line on what you act on, hard
- * shadows under buttons and the card in focus, Iris for now. Tokens only;
- * they come from globals.css.
+ * First run, five steps. Headerless centred column that Cuso leads: animated
+ * Cuso, what he says, the one thing to do, then details in clean 1px cards and
+ * folds. Buttons keep the crisp Iris shadow; inputs and cards stay calm on 1px
+ * hairlines with zero heavy ink shadows. Tokens only; they come from globals.css.
  */
 body:has(.ob) .site-header {
   display: none;
@@ -23,41 +22,59 @@ body:has(.ob) .site-header {
   line-height: 1.125rem;
 }
 
+/* Thin-line clean surfaces across every onboarding page until the dashboard. */
+.ob .card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.ob input:not([type="radio"], [type="checkbox"], [type="range"]),
+.ob textarea {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: none;
+  transition: border-color 120ms;
+}
+
+.ob input:not([type="radio"], [type="checkbox"], [type="range"]):hover,
+.ob textarea:hover {
+  border-color: var(--control-line-strong);
+}
+
+/* Composite inputs (EUR 200 a month) draw one outer border on their wrapper. */
+.ob .sc-budget-form .sc-budget-input input,
+.ob .sc-budget-form .sc-budget-input input:hover {
+  border: 0;
+  border-radius: 0;
+  background: var(--clear);
+}
+
+.ob [role="alert"] {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
 body:has(.cookie-panel) .ob {
   min-height: 0;
 }
 
 /* Keep Step 1 URL input and Start reading completely clear above the cookie bar. */
 body:has(.cookie-panel) .ob-main:has(> .ob-hire) {
-  padding-top: 8px;
+  padding-top: 16px;
   padding-bottom: 16px;
 }
 
 body:has(.cookie-panel) .ob-hire {
-  gap: 12px;
+  gap: 14px;
 }
 
-body:has(.cookie-panel) .ob-hire .ob-stage {
-  height: 220px;
-  margin: 0;
-}
-
-/* ── Header: logo, four step markers, the site ── */
-.ob-top {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 16px;
-  padding: 14px 32px;
-  border-bottom: var(--line-width) solid var(--line);
-  background: var(--background);
-}
-
+/* ── Quiet footer step markers and account menu (no top header bar) ── */
 .ob-steps {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 4px;
   margin: 0;
   padding: 0;
@@ -69,20 +86,19 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 12px;
-  border: var(--line-width-small) solid var(--clear);
-  border-radius: var(--radius-pill);
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--clear);
+  border-radius: var(--radius);
   background: none;
   color: var(--muted);
   font: inherit;
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
-/* A step to go back to is a link among labels: its name underlined, no
-   line and no shadow. A shadowed pill beside the current step read as a
-   second, heavier "current", and its shadow ran under its neighbour. */
+/* A step to go back to is a quiet link among labels: its name underlined, no
+   line and no shadow. */
 .ob-step > button {
   cursor: pointer;
   transition: background-color 150ms;
@@ -102,8 +118,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   outline-offset: 2px;
 }
 
-/* Done and to come are the same plain label: a tick and the text colour,
-   or a number and the muted one. Only the current step is filled. */
+/* Done and to come are plain labels; only the current step draws its crisp pill. */
 .ob-step.done > span,
 .ob-step.done > button {
   color: var(--foreground);
@@ -112,8 +127,9 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 .ob-step.now > span,
 .ob-step.now > button {
   border-color: var(--line);
-  background: var(--primary);
-  color: var(--primary-foreground);
+  background: var(--surface);
+  color: var(--foreground);
+  font-weight: 600;
 }
 
 .ob-who {
@@ -123,7 +139,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   min-width: 0;
 }
 
-/* The account menu's button: a small action button on the Iris shadow. */
+/* The account menu's button: quiet thin-line pill in the onboarding footer. */
 .ob-who-button {
   display: flex;
   align-items: center;
@@ -131,27 +147,30 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   min-width: 0;
   height: 32px;
   padding: 0 12px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-button);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--card);
-  box-shadow: var(--shadow-button);
-  color: var(--foreground);
+  box-shadow: none;
+  color: var(--muted);
   font: inherit;
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
+  transition:
+    background-color 120ms,
+    border-color 120ms,
+    color 120ms;
 }
 
-.ob-who-button:hover,
+.ob-who-button:hover:not(:disabled),
 .ob-who-button[aria-expanded="true"] {
-  border-color: var(--control-line-strong);
+  border-color: var(--line);
   background: var(--surface);
+  color: var(--foreground);
 }
 
-.ob-who-button:active {
-  transform: translate(var(--offset-button), var(--offset-button));
-  box-shadow: none;
-  background: var(--border);
+.ob-who-button:active:not(:disabled) {
+  background: var(--press);
 }
 
 .ob-who-button:focus-visible,
@@ -167,10 +186,18 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   z-index: 20;
   min-width: 180px;
   padding: 4px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--card);
-  box-shadow: var(--shadow);
+}
+
+/* In the onboarding footer the menu opens upward so it never clips off screen. */
+.ob-foot .ob-who-menu {
+  top: auto;
+  bottom: calc(100% + 6px);
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 .ob-who-item {
@@ -180,7 +207,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   width: 100%;
   padding: 8px 10px;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: none;
   color: var(--foreground);
   font: inherit;
@@ -194,7 +221,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   padding: 8px 10px;
 }
 
-.ob-who-item:hover {
+.ob-who-item:hover:not(:disabled) {
   background: var(--surface);
 }
 
@@ -207,9 +234,14 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 .ob-main {
   flex: 1;
   width: 100%;
-  padding: 16px 32px 32px;
-  /* The hire labels hang over the stage; a phone cuts them at its edge. */
+  padding: 40px 32px 32px;
   overflow-x: clip;
+}
+
+.ob-main-centered {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 /* One column. Each piece settles in after the one above it. */
@@ -224,6 +256,10 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 
 .ob-main > .ob-hire {
   --ob-col: 820px;
+}
+
+.ob-main > .ob-plan {
+  --ob-col: 920px;
 }
 
 .ob-main > .ob-checkout {
@@ -290,28 +326,31 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 
 .ob-lead .cuso-avatar,
 .ob-scene {
-  margin-bottom: 12px;
+  margin-bottom: 4px;
 }
 
-/* A step's scene, framed like the hire hero. */
+/* A step's scene: animated Cuso open on the canvas, status pill and bar underneath. */
 .ob-scene {
-  position: relative;
-  width: 220px;
-  height: 280px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
 }
 
-/* What he is doing now, over the panel's lower edge. */
+/* What he is doing now: calm pill underneath Cuso. */
 .ob-scene-now {
-  bottom: 32px;
-  left: 50%;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  max-width: 280px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 0.875rem;
-  transform: translateX(-50%) rotate(-2deg);
+  max-width: 300px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .ob-scene-now .ob-box-dot {
@@ -325,27 +364,22 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   text-overflow: ellipsis;
 }
 
-/* A label on the stage: he stands above it, so it never covers him. */
-.ob-scene:has(.ob-scene-now) .ob-stage-art {
-  padding-bottom: 72px;
-}
-
 /* He needs the owner: the label calls out on Iris. */
 .ob-scene-call {
+  border-color: var(--line);
   background: var(--primary);
   color: var(--primary-foreground);
+  font-weight: 600;
 }
 
-/* The wait: a short ink run along a card track, over and over. */
+/* The wait: a short ink run along a thin track, over and over. */
 .ob-scene-bar {
-  position: absolute;
-  right: 16px;
-  bottom: 12px;
-  left: 16px;
-  height: 4px;
+  position: relative;
+  width: 160px;
+  height: 3px;
   overflow: hidden;
-  border-radius: var(--radius-mark);
-  background: var(--card);
+  border-radius: var(--radius);
+  background: var(--border);
 }
 
 .ob-scene-bar::after {
@@ -363,20 +397,8 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* He pops in, then keeps breathing, so the screen never sits still. */
-  .ob-lead .cuso-avatar {
-    animation:
-      ob-cuso-in 600ms var(--ob-pop) backwards,
-      ob-cuso-idle 3.2s ease-in-out 600ms infinite alternate;
-  }
-
-  /* The scene's clip moves on its own; the panel only pops in. */
-  .ob-scene {
-    animation: ob-cuso-in 600ms var(--ob-pop) backwards;
-  }
-
   .ob-scene-now {
-    animation: ob-now-in 400ms var(--ob-pop) backwards;
+    animation: ob-fade 250ms var(--ob-settle) backwards;
   }
 
   .ob-scene-now .ob-box-dot {
@@ -385,13 +407,6 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 
   .ob-scene-bar::after {
     animation: ob-scene-run 1.6s ease-in-out infinite;
-  }
-}
-
-@keyframes ob-now-in {
-  from {
-    opacity: 0;
-    transform: translateX(-50%) translateY(12px) rotate(-2deg) scale(0.6);
   }
 }
 
@@ -405,23 +420,10 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   }
 }
 
-@keyframes ob-cuso-in {
-  from {
-    opacity: 0;
-    transform: scale(0.6) rotate(-8deg);
-  }
-}
-
-@keyframes ob-cuso-idle {
-  to {
-    transform: translateY(-6px) rotate(1.5deg);
-  }
-}
-
 /* A fold: one row that opens to its details. */
 .ob-fold {
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -431,7 +433,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   gap: 12px;
   min-height: 56px;
   padding: 0 20px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   color: var(--muted);
   cursor: pointer;
   list-style: none;
@@ -513,6 +515,17 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   max-width: 320px;
 }
 
+/* Screens with a sticky action bar dock flush onto the footer hairline so
+   whitespace sits below the footer divider rather than trapped between lines. */
+.ob-main:has(.ob-bar) {
+  padding-bottom: 0;
+}
+
+.ob-main:has(.ob-bar) + .ob-foot {
+  padding-top: 36px;
+  padding-bottom: 56px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ob-fold > summary::after,
   .ob-plan-option {
@@ -524,24 +537,35 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 0 32px 32px;
+  gap: 12px;
+  padding: 20px 32px 28px;
+  border-top: 1px solid var(--border);
   text-align: center;
+}
+
+.ob-foot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
 }
 
 /* ── Type ── */
 .ob-display {
+  font-family: var(--font-display);
   font-size: clamp(2.25rem, 6vw, 4.5rem);
-  line-height: 1;
-  font-weight: 600;
+  line-height: 1.08;
+  font-weight: 400;
   letter-spacing: var(--tracking-heading);
   text-wrap: balance;
 }
 
 .ob-h1 {
+  font-family: var(--font-display);
   font-size: 2.25rem;
-  line-height: 2.375rem;
-  font-weight: 600;
+  line-height: 1.12;
+  font-weight: 400;
   letter-spacing: var(--tracking-heading);
 }
 
@@ -618,8 +642,8 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   width: 100%;
   min-height: 44px;
   padding: 10px 14px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--card);
   color: var(--foreground);
   font: inherit;
@@ -671,7 +695,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   place-items: center;
   width: 20px;
   height: 20px;
-  border: var(--line-width-small) solid var(--border);
+  border: var(--line-width) solid var(--border);
   border-radius: var(--radius-mark);
   color: var(--primary-foreground);
 }
@@ -682,7 +706,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 }
 
 .working > .ob-box {
-  border: var(--line-width-small) dashed var(--line);
+  border: var(--line-width) dashed var(--line);
 }
 
 .ob-box-dot {
@@ -718,7 +742,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   gap: 8px;
   padding: 12px;
   border: 1px dashed var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
 }
 
 .ob-skeleton span {
@@ -736,7 +760,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   display: grid;
   gap: 16px;
   padding: 24px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--foreground);
   color: var(--background);
 }
@@ -820,8 +844,8 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   display: grid;
   gap: 1px;
   overflow: hidden;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--border);
 }
 
@@ -841,14 +865,14 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   transition: background-color 150ms;
 }
 
-.ob-tile:hover,
+.ob-tile:hover:not(:disabled),
 .ob-tile.open {
   background: var(--card);
 }
 
 /* Pressed, the row answers before the sheet does. */
-.ob-tile:active {
-  background: var(--border);
+.ob-tile:active:not(:disabled) {
+  background: var(--press);
 }
 
 .ob-tile:focus-visible {
@@ -934,7 +958,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   margin: 0 auto;
   padding: 20px;
   overflow-y: auto;
-  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  border-radius: var(--radius) var(--radius) 0 0;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -970,28 +994,35 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   place-items: center;
   width: 40px;
   height: 40px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-button);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--card);
   box-shadow: var(--shadow-button);
   color: var(--foreground);
   cursor: pointer;
 }
 
-.ob-side-close:hover {
+.ob-side-close:hover:not(:disabled) {
   border-color: var(--control-line-strong);
   background: var(--surface);
 }
 
-.ob-side-close:active {
-  transform: translate(var(--offset-button), var(--offset-button));
+.ob-side-close:active:not(:disabled) {
+  transform: translate(var(--offset), var(--offset));
   box-shadow: none;
-  background: var(--border);
+  background: var(--press);
 }
 
 .ob-side-close:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: 3px;
+}
+
+.ob-side-close:disabled {
+  opacity: 0.35;
+  box-shadow: none;
+  transform: none;
+  cursor: not-allowed;
 }
 
 .ob-side-body {
@@ -1050,10 +1081,11 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   flex: 1;
   min-width: 0;
   min-height: 44px;
-  padding: 0 16px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-control);
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--card);
+  box-shadow: none;
   color: var(--foreground);
   font: inherit;
   font-size: 1rem;
@@ -1093,9 +1125,9 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 
 .ob-progress li {
   flex: 1;
-  height: 10px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-pill);
+  height: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
 }
 
 .ob-progress li.done {
@@ -1139,10 +1171,11 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 
 .ob-question-details {
   min-height: 44px;
-  padding: 0 16px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-control);
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--card);
+  box-shadow: none;
   color: var(--foreground);
   font: inherit;
   font-size: 1rem;
@@ -1185,88 +1218,40 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   flex: 1 1 220px;
 }
 
-/* Cuso on his Iris stage; the labels hang over its edges. */
-.ob-stage {
-  position: relative;
-  width: 260px;
-  height: 320px;
-  margin: 8px 0;
-}
-
-.ob-stage-art {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
-  padding: 20px 16px 16px;
-  background: var(--primary-hover);
-  object-fit: contain;
-  object-position: 50% 100%;
-}
-
-.ob-tilt {
-  position: absolute;
-  padding: 6px 12px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--card);
-  color: var(--foreground);
+.ob-hire-lead {
+  max-width: 46ch;
   font-size: 1rem;
-  font-weight: 600;
-  white-space: nowrap;
+  line-height: 1.5rem;
 }
 
-.ob-tilt-ink {
-  background: var(--foreground);
-  color: var(--background);
+/* Quiet capability pills under the hire intro: wrap cleanly on any screen. */
+.ob-hire-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.ob-tilt-a {
-  top: 24px;
-  right: 82%;
-  transform: rotate(-4deg);
+.ob-hire-pills li {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
 }
 
-.ob-tilt-b {
-  left: 80%;
-  top: 40%;
-  transform: rotate(3deg);
+.ob-hire .field {
+  margin-top: 8px;
 }
 
-.ob-tilt-c {
-  bottom: 28px;
-  right: 76%;
-  transform: rotate(-2deg);
-}
-
-/*
- * The hire labels pop in one after another: the one entrance longer than
- * 150ms; transform only, and none under reduced motion.
- */
-@media (prefers-reduced-motion: no-preference) {
-  .ob-stage .ob-tilt {
-    animation: ob-announce 500ms cubic-bezier(0.45, 0, 0.3, 1.3) backwards;
-  }
-
-  .ob-stage .ob-tilt-a {
-    animation-delay: 0.3s;
-  }
-
-  .ob-stage .ob-tilt-b {
-    animation-delay: 0.6s;
-  }
-
-  .ob-stage .ob-tilt-c {
-    animation-delay: 0.9s;
-  }
-}
-
-@keyframes ob-announce {
-  from {
-    scale: 0;
-  }
+.ob-hire .field label {
+  font-size: 0.875rem;
+  font-weight: 500;
 }
 
 /* Reading and asking: the read, then the one question, then what he found. */
@@ -1293,7 +1278,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 
 .ob-brand .ob-hero-row .card,
 .ob-plan .ob-checks {
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
   box-shadow: none;
 }
@@ -1362,8 +1347,8 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   width: 100%;
   min-height: 56px;
   padding: 0 20px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--muted);
   font: inherit;
@@ -1404,8 +1389,8 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   transform: rotate(-135deg);
 }
 
-.ob-fullplan-head button:active {
-  background: var(--border);
+.ob-fullplan-head button:active:not(:disabled) {
+  background: var(--press);
 }
 
 .ob-fullplan-head button:focus-visible {
@@ -1440,7 +1425,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   display: grid;
   gap: 8px;
   padding: 16px;
-  border-color: var(--line);
+  border-color: var(--border);
 }
 
 .ob-change label {
@@ -1468,8 +1453,8 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   justify-items: center;
   gap: 8px;
   padding: 32px 16px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--surface);
   text-align: center;
 }
@@ -1485,7 +1470,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   display: grid;
   gap: 1px;
   overflow: hidden;
-  border: var(--line-width) solid var(--line);
+  border: 1px solid var(--border);
   background: var(--border);
 }
 
@@ -1539,8 +1524,8 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 
 .ob-tabpanel {
   padding: 24px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -1582,7 +1567,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 /* The calendar */
 .ob-weeks {
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   overflow: hidden;
 }
 
@@ -1724,7 +1709,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   margin-bottom: 16px;
   padding: 16px;
   border: 1px dashed var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--card);
 }
 
@@ -1759,7 +1744,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   display: grid;
   gap: 4px;
   padding: 16px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -1813,7 +1798,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   width: 36px;
   height: 36px;
   margin-bottom: 8px;
-  border: var(--line-width-small) solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 50%;
   background: var(--card);
 }
@@ -1897,12 +1882,16 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   max-width: 640px;
 }
 
-/* The plans side by side, so their prices compare at a glance. */
+/* The plans side by side in a grey tray, matching cmo.xyz/pricing. */
 .ob-checkout > .ob-plan-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 20px;
   margin-top: 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 
 /* The month's networks as their marks, under the lead. */
@@ -1933,11 +1922,83 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 /* The yearly saving as a count pill: ink with inverted text. */
 .ob-save {
   padding: 2px 8px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--strip);
   color: var(--strip-foreground);
   font-size: 0.75rem;
   font-weight: 600;
+}
+
+.ob-save-vip {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* Lightweight VIP/referral offer note above the billing toggle (no outer capsule). */
+.ob-vip-banner {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+.ob-vip-badge {
+  padding: 2px 9px;
+  border-radius: var(--radius);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.ob-vip-note {
+  color: var(--muted);
+}
+
+.ob-plan-strike {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+  font-weight: 500;
+  text-decoration-thickness: 2px;
+}
+
+.ob-value-cut {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.ob-price-zero {
+  font-family: var(--font-display);
+  font-size: 2.25rem;
+  line-height: 1.05;
+  font-weight: 400;
+  letter-spacing: var(--tracking-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.ob-plan-price .ob-value {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.ob-price-period {
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 700;
 }
 
 /* Sits on the card's top edge, so the plans' names stay in line. */
@@ -1951,16 +2012,15 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   top: -12px;
   left: 20px;
   padding: 2px 10px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--primary);
   color: var(--primary-foreground);
   font-size: 0.75rem;
   font-weight: 600;
 }
 
-.ob-checkout .legal-notice,
-.ob-credits-buy {
+.ob-checkout .legal-notice {
   text-align: center;
 }
 
@@ -1990,7 +2050,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   width: 100%;
   margin: 0;
   padding: 0 0 0 16px;
-  border-left: var(--line-width) solid var(--line);
+  border-left: 1px solid var(--line);
 }
 
 .ob-quote blockquote {
@@ -2072,14 +2132,19 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 }
 
 /* A plan is a picker: no shadow; hover and the picked one draw the strong line and the tint. */
-.ob-plan-option:hover {
+.ob-plan-option:hover:not(:disabled) {
   border-color: var(--control-line-strong);
   background: var(--surface);
 }
 
-.ob-plan-option:active {
+.ob-plan-option:active:not(:disabled) {
   transform: translate(1px, 1px);
-  background: var(--border);
+  background: var(--press);
+}
+
+.ob-plan-option:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .ob-plan-head {
@@ -2102,11 +2167,39 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   font-weight: 600;
 }
 
+.ob-plan-desc {
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
 .ob-plan-includes {
   display: grid;
   gap: 8px;
   padding-top: 16px;
   border-top: 1px solid var(--border);
+}
+
+.ob-plan-features {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.ob-plan-feature {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
+  color: var(--muted);
+}
+
+.ob-plan-feature > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--foreground);
 }
 
 .ob-plan-posts {
@@ -2126,9 +2219,11 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 }
 
 .ob-plan-name {
+  font-family: var(--font-display);
   font-size: 1rem;
   line-height: 1.25rem;
-  font-weight: 600;
+  font-weight: 400;
+  letter-spacing: -0.02em;
 }
 
 /* Keep all three plan cards equal width on desktop. */
@@ -2192,7 +2287,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 .ob-plan-frame {
   padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--card);
   color: var(--foreground);
   font-size: 0.75rem;
@@ -2298,17 +2393,13 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 }
 
 .ob-celebration {
+  display: grid;
+  place-items: center;
   width: 100%;
-  aspect-ratio: 1;
-  border-color: var(--line);
-  background: var(--primary-hover);
-}
-
-.ob-celebration img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 
 .ob-summary {
@@ -2339,15 +2430,8 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 
 /* ── Small screens: one column, labels only on the current step, sheet ── */
 @media (max-width: 768px) {
-  .ob-top {
-    grid-template-columns: auto 1fr;
-    padding: 12px 16px;
-  }
-
   .ob-steps {
-    order: 3;
-    grid-column: 1 / -1;
-    justify-content: space-between;
+    justify-content: center;
   }
 
   /* Without its underlined name, a step to go back to stands on the panel
@@ -2367,52 +2451,22 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   }
 
   .ob-main {
-    padding: 16px 16px 48px;
+    padding: 24px 16px 40px;
   }
 
   .ob-foot {
-    padding: 0 16px 24px;
+    padding: 16px 16px 24px;
   }
 
   .ob {
     --ob-wide: 100%;
   }
 
-  /* The labels would hang off a phone; they stack over the stage's edge. */
-  .ob-stage {
-    width: 200px;
-    height: 250px;
-  }
-
-  body:has(.cookie-panel) .ob-hire .ob-stage {
-    height: 164px;
-  }
-
-  .ob-tilt {
-    font-size: 0.875rem;
-  }
-
-  .ob-tilt-a {
-    right: 58%;
-  }
-
-  /*
-   * Its right edge keeps the screen's 16px gutter, whatever the width, and
-   * it sits above Cuso's face rather than across it.
-   */
-  .ob-tilt-b {
-    top: 20%;
-    left: auto;
-    right: calc(16px - (100vw - 200px) / 2);
-  }
-
-  .ob-tilt-c {
-    right: 46%;
-  }
-
   .ob-lead .cuso-avatar,
-  .ob-scene {
-    zoom: 0.75;
+  .ob-lead .ob-subscribe-cuso,
+  .ob-scene .cuso-video-stage,
+  .ob-hire-cuso {
+    zoom: 0.8;
   }
 
   /* A screen's own buttons span the width on a phone. */
@@ -2528,9 +2582,10 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 /* The goal is the headline: short, two lines at most; the sentence under it. */
 /* The goal always reads in full: NMKR's ended "start their first Studi…" on a phone. */
 .ob-goal-headline {
+  font-family: var(--font-display);
   font-size: 2.25rem;
-  line-height: 2.375rem;
-  font-weight: 600;
+  line-height: 1.12;
+  font-weight: 400;
   letter-spacing: var(--tracking-heading);
   overflow-wrap: break-word;
   text-wrap: balance;
@@ -2584,7 +2639,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   width: 40px;
   height: 40px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
 }
 
 .ob-look-fonts {
@@ -2618,7 +2673,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   aspect-ratio: 16 / 10;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 

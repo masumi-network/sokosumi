@@ -125,13 +125,19 @@ describe("colours", () => {
 const BRAND_FONT_SAMPLE = "components/onboarding/brand-look.tsx";
 
 describe("typeface", () => {
-  it("sets the face only through --font-sans (PP Mori)", () => {
+  it("sets faces only through --font-sans (Inter) and --font-display (Dela Gothic One)", () => {
     const stylesheet = FILES.find((file) => file.rel === STYLESHEET);
-    const literalFamilies = (stylesheet?.lines ?? [])
-      .map((line, index) => ({ line, index }))
-      .filter(({ line }) => !isComment(line) && /font-family\s*:/.test(line))
-      .filter(({ line }) => !/font-family\s*:\s*var\(--font-sans\)/.test(line))
-      .map(({ line, index }) => `${STYLESHEET}:${index + 1}: ${line.trim()}`);
+    const cssFiles = STYLED.filter((file) => file.rel.endsWith(".css"));
+    const literalFamilies = cssFiles.flatMap((file) =>
+      file.lines
+        .map((line, index) => ({ line, index }))
+        .filter(({ line }) => !isComment(line) && /font-family\s*:/.test(line))
+        .filter(
+          ({ line }) =>
+            !/font-family\s*:\s*var\(--font-(?:sans|display)\)/.test(line),
+        )
+        .map(({ line, index }) => `${file.rel}:${index + 1}: ${line.trim()}`),
+    );
 
     // One exception: the Brand Brain names the brand's own fonts in those
     // fonts. That is the brand's look shown as content, not the app's face.
@@ -140,7 +146,8 @@ describe("typeface", () => {
       /\bfontFamily\s*:/,
     );
 
-    expect(stylesheet?.text).toMatch(/--font-sans:\s*var\(--font-mori\)/);
+    expect(stylesheet?.text).toMatch(/--font-display:\s*var\(--font-dela\)/);
+    expect(stylesheet?.text).toMatch(/--font-sans:\s*var\(--font-inter\)/);
     expect([...literalFamilies, ...inSource]).toEqual([]);
   });
 });
@@ -222,8 +229,7 @@ const SHADOW_OK =
 const BLUR = /\bblur\(|backdrop-filter|\bbackdropFilter/;
 const RADIUS_DECLARATION =
   /\b(?:border(?:-[a-z]+)*-radius|border(?:[A-Z][a-z]+)*Radius)\s*:\s*["'`]?([^;"'`}]*)/;
-const RADIUS_OK =
-  /^(?:var\(--radius-(?:button|mark|control|card|pill)\)|50%|0|inherit)$/;
+const RADIUS_OK = /^(?:var\(--radius(?:-mark)?\)|50%|0|inherit)$/;
 const IRIS_TEXT =
   /(?<![\w-])(?:color|stroke|text-decoration-color|border[\w-]*|outline[\w-]*|borderColor|outlineColor)\s*:[^;]*var\(--(?:primary(?:-hover)?|iris)\)/;
 const SIGNAL_TEXT = /(?<![\w-])(?:color|stroke)\s*:[^;]*var\(--(?:ok|warn)\)/;
@@ -269,8 +275,8 @@ function badRadius(line: string): boolean {
 }
 
 /**
- * A stroke is the 1px hairline or one of the line-width tokens
- * (design-system.md, rule 1): pill 2px, thick 3px, hero 4px. A literal border
+ * A stroke is the 1px hairline or the line-width token (design-system.md,
+ * rule 1), 1px since the brand guide's thin line system. A literal border
  * wider than the hairline, anywhere, including the drawings of networks' UIs,
  * breaks the system; focus rings are outlines, not borders, and stay 2px for
  * keyboard users.
@@ -286,20 +292,13 @@ function thickBorder(line: string): boolean {
 
 /** The values design-system.md names, read from the `:root` block. */
 const TOKENS: Record<string, string> = {
-  "--line-width": "3px",
-  "--line-width-small": "2px",
-  "--offset": "4px",
-  "--offset-big": "6px",
-  "--shadow": "var(--offset) var(--offset) 0 var(--line)",
-  "--shadow-big": "var(--offset-big) var(--offset-big) 0 var(--line)",
+  "--line-width": "1px",
+  "--offset": "3px",
+  "--shadow": "var(--offset) var(--offset) 0 var(--here)",
   "--iris": "#ff51ff",
-  "--offset-button": "3px",
-  "--shadow-button": "var(--offset-button) var(--offset-button) 0 var(--iris)",
-  "--radius-button": "6px",
-  "--radius-mark": "8px",
-  "--radius-control": "12px",
-  "--radius-card": "20px",
-  "--radius-pill": "999px",
+  "--shadow-button": "var(--offset) var(--offset) 0 var(--iris)",
+  "--radius": "6px",
+  "--radius-mark": "4px",
   "--tracking-heading": "-0.03em",
 };
 
@@ -469,14 +468,12 @@ function shadowedPickers(css: string): string[] {
     );
 }
 
-/** An action button sunk into its shadow on the press tint. */
+/** An action button sunk into its shadow on the opaque press tint. */
 function pressedIn(body: string): boolean {
   return (
-    /transform:\s*translate\(var\(--offset-button\), var\(--offset-button\)\)/.test(
-      body,
-    ) &&
+    /transform:\s*translate\(var\(--offset\), var\(--offset\)\)/.test(body) &&
     /box-shadow:\s*none/.test(body) &&
-    /background:\s*var\(--border\)/.test(body)
+    /background:\s*var\(--press\)/.test(body)
   );
 }
 
@@ -517,21 +514,17 @@ describe("buttons act, pickers pick", () => {
         /box-shadow:\s*var\(--shadow-button\)/,
       );
     }
-    expect(rule(".button")).toMatch(
-      /border:\s*1px solid var\(--control-line\)/,
-    );
-    expect(rule(".button")).toMatch(/border-radius:\s*var\(--radius-button\)/);
+    expect(rule(".button")).toMatch(/border:\s*1px solid var\(--line\)/);
+    expect(rule(".button")).toMatch(/border-radius:\s*var\(--radius\)/);
     expect(rule(".button")).toMatch(/background:\s*var\(--card\)/);
   });
 
   it("sinks a pressed button into its shadow and drops it when disabled", () => {
     expect(rule(".button:active:not(:disabled)")).toMatch(
-      /transform:\s*translate\(var\(--offset-button\), var\(--offset-button\)\)/,
+      /transform:\s*translate\(var\(--offset\), var\(--offset\)\)/,
     );
     expect(rule(".button:active:not(:disabled)")).toMatch(/box-shadow:\s*none/);
-    expect(rule(".button:disabled:not(.button-ghost)")).toMatch(
-      /opacity:\s*0\.35/,
-    );
+    expect(rule(".button:disabled")).toMatch(/opacity:\s*0\.35/);
     expect(rule(".button:disabled:not(.button-ghost)")).toMatch(
       /box-shadow:\s*none/,
     );
@@ -553,10 +546,10 @@ describe("buttons act, pickers pick", () => {
     // An answer already given stays pressed in, on a white or a grey row.
     const answered = rule('.button[aria-pressed="true"]:not(.button-ghost)');
     expect(answered).toMatch(
-      /transform:\s*translate\(var\(--offset-button\), var\(--offset-button\)\)/,
+      /transform:\s*translate\(var\(--offset\), var\(--offset\)\)/,
     );
     expect(answered).toMatch(/box-shadow:\s*none/);
-    expect(answered).toMatch(/background:\s*var\(--border\)/);
+    expect(answered).toMatch(/background:\s*var\(--press\)/);
   });
 
   it("keeps the step bar calm: no step casts a shadow or draws a line of its own but the current one", () => {
@@ -616,12 +609,12 @@ describe("buttons act, pickers pick", () => {
     ).toEqual([]);
     expect(
       offLookPicks(
-        '.button[aria-pressed="true"]:not(.button-ghost) { transform: translate(var(--offset-button), var(--offset-button)); box-shadow: none; background: var(--border); }',
+        '.button[aria-pressed="true"]:not(.button-ghost) { transform: translate(var(--offset), var(--offset)); box-shadow: none; background: var(--press); }',
       ),
     ).toEqual([]);
     expect(
       offLookPicks(
-        '.button[aria-pressed="true"]:not(.button-ghost) { background: var(--border); }',
+        '.button[aria-pressed="true"]:not(.button-ghost) { background: var(--press); }',
       ),
     ).toEqual(['.button[aria-pressed="true"]:not(.button-ghost)']);
     expect(
@@ -678,7 +671,7 @@ describe("visual system", () => {
       expect(badShadow("  box-shadow: var(--shadow);")).toBe(false);
       expect(badShadow("  box-shadow: var(--shadow-hero);")).toBe(true);
       expect(badShadow("  box-shadow: 10px 10px 0 var(--line);")).toBe(true);
-      expect(badShadow("  box-shadow: var(--shadow-big);")).toBe(false);
+      expect(badShadow("  box-shadow: var(--shadow);")).toBe(false);
       expect(badShadow("  box-shadow: var(--shadow-button);")).toBe(false);
       expect(badShadow("  box-shadow: var(--shadow-iris);")).toBe(true);
       expect(badShadow("  box-shadow: inset 0 0 0 1px var(--line);")).toBe(
@@ -708,14 +701,12 @@ describe("visual system", () => {
       expect(badRadius("  border-radius: 8px;")).toBe(true);
       expect(badRadius("  border-top-left-radius: 4px;")).toBe(true);
       expect(badRadius('borderRadius: "12px"')).toBe(true);
-      expect(badRadius("  border-radius: var(--radius-card);")).toBe(false);
-      expect(badRadius("  border-radius: var(--radius-pill);")).toBe(false);
+      expect(badRadius("  border-radius: var(--radius);")).toBe(false);
+      expect(badRadius("  border-radius: var(--radius-mark);")).toBe(false);
       expect(badRadius("  border-radius: 999px;")).toBe(true);
       expect(badRadius("  border-radius: 50%;")).toBe(false);
       expect(
-        badRadius(
-          "  border-radius: 0 0 var(--radius-card) var(--radius-card);",
-        ),
+        badRadius("  border-radius: 0 0 var(--radius) var(--radius);"),
       ).toBe(false);
     });
 
@@ -758,46 +749,18 @@ describe("Cuso on every page", () => {
     expect(rule(".cuso-figure")).toContain("pointer-events: none");
   });
 
-  it("stands in his light pool in both themes, so his black line reads", () => {
-    expect(rule(".cuso-ground")).toContain("background: var(--stage)");
-    expect(rule(".cuso-ground")).toContain("border-radius: 50%");
+  it("keeps animated Cuso stages transparent with a dark-mode rim instead of a bright cutout", () => {
+    expect(css).toContain("--cuso-stage: transparent;");
+    expect(rule(".cuso-video-stage")).toContain(
+      "background: var(--cuso-stage)",
+    );
+    expect(css).toMatch(/--cuso-rim:\s*light-dark\(/);
   });
 
-  it("keeps every pose inside the sidebar, where the stage clips him", () => {
-    const px = (name: string) =>
-      Number(css.match(new RegExp(`${name}: (\\d+)px;`))?.[1]);
-    // The figure is a square centred on the sidebar; each pose's box fills it.
+  it("centers his landing-style figure inside the sidebar stage without a container query", () => {
     expect(rule(".cuso-figure")).toMatch(
       /\n\s*left: 50%;[\s\S]*translate: -50% 0;/,
     );
-    const largest = Number(
-      rule(".cuso-figure").match(/\n\s*height: min\((\d+)px/)?.[1],
-    );
-    const svg = readFileSync(
-      path.join(SRC_ROOT, "../public/cuso/poses.svg"),
-      "utf8",
-    );
-    const poses = svg.split('<svg data-pose="').slice(1);
-    expect(poses.length).toBeGreaterThan(5);
-    for (const pose of poses) {
-      const [x, , size] = (pose.match(/viewBox="([^"]+)"/)?.[1] ?? "")
-        .split(" ")
-        .map(Number);
-      // The rightmost point any of its paths reaches, in the pose's units.
-      const right = Math.max(
-        ...[...pose.matchAll(/ d="([^"]*)"/g)].flatMap((d) =>
-          [...d[1].matchAll(/(-?[\d.]+)[ ,]-?[\d.]+/g)].map((m) =>
-            Number(m[1]),
-          ),
-        ),
-      );
-      const past =
-        (largest * (right - x)) / size - largest / 2 - px("--side-width") / 2;
-      expect(past, pose.slice(0, pose.indexOf('"'))).toBeLessThanOrEqual(0);
-    }
-  });
-
-  it("sizes his stage without a container query, which restarts his motion on every page", () => {
     expect(rule(".cuso-status")).not.toMatch(/container/);
     expect(css).not.toMatch(/@container stage/);
   });
@@ -819,27 +782,39 @@ describe("Cuso on every page", () => {
     expect(css).toMatch(/a\.cuso-says:focus-visible \{[^}]*outline: 2px solid/);
   });
 
-  it("moves only through his rig, which reduced motion never starts", () => {
-    // A CSS animation on him would run under reduced motion and fight the rig.
-    expect(css).not.toMatch(/\.cuso-(poses|rig|figure)[^{]*\{[^}]*animation/);
+  it("keeps Cuso's stage transitions and hop inside no-reduced-motion", () => {
+    const start = css.indexOf(
+      "@media (prefers-reduced-motion: no-preference) {\n  .cuso-figure-hop[data-hop]",
+    );
+    expect(start).toBeGreaterThan(-1);
+    const reducedVideoStart = css.indexOf(
+      "@media (prefers-reduced-motion: reduce) {\n  .cuso-video",
+    );
+    expect(reducedVideoStart).toBeGreaterThan(-1);
+    const reducedBlock = css.slice(
+      reducedVideoStart,
+      css.indexOf("\n}", reducedVideoStart) + 2,
+    );
+    expect(reducedBlock).toContain(".cuso-video");
+    expect(reducedBlock).toContain(".cuso-video-fallback");
   });
 
-  it("steps back while a sheet or dialog is open", () => {
-    expect(css).toMatch(
-      /\.app:has\(\.sheet-scrim, \[role="dialog"\]\) \.cuso-figure \{[^}]*opacity: 0/,
+  it("stays on his stage while a sheet or dialog is open", () => {
+    // The sheet opens on the far side; hiding him only read as a glitch.
+    expect(css).not.toMatch(
+      /:has\([^)]*\)[^{]*\.cuso-figure \{[^}]*opacity: 0/,
     );
   });
 });
 
 describe("hire screen on a phone", () => {
-  it("keeps the label right of Cuso inside the screen's 16px gutter", () => {
+  it("wraps the capability pills cleanly inside the column without overflowing a phone", () => {
     const css = FILES.find(
       (file) => file.rel === "components/onboarding/onboarding.css",
     )?.text;
-    const phone = css?.slice(css.indexOf("The labels would hang off a phone"));
-    const rule = phone?.match(/\.ob-tilt-b\s*\{([^}]*)\}/)?.[1] ?? "";
-    expect(rule).toContain("left: auto");
-    expect(rule).toMatch(/right:\s*calc\(16px - \(100vw - 200px\) \/ 2\)/);
+    const rule = css?.match(/\.ob-hire-pills\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toContain("flex-wrap: wrap");
+    expect(rule).toContain("justify-content: center");
   });
 });
 
@@ -951,5 +926,29 @@ describe("Banner contrast", () => {
     expect(stripOverrides).toContain(".legal-notice a");
     expect(stripOverrides).toContain(".button-ghost");
     expect(stripOverrides).toContain(".button-ghost:hover");
+  });
+
+  it("keeps --press opaque and gives .needs buttons a dark focus ring in both themes", () => {
+    const pressToken = /^\s*--press:\s*([^;]+);/m.exec(css)?.[1]?.trim() ?? "";
+    expect(pressToken).not.toBe("");
+    // Semi-transparent press fills let yellow (.needs) and strip (.banner) surfaces bleed through.
+    expect(pressToken).not.toMatch(/\/|rgba|hsla/);
+
+    const needsFocus = rulesOf(css)
+      .filter((r) => r.selector === ".needs :is(.button, a):focus-visible")
+      .map((r) => r.body)
+      .join("\n");
+    expect(needsFocus).toMatch(
+      /outline:\s*2px solid var\(--primary-foreground\)/,
+    );
+
+    const buttonHover = rulesOf(css).some(
+      (r) => r.selector === ".button:hover:not(:disabled)",
+    );
+    const ghostHover = rulesOf(css).some(
+      (r) => r.selector === ".button-ghost:hover:not(:disabled)",
+    );
+    expect(buttonHover).toBe(true);
+    expect(ghostHover).toBe(true);
   });
 });

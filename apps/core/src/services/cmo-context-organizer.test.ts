@@ -295,11 +295,15 @@ describe("organizeCmoContext", () => {
         picker,
       });
     await pick();
+    // Plan mode wraps the global fetch in the Gateway guard; the unit worker
+    // runs other files after this one, so put back the fetch it replaced.
+    const fetchBefore = globalThis.fetch;
     vi.stubEnv("SOKO_BOT_LOCAL_CHATGPT_PLAN", "1");
     try {
       await pick();
     } finally {
       vi.unstubAllEnvs();
+      globalThis.fetch = fetchBefore;
     }
     expect(asked).toEqual([
       4_000,

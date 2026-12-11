@@ -13,7 +13,6 @@ import {
   FileStack,
   FolderInput,
   Link2,
-  Search,
   SlidersHorizontal,
   Trash2,
 } from "lucide-react";
@@ -680,7 +679,7 @@ export function DriveAllFilesPanel({
 
       <form
         role="search"
-        className="flex flex-wrap items-center gap-2 @2xl:gap-3"
+        className="flex flex-wrap items-center justify-between gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           debouncedSearch.cancel();
@@ -688,7 +687,8 @@ export function DriveAllFilesPanel({
         }}
       >
         <PageSearchField
-          className="min-w-0 flex-1"
+          className="min-w-0 flex-1 @3xl:max-w-xs"
+          inputClassName="h-8"
           enterKeyHint="search"
           value={query}
           placeholder={t("searchPlaceholder")}
@@ -709,13 +709,65 @@ export function DriveAllFilesPanel({
           }}
         />
 
-        <div className="flex items-center gap-2">
-          {/* Enter submits on a phone; the button stays where there is room. */}
-          <Button type="submit" className="hidden gap-2 @2xl:inline-flex">
-            <Search className="size-4" aria-hidden />
-            {t("searchButton")}
+        {/**
+         * The types, one tap each — sitting inline with search and Filter so
+         * the workspace toolbar stays one calm row instead of stacking strips.
+         */}
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-0.5",
+            isMobile && "hidden",
+          )}
+          role="group"
+          aria-label={t("filterType")}
+          data-testid="drive-all-files-types"
+        >
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className={cn(
+              "h-8 rounded-md px-2.5 text-xs",
+              filters.typeFamilies.length === 0
+                ? "bg-quinary text-foreground font-medium"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+            aria-pressed={filters.typeFamilies.length === 0}
+            onClick={() => applyFilters({ ...filters, typeFamilies: [] })}
+          >
+            {t("typeAll")}
           </Button>
+          {TYPE_CHIPS.map((family) => {
+            const pressed = filters.typeFamilies.includes(family);
+            return (
+              <Button
+                key={family}
+                type="button"
+                size="sm"
+                variant="ghost"
+                className={cn(
+                  "h-8 rounded-md px-2.5 text-xs",
+                  pressed
+                    ? "bg-quinary text-foreground font-medium"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+                aria-pressed={pressed}
+                onClick={() =>
+                  applyFilters({
+                    ...filters,
+                    typeFamilies: pressed
+                      ? filters.typeFamilies.filter((entry) => entry !== family)
+                      : [...filters.typeFamilies, family],
+                  })
+                }
+              >
+                {t(`type.${family}`)}
+              </Button>
+            );
+          })}
+        </div>
 
+        <div className="flex items-center gap-2">
           {isMobile ? (
             <Button
               type="button"
@@ -757,55 +809,6 @@ export function DriveAllFilesPanel({
           </span>
         ) : null}
       </form>
-
-      {/**
-       * The types, one tap each.
-       *
-       * The same `typeFamilies` the filter popover sets, promoted because
-       * "just the images" or "just the spreadsheets" is the commonest thing to
-       * ask of a file list and it was three clicks deep.
-       */}
-      <div
-        className={cn(
-          "flex flex-wrap items-center gap-2",
-          isMobile && "hidden",
-        )}
-        role="group"
-        aria-label={t("filterType")}
-        data-testid="drive-all-files-types"
-      >
-        <Button
-          type="button"
-          size="sm"
-          variant={filters.typeFamilies.length === 0 ? "secondary" : "outline"}
-          aria-pressed={filters.typeFamilies.length === 0}
-          onClick={() => applyFilters({ ...filters, typeFamilies: [] })}
-        >
-          {t("typeAll")}
-        </Button>
-        {TYPE_CHIPS.map((family) => {
-          const pressed = filters.typeFamilies.includes(family);
-          return (
-            <Button
-              key={family}
-              type="button"
-              size="sm"
-              variant={pressed ? "secondary" : "outline"}
-              aria-pressed={pressed}
-              onClick={() =>
-                applyFilters({
-                  ...filters,
-                  typeFamilies: pressed
-                    ? filters.typeFamilies.filter((entry) => entry !== family)
-                    : [...filters.typeFamilies, family],
-                })
-              }
-            >
-              {t(`type.${family}`)}
-            </Button>
-          );
-        })}
-      </div>
 
       {browsing ? (
         <DriveFolderNav
@@ -1173,7 +1176,7 @@ export function DriveAllFilesPanel({
           <div
             className={cn(
               "bg-card-background rounded-xl",
-              viewMode === "grid" ? "p-3 sm:p-4" : "p-1.5",
+              viewMode === "grid" ? "p-3" : "p-1.5",
             )}
           >
             <ul
@@ -1189,6 +1192,7 @@ export function DriveAllFilesPanel({
                   item={item}
                   viewMode={viewMode}
                   selected={activeSelectedIds.includes(item.id)}
+                  hasSelection={selectionCount > 0}
                   onToggle={(shiftKey) => toggleRow(index, item.id, shiftKey)}
                   onOpen={
                     // A Markdown or text file opens as a Document: the row's own

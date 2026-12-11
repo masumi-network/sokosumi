@@ -375,6 +375,37 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
     });
   });
 
+  it("accepts only one concurrent send with a signup captcha pass", async () => {
+    const verify = passCaptcha();
+    const email = `otp-pass-${randomUUID()}@example.test`;
+    try {
+      const status = await post(
+        "/sign-up/email-status",
+        { email },
+        captchaHeaders,
+      );
+      expect(status.status).toBe(200);
+      const { captchaPass } = await status.json();
+      const send = () =>
+        post(
+          "/email-otp/send-verification-otp",
+          { email, type: "sign-in" },
+          { [AUTH_CAPTCHA_HEADER]: captchaPass },
+        );
+
+      const responses = await Promise.all([send(), send()]);
+
+      expect(responses.map((response) => response.status).sort()).toEqual([
+        200, 403,
+      ]);
+      expect(verify).toHaveBeenCalledTimes(1);
+    } finally {
+      await prisma.verification.deleteMany({
+        where: { OR: [{ identifier: { endsWith: email } }, { value: email }] },
+      });
+    }
+  });
+
   it("creates a verified user and session with an emailed code", async () => {
     passCaptcha();
     const lines: string[] = [];

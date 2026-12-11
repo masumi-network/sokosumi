@@ -8,13 +8,13 @@ import {
   SEO_STATISTICS_NO_AGGREGATE_NOTE,
   SEO_STATISTICS_QUERY_FAILED_NOTE,
   SEO_STATISTICS_SEARCH_CONSOLE_FINAL_DATA_NOTE,
+  seoSearchTypeHasQueries,
 } from "@sokosumi/utils";
 
 import type { NativeSeoMetrics } from "@/schemas/project-seo-native-metrics.schema";
 import {
   type SeoSearchType,
   type SeoTrafficChannel,
-  seoSearchTypeHasQueries,
 } from "@/schemas/project-seo-traffic.schema";
 
 export const SEO_STATS_MAX_DAYS = 366;

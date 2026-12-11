@@ -38,6 +38,7 @@ export interface UserAuthenticationContext {
   actor: "user";
   userId: string;
   organizationId: string | null;
+  activeOrganizationMembership?: { id: string; role: string };
   /** Comma-separated roles from `User.role` (Better Auth / Prisma). */
   role: string;
   /** Credential class used to authenticate this request. */
@@ -122,7 +123,11 @@ export type AuthVariables = {
 };
 
 export type AuthEnv = {
-  Variables: AuthVariables;
+  Variables: AuthVariables & {
+    sessionLookup?: Promise<
+      typeof import("@/lib/auth").auth.$Infer.Session | null
+    >;
+  };
 };
 
 export function setAuthContext(c: Context<AuthEnv>, context: AuthVariables) {
@@ -338,7 +343,7 @@ export function requireUserAuthContext(
  * where {@link requireUserContext} would otherwise treat `X-Context-User-Id` as
  * the resource owner (task owner, org owner/admin, etc.).
  */
-export function forbidAgentActor(
+function forbidAgentActor(
   authContext: AuthenticationContext,
   message = "Agent authentication cannot perform this owner action",
 ): void {
@@ -738,9 +743,11 @@ const sessionMiddleware: MiddlewareHandler<AuthEnv> = async (c, next) => {
   // auth module drags better-auth, its plugins and Stripe into suites that
   // never reach a session. Same reason as `middleware/organization.ts`.
   const { auth } = await import("@/lib/auth");
-  const response = await auth.api.getSession({
+  const sessionLookup = auth.api.getSession({
     headers: c.req.raw.headers,
   });
+  c.set("sessionLookup", sessionLookup);
+  const response = await sessionLookup;
 
   if (!response?.session || !response.user) {
     throw unauthorized("Invalid, expired or missing session");

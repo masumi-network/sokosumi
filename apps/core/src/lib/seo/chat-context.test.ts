@@ -471,6 +471,11 @@ describe("native audit chat inference boundary", () => {
         coverage: { checked: 1, skipped: 0, failed: 0 },
         auditPlan: {
           strategy: title,
+          thesis: `${title} first.`,
+          insights: [{ fact: "2 prices on the home page", source: "crawl" }],
+          levers: [
+            { lever: "authority", status: "not_now", why: "Fix first." },
+          ],
           steps: [
             {
               action: title,
@@ -488,6 +493,9 @@ describe("native audit chat inference boundary", () => {
     };
     expect(selectedSeoChatPlan(workspace, reference)).toMatchObject({
       strategy: "Previous priority",
+      thesis: "Previous priority first.",
+      insights: [{ fact: "2 prices on the home page", source: "crawl" }],
+      levers: [{ lever: "authority", status: "not_now", why: "Fix first." }],
       steps: [{ why: "Check the original offer." }],
     });
     expect(
@@ -651,6 +659,211 @@ describe("native audit chat inference boundary", () => {
       { url: workspace.pages[0].url, role: "page", backlinks: 30 },
       { url: "https://other.test/", role: "competitor", backlinks: 30 },
     ]);
+  });
+
+  it("includes productCompetitors, organic traffic share, search click share, and strategy.business in chat context", () => {
+    const workspace = workspaceFixture();
+    workspace.productCompetitors = [
+      {
+        id: "prod-1",
+        name: "AlDente",
+        host: "apphousekitchen.com",
+        websiteUrl: "https://apphousekitchen.com/",
+        pricingUrl: "https://apphousekitchen.com/pricing",
+        source: "both",
+        priceModel: "freemium",
+        priceQuote: "Free & Pro",
+        estimatedMonthlyVisits: 3000,
+        keywordCount: 120,
+        trackedCompetitorId: "prod-1",
+        auditStatus: "product",
+      },
+    ];
+    workspace.shareOfVoice = {
+      ctrSource: "awr-2026-07",
+      weeks: [
+        {
+          weekStart: "2026-12-01",
+          reads: 4,
+          site: 0.12,
+          competitors: [{ domain: "apphousekitchen.com", share: 0.34 }],
+          others: 0.54,
+          unattributed: 0,
+        },
+      ],
+    };
+    workspace.strategy = {
+      observationId: randomUUID(),
+      groups: [],
+      verdict: "reachable",
+      why: "Clear niche demand.",
+      observedAt: new Date("2026-12-06T00:00:00Z").toISOString(),
+      countryCode: "US",
+      languageCode: "en",
+      actions: [],
+      placesNotes: [],
+      business: {
+        site: { model: "one-time", quote: "$14 one-time" },
+        competitors: [],
+        conflict: null,
+      },
+      markets: {
+        rows: [],
+        outside: null,
+        siteVisits: true,
+        hosts: [
+          {
+            host: "example.test",
+            role: "site",
+            etv: 1000,
+            fetchedAt: "2026-12-06",
+            unavailable: false,
+          },
+          {
+            host: "apphousekitchen.com",
+            role: "product",
+            etv: 3000,
+            fetchedAt: "2026-12-06",
+            unavailable: false,
+          },
+        ],
+      },
+    };
+    const evidence = JSON.parse(seoChatContext(workspace));
+    expect(evidence.totals.productCompetitors).toBe(1);
+    expect(evidence.productCompetitors).toMatchObject([
+      {
+        name: "AlDente",
+        host: "apphousekitchen.com",
+        priceModel: "freemium",
+        estimatedMonthlyVisits: 3000,
+        organicTrafficShare: 0.75,
+        keywordCount: 120,
+        searchClickShare: 0.34,
+      },
+    ]);
+    expect(evidence.strategy.business).toMatchObject({
+      siteModel: "one-time",
+      siteQuote: "$14 one-time",
+      siteEstimatedMonthlyVisits: 1000,
+      siteOrganicTrafficShare: 0.25,
+      siteSearchClickShare: 0.12,
+    });
+  });
+
+  it("excludes not_product rivals from traffic share, suppresses 1-entity 100% shares, keeps one denominator across >20 rivals, and falls back to websiteUrl host", () => {
+    const workspace = workspaceFixture();
+    workspace.shareOfVoice = {
+      ctrSource: "awr-2026-07",
+      weeks: [
+        {
+          weekStart: "2026-12-01",
+          reads: 4,
+          site: 0.15,
+          competitors: [{ domain: "getjuicy.app", share: 0.22 }],
+          others: 0.63,
+          unattributed: 0,
+        },
+      ],
+    };
+    workspace.strategy = {
+      observationId: randomUUID(),
+      groups: [],
+      verdict: "reachable",
+      why: "Clear niche demand.",
+      observedAt: new Date("2026-12-06T00:00:00Z").toISOString(),
+      countryCode: "US",
+      languageCode: "en",
+      actions: [],
+      placesNotes: [],
+      business: {
+        site: { model: "one-time", quote: "$14" },
+        competitors: [],
+        conflict: null,
+      },
+      markets: {
+        rows: [],
+        outside: null,
+        siteVisits: true,
+        hosts: [
+          {
+            host: "example.test",
+            role: "site",
+            etv: 1000,
+            fetchedAt: "2026-12-06",
+            unavailable: false,
+          },
+        ],
+      },
+    };
+    // Only a not_product rival + an unmeasured rival -> must NOT fabricate 100% site share.
+    workspace.productCompetitors = [
+      {
+        id: "blog-1",
+        name: "Review Blog",
+        host: "blog.test",
+        websiteUrl: "https://blog.test/",
+        pricingUrl: null,
+        source: "both",
+        priceModel: "free",
+        priceQuote: null,
+        estimatedMonthlyVisits: 9000,
+        keywordCount: 300,
+        trackedCompetitorId: "blog-1",
+        auditStatus: "not_product",
+      },
+      {
+        id: "juicy-1",
+        name: "Juicy",
+        host: null,
+        websiteUrl: "https://www.getjuicy.app/",
+        pricingUrl: null,
+        source: "project",
+        priceModel: null,
+        priceQuote: null,
+        estimatedMonthlyVisits: null,
+        keywordCount: null,
+        trackedCompetitorId: "juicy-1",
+        auditStatus: "unchecked",
+      },
+    ];
+    const noShare = JSON.parse(seoChatContext(workspace));
+    expect(noShare.totals.productCompetitors).toBe(1);
+    expect(noShare.strategy.business).not.toHaveProperty(
+      "siteOrganicTrafficShare",
+    );
+    expect(noShare.productCompetitors[0]).not.toHaveProperty(
+      "organicTrafficShare",
+    );
+    expect(noShare.productCompetitors[1]).toMatchObject({
+      host: "getjuicy.app",
+      searchClickShare: 0.22,
+    });
+
+    // >20 measured rivals: site and every rival row share the exact same full denominator (1000 + 25 * 100 = 3500).
+    workspace.productCompetitors = Array.from({ length: 25 }, (_, index) => ({
+      id: `prod-${index}`,
+      name: `Rival ${index}`,
+      host: `rival-${index}.test`,
+      websiteUrl: `https://rival-${index}.test/`,
+      pricingUrl: null,
+      source: "audit" as const,
+      priceModel: "freemium" as const,
+      priceQuote: null,
+      estimatedMonthlyVisits: 100,
+      keywordCount: 10,
+      trackedCompetitorId: null,
+      auditStatus: "product" as const,
+    }));
+    const many = JSON.parse(seoChatContext(workspace));
+    expect(many.limited).toBe(true);
+    expect(many.productCompetitors).toHaveLength(20);
+    expect(many.strategy.business.siteOrganicTrafficShare).toBe(
+      Math.round((1000 / 3500) * 1000) / 1000,
+    );
+    expect(many.productCompetitors[0].organicTrafficShare).toBe(
+      Math.round((100 / 3500) * 1000) / 1000,
+    );
   });
 
   it("distinguishes an observed ranking page from the saved target without inventing saved-only observations", () => {

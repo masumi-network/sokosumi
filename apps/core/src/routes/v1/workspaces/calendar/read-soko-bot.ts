@@ -1,7 +1,9 @@
 import type { Prisma, SokoBotScheduleRunStatus } from "@sokosumi/database";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
+import { CronDate, type CronExpression } from "cron-parser";
 
 import { getEnv } from "@/config/env";
+
 import { visibleSokoBotWhere } from "@/helpers/visible-soko-bots";
 import {
   createNetworkScope,
@@ -9,18 +11,33 @@ import {
   sharedTxAsNetworkDb,
 } from "@/lib/db/network-scope";
 import {
+  countEffectiveRuns,
   type EffectiveRun,
-  effectiveRuns,
+  iterateEffectiveRuns,
+  prepareScheduleCron,
 } from "@/lib/soko-bot/schedule-run-changes";
 import { sokoBotRunCalendarItemSchema } from "@/schemas/workspace-calendar.schema";
 import { RUN_HORIZON_MS } from "@/services/task-schedule-runs.service";
 
 import {
+  type CalendarDay,
+  calendarDayStart,
+  calendarDays,
+  calendarTimeZone,
+} from "./read-days.js";
+import {
+  type CalendarCursor,
   type CalendarEntry,
   type CalendarReader,
   calendarEntrySource,
   calendarPerson,
+  collapseRunsByDay,
+  compareEntries,
+  idFilterAtCursorTime,
+  layerPage,
+  NO_ENTRIES,
   pageInMemory,
+  readWithCalendarTotal,
 } from "./read-shared.js";
 
 const RUN_STATE = {
@@ -32,7 +49,7 @@ const RUN_STATE = {
   DEAD_LETTER: "failed",
 } as const satisfies Record<SokoBotScheduleRunStatus, string>;
 
-// shortcut: the admin console and the Calendar read Mainnet's schedules until 30-5
+// Schedules are Mainnet's: the admin console and the Calendar read Mainnet's schedule tables.
 function mainnetScope(): NetworkScope {
   return createNetworkScope("mainnet");
 }
@@ -109,7 +126,7 @@ async function readSchedulesOnSplit(
  *
  * A schedule may fire every minute, so each one is walked from the page's
  * cursor and only as far as one page can use; later pages continue the walk.
- * `total` therefore counts at most a page of runs per schedule.
+ * The first page counts the whole range separately from that walk.
  */
 export const readSokoBot: CalendarReader = async (ctx) => {
   const { workspaceId, userId, query, options } = ctx;
@@ -127,30 +144,27 @@ export const readSokoBot: CalendarReader = async (ctx) => {
         select: { ...SCHEDULE_FIELDS, sokoBot: { select: BOT_FIELDS } },
       })
     : await readSchedulesOnSplit(scope, ctx);
-  if (schedules.length === 0) return { items: [], total: 0 };
+  if (schedules.length === 0) return NO_ENTRIES;
 
-  const from = query.cursor
-    ? new Date(
-        Math.max(query.from.getTime(), Date.parse(query.cursor.scheduledAt)),
-      )
+  const position = query.cursor;
+  const from = position
+    ? new Date(Math.max(query.from.getTime(), Date.parse(position.scheduledAt)))
     : query.from;
   const now = new Date();
   const horizon = new Date(now.getTime() + RUN_HORIZON_MS);
   const killSwitch = getEnv().SOKO_BOT_PROACTIVE_PAUSED;
   const byId = new Map(schedules.map((schedule) => [schedule.id, schedule]));
-  // A page holds at most `limit` entries after the cursor, plus every
-  // schedule's entry at the cursor's own time.
-  const pastRuns = await (
-    sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb
-  ).sokoBotScheduleRun.findMany({
-    where: {
-      scheduleId: { in: [...byId.keys()] },
-      scheduledFor: { gte: from, lt: query.to },
-    },
-    orderBy: [{ scheduledFor: "asc" }, { scheduleId: "asc" }],
-    take: query.limit + 1 + schedules.length,
-    select: { scheduleId: true, scheduledFor: true, status: true },
-  });
+  const scheduleId = { in: [...byId.keys()] };
+  const runs = (net ?? scope.networkDb).sokoBotScheduleRun;
+  const baseWhere = {
+    scheduleId,
+    scheduledFor: { gte: query.from, lt: query.to },
+  };
+  const historySelect = {
+    scheduleId: true,
+    scheduledFor: true,
+    status: true,
+  } as const;
 
   function entry(
     schedule: (typeof schedules)[number],
@@ -183,7 +197,7 @@ export const readSokoBot: CalendarReader = async (ctx) => {
     });
   }
 
-  const upcoming = killSwitch
+  const running = killSwitch
     ? []
     : schedules
         .filter(
@@ -193,28 +207,257 @@ export const readSokoBot: CalendarReader = async (ctx) => {
             schedule.sokoBot.status !== "PAUSED" &&
             !schedule.sokoBot.proactivePaused,
         )
-        .flatMap((schedule) =>
-          // The walk includes the cursor's own run, which the page then drops;
-          // one more than a page beyond it tells whether another page follows.
-          runTimes(schedule, from, query.to, query.limit + 2).map((run) =>
-            entry(schedule, run, "upcoming"),
-          ),
-        );
-  const past = pastRuns.flatMap((run) => {
+        .map((schedule) => ({
+          ...schedule,
+          expression: schedule.runOnce
+            ? undefined
+            : prepareScheduleCron(schedule, query.from),
+        }));
+
+  function historyEntry(run: {
+    scheduleId: string;
+    scheduledFor: Date;
+    status: SokoBotScheduleRunStatus;
+  }) {
     const schedule = byId.get(run.scheduleId);
-    return schedule
-      ? [
-          entry(
-            schedule,
-            // History keeps the time a run fired, not the cron time it had.
-            { at: run.scheduledFor, originalAt: run.scheduledFor },
-            RUN_STATE[run.status],
-          ),
-        ]
-      : [];
-  });
-  return pageInMemory([...past, ...upcoming], ctx);
+    if (!schedule) return [];
+    return [
+      entry(
+        schedule,
+        // History keeps the time a run fired, not the cron time it had.
+        { at: run.scheduledFor, originalAt: run.scheduledFor },
+        RUN_STATE[run.status],
+      ),
+    ];
+  }
+
+  if (query.collapse === "day") {
+    const timeZone = calendarTimeZone(query.timeZone);
+    const countTotal = ctx.countTotal !== false;
+    const start = new Date(
+      Math.max(
+        query.from.getTime(),
+        calendarDayStart(from, timeZone).getTime(),
+      ),
+    );
+    const rangeDays = [
+      ...calendarDays(countTotal ? query.from : start, query.to, timeZone),
+    ];
+    const past = await readHistoryDays(scope, rangeDays, scheduleId.in);
+    const groups = new Map<
+      string,
+      { first: CalendarEntry; parts: (() => CalendarEntry)[] }
+    >();
+    function add(
+      scheduleId: string,
+      date: string,
+      first: CalendarEntry,
+      withCount: () => CalendarEntry,
+    ) {
+      const key = `${scheduleId}:${date}`;
+      const group = groups.get(key) ?? { first, parts: [] };
+      if (compareEntries(first, group.first) < 0) group.first = first;
+      group.parts.push(withCount);
+      groups.set(key, group);
+    }
+    for (const run of past) {
+      const [item] = historyEntry(run);
+      if (item) {
+        add(run.scheduleId, run.date, item, () => ({
+          ...item,
+          count: run.count,
+        }));
+      }
+    }
+    for (const day of rangeDays) {
+      for (const schedule of running) {
+        const first = iterateRunTimes(
+          schedule,
+          day.from,
+          day.to,
+          query.from,
+        ).next().value;
+        if (first) {
+          const item = entry(schedule, first, "upcoming");
+          add(schedule.id, day.date, item, () => ({
+            ...item,
+            count: countRunTimes(schedule, day.from, day.to, query.from),
+          }));
+        }
+      }
+    }
+    const candidates = [...groups.values()]
+      .filter(({ first }) => !position || compareEntries(first, position) > 0)
+      .sort((a, b) => compareEntries(a.first, b.first))
+      .slice(0, query.limit + 1);
+    const items = collapseRunsByDay(
+      candidates
+        .flatMap(({ parts }) => parts.map((part) => part()))
+        .sort(compareEntries),
+      timeZone,
+    );
+    return layerPage(items, query.limit, countTotal ? groups.size : 0);
+  }
+
+  const pastCursor = position && historyCursor(position);
+  const [pastRuns, pastTotal] = await readWithCalendarTotal(
+    runs.findMany({
+      where: pastCursor ? { ...baseWhere, AND: [pastCursor] } : baseWhere,
+      orderBy: [{ scheduledFor: "asc" }, { scheduleId: "asc" }],
+      take: query.limit + 1,
+      select: historySelect,
+    }),
+    () => runs.count({ where: baseWhere }),
+    ctx,
+  );
+  const upcoming = upcomingRuns(
+    running,
+    from,
+    query.to,
+    query.limit + 1,
+    query.from,
+  ).map(({ schedule, run }) => entry(schedule, run, "upcoming"));
+  return {
+    ...pageInMemory([...pastRuns.flatMap(historyEntry), ...upcoming], ctx),
+    total:
+      pastTotal +
+      (ctx.countTotal === false
+        ? 0
+        : running.reduce(
+            (sum, schedule) =>
+              sum + countRunTimes(schedule, query.from, query.to, query.from),
+            0,
+          )),
+  };
 };
+
+interface HistoryDay {
+  scheduleId: string;
+  date: string;
+  scheduledFor: Date;
+  status: SokoBotScheduleRunStatus;
+  count: number;
+}
+
+async function readHistoryDays(
+  scope: NetworkScope,
+  days: readonly CalendarDay[],
+  scheduleIds: readonly string[],
+) {
+  const bounds = JSON.stringify(days);
+  return scope.networkDb.$queryRaw<HistoryDay[]>`
+    SELECT DISTINCT ON (r."scheduleId", d.date) r."scheduleId", d.date, r."scheduledFor", r.status::text AS status,
+      COUNT(*) OVER (PARTITION BY r."scheduleId", d.date)::int AS count
+    FROM jsonb_to_recordset(${bounds}::jsonb) d(date text, "from" timestamptz, "to" timestamptz)
+    JOIN ${scope.networkTable("soko_bot_schedule_run")} r
+      ON r."scheduledFor" >= (d."from" AT TIME ZONE 'UTC')
+      AND r."scheduledFor" < (d."to" AT TIME ZONE 'UTC')
+    WHERE r."scheduleId" = ANY(${scheduleIds}::uuid[])
+    ORDER BY r."scheduleId", d.date, r."scheduledFor"
+  `;
+}
+
+function historyCursor(
+  position: CalendarCursor,
+): Prisma.SokoBotScheduleRunWhereInput {
+  const at = new Date(position.scheduledAt);
+  const atCursorTime = idFilterAtCursorTime("sokobot:", position);
+  return {
+    OR: [
+      { scheduledFor: { gt: at } },
+      ...(atCursorTime
+        ? [
+            {
+              scheduledFor: at,
+              ...(atCursorTime.id ? { scheduleId: atCursorTime.id } : {}),
+            },
+          ]
+        : []),
+    ],
+  };
+}
+
+function countRunTimes(
+  schedule: RunTimesSchedule,
+  from: Date,
+  to: Date,
+  rangeStart: Date,
+): number {
+  if (schedule.runOnce)
+    return Number(schedule.nextRunAt >= from && schedule.nextRunAt < to);
+  if (
+    from > rangeStart &&
+    new CronDate(from, schedule.timezone).isDstTransitionDay()
+  ) {
+    let total = 0;
+    for (const _run of iterateRunTimes(schedule, from, to, rangeStart)) total++;
+    return total;
+  }
+  return countEffectiveRuns(
+    schedule.expression ?? null,
+    schedule.timezone,
+    schedule.runChanges,
+    runsAfter(schedule, from),
+    to,
+  );
+}
+
+/**
+ * The runs of every schedule in [from, to), in page order (time, then
+ * schedule), until `after` runs fall later than `from` and the time of the
+ * last one is complete. Each schedule's runs are computed only as the merge
+ * reaches them, so a page costs about its own size, not a page per schedule.
+ */
+export function upcomingRuns<S extends RunTimesSchedule & { id: string }>(
+  schedules: readonly S[],
+  from: Date,
+  to: Date,
+  after: number,
+  rangeStart = from,
+): { schedule: S; run: EffectiveRun }[] {
+  const heads = schedules.flatMap((schedule) => {
+    const runs = iterateRunTimes(schedule, from, to, rangeStart);
+    const first = runs.next();
+    return first.done ? [] : [{ schedule, runs, run: first.value }];
+  });
+  const out: { schedule: S; run: EffectiveRun }[] = [];
+  let later = 0;
+  while (heads.length > 0) {
+    let min = 0;
+    for (let i = 1; i < heads.length; i++) {
+      const a = heads[i]!;
+      const b = heads[min]!;
+      const byTime = a.run.at.getTime() - b.run.at.getTime();
+      if (byTime < 0 || (byTime === 0 && a.schedule.id < b.schedule.id)) {
+        min = i;
+      }
+    }
+    const head = heads[min]!;
+    const last = out[out.length - 1];
+    if (
+      later >= after &&
+      last &&
+      head.run.at.getTime() > last.run.at.getTime()
+    ) {
+      break;
+    }
+    out.push({ schedule: head.schedule, run: head.run });
+    if (head.run.at > from) later++;
+    const next = head.runs.next();
+    if (next.done) heads.splice(min, 1);
+    else head.run = next.value;
+  }
+  return out;
+}
+
+interface RunTimesSchedule {
+  cronExpression: string;
+  timezone: string;
+  runOnce: boolean;
+  nextRunAt: Date;
+  runChanges: { originalAt: Date; scheduledAt: Date | null }[];
+  expression?: CronExpression | null;
+}
 
 /**
  * The schedule's first `max` runs in [from, to), as the scheduler fires
@@ -222,23 +465,57 @@ export const readSokoBot: CalendarReader = async (ctx) => {
  * it with their moves and skips. A one-time schedule runs at `nextRunAt` only.
  */
 export function runTimes(
-  schedule: {
-    cronExpression: string;
-    timezone: string;
-    runOnce: boolean;
-    nextRunAt: Date;
-    runChanges: { originalAt: Date; scheduledAt: Date | null }[];
-  },
+  schedule: RunTimesSchedule,
   from: Date,
   to: Date,
   max: number,
 ): EffectiveRun[] {
+  const runs: EffectiveRun[] = [];
+  if (max <= 0) return runs;
+  for (const run of iterateRunTimes(schedule, from, to)) {
+    runs.push(run);
+    if (runs.length >= max) break;
+  }
+  return runs;
+}
+
+/** `runTimes` one run at a time. */
+function* iterateRunTimes(
+  schedule: RunTimesSchedule,
+  from: Date,
+  to: Date,
+  rangeStart = from,
+): Generator<EffectiveRun, void, undefined> {
   const first = schedule.nextRunAt;
   if (schedule.runOnce) {
-    return first >= from && first < to
-      ? [{ at: first, originalAt: first }]
-      : [];
+    if (first >= from && first < to) yield { at: first, originalAt: first };
+    return;
   }
-  const after = new Date(Math.max(from.getTime(), first.getTime()) - 1);
-  return effectiveRuns(schedule, schedule.runChanges, after, to, max);
+  let after = runsAfter(schedule, from);
+  if (schedule.expression && from > rangeStart) {
+    const day = new CronDate(from, schedule.timezone);
+    if (day.isDstTransitionDay()) {
+      // Replaying the transition keeps a cursor inside a clock change from
+      // introducing a cron time that the first page's walk skipped.
+      day.setStartOfDay();
+      after = runsAfter(
+        schedule,
+        new Date(Math.max(rangeStart.getTime(), day.getTime())),
+      );
+    }
+  }
+  for (const run of iterateEffectiveRuns(
+    schedule,
+    schedule.runChanges,
+    after,
+    to,
+    undefined,
+    schedule.expression,
+  )) {
+    if (run.at >= from) yield run;
+  }
+}
+
+function runsAfter(schedule: RunTimesSchedule, from: Date): Date {
+  return new Date(Math.max(from.getTime(), schedule.nextRunAt.getTime()) - 1);
 }

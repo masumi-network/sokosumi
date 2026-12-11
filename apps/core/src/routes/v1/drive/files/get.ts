@@ -14,6 +14,8 @@ import {
   sortDriveBrowseItems,
 } from "@/helpers/drive-browse-sort";
 import { requireDriveFileAccess } from "@/helpers/drive-file-access";
+import { findDriveUploadMetadata } from "@/helpers/drive-recents-labels";
+import { resolveDriveTasksWorkspace } from "@/helpers/drive-tasks-workspace";
 import { badRequest, notFound, unprocessableEntity } from "@/helpers/error";
 import {
   jsonErrorResponse,
@@ -63,6 +65,10 @@ const querySchema = z
         example: "org_123",
         description: "Organization ID (required when scope=org)",
       }),
+    includeCatalogMetadata: z.literal("true").optional().openapi({
+      description:
+        "Include the catalog resource ID and media type for indexed Drive uploads.",
+    }),
     folder: z
       .string()
       .optional()
@@ -299,6 +305,31 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { cursor, take } = parseCursorPagination(query);
     const sort = resolveDriveListSort(query, "name");
 
+    async function listResponse(
+      items: DriveItem[],
+      pagination: CursorPaginationMeta,
+    ) {
+      if (query.includeCatalogMetadata) {
+        const { workspaceId } = await resolveDriveTasksWorkspace({
+          userContext,
+          ...query,
+        });
+        const catalog = await findDriveUploadMetadata({
+          workspaceId,
+          scope,
+          pathnames: items.flatMap((item) =>
+            item.type === "file" && !item.dataRoom ? [item.pathname] : [],
+          ),
+        });
+        items = items.map((item) =>
+          item.type === "file"
+            ? { ...item, ...catalog.get(item.pathname) }
+            : item,
+        );
+      }
+      return ok(c, driveItemsSchema.parse(items), pagination);
+    }
+
     let searchPrefix = prefix;
     const searchQuery = query.q?.trim() ?? "";
     if (searchQuery) {
@@ -337,7 +368,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         nextCursor,
       } as CursorPaginationMeta;
 
-      return ok(c, driveItemsSchema.parse(page), paginationMeta);
+      return listResponse(page, paginationMeta);
     }
 
     // Omit sort: today's Blob page-local name sort (folders then files).
@@ -371,6 +402,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       nextCursor: hasMore ? blobCursor : null,
     } as CursorPaginationMeta;
 
-    return ok(c, driveItemsSchema.parse(allItems), paginationMeta);
+    return listResponse(allItems, paginationMeta);
   });
 }

@@ -12,26 +12,42 @@ function pad2(value: number): string {
   return String(value).padStart(2, "0");
 }
 
+const localFormatters = new Map<
+  string,
+  { date: Intl.DateTimeFormat; time: Intl.DateTimeFormat }
+>();
+
+function localFormattersFor(timeZone: string) {
+  const cached = localFormatters.get(timeZone);
+  if (cached) return cached;
+  const formatters = {
+    date: new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }),
+    time: new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+  };
+  if (localFormatters.size >= 128) localFormatters.clear();
+  localFormatters.set(timeZone, formatters);
+  return formatters;
+}
+
 export function toLocalDateKey(date: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+  return localFormattersFor(timeZone).date.format(date);
 }
 
 export function getLocalTimeParts(
   date: Date,
   timeZone: string,
 ): { hour: number; minute: number } {
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hourCycle: "h23",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  const parts = formatter.formatToParts(date);
+  const parts = localFormattersFor(timeZone).time.formatToParts(date);
   const values: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {};
   for (const part of parts) {
     if (part.type !== "literal") {

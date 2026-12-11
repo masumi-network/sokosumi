@@ -30,7 +30,8 @@ import {
 } from "@/components/chat/room-read-overlay";
 import { useChatRefreshScheduler } from "@/hooks/effects/use-chat-refresh-scheduler";
 import { useLatestRef } from "@/hooks/effects/use-latest-ref";
-import { useLiveChatRoomsOwnershipSettled } from "@/hooks/effects/use-live-chat-rooms-ownership-settled";
+import { useTimeout } from "@/hooks/effects/use-timeout";
+import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
 import { useAblyConnectionHealthy } from "@/lib/ably/ably-connection-health-store";
 import { useSession } from "@/lib/auth/auth.client";
 
@@ -43,6 +44,15 @@ function roomsScope(
   userId: string,
 ): string | null {
   return userId ? `${organizationId ?? ""}:${userId}` : null;
+}
+
+/** How long a desktop page waits for its sidebar to take over the reads. */
+const SIDEBAR_REGISTRATION_WAIT_MS = 2_000;
+
+function sidebarRegistrationDelay(): number | "immediate" {
+  return window.innerWidth < MOBILE_BREAKPOINT
+    ? "immediate"
+    : SIDEBAR_REGISTRATION_WAIT_MS;
 }
 
 /** Rows with the scope they were read in, so another scope's never show. */
@@ -149,7 +159,8 @@ export function useLiveChatRoomsOwner(): LiveChatRoomsRead {
   // later streamed commit than this hook's. Reading at once would read the
   // same collection twice, so on desktop this waits a moment for it; on a
   // phone there is no sidebar to wait for.
-  const ownershipSettled = useLiveChatRoomsOwnershipSettled();
+  const [ownershipSettled, setOwnershipSettled] = useState(false);
+  useTimeout(() => setOwnershipSettled(true), sidebarRegistrationDelay);
   const liveSnapshot = useSyncExternalStore(
     subscribeMembershipVisibleRooms,
     getLatestMembershipVisibleRoomsSnapshot,

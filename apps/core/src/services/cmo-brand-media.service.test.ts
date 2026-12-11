@@ -68,6 +68,14 @@ const site = vi.hoisted(() => ({
   dies: { host: "" },
   /** Set when Chromium does not start. */
   noBrowser: { on: false },
+  /** Optional per-URL image override for capture tests. */
+  imagesForUrl: {
+    fn: null as
+      | ((
+          url: string,
+        ) => { url: string; width: number; height: number; alt: string }[])
+      | null,
+  },
 }));
 vi.mock("@/lib/site-pages", () => ({
   readRobots: site.robots,
@@ -93,16 +101,18 @@ vi.mock("@/lib/site-capture", () => ({
       url: url.endsWith("/moved-home") ? "https://acme.io/" : url,
       title: "Acme",
       screenshot: Buffer.from("shot"),
-      images: own
-        ? [
-            {
-              url: "https://acme.io/sneaker.jpg",
-              width: 1200,
-              height: 900,
-              alt: "Red sneaker on white",
-            },
-          ]
-        : [],
+      images: site.imagesForUrl.fn
+        ? site.imagesForUrl.fn(url)
+        : own
+          ? [
+              {
+                url: "https://acme.io/sneaker.jpg",
+                width: 1200,
+                height: 900,
+                alt: "Red sneaker on white",
+              },
+            ]
+          : [],
       links: own
         ? [
             {
@@ -133,6 +143,7 @@ import {
   cmoBrandMedia,
   cmoCompetitorPages,
   cmoOwnPages,
+  isCmoPeopleOrAvatarPicture,
   isNonSoftwareBrand,
   listCmoBrandPictures,
   readCmoBrandLogo,
@@ -267,6 +278,62 @@ function researchFile(id: string, path: string) {
   return { resource: { id, sourceId: `${ORG}/${path}` } };
 }
 
+describe("isCmoPeopleOrAvatarPicture", () => {
+  it("flags About/Team pages, headshot/avatar URLs, and staff role alt text", () => {
+    expect(
+      isCmoPeopleOrAvatarPicture({
+        pageLabel: "About",
+        url: "https://nmkr.io/img/photo.jpg",
+        alt: "Photo",
+      }),
+    ).toBe(true);
+    expect(
+      isCmoPeopleOrAvatarPicture({
+        url: "https://nmkr.io/assets/team/alice.jpg",
+        alt: "Alice",
+      }),
+    ).toBe(true);
+    expect(
+      isCmoPeopleOrAvatarPicture({
+        url: "https://nmkr.io/uploads/headshot-01.jpg",
+        alt: "",
+      }),
+    ).toBe(true);
+    expect(
+      isCmoPeopleOrAvatarPicture({
+        alt: "Patrick Tobler, CEO and Co-Founder",
+      }),
+    ).toBe(true);
+    expect(
+      isCmoPeopleOrAvatarPicture({
+        alt: "Team member headshot",
+      }),
+    ).toBe(true);
+  });
+
+  it("keeps product, dashboard, and generic brand scene photos", () => {
+    expect(
+      isCmoPeopleOrAvatarPicture({
+        pageLabel: "Home",
+        url: "https://nmkr.io/img/studio-dashboard.png",
+        alt: "NMKR Studio minting dashboard",
+      }),
+    ).toBe(false);
+    expect(
+      isCmoPeopleOrAvatarPicture({
+        alt: "team at work",
+      }),
+    ).toBe(false);
+    expect(
+      isCmoPeopleOrAvatarPicture({
+        pageLabel: "Product",
+        url: "https://acme.io/img/red-sneaker.jpg",
+        alt: "Red sneaker on white",
+      }),
+    ).toBe(false);
+  });
+});
+
 describe("captureCmoBrandMedia", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -294,6 +361,50 @@ describe("captureCmoBrandMedia", () => {
     files.updateFileMetadata.mockResolvedValue({ status: "applied" });
     site.robots.mockResolvedValue({ allows: () => true, sitemaps: [] });
     site.sitemap.mockResolvedValue(["https://acme.io/about"]);
+  });
+
+  it("filters out team headshots, avatars, and About-page photos when saving Pictures", async () => {
+    site.imagesForUrl.fn = (url: string) => {
+      if (url.includes("/about")) {
+        return [
+          {
+            url: "https://acme.io/img/founder-photo.jpg",
+            width: 800,
+            height: 800,
+            alt: "Jane Doe",
+          },
+        ];
+      }
+      if (new URL(url).hostname === "acme.io") {
+        return [
+          {
+            url: "https://acme.io/img/team/patrick.jpg",
+            width: 900,
+            height: 900,
+            alt: "Patrick, CEO",
+          },
+          {
+            url: "https://acme.io/img/red-sneaker.jpg",
+            width: 900,
+            height: 600,
+            alt: "Red sneaker on white",
+          },
+        ];
+      }
+      return [];
+    };
+    try {
+      await captureCmoBrandMedia("bot-1");
+    } finally {
+      site.imagesForUrl.fn = null;
+    }
+
+    const savedPictures = files.put.mock.calls
+      .map(([pathname]) => pathname)
+      .filter((pathname) => pathname.includes("/Pictures/"));
+    expect(savedPictures).toEqual([
+      `${ORG}/Pictures/01-red-sneaker-on-white.jpg`,
+    ]);
   });
 
   it("an eval lane's Cuso reaches no real site: no robots, browser, logo or file", async () => {
@@ -856,6 +967,33 @@ describe("the Project's brand research", () => {
       }),
     ).toBeNull();
     expect(files.list).not.toHaveBeenCalled();
+  });
+
+  it("shares the Blob listing until a linked research file is rewritten", async () => {
+    const target = {
+      projectId: "cache-project",
+      websiteUrl: "https://acme.io",
+      brain: null,
+    };
+    const home = researchFile("cache-home", "home.jpg");
+    db.fileProjectLink.findMany.mockResolvedValue([
+      { resource: { ...home.resource, contentRevision: 1 } },
+    ]);
+
+    const [first, concurrent] = await Promise.all([
+      cmoBrandMedia(target),
+      cmoBrandMedia(target),
+    ]);
+    expect(first?.pages).toHaveLength(1);
+    expect(concurrent).toEqual(first);
+    expect(await cmoBrandMedia(target)).toEqual(first);
+    expect(files.list).toHaveBeenCalledTimes(1);
+
+    db.fileProjectLink.findMany.mockResolvedValue([
+      { resource: { ...home.resource, contentRevision: 2 } },
+    ]);
+    await cmoBrandMedia(target);
+    expect(files.list).toHaveBeenCalledTimes(2);
   });
 
   it("returns the dark logo's fileId when research saved only logo-dark.png", async () => {

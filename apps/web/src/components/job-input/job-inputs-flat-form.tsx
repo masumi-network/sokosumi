@@ -3,7 +3,7 @@
 import type { InputFieldSchemaType } from "@sokosumi/masumi/schemas";
 import { useTranslations } from "next-intl";
 import type React from "react";
-import { useCallback, useMemo } from "react";
+import { useMemo } from "react";
 
 import {
   defaultValues,
@@ -35,13 +35,6 @@ export function JobInputsFlatForm({
 }: JobInputsFlatFormProps) {
   const t = useTranslations("Library.JobInput.Form");
 
-  const handleFlatSubmit = useCallback(
-    (values: JobInputsFormSchemaType) => {
-      customOnSubmit(values);
-    },
-    [customOnSubmit],
-  );
-
   const flatDefaultValues = useMemo(
     () => defaultValues(flatInputs),
     [flatInputs],
@@ -51,7 +44,7 @@ export function JobInputsFlatForm({
     <JobInputsFormBuilder
       inputFields={flatInputs}
       defaultValues={flatDefaultValues}
-      onSubmit={handleFlatSubmit}
+      onSubmit={customOnSubmit}
       renderFooter={customRenderFooter}
       className={cn("min-w-0", className)}
       disabled={customIsSubmitting}

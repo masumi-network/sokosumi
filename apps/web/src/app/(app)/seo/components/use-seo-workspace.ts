@@ -5,7 +5,6 @@ import type {
   ProjectSeoCompetitor,
   ProjectSeoKeyword,
   ProjectSeoWorkspace,
-  SendSeoAuditChatRequest,
   SetProjectSeoReviewDismissedRequest,
 } from "@sokosumi/core-client";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
@@ -33,6 +32,7 @@ import {
 } from "@/lib/seo/owner";
 import { seoSearchConsoleWarning } from "@/lib/seo/search-console-warning";
 import { canSetBriefPage, type SeoSetupGoalChoice } from "./seo-brief-model";
+import { competitorMatchesSearch } from "./seo-competitors-model";
 import { type SeoCheckKind, seoKeywordTargetPageId } from "./seo-form-model";
 import {
   type SeoReviewTarget,
@@ -48,8 +48,10 @@ import { type SeoStatisticsProvider } from "./seo-statistics-model";
 import { seoSameSelection } from "./seo-workspace-selection";
 import { useSeoAutopilot } from "./use-seo-autopilot";
 import { useSeoBrief, useSeoGoalSuggestion } from "./use-seo-brief";
+import { useSeoChatState } from "./use-seo-chat-state";
 import { useSeoConnectionStatus } from "./use-seo-connection";
-import { useSeoFilters } from "./use-seo-filters";
+import { SEO_FILTER_RESETS, useSeoFilters } from "./use-seo-filters";
+import { useSeoPlanPick } from "./use-seo-plan-pick";
 
 export { seoSameSelection } from "./seo-workspace-selection";
 
@@ -74,18 +76,12 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   const t = useTranslations("App.Seo");
   const { data: session } = useSession();
   const owner = seoWorkspaceOwner(initialData);
-  const [chatOpen, setChatOpen] = useState(false);
-  // A question another tab prepared; the chat shows it for the user to review and send.
-  const [chatDraft, setChatDraft] = useState<{
-    id: number;
-    text: string;
-    plan?: SendSeoAuditChatRequest["plan"];
-    identity: string;
-  } | null>(null);
-  const nextChatDraftId = useRef(0);
-  const { filters, setFilters, query, invalidDates } = useSeoFilters(() =>
-    setShownAction(null),
-  );
+  const { filters, setFilters, query, invalidDates } = useSeoFilters(() => {
+    setShownAction(null);
+    setHighlightedAction(null);
+    setShownStrategy(false);
+  });
+  const { pickedPlanId, setPickedPlanId } = useSeoPlanPick(filters.to);
   const initialQuery = useRef(query.toString());
   const identity = JSON.stringify([
     session?.session.activeOrganizationId,
@@ -207,14 +203,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   function requireGoogleSetup() {
     if (!waitingForGoogle) return false;
     if (!setupWorkspace) return true;
-    void setFilters({
-      tab: "agent",
-      from: null,
-      to: null,
-      pageId: null,
-      scopeId: null,
-      channel: null,
-    });
+    void setFilters(SEO_FILTER_RESETS.setup, { history: "replace" });
     return true;
   }
   const [keywordSearch, setKeywordSearch] = useState("");
@@ -424,52 +413,65 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     }
   }
   // A row that names the strategy actions (Agent tab, Competitors list) leads to their group. The group opens in
-  // full and takes the focus once.
-  const [shownStrategy, setShownStrategy] = useState(false);
+  // full and takes the focus once. A count of other actions (the plan) leads to the top of the list and opens no group.
+  const [shownStrategy, setShownStrategy] = useState<
+    false | "strategy" | "list"
+  >(false);
   function showStrategy() {
-    setShownStrategy(true);
-    void setFilters({ tab: "actions" });
+    setShownStrategy("strategy");
+    void setFilters({ ...SEO_FILTER_RESETS.actions, actions: null });
+  }
+  function showActions() {
+    setShownStrategy("list");
+    void setFilters({ ...SEO_FILTER_RESETS.actions, actions: null });
   }
   // The lead of the Agent tab opens its action on the Actions tab, in the list with the other actions.
   const [shownAction, setShownAction] = useState<string | null>(null);
+  const [highlightedAction, setHighlightedAction] = useState<string | null>(
+    null,
+  );
   const [prevTab, setPrevTab] = useState(filters.tab);
+  const hasActionKey = (key: string) =>
+    data.actions.some((action) => seoActionKey(action) === key);
   if (prevTab !== filters.tab) {
     setPrevTab(filters.tab);
-    if (prevTab === "actions" && shownAction !== null) {
-      setShownAction(null);
+    if (prevTab === "actions") {
+      if (shownAction !== null) setShownAction(null);
+      if (highlightedAction !== null) setHighlightedAction(null);
+      if (shownStrategy !== false) setShownStrategy(false);
     }
-  } else if (
-    filters.tab === "actions" &&
-    shownAction !== null &&
-    !data.actions.some((action) => seoActionKey(action) === shownAction)
-  ) {
+  } else if (filters.tab === "actions") {
     // Clear the request when the action leaves the list (even if it was the last action and the list unmounts).
-    setShownAction(null);
+    if (shownAction !== null && !hasActionKey(shownAction))
+      setShownAction(null);
+    if (highlightedAction !== null && !hasActionKey(highlightedAction))
+      setHighlightedAction(null);
   }
-  function showAction(key: string) {
+  const showAction = (key: string) => {
+    setHighlightedAction(null);
     setShownAction(key);
-    void setFilters({ tab: "actions" });
-  }
+    void setFilters(SEO_FILTER_RESETS.actions);
+  };
+  const highlightAction = (key: string) => {
+    setShownAction(null);
+    setHighlightedAction(key);
+    void setFilters(SEO_FILTER_RESETS.actions);
+  };
   const chatIdentity = JSON.stringify([
     session?.session.activeOrganizationId,
     session?.user.id,
     data.auditId,
   ]);
-  if (chatDraft && chatDraft.identity !== chatIdentity) {
-    setChatDraft(null);
-  }
-  function openChat(draft?: string, plan?: SendSeoAuditChatRequest["plan"]) {
-    if (draft) {
-      nextChatDraftId.current += 1;
-      setChatDraft({
-        id: nextChatDraftId.current,
-        text: draft,
-        plan,
-        identity: chatIdentity,
-      });
-    }
-    setChatOpen(true);
-  }
+  const {
+    chatOpen,
+    setChatOpen,
+    chatDraft,
+    setChatDraft,
+    chatQuestion,
+    setChatQuestion,
+    setChatSending,
+    openChat,
+  } = useSeoChatState(chatIdentity);
   const filteredKeywords = data.keywords.filter((row) =>
     row.keyword.toLocaleLowerCase().includes(keywordSearch.toLocaleLowerCase()),
   );
@@ -485,7 +487,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     });
   }
   const filteredCompetitors = data.competitors.filter((row) =>
-    row.url.toLocaleLowerCase().includes(competitorSearch.toLocaleLowerCase()),
+    competitorMatchesSearch(row, competitorSearch),
   );
   function toggleKeyword(row: ProjectSeoKeyword) {
     return execute({
@@ -613,6 +615,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       dialog === "brief" ||
       dialog === "analysis" ||
       filters.tab === "actions" ||
+      filters.tab === "health" ||
       (filters.tab === "agent" &&
         (data.actions.length > 0 ||
           data.observations.some((row) => row.planCandidates?.length))),
@@ -669,13 +672,22 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     shownStrategy,
     setShownStrategy,
     showStrategy,
+    showActions,
     shownAction,
     setShownAction,
     showAction,
+    highlightedAction,
+    setHighlightedAction,
+    highlightAction,
     chatDraft,
     setChatDraft,
+    chatQuestion,
+    setChatQuestion,
+    setChatSending,
     chatOpen,
     setChatOpen,
+    pickedPlanId,
+    setPickedPlanId,
     owner,
     filteredKeywords,
     filteredQueries,
