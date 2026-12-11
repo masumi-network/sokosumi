@@ -21,7 +21,9 @@ describe("renderCusoReplyEmail", () => {
     expect(rendered.html).toContain("<strong");
     expect(rendered.html).toMatch(/<li[^>]*>.*Three/);
     expect(rendered.html).toContain('href="https://acme.example/guide"');
-    expect(rendered.html).toContain(`href="${APP_URL.replace("&", "&amp;")}"`);
+    expect(rendered.html).toContain(
+      `href="${APP_URL.replaceAll("&", "&amp;")}"`,
+    );
     expect(rendered.html).toContain("Open in CMO.XYZ");
     expect(rendered.html).toContain("Sumico, Inc.");
     expect(rendered.text).toContain("Three LinkedIn posts");
