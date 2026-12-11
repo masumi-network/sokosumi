@@ -1,10 +1,10 @@
 # Emailing Cuso
 
-1. A member of the business emails `cuso@sokosumi.com` (later `cuso@cmo.xyz`) from the address of their verified account.
+1. A member of the business emails `cuso@sandbox.cmo.xyz` (later `cuso@cmo.xyz`) from the address of their verified account.
 2. Core checks who wrote (aligned DKIM, verified account, a member of a business with a Cuso) and posts the email in Cuso's shared chat as that member's own message: the subject and what they wrote, without the quoted history, and their attached files as links.
 3. A member who works with Cuso for several businesses first gets "Which business is this about?" by email, with their businesses numbered, oldest first. They reply with the number or the exact name; Core then posts their first email to that business's Cuso. An email that names no business is kept for later, posted after the first once they choose, and the question goes again, at most three times a thread. Core never guesses and asks again in every new thread.
 4. Cuso answers it in the chat like any message from them. Their next email in the same thread lands under the first one, and Cuso's answers with it.
-5. Cuso's answer goes back as an email in the same thread, from `Cuso <cuso@sokosumi.com>` (`CUSO_EMAIL_FROM`): his words, an "Open in CMO.XYZ" link to his chat and the CMO.XYZ by Sumico, Inc. footer. Replying to it continues the thread. A reply that failed, stopped or hit the usage limit sends the words the chat shows; an answer that stayed silent sends nothing, and a thread gets at most ten replies an hour.
+5. Cuso's answer goes back as an email in the same thread, from `Cuso <cuso@sandbox.cmo.xyz>` (`CUSO_EMAIL_FROM`): his words, an "Open in CMO.XYZ" link to his chat and the CMO.XYZ by Sumico, Inc. footer. Replying to it continues the thread. A reply that failed, stopped or hit the usage limit sends the words the chat shows; an answer that stayed silent sends nothing, and a thread gets at most ten replies an hour.
 6. In the chat, the member's email shows "by email" beside the time, and the rest of its thread is folded under it ("2 replies"), closed until opened.
 
 **When Core answers without Cuso** (one short email with a link to app.cmo.xyz, at most once per address and kind a day, never naming Sokosumi):
