@@ -805,6 +805,18 @@ describe("Cuso on every page", () => {
       /:has\([^)]*\)[^{]*\.cuso-figure \{[^}]*opacity: 0/,
     );
   });
+
+  it("flashes what needs the owner at any window size", () => {
+    // Nested in a size query, the flash only played on short windows.
+    const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const open: string[] = [];
+    const before = plain.slice(0, plain.indexOf(".needs[data-flash]"));
+    for (const match of before.matchAll(/([^{};]*)\{|\}/g)) {
+      if (match[0] === "}") open.pop();
+      else open.push(match[1].trim());
+    }
+    expect(open).toEqual(["@media (prefers-reduced-motion: no-preference)"]);
+  });
 });
 
 describe("hire screen on a phone", () => {
