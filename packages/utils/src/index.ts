@@ -277,13 +277,17 @@ export {
 } from "./credit-topup-pricing.js";
 export {
   createDataTableSchema,
+  createDataTableWithDefaultsSchema,
   TABLE_COLUMN_WIDTH,
   tableBatchSchema,
   tableColumnInputSchema,
+  tableColumnWithDefaultInputSchema,
   tableEvidenceSchema,
   tableInsertRowSchema,
   tableMutationSchema,
+  tableMutationWithDefaultsSchema,
   tableQuerySchema,
+  tableValueSchema,
   tableValuesSchema,
   tableViewDefinitionSchema,
 } from "./data-table.js";
@@ -593,7 +597,10 @@ export {
 } from "./studio-logo-upload.js";
 export { productBrief } from "./studio-product-brief.js";
 export { encodeTableCsv, parseTableCsv, readCsvRows } from "./table-csv.js";
-export { validateTableValues } from "./table-value-validation.js";
+export {
+  validateTableValues,
+  withColumnDefaults,
+} from "./table-value-validation.js";
 export {
   CMO_WRITTEN_SHORT_VIDEO_FORMATS,
   creditsPerShortVideoCents,

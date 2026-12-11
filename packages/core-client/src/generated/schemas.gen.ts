@@ -23511,6 +23511,31 @@ export const TableColumnSchema = {
                 'null'
             ]
         },
+        defaultValue: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 20000
+                },
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 200
+                    },
+                    maxItems: 100
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         tableId: {
             type: 'string',
             format: 'uuid'
@@ -23528,6 +23553,7 @@ export const TableColumnSchema = {
         'type',
         'width',
         'wrap',
+        'defaultValue',
         'tableId',
         'position',
         'version'
