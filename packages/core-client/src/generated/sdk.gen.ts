@@ -6696,7 +6696,7 @@ export const finalizeSeoConnection = <ThrowOnError extends boolean = false>(opti
 });
 
 /**
- * The global SEO worker claims the oldest stored sync that waits for its derivation, in one of the feeds it names, with the input Core built from the sync. Answers null when none waits or the dispatch is off.
+ * The global SEO worker claims the oldest stored sync or audit that waits for its derivation, in one of the feeds it names, with the input Core built from it. Feeds Core does not know are left out. Answers null when none waits or the dispatch is off.
  */
 export const postSeoDerivedClaims = <ThrowOnError extends boolean = false>(options: Options<PostSeoDerivedClaimsData, ThrowOnError>): RequestResult<PostSeoDerivedClaimsResponses, PostSeoDerivedClaimsErrors, ThrowOnError> => (options.client ?? client).post<PostSeoDerivedClaimsResponses, PostSeoDerivedClaimsErrors, ThrowOnError>({
     responseTransformer: postSeoDerivedClaimsResponseTransformer,
@@ -6709,7 +6709,7 @@ export const postSeoDerivedClaims = <ThrowOnError extends boolean = false>(optio
 });
 
 /**
- * The global SEO worker saves its derived opportunities and insight for its claim. A claim past claimedUntil still saves until a later claim takes the derivation. The same result again gets the same answer.
+ * The global SEO worker saves its result for its claim: a sync's opportunities and insight, or an audit's page discovery. A claim past claimedUntil still saves until a later claim takes the derivation. The same result again gets the same answer.
  */
 export const postSeoDerivedClaimsByClaimIdResult = <ThrowOnError extends boolean = false>(options: Options<PostSeoDerivedClaimsByClaimIdResultData, ThrowOnError>): RequestResult<PostSeoDerivedClaimsByClaimIdResultResponses, PostSeoDerivedClaimsByClaimIdResultErrors, ThrowOnError> => (options.client ?? client).post<PostSeoDerivedClaimsByClaimIdResultResponses, PostSeoDerivedClaimsByClaimIdResultErrors, ThrowOnError>({
     responseTransformer: postSeoDerivedClaimsByClaimIdResultResponseTransformer,

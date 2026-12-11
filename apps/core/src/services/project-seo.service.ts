@@ -6,6 +6,7 @@ import { buildSeoProductCompetitors } from "@/helpers/project-seo-product-compet
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { findSeoAnalysisExecutor } from "@/lib/seo/analysis-dispatch";
+import type { AuditDiscoveryRead } from "@/lib/seo/audit-page-discovery";
 import { preserveAuditPerformance } from "@/lib/seo/audit-performance-retry";
 import {
   SEO_DATA_VISIBILITY,
@@ -65,6 +66,7 @@ import { readSeoActionState } from "./seo-action-review-store";
 import { readAuditPerformanceSummaries } from "./seo-audit-performance-summary";
 import { SEO_LANDING_OUTCOMES_KIND } from "./seo-brief-landing-outcomes";
 import { seoDispatchInputs } from "./seo-crawl-next.service";
+import { queueAuditDiscoveryDerivation } from "./seo-derived-audit-discovery";
 import {
   derivationBrandNames,
   queueSearchConsoleDerivation,
@@ -258,6 +260,8 @@ export async function recordNativeSeoMetrics(
   options: SeoMutationHooks & {
     client?: Prisma.TransactionClient;
     auditTaskId?: string;
+    /** The audit's lists for seo-bot's page discovery, read in this collection. */
+    auditDiscovery?: AuditDiscoveryRead;
     outcomes?: PrivateLandingOutcomes;
     outcomeAccountKey?: string;
     scope?: { id: string | null; version: number; pageIds: string[] };
@@ -350,6 +354,13 @@ export async function recordNativeSeoMetrics(
         : {},
     });
     await queueSearchConsoleDerivation(client, result.id, saved, brandNames);
+    if (options.auditTaskId && options.auditDiscovery)
+      await queueAuditDiscoveryDerivation(
+        client,
+        result.id,
+        options.auditDiscovery,
+        brandNames,
+      );
     const named = options.outcomes
       ? privateLandingOutcomeSchema.parse(options.outcomes)
       : null;

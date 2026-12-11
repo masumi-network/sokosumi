@@ -68329,7 +68329,21 @@ export const SeoDerivedClaimSchema = {
             format: 'date-time'
         },
         input: {
-            $ref: '#/components/schemas/SeoDerivedSearchConsoleInput'
+            oneOf: [
+                {
+                    $ref: '#/components/schemas/SeoDerivedSearchConsoleInput'
+                },
+                {
+                    $ref: '#/components/schemas/SeoDerivedAuditDiscoveryInput'
+                }
+            ],
+            discriminator: {
+                propertyName: 'feed',
+                mapping: {
+                    search_console: '#/components/schemas/SeoDerivedSearchConsoleInput',
+                    audit_discovery: '#/components/schemas/SeoDerivedAuditDiscoveryInput'
+                }
+            }
         }
     },
     required: [
@@ -68499,6 +68513,314 @@ export const SeoDerivedSearchConsoleInputSchema = {
     additionalProperties: false
 } as const;
 
+export const SeoDerivedAuditDiscoveryInputSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-derived-input/1'
+            ]
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'audit_discovery'
+            ]
+        },
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        property: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500
+        },
+        observedAt: {
+            type: 'string',
+            maxLength: 64
+        },
+        period: {
+            type: 'object',
+            properties: {
+                from: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                to: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                }
+            },
+            required: [
+                'from',
+                'to'
+            ],
+            additionalProperties: false
+        },
+        recent: {
+            type: 'object',
+            properties: {
+                from: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                to: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                }
+            },
+            required: [
+                'from',
+                'to'
+            ],
+            additionalProperties: false
+        },
+        previous: {
+            type: 'object',
+            properties: {
+                from: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                to: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                }
+            },
+            required: [
+                'from',
+                'to'
+            ],
+            additionalProperties: false
+        },
+        pages: {
+            type: 'object',
+            properties: {
+                period: {
+                    type: 'object',
+                    properties: {
+                        rows: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    pageUrl: {
+                                        type: 'string',
+                                        maxLength: 4096,
+                                        format: 'uri'
+                                    },
+                                    clicks: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 9007199254740991
+                                    },
+                                    impressions: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 9007199254740991
+                                    }
+                                },
+                                required: [
+                                    'pageUrl',
+                                    'clicks',
+                                    'impressions'
+                                ],
+                                additionalProperties: false
+                            },
+                            maxItems: 5000
+                        },
+                        truncated: {
+                            type: 'boolean'
+                        }
+                    },
+                    required: [
+                        'rows',
+                        'truncated'
+                    ],
+                    additionalProperties: false
+                },
+                recent: {
+                    type: [
+                        'object',
+                        'null'
+                    ],
+                    properties: {
+                        rows: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    pageUrl: {
+                                        type: 'string',
+                                        maxLength: 4096,
+                                        format: 'uri'
+                                    },
+                                    clicks: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 9007199254740991
+                                    },
+                                    impressions: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 9007199254740991
+                                    }
+                                },
+                                required: [
+                                    'pageUrl',
+                                    'clicks',
+                                    'impressions'
+                                ],
+                                additionalProperties: false
+                            },
+                            maxItems: 5000
+                        },
+                        truncated: {
+                            type: 'boolean'
+                        }
+                    },
+                    required: [
+                        'rows',
+                        'truncated'
+                    ],
+                    additionalProperties: false
+                },
+                previous: {
+                    type: [
+                        'object',
+                        'null'
+                    ],
+                    properties: {
+                        rows: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    pageUrl: {
+                                        type: 'string',
+                                        maxLength: 4096,
+                                        format: 'uri'
+                                    },
+                                    clicks: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 9007199254740991
+                                    },
+                                    impressions: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 9007199254740991
+                                    }
+                                },
+                                required: [
+                                    'pageUrl',
+                                    'clicks',
+                                    'impressions'
+                                ],
+                                additionalProperties: false
+                            },
+                            maxItems: 5000
+                        },
+                        truncated: {
+                            type: 'boolean'
+                        }
+                    },
+                    required: [
+                        'rows',
+                        'truncated'
+                    ],
+                    additionalProperties: false
+                }
+            },
+            required: [
+                'period',
+                'recent',
+                'previous'
+            ],
+            additionalProperties: false
+        },
+        queries: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                rows: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            query: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 2048
+                            },
+                            pageUrl: {
+                                type: 'string',
+                                maxLength: 4096,
+                                format: 'uri'
+                            },
+                            clicks: {
+                                type: 'number',
+                                minimum: 0
+                            },
+                            impressions: {
+                                type: 'number',
+                                minimum: 0
+                            },
+                            averagePosition: {
+                                type: 'number',
+                                minimum: 1
+                            }
+                        },
+                        required: [
+                            'query',
+                            'pageUrl',
+                            'clicks',
+                            'impressions',
+                            'averagePosition'
+                        ],
+                        additionalProperties: {}
+                    },
+                    maxItems: 5000
+                },
+                truncated: {
+                    type: 'boolean'
+                }
+            },
+            required: [
+                'rows',
+                'truncated'
+            ],
+            additionalProperties: false
+        },
+        brandNames: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 200
+            },
+            maxItems: 20
+        }
+    },
+    required: [
+        'schema',
+        'feed',
+        'derivationId',
+        'property',
+        'observedAt',
+        'period',
+        'recent',
+        'previous',
+        'pages',
+        'queries'
+    ],
+    additionalProperties: false
+} as const;
+
 export const SeoDerivedClaimRequestSchema = {
     type: 'object',
     properties: {
@@ -68528,7 +68850,8 @@ export const SeoDerivedReceiptSchema = {
         feed: {
             type: 'string',
             enum: [
-                'search_console'
+                'search_console',
+                'audit_discovery'
             ]
         },
         state: {
@@ -68701,6 +69024,272 @@ export const SeoDerivedSearchConsoleResultSchema = {
         'minImpressions',
         'opportunities',
         'insight'
+    ],
+    additionalProperties: {}
+} as const;
+
+export const SeoDerivedAuditDiscoveryResultSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-derived/1'
+            ]
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'audit_discovery'
+            ]
+        },
+        rulesVersion: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        },
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        observedAt: {
+            type: 'string'
+        },
+        minImpressions: {
+            type: 'number',
+            minimum: 0
+        },
+        discovery: {
+            type: 'object',
+            properties: {
+                recent: {
+                    type: 'object',
+                    properties: {
+                        from: {
+                            type: 'string',
+                            format: 'date'
+                        },
+                        to: {
+                            type: 'string',
+                            format: 'date'
+                        }
+                    },
+                    required: [
+                        'from',
+                        'to'
+                    ]
+                },
+                previous: {
+                    type: 'object',
+                    properties: {
+                        from: {
+                            type: 'string',
+                            format: 'date'
+                        },
+                        to: {
+                            type: 'string',
+                            format: 'date'
+                        }
+                    },
+                    required: [
+                        'from',
+                        'to'
+                    ]
+                },
+                limited: {
+                    type: 'boolean'
+                },
+                comparisonIncomplete: {
+                    type: 'boolean',
+                    enum: [
+                        true
+                    ]
+                },
+                topClickedPages: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            clicks: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            impressions: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            pageUrl: {
+                                type: 'string',
+                                maxLength: 4096,
+                                format: 'uri'
+                            }
+                        },
+                        required: [
+                            'clicks',
+                            'impressions',
+                            'pageUrl'
+                        ]
+                    },
+                    maxItems: 5
+                },
+                pages: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            pageUrl: {
+                                type: 'string',
+                                maxLength: 4096,
+                                format: 'uri'
+                            },
+                            reason: {
+                                type: 'string',
+                                enum: [
+                                    'lostClicks',
+                                    'gainingImpressions',
+                                    'lowCtr'
+                                ]
+                            },
+                            totals: {
+                                type: 'object',
+                                properties: {
+                                    clicks: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    impressions: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'clicks',
+                                    'impressions'
+                                ]
+                            },
+                            recent: {
+                                type: 'object',
+                                properties: {
+                                    clicks: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    impressions: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'clicks',
+                                    'impressions'
+                                ]
+                            },
+                            previous: {
+                                type: 'object',
+                                properties: {
+                                    clicks: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    impressions: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'clicks',
+                                    'impressions'
+                                ]
+                            },
+                            query: {
+                                type: [
+                                    'object',
+                                    'null'
+                                ],
+                                properties: {
+                                    query: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 2048
+                                    },
+                                    pageUrl: {
+                                        type: 'string',
+                                        maxLength: 4096,
+                                        format: 'uri'
+                                    },
+                                    clicks: {
+                                        type: 'number',
+                                        minimum: 0
+                                    },
+                                    impressions: {
+                                        type: 'number',
+                                        minimum: 0
+                                    },
+                                    ctr: {
+                                        type: 'number',
+                                        minimum: 0,
+                                        maximum: 1
+                                    },
+                                    averagePosition: {
+                                        type: 'number',
+                                        minimum: 1
+                                    }
+                                },
+                                required: [
+                                    'query',
+                                    'pageUrl',
+                                    'clicks',
+                                    'impressions',
+                                    'ctr',
+                                    'averagePosition'
+                                ]
+                            },
+                            queryUnavailable: {
+                                type: 'boolean',
+                                enum: [
+                                    true
+                                ]
+                            },
+                            expectedEffect: {
+                                type: 'string',
+                                maxLength: 2500
+                            },
+                            suggestion: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 2500
+                            }
+                        },
+                        required: [
+                            'pageUrl',
+                            'reason',
+                            'totals',
+                            'recent',
+                            'previous',
+                            'query',
+                            'suggestion'
+                        ]
+                    },
+                    maxItems: 5
+                }
+            },
+            required: [
+                'recent',
+                'previous',
+                'limited',
+                'pages'
+            ]
+        }
+    },
+    required: [
+        'schema',
+        'feed',
+        'rulesVersion',
+        'derivationId',
+        'observedAt',
+        'minImpressions',
+        'discovery'
     ],
     additionalProperties: {}
 } as const;

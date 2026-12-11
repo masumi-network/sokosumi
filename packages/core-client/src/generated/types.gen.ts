@@ -16284,7 +16284,11 @@ export type DisconnectSeoConnectionResponse = {
 export type SeoDerivedClaim = {
     claimId: string;
     claimedUntil: Date;
-    input: SeoDerivedSearchConsoleInput;
+    input: ({
+        feed: 'search_console';
+    } & SeoDerivedSearchConsoleInput) | ({
+        feed: 'audit_discovery';
+    } & SeoDerivedAuditDiscoveryInput);
 };
 
 export type SeoDerivedSearchConsoleInput = {
@@ -16316,13 +16320,71 @@ export type SeoDerivedSearchConsoleInput = {
     brandNames?: Array<string>;
 };
 
+export type SeoDerivedAuditDiscoveryInput = {
+    schema: 'sokosumi.seo-derived-input/1';
+    feed: 'audit_discovery';
+    derivationId: string;
+    property: string;
+    observedAt: string;
+    period: {
+        from: string;
+        to: string;
+    };
+    recent: {
+        from: string;
+        to: string;
+    };
+    previous: {
+        from: string;
+        to: string;
+    };
+    pages: {
+        period: {
+            rows: Array<{
+                pageUrl: string;
+                clicks: number;
+                impressions: number;
+            }>;
+            truncated: boolean;
+        };
+        recent: {
+            rows: Array<{
+                pageUrl: string;
+                clicks: number;
+                impressions: number;
+            }>;
+            truncated: boolean;
+        } | null;
+        previous: {
+            rows: Array<{
+                pageUrl: string;
+                clicks: number;
+                impressions: number;
+            }>;
+            truncated: boolean;
+        } | null;
+    };
+    queries: {
+        rows: Array<{
+            query: string;
+            pageUrl: string;
+            clicks: number;
+            impressions: number;
+            averagePosition: number;
+            [key: string]: unknown;
+        }>;
+        truncated: boolean;
+    } | null;
+    brandNames?: Array<string>;
+};
+
 export type SeoDerivedClaimRequest = {
     feeds: Array<string>;
 };
 
 export type SeoDerivedReceipt = {
     derivationId: string;
-    feed: 'search_console';
+    feed: 'search_console' | 'audit_discovery';
     state: 'derived';
 };
 
@@ -16352,6 +16414,60 @@ export type SeoDerivedSearchConsoleResult = {
         evidence: Array<string>;
     }>;
     insight: SeoDerivedInsight;
+    [key: string]: unknown;
+};
+
+export type SeoDerivedAuditDiscoveryResult = {
+    schema: 'sokosumi.seo-derived/1';
+    feed: 'audit_discovery';
+    rulesVersion: number;
+    derivationId: string;
+    observedAt: string;
+    minImpressions: number;
+    discovery: {
+        recent: {
+            from: Date;
+            to: Date;
+        };
+        previous: {
+            from: Date;
+            to: Date;
+        };
+        limited: boolean;
+        comparisonIncomplete?: true;
+        topClickedPages?: Array<{
+            clicks: number;
+            impressions: number;
+            pageUrl: string;
+        }>;
+        pages: Array<{
+            pageUrl: string;
+            reason: 'lostClicks' | 'gainingImpressions' | 'lowCtr';
+            totals: {
+                clicks: number;
+                impressions: number;
+            };
+            recent: {
+                clicks: number;
+                impressions: number;
+            };
+            previous: {
+                clicks: number;
+                impressions: number;
+            };
+            query: {
+                query: string;
+                pageUrl: string;
+                clicks: number;
+                impressions: number;
+                ctr: number;
+                averagePosition: number;
+            } | null;
+            queryUnavailable?: true;
+            expectedEffect?: string;
+            suggestion: string | null;
+        }>;
+    };
     [key: string]: unknown;
 };
 
@@ -97618,7 +97734,11 @@ export type PostSeoDerivedClaimsResponses = {
 export type PostSeoDerivedClaimsResponse = PostSeoDerivedClaimsResponses[keyof PostSeoDerivedClaimsResponses];
 
 export type PostSeoDerivedClaimsByClaimIdResultData = {
-    body: SeoDerivedSearchConsoleResult;
+    body: ({
+        feed: 'search_console';
+    } & SeoDerivedSearchConsoleResult) | ({
+        feed: 'audit_discovery';
+    } & SeoDerivedAuditDiscoveryResult);
     path: {
         claimId: string;
     };

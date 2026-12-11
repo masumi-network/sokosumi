@@ -10,18 +10,25 @@ import { getEnv } from "@/config/env";
 import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
+import { keptAuditPageDiscovery } from "@/lib/seo/audit-performance-retry";
 import type { SeoActor } from "@/schemas/project-seo.schema";
-import type { NativeSeoMetrics } from "@/schemas/project-seo-native-metrics.schema";
 import {
+  type NativeSeoMetrics,
+  nativeSeoMetricsSchema,
+} from "@/schemas/project-seo-native-metrics.schema";
+import {
+  AUDIT_DISCOVERY_FEED,
   SEARCH_CONSOLE_FEED,
   SEO_DERIVED_FEEDS,
   SEO_DERIVED_INPUT_SCHEMA,
   SEO_DERIVED_MAX_BRAND_NAME_CHARS,
   SEO_DERIVED_MAX_BRAND_NAMES,
-  type SeoDerivedSearchConsoleResult,
-  seoDerivedSearchConsoleInputSchema,
+  type SeoDerivedResult,
+  seoDerivedInputSchema,
 } from "@/schemas/seo-derived.schema";
+import type { SeoPageDiscovery } from "@/schemas/seo-page-discovery.schema";
 import { loadSeoBrandTerms } from "./project-seo-settings.service";
+import { sha256 } from "./project-seo-store";
 
 /** A claim ends this long after it starts, and another claim can take the derivation. Same as the impact queue. */
 export const SEO_DERIVED_CLAIM_MS = 30 * 60_000;
@@ -109,9 +116,7 @@ export function searchConsoleDerivedInput(
 
 /**
  * Queues the derivation of one stored Search Console sync, or queues it again
- * when its input changed (an audit sync is updated in place). A queued row
- * keeps its last result, so reads show it until the new one comes. An input
- * the worker would refuse fails the row at once: no claim is spent on it.
+ * when its input changed (an audit sync is updated in place).
  */
 export async function queueSearchConsoleDerivation(
   client: Prisma.TransactionClient,
@@ -124,23 +129,37 @@ export async function queueSearchConsoleDerivation(
     data.provider !== "search_console"
   )
     return;
+  await queueSeoDerivation(client, observationId, SEARCH_CONSOLE_FEED, (id) =>
+    searchConsoleDerivedInput(id, data, brandNames),
+  );
+}
+
+/**
+ * Queues one feed's derivation of a stored observation, or queues it again
+ * when its input changed. A queued row keeps its last result, so reads show it
+ * until the new one comes. An input the worker would refuse fails the row at
+ * once: no claim is spent on it.
+ */
+export async function queueSeoDerivation(
+  client: Prisma.TransactionClient,
+  observationId: string,
+  feed: (typeof SEO_DERIVED_FEEDS)[number],
+  build: (derivationId: string) => unknown,
+) {
   const existing = await client.projectSeoDerivation.findUnique({
-    where: {
-      observationId_feed: { observationId, feed: SEARCH_CONSOLE_FEED },
-    },
+    where: { observationId_feed: { observationId, feed } },
     select: { id: true, input: true },
   });
   const id = existing?.id ?? randomUUID();
-  const parsed = seoDerivedSearchConsoleInputSchema.safeParse(
-    searchConsoleDerivedInput(id, data, brandNames),
-  );
-  const input = parsed.success ? jsonInput(parsed.data) : null;
+  const parsed = seoDerivedInputSchema.safeParse(build(id));
+  const input =
+    parsed.success && parsed.data.feed === feed ? jsonInput(parsed.data) : null;
   const next = input
     ? { state: "pending", reason: null, input }
     : { state: "failed", reason: "input_invalid", input: Prisma.DbNull };
   if (!existing) {
     await client.projectSeoDerivation.create({
-      data: { id, observationId, feed: SEARCH_CONSOLE_FEED, ...next },
+      data: { id, observationId, feed, ...next },
     });
     return;
   }
@@ -189,7 +208,7 @@ export async function claimSeoDerived(
       select: { id: true, attempts: true, input: true, updatedAt: true },
     });
     if (!row) return null;
-    const parsed = seoDerivedSearchConsoleInputSchema.safeParse(row.input);
+    const parsed = seoDerivedInputSchema.safeParse(row.input);
     if (!parsed.success) {
       // Stored under older rules: the next sync of its source queues it again.
       // updatedAt keeps an input queued again since this read.
@@ -222,20 +241,56 @@ export async function claimSeoDerived(
   return null;
 }
 
+/** Rolls a result transaction back when its derivation was not written. */
+const UNWRITTEN = new Error("The derivation was not written");
+
+/**
+ * Writes seo-bot's page discovery into the audit observation it answers. A
+ * complete stored discovery stays over an incomplete new one, as on a retry.
+ */
+async function storeAuditPageDiscovery(
+  tx: Prisma.TransactionClient,
+  observationId: string,
+  discovery: SeoPageDiscovery,
+) {
+  const observation = await tx.projectSeoObservation.findUnique({
+    where: { id: observationId },
+    select: { payload: true },
+  });
+  const stored = nativeSeoMetricsSchema.safeParse(observation?.payload);
+  if (!stored.success) return;
+  const auditPageDiscovery = keptAuditPageDiscovery(
+    stored.data.auditPageDiscovery,
+    discovery,
+  );
+  if (auditPageDiscovery === stored.data.auditPageDiscovery) return;
+  const payload = { ...stored.data, auditPageDiscovery };
+  // updateMany: an observation deleted meanwhile leaves the derivation unwritten, not a throw.
+  await tx.projectSeoObservation.updateMany({
+    where: { id: observationId },
+    data: {
+      payload: jsonInput(payload),
+      artifactHash: sha256(JSON.stringify(payload)),
+    },
+  });
+}
+
 /**
  * Saves the worker's result for its claim. The same result again gets the
  * same answer, so a worker can retry a post whose reply it lost. A claim past
- * claimedUntil still saves until a later claim takes the derivation.
+ * claimedUntil still saves until a later claim takes the derivation. An audit
+ * discovery is written into its audit observation in the same transaction.
  */
 export async function recordSeoDerivedResult(
   claimId: string,
-  result: SeoDerivedSearchConsoleResult,
+  result: SeoDerivedResult,
   now: Date = new Date(),
 ) {
   const row = await prisma.projectSeoDerivation.findUnique({
     where: { claimId },
     select: {
       id: true,
+      observationId: true,
       feed: true,
       state: true,
       claimedUntil: true,
@@ -247,7 +302,7 @@ export async function recordSeoDerivedResult(
   if (!row) throw notFound("No claim has this id. A newer claim took it.");
   const receipt = {
     derivationId: row.id,
-    feed: SEARCH_CONSOLE_FEED,
+    feed: result.feed,
     state: "derived" as const,
   };
   const stored = jsonInput(result);
@@ -256,31 +311,51 @@ export async function recordSeoDerivedResult(
   // Derived, failed, or queued again with a new input since this claim.
   if (row.state !== "pending" || !row.claimedUntil)
     throw conflict("The claim ended, or the derivation has another input");
-  const input = seoDerivedSearchConsoleInputSchema.safeParse(row.input);
+  const input = seoDerivedInputSchema.safeParse(row.input);
   if (!input.success)
     throw conflict("The derivation's input changed: claim it again");
   if (
     result.derivationId !== row.id ||
     result.feed !== row.feed ||
-    result.observedAt !== input.data.observedAt
+    result.observedAt !== input.data.observedAt ||
+    (result.feed === AUDIT_DISCOVERY_FEED &&
+      input.data.feed === AUDIT_DISCOVERY_FEED &&
+      !isDeepStrictEqual(
+        [result.discovery.recent, result.discovery.previous],
+        [input.data.recent, input.data.previous],
+      ))
   )
     throw unprocessableEntity("The result answers another input");
-  const { count } = await prisma.projectSeoDerivation.updateMany({
-    where: {
-      id: row.id,
-      claimId,
-      state: "pending",
-      updatedAt: row.updatedAt,
-    },
-    data: {
-      state: "derived",
-      reason: null,
-      result: stored,
-      resultAt: now,
-      rulesVersion: result.rulesVersion,
-      claimedUntil: null,
-    },
-  });
+  const count = await prisma
+    .$transaction(async (tx) => {
+      // The observation before the derivation, the order a collection that queues
+      // the audit again locks them in, so neither deadlocks the other.
+      if (result.feed === AUDIT_DISCOVERY_FEED)
+        await storeAuditPageDiscovery(tx, row.observationId, result.discovery);
+      const written = await tx.projectSeoDerivation.updateMany({
+        where: {
+          id: row.id,
+          claimId,
+          state: "pending",
+          updatedAt: row.updatedAt,
+        },
+        data: {
+          state: "derived",
+          reason: null,
+          result: stored,
+          resultAt: now,
+          rulesVersion: result.rulesVersion,
+          claimedUntil: null,
+        },
+      });
+      // Not written: the stored discovery is rolled back with it.
+      if (!written.count) throw UNWRITTEN;
+      return written.count;
+    })
+    .catch((error: unknown) => {
+      if (error === UNWRITTEN) return 0;
+      throw error;
+    });
   if (count) return receipt;
   const latest = await prisma.projectSeoDerivation.findUnique({
     where: { id: row.id },
