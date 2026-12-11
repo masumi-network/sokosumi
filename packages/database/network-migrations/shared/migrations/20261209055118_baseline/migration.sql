@@ -285,6 +285,12 @@ CREATE TABLE "ad_feedback" (
   "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
+CREATE TABLE "agent_input_inference" (
+  "schemaHash" character varying(64) NOT NULL,
+  "inferableInputIds" text[],
+  "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
 CREATE TABLE "apikey" (
   "id" text NOT NULL,
   "name" text,
@@ -887,7 +893,8 @@ CREATE TABLE "contact_people_search" (
   "costUsdMicros" integer DEFAULT 0 NOT NULL,
   "createdByUserId" text,
   "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-  "contactId" uuid
+  "contactId" uuid,
+  "sokoBotId" uuid
 );
 
 CREATE TABLE "contact_score" (
@@ -1847,6 +1854,43 @@ CREATE TABLE "oauthResource" (
   "metadata" jsonb
 );
 
+CREATE TABLE "omi_daily_summary" (
+  "id" uuid NOT NULL,
+  "userId" text NOT NULL,
+  "date" text NOT NULL,
+  "headline" text NOT NULL,
+  "summary" text NOT NULL,
+  "highlights" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "actionItems" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "snippetCount" integer DEFAULT 0 NOT NULL,
+  "lastSnippetAt" timestamp(3) without time zone,
+  "costUsd" double precision DEFAULT 0 NOT NULL,
+  "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+  "updatedAt" timestamp(3) without time zone NOT NULL
+);
+
+CREATE TABLE "omi_snippet" (
+  "id" uuid NOT NULL,
+  "userId" text NOT NULL,
+  "externalId" text,
+  "sessionId" text,
+  "source" text NOT NULL,
+  "recordedAt" timestamp(3) without time zone NOT NULL,
+  "durationSeconds" integer,
+  "audioBlobUrl" text,
+  "transcript" text NOT NULL,
+  "title" text,
+  "summary" text,
+  "keyPoints" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "actionItems" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "category" text,
+  "status" text DEFAULT 'pending'::text NOT NULL,
+  "error" text,
+  "costUsd" double precision,
+  "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+  "updatedAt" timestamp(3) without time zone NOT NULL
+);
+
 CREATE TABLE "organization" (
   "id" text NOT NULL,
   "name" text NOT NULL,
@@ -2804,7 +2848,8 @@ CREATE TABLE "soko_bot" (
   "shareWorkContextInStandup" boolean DEFAULT true NOT NULL,
   "meetingPrepInBrief" boolean DEFAULT true NOT NULL,
   "meetingGuestResearch" boolean DEFAULT true NOT NULL,
-  "meetingResearchCredits" integer DEFAULT 50 NOT NULL
+  "meetingResearchCredits" integer DEFAULT 50 NOT NULL,
+  "dailyCreditCap" integer
 );
 
 CREATE TABLE "soko_bot_account_question" (
@@ -3401,7 +3446,8 @@ CREATE TABLE "table_column" (
   "position" integer NOT NULL,
   "version" integer DEFAULT 1 NOT NULL,
   "width" integer,
-  "wrap" boolean
+  "wrap" boolean,
+  "defaultValue" jsonb
 );
 
 CREATE TABLE "table_operation" (
@@ -5698,6 +5744,8 @@ ALTER TABLE "ad_event" ADD CONSTRAINT "ad_event_pkey" PRIMARY KEY (id);
 
 ALTER TABLE "ad_feedback" ADD CONSTRAINT "ad_feedback_pkey" PRIMARY KEY (id);
 
+ALTER TABLE "agent_input_inference" ADD CONSTRAINT "agent_input_inference_pkey" PRIMARY KEY ("schemaHash");
+
 ALTER TABLE "apikey" ADD CONSTRAINT "apikey_pkey" PRIMARY KEY (id);
 
 ALTER TABLE "badge_campaign" ADD CONSTRAINT "badge_campaign_pkey" PRIMARY KEY (id);
@@ -5981,6 +6029,10 @@ ALTER TABLE "oauthConsent" ADD CONSTRAINT "oauthConsent_pkey" PRIMARY KEY (id);
 ALTER TABLE "oauthRefreshToken" ADD CONSTRAINT "oauthRefreshToken_pkey" PRIMARY KEY (id);
 
 ALTER TABLE "oauthResource" ADD CONSTRAINT "oauthResource_pkey" PRIMARY KEY (id);
+
+ALTER TABLE "omi_daily_summary" ADD CONSTRAINT "omi_daily_summary_pkey" PRIMARY KEY (id);
+
+ALTER TABLE "omi_snippet" ADD CONSTRAINT "omi_snippet_pkey" PRIMARY KEY (id);
 
 ALTER TABLE "organization" ADD CONSTRAINT "organization_pkey" PRIMARY KEY (id);
 
@@ -6626,6 +6678,8 @@ CREATE INDEX "contact_people_search_contactId_idx" ON contact_people_search USIN
 
 CREATE INDEX "contact_people_search_listId_createdAt_idx" ON contact_people_search USING btree ("listId", "createdAt");
 
+CREATE INDEX "contact_people_search_sokoBotId_createdAt_idx" ON contact_people_search USING btree ("sokoBotId", "createdAt");
+
 CREATE UNIQUE INDEX "contact_people_search_transactionId_key" ON contact_people_search USING btree ("transactionId");
 
 CREATE UNIQUE INDEX "contact_score_contactId_userId_key" ON contact_score USING btree ("contactId", "userId");
@@ -6983,6 +7037,16 @@ CREATE UNIQUE INDEX "oauthRefreshToken_token_key" ON "oauthRefreshToken" USING b
 CREATE INDEX "oauthRefreshToken_userId_idx" ON "oauthRefreshToken" USING btree ("userId");
 
 CREATE UNIQUE INDEX "oauthResource_identifier_key" ON "oauthResource" USING btree (identifier);
+
+CREATE INDEX "omi_daily_summary_userId_date_idx" ON omi_daily_summary USING btree ("userId", date);
+
+CREATE UNIQUE INDEX "omi_daily_summary_userId_date_key" ON omi_daily_summary USING btree ("userId", date);
+
+CREATE UNIQUE INDEX "omi_snippet_userId_externalId_key" ON omi_snippet USING btree ("userId", "externalId");
+
+CREATE INDEX "omi_snippet_userId_recordedAt_idx" ON omi_snippet USING btree ("userId", "recordedAt");
+
+CREATE INDEX "omi_snippet_userId_sessionId_idx" ON omi_snippet USING btree ("userId", "sessionId");
 
 CREATE UNIQUE INDEX organization_slug_key ON organization USING btree (slug);
 
@@ -8113,6 +8177,10 @@ ALTER TABLE "oauthRefreshToken" ADD CONSTRAINT "oauthRefreshToken_clientId_fkey"
 ALTER TABLE "oauthRefreshToken" ADD CONSTRAINT "oauthRefreshToken_sessionId_fkey" FOREIGN KEY ("sessionId") REFERENCES session(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 ALTER TABLE "oauthRefreshToken" ADD CONSTRAINT "oauthRefreshToken_userId_fkey" FOREIGN KEY ("userId") REFERENCES "user"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+ALTER TABLE "omi_daily_summary" ADD CONSTRAINT "omi_daily_summary_userId_fkey" FOREIGN KEY ("userId") REFERENCES "user"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+ALTER TABLE "omi_snippet" ADD CONSTRAINT "omi_snippet_userId_fkey" FOREIGN KEY ("userId") REFERENCES "user"(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 ALTER TABLE "organizationInviteLink" ADD CONSTRAINT "organizationInviteLink_createdByUserId_fkey" FOREIGN KEY ("createdByUserId") REFERENCES "user"(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
