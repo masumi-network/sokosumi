@@ -669,6 +669,7 @@ describe("POST /chats/rooms/{id}/messages", () => {
       "create",
     );
     release();
+    await Promise.all(waitUntilMock.mock.calls.map(([promise]) => promise));
   });
 
   it.each([undefined, "11111111-1111-4111-8111-111111111111"])(

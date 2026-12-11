@@ -7,7 +7,9 @@ import { evalAblyStandIn, evalAblyStandInOn } from "@/lib/evals/ably-stand-in";
 /**
  * Ably's defaults let one stalled publish hold its caller for 15 s
  * (httpMaxRetryDuration; 10 s per request). Every publish here is best-effort
- * fan-out behind a saved write, so a stall gives up in 6 s (SOKOSUMI-CORE-60).
+ * fan-out behind a saved write. ably@2.30.0 checks the budget between
+ * attempts, not as a hard stop, so a stall gives up after about 8 s: the
+ * attempt that crosses 6 s still runs to its 4 s timeout (SOKOSUMI-CORE-60).
  */
 export const ABLY_REST_TIMEOUTS = {
   httpRequestTimeout: 4_000,
