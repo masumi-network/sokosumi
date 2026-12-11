@@ -57,6 +57,7 @@ import {
 } from "./context-packet-scope";
 import { turnHistoryNetworkWhere } from "./detached-network";
 import { SOKO_BOT_JOB_STATUS_SELECT, sokoBotJobStatus } from "./job-status";
+import { shedLargestPart } from "./shed-largest-part";
 import { buildSourceCoverage } from "./source-coverage";
 import { isSystemTurnClassification } from "./system-routes";
 
@@ -973,8 +974,23 @@ function fitPacketToBudget(
 
   while (serialized.byteSize > SOKO_BOT_CONTEXT_PACKET_MAX_BYTES) {
     const trimmed = trimOne(packetWithoutHash);
+    const marketing = packetWithoutHash.workspace.marketing;
+    // Cuso's marketing context is fitted to its own budget, but nothing else
+    // here could shrink it: a project past that budget failed every turn
+    // (SOKOSUMI-CORE-5Y). Its largest part goes before memory does.
+    // `organizer` picks the turn's tools, so it stays.
+    const shedMarketing =
+      trimmed || !marketing ? null : shedLargestPart(marketing, ["organizer"]);
     if (trimmed) {
       packetWithoutHash = trimmed;
+    } else if (shedMarketing) {
+      packetWithoutHash = {
+        ...packetWithoutHash,
+        workspace: {
+          ...packetWithoutHash.workspace,
+          marketing: shedMarketing.context,
+        },
+      };
     } else if (packetWithoutHash.memory.markdown !== "# Soko Bot memory") {
       packetWithoutHash = {
         ...packetWithoutHash,

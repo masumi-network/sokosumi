@@ -21,6 +21,7 @@ import prisma from "@/lib/db/prisma";
 import { readDesignMdContent } from "@/lib/design-md-blob";
 import { recordCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { shedLargestPart } from "@/lib/soko-bot/shed-largest-part";
 import {
   compactBrandBrain,
   parseBrandBrain,
@@ -672,6 +673,16 @@ export function fitCmoMarketingContext(
   for (const step of steps) {
     if (Buffer.byteLength(JSON.stringify(fitted)) <= budget) break;
     fitted = step(fitted);
+  }
+  // The steps above name the fields they know; a field they never named (a
+  // grown Brand Brain profile, the plan's goals or journey) once kept a
+  // project over budget, and the whole packet then failed every strategy
+  // request (SOKOSUMI-CORE-5Y). The largest part goes until it fits.
+  while (Buffer.byteLength(JSON.stringify(fitted)) > budget) {
+    const next = shedLargestPart(fitted);
+    if (!next) break;
+    fitted = next.context as MarketingContext;
+    lastResortShed = [...lastResortShed, next.shed];
   }
   if (lastResortShed.length > 0) {
     recordCoreWarning(
