@@ -52,7 +52,8 @@ export function ProjectsStateToggle({
         const next = PROJECTS_LIST_STATES.find((option) => option === value);
         if (next) void setState(next);
       }}
-      className="shrink-0"
+      // Fills its own row when the toolbar stacks, like the Files tabs.
+      className="w-full shrink-0 @2xl/page-toolbar:w-fit"
     >
       {PROJECTS_LIST_STATES.map((option) => (
         <ToggleGroupItem key={option} value={option}>
