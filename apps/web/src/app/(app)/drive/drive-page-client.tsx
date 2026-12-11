@@ -15,7 +15,7 @@ import {
   postDriveTasksCopy,
 } from "@sokosumi/core-client";
 import { getExtensionFromUrl } from "@sokosumi/utils";
-import { useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronDown,
   ChevronRight,
@@ -182,6 +182,7 @@ import {
 } from "@/lib/utils/files-sort";
 import { formatBytes } from "@/lib/utils/format-bytes";
 import {
+  DRIVE_QUERY_ROOT,
   driveQueryKeys,
   type InvalidateDriveOptions,
   invalidateDrive,
@@ -677,6 +678,19 @@ function DrivePageWorkspace({
   const tasksSearchPending =
     searchQuery.trim() !== debouncedSearchQuery.trim() ||
     (isTasksSearchActive && isRefreshingTasksPageOne);
+  // The recents panel shows its own skeleton once the debounced query fetches.
+  // A Recents read with no rows yet is the search still running; a background
+  // refresh of rows already shown is not.
+  const recentsFirstReadPending =
+    useIsFetching({
+      predicate: (query) =>
+        query.state.status === "pending" &&
+        query.queryKey.includes(DRIVE_QUERY_ROOT) &&
+        query.queryKey.includes("recents"),
+    }) > 0;
+  const recentsSearchPending =
+    searchQuery.trim() !== debouncedSearchQuery.trim() ||
+    (debouncedSearchQuery.trim() !== "" && recentsFirstReadPending);
   const hasProjectFiles = projectFiles.length > 0;
   const isTasksEmptyError =
     isTasksView &&
@@ -1807,6 +1821,7 @@ function DrivePageWorkspace({
                   inputClassName="h-8"
                   placeholder={t("searchPlaceholder")}
                   value={searchQuery}
+                  loading={recentsSearchPending}
                   onValueChange={handleSearchChange}
                 />
                 {recentsTagFilter}
@@ -1933,6 +1948,7 @@ function DrivePageWorkspace({
             className="min-w-0 flex-1 sm:max-w-none"
             placeholder={t("searchPlaceholder")}
             value={searchQuery}
+            loading={recentsSearchPending}
             onValueChange={handleSearchChange}
           />
           {recentsTagFilter}

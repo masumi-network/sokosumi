@@ -9,7 +9,7 @@ import { Check, ScrollText } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { useDebounce } from "use-debounce";
-
+import { SearchFieldIcon } from "@/components/search-field-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -118,13 +118,14 @@ export function SkillPickerPanel({
   // Enter picks only from results for what is typed, not the previous query's.
   const resultsMatchQuery =
     !isPlaceholderData && debouncedQuery === query.trim();
+  const searching = !resultsMatchQuery || (isPending && debouncedQuery !== "");
   const firstPickable = resultsMatchQuery
     ? items.find((item) => !selectedIds.has(item.id))
     : undefined;
 
   return (
     <div className="flex max-h-96 flex-col overflow-hidden">
-      <div className="border-border border-b p-2">
+      <div className="border-border border-b p-2 relative">
         <Input
           ref={inputRef}
           type="search"
@@ -138,8 +139,15 @@ export function SkillPickerPanel({
           }}
           placeholder={t("searchPlaceholder")}
           aria-label={t("searchPlaceholder")}
+          aria-busy={searching}
           className="h-8"
         />
+        {searching ? (
+          <SearchFieldIcon
+            loading
+            className="text-muted-foreground pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2"
+          />
+        ) : null}
       </div>
       <div className="app-scrollbar min-h-24 flex-1 overflow-y-auto overscroll-contain p-1">
         {isPending && items.length === 0 ? (

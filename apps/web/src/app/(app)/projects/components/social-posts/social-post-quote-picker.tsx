@@ -5,6 +5,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useFormatter, useTimeZone, useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { useDebounce } from "use-debounce";
+import { SearchFieldIcon } from "@/components/search-field-icon";
 import { TimezoneLabel } from "@/components/timezone-label";
 import { Button } from "@/components/ui/button";
 import {
@@ -64,6 +65,8 @@ export function SocialPostQuotePicker({
     staleTime: 0,
   });
   const posts = candidates.data?.pages.flatMap((page) => page.posts) ?? [];
+  const searching =
+    search.trim() !== query || (candidates.isPending && query !== "");
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
@@ -80,14 +83,23 @@ export function SocialPostQuotePicker({
           <label htmlFor={searchId} className="text-sm font-medium">
             {t("quote.search")}
           </label>
-          <Input
-            id={searchId}
-            type="search"
-            name="quote-search"
-            maxLength={500}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
+          <div className="relative">
+            <Input
+              id={searchId}
+              type="search"
+              name="quote-search"
+              maxLength={500}
+              value={search}
+              aria-busy={searching}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            {searching ? (
+              <SearchFieldIcon
+                loading
+                className="text-muted-foreground pointer-events-none absolute right-8 top-1/2 size-4 -translate-y-1/2"
+              />
+            ) : null}
+          </div>
         </div>
         <div role="status" className="text-muted-foreground text-sm">
           {candidates.isPending

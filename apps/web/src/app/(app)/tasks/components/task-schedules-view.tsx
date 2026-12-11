@@ -139,6 +139,12 @@ export function TaskSchedulesView({
     router,
   });
 
+  // Search walks the remaining pages; the field spins until they are all in.
+  const isSearchLoading =
+    searching &&
+    !hasFailed &&
+    (Boolean(additionalNextCursor) || isLoadingMore || isRefreshing);
+
   const rows = rankPageItems(loaded, query, (schedule) => ({
     primary: [schedule.name],
     secondary: [
@@ -205,6 +211,7 @@ export function TaskSchedulesView({
             inHeader
             placeholder={tSearch("schedules")}
             value={query}
+            loading={isSearchLoading}
             onValueChange={setQuery}
           />
 

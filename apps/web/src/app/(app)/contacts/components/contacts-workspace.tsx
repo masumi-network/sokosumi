@@ -549,6 +549,12 @@ export function ContactsWorkspace({
                       organization={company}
                       organizations={organizations.data ?? []}
                       onCompanySearch={setCompanySearch}
+                      companySearchLoading={
+                        companySearch.trim() !== debouncedCompanySearch ||
+                        organizations.isPlaceholderData ||
+                        (organizations.isPending &&
+                          debouncedCompanySearch !== "")
+                      }
                       onOrganizationChange={changeOrganization}
                     />
                   }

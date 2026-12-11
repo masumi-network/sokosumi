@@ -7,6 +7,7 @@ import type {
   TaskListItem,
   WorkspaceLabel,
 } from "@sokosumi/core-client";
+import { useIsFetching } from "@tanstack/react-query";
 import { Copy, FileText, ListTodo, SquarePen, TextSearch } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
@@ -97,15 +98,23 @@ export function HistorySearchDialog({
   const router = useRouter();
   const { formatDateWithYear } = useLocalizedDateTime();
   const showOwner = activeOrganizationId !== null;
-  const { query, debouncedQuery, setQuery, history, error, isLoading, reset } =
-    useHistorySearchCorpus({
-      open,
-      activeOrganizationId,
-      errorLabel: labels.error,
-    });
+  const {
+    query,
+    debouncedQuery,
+    setQuery,
+    history,
+    error,
+    isLoading,
+    isSearchPending,
+    reset,
+  } = useHistorySearchCorpus({
+    open,
+    activeOrganizationId,
+    errorLabel: labels.error,
+  });
   // The Files group shares the dialog's debounced query. A failure here
   // hides the group; it never takes the other sections down with it.
-  const { files } = useFileSearchGroup({
+  const { files, isLoading: filesLoading } = useFileSearchGroup({
     open,
     activeOrganizationId,
     debouncedQuery: query,
@@ -130,6 +139,14 @@ export function HistorySearchDialog({
     Boolean,
   );
   const offerTasksSearch = query.trim() !== "" && !searching && !contactsStale;
+  // The Schedules group reads inside its list; a read with no rows yet
+  // still counts as the search running.
+  const schedulesLoading =
+    useIsFetching({
+      predicate: (read) =>
+        read.state.status === "pending" &&
+        read.queryKey[0] === "search-schedules",
+    }) > 0;
   const nothingFound =
     !searching &&
     tagsState !== "error" &&
@@ -245,6 +262,13 @@ export function HistorySearchDialog({
         placeholder={labels.searchPlaceholder}
         value={query}
         onValueChange={setQuery}
+        loading={
+          (debouncedQuery.trim() !== "" &&
+            (isSearchPending || contactsLoading || tagsState === "loading")) ||
+          contactsStale ||
+          filesLoading ||
+          schedulesLoading
+        }
       />
       <GoToSearchList
         query={query}

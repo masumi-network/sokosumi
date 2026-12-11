@@ -8,6 +8,7 @@ import {
   APP_HEADER_SAFE_AREA_UNDERLAY_CLASS,
 } from "@/app/components/app-shell-safe-area";
 import { HISTORY_SEARCH_MAX_LENGTH } from "@/app/history/utils/history-filters";
+import { SearchFieldIcon } from "@/components/search-field-icon";
 import { Input } from "@/components/ui/input";
 import { useHeaderMobileSearch } from "@/hooks/effects/use-header-mobile-search";
 import { cn } from "@/lib/utils";
@@ -19,8 +20,14 @@ const MOBILE_HEADER_BACK_BUTTON_CLASS =
 export function HeaderMobileSearchControl() {
   const t = useTranslations("App.Header.Search");
   const tNav = useTranslations("App.Channels.MobileNav");
-  const { expanded, query, openSearch, collapse, handleInputChange } =
-    useHeaderMobileSearch();
+  const {
+    expanded,
+    query,
+    searching,
+    openSearch,
+    collapse,
+    handleInputChange,
+  } = useHeaderMobileSearch();
 
   return (
     <>
@@ -58,15 +65,21 @@ export function HeaderMobileSearchControl() {
                 >
                   <ChevronLeft className="size-5" aria-hidden />
                 </button>
-                <Input
-                  autoFocus
-                  value={query}
-                  onChange={(event) => handleInputChange(event.target.value)}
-                  placeholder={t("searchPlaceholder")}
-                  aria-label={t("inputLabel")}
-                  maxLength={HISTORY_SEARCH_MAX_LENGTH}
-                  className="h-10 flex-1"
-                />
+                <div className="relative flex-1">
+                  <span className="text-muted-foreground pointer-events-none absolute inset-y-0 left-3 flex items-center">
+                    <SearchFieldIcon loading={searching} className="size-4" />
+                  </span>
+                  <Input
+                    autoFocus
+                    value={query}
+                    onChange={(event) => handleInputChange(event.target.value)}
+                    placeholder={t("searchPlaceholder")}
+                    aria-label={t("inputLabel")}
+                    aria-busy={searching || undefined}
+                    maxLength={HISTORY_SEARCH_MAX_LENGTH}
+                    className="h-10 pl-9"
+                  />
+                </div>
               </div>
             </div>,
             document.body,

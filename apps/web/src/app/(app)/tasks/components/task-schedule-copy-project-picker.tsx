@@ -211,6 +211,7 @@ export function TaskScheduleCopyProjectPicker({
         placeholder={tNewTask("projectSearchPlaceholder")}
         value={search}
         onValueChange={handleSearchChange}
+        loading={search.trim() !== query || (isPending && query !== "")}
       />
       <CommandList>
         {status ? (

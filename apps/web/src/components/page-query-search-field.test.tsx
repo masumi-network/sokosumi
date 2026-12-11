@@ -23,17 +23,17 @@ describe("PageQuerySearchField", () => {
   it("spins from the first keystroke until the debounced URL update lands", async () => {
     const onUrlUpdate = renderField();
     const field = screen.getByRole("searchbox", { name: "Search tasks" });
-    expect(screen.queryByTestId("page-search-loading")).toBeNull();
+    expect(screen.queryByTestId("search-field-loading")).toBeNull();
 
     await userEvent.type(field, "ab");
 
-    expect(screen.getByTestId("page-search-loading")).toBeTruthy();
+    expect(screen.getByTestId("search-field-loading")).toBeTruthy();
     expect(field.getAttribute("aria-busy")).toBe("true");
     expect(onUrlUpdate).not.toHaveBeenCalled();
 
     await waitFor(() => expect(onUrlUpdate).toHaveBeenCalled());
     await waitFor(() =>
-      expect(screen.queryByTestId("page-search-loading")).toBeNull(),
+      expect(screen.queryByTestId("search-field-loading")).toBeNull(),
     );
     expect(onUrlUpdate.mock.lastCall?.[0].queryString).toBe("?q=ab");
     expect(field.getAttribute("aria-busy")).toBeNull();
@@ -42,6 +42,6 @@ describe("PageQuerySearchField", () => {
   it("keeps spinning while the caller's transition is pending", () => {
     renderField(true);
 
-    expect(screen.getByTestId("page-search-loading")).toBeTruthy();
+    expect(screen.getByTestId("search-field-loading")).toBeTruthy();
   });
 });

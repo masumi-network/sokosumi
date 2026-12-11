@@ -1,8 +1,9 @@
 "use client";
 
-import { Loader2, SearchIcon, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ComponentProps, useRef } from "react";
+import { SearchFieldIcon } from "@/components/search-field-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
@@ -69,18 +70,10 @@ export function PageSearchField({
         className,
       )}
     >
-      {loading ? (
-        <Loader2
-          aria-hidden="true"
-          data-testid="page-search-loading"
-          className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 animate-spin motion-reduce:animate-none"
-        />
-      ) : (
-        <SearchIcon
-          aria-hidden="true"
-          className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2"
-        />
-      )}
+      <SearchFieldIcon
+        loading={loading}
+        className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2"
+      />
       <Input
         ref={ref}
         type="search"
