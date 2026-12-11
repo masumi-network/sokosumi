@@ -13,32 +13,108 @@ import {
 import { StepMarkers } from "../../components/onboarding/step-markers";
 import { GoalBlock, SidePanel, Tile } from "../../components/onboarding/tiles";
 import { AGENT_NAME } from "../../lib/agent";
+import { cmoStrategyVersion } from "../../test-fixtures/cmo";
 import { overview } from "./app/fixtures";
 
 const noop = async () => {};
 
 const AT = new Date("2026-11-05T08:00:00Z");
 
-/** Cuso's status card in each pose, over the app fixture. */
+/** Cuso's status card in each pose, over a clean base fixture. */
+const approved = cmoStrategyVersion(AT);
+const allChannels = ["linkedin", "x", "instagram", "facebook"].map(
+  (provider) => ({
+    id: `c-${provider}`,
+    provider,
+    handle: "acme",
+    displayName: "Acme",
+    status: "ACTIVE",
+    personalProfile: false,
+  }),
+);
+const cleanBase = {
+  ...overview,
+  ...approved,
+  drafts: [],
+  channels: allChannels,
+  production: {
+    ...overview.production,
+    state: "ready" as const,
+    parkedForChannel: [],
+  },
+};
+
 const STATUS_CARDS = [
-  { label: "Reading", overview: { ...overview, learning: "running" as const } },
-  { label: "Thinking", overview },
+  {
+    label: "Reading",
+    overview: { ...cleanBase, learning: "running" as const },
+  },
+  {
+    label: "Planning month",
+    overview: {
+      ...cleanBase,
+      production: { ...cleanBase.production, state: "planning" as const },
+    },
+  },
+  {
+    label: "Writing posts",
+    overview: {
+      ...cleanBase,
+      production: {
+        ...cleanBase.production,
+        state: "running" as const,
+        written: 2,
+        total: 10,
+      },
+    },
+  },
+  {
+    label: "Making visuals",
+    overview: {
+      ...cleanBase,
+      production: {
+        ...cleanBase.production,
+        state: "running" as const,
+        written: 10,
+        total: 10,
+        pictured: 1,
+        needPictures: 5,
+      },
+    },
+  },
+  {
+    label: "Thinking",
+    overview: { ...cleanBase, botStatus: "RUNNING" as const },
+  },
+  {
+    label: "Waiting channel",
+    overview: {
+      ...cleanBase,
+      channels: [],
+    },
+  },
   {
     label: "Needs you",
     overview: { ...overview, brandBrain: null, strategy: null },
   },
   {
+    label: "Paused",
+    overview: {
+      ...cleanBase,
+      production: { ...cleanBase.production, state: "stuck" as const },
+    },
+  },
+  {
     label: "Reporting",
     overview: {
-      ...overview,
-      production: { ...overview.production, state: "ready" as const },
+      ...cleanBase,
+      updates: [{ ...cleanBase.updates[0], at: AT }],
     },
   },
   {
     label: "Done",
     overview: {
-      ...overview,
-      production: { ...overview.production, state: "ready" as const },
+      ...cleanBase,
       updates: [],
     },
   },

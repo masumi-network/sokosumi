@@ -103,6 +103,27 @@ function oldestPageableRow(
     : notifications.at(-1);
 }
 
+/**
+ * Where the next older page starts: Core's saved cursor, else the oldest
+ * pageable row. `undefined` asks for the first page; `null` means there is
+ * nothing to ask for.
+ */
+function olderPageCursor(
+  view: NotificationCenterView,
+  state: NotificationState,
+  override: string | null,
+): string | undefined | null {
+  // Unread + a 0 badge: collapsing rows can expose the older-page sentinel
+  // while hasMore is still true. The badge already says there is nothing left.
+  if (view === "unread" && state.unreadCount === 0) return null;
+  const cursor = override ?? oldestPageableRow(view, state.notifications)?.id;
+  // Unread with every loaded row read: no row Core would accept as a
+  // cursor, so ask for the first unread page and merge it as older rows.
+  if (!cursor && (view !== "unread" || state.notifications.length === 0))
+    return null;
+  return cursor;
+}
+
 function dismissNotificationToast(notificationId: string) {
   toast.dismiss(notificationId);
 }
@@ -153,22 +174,34 @@ export function useNotificationFeed(organizationId: string | null) {
   const pagingGeneration = useRef(0);
   const realtimeDuringFetch = useRef(new Set<string>());
 
-  const dispatch = useCallback((action: NotificationAction) => {
-    if (
-      action.type === "mark_read_optimistic" ||
-      action.type === "mark_unread_optimistic" ||
-      action.type === "mark_all_read"
-    ) {
-      // A fetch started before this intent cannot restore its old read state.
-      latestReadGeneration.current = ++fetchGenerationRef.current;
-      setIsLoading(false);
-    }
-    confirmedState.current = notificationReducer(
-      confirmedState.current,
-      action,
-    );
-    setState(confirmedState.current);
-  }, []);
+  const dispatch = useCallback(
+    (action: NotificationAction) => {
+      if (
+        action.type === "mark_read_optimistic" ||
+        action.type === "mark_unread_optimistic" ||
+        action.type === "mark_all_read"
+      ) {
+        // A fetch started before this intent cannot restore its old read state.
+        latestReadGeneration.current = ++fetchGenerationRef.current;
+        setIsLoading(false);
+      }
+      if (
+        viewRef.current === "unread" &&
+        (action.type === "mark_all_read" ||
+          (action.type === "mark_read_optimistic" &&
+            action.id === olderCursorOverride.current))
+      ) {
+        // The saved cursor is now a read row, which the Unread filter refuses.
+        olderCursorOverride.current = null;
+      }
+      confirmedState.current = notificationReducer(
+        confirmedState.current,
+        action,
+      );
+      setState(confirmedState.current);
+    },
+    [viewRef],
+  );
 
   const fetchNotifications = useCallback(async (): Promise<void> => {
     const generation = ++fetchGenerationRef.current;
@@ -284,35 +317,45 @@ export function useNotificationFeed(organizationId: string | null) {
 
   const loadOlder = useCallback(() => {
     if (olderInFlight.current) return;
-    // Unread + a 0 badge: collapsing rows can expose the older-page sentinel
-    // while hasMore is still true. The badge already says there is nothing left.
     if (
-      viewRef.current === "unread" &&
-      confirmedState.current.unreadCount === 0
-    ) {
-      return;
-    }
-    const oldest = oldestPageableRow(
-      viewRef.current,
-      confirmedState.current.notifications,
-    );
-    const cursor = olderCursorOverride.current ?? oldest?.id;
-    // Unread with every loaded row read: no row Core would accept as a
-    // cursor, so ask for the first unread page and merge it as older rows.
-    if (
-      !cursor &&
-      (viewRef.current !== "unread" ||
-        confirmedState.current.notifications.length === 0)
+      olderPageCursor(
+        viewRef.current,
+        confirmedState.current,
+        olderCursorOverride.current,
+      ) === null
     )
       return;
 
     olderInFlight.current = true;
     setOlderStatus("loading");
     const generation = pagingGeneration.current;
-    const listQuery = buildListQuery(viewRef.current, cursor);
+    let cursor: string | undefined;
 
     void (async () => {
       try {
+        // Core filters Unread by read state. A read still on its way there
+        // comes back as an unread row this list already holds, or gets a
+        // saved cursor refused once it lands, so Unread pages only after
+        // this tab's reads settle. A wait never sends a request of its own.
+        if (viewRef.current === "unread") await readQueue.current.whenIdle();
+        const next = olderPageCursor(
+          viewRef.current,
+          confirmedState.current,
+          olderCursorOverride.current,
+        );
+        if (generation !== pagingGeneration.current || next === null) {
+          // Nothing asked: the list started over, or has nothing to page. In
+          // the second case the next call stops before it goes loading, so
+          // the boundary this re-arms cannot ask in a loop.
+          setOlderStatus("idle");
+          return;
+        }
+        cursor = next;
+        const oldest = oldestPageableRow(
+          viewRef.current,
+          confirmedState.current.notifications,
+        );
+        const listQuery = buildListQuery(viewRef.current, cursor);
         const response =
           await notificationsBrowserClient.getNotifications(listQuery);
         if (generation !== pagingGeneration.current) {
@@ -353,7 +396,15 @@ export function useNotificationFeed(organizationId: string | null) {
           // row waits for the reader, because draining the list one request
           // at a time would be worse than asking.
           rejectedCursorDropped.current = true;
-          dispatch({ type: "remove", id: cursor });
+          // Unread refuses a row the reader read while this page was in the
+          // air. That row is still in the feed and keeps its place here; the
+          // retry waits for its read and pages from the row above it.
+          const readHere =
+            viewRef.current === "unread" &&
+            confirmedState.current.notifications.some(
+              (row) => row.id === cursor && row.isRead,
+            );
+          if (!readHere) dispatch({ type: "remove", id: cursor });
           setOlderStatus("idle");
         } else {
           // Only the reader starts a load from here, and their retry may

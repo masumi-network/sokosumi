@@ -14116,6 +14116,22 @@ export const AgentRatingRequestSchema = {
     ]
 } as const;
 
+export const AgentInferableInputsSchema = {
+    type: 'object',
+    properties: {
+        inputIds: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Ids of the agent\'s inputs a Coworker can work out from the Task, so a brief need not ask for them'
+        }
+    },
+    required: [
+        'inputIds'
+    ]
+} as const;
+
 export const X402JobHireSchema = {
     type: 'object',
     properties: {
@@ -59986,6 +60002,55 @@ export const ProjectSeoIndexAssessedPageSchema = {
             },
             maxItems: 20
         },
+        issue: {
+            type: 'object',
+            properties: {
+                code: {
+                    type: 'string',
+                    pattern: '^[a-z][A-Za-z]{1,39}$'
+                },
+                title: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                action: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                severity: {
+                    type: 'string',
+                    enum: [
+                        'critical',
+                        'major',
+                        'minor'
+                    ]
+                },
+                effort: {
+                    type: 'string',
+                    enum: [
+                        'low',
+                        'medium',
+                        'high'
+                    ]
+                },
+                expectedEffect: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 600
+                }
+            },
+            required: [
+                'code',
+                'title',
+                'action',
+                'severity',
+                'effort',
+                'expectedEffect'
+            ],
+            additionalProperties: false
+        },
         taskId: {
             type: 'string'
         },
@@ -85240,6 +85305,55 @@ export const ProjectSeoIndexAssessmentSchema = {
                 maxLength: 2000
             },
             maxItems: 20
+        },
+        issue: {
+            type: 'object',
+            properties: {
+                code: {
+                    type: 'string',
+                    pattern: '^[a-z][A-Za-z]{1,39}$'
+                },
+                title: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                action: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                severity: {
+                    type: 'string',
+                    enum: [
+                        'critical',
+                        'major',
+                        'minor'
+                    ]
+                },
+                effort: {
+                    type: 'string',
+                    enum: [
+                        'low',
+                        'medium',
+                        'high'
+                    ]
+                },
+                expectedEffect: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 600
+                }
+            },
+            required: [
+                'code',
+                'title',
+                'action',
+                'severity',
+                'effort',
+                'expectedEffect'
+            ],
+            additionalProperties: false
         },
         publicEvidenceAvailable: {
             type: 'boolean'

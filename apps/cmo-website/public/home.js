@@ -16,6 +16,7 @@
     const vidIdle = document.getElementById("heroCusoIdle");
     const vidFlip = document.getElementById("heroCusoFlip");
     const fan = document.getElementById("heroCusoFan");
+    const speech = document.getElementById("heroCusoSpeech");
     if (!bg || !painter) return;
 
     const bumpWaitlistCount = () => {
@@ -41,9 +42,34 @@
 
     let trickTimer = null;
     let fanTimer = null;
+    let speechTimer = null;
     let flipSafety = null;
     let busy = false;
-    let nextTrick = 0; // 0 = fan-arc, 1 = backflip
+    let hovering = false;
+    let nextTrick = 0; // 0 = fan-arc, 1 = backflip, 2 = speech greeting
+
+    function hideSpeech() {
+      if (speechTimer) {
+        clearTimeout(speechTimer);
+        speechTimer = null;
+      }
+      speech?.classList.remove("is-open");
+    }
+
+    function showSpeech(durationMs) {
+      if (!speech || busy) return;
+      if (speechTimer) {
+        clearTimeout(speechTimer);
+        speechTimer = null;
+      }
+      speech.classList.add("is-open");
+      if (durationMs > 0) {
+        speechTimer = setTimeout(() => {
+          speechTimer = null;
+          if (!hovering) speech.classList.remove("is-open");
+        }, durationMs);
+      }
+    }
 
     function clearTimers() {
       if (trickTimer) {
@@ -53,6 +79,10 @@
       if (fanTimer) {
         clearTimeout(fanTimer);
         fanTimer = null;
+      }
+      if (speechTimer) {
+        clearTimeout(speechTimer);
+        speechTimer = null;
       }
       if (flipSafety) {
         clearTimeout(flipSafety);
@@ -92,6 +122,7 @@
     function playFanArc() {
       if (!fan) return;
       clearTimers();
+      hideSpeech();
       busy = true;
       showIdle();
       triggerHop();
@@ -103,12 +134,31 @@
       }, 3000);
     }
 
+    function playSpeechGreeting() {
+      if (!speech) {
+        playFanArc();
+        return;
+      }
+      clearTimers();
+      busy = true;
+      showIdle();
+      triggerHop();
+      speech.classList.add("is-open");
+      speechTimer = setTimeout(() => {
+        speechTimer = null;
+        if (!hovering) speech.classList.remove("is-open");
+        busy = false;
+        scheduleNext(7500);
+      }, 3800);
+    }
+
     function playBackflip() {
       if (!vidFlip || painter.classList.contains("is-static")) {
         playFanArc();
         return;
       }
       clearTimers();
+      hideSpeech();
       busy = true;
       fan?.classList.remove("is-open");
       vidFlip.currentTime = 0;
@@ -135,9 +185,10 @@
 
     function runNextTrick() {
       const idx = nextTrick;
-      nextTrick = (nextTrick + 1) % 2;
+      nextTrick = (nextTrick + 1) % 3;
       if (idx === 0) playFanArc();
-      else playBackflip();
+      else if (idx === 1) playBackflip();
+      else playSpeechGreeting();
     }
 
     if (vidIdle) {
@@ -157,9 +208,19 @@
       if (!busy) runNextTrick();
     });
 
+    painter.addEventListener("mouseenter", () => {
+      hovering = true;
+      if (!busy) showSpeech(0);
+    });
+    painter.addEventListener("mouseleave", () => {
+      hovering = false;
+      if (!busy && !speechTimer) speech?.classList.remove("is-open");
+    });
+
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         clearTimers();
+        hideSpeech();
         busy = false;
         showIdle();
       } else {
@@ -171,6 +232,15 @@
       bumpWaitlistCount();
       playBackflip();
     });
+
+    // Greet the visitor right after "AI CMO." finishes highlighting, then tuck
+    // cleanly away before the first social fan-arc opens at 6.5s.
+    setTimeout(() => {
+      if (!document.hidden && !busy) {
+        triggerHop();
+        showSpeech(4200);
+      }
+    }, 650);
 
     scheduleNext(6500);
   }
