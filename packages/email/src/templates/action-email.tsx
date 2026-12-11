@@ -12,7 +12,7 @@ import {
   SPACE,
   TEXT,
 } from "../theme/index.js";
-import type { RenderedEmail } from "../types.js";
+import type { EmailBrand, RenderedEmail } from "../types.js";
 
 export interface ActionEmailFact {
   label: string;
@@ -23,6 +23,7 @@ export interface ActionEmailTemplateProps {
   actionLabel: string;
   actionUrl: string;
   body: string;
+  brand?: EmailBrand;
   facts?: readonly ActionEmailFact[];
   footer: ReactNode;
   greeting: string;
@@ -37,6 +38,7 @@ function ActionEmailTemplate({
   actionLabel,
   actionUrl,
   body,
+  brand,
   facts,
   footer,
   greeting,
@@ -47,7 +49,13 @@ function ActionEmailTemplate({
   title,
 }: ActionEmailTemplateProps) {
   return (
-    <EmailShell footer={footer} lang={lang} preview={preview} title={title}>
+    <EmailShell
+      brand={brand}
+      footer={footer}
+      lang={lang}
+      preview={preview}
+      title={title}
+    >
       <Text
         className={DARK_CLASS.text}
         style={{

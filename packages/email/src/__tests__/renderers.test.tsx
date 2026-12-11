@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   renderAccessRequestEmail,
   renderChatRoomInvitationEmail,
+  renderCmoMonthReadyEmail,
   renderCusoLowCreditsEmail,
   renderEmailCodeEmail,
   renderJobFailureNotificationEmail,
@@ -227,6 +228,25 @@ describe("email renderers", () => {
     });
 
     expect(rendered.html).not.toContain("next plan credits");
+  });
+
+  it("renders a CMO month-ready email branded for CMO.XYZ with calendar link", async () => {
+    const rendered = await renderCmoMonthReadyEmail({
+      actionUrl: "https://app.cmo.xyz/calendar?project=p-1",
+      businessName: "acme.com",
+      cusoName: "Cuso",
+      locale: "en",
+      readyCount: 142,
+      recipientName: "Patrick",
+    });
+
+    expect(rendered.subject).toBe(
+      "CMO - Cuso finished your month of posts for acme.com",
+    );
+    expect(rendered.html).toContain("142");
+    expect(rendered.html).toContain("CMO.XYZ");
+    expect(rendered.html).toContain("https://app.cmo.xyz/calendar?project=p-1");
+    expect(rendered.html).not.toContain("Sokosumi");
   });
 
   it("links the notification settings from the footer", async () => {
