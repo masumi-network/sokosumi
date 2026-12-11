@@ -12180,6 +12180,42 @@
           "uploaded": "{count, plural, one {# file uploaded} other {# files uploaded}}",
           "uploadFailed": "{count, plural, one {# file could not be uploaded} other {# files could not be uploaded}}"
         },
+        "Checklist": {
+          "title": "What investors ask for",
+          "progress": "{done} of {total} in the room",
+          "hint": "Upload into an item to tick it, or name a file after it.",
+          "present": "In the room",
+          "missing": "Missing",
+          "upload": "Upload {item}",
+          "uploadShort": "Upload",
+          "uploading": "Uploading…",
+          "items": {
+            "pitchDeck": {
+              "title": "Pitch deck",
+              "hint": "The deck or teaser you send first."
+            },
+            "capTable": {
+              "title": "Cap table",
+              "hint": "Who owns what, before and after the round."
+            },
+            "incorporation": {
+              "title": "Incorporation documents",
+              "hint": "Articles, registry extract and bylaws."
+            },
+            "financials": {
+              "title": "Financials",
+              "hint": "Accounts, current figures and the forecast."
+            },
+            "contracts": {
+              "title": "Key contracts",
+              "hint": "Customers, partners, IP and loans."
+            },
+            "team": {
+              "title": "Team",
+              "hint": "Who does what: CVs or an org chart."
+            }
+          }
+        },
         "Company": {
           "intro": "The company's legal details, on the room's Company page. Viewers can read them but not change them. Leave the legal name empty to hide the page.",
           "fromProfile": "These details come from the Company tab and every room shows them. Change them there.",
