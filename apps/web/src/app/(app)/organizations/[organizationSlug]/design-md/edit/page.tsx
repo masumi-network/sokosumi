@@ -38,26 +38,19 @@ export default async function OrganizationDesignMdEditPage({
   const returnHref = "/company/profile";
 
   const organization = await getMemberOrganizationBySlug(normalizedSlug);
-  if (!organization) {
+  const member = organization
+    ? await userService.getMyMemberInOrganization(organization.id)
+    : null;
+  const isOwnerOrAdmin =
+    member?.role === MemberRole.OWNER || member?.role === MemberRole.ADMIN;
+  // Profile only shows its DESIGN.md to owners and admins, so everyone else
+  // goes Home.
+  if (!organization || !isOwnerOrAdmin) {
     return (
       <DesignMdLoadError
         backHref="/"
-        backLabel={t("editBackToProfile")}
-        description={t("editLoadErrorDescription")}
-        title={t("editUnavailableTitle")}
-      />
-    );
-  }
-
-  const member = await userService.getMyMemberInOrganization(organization.id);
-  const isOwnerOrAdmin =
-    member?.role === MemberRole.OWNER || member?.role === MemberRole.ADMIN;
-  if (!isOwnerOrAdmin) {
-    return (
-      <DesignMdLoadError
-        backHref={returnHref}
-        backLabel={t("editBackToProfile")}
-        description={t("editLoadErrorDescription")}
+        backLabel={t("editBackToHome")}
+        description={t("editNoAccessDescription")}
         title={t("editUnavailableTitle")}
       />
     );
@@ -66,13 +59,27 @@ export default async function OrganizationDesignMdEditPage({
   const organizationMetadata = getOrganizationMetadata(organization.metadata);
   const designMdUrl = organizationMetadata.designMdUrl;
 
+  // Reached after Remove (browser Back), from an old tab or a bookmark.
   if (!designMdUrl) {
+    // Profile shows the active workspace, which may be another one.
+    if ((await userService.getActiveOrganizationId()) !== organization.id) {
+      return (
+        <DesignMdLoadError
+          backHref="/"
+          backLabel={t("editBackToHome")}
+          description={t("editNoFileOtherWorkspaceDescription", {
+            name: organization.name,
+          })}
+          title={t("editNoFileTitle")}
+        />
+      );
+    }
     return (
       <DesignMdLoadError
         backHref={returnHref}
         backLabel={t("editBackToProfile")}
-        description={t("editLoadErrorDescription")}
-        title={t("editUnavailableTitle")}
+        description={t("editNoFileDescription")}
+        title={t("editNoFileTitle")}
       />
     );
   }

@@ -9522,7 +9522,7 @@
           "taskX402PaymentBillingOwnerMismatch": "A task payment has inconsistent billing ownership; contact support to repair it, then delete your account again."
         },
         "Links": {
-          "organizationMembers": "Organization members",
+          "organizationSettings": "Organization settings",
           "jobs": "Jobs",
           "tasks": "Tasks"
         }
@@ -10194,7 +10194,8 @@
         "Deletion": {
           "title": "Delete organization",
           "description": "Removes this workspace for everyone in it. Other members, a running subscription and open work block it until they are gone."
-        }
+        },
+        "loading": "Loading organization settings…"
       }
     },
     "Agents": {
@@ -10409,7 +10410,13 @@
       "editBackToProfile": "Back to profile",
       "discardDialogTitle": "Discard changes?",
       "discardDialogDescription": "Your edits will be lost if you leave without saving.",
-      "discardConfirm": "Discard changes"
+      "discardConfirm": "Discard changes",
+      "editNoFileTitle": "No DESIGN.md yet",
+      "editNoFileDescription": "Generate or upload one on Profile, then edit it here.",
+      "editNoAccessDescription": "Only owners and admins of this organization can edit its DESIGN.md.",
+      "editBackToHome": "Go home",
+      "editLoading": "Loading DESIGN.md…",
+      "editNoFileOtherWorkspaceDescription": "Switch to {name} in the workspace menu, then generate or upload one on Profile."
     },
     "Coworkers": {
       "DisplayForm": {
