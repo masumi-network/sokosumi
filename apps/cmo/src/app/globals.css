@@ -2449,17 +2449,18 @@ video.draft-media {
   color: var(--foreground);
 }
 
-/* Settings: talking and short video controls (music, B-roll, defaults). */
-.video-setting-row {
+/* Settings: a row with an On/Off chip pair (video music and B-roll, asks by email). */
+.setting-row {
   flex-wrap: wrap;
 }
 
-.video-setting-toggle {
+.setting-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
+/* Settings: talking and short video controls (music, B-roll, defaults). */
 .video-setting-select {
   max-width: 100%;
   min-height: 32px;

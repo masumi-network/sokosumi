@@ -205,6 +205,8 @@ export interface CmoAppActions
   startOver: () => Promise<string | null>;
   /** Moves Cuso's routines to this time zone; a refusal comes back as text. */
   setTimeZone: (timeZone: string) => Promise<string | null>;
+  /** Turns this member's asks by email on or off; a refusal comes back as text. */
+  setEmailAsks: (enabled: boolean) => Promise<string | null>;
   /** Uploads the owner's consented selfie to front talking videos. */
   setPresenter?: (photo: string) => Promise<{ error: string | null }>;
   /** Removes the owner's presenter photo so stock presenters speak again. */
@@ -1158,6 +1160,7 @@ export function CmoApp({
                       startOver={actions.startOver}
                       mayHire={mayHire}
                       setTimeZone={actions.setTimeZone}
+                      setEmailAsks={actions.setEmailAsks}
                       signOut={actions.signOut}
                       topUp={topUp}
                       plans={plans}

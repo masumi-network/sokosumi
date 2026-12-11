@@ -12,7 +12,7 @@ A member of a business can email Cuso and get his answer as a reply in the same 
 3. **Visibility.** Email threads live in the business's shared Cuso room, visible to its members, marked "by email", with replies folded under the first message.
 4. **Several Cusos.** Ask "Which business is this about?" once per new thread, unless the person has only one Cuso. Never guess. Never remember a choice from an earlier thread.
 5. **Unknown or unverified senders.** One short fixed reply pointing to app.cmo.xyz, at most once per address per day, and only when DKIM passed. Otherwise silent.
-6. **Cuso starting emails himself.** Not in v1. Opt-in later (SOKD-706).
+6. **Cuso starting emails himself.** Opt-in, off by default (SOKD-706): a per-member Settings switch in CMO. Core emails a strategy Cuso said is ready (owners and admins) and posts waiting for an OK, each ask once, at most three a member a day. Each starts an Email thread routed to that Cuso, so a reply runs through the inbound path above.
 7. **Known member, failed aligned DKIM.** One fixed "I couldn't verify this message, please use the app" reply. No turn runs.
 
 Francis confirmed these later, while this ADR was in review:

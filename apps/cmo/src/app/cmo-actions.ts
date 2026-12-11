@@ -107,6 +107,7 @@ import {
   setCmoAdBudgetForProject,
   setCmoAdCampaignStatusForProject,
   setCmoChannelProductionModeForProject,
+  setCmoEmailAsksForProject,
   setCmoPresenterForProject,
   setCmoSeoSuggestionStatusForProject,
   setCmoTimeZoneForProject,
@@ -1180,6 +1181,21 @@ export async function setTimeZone(
     body: { timeZone },
   });
   if (error) return errorText(error, "Could not change the time zone");
+  revalidatePath("/");
+  return null;
+}
+
+/** Turns this member's asks by email from Cuso on or off; a refusal comes back as text. */
+export async function setEmailAsks(
+  projectId: string,
+  enabled: boolean,
+): Promise<string | null> {
+  const { error } = await setCmoEmailAsksForProject({
+    ...(await requireCore()),
+    path: { projectId },
+    body: { enabled },
+  });
+  if (error) return errorText(error, "Could not change your emails");
   revalidatePath("/");
   return null;
 }

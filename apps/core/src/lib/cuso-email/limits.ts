@@ -31,6 +31,21 @@ export async function claimFixedReply(
   return count === 1;
 }
 
+/** A member gets at most this many of Cuso's asks by email a day (SOKD-706). */
+export const CUSO_EMAIL_ASKS_PER_DAY = 3;
+
+/**
+ * Takes one of the member's ask emails for today. False when the day's are
+ * used, or when Redis cannot count: no email is the safe side of the cap.
+ */
+export async function claimAskEmail(userId: string): Promise<boolean> {
+  const count = await incrementRedisRateLimit(
+    `cuso-email-ask:${userId}`,
+    DAY_SECONDS,
+  );
+  return typeof count === "number" && count <= CUSO_EMAIL_ASKS_PER_DAY;
+}
+
 const INBOUND_LIMITS = {
   sender: 20,
   domain: 100,

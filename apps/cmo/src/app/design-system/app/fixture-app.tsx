@@ -292,6 +292,7 @@ export const fixtureActions: CmoAppActions = {
   // Both would leave the preview.
   startOver: async () => null,
   setTimeZone: async () => null,
+  setEmailAsks: async () => null,
   setPresenter: async () => ({ error: null }),
   clearPresenter: async () => ({ error: null }),
   updateVideoSettings: async () => ({ overview, error: null }),

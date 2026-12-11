@@ -169,8 +169,8 @@ export async function sendCusoEmailReply(input: {
 
   const send = () =>
     sendEmail({
-      // The sender and Reply-To are the one place the sokosumi.com domain
-      // shows until the address moves to cmo.xyz (SOKD-719); both come from env.
+      // The sender and Reply-To come from env: `cuso@sandbox.cmo.xyz` for
+      // now, `cuso@cmo.xyz` after the move (SOKD-719).
       from: `Cuso <${config.fromAddress}>`,
       to: inbound.fromAddress,
       replyTo: replyAddress(input.threadId, {

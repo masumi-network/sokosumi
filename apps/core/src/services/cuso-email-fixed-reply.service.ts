@@ -120,7 +120,7 @@ export async function sendCusoFixedReply(
     ...new Set([...inbound.references, ...(inReplyTo ? [inReplyTo] : [])]),
   ].slice(-REFERENCES_KEPT);
   const { id } = await sendEmail({
-    // The one place sokosumi.com shows until the move to cmo.xyz (SOKD-719).
+    // From env: `cuso@sandbox.cmo.xyz` for now, `cuso@cmo.xyz` later (SOKD-719).
     from: `Cuso <${config.fromAddress}>`,
     to: inbound.fromAddress,
     ...(prepared.threadId

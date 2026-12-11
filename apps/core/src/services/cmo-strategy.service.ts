@@ -878,8 +878,38 @@ async function announceCmoStrategyReady(cuso: Cuso): Promise<void> {
     content: summary
       ? `Your strategy is ready. ${summary}`
       : "Your strategy is ready.",
-    key: `cmo-strategy-ready:${version.id}:${version.updatedAt.getTime()}`,
+    key: `${readyNoticePrefix(version.id)}${version.updatedAt.getTime()}`,
   });
+}
+
+/** The ready notices of one version: one per saved state of it. */
+function readyNoticePrefix(versionId: string): string {
+  return `cmo-strategy-ready:${versionId}:`;
+}
+
+/**
+ * Whether Cuso said in his room that this version is ready, after any of its
+ * saves. The ask emails wait for it (SOKD-706), so a strategy still being
+ * written is never asked about.
+ */
+export async function cmoStrategyAnnouncedReady(
+  roomId: string,
+  versionId: string,
+): Promise<boolean> {
+  const { sokoBotNoticeClientMessageId } = await import(
+    "@/services/soko-bot-chat.service"
+  );
+  const notice = await prisma.chatRoomMessage.findFirst({
+    where: {
+      roomId,
+      deletedAt: null,
+      clientMessageId: {
+        startsWith: sokoBotNoticeClientMessageId(readyNoticePrefix(versionId)),
+      },
+    },
+    select: { id: true },
+  });
+  return notice !== null;
 }
 
 /** How far back the sync looks for a hiring strategy left short. */

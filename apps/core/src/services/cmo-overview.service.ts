@@ -82,6 +82,10 @@ import {
 import { type CmoUpgrade, cmoUpgradeFor } from "@/services/cmo-upgrade.service";
 import { contactListNameKey } from "@/services/contact-lists.service";
 import {
+  type CusoEmailAsks,
+  readCusoEmailAsks,
+} from "@/services/cuso-email-asks.service";
+import {
   listMarketingStrategyFiles,
   listMarketingStrategyPosts,
   MARKETING_STRATEGY_VERSION_SELECT,
@@ -180,6 +184,8 @@ export interface CmoOverview {
   }[];
   /** The time zone Cuso's routines run in. */
   timeZone: string;
+  /** This member's asks by email (SOKD-706), offered while the channel is on. */
+  emailAsks: CusoEmailAsks;
   roomId: string;
   /** The CMO subscription gate (`isCmoSubscribed`): false is paused. */
   subscriptionActive: boolean;
@@ -427,6 +433,7 @@ export async function getCmoOverview(
   const productionService = import("@/services/cmo-production.service");
   const videoSettings = parseCmoVideoSettings(project.cmoVideoSettings);
   const limit = createReadLimiter(CMO_OVERVIEW_READ_CONCURRENCY);
+  const emailAsksRead = limit(() => readCusoEmailAsks(userId, cuso.sokoBotId));
 
   // Critical-path reads go first in the bounded pool so calendar children and
   // billing-gated reads start as soon as their prerequisite resolves.
@@ -783,6 +790,7 @@ export async function getCmoOverview(
     upgrade,
     routines,
     timeZone: bot.ingestTimezone,
+    emailAsks: await emailAsksRead,
     organizationSlug,
     projectName: project.name,
     roomId: bot.sharedRoomId,
@@ -1326,6 +1334,7 @@ export async function getCmoOverviewShell(
   const productionService = import("@/services/cmo-production.service");
   const videoSettings = parseCmoVideoSettings(project.cmoVideoSettings);
   const limit = createReadLimiter(CMO_OVERVIEW_READ_CONCURRENCY);
+  const emailAsksRead = limit(() => readCusoEmailAsks(userId, cuso.sokoBotId));
 
   const headsRead = limit(() => readStrategyHeads(cuso.projectId), "high");
   const billingRead = limit(
@@ -1542,6 +1551,7 @@ export async function getCmoOverviewShell(
     upgrade,
     routines,
     timeZone: bot.ingestTimezone,
+    emailAsks: await emailAsksRead,
     organizationSlug,
     projectName: project.name,
     roomId: bot.sharedRoomId,

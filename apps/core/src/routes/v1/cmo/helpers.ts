@@ -74,6 +74,7 @@ function mapShellFields(overview: CmoOverview | CmoOverviewShell) {
     onboardingStep: overview.onboardingStep,
     routines: overview.routines,
     timeZone: overview.timeZone,
+    emailAsks: overview.emailAsks,
     subscriptionActive: overview.subscriptionActive,
     viewerCanApprove: overview.viewerCanApprove,
     brandBrainUpdatedAt: cuso.brandBrainUpdatedAt,
