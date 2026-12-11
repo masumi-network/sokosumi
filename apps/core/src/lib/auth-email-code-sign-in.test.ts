@@ -551,4 +551,24 @@ describe("code sign-in that creates the account", () => {
       EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
     );
   });
+
+  it("says nothing when an account appeared after the check", async () => {
+    const auth = await createTestAuth({}, (db) => {
+      db.user?.push(userRow("user-1", "ada@example.com", true));
+    });
+    const otp = await auth.sendCode("ada@example.com");
+
+    const signIn = await auth.signInWithCode({
+      email: "ada@example.com",
+      otp,
+      firstName: "Ada",
+      lastName: "Lovelace",
+    });
+
+    expect(signIn.status).toBe(200);
+    expect(await signIn.json()).not.toHaveProperty(
+      EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
+    );
+    expect(auth.db.user).toHaveLength(1);
+  });
 });

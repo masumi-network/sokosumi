@@ -25,11 +25,6 @@ interface FinishAuthInPlaceOptions {
   beforeLeaving?: () => Promise<unknown>;
 }
 
-/**
- * When the page carries an OAuth request, Core's OAuth provider answers the
- * sign-in or sign-up itself with `{ redirect: true, url }`, and Better Auth's
- * client is already navigating there.
- */
 /** Core's word that the email code created this account. */
 function isCreatedAccount(result: unknown): boolean {
   return (
@@ -40,6 +35,11 @@ function isCreatedAccount(result: unknown): boolean {
   );
 }
 
+/**
+ * When the page carries an OAuth request, Core's OAuth provider answers the
+ * sign-in or sign-up itself with `{ redirect: true, url }`, and Better Auth's
+ * client is already navigating there.
+ */
 function isOAuthProviderRedirect(result: unknown): boolean {
   return (
     typeof result === "object" &&
