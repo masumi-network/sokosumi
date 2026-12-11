@@ -50,7 +50,8 @@ vi.mock("@/app/chat/catch-up/components/catch-up-view", () => ({
 }));
 
 import ChatPage from "@/app/chat/rooms/page";
-import { WideScreenHomeRedirect } from "@/app/chat/rooms/wide-screen-home-redirect.client";
+import { WideChatsHome } from "@/app/chat/rooms/wide-chats-home.client";
+import PersonalAssistantNav from "@/app/components/sidebar/components/personal-assistant-nav";
 import { SidebarChatList } from "@/app/components/sidebar-chat-list.client";
 
 const USER_ID = "user_1";
@@ -60,6 +61,7 @@ interface ChatListProps {
   rooms: Array<{ id: string; name?: string | null }>;
   deferred: Promise<unknown>;
   variant?: string;
+  directFooter?: ReactNode;
 }
 
 interface ClassNameProps {
@@ -153,16 +155,44 @@ describe("ChatPage progressive rooms (mobile LCP)", () => {
     expect(shell).not.toBeNull();
   });
 
-  it("sends a wide screen Home instead of the phone-only list", async () => {
+  // The list is phone-only; a wide screen got an empty main.
+  it("sends a wide screen Home", async () => {
     loadSidebarChatListMock.mockResolvedValue({
       rooms,
-      deferred: new Promise(() => {}),
+      deferred: Promise.resolve({
+        archivedRooms: [],
+        isOrgOwnerOrAdmin: false,
+      }),
+    });
+
+    const tree = await ChatPage({ searchParams: Promise.resolve({}) });
+
+    expect(findElement(tree, (el) => el.type === WideChatsHome)).not.toBeNull();
+  });
+
+  // The sidebar folds your bot's row into its Direct (one row, status and
+  // All Soko Bots link). The phone list did not: the bot showed twice.
+  it("lists your Soko Bot once, inside Direct messages as the sidebar does", async () => {
+    loadSidebarChatListMock.mockResolvedValue({
+      rooms,
+      deferred: Promise.resolve({
+        archivedRooms: [],
+        isOrgOwnerOrAdmin: false,
+      }),
     });
 
     const tree = await ChatPage({ searchParams: Promise.resolve({}) });
 
     expect(
-      findElement(tree, (el) => el.type === WideScreenHomeRedirect),
-    ).not.toBeNull();
+      findElement(tree, (el) => el.type === PersonalAssistantNav),
+    ).toBeNull();
+    const list = findElement(tree, (el) => el.type === SidebarChatList);
+    const footer = ((list as ReactElement).props as ChatListProps).directFooter;
+    expect(isValidElement(footer) && footer.type === PersonalAssistantNav).toBe(
+      true,
+    );
+    expect((footer as ReactElement<{ nested?: boolean }>).props.nested).toBe(
+      true,
+    );
   });
 });

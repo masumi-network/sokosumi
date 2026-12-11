@@ -1,9 +1,15 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { act, renderHook } from "@testing-library/react";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import { MOBILE_BREAKPOINT, useIsMobile, useIsMobileMedia } from "./use-mobile";
+import {
+  MD_UP_MEDIA_QUERY,
+  MOBILE_BREAKPOINT,
+  useIsMobile,
+  useIsMobileMedia,
+} from "./use-mobile";
 
 function evaluateWidthQuery(query: string, viewportWidth: number): boolean {
   const negated = query.startsWith("not all and ");
@@ -202,5 +208,20 @@ describe("useIsMobile", () => {
 
     const { result } = renderHook(() => useIsMobile());
     expect(result.current).toBe(true);
+  });
+});
+
+// Tailwind's `md` is rem, so it moves with the browser's default font size
+// (a 20px default puts it at 960px). A pixel query at 768 sent a compact
+// layout's Chats page Home while that layout still drew the Chats list.
+describe("MD_UP_MEDIA_QUERY", () => {
+  it("is Tailwind's md breakpoint, in the same rem unit", () => {
+    const theme = readFileSync(
+      createRequire(import.meta.url).resolve("tailwindcss/theme.css"),
+      "utf8",
+    );
+    const md = /--breakpoint-md:\s*([^;]+);/.exec(theme)?.[1];
+    expect(md).toMatch(/rem$/);
+    expect(MD_UP_MEDIA_QUERY).toBe(`(min-width: ${md})`);
   });
 });

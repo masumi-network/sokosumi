@@ -242,6 +242,32 @@ for (const { name, ...viewport } of PROJECTS) {
           (frame?.x ?? 0) + (frame?.width ?? 0),
         );
       assert.equal(sticking, 0, "no studio control sticks out of its frame");
+      // Choice rows are one even set (choice-grid): equal cells, and rows
+      // that differ by at most one, so five Eyes never read 4 + 1.
+      const eyes = await page
+        .locator("[role=radiogroup][aria-label='Eyes'] [role=radio]")
+        .evaluateAll((els) =>
+          els.map((el) => {
+            const box = el.getBoundingClientRect();
+            return { top: Math.round(box.top), width: box.width };
+          }),
+        );
+      const widths = eyes.map((cell) => cell.width);
+      assert.ok(
+        Math.max(...widths) - Math.min(...widths) <= 1,
+        `Eyes cells are equal: ${widths.join(", ")}`,
+      );
+      const eyeRows = [...new Set(eyes.map((cell) => cell.top))].map(
+        (top) => eyes.filter((cell) => cell.top === top).length,
+      );
+      assert.ok(
+        eyeRows.length > 1 && eyeRows.length < eyes.length,
+        `Eyes sit several to a row on more than one row: ${eyeRows.join(" + ")}`,
+      );
+      assert.ok(
+        Math.max(...eyeRows) - Math.min(...eyeRows) <= 1,
+        `Eyes rows are balanced: ${eyeRows.join(" + ")}`,
+      );
       // The big preview is now above the screen; a small live one beside Back
       // and Create shows each pick, and leaves with the fold.
       const mini = create.locator("xpath=..").locator("img");
@@ -524,6 +550,24 @@ for (const { name, ...viewport } of PROJECTS) {
         await page.waitForURL(/\/chat\/rooms$/);
         await globalSearch.waitFor();
         await newTask.waitFor();
+        // The Chats list lists the bot once too: its Direct, with All Soko
+        // Bots at its end, and no second row above the list.
+        const botLink = page.getByRole("link", {
+          name: new RegExp(`^${BOT}\\b`),
+        });
+        const list = page.getByRole("main");
+        const botEntries = list.locator(botLink).filter({ visible: true });
+        // `has` matches inside each item, so its locator starts at the page.
+        await list
+          .getByRole("listitem")
+          .filter({ has: botLink })
+          .getByRole("link", { name: "All Soko Bots", exact: true })
+          .waitFor();
+        assert.equal(
+          await botEntries.count(),
+          1,
+          `${BOT} is listed once on the Chats list`,
+        );
         // Turned to a tablet, the phone-only Chats list goes Home instead of
         // leaving an empty page.
         await page.setViewportSize({ width: 768, height: 1024 });
@@ -532,6 +576,25 @@ for (const { name, ...viewport } of PROJECTS) {
           .getByRole("main")
           .getByRole("heading", { level: 1 })
           .waitFor();
+      } else {
+        // The phone's Chats address on a wide screen (a shared link) goes
+        // Home, where the sidebar holds the list, not to an empty page.
+        await page.goto(`${BASE_URL}/chat/rooms`);
+        await page.waitForURL((url) => url.pathname === "/chat");
+        if (viewport.width < 960) {
+          // Tailwind md is 48rem: with a 20px default font it sits at 960px,
+          // so this width still draws the Chats list, and must keep it.
+          const cdp = await context.newCDPSession(page);
+          await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20 } });
+          await page.goto(`${BASE_URL}/chat/rooms`);
+          await page
+            .getByRole("main")
+            .getByRole("link", { name: "All Soko Bots", exact: true })
+            .waitFor();
+          // A redirect fires once the client reads the width; give it time.
+          await page.waitForTimeout(2000);
+          assert.equal(new URL(page.url()).pathname, "/chat/rooms");
+        }
       }
       await context.close();
       assert.deepEqual(errors, []);
