@@ -63,6 +63,8 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await owner.keyboard.type("jon");
       await dialog.getByText("Teammates", { exact: true }).waitFor();
       const option = dialog.getByRole("option", { name: /Jonas Weber/ });
+      // A placeholder address (`…@example.invalid`) is never shown.
+      assert.doesNotMatch(await option.innerText(), /\.invalid/);
       await owner.screenshot({
         path: `${RESULTS_DIR}search-teammates-${size}-group.png`,
       });

@@ -115,6 +115,14 @@ function goToState(
 }
 
 /**
+ * The address to show for a teammate, or null for a placeholder on the
+ * reserved `.invalid` domain (RFC 2606), which no one can be reached at.
+ */
+function shownEmail(email: string): string | null {
+  return /\.invalid$/i.test(email) ? null : email;
+}
+
+/**
  * Everyone the reader may start a Direct with (Core's list, any workspace),
  * read once the reader types and matched here by name or email.
  */
@@ -131,7 +139,7 @@ function useTeammateSearch(query: string, currentUserId: string) {
           .filter(
             (person) =>
               person.name.toLowerCase().includes(needle) ||
-              person.email.toLowerCase().includes(needle),
+              shownEmail(person.email)?.toLowerCase().includes(needle),
           )
           .slice(0, GO_TO_LIMIT)
       : [],
@@ -420,9 +428,11 @@ function TeammateResults({
           </Avatar>
           <div className="min-w-0 flex-1">
             <span className="block truncate">{person.name}</span>
-            <span className="text-muted-foreground block truncate text-xs">
-              {person.email}
-            </span>
+            {shownEmail(person.email) && (
+              <span className="text-muted-foreground block truncate text-xs">
+                {person.email}
+              </span>
+            )}
           </div>
           <span className="text-muted-foreground ml-auto shrink-0 text-xs">
             {labels.message}

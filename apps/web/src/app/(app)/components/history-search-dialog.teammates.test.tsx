@@ -168,6 +168,28 @@ describe("HistorySearchDialog Teammates group", () => {
     expect(screen.queryByText("Bob Stone")).not.toBeInTheDocument();
   });
 
+  it("hides a placeholder .invalid address and never matches it", async () => {
+    const cy = {
+      id: "u-3",
+      name: "Cy Jones",
+      email: "user-01a24abe@example.invalid",
+      image: null,
+    };
+    listChatPeopleMock.mockResolvedValue({ data: [cy], meta: {} });
+    const user = userEvent.setup();
+    renderDialog();
+    const input = screen.getByPlaceholderText("Search...");
+
+    await user.type(input, "cy");
+    const option = await screen.findByRole("option", { name: /Cy Jones/ });
+    expect(option).not.toHaveTextContent("example.invalid");
+
+    await user.clear(input);
+    await user.type(input, "user-01a");
+    await screen.findByText(/Search tasks and results for/);
+    expect(screen.queryByText("Cy Jones")).not.toBeInTheDocument();
+  });
+
   it("reads every page of people", async () => {
     listChatPeopleMock
       .mockResolvedValueOnce({
