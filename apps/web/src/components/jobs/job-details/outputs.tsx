@@ -14,6 +14,8 @@ import CopyMarkdown from "./copy-markdown";
 import DownloadButton from "./download-button";
 import { HashGroupRow } from "./hash-group-row";
 import type { JobEvent } from "./job-details-events.utils";
+import { parseResultSummary } from "./job-result-summary";
+import JobResultSummaryView from "./job-result-summary-view";
 import MaximizeMarkdown from "./maximize-markdown";
 import RequestRefundButton, { canRenderRefundRequest } from "./refund-request";
 
@@ -68,6 +70,11 @@ function JobDetailsOutputsInner({
     return hashResult(result, job.identifierFromPurchaser);
   }, [result, job.identifierFromPurchaser]);
 
+  const summary = useMemo(
+    () => (result ? parseResultSummary(result) : null),
+    [result],
+  );
+
   const onChainResultHash = job.resultHash ?? null;
   const isCompleted = event.status === AgentJobStatus.COMPLETED;
   const highlightTerm = (searchParams?.get("query") ?? "").trim();
@@ -78,15 +85,22 @@ function JobDetailsOutputsInner({
     <JobDetailsOutputsLayout>
       {result ? (
         <div className="min-h-0 overflow-hidden">
-          <ExpandableMarkdown
-            content={result}
-            className="text-foreground"
-            highlightTerm={highlightTerm}
-            expandLabel={t("expand")}
-            collapseLabel={t("collapse")}
-            fadeClassName="to-transparent"
-            defaultOpen={isCompleted}
-          />
+          {summary ? (
+            <JobResultSummaryView
+              summary={summary}
+              highlightTerm={highlightTerm}
+            />
+          ) : (
+            <ExpandableMarkdown
+              content={result}
+              className="text-foreground"
+              highlightTerm={highlightTerm}
+              expandLabel={t("expand")}
+              collapseLabel={t("collapse")}
+              fadeClassName="to-transparent"
+              defaultOpen={isCompleted}
+            />
+          )}
           {isCompleted && (
             <>
               <div className="flex justify-between gap-2">
