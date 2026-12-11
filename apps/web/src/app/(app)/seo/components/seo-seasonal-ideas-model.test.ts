@@ -214,15 +214,20 @@ it("keeps the legacy market-clock rule for an idea from before seo-bot passedAt"
   );
 });
 
-it("never keeps a planned window without endsAt upcoming", () => {
+it("counts a planned window without endsAt as neither upcoming nor passed", () => {
   const { endsAt: _endsAt, ...open } = planned.windows[0];
-  expect(
-    seasonalIdeaTiming(
-      { ...planned, passedAt: null, windows: [open, planned.windows[1]] },
-      ms(planned.windows[0].startsAt, -1),
-    ),
-  ).toMatchObject({
-    upcoming: ["2026-12"],
-    signal: planned.windows[1].planningSignal,
-  });
+  const idea = {
+    ...planned,
+    passedAt: null,
+    windows: [open, planned.windows[1]],
+  };
+  for (const now of [
+    ms(planned.windows[0].startsAt, -1),
+    ms(planned.windows[0].endsAt, 0),
+  ])
+    expect(seasonalIdeaTiming(idea, now)).toMatchObject({
+      upcoming: ["2026-12"],
+      passedMonths: [],
+      signal: planned.windows[1].planningSignal,
+    });
 });

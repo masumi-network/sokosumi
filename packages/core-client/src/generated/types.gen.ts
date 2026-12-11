@@ -131035,9 +131035,9 @@ export type PostWebhooksResendInboundErrors = {
         };
     };
     /**
-     * Invalid webhook payload
+     * Internal Server Error
      */
-    422: {
+    500: {
         error: string;
         message: string;
         kind?: string;
@@ -131050,9 +131050,9 @@ export type PostWebhooksResendInboundErrors = {
         };
     };
     /**
-     * Internal Server Error
+     * A temporary failure: Resend retries the event
      */
-    500: {
+    503: {
         error: string;
         message: string;
         kind?: string;
