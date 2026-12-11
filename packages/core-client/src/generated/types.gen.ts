@@ -14276,6 +14276,7 @@ export type ProjectSeoObservation = {
             pageGap?: boolean;
         };
     }>;
+    planOrder?: 'worker';
     planSignals?: Array<{
         query: string;
         pageUrl: string;
@@ -14425,6 +14426,7 @@ export type SeoAuditPlan = {
     steps: Array<{
         pageUrl?: string;
         kind?: 'access' | 'fix' | 'content' | 'links' | 'offsite' | 'measure';
+        lever?: 'foundations' | 'content' | 'internal_links' | 'authority' | 'measurement';
         priority?: 'high' | 'medium' | 'low' | 'uncertain';
         action: string;
         why: string;
@@ -14684,6 +14686,8 @@ export type ProjectSeoAction = {
     } | null;
     bodyDraft?: ProjectSeoBodyDraft;
     siteRank?: number;
+    priority?: 'high' | 'low' | 'suggestions';
+    lever?: 'foundations' | 'content' | 'internal_links' | 'authority' | 'measurement';
     decision?: {
         kind: 'content_opportunity' | 'internal_link_opportunity' | 'offer_availability' | 'open_strategy_opportunity';
         alternative: string;
@@ -15058,6 +15062,14 @@ export type ProjectSeoStrategy = {
         expectedEffect: string;
         effort: 'low' | 'medium' | 'high';
         limit: string | null;
+        priority?: 'suggestions';
+        lever?: 'foundations' | 'content' | 'internal_links' | 'authority' | 'measurement';
+        ease?: 'easy' | 'medium' | 'hard';
+        easeReason?: 'text' | 'self' | 'answer' | 'review' | 'mention' | 'author';
+        reads?: {
+            seen: number;
+            total: number;
+        };
         place?: {
             name: string;
             url: string;
@@ -15070,6 +15082,12 @@ export type ProjectSeoStrategy = {
             type: string;
             serps?: number | null;
             state: string | null;
+            ease?: 'easy' | 'medium' | 'hard';
+            easeReason?: 'text' | 'self' | 'answer' | 'review' | 'mention' | 'author';
+            reads?: {
+                seen: number;
+                total: number;
+            };
         }>;
     }>;
     placesNotes?: Array<string>;
@@ -119556,6 +119574,10 @@ export type GetTasksData = {
          * Comma-separated status filters
          */
         status?: Array<TaskStatus>;
+        /**
+         * Comma-separated Task ids, at most 50. Only these Tasks are listed, and only those that also match every other filter.
+         */
+        ids?: Array<string>;
         /**
          * workspace visibility scope. Defaults to 'owned'. Use 'workspace' to include all tasks in the active workspace, or 'mine' for tasks the caller owns or is assigned to as a workspace member.
          */

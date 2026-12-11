@@ -4,7 +4,10 @@ import {
   seoIdeaRankSchema,
   seoUrlSchema,
 } from "@/schemas/project-seo.schema";
-import { seoBodyDraftSchema } from "@/schemas/project-seo-action.schema";
+import {
+  importedSeoActionRatings,
+  seoBodyDraftSchema,
+} from "@/schemas/project-seo-action.schema";
 import { seoSeveritySchema } from "@/schemas/seo-analysis-enums.schema";
 import { seoDeviceSchema } from "@/schemas/seo-audit-coverage.schema";
 import { difficulty, storedEstimate } from "./project-seo-report-keywords";
@@ -66,4 +69,5 @@ export const action = z.object({
   bodyDraft: seoBodyDraftSchema.optional().catch(undefined),
   /** The SEO bot's site-wide rank, 1 to 5, of a page Action in a site audit's top actions. Older reports have none. */
   siteRank: z.number().int().min(1).max(5).optional(),
+  ...importedSeoActionRatings,
 });

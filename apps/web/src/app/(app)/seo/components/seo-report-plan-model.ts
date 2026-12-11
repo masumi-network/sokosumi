@@ -117,6 +117,25 @@ export function seoActionPlanPriority(
   return step?.priority ?? null;
 }
 
+type PlanRow = { section: "fixes" | "content" };
+/** The folds of the later steps: all fixes, then all content. */
+function sectionGroups<Row extends PlanRow>(more: Row[]) {
+  return (["fixes", "content"] as const).flatMap((section) => {
+    const rows = more.filter((row) => row.section === section);
+    return rows.length ? [{ section, rows }] : [];
+  });
+}
+/** The worker's later steps keep its order: each run of steps of one section is a fold. */
+function workerGroups<Row extends PlanRow>(more: Row[]) {
+  const groups: { section: Row["section"]; rows: Row[] }[] = [];
+  for (const row of more) {
+    const last = groups.at(-1);
+    if (last?.section === row.section) last.rows.push(row);
+    else groups.push({ section: row.section, rows: [row] });
+  }
+  return groups;
+}
+
 export function seoReportPlan(
   data: Workspace,
   report: Report,
@@ -242,47 +261,54 @@ export function seoReportPlan(
   const measuredPages = new Map(
     search?.pageDiscovery?.topClickedPages?.map((row) => [row.pageUrl, row]),
   );
-  const sorted = available
-    .map((item) => {
-      let basis = priority(item, objective, goals);
-      const control = evaluationFor(item);
-      if (
-        basis !== "access" &&
-        basis !== "goalPath" &&
-        item.severity !== "critical"
-      ) {
-        if (control?.assessment === "both_declined") basis = "checkTracking";
-        if (control?.assessment === "handoff") basis = "handoff";
-        if (control?.assessment === "organic_declined") basis = "checkIntent";
-      }
-      return {
-        item,
-        basis,
-        control,
-        ...context.assess(item),
-        impressions: measuredPages.get(item.pageUrl)?.impressions,
-      };
-    })
-    .sort(
-      (a, b) =>
-        priorities.indexOf(a.basis) - priorities.indexOf(b.basis) ||
-        b.strength - a.strength ||
-        (a.basis === "traffic"
-          ? (b.impressions ?? 0) - (a.impressions ?? 0)
-          : 0),
-    );
+  // The SEO worker's plan comes in its order, lead first: nothing here reorders it.
+  const worker = report.planOrder === "worker";
+  const rated = available.map((item) => {
+    let basis = priority(item, objective, goals);
+    const control = evaluationFor(item);
+    // The worker's lead stays the lead: a channel comparison does not replace it.
+    if (
+      !worker &&
+      basis !== "access" &&
+      basis !== "goalPath" &&
+      item.severity !== "critical"
+    ) {
+      if (control?.assessment === "both_declined") basis = "checkTracking";
+      if (control?.assessment === "handoff") basis = "handoff";
+      if (control?.assessment === "organic_declined") basis = "checkIntent";
+    }
+    return {
+      item,
+      basis,
+      control,
+      ...context.assess(item),
+      impressions: measuredPages.get(item.pageUrl)?.impressions,
+    };
+  });
+  // Legacy: reports from before seo-bot recommendedPlan (masumi-network/seo-bot#675). Remove when no shown report predates it.
+  const sorted = worker
+    ? rated
+    : rated.sort(
+        (a, b) =>
+          priorities.indexOf(a.basis) - priorities.indexOf(b.basis) ||
+          b.strength - a.strength ||
+          (a.basis === "traffic"
+            ? (b.impressions ?? 0) - (a.impressions ?? 0)
+            : 0),
+      );
   // A seasonal page due now has a deadline: the strongest one becomes step 2. The lead never changes for timing.
-  const due = sorted
-    .slice(1)
-    .reduce<(typeof sorted)[number] | undefined>(
-      (best, row) =>
-        row.timing?.due &&
-        row.strength > 0 &&
-        row.strength > (best?.strength ?? 0)
-          ? row
-          : best,
-      undefined,
-    );
+  // The worker's plan keeps its order, so nothing moves up for timing.
+  const due = (worker ? [] : sorted.slice(1)).reduce<
+    (typeof sorted)[number] | undefined
+  >(
+    (best, row) =>
+      row.timing?.due &&
+      row.strength > 0 &&
+      row.strength > (best?.strength ?? 0)
+        ? row
+        : best,
+    undefined,
+  );
   const ordered = due
     ? [sorted[0], due, ...sorted.slice(1).filter((row) => row !== due)]
     : sorted;
@@ -295,7 +321,9 @@ export function seoReportPlan(
     row.pageUrl === lead.pageUrl || lead.destinations?.includes(row.pageUrl);
   // Promotion can follow a repair on this route. A shared topic alone establishes no dependency.
   const follow =
-    !reconsider && ["access", "completion", "broken_link"].includes(lead.kind)
+    !worker &&
+    !reconsider &&
+    ["access", "completion", "broken_link"].includes(lead.kind)
       ? ordered.slice(1).find(({ item }) => related(item) && isContent(item))
           ?.item
       : undefined;
@@ -318,20 +346,22 @@ export function seoReportPlan(
               action.followUpReview?.observationId === report.id),
         )?.followUpReview
       : undefined;
+  const more = ordered
+    .slice(1)
+    .filter(
+      ({ item }) =>
+        item !== follow &&
+        !(item.pageUrl === lead.pageUrl && item.title === lead.title),
+    )
+    .map(({ item, originId }) => ({
+      item,
+      originId,
+      section: isContent(item) ? ("content" as const) : ("fixes" as const),
+    }));
   return {
     lead,
-    more: ordered
-      .slice(1)
-      .filter(
-        ({ item }) =>
-          item !== follow &&
-          !(item.pageUrl === lead.pageUrl && item.title === lead.title),
-      )
-      .map(({ item, originId }) => ({
-        item,
-        originId,
-        section: isContent(item) ? ("content" as const) : ("fixes" as const),
-      })),
+    more,
+    groups: worker ? workerGroups(more) : sectionGroups(more),
     followOrigin:
       follow && ordered.find((row) => row.item === follow)?.originId,
     sources: first.sources,

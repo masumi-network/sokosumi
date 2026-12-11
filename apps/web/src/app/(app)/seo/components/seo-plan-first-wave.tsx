@@ -44,11 +44,11 @@ export function SeoPlanFirstWave({
   const { canEdit } = model.data.availableActions;
   const highlightedKey = model.highlightedAction;
   const visibleSteps = focusLever
-    ? message.steps.filter((step) => seoPlanStepLever(step.kind) === focusLever)
+    ? message.steps.filter((step) => seoPlanStepLever(step) === focusLever)
     : message.steps;
   const visibleDismissed = focusLever
     ? message.dismissedSteps.filter(
-        (step) => seoPlanStepLever(step.kind) === focusLever,
+        (step) => seoPlanStepLever(step) === focusLever,
       )
     : message.dismissedSteps;
   const visibleDoneCount = visibleSteps.filter(

@@ -1,6 +1,9 @@
 import { z } from "@hono/zod-openapi";
 import { seoEditorialKeywordSchema } from "@/schemas/project-seo.schema";
-import { seoBodyDraftSchema } from "@/schemas/project-seo-action.schema";
+import {
+  importedSeoActionRatings,
+  seoBodyDraftSchema,
+} from "@/schemas/project-seo-action.schema";
 import { seoSeveritySchema } from "@/schemas/seo-analysis-enums.schema";
 import {
   seoDeviceSchema,
@@ -71,6 +74,7 @@ export const legacySeoReportSchema = z.object({
           .optional(),
         // A draft Core cannot read is dropped, not the report.
         bodyDraft: seoBodyDraftSchema.optional().catch(undefined),
+        ...importedSeoActionRatings,
       }),
     )
     .max(100),
