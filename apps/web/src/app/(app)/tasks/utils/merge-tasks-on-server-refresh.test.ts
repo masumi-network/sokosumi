@@ -2,6 +2,7 @@ import { TaskStatus } from "@sokosumi/core-client";
 import { describe, expect, it } from "vitest";
 
 import { mergeTasksOnServerRefresh } from "./merge-tasks-on-server-refresh";
+import { compareTasks } from "./task-sort";
 
 function buildTask(
   id: string,
@@ -9,6 +10,7 @@ function buildTask(
     status: TaskStatus;
     name: string;
     columnId: "backlog" | "todo" | "in-progress" | "input-required" | "done";
+    updatedAt: string;
   }> = {},
 ) {
   return {
@@ -22,7 +24,7 @@ function buildTask(
     owner: { id: "user-1", name: "Test User", image: null },
     project: null,
     createdAt: "2026-03-01T00:00:00.000Z",
-    updatedAt: "2026-03-01T00:00:00.000Z",
+    updatedAt: overrides.updatedAt ?? "2026-03-01T00:00:00.000Z",
     jobsCount: 0,
     commentsCount: 0,
     participants: [],
@@ -237,6 +239,81 @@ describe("mergeTasksOnServerRefresh", () => {
     });
 
     expect(next.map((task) => task.id)).toEqual(["ready-1", "dragged"]);
+  });
+
+  it("drops a missing card that sorts before its column's last refreshed row, since page 1 would hold it", () => {
+    const at = (minute: number) =>
+      `2026-03-01T00:${String(minute).padStart(2, "0")}:00.000Z`;
+    const prev = [
+      buildTask("new-1", { updatedAt: at(10) }),
+      buildTask("dragging", { updatedAt: at(9) }),
+      buildTask("deleted", { updatedAt: at(8) }),
+      buildTask("moved-to-done-page-2", { updatedAt: at(6) }),
+      buildTask("shifted", { updatedAt: at(4) }),
+      buildTask("loaded-page-2", { updatedAt: at(2) }),
+      buildTask("loaded-in-empty-column", {
+        columnId: "in-progress",
+        updatedAt: at(30),
+      }),
+    ];
+    const serverTasks = [
+      buildTask("new-0", { updatedAt: at(11) }),
+      buildTask("new-1", { updatedAt: at(10) }),
+      buildTask("page-1-last", { updatedAt: at(5) }),
+      buildTask("done-1", { columnId: "done", updatedAt: at(1) }),
+    ];
+
+    const next = mergeTasksOnServerRefresh({
+      prev,
+      serverTasks,
+      pendingMoveTaskIds: new Set(["dragging"]),
+      keepLocalOnlyTasks: true,
+      loadedBoardColumnByTaskId: new Map([
+        ["loaded-page-2", "todo"],
+        ["loaded-in-empty-column", "in-progress"],
+      ]),
+      completeColumnIds: new Set(),
+      compareBoardTasks: compareTasks("updatedAt"),
+    });
+
+    expect(next.map((task) => task.id)).toEqual([
+      "new-0",
+      "new-1",
+      "page-1-last",
+      "done-1",
+      "dragging",
+      "shifted",
+      "loaded-page-2",
+      "loaded-in-empty-column",
+    ]);
+  });
+
+  it("keeps a card Load more brought after the refresh started, even when it sorts inside page 1", () => {
+    const at = (minute: number) =>
+      `2026-03-01T00:${String(minute).padStart(2, "0")}:00.000Z`;
+    // Updated from minute 1 to 7 after the refresh read its first page; the
+    // Load more that landed first brought the new copy.
+    const prev = [
+      buildTask("page-1-last", { updatedAt: at(5) }),
+      buildTask("updated-then-loaded", { updatedAt: at(7) }),
+    ];
+    const serverTasks = [buildTask("page-1-last", { updatedAt: at(5) })];
+
+    const next = mergeTasksOnServerRefresh({
+      prev,
+      serverTasks,
+      pendingMoveTaskIds: new Set(),
+      keepLocalOnlyTasks: true,
+      loadedBoardColumnByTaskId: new Map([["updated-then-loaded", "todo"]]),
+      completeColumnIds: new Set(),
+      compareBoardTasks: compareTasks("updatedAt"),
+      loadedSinceRefreshIds: new Set(["updated-then-loaded"]),
+    });
+
+    expect(next.map((task) => task.id)).toEqual([
+      "page-1-last",
+      "updated-then-loaded",
+    ]);
   });
 
   it("does not duplicate a load-more row the refreshed first page now returns", () => {

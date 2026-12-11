@@ -3656,6 +3656,13 @@ export type AgentRatingRequest = {
     comment?: string | null;
 };
 
+export type AgentInferableInputs = {
+    /**
+     * Ids of the agent's inputs a Coworker can work out from the Task, so a brief need not ask for them
+     */
+    inputIds: Array<string>;
+};
+
 export type X402JobHire = {
     job: JobSummary;
     /**
@@ -31183,6 +31190,7 @@ export type GetAgentsByIdInputSchemaResponses = {
                 data: {
                     description?: string | null;
                     outputFormat: 'url';
+                    accept?: string | null;
                 };
                 validations?: Array<{
                     validation: 'optional';
@@ -31652,6 +31660,7 @@ export type GetAgentsByIdInputSchemaResponses = {
                     data: {
                         description?: string | null;
                         outputFormat: 'url';
+                        accept?: string | null;
                     };
                     validations?: Array<{
                         validation: 'optional';
@@ -31782,6 +31791,87 @@ export type GetAgentsByIdInputSchemaResponses = {
 };
 
 export type GetAgentsByIdInputSchemaResponse = GetAgentsByIdInputSchemaResponses[keyof GetAgentsByIdInputSchemaResponses];
+
+export type GetAgentsByIdInferableInputsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/agents/{id}/inferable-inputs';
+};
+
+export type GetAgentsByIdInferableInputsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetAgentsByIdInferableInputsError = GetAgentsByIdInferableInputsErrors[keyof GetAgentsByIdInferableInputsErrors];
+
+export type GetAgentsByIdInferableInputsResponses = {
+    /**
+     * Retrieve the inferable inputs for an agent
+     */
+    200: {
+        data: AgentInferableInputs;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetAgentsByIdInferableInputsResponse = GetAgentsByIdInferableInputsResponses[keyof GetAgentsByIdInferableInputsResponses];
 
 export type GetAgentsByIdJobsData = {
     body?: never;
@@ -32263,6 +32353,7 @@ export type PostAgentsByIdJobsData = {
                 data: {
                     description?: string | null;
                     outputFormat: 'url';
+                    accept?: string | null;
                 };
                 validations?: Array<{
                     validation: 'optional';
@@ -32732,6 +32823,7 @@ export type PostAgentsByIdJobsData = {
                     data: {
                         description?: string | null;
                         outputFormat: 'url';
+                        accept?: string | null;
                     };
                     validations?: Array<{
                         validation: 'optional';
@@ -125846,6 +125938,7 @@ export type PostTasksByIdJobsData = {
                 data: {
                     description?: string | null;
                     outputFormat: 'url';
+                    accept?: string | null;
                 };
                 validations?: Array<{
                     validation: 'optional';
@@ -126315,6 +126408,7 @@ export type PostTasksByIdJobsData = {
                     data: {
                         description?: string | null;
                         outputFormat: 'url';
+                        accept?: string | null;
                     };
                     validations?: Array<{
                         validation: 'optional';

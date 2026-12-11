@@ -82,6 +82,7 @@
     "AdEvalDailyBudget": "ad_eval_daily_budget",
     "AdEvent": "ad_event",
     "AdFeedback": "ad_feedback",
+    "AgentInputInference": "agent_input_inference",
     "Apikey": "apikey",
     "BadgeCampaign": "badge_campaign",
     "BadgeCampaignSeen": "badge_campaign_seen",

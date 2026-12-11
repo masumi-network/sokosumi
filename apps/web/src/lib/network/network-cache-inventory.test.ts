@@ -362,6 +362,9 @@ src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|qu
 src/app/(app)/components/project-scope/use-scope-projects.ts#useSelectedProjectQuery|query-client|getQueryData|1
 src/app/(app)/components/use-history-search-corpus.ts#useHistorySearchCorpus|query|useQuery|1
 src/app/(app)/components/use-tag-search-group.ts#useTagSearchGroup|query|useQuery|1
+src/app/(app)/tasks/components/agent-brief.tsx#AgentBrief|query|useQuery|1
+src/app/(app)/tasks/components/agent-brief.tsx#AgentBrief|query|useQuery|2
+src/app/(app)/tasks/components/agent-brief.tsx#AgentBrief|query|useQuery|3
 src/app/(app)/tasks/components/similar-tasks-hint.tsx#SimilarTasksHint|query|useQuery|1
 src/components/jobs/job-details/download-button.tsx#exportMarkdownFile|fetch|fetch|1
 src/components/jobs/job-details/download-button.tsx#fetchSvgAsPngDataUrl|fetch|fetch|1
@@ -961,6 +964,7 @@ src/app/(app)/tasks/utils/agent-names.ts#buildAgentNameById|map|Map|1
 src/app/(app)/tasks/utils/assignee-away.ts#awayByUser|map|Map|1
 src/app/(app)/tasks/utils/mentioned-agents.ts#resolveMentionedAgentsById|map|Map|1
 src/app/(app)/tasks/utils/merge-tasks-on-server-refresh.ts#mergeTasksOnServerRefresh|map|Map|1
+src/app/(app)/tasks/utils/merge-tasks-on-server-refresh.ts#mergeTasksOnServerRefresh|map|Map|2
 src/app/(app)/tasks/utils/task-activity-feed.ts#mergeTaskActivityEvents|map|Map|1
 src/app/(app)/tasks/utils/task-assignee-options.ts#<callback>|map|Map|1
 src/app/(app)/tasks/utils/task-assignee-options.ts#listAwayToday|map|Map|1

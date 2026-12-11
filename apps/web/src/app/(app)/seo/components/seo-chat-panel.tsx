@@ -249,7 +249,7 @@ function SeoChatThread({
         tabIndex={0}
         className={cn(
           "app-scrollbar focus-visible:ring-ring relative min-h-0 flex-1 space-y-6 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset",
-          inline ? "px-1 py-3 sm:px-3" : "p-4",
+          inline ? "px-3 py-4 sm:px-5" : "p-4",
         )}
       >
         {timeline.map((item) =>
@@ -302,7 +302,7 @@ function SeoChatThread({
       <div
         className={cn(
           "border-border shrink-0 space-y-2 border-t pt-3 pb-3",
-          inline ? "px-1 sm:px-3" : "px-4",
+          inline ? "px-3 sm:px-5" : "px-4",
         )}
       >
         {chat.error ? (
@@ -393,7 +393,11 @@ function SeoInlineChatBody({
     SEO_INLINE_CHAT_SCREEN_SHARE,
   );
   return (
-    <div ref={box} className="mx-auto flex min-h-96 w-full max-w-3xl flex-col">
+    // A surface of its own, like the chat sheet: the page around it stays the card's grey.
+    <div
+      ref={box}
+      className="bg-background border-border mx-auto flex min-h-96 w-full max-w-3xl flex-col overflow-hidden rounded-2xl border shadow-xs"
+    >
       <SeoChatThread
         model={model}
         chat={chat}
@@ -549,6 +553,7 @@ function SeoChatSheet({ model }: { model: SeoWorkspaceModel }) {
                         )}
                         titleRef={sheetTitleRef}
                         compact
+                        inSheet
                         onAskQuestion={askQuestionInSheet}
                         onAskLever={askLeverInSheet}
                         onNavigateToActions={() => {

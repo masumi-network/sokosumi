@@ -120,6 +120,7 @@ describe.runIf(enabled)("x402 Job settlement (PostgreSQL)", () => {
     const credits = await loaded.mainnet().transaction.findMany({
       where: { userId, amount: { gt: 0n } },
       select: { amount: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     // The grant is the first credit; every other one is a refund.
     void world;
