@@ -25,6 +25,8 @@ import { coreClient } from "@/lib/clients/core.client";
 
 interface ListTasksParams {
   status?: TaskStatus | TaskStatus[];
+  /** Only these Tasks, when they also match the other filters. */
+  ids?: string[];
   assigneeId?: string;
   assigneeSokoBotId?: string;
   assigneeUserId?: string;
@@ -168,6 +170,7 @@ export const taskService = (() => {
         : params.status
           ? [params.status]
           : undefined,
+      ...(params.ids ? { ids: params.ids } : {}),
       ...(params.assigneeSokoBotId
         ? { assigneeSokoBotId: params.assigneeSokoBotId }
         : params.assigneeUserId

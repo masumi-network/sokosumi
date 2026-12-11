@@ -119557,6 +119557,10 @@ export type GetTasksData = {
          */
         status?: Array<TaskStatus>;
         /**
+         * Comma-separated Task ids, at most 50. Only these Tasks are listed, and only those that also match every other filter.
+         */
+        ids?: Array<string>;
+        /**
          * workspace visibility scope. Defaults to 'owned'. Use 'workspace' to include all tasks in the active workspace, or 'mine' for tasks the caller owns or is assigned to as a workspace member.
          */
         scope?: 'workspace' | 'owned' | 'mine';
