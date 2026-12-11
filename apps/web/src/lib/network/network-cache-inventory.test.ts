@@ -1096,6 +1096,7 @@ src/hooks/effects/use-flash-toast.ts#useFlashToast/<callback>|storage|getItem|1
 src/hooks/effects/use-flash-toast.ts#useFlashToast/<callback>|storage|removeItem|1
 src/hooks/effects/use-invalidate-project-scope-on-navigation.ts#useInvalidateProjectScopeOnNavigation/<callback>|query-client|invalidateQueries|1
 src/hooks/effects/use-live-soko-bot-poll.ts#useLiveSokoBotPoll/<callback>/ask|fetch|fetch|1
+src/hooks/effects/use-omi-auto-sync.ts#useOmiAutoSync/<callback>|fetch|fetch|1
 src/hooks/effects/use-org-presence-map.ts#<module>|map|Map|1
 src/hooks/effects/use-org-presence-map.ts#useOrgPresenceMapSync/<callback>/hydrate|map|Map|1
 src/hooks/effects/use-org-presence-map.ts#useOrgPresenceMapSync/<callback>/tearDownSubscription|map|Map|1

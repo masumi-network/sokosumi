@@ -6413,7 +6413,9 @@
           "yourSokoBot": "Tu Soko Bot",
           "sokoBotsTeam": "Equipo",
           "sokoBotNav": "Soko Bot",
-          "agentsNav": "Agentes"
+          "agentsNav": "Agentes",
+          "omi": "Omi",
+          "beta": "Beta"
         },
         "ChatLists": {
           "title": "Chats recientes",
@@ -18252,6 +18254,76 @@
         "enabled": "Tu semana está en el stand-up.",
         "disabled": "Tu semana ya no está en el stand-up.",
         "error": "No se pudo guardar. Inténtalo de nuevo."
+      }
+    },
+    "Omi": {
+      "Metadata": {
+        "title": "Omi",
+        "description": "Capturas de voz privadas de Omi y resúmenes diarios."
+      },
+      "title": "Omi",
+      "betaBadge": "Beta",
+      "subtitle": "Capturas de voz, resúmenes concisos y tu resumen diario.",
+      "today": "Hoy",
+      "lastSynced": "Última sincronización {time}",
+      "actions": {
+        "syncNow": "Sincronizar ahora",
+        "refreshSummary": "Actualizar resumen",
+        "generateSummary": "Generar resumen"
+      },
+      "webhookSetup": {
+        "toggle": "Configuración del webhook",
+        "title": "Configuración del webhook de Omi",
+        "description": "Pega esta URL en el modo desarrollador de Omi y reemplaza YOUR_OMI_WEBHOOK_SECRET por tu secreto configurado.",
+        "modesNote": "Admite audio PCM16 en bruto, segmentos de transcripción en tiempo real y webhooks de memorias completadas en el mismo endpoint.",
+        "copy": "Copiar URL",
+        "copied": "Copiado",
+        "webhookReady": "Webhook listo",
+        "webhookMissing": "Falta el secreto del webhook",
+        "apiSyncReady": "Sincronización API lista",
+        "apiSyncMissing": "Falta la clave de API",
+        "copyFailed": "No se pudo copiar la URL del webhook"
+      },
+      "days": {
+        "label": "Días"
+      },
+      "dailySummary": {
+        "title": "Resumen del día",
+        "highlights": "Puntos clave",
+        "actionItems": "Acciones pendientes",
+        "pendingTitle": "El resumen diario aún no se ha generado",
+        "pendingDescription": "Genera un resumen del día a partir de las capturas de voz registradas en esta fecha."
+      },
+      "stats": {
+        "summaryMeta": "{count, plural, one {# captura} other {# capturas}} · {cost}"
+      },
+      "empty": {
+        "title": "No hay capturas de voz para este día",
+        "description": "Configura tu webhook en el modo desarrollador de Omi o haz clic en Sincronizar ahora para importar conversaciones recientes."
+      },
+      "snippets": {
+        "title": "Capturas de voz",
+        "empty": "Las capturas de voz de esta fecha aparecerán aquí.",
+        "actionItems": "Acciones pendientes",
+        "showTranscript": "Mostrar transcripción",
+        "hideTranscript": "Ocultar transcripción"
+      },
+      "sources": {
+        "audioWebhook": "Audio en vivo",
+        "transcriptWebhook": "Transcripción en vivo",
+        "memoryWebhook": "Memoria",
+        "apiSync": "Sincronización API"
+      },
+      "status": {
+        "pending": "Procesando",
+        "failed": "Error"
+      },
+      "toasts": {
+        "syncImported": "Se importaron {imported} nuevas y se resumieron {summarized} capturas",
+        "syncUpToDate": "Omi ya está actualizado",
+        "syncFailed": "No se pudieron sincronizar las conversaciones de Omi",
+        "summaryRefreshed": "Resumen del día actualizado",
+        "summaryFailed": "No se pudo actualizar el resumen del día"
       }
     }
   },

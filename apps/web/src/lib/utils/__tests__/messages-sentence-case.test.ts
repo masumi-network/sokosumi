@@ -130,6 +130,8 @@ const PROPER_WORDS = new Set([
   "Social",
   // The rank data provider, named in the rank source line.
   "DataForSEO",
+  // Omi wearable voice capture beta.
+  "Omi",
   // Task status, quoted as the board column's name ("Reopen to Ready").
   "Ready",
   // Sokosumi networks.

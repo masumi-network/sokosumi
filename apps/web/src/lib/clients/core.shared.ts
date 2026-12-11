@@ -639,6 +639,7 @@ import {
   NoticeKind,
 } from "@sokosumi/core-client";
 import { createAdminAgentsClient } from "./core.admin-agents";
+import { createOmiClient } from "./core.omi";
 import {
   CoreApiRequestError,
   executeCoreOperation,
@@ -7814,6 +7815,7 @@ export function createCoreClient(getClient: GetCoreClient) {
     getOrganizationSubscriptionSeatsPreview,
     updateOrganizationSubscriptionSeats,
     ...createAdminAgentsClient(getClient),
+    ...createOmiClient(getClient),
     ...createSokoBotAvatarClient(getClient),
     ...createSokoBotClient(getClient),
     ...createStudioHistoryClient(getClient),

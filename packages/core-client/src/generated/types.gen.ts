@@ -7786,6 +7786,100 @@ export type NewsletterAvailability = {
     enabled: boolean;
 };
 
+export type OmiOverview = {
+    enabled: true;
+    webhookPath: string;
+    timezone: string;
+    apiSyncConfigured: boolean;
+    webhookConfigured: boolean;
+    selectedDate: string;
+    days: Array<OmiDayEntry>;
+    dailySummary: OmiDailySummary;
+    snippets: Array<OmiSnippet>;
+    stats: OmiStats;
+    lastSyncedAt: Date | null;
+};
+
+export type OmiDayEntry = {
+    date: string;
+    snippetCount: number;
+    headline: string | null;
+};
+
+export type OmiDailySummary = {
+    id: string;
+    date: string;
+    headline: string;
+    summary: string;
+    highlights: Array<string>;
+    actionItems: Array<string>;
+    snippetCount: number;
+    lastSnippetAt: Date | null;
+    costUsd: number;
+    createdAt: Date;
+    updatedAt: Date;
+} | null;
+
+export type OmiSnippet = {
+    id: string;
+    externalId: string | null;
+    sessionId: string | null;
+    source: OmiSnippetSource;
+    recordedAt: Date;
+    durationSeconds: number | null;
+    audioBlobUrl: string | null;
+    transcript: string;
+    title: string | null;
+    summary: string | null;
+    keyPoints: Array<string>;
+    actionItems: Array<string>;
+    category: string | null;
+    status: OmiSnippetStatus;
+    error: string | null;
+    costUsd: number | null;
+    createdAt: Date;
+    updatedAt: Date;
+};
+
+export const OmiSnippetSource = {
+    AUDIO_WEBHOOK: 'audio_webhook',
+    TRANSCRIPT_WEBHOOK: 'transcript_webhook',
+    MEMORY_WEBHOOK: 'memory_webhook',
+    API_SYNC: 'api_sync'
+} as const;
+
+export type OmiSnippetSource = typeof OmiSnippetSource[keyof typeof OmiSnippetSource];
+
+export const OmiSnippetStatus = {
+    PENDING: 'pending',
+    TRANSCRIBED: 'transcribed',
+    SUMMARIZED: 'summarized',
+    FAILED: 'failed'
+} as const;
+
+export type OmiSnippetStatus = typeof OmiSnippetStatus[keyof typeof OmiSnippetStatus];
+
+export type OmiStats = {
+    totalSnippets: number;
+    daySnippets: number;
+    dayDurationSeconds: number;
+    dayCostUsd: number;
+    totalCostUsd: number;
+};
+
+export type OmiSyncResult = {
+    fetched: number;
+    imported: number;
+    summarized: number;
+    refreshedDates: Array<string>;
+    lastSyncedAt: Date;
+    warning: string | null;
+};
+
+export type OmiDailySummaryRequest = {
+    date: string;
+};
+
 /**
  * `extra.credits`: non-subscription totals (sums over `extra.buckets` lines without a `project`). `extra.buckets`: per-bucket lines, Project credits included.
  */
@@ -10618,6 +10712,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             error?: string;
             costUsd?: number;
             floorAlertAt?: string;
+            readyEmailSentAt?: string;
         };
         applyLog?: {
             baseVersionId: string;
@@ -11102,6 +11197,7 @@ export type MarketingStrategyRequest = {
             error?: string;
             costUsd?: number;
             floorAlertAt?: string;
+            readyEmailSentAt?: string;
         };
         applyLog?: {
             baseVersionId: string;
@@ -16757,6 +16853,7 @@ export type CmoPlan = {
         error?: string;
         costUsd?: number;
         floorAlertAt?: string;
+        readyEmailSentAt?: string;
     };
     applyLog?: {
         baseVersionId: string;
@@ -21656,6 +21753,12 @@ export type CreateVendorLogoUploadRequest = {
      * Optional per-upload size ceiling in bytes. Must not exceed the organization logo maximum.
      */
     maxSizeBytes?: number;
+};
+
+export type OmiWebhookResponse = {
+    received: boolean;
+    kind: 'audio' | 'transcript' | 'memory' | 'ignored';
+    snippetId: string | null;
 };
 
 export type WorkspaceAdDataConsent = {
@@ -61385,6 +61488,227 @@ export type GetNewsletterAvailabilityResponses = {
 };
 
 export type GetNewsletterAvailabilityResponse = GetNewsletterAvailabilityResponses[keyof GetNewsletterAvailabilityResponses];
+
+export type GetOmiData = {
+    body?: never;
+    path?: never;
+    query?: {
+        date?: string;
+    };
+    url: '/omi';
+};
+
+export type GetOmiErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetOmiError = GetOmiErrors[keyof GetOmiErrors];
+
+export type GetOmiResponses = {
+    /**
+     * Retrieve Omi overview
+     */
+    200: {
+        data: OmiOverview;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetOmiResponse = GetOmiResponses[keyof GetOmiResponses];
+
+export type PostOmiSyncData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/omi/sync';
+};
+
+export type PostOmiSyncErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Omi Developer API is not configured
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostOmiSyncError = PostOmiSyncErrors[keyof PostOmiSyncErrors];
+
+export type PostOmiSyncResponses = {
+    /**
+     * Sync completed
+     */
+    200: {
+        data: OmiSyncResult;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostOmiSyncResponse = PostOmiSyncResponses[keyof PostOmiSyncResponses];
+
+export type PostOmiDailySummaryData = {
+    body: OmiDailySummaryRequest;
+    path?: never;
+    query?: never;
+    url: '/omi/daily-summary';
+};
+
+export type PostOmiDailySummaryErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostOmiDailySummaryError = PostOmiDailySummaryErrors[keyof PostOmiDailySummaryErrors];
+
+export type PostOmiDailySummaryResponses = {
+    /**
+     * Daily summary regenerated
+     */
+    200: {
+        data: OmiDailySummary;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostOmiDailySummaryResponse = PostOmiDailySummaryResponses[keyof PostOmiDailySummaryResponses];
 
 export type GetUsersRegisteredData = {
     body?: never;
@@ -130184,6 +130508,99 @@ export type PostWebhooksResendNewsletterResponses = {
 };
 
 export type PostWebhooksResendNewsletterResponse = PostWebhooksResendNewsletterResponses[keyof PostWebhooksResendNewsletterResponses];
+
+export type PostWebhooksOmiData = {
+    body?: never;
+    path?: never;
+    query?: {
+        secret?: string;
+        sample_rate?: number;
+        session_id?: string;
+        uid?: string;
+    };
+    url: '/webhooks/omi';
+};
+
+export type PostWebhooksOmiErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid webhook secret
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Owner user not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Omi webhook is not configured
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostWebhooksOmiError = PostWebhooksOmiErrors[keyof PostWebhooksOmiErrors];
+
+export type PostWebhooksOmiResponses = {
+    /**
+     * Webhook accepted for processing
+     */
+    200: {
+        data: OmiWebhookResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostWebhooksOmiResponse = PostWebhooksOmiResponses[keyof PostWebhooksOmiResponses];
 
 export type PostWebhooksPolarData = {
     body?: never;

@@ -39,6 +39,7 @@ const NO_CLIENT_OF_THEIR_OWN = [
   "core.admin-agents.ts",
   "core.evals-admin.ts",
   "core.job-share.ts",
+  "core.omi.ts",
   "core.request.ts",
   "core.shared.ts",
   "core.soko-bot-admin.ts",
