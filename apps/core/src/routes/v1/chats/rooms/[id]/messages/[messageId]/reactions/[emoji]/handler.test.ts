@@ -185,14 +185,20 @@ describe("PUT /chats/rooms/{id}/messages/{messageId}/reactions/{emoji}", () => {
   });
 
   it("answers only after the reaction snapshot is published, so a later removal cannot be overtaken", async () => {
-    // Held open: the response must wait for it (a late event would be older
-    // than whatever the next request publishes).
+    // A late event would be older than whatever the next request publishes.
+    // Held open until the request has reached the publish; released in finally
+    // so a regression reports its own failure, not a hung cleanup.
     let release: () => void = () => {};
-    publishChatRoomMessageRealtimeMock.mockReturnValue(
-      new Promise<void>((resolve) => {
+    let entered: () => void = () => {};
+    const reachedPublish = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    publishChatRoomMessageRealtimeMock.mockImplementation(() => {
+      entered();
+      return new Promise<void>((resolve) => {
         release = resolve;
-      }),
-    );
+      });
+    });
     let answered = false;
     const request = Promise.resolve(
       createApp(userAuthContext).request(reactionPath("👍"), { method: "PUT" }),
@@ -200,9 +206,13 @@ describe("PUT /chats/rooms/{id}/messages/{messageId}/reactions/{emoji}", () => {
       answered = true;
       return response;
     });
-    await new Promise((resolve) => setTimeout(resolve, 25));
-    expect(answered).toBe(false);
-    release();
+    try {
+      await reachedPublish;
+      await Promise.race([request, new Promise((r) => setImmediate(r))]);
+      expect(answered).toBe(false);
+    } finally {
+      release();
+    }
     expect((await request).status).toBe(200);
   });
 

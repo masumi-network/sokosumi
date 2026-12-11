@@ -249,24 +249,33 @@ describe("POST /chats/rooms/:id/messages/:messageId/mentions/:mentionId/retry", 
   });
 
   it("dispatches only after the pending snapshot is published, so it cannot overwrite sent or completed", async () => {
-    // Held open: the response must wait for it (a late event would be older
-    // than whatever the next request publishes).
+    // Held open until the request has reached the publish; released in finally
+    // so a regression reports its own failure, not a hung cleanup.
     let release: () => void = () => {};
-    publishChatRoomMessageRealtimeMock.mockReturnValue(
-      new Promise<void>((resolve) => {
+    let entered: () => void = () => {};
+    const reachedPublish = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    publishChatRoomMessageRealtimeMock.mockImplementation(() => {
+      entered();
+      return new Promise<void>((resolve) => {
         release = resolve;
-      }),
-    );
-    const response = await retryMention();
+      });
+    });
+    try {
+      const response = await retryMention();
 
-    expect(response.status).toBe(200);
-    expect(publishChatRoomMessageRealtime).toHaveBeenCalledWith(
-      expect.anything(),
-      "mention_status",
-    );
-    await new Promise((resolve) => setTimeout(resolve, 25));
-    expect(dispatchChatRoomMention).not.toHaveBeenCalled();
-    release();
+      expect(response.status).toBe(200);
+      await reachedPublish;
+      expect(publishChatRoomMessageRealtime).toHaveBeenCalledWith(
+        expect.anything(),
+        "mention_status",
+      );
+      await new Promise((r) => setImmediate(r));
+      expect(dispatchChatRoomMention).not.toHaveBeenCalled();
+    } finally {
+      release();
+    }
     await Promise.all(waitUntilMock.mock.calls.map(([promise]) => promise));
     expect(dispatchChatRoomMention).toHaveBeenCalledWith(MENTION_ID);
   });

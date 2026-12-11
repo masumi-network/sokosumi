@@ -239,15 +239,21 @@ describe("POST /tasks/{id}/chat-messages", () => {
   });
 
   it("answers only after the create is published, so a later edit or delete cannot be overtaken", async () => {
-    // Held open: a create released after a later delete would put the message
-    // back on the client (incoming wins).
+    // A create released after a later delete would put the message back on the
+    // client (incoming wins).
+    // Held open until the request has reached the publish; released in finally
+    // so a regression reports its own failure, not a hung cleanup.
     let release: () => void = () => {};
-    publishMock.mockReturnValue(
-      new Promise<void>((resolve) => {
+    let entered: () => void = () => {};
+    const reachedPublish = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    publishMock.mockImplementation(() => {
+      entered();
+      return new Promise<void>((resolve) => {
         release = resolve;
-      }),
-    );
-
+      });
+    });
     let answered = false;
     const request = Promise.resolve(send({ note: "Can you take this?" })).then(
       (response) => {
@@ -255,9 +261,13 @@ describe("POST /tasks/{id}/chat-messages", () => {
         return response;
       },
     );
-    await new Promise((resolve) => setTimeout(resolve, 25));
-    expect(answered).toBe(false);
-    release();
+    try {
+      await reachedPublish;
+      await Promise.race([request, new Promise((r) => setImmediate(r))]);
+      expect(answered).toBe(false);
+    } finally {
+      release();
+    }
     expect((await request).status).toBe(201);
   });
 

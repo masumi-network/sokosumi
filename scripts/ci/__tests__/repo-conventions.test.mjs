@@ -349,27 +349,62 @@ function awaitedPublishes(text) {
     ts.ScriptTarget.Latest,
     true,
   );
+  // Local names that publish: named and aliased imports, destructured dynamic
+  // imports, and namespaces reached as `ns.publishX(`. Imported detachers too.
   const publishers = new Set();
-  for (const statement of source.statements) {
-    const bindings = statement.importClause?.namedBindings;
-    if (!bindings || !ts.isNamedImports(bindings)) continue;
-    for (const element of bindings.elements) {
-      if (PUBLISHER.test((element.propertyName ?? element.name).text)) {
-        publishers.add(element.name.text);
+  const namespaces = new Set();
+  const detachers = new Set(DETACHERS);
+  const isImportCall = (node) => {
+    const call = ts.isAwaitExpression(node) ? node.expression : node;
+    return (
+      ts.isCallExpression(call) &&
+      call.expression.kind === ts.SyntaxKind.ImportKeyword
+    );
+  };
+  const collect = (node) => {
+    const bindings = ts.isImportDeclaration(node)
+      ? node.importClause?.namedBindings
+      : undefined;
+    if (bindings && ts.isNamespaceImport(bindings)) {
+      namespaces.add(bindings.name.text);
+    } else if (bindings && ts.isNamedImports(bindings)) {
+      for (const element of bindings.elements) {
+        const imported = (element.propertyName ?? element.name).text;
+        if (PUBLISHER.test(imported)) publishers.add(element.name.text);
+        if (DETACHERS.has(imported)) detachers.add(element.name.text);
       }
     }
-  }
+    if (
+      ts.isVariableDeclaration(node) &&
+      node.initializer &&
+      isImportCall(node.initializer)
+    ) {
+      if (ts.isIdentifier(node.name)) namespaces.add(node.name.text);
+      else if (ts.isObjectBindingPattern(node.name)) {
+        for (const element of node.name.elements) {
+          const imported = (element.propertyName ?? element.name).text;
+          if (PUBLISHER.test(imported)) publishers.add(element.name.text);
+        }
+      }
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(source);
+  const isPublishCall = (node) =>
+    ts.isCallExpression(node) &&
+    ((ts.isIdentifier(node.expression) &&
+      publishers.has(node.expression.text)) ||
+      (ts.isPropertyAccessExpression(node.expression) &&
+        ts.isIdentifier(node.expression.expression) &&
+        namespaces.has(node.expression.expression.text) &&
+        PUBLISHER.test(node.expression.name.text)));
   const marked = (statement) =>
     (ts.getLeadingCommentRanges(text, statement.getFullStart()) ?? []).some(
       (range) => text.slice(range.pos, range.end).includes("awaited-publish:"),
     );
   const found = [];
   const visit = (node) => {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      publishers.has(node.expression.text)
-    ) {
+    if (isPublishCall(node)) {
       let detached = false;
       let allowed = false;
       for (let child = node, up = node.parent; up; child = up, up = up.parent) {
@@ -377,7 +412,7 @@ function awaitedPublishes(text) {
           ts.isCallExpression(up) &&
           up.arguments.includes(child) &&
           ts.isIdentifier(up.expression) &&
-          DETACHERS.has(up.expression.text)
+          detachers.has(up.expression.text)
         ) {
           detached = true;
           break;
@@ -576,6 +611,30 @@ describe("repo conventions", () => {
       flagged("await publishClearedNotifications({});"),
       [1],
       "publishClearedNotifications",
+    );
+    assert.deepEqual(
+      flagged(
+        'import * as realtime from "@/lib/ably/publish";',
+        "await realtime.publishChatRoomsChanged({});",
+      ),
+      [2],
+      "namespace import",
+    );
+    assert.deepEqual(
+      flagged(
+        'const { publishChatRoomsChanged: push } = await import("@/lib/ably/publish");',
+        "await push({});",
+      ),
+      [2],
+      "dynamic import destructuring, aliased",
+    );
+    assert.deepEqual(
+      flagged(
+        'import { afterResponse as background } from "@/helpers/after-response";',
+        "background(() => publishChatRoomsChanged({}));",
+      ),
+      [],
+      "an imported detacher alias detaches",
     );
     assert.deepEqual(
       flagged(
