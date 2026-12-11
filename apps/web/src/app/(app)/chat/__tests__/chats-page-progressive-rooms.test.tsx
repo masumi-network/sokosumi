@@ -50,6 +50,7 @@ vi.mock("@/app/chat/catch-up/components/catch-up-view", () => ({
 }));
 
 import ChatPage from "@/app/chat/rooms/page";
+import { WideChatsHome } from "@/app/chat/rooms/wide-chats-home.client";
 import PersonalAssistantNav from "@/app/components/sidebar/components/personal-assistant-nav";
 import { SidebarChatList } from "@/app/components/sidebar-chat-list.client";
 
@@ -152,6 +153,21 @@ describe("ChatPage progressive rooms (mobile LCP)", () => {
     });
 
     expect(shell).not.toBeNull();
+  });
+
+  // The list is phone-only; a wide screen got an empty main.
+  it("sends a wide screen Home", async () => {
+    loadSidebarChatListMock.mockResolvedValue({
+      rooms,
+      deferred: Promise.resolve({
+        archivedRooms: [],
+        isOrgOwnerOrAdmin: false,
+      }),
+    });
+
+    const tree = await ChatPage({ searchParams: Promise.resolve({}) });
+
+    expect(findElement(tree, (el) => el.type === WideChatsHome)).not.toBeNull();
   });
 
   // The sidebar folds your bot's row into its Direct (one row, status and

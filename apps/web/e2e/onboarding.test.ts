@@ -536,6 +536,25 @@ for (const { name, ...viewport } of PROJECTS) {
           1,
           `${BOT} is listed once on the Chats list`,
         );
+      } else {
+        // The phone's Chats address on a wide screen (a shared link) goes
+        // Home, where the sidebar holds the list, not to an empty page.
+        await page.goto(`${BASE_URL}/chat/rooms`);
+        await page.waitForURL((url) => url.pathname === "/chat");
+        if (viewport.width < 960) {
+          // Tailwind md is 48rem: with a 20px default font it sits at 960px,
+          // so this width still draws the Chats list, and must keep it.
+          const cdp = await context.newCDPSession(page);
+          await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20 } });
+          await page.goto(`${BASE_URL}/chat/rooms`);
+          await page
+            .getByRole("main")
+            .getByRole("link", { name: "All Soko Bots", exact: true })
+            .waitFor();
+          // A redirect fires once the client reads the width; give it time.
+          await page.waitForTimeout(2000);
+          assert.equal(new URL(page.url()).pathname, "/chat/rooms");
+        }
       }
       await context.close();
       assert.deepEqual(errors, []);

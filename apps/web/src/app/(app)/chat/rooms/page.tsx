@@ -13,6 +13,7 @@ import {
   pathWithSearch,
   toURLSearchParamsFromRecord,
 } from "../utils/chat-route-base";
+import { WideChatsHome } from "./wide-chats-home.client";
 
 interface ChatPageProps {
   searchParams: Promise<NextSearchParamsRecord>;
@@ -22,7 +23,8 @@ interface ChatPageProps {
  * Mobile Chats tab at `/chat/rooms`: Channels + DMs (`md:hidden`). Your Soko
  * Bot (beta-gated) sits in Direct messages, as in the sidebar: its Direct is
  * its one row, so the bot is not listed twice.
- * Notice query → Welcome `/chat?…` (server).
+ * Notice query → Welcome `/chat?…` (server). A wide screen goes Home
+ * ({@link WideChatsHome}): the sidebar holds the list there.
  *
  * Instant Nav uses `chat/rooms/loading.tsx` while this page streams after
  * `connection()`.
@@ -76,6 +78,7 @@ export default async function ChatPage({ searchParams }: ChatPageProps) {
           />
         </div>
       </Sheet>
+      <WideChatsHome />
     </>
   );
 }
