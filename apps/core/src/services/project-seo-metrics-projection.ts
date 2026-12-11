@@ -10,6 +10,7 @@ import {
 import { nativeSeoMetricsSchema } from "@/schemas/project-seo-native-metrics.schema";
 import type { SearchEvidenceSource } from "./project-seo-search-projection";
 import { normalizeSeoUrl } from "./project-seo-store";
+import type { SearchDerivations } from "./seo-derived-reads";
 import type { LandingSource } from "./seo-landing-engagement";
 
 /** What the metric rows of one workspace read add up to. Rows come newest first. */
@@ -23,6 +24,8 @@ export interface SeoMetricsProjection {
   landing: Pick<ProjectSeoWorkspace, "landingPages" | "aiAssistantPages">;
   /** The newest sync of each property, period and view wins; older ones only add timeline rows. */
   seenGroups: Set<string>;
+  /** What seo-bot derived for each Search Console sync that has a derivation. */
+  derivations?: SearchDerivations;
 }
 
 /** Adds one stored native metrics snapshot to the projection, or skips it where it does not fit the selection. */
@@ -99,7 +102,9 @@ export function projectSeoMetricsRow(
   const searchType =
     data.provider === "search_console" ? (data.searchType ?? "web") : null;
   if (searchType && searchType !== (query.searchType ?? "web")) return;
-  if (data.provider === "search_console") out.searchSources.push({ row, data });
+  const derived = out.derivations?.get(row.id);
+  if (data.provider === "search_console")
+    out.searchSources.push({ row, data, ...(derived && { derived }) });
   const collection = data.collectionFingerprint
     ? JSON.stringify([row.ownerId, data.collectionFingerprint, collectedAt])
     : row.id;
@@ -166,5 +171,6 @@ export function projectSeoMetricsRow(
       coverage: data.coverage,
       notes: data.notes,
       ...(searchType ? { searchType } : {}),
+      ...(derived && { derivedInsight: derived.result?.insight ?? null }),
     });
 }

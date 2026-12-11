@@ -297,6 +297,8 @@ async function checkDiscoveredQueries(
       let suggestion: string | null = null;
       let expectedEffect: string | undefined;
       for (const row of rows) {
+        // The low click-rate screen runs at audit start, so it stays in Core after
+        // seo-bot took the sync opportunities (masumi-network/seo-bot#679). L7b removes it.
         const opportunity = searchOpportunityForRow(row, { ...scope, rows });
         if (!page.recent.impressions || !opportunity) continue;
         evidence = row;

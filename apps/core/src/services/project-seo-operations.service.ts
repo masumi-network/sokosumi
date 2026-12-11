@@ -75,6 +75,7 @@ import {
   assertAuditSearchConsoleCurrent,
   checkAuditSearchConsole,
 } from "./seo-audit-search-console";
+import { findDerivedOpportunity } from "./seo-derived-reads";
 import {
   resolveSiteIndexAction,
   sameSiteIndexLink,
@@ -527,18 +528,28 @@ export async function resolveSeoActionSource(
   const parsed = nativeSeoMetricsSchema.safeParse(observation.payload);
   if (!parsed.success || parsed.data.provider !== "search_console")
     throw badRequest("The source observation has no Search Console rows");
-  const action = searchOpportunities({
-    propertyId: parsed.data.propertyId,
-    from: parsed.data.from,
-    to: parsed.data.to,
-    rows: parsed.data.queries?.rows ?? [],
-  }).find((row) => row.id === input.actionId);
+  const derived = await findDerivedOpportunity(
+    tx,
+    observation.id,
+    input.actionId,
+  );
+  const action =
+    derived === null
+      ? // Legacy: syncs from before seo-bot derived Search Console (masumi-network/seo-bot#679). Remove when no shown sync predates it.
+        searchOpportunities({
+          propertyId: parsed.data.propertyId,
+          from: parsed.data.from,
+          to: parsed.data.to,
+          rows: parsed.data.queries?.rows ?? [],
+        }).find((row) => row.id === input.actionId)
+      : derived;
   if (!action) throw notFound("SEO recommendation not found");
   return {
     observation,
     action,
     evidence: action.evidence,
     decision: undefined,
+    aliasIds: derived?.aliasIds,
   };
 }
 
@@ -560,7 +571,15 @@ export async function createProjectSeoActionTask(
       if (
         link.idempotencyKey === input.idempotencyKey &&
         (link.observationId !== input.observationId ||
-          link.actionId !== input.actionId)
+          (link.actionId !== input.actionId &&
+            // A request by a folded variant's id is stored under seo-bot's opportunity id.
+            (
+              await findDerivedOpportunity(
+                tx,
+                input.observationId,
+                input.actionId,
+              )
+            )?.id !== link.actionId))
       )
         throw conflict(
           "This action key was already used for another recommendation",
@@ -601,13 +620,21 @@ export async function createProjectSeoActionTask(
       rankMarket,
       googleIndex,
       siteIndex,
+      aliasIds,
     } = await resolveSeoActionSource(tx, actor, input);
     // Stable opportunity IDs refer to the same work across later audits and Search Console syncs.
+    // seo-bot folds query variants into one opportunity: a Task linked by any of their ids covers it.
+    // seo-bot's opportunity ids are stable even without evidence lines.
     const sameOpportunity = siteIndex
       ? await sameSiteIndexLink(tx, actor, action.id, siteIndex)
-      : evidence.length
+      : evidence.length || aliasIds
         ? await tx.projectSeoActionTask.findFirst({
-            where: { ...seoOwnerWhere(actor), actionId: action.id },
+            where: {
+              ...seoOwnerWhere(actor),
+              actionId: {
+                in: [action.id, ...(aliasIds ?? [])],
+              },
+            },
           })
         : null;
     if (sameOpportunity) return existingTask(sameOpportunity);

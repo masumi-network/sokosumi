@@ -33,6 +33,41 @@ export function seoSearchPeriodInsight(
     rows.some(
       (m) =>
         m.source !== "search_console" ||
+        m.id !== receipt + ":" + m.key ||
+        m.from !== first.from ||
+        m.to !== first.to ||
+        m.propertyId !== first.propertyId ||
+        m.channel !== first.channel ||
+        new Date(m.observedAt).getTime() !==
+          new Date(first.observedAt).getTime(),
+    )
+  )
+    return null;
+  // seo-bot derived this sync: Core sends its stored insight, null when the rule does not hold.
+  if (first.derivedInsight !== undefined) {
+    const insight = first.derivedInsight;
+    if (
+      !insight ||
+      (scope.from && insight.current.from < scope.from) ||
+      (scope.to && insight.current.to > scope.to)
+    )
+      return null;
+    return {
+      previous: insight.previous,
+      current: insight.current,
+      property: first.propertyId,
+      beforeClicks: insight.beforeClicks,
+      afterClicks: insight.afterClicks,
+      beforeImpressions: insight.beforeImpressions,
+      afterImpressions: insight.afterImpressions,
+      beforePosition: insight.beforePosition,
+      afterPosition: insight.afterPosition,
+    };
+  }
+  // Legacy: syncs from before seo-bot derived Search Console (masumi-network/seo-bot#679). Remove when no shown sync predates it.
+  if (
+    rows.some(
+      (m) =>
         (m.searchType ?? "web") !== "web" ||
         m.timeZone !== "America/Los_Angeles" ||
         // Native GSC labels even a successful final read partial because its daily series can omit quiet days.
@@ -41,14 +76,7 @@ export function seoSearchPeriodInsight(
         m.value === null ||
         seoStatisticsLostData(m.notes) ||
         (m.coverage === "partial" &&
-          !m.notes.includes(SEO_STATISTICS_SEARCH_CONSOLE_FINAL_DATA_NOTE)) ||
-        m.id !== receipt + ":" + m.key ||
-        m.from !== first.from ||
-        m.to !== first.to ||
-        m.propertyId !== first.propertyId ||
-        m.channel !== first.channel ||
-        new Date(m.observedAt).getTime() !==
-          new Date(first.observedAt).getTime(),
+          !m.notes.includes(SEO_STATISTICS_SEARCH_CONSOLE_FINAL_DATA_NOTE)),
     )
   )
     return null;

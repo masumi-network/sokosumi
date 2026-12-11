@@ -65,6 +65,11 @@ import { readSeoActionState } from "./seo-action-review-store";
 import { readAuditPerformanceSummaries } from "./seo-audit-performance-summary";
 import { SEO_LANDING_OUTCOMES_KIND } from "./seo-brief-landing-outcomes";
 import { seoDispatchInputs } from "./seo-crawl-next.service";
+import {
+  derivationBrandNames,
+  queueSearchConsoleDerivation,
+} from "./seo-derived-claims";
+import { loadSearchDerivations } from "./seo-derived-reads";
 import { loadPrivateRecommendationReviews } from "./seo-private-recommendation-reviews";
 import { privateTopicQueries } from "./seo-private-topic-queries";
 import { loadSeoReviewHistory } from "./seo-recommendation-history";
@@ -259,6 +264,7 @@ export async function recordNativeSeoMetrics(
   } = {},
 ) {
   const payload = nativeSeoMetricsSchema.parse(input);
+  const brandNames = await derivationBrandNames(actor, payload);
   const write = async (client: Prisma.TransactionClient) => {
     await requireLockedSeoOwner(client, actor);
     await options.authorize?.(client);
@@ -343,6 +349,7 @@ export async function recordNativeSeoMetrics(
           }
         : {},
     });
+    await queueSearchConsoleDerivation(client, result.id, saved, brandNames);
     const named = options.outcomes
       ? privateLandingOutcomeSchema.parse(options.outcomes)
       : null;
@@ -509,16 +516,7 @@ export async function getProjectSeoWorkspace(
     privateMetricsAllowed && options.includePrivateIndexing !== false,
   );
   // One snapshot for the active check, the checks and their Tasks and batches: they never disagree.
-  const {
-    slots,
-    analyses,
-    taskIds,
-    tasks: snapshot,
-    batches: {
-      batches: analysisBatches,
-      pageCheckTaskIds: batchPageCheckTasks,
-    },
-  } = await readSeoCheckSnapshot(actor, {
+  const checkSnapshot = readSeoCheckSnapshot(actor, {
     pageIds: scope.pageIds,
     taskIds: [
       // A source Task shows its id only to a reader who can open it.
@@ -533,6 +531,19 @@ export async function getProjectSeoWorkspace(
     includeActiveCheck: options.includeActiveCheck !== false,
     includePrivateIndexing: options.includePrivateIndexing !== false,
   });
+  const [
+    {
+      slots,
+      analyses,
+      taskIds,
+      tasks: snapshot,
+      batches: {
+        batches: analysisBatches,
+        pageCheckTaskIds: batchPageCheckTasks,
+      },
+    },
+    searchDerivations,
+  ] = await Promise.all([checkSnapshot, loadSearchDerivations(observations)]);
   const taskRows = snapshot.filter((task) => taskIds.includes(task.id));
   const activeCheck = slots && seoActiveCheck(slots, snapshot);
   const tasks = taskRows.map((task) => ({
@@ -591,6 +602,7 @@ export async function getProjectSeoWorkspace(
     pages,
     scopes,
     observations: [...observations, ...siteIndexRows],
+    searchDerivations,
     historyLimited,
     evidenceLimited,
     diffBaselines,

@@ -60490,6 +60490,9 @@ export const ProjectSeoMetricSchema = {
                 'discover',
                 'googleNews'
             ]
+        },
+        derivedInsight: {
+            $ref: '#/components/schemas/SeoDerivedInsight'
         }
     },
     required: [
@@ -60535,6 +60538,88 @@ export const ProjectSeoPreviousPeriodSchema = {
         'value'
     ],
     additionalProperties: false
+} as const;
+
+export const SeoDerivedInsightSchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'clicks_fell_position_held'
+            ]
+        },
+        previous: {
+            type: 'object',
+            properties: {
+                from: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                to: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                }
+            },
+            required: [
+                'from',
+                'to'
+            ]
+        },
+        current: {
+            type: 'object',
+            properties: {
+                from: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                to: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                }
+            },
+            required: [
+                'from',
+                'to'
+            ]
+        },
+        beforeClicks: {
+            type: 'number',
+            minimum: 0
+        },
+        afterClicks: {
+            type: 'number',
+            minimum: 0
+        },
+        beforeImpressions: {
+            type: 'number',
+            minimum: 0
+        },
+        afterImpressions: {
+            type: 'number',
+            minimum: 0
+        },
+        beforePosition: {
+            type: 'number'
+        },
+        afterPosition: {
+            type: 'number'
+        }
+    },
+    required: [
+        'kind',
+        'previous',
+        'current',
+        'beforeClicks',
+        'afterClicks',
+        'beforeImpressions',
+        'afterImpressions',
+        'beforePosition',
+        'afterPosition'
+    ]
 } as const;
 
 export const ProjectSeoSearchQueriesSchema = {
@@ -68230,6 +68315,394 @@ export const DisconnectSeoConnectionResponseSchema = {
     required: [
         'disconnected'
     ]
+} as const;
+
+export const SeoDerivedClaimSchema = {
+    type: 'object',
+    properties: {
+        claimId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        claimedUntil: {
+            type: 'string',
+            format: 'date-time'
+        },
+        input: {
+            $ref: '#/components/schemas/SeoDerivedSearchConsoleInput'
+        }
+    },
+    required: [
+        'claimId',
+        'claimedUntil',
+        'input'
+    ]
+} as const;
+
+export const SeoDerivedSearchConsoleInputSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-derived-input/1'
+            ]
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'search_console'
+            ]
+        },
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        property: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500
+        },
+        from: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        to: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        timeZone: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 100
+        },
+        searchType: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 40
+        },
+        observedAt: {
+            type: 'string',
+            maxLength: 64
+        },
+        coverage: {
+            type: 'string',
+            enum: [
+                'complete',
+                'partial',
+                'unavailable'
+            ]
+        },
+        lostData: {
+            type: 'boolean'
+        },
+        rows: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    query: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 2048
+                    },
+                    pageUrl: {
+                        type: 'string',
+                        maxLength: 4096,
+                        format: 'uri'
+                    },
+                    clicks: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    impressions: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    averagePosition: {
+                        type: 'number',
+                        minimum: 1
+                    }
+                },
+                required: [
+                    'query',
+                    'pageUrl',
+                    'clicks',
+                    'impressions',
+                    'averagePosition'
+                ],
+                additionalProperties: {}
+            },
+            maxItems: 250
+        },
+        daily: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    date: {
+                        type: 'string',
+                        pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                    },
+                    clicks: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    impressions: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    position: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    }
+                },
+                required: [
+                    'date',
+                    'clicks',
+                    'impressions',
+                    'position'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 400
+        },
+        brandNames: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 200
+            },
+            maxItems: 20
+        }
+    },
+    required: [
+        'schema',
+        'feed',
+        'derivationId',
+        'property',
+        'from',
+        'to',
+        'timeZone',
+        'observedAt',
+        'coverage',
+        'lostData',
+        'rows'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoDerivedClaimRequestSchema = {
+    type: 'object',
+    properties: {
+        feeds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 64
+            },
+            minItems: 1,
+            maxItems: 20
+        }
+    },
+    required: [
+        'feeds'
+    ]
+} as const;
+
+export const SeoDerivedReceiptSchema = {
+    type: 'object',
+    properties: {
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'search_console'
+            ]
+        },
+        state: {
+            type: 'string',
+            enum: [
+                'derived'
+            ]
+        }
+    },
+    required: [
+        'derivationId',
+        'feed',
+        'state'
+    ]
+} as const;
+
+export const SeoDerivedSearchConsoleResultSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-derived/1'
+            ]
+        },
+        feed: {
+            type: 'string',
+            enum: [
+                'search_console'
+            ]
+        },
+        rulesVersion: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        },
+        derivationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        observedAt: {
+            type: 'string'
+        },
+        minImpressions: {
+            type: 'number',
+            minimum: 0
+        },
+        opportunities: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        pattern: '^gsc:query:[0-9a-f]{16}$'
+                    },
+                    aliasIds: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            pattern: '^gsc:query:[0-9a-f]{16}$'
+                        },
+                        maxItems: 250
+                    },
+                    kind: {
+                        type: 'string',
+                        enum: [
+                            'opportunity'
+                        ]
+                    },
+                    rule: {
+                        type: 'string',
+                        enum: [
+                            'snippet_review',
+                            'striking_distance'
+                        ]
+                    },
+                    pageUrl: {
+                        type: 'string',
+                        maxLength: 4096,
+                        format: 'uri'
+                    },
+                    query: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 2048
+                    },
+                    position: {
+                        type: 'number'
+                    },
+                    impressions: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    clicks: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    findingIds: {
+                        type: 'array',
+                        items: {
+                            type: 'string'
+                        },
+                        maxItems: 0
+                    },
+                    title: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 4000
+                    },
+                    why: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 8000
+                    },
+                    effort: {
+                        type: 'string',
+                        enum: [
+                            'low',
+                            'medium'
+                        ]
+                    },
+                    expectedEffect: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 4000
+                    },
+                    edit: {
+                        type: 'null'
+                    },
+                    evidence: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            maxLength: 8000
+                        },
+                        maxItems: 20
+                    }
+                },
+                required: [
+                    'id',
+                    'aliasIds',
+                    'kind',
+                    'rule',
+                    'pageUrl',
+                    'query',
+                    'position',
+                    'impressions',
+                    'clicks',
+                    'findingIds',
+                    'title',
+                    'why',
+                    'effort',
+                    'expectedEffect',
+                    'edit',
+                    'evidence'
+                ]
+            },
+            maxItems: 10
+        },
+        insight: {
+            $ref: '#/components/schemas/SeoDerivedInsight'
+        }
+    },
+    required: [
+        'schema',
+        'feed',
+        'rulesVersion',
+        'derivationId',
+        'observedAt',
+        'minImpressions',
+        'opportunities',
+        'insight'
+    ],
+    additionalProperties: {}
 } as const;
 
 export const SeoImpactClaimSchema = {
