@@ -484,6 +484,17 @@ describe("ChatMessageRow", () => {
     expect(sender?.querySelector("svg")).not.toBeInTheDocument();
   });
 
+  it("names the sender once: the face is neither a Tab stop nor read out", () => {
+    renderRow({ message: userMessage() });
+
+    expect(screen.getAllByRole("button", { name: "Ada" })).toHaveLength(1);
+    const avatar = screen.getByTestId("message-sender-avatar");
+    expect(avatar).not.toHaveAttribute("role");
+    expect(avatar).not.toHaveAttribute("tabindex");
+    expect(avatar).not.toHaveAttribute("aria-label");
+    expect(avatar.firstElementChild).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("keeps sender attribution on continuation rows", () => {
     renderRow({ isContinuation: true });
 
@@ -4199,18 +4210,18 @@ describe("ChatMessageRow hover chrome", () => {
     const user = userEvent.setup();
     renderRow();
 
-    // Avatar and name keep their trigger semantics before any interaction,
-    // so the tab order through the row does not change. The mount itself has
-    // no role-level observable, so this one assertion reads the trigger slot.
-    expect(screen.getAllByRole("button", { name: "Ada" })).toHaveLength(2);
+    // The name keeps its trigger semantics before any interaction, so the
+    // tab order through the row does not change. The mount itself has no
+    // role-level observable, so this one assertion reads the trigger slot.
+    expect(screen.getAllByRole("button", { name: "Ada" })).toHaveLength(1);
     expect(hoverCardTriggers()).toHaveLength(0);
 
     await user.hover(screen.getByRole("article"));
     expect(screen.queryByText("ada@example.com")).not.toBeInTheDocument();
 
-    const [avatarTrigger, nameTrigger] = screen.getAllByRole("button", {
-      name: "Ada",
-    });
+    // The face is a pointer-only trigger; the name is the one button.
+    const avatarTrigger = screen.getByTestId("message-sender-avatar");
+    const nameTrigger = screen.getByRole("button", { name: "Ada" });
     await user.hover(avatarTrigger);
     expect(await screen.findByText("ada@example.com")).toBeInTheDocument();
     await user.unhover(avatarTrigger);
@@ -4225,20 +4236,19 @@ describe("ChatMessageRow hover chrome", () => {
     const user = userEvent.setup();
     renderRow();
 
-    const [avatarTrigger] = screen.getAllByRole("button", { name: "Ada" });
+    const avatarTrigger = screen.getByTestId("message-sender-avatar");
     await user.hover(avatarTrigger);
 
     expect(await screen.findByText("ada@example.com")).toBeInTheDocument();
   });
 
-  it("keeps keyboard focus on the avatar while the row mounts its chrome", async () => {
+  it("keeps keyboard focus on the sender name while the row mounts its chrome", async () => {
     const user = userEvent.setup();
     renderRow({ onQuote: vi.fn() });
 
     await user.tab();
 
-    const [avatarTrigger] = screen.getAllByRole("button", { name: "Ada" });
-    expect(avatarTrigger).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Ada" })).toHaveFocus();
     expect(hoverPill()).toBeInTheDocument();
     expect(await screen.findByText("ada@example.com")).toBeInTheDocument();
   });
@@ -4262,8 +4272,7 @@ describe("ChatMessageRow hover chrome", () => {
 
     expect(screen.getByText("after merge")).toBeInTheDocument();
     expect(hoverPill()).toBeInTheDocument();
-    const [avatarTrigger] = screen.getAllByRole("button", { name: "Ada" });
-    await user.hover(avatarTrigger);
+    await user.hover(screen.getByTestId("message-sender-avatar"));
     expect(await screen.findByText("ada@example.com")).toBeInTheDocument();
   });
 
