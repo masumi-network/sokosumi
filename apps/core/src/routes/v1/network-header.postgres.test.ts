@@ -281,7 +281,7 @@ const OLD_PREPROD_CATALOG = {
         },
       },
     },
-    statements: 15,
+    statements: 8,
   },
   "/v1/agents?limit=2&cursor=n20-old-preprod-x402": {
     status: 200,
@@ -333,7 +333,7 @@ const OLD_PREPROD_CATALOG = {
         },
       },
     },
-    statements: 15,
+    statements: 8,
   },
   "/v1/agents?kind=cardano": {
     status: 200,
@@ -421,7 +421,7 @@ const OLD_PREPROD_CATALOG = {
         },
       },
     },
-    statements: 13,
+    statements: 7,
   },
   "/v1/agents?kind=x402&limit=2": {
     status: 200,
@@ -459,7 +459,7 @@ const OLD_PREPROD_CATALOG = {
         },
       },
     },
-    statements: 14,
+    statements: 7,
   },
 };
 
@@ -494,17 +494,17 @@ const BEARER_PATH_READS: Record<string, number> = {
   "/v1/notifications": 11,
   "/auth/get-session": 0,
   "/auth/organization/list": 0,
-  "/v1/agents": 15,
+  "/v1/agents": 7,
   "/v1/credit-costs": 5,
   "/v1/agents/{agentId}": 19,
   "/v1/jobs": 19,
 };
 
 /** Statements for an old or `soko_mainnet_` key with Preprod on, after two warm-up calls. */
-const PREPROD_ON_KEY_READS = { me: 6, catalog: 15 };
+const PREPROD_ON_KEY_READS = { me: 6, catalog: 7 };
 
 /** The catalog for a bearer `soko_preprod_` text that is no key, Preprod on. */
-const UNKNOWN_PREPROD_KEY_READS = 17;
+const UNKNOWN_PREPROD_KEY_READS = 9;
 
 afterAll(async () => {
   vi.unstubAllEnvs();
