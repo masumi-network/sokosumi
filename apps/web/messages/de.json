@@ -14741,7 +14741,14 @@
           "description": "Erster und letzter Tag, einschließlich. Wochenenden zählen nicht."
         },
         "days": "{count, plural, one {# Tag} other {# Tage}}",
-        "calendarTitle": "Im Kalender"
+        "calendarTitle": "Im Kalender",
+        "closure": {
+          "everyone": "Alle ({count})",
+          "hint": "Ein Eintrag pro Person; wer an diesen Tagen schon abwesend ist, wird übersprungen. Urlaub zählt gegen das Kontingent, Andere nicht.",
+          "done": "{count, plural, =0 {Niemand erfasst} one {Für # Person erfasst} other {Für # Personen erfasst}}{skipped, plural, =0 {} other {, # schon abwesend}}{failed, plural, =0 {} other {, # fehlgeschlagen}}.",
+          "undo": "Rückgängig"
+        },
+        "removeFor": "Abwesenheit von {name} entfernen"
       },
       "fundraising": {
         "roundsTitle": "Runden",

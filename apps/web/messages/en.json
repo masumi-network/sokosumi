@@ -14741,7 +14741,14 @@
           "description": "First and last day, inclusive. Weekends do not count."
         },
         "days": "{count, plural, one {# day} other {# days}}",
-        "calendarTitle": "On the calendar"
+        "calendarTitle": "On the calendar",
+        "closure": {
+          "everyone": "Everyone ({count})",
+          "hint": "One record per person, skipping anyone already away on these days. Holiday counts against each allowance; Other does not.",
+          "done": "{count, plural, =0 {Nobody recorded} one {Recorded for # person} other {Recorded for # people}}{skipped, plural, =0 {} other {, # already away}}{failed, plural, =0 {} other {, # failed}}.",
+          "undo": "Undo"
+        },
+        "removeFor": "Remove days away for {name}"
       },
       "fundraising": {
         "roundsTitle": "Rounds",
