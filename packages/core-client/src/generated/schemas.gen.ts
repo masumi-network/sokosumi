@@ -83580,6 +83580,9 @@ export const SokoBotDailyStatsSchema = {
                     items: {
                         type: 'object',
                         properties: {
+                            id: {
+                                type: 'string'
+                            },
                             key: {
                                 type: 'string'
                             },
@@ -83603,6 +83606,7 @@ export const SokoBotDailyStatsSchema = {
                             }
                         },
                         required: [
+                            'id',
                             'key',
                             'name',
                             'lastRunAt',

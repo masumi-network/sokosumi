@@ -165,7 +165,9 @@ export function ToolConnectors({
       logoUrl: integration?.logoUrl ?? entry.logoUrl,
       caption: integration
         ? describeIntegration(integration, t, format, now)
-        : (entry.description ?? t("kindsGeneric")),
+        : // A vendor's blurb helps pick among search results; a suggested
+          // tile says what the bot does with the app instead.
+          ((searching ? entry.description : null) ?? t("kindsGeneric")),
       integration,
       hiddenOnPhone: !searching && index >= POPULAR_SHOWN_ON_PHONE,
     };

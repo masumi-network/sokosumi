@@ -149,6 +149,8 @@ for (const { name, ...viewport } of PROJECTS) {
       });
       await dreaming.waitFor();
       assert.equal(await dreaming.getAttribute("aria-checked"), "true");
+      // A suggested app says what the bot does with it, not the vendor's blurb.
+      await main.getByText("Uses it when you ask").first().waitFor();
       await shot("4-schedules");
 
       // By keyboard, focus follows the form and the picture dialog instead of
