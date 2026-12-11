@@ -5,9 +5,9 @@ import en from "../../messages/en.json";
 import es from "../../messages/es.json";
 
 const NAMES = {
-  en: "Social posts",
-  de: "Social-Media-Beiträge",
-  es: "Publicaciones sociales",
+  en: "Content Calendar",
+  de: "Content-Kalender",
+  es: "Calendario de contenido",
 };
 
 interface SocialNames {

@@ -35,7 +35,7 @@ async function openTikTokStudio(page: Page) {
   const you = page.getByRole("link", { name: "You", exact: true });
   const showSidebar = page.getByRole("button", { name: "Show sidebar" });
   const sidebarRow = page.getByRole("link", {
-    name: "TikTok Studio",
+    name: "Video Studio",
     exact: true,
   });
   await you.or(showSidebar).or(sidebarRow).first().waitFor();

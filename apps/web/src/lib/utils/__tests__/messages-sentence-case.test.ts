@@ -19,8 +19,9 @@ const PROPER_PHRASES = [
   "Soko Bot",
   "Soko Bots",
   "Brand Brain",
-  "Content Studio",
-  "TikTok Studio",
+  "Image Studio",
+  "Video Studio",
+  "Content Calendar",
   "Sokosumi Projects",
   "Agent Marketplace",
   // Ad platforms.
