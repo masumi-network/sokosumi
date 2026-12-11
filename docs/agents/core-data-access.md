@@ -74,7 +74,7 @@ Mainnet and Preprod get one schema each beside `shared`; a Network model is one 
 
   Inside a callback use `tx`, not `scope.networkDb` or `scope.sharedDb`: those run outside the transaction and take a second connection from the one pool while the first is held, which under load leaves every request waiting (`P2028`).
 
-  Independent reads that need one snapshot, as on a read-only GET, use `scope.netBatch((db) => [query, …], isolationLevel?)`: Prisma's batch form on the Network's client, no callback, no retry (`GET /v1/agents`).
+  Independent reads that need one snapshot, as on a read-only GET, use `scope.netBatch((db) => [query, …], isolationLevel?)`: Prisma's batch form on the Network's client, no callback, no retry (`GET /v1/admin/agents`). A later read that needs an earlier one's result takes an interactive transaction instead (`GET /v1/agents`, above).
 - **A helper takes `NetworkDb` or `SharedDb` whole**, not a `Pick` of it: the Network side is branded in its type, and a `Pick` lets the default client in again.
 - **Raw SQL in scoped code** names Network tables with `scope.networkTable("Job")` and shared ones with `sharedTable(…)`.
 - **Unit tests** pass a plain object with the members the code uses, cast once to `NetworkScope`, `NetworkDb` or `SharedDb`; no module mock. `scope.networkDb` throws under a `@/lib/db/prisma` mock that has only a default export.

@@ -83,6 +83,11 @@ interface AgentListRelationRow {
  * one statement per relation: seven sequential round trips, which made up
  * most of the listing's latency (each a few ms on Neon, ~0.1 ms of work).
  * Amounts travel as text: a bigint in JSON would lose precision.
+ *
+ * Categories are ranked as Prisma's include read them: one join over every
+ * fetched agent, sorted by priority and name only. PostgreSQL's sort is not
+ * stable, so ties land where that sort of that whole set puts them; an id
+ * tiebreak or a per-agent sort reorders them in the public response.
  */
 async function readAgentListRelations(
   tx: NetworkDb,
@@ -105,6 +110,16 @@ async function readAgentListRelations(
         WHERE s."agentId" = a."id" AND s."scheme" IS NOT NULL)`
     : PrismaRaw.sql`NULL::jsonb`;
   const rows = await tx.$queryRaw<AgentListRelationRow[]>`
+    WITH ranked AS (
+      SELECT ac."A" AS "agentId",
+        jsonb_build_object('id', c."id", 'name', c."name", 'slug', c."slug",
+          'description', c."description", 'image', c."image", 'icon', c."icon",
+          'priority', c."priority", 'styles', c."styles") AS "category",
+        row_number() OVER (ORDER BY c."priority" ASC, c."name" ASC) AS "rank"
+      FROM ${t("Category")} c
+      INNER JOIN ${t("_AgentCategory")} ac ON ac."B" = c."id"
+      WHERE ac."A" = ANY(${ids}::text[])
+    )
     SELECT a."id",
       (SELECT jsonb_build_object('pricingType', p."pricingType",
           'fixedPricing', CASE WHEN fp."id" IS NOT NULL THEN jsonb_build_object(
@@ -114,12 +129,8 @@ async function readAgentListRelations(
         FROM ${t("AgentPricing")} p
         LEFT JOIN ${t("AgentFixedPricing")} fp ON fp."id" = p."agentFixedPricingId"
         WHERE p."id" = a."pricingId") AS "pricing",
-      coalesce((SELECT jsonb_agg(jsonb_build_object('id', c."id", 'name', c."name",
-            'slug', c."slug", 'description', c."description", 'image', c."image",
-            'icon', c."icon", 'priority', c."priority", 'styles', c."styles")
-          ORDER BY c."priority", c."name", c."id")
-        FROM ${t("_AgentCategory")} ac JOIN ${t("Category")} c ON c."id" = ac."B"
-        WHERE ac."A" = a."id"), '[]'::jsonb) AS "categories",
+      coalesce((SELECT jsonb_agg(ranked."category" ORDER BY ranked."rank")
+        FROM ranked WHERE ranked."agentId" = a."id"), '[]'::jsonb) AS "categories",
       (SELECT to_jsonb(o) - 'createdAt' - 'updatedAt'
         FROM ${t("AgentMetadataOverride")} o WHERE o."agentId" = a."id") AS "metadataOverride",
       ${paymentSources} AS "paymentSources",
@@ -323,7 +334,9 @@ export async function listAvailableAgents(
       const relations = await readAgentListRelations(
         tx,
         scope,
-        agents.slice(0, take).map((agent) => agent.id),
+        // Every fetched row, lookahead included, as Prisma's include read
+        // them: the category ranking sorts this whole set.
+        agents.map((agent) => agent.id),
         includeX402,
       );
       return { agents, count, relations };

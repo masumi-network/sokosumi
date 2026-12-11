@@ -231,6 +231,15 @@ describe("GET /agents", () => {
     expect((await whole.json()).meta.pagination.total).toBe(1);
     expect(agentCountMock).not.toHaveBeenCalled();
 
+    // Exactly `limit` candidates: no lookahead row, so still no count.
+    const full = await app.request("http://localhost/?limit=1");
+    const fullBody = await full.json();
+    expect(fullBody.meta.pagination).toMatchObject({
+      total: 1,
+      nextCursor: null,
+    });
+    expect(agentCountMock).not.toHaveBeenCalled();
+
     agentCountMock.mockResolvedValue(7);
     const later = await app.request("http://localhost/?cursor=agent_000");
     expect((await later.json()).meta.pagination.total).toBe(7);
