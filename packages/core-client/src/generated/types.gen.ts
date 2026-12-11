@@ -14386,6 +14386,42 @@ export type ProjectSeoObservation = {
                 cls?: Array<number | null>;
             };
         };
+        verdict?: {
+            verdict: 'pass' | 'over' | 'unknown';
+            source: 'field' | 'fieldOrigin' | 'fieldGroup' | 'lab' | null;
+            vitals: Array<{
+                metric: 'lcp' | 'inp' | 'cls';
+                value: number | null;
+                status: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+                good: number;
+                poor: number;
+            }>;
+            over: Array<'lcp' | 'inp' | 'cls'>;
+            worst: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+            trend: {
+                lcp?: 'better' | 'worse' | 'steady';
+                inp?: 'better' | 'worse' | 'steady';
+                cls?: 'better' | 'worse' | 'steady';
+            };
+        };
+        pageVerdict?: {
+            verdict: 'pass' | 'over' | 'unknown';
+            over: Array<'lcp' | 'inp' | 'cls'>;
+            worst: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+            worstLcp: number | null;
+            source: 'field' | 'fieldOrigin' | 'fieldGroup' | 'lab' | 'mixed' | null;
+            passOn: Array<'mobile' | 'desktop'> | null;
+            trend: 'better' | 'worse' | 'steady' | null;
+        };
+        recommendation?: {
+            action: 'fixLcp' | 'retest';
+            priority: 'high' | 'low' | 'suggestion';
+            labLcpMs: number;
+            insight: {
+                detail: string;
+                action: string;
+            } | null;
+        };
     }>;
     pageSpeedRecoveryFileId?: string;
     siteCrawl?: ProjectSeoSiteCrawl;
@@ -14556,6 +14592,17 @@ export type ProjectSeoSiteCrawl = {
             url: string;
             reason: string;
         }>;
+    };
+    checkSeverity?: {
+        brokenLinks: 'major' | 'minor';
+        noindexInSitemap: 'major' | 'minor';
+        badCanonicals: 'major' | 'minor';
+        missingTitle: 'major' | 'minor';
+        redirectChains: 'major' | 'minor';
+        missingH1: 'major' | 'minor';
+        duplicateTitles: 'major' | 'minor';
+        orphans: 'major' | 'minor';
+        javascript: 'major' | 'minor';
     };
     gaps: Array<{
         item: string;
@@ -15216,7 +15263,52 @@ export type ProjectSeoSiteSpeed = {
                     cls?: Array<number | null>;
                 };
             };
+            verdict?: {
+                verdict: 'pass' | 'over' | 'unknown';
+                source: 'field' | 'fieldOrigin' | 'fieldGroup' | 'lab' | null;
+                vitals: Array<{
+                    metric: 'lcp' | 'inp' | 'cls';
+                    value: number | null;
+                    status: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+                    good: number;
+                    poor: number;
+                }>;
+                over: Array<'lcp' | 'inp' | 'cls'>;
+                worst: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+                trend: {
+                    lcp?: 'better' | 'worse' | 'steady';
+                    inp?: 'better' | 'worse' | 'steady';
+                    cls?: 'better' | 'worse' | 'steady';
+                };
+            };
+            pageVerdict?: {
+                verdict: 'pass' | 'over' | 'unknown';
+                over: Array<'lcp' | 'inp' | 'cls'>;
+                worst: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+                worstLcp: number | null;
+                source: 'field' | 'fieldOrigin' | 'fieldGroup' | 'lab' | 'mixed' | null;
+                passOn: Array<'mobile' | 'desktop'> | null;
+                trend: 'better' | 'worse' | 'steady' | null;
+            };
+            recommendation?: {
+                action: 'fixLcp' | 'retest';
+                priority: 'high' | 'low' | 'suggestion';
+                labLcpMs: number;
+                insight: {
+                    detail: string;
+                    action: string;
+                } | null;
+            };
         }>;
+        verdict?: {
+            verdict: 'pass' | 'over' | 'unknown';
+            over: Array<'lcp' | 'inp' | 'cls'>;
+            worst: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+            worstLcp: number | null;
+            source: 'field' | 'fieldOrigin' | 'fieldGroup' | 'lab' | 'mixed' | null;
+            passOn: Array<'mobile' | 'desktop'> | null;
+            trend: 'better' | 'worse' | 'steady' | null;
+        };
     }>;
     dropped: number;
     notChecked?: {

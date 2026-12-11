@@ -5,17 +5,22 @@ import {
   labTimings,
   lighthouseScores,
   type PageSpeedRows,
+  SPEED_GAPS,
   SPEED_HISTORY_STATUSES,
   SPEED_HISTORY_WEEKS,
   type SpeedHistory,
   seoPageSpeedRow,
+  speedDeviceVerdict,
   speedHistory,
   speedInsight,
+  speedPageVerdict,
+  speedRecommendation,
   speedValue,
 } from "@/schemas/seo-page-speed.schema";
 import { reportObject } from "./project-seo-public-report";
 import { auditedSeoPageKey } from "./project-seo-site-findings";
 import {
+  publicInsightText,
   publicSpeedInsight,
   publicSpeedUrl,
   SPEED_DEVICES,
@@ -58,6 +63,10 @@ const labResult = z
   .refine((row) => row.ok <= row.runs);
 function gap(raw: unknown, isField: boolean) {
   const row = reportObject(raw);
+  // The worker's own code of the reason (seo-bot speedGap).
+  const code = SPEED_GAPS.find((value) => value === row?.gap);
+  if (code) return { status: code };
+  // Legacy: reports from before seo-bot gap (masumi-network/seo-bot#676). Remove when no shown report predates it.
   const reason = typeof row?.none === "string" ? row.none.toLowerCase() : "";
   // The worker's sentence for a template that has its lab test. It ends with a template and a page: their
   // words are no reason.
@@ -304,6 +313,63 @@ function readHistory(
   };
 }
 
+/**
+ * Core read the device's field and lab as the worker did: a measured field is the worker's field with a level, a
+ * measured lab the worker's lab without a reason. A measurement Core refused (a field URL it does not store, a
+ * source it cannot bind) leaves the worker's verdict about values Core does not show, so it gives none.
+ */
+function readAsWorker(
+  evidence: Record<string, unknown>,
+  row: Pick<PageSpeedRows[number], "field" | "lab">,
+) {
+  const field = reportObject(evidence.field),
+    lab = reportObject(evidence.lab);
+  return (
+    (row.field.status === "measured") === (!!field && "level" in field) &&
+    (row.lab.status === "measured") === (!!lab && !("none" in lab))
+  );
+}
+
+/**
+ * The worker's verdict and lab recommendation of one device, when Core read the device as the worker did. The
+ * recommendation's insight shows only as public text, as a lab insight does; else the trace is the next check.
+ */
+function workerVerdict(
+  evidence: Record<string, unknown>,
+  row: Pick<PageSpeedRows[number], "field" | "lab">,
+): Pick<PageSpeedRows[number], "verdict" | "recommendation"> {
+  const verdict = speedDeviceVerdict.safeParse(evidence.verdict);
+  if (!verdict.success || !readAsWorker(evidence, row)) return {};
+  const recommendation = speedRecommendation.safeParse(evidence.recommendation);
+  const insight = recommendation.data?.insight;
+  return {
+    verdict: verdict.data,
+    ...(recommendation.success && {
+      recommendation: {
+        ...recommendation.data,
+        insight:
+          insight && [insight.detail, insight.action].every(publicInsightText)
+            ? insight
+            : null,
+      },
+    }),
+  };
+}
+
+/** The worker's verdict of a page, when each device of it has the worker's verdict. */
+export function workerPageVerdict(
+  raw: unknown,
+  rows: readonly { device?: unknown; verdict?: unknown }[],
+) {
+  const verdict = speedPageVerdict.safeParse(raw);
+  return verdict.success &&
+    SPEED_DEVICES.every((device) =>
+      rows.some((row) => row.device === device && row.verdict),
+    )
+    ? verdict.data
+    : undefined;
+}
+
 export function readPageSpeed(
   raw: unknown,
   page: string,
@@ -385,13 +451,13 @@ export function readPageSpeed(
     };
     // A field Core cannot store (a URL over the length limit, for example) is no field data: the lab stays, as on
     // a stored read.
-    rows.push(
-      seoPageSpeedRow.shape.field.safeParse(row.field).success
-        ? row
-        : { ...row, field: { status: "unavailable" } },
-    );
+    const stored = seoPageSpeedRow.shape.field.safeParse(row.field).success
+      ? row
+      : { ...row, field: { status: "unavailable" as const } };
+    rows.push({ ...stored, ...workerVerdict(evidence, stored) });
   }
-  return rows;
+  const pageVerdict = workerPageVerdict(speed.verdict, rows);
+  return pageVerdict ? rows.map((row) => ({ ...row, pageVerdict })) : rows;
 }
 
 /**
@@ -511,7 +577,47 @@ export function readableStoredMeasurement(value: unknown): unknown[] {
     if (!seoPageSpeedRow.shape.lab.safeParse(read.lab).success)
       read.lab = { status: "unavailable" };
   }
-  return [read];
+  const {
+    verdict: _verdict,
+    recommendation: _recommendation,
+    pageVerdict: _pageVerdict,
+    ...measurement
+  } = read;
+  return [{ ...measurement, ...storedWorkerVerdict(read, row) }];
+}
+
+/**
+ * The worker's verdicts of a stored measurement, read as a fresh import reads them. They stay only while Core
+ * reads field and lab as it stored them: a field or lab this read refused takes them. A verdict Core cannot read
+ * goes, the measurement stays.
+ */
+function storedWorkerVerdict(
+  read: Record<string, unknown>,
+  stored: Record<string, unknown>,
+) {
+  const status = (value: unknown) => reportObject(value)?.status;
+  const verdict = speedDeviceVerdict.safeParse(stored.verdict);
+  const recommendation = speedRecommendation.safeParse(stored.recommendation);
+  const pageVerdict = speedPageVerdict.safeParse(stored.pageVerdict);
+  const insight = recommendation.data?.insight;
+  return {
+    ...(verdict.success &&
+      status(read.field) === status(stored.field) &&
+      status(read.lab) === status(stored.lab) && {
+        verdict: verdict.data,
+        ...(recommendation.success && {
+          recommendation: {
+            ...recommendation.data,
+            insight:
+              insight &&
+              [insight.detail, insight.action].every(publicInsightText)
+                ? insight
+                : null,
+          },
+        }),
+        ...(pageVerdict.success && { pageVerdict: pageVerdict.data }),
+      }),
+  };
 }
 
 const PAGE_SPEED_ROWS = 20;
@@ -521,12 +627,20 @@ const PAGE_SPEED_ROWS = 20;
  * audit: so does a collection that is no array, and each readable measurement past the schema's 20.
  */
 export function readableStoredPageSpeed(rows: unknown) {
-  return Array.isArray(rows)
-    ? rows
-        .flatMap(readableStoredMeasurement)
-        .filter((row) => seoPageSpeedRow.safeParse(row).success)
-        .slice(0, PAGE_SPEED_ROWS)
-    : undefined;
+  if (!Array.isArray(rows)) return undefined;
+  const read = rows
+    .flatMap(readableStoredMeasurement)
+    .filter((row) => seoPageSpeedRow.safeParse(row).success)
+    .slice(0, PAGE_SPEED_ROWS) as Record<string, unknown>[];
+  // The page verdict stays only while each device of the page keeps the worker's verdict.
+  return read.map(({ pageVerdict, ...row }) =>
+    workerPageVerdict(
+      pageVerdict,
+      read.filter((other) => other.pageUrl === row.pageUrl),
+    )
+      ? { ...row, pageVerdict }
+      : row,
+  );
 }
 
 export function scopedPageSpeed(

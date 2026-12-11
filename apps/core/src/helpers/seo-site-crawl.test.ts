@@ -968,3 +968,32 @@ describe("crawl continuation tip", () => {
     ).toBeNull();
   });
 });
+
+describe("the SEO worker's severity of each crawl check", () => {
+  const checkSeverity = {
+    brokenLinks: "major",
+    noindexInSitemap: "major",
+    badCanonicals: "major",
+    missingTitle: "major",
+    redirectChains: "minor",
+    missingH1: "major",
+    duplicateTitles: "minor",
+    orphans: "minor",
+    javascript: "minor",
+  };
+  const severity = (value: unknown) => {
+    const crawl = stored(
+      siteReport({ crawl: { ...botCrawl(), checkSeverity: value } }),
+    );
+    if (crawl?.state !== "crawled") throw new Error("expected a crawl");
+    return crawl.checkSeverity;
+  };
+
+  it("keeps the worker's severities and reads a map it cannot read as absent", () => {
+    expect(severity(checkSeverity)).toEqual(checkSeverity);
+    expect(
+      severity({ ...checkSeverity, missingH1: "critical" }),
+    ).toBeUndefined();
+    expect(severity(undefined)).toBeUndefined();
+  });
+});

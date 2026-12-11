@@ -16,6 +16,7 @@ export const SEO_CRAWL_CHECKS = [
 ] as const;
 export type SeoCrawlCheck = (typeof SEO_CRAWL_CHECKS)[number];
 
+// Legacy: reports from before seo-bot checkSeverity (masumi-network/seo-bot#676). Remove when no shown report predates it.
 /** A problem that keeps a page out of search, or sends readers to an error, is major; the others are minor. */
 const MAJOR: ReadonlySet<SeoCrawlCheck> = new Set([
   "brokenLinks",
@@ -359,7 +360,9 @@ export function seoSiteCrawlView(
       return {
         check,
         state: "found",
-        severity: MAJOR.has(check) ? "major" : "minor",
+        severity:
+          crawl.checkSeverity?.[check] ??
+          (MAJOR.has(check) ? "major" : "minor"),
         total: reading.found,
         items: reading.items,
         notDetermined: reading.notDetermined,

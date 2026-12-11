@@ -1087,3 +1087,145 @@ describe("CrUX History on a measured field", () => {
     }
   });
 });
+
+describe("the SEO worker's verdicts of a device and a page", () => {
+  const deviceVerdict = {
+    verdict: "over",
+    source: "lab",
+    vitals: [
+      { metric: "lcp", value: 7400, status: "poor", good: 2500, poor: 4000 },
+    ],
+    over: ["lcp"],
+    worst: "poor",
+    trend: {},
+  };
+  const pageVerdict = {
+    verdict: "over",
+    over: ["lcp"],
+    worst: "poor",
+    worstLcp: 7400,
+    source: "lab",
+    passOn: null,
+    trend: null,
+  };
+  const recommendation = {
+    action: "fixLcp",
+    priority: "high",
+    labLcpMs: 7400,
+    insight: { detail: "Render delay is 3 s.", action: "Inline the hero." },
+  };
+  const withVerdicts = (url: string) => {
+    const speed = readings(url);
+    return {
+      verdict: pageVerdict,
+      mobile: { ...speed.mobile, verdict: deviceVerdict, recommendation },
+      desktop: { ...speed.desktop, verdict: deviceVerdict },
+    };
+  };
+  const read = (speed: object) =>
+    parsePublicSeoArtifact({ ...legacyReport(), speed }).pageSpeed ?? [];
+
+  it("keeps the verdicts when Core read field and lab as the worker did", () => {
+    const [mobile, desktop] = read(withVerdicts(SEO_TEST_PAGE));
+    expect(mobile).toMatchObject({
+      verdict: deviceVerdict,
+      recommendation,
+      pageVerdict,
+    });
+    expect(desktop).toMatchObject({ verdict: deviceVerdict, pageVerdict });
+    expect(desktop).not.toHaveProperty("recommendation");
+  });
+
+  it("drops a device's verdict when Core refused its lab, and the page verdict with it", () => {
+    // The lab sample is of another page, so Core reads the lab as unavailable while the worker measured it.
+    const speed = withVerdicts(SEO_TEST_PAGE);
+    const other = readings("https://other.test/");
+    const [mobile, desktop] = read({
+      ...speed,
+      mobile: { ...speed.mobile, lab: other.mobile.lab },
+    });
+    expect(mobile?.lab).toEqual({ status: "unavailable" });
+    expect(mobile).not.toHaveProperty("verdict");
+    expect(mobile).not.toHaveProperty("recommendation");
+    expect(desktop).toMatchObject({ verdict: deviceVerdict });
+    expect(desktop).not.toHaveProperty("pageVerdict");
+  });
+
+  it("drops a device's verdict when Core read a field the worker did not measure", () => {
+    const speed = withVerdicts(SEO_TEST_PAGE);
+    const [mobile] = read({
+      ...speed,
+      mobile: { ...speed.mobile, field: { level: "url" } },
+    });
+    expect(mobile?.field.status).not.toBe("measured");
+    expect(mobile).not.toHaveProperty("verdict");
+  });
+
+  it("gives no page verdict when one device has no verdict of its own", () => {
+    const speed = withVerdicts(SEO_TEST_PAGE);
+    const { verdict: _drop, ...desktop } = speed.desktop;
+    const rows = read({ ...speed, desktop });
+    expect(rows.map((row) => row.pageVerdict)).toEqual([undefined, undefined]);
+    expect(rows[0]).toMatchObject({ verdict: deviceVerdict });
+  });
+
+  it("shows the recommendation's insight only as public text", () => {
+    const speed = withVerdicts(SEO_TEST_PAGE);
+    const [mobile] = read({
+      ...speed,
+      mobile: {
+        ...speed.mobile,
+        recommendation: {
+          ...recommendation,
+          insight: { detail: "contact private@example.com", action: "Fix it." },
+        },
+      },
+    });
+    expect(mobile?.recommendation).toEqual({
+      ...recommendation,
+      insight: null,
+    });
+  });
+
+  it("keeps the verdicts on a stored re-read, and drops them when the stored lab changed", () => {
+    const stored = JSON.parse(
+      JSON.stringify(
+        parsePublicSeoArtifact({
+          ...legacyReport(),
+          speed: withVerdicts(SEO_TEST_PAGE),
+        }),
+      ),
+    );
+    const again = publicSeoPayloadSchema.parse(stored).pageSpeed ?? [];
+    expect(again[0]).toMatchObject({
+      verdict: deviceVerdict,
+      recommendation,
+      pageVerdict,
+    });
+    const [mobile, desktop] = stored.pageSpeed;
+    stored.pageSpeed = [
+      { ...mobile, lab: { ...mobile.lab, runs: 0, ok: 0 } },
+      desktop,
+    ];
+    const changed = publicSeoPayloadSchema.parse(stored).pageSpeed ?? [];
+    expect(changed[0]?.lab).toEqual({ status: "unavailable" });
+    expect(changed[0]).not.toHaveProperty("verdict");
+    expect(changed[1]).toMatchObject({ verdict: deviceVerdict });
+    expect(changed[1]).not.toHaveProperty("pageVerdict");
+  });
+
+  it("reads the worker's gap code, and the reason's words in a report from before it", () => {
+    const speed = readings(SEO_TEST_PAGE);
+    const lab = (none: object) =>
+      read({ mobile: { ...speed.mobile, lab: none } })[0]?.lab;
+    expect(lab({ none: "Time budget expired", gap: "quota" })).toEqual({
+      status: "quota",
+    });
+    expect(lab({ none: "Time budget expired", gap: "other" })).toEqual({
+      status: "deadline",
+    });
+    expect(lab({ none: "Time budget expired" })).toEqual({
+      status: "deadline",
+    });
+  });
+});
