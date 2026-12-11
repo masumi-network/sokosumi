@@ -11,13 +11,14 @@ import {
 } from "@/components/organizations/organization-logo";
 import { Avatar } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
+import { getInitials } from "@/lib/utils/text";
 
 interface WorkspaceAvatarProps {
   sessionUser: SessionUser;
   organization?: OrganizationLogoSource | null;
   className?: string;
   logoSize?: number;
-  /** Stands in for an organization with no logo or favicon. */
+  /** Stands in for an organization with no logo or favicon; defaults to its initial. */
   logoFallback?: ReactNode;
   /**
    * When true, the avatar is purely visual (e.g. closed switcher trigger that
@@ -45,7 +46,20 @@ export function WorkspaceAvatar({
       <OrganizationLogo
         organization={organization}
         size={logoSize}
-        fallback={logoFallback}
+        // The site's own favicon or the initial, as the Organization wizard
+        // showed: a third-party lookup draws a stock globe for a missing icon.
+        siteFaviconOnly
+        fallback={
+          logoFallback ?? (
+            <span
+              aria-hidden="true"
+              className="text-muted-foreground leading-none font-medium"
+              style={{ fontSize: Math.round(logoSize * 0.8) }}
+            >
+              {getInitials(organization.name).slice(0, 1)}
+            </span>
+          )
+        }
       />
     </Avatar>
   ) : (

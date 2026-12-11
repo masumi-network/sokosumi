@@ -18,12 +18,15 @@ interface OrganizationLogoProps {
   size?: number | undefined;
   /** Stands in when there is no logo or favicon. Defaults to a building icon. */
   fallback?: ReactNode;
+  /** Tries only the website's own favicon files, no third-party lookups. */
+  siteFaviconOnly?: boolean;
 }
 
 export function OrganizationLogo({
   organization,
   size = 24,
   fallback = <Building2 size={size} />,
+  siteFaviconOnly = false,
 }: OrganizationLogoProps) {
   const { name, logo } = organization;
   const url =
@@ -43,7 +46,9 @@ export function OrganizationLogo({
     );
   }
 
-  const faviconSources = url ? buildFaviconCandidates(url) : [];
+  const faviconSources = url
+    ? buildFaviconCandidates(url, { siteOnly: siteFaviconOnly })
+    : [];
   if (url && faviconSources.length > 0) {
     return (
       <Favicon

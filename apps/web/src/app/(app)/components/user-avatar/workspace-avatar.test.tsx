@@ -1,8 +1,9 @@
 import type { SessionUser } from "@sokosumi/utils";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { WorkspaceAvatar } from "@/app/components/user-avatar/workspace-avatar";
+import { stubPendingImageLoad } from "@/test/stub-pending-image-load";
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
@@ -47,5 +48,36 @@ describe("WorkspaceAvatar", () => {
     const avatar = container.querySelector("[data-slot='avatar']");
     expect(avatar?.className).toContain("size-8");
     expect(avatar?.className).not.toContain("md:size-");
+  });
+
+  describe("organization without a logo", () => {
+    stubPendingImageLoad();
+
+    it("tries the site's own favicon, then shows the initial, never a stock globe", () => {
+      const { container } = render(
+        <WorkspaceAvatar
+          sessionUser={sessionUser}
+          organization={{
+            name: "Lotus Ceramics",
+            logo: null,
+            websiteUrl: "https://lotus.example",
+          }}
+        />,
+      );
+
+      const seen: string[] = [];
+      for (;;) {
+        const image = screen.queryByRole("img", { name: "Lotus Ceramics" });
+        if (!image) break;
+        seen.push(image.getAttribute("src") ?? "");
+        fireEvent.error(image);
+      }
+
+      expect(seen).toEqual([
+        "https://lotus.example/favicon.ico",
+        "https://lotus.example/favicon.png",
+      ]);
+      expect(container.textContent).toBe("L");
+    });
   });
 });
