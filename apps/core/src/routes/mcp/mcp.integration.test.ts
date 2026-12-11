@@ -163,7 +163,11 @@ vi.mock("@/lib/db/prisma", () => {
     },
     creditCost: { findMany: async () => [] },
     syncMetadata: { findUnique: async () => null },
-    $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+    // Batch form, or the interactive form the agents list uses.
+    $transaction: (
+      queries: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>),
+    ): Promise<unknown> =>
+      typeof queries === "function" ? queries(client) : Promise.all(queries),
     $queryRaw: async () => [],
     // An empty Task list: the board test needs a successful tasks_list.
     // No Task by id: tasks_get answers 404 (the Task detail test).
