@@ -1827,7 +1827,13 @@
           "openChat": "Abrir el chat",
           "failedWork": "{name} no pudo terminar lo que estaba haciendo",
           "openBot": "Abrir la página de {name}",
-          "welcome": "{name} te envió una bienvenida"
+          "welcome": "{name} te envió una bienvenida",
+          "continue": "Retoma donde lo dejaste",
+          "continueKind": {
+            "document": "Documento",
+            "table": "Tabla",
+            "file": "Archivo"
+          }
         },
         "SokoBotSetup": {
           "title": "Consigue tu Soko Bot",
@@ -2347,6 +2353,14 @@
           "failed": "No se pudo guardar la tabla. Inténtalo de nuevo.",
           "tooLarge": "Esta tabla es demasiado grande para guardarla. Una tabla admite hasta 100 columnas, nombres de columna de hasta 100 caracteres, celdas de hasta 20.000 caracteres y filas de hasta 1 MB de texto. Acorta las celdas o filas más largas e inténtalo de nuevo."
         },
+        "saveDocument": {
+          "save": "Guardar como documento",
+          "open": "Abrir documento",
+          "source": "Guardado desde la tarea {link} el {date}.",
+          "saved": "“{name}” guardado en Archivos.",
+          "exists": "“{name}” ya está en Archivos.",
+          "failed": "No se pudo guardar el documento. Inténtalo de nuevo."
+        },
         "attachingSeoReport": "Finalizando tu informe SEO y adjuntando archivos…"
       },
       "NewTask": {
@@ -2787,6 +2801,40 @@
         "label": "Tiempo en este estado:",
         "stuck": "Atascada",
         "since": "En este estado desde"
+      },
+      "AgentBrief": {
+        "label": "Sobre {agent}",
+        "loading": "Cargando el agente",
+        "byAuthor": "de {author}",
+        "credits": "{credits, plural, one {# crédito} other {# créditos}} por ejecución",
+        "free": "Gratis",
+        "usually": "suele tardar {duration}",
+        "opensInNewTab": "(se abre en una pestaña nueva)",
+        "expand": "Mostrar detalles del agente",
+        "collapse": "Ocultar detalles del agente",
+        "describe": "Describe lo que quieres.",
+        "attach": "Adjunta {kinds}.",
+        "attachOptional": "Opcionalmente, adjunta {kinds}.",
+        "fileKind": {
+          "image": "una imagen",
+          "video": "un vídeo",
+          "audio": "un archivo de audio",
+          "pdf": "un PDF",
+          "file": "un archivo",
+          "named": "el archivo «{name}»"
+        },
+        "needs": "Indícale <inputs></inputs>.",
+        "optional": "Opcionalmente, añade <inputs></inputs>.",
+        "moreInputs": "{count, plural, one {# más} other {# más}}",
+        "requiredInput": "{input} · obligatorio",
+        "optionalInput": "{input} · opcional",
+        "insertInput": "Añadir {input} a la descripción",
+        "insertHint": "Haz clic para añadirlo a la descripción.",
+        "goodAt": "Destaca en <items></items>.",
+        "startFrom": "Empieza con <items></items>.",
+        "useTemplate": "Usar la plantilla {title}",
+        "examplesTitle": "Lo que recibes",
+        "openExample": "Abrir el ejemplo {name}"
       },
       "SimilarTasks": {
         "title": "Tareas abiertas con títulos parecidos",
@@ -12844,6 +12892,16 @@
         "newEvent": "Nuevo evento",
         "clearSearch": "Borrar búsqueda"
       },
+      "freeTimes": {
+        "title": "Copiar horas libres",
+        "hint": "Primeros cinco días laborables con tiempo libre en las próximas dos semanas, de {from} a {to}. Usa los calendarios que Sokosumi puede ver.",
+        "length": "{minutes, plural, =60 {1 hora} other {# min}}",
+        "zone": "Horas en {zone}",
+        "copied": "Horas libres copiadas",
+        "copyFailed": "No se pudieron copiar tus horas libres",
+        "none": "No hay tiempo libre en las próximas dos semanas.",
+        "readFailed": "No se pudo leer tu calendario. Inténtalo de nuevo."
+      },
       "rail": {
         "manageCalendars": "Gestionar calendarios",
         "people": "People",
@@ -13119,6 +13177,8 @@
         "redo": "Rehacer",
         "pageLimit": "El pegado se detiene al final de esta página. Ve a la última página para añadir filas.",
         "pasteBlocked": "Permite el acceso al portapapeles o pulsa Ctrl+V.",
+        "pasteSkipped": "{count, plural, one {# valor no encajaba en su columna y se omitió.} other {# valores no encajaban en sus columnas y se omitieron.}}",
+        "pasteTooBig": "Pega como máximo {count} filas a la vez.",
         "cut": "Cortar",
         "copy": "Copiar",
         "paste": "Pegar",

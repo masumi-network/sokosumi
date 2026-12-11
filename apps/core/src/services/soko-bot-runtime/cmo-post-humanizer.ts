@@ -18,6 +18,7 @@ import {
 } from "@/lib/social-post-writing";
 import type { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import {
+  type CmoHookOpener,
   type CmoPostFormatBlueprint,
   formatBlueprintDirective,
 } from "@/services/cmo-post-formats";
@@ -75,6 +76,8 @@ export interface HumanizerPieceContext {
   productContext?: string;
   /** Assigned format blueprint whose visual shape and length target must be preserved. */
   formatBlueprint?: CmoPostFormatBlueprint;
+  /** Assigned opening hook phrase that must be preserved verbatim at the start of the post. */
+  hookOpener?: CmoHookOpener;
   /** Hook tournament winning line from Step 5A so the gate preserves its tension. */
   winningHook?: string;
   angle?: CmoCalendarEntry["angle"];
@@ -100,7 +103,7 @@ export const CMO_POST_HUMANIZER_SYSTEM = [
   "- Cut leftover hedge debris ('We'd...', 'could potentially', 'arguably') and agentless passive voice. Cut throat-clearing, repetition, and redundant wrap-up sentences.",
   "- Zero em dashes, zero en dashes, zero Markdown (**bold**, # headings), zero sparkles.",
   "Platform, approach & shape rules:",
-  "- PRESERVE ASSIGNED FORMAT SHAPE & HOOK: When a piece lists an assigned format blueprint (`shape=bullets`, `numbered`, `qa`, `labeled-pair`, `one-liner`, `two-line`, `question`) or `winningHook`, preserve that exact visual structure, length target, and opening tension instead of flattening it into plain prose.",
+  "- PRESERVE ASSIGNED FORMAT SHAPE & HOOK: When a piece lists an assigned format blueprint (`shape=bullets`, `numbered`, `qa`, `labeled-pair`, `one-liner`, `two-line`, `question`), an `Opening hook:` directive, or `winningHook`, preserve that exact visual structure, assigned opening hook phrase, length target, and opening tension instead of flattening it into plain prose or stripping the opening hook as throat-clearing.",
   "- LinkedIn: put the substance before the fold and use natural, readable paragraphs (2-3 sentences per paragraph where natural) — NO one-sentence-per-line theatrics. Do not force a closing question or CTA unless the format asks for one.",
   "- X: concise, blunt, active voice. Respect `micro` length targets (55-140 chars, 1-2 crisp lines, zero padding) and keep standard X posts under 270 characters. NEVER write 'first comment' on X — use 'in the reply' or 'reply below' ONLY when `offer: yes` or `firstComment` has a URL; otherwise mention NO link at all.",
   "- Educational & humor purity: when `approach: educational` and `offer: no`, keep the piece as pure standalone audience/industry insight with ZERO brand, product, pricing, or waitlist pitch. When `angle: industry_humor` or `approach: entertainment`, preserve the deadpan comedic timing, satirical dialogue/meme labels, and punchline -- never flatten a joke into polite corporate advice or explain the joke at the end.",
@@ -289,6 +292,7 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
                 channel: ctx.channel,
                 approach: ctx.approach,
                 hasOfferLink,
+                hookOpener: ctx.hookOpener,
               },
             )}`,
           ]

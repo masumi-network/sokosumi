@@ -1827,7 +1827,13 @@
           "openChat": "Chat öffnen",
           "failedWork": "{name} konnte die letzte Arbeit nicht abschließen",
           "openBot": "Seite von {name} öffnen",
-          "welcome": "{name} hat dir eine Begrüßung geschickt"
+          "welcome": "{name} hat dir eine Begrüßung geschickt",
+          "continue": "Weitermachen, wo du aufgehört hast",
+          "continueKind": {
+            "document": "Dokument",
+            "table": "Tabelle",
+            "file": "Datei"
+          }
         },
         "SokoBotSetup": {
           "title": "Hol dir deinen Soko Bot",
@@ -2347,6 +2353,14 @@
           "failed": "Die Tabelle konnte nicht gespeichert werden. Versuch es noch einmal.",
           "tooLarge": "Diese Tabelle ist zu groß zum Speichern. Eine Tabelle fasst bis zu 100 Spalten, Spaltennamen mit bis zu 100 Zeichen, Zellen mit bis zu 20.000 Zeichen und Zeilen mit bis zu 1 MB Text. Kürze die längsten Zellen oder Zeilen und versuch es noch einmal."
         },
+        "saveDocument": {
+          "save": "Als Dokument speichern",
+          "open": "Dokument öffnen",
+          "source": "Aus der Aufgabe {link} gespeichert am {date}.",
+          "saved": "„{name}“ in Dateien gespeichert.",
+          "exists": "„{name}“ ist bereits in Dateien.",
+          "failed": "Das Dokument konnte nicht gespeichert werden. Versuche es erneut."
+        },
         "attachingSeoReport": "Dein SEO-Bericht wird fertiggestellt und Dateien werden angehängt…"
       },
       "NewTask": {
@@ -2787,6 +2801,40 @@
         "label": "Zeit in diesem Status:",
         "stuck": "Hängt",
         "since": "In diesem Status seit"
+      },
+      "AgentBrief": {
+        "label": "Über {agent}",
+        "loading": "Agent wird geladen",
+        "byAuthor": "von {author}",
+        "credits": "{credits, plural, one {# Credit} other {# Credits}} pro Lauf",
+        "free": "Kostenlos",
+        "usually": "meist {duration}",
+        "opensInNewTab": "(öffnet in einem neuen Tab)",
+        "expand": "Agent-Details zeigen",
+        "collapse": "Agent-Details ausblenden",
+        "describe": "Beschreib, was du willst.",
+        "attach": "Häng {kinds} an.",
+        "attachOptional": "Optional: Häng {kinds} an.",
+        "fileKind": {
+          "image": "ein Bild",
+          "video": "ein Video",
+          "audio": "eine Audiodatei",
+          "pdf": "ein PDF",
+          "file": "eine Datei",
+          "named": "die Datei „{name}“"
+        },
+        "needs": "Gib ihm <inputs></inputs>.",
+        "optional": "Optional: <inputs></inputs>.",
+        "moreInputs": "{count, plural, one {# weitere} other {# weitere}}",
+        "requiredInput": "{input} · nötig",
+        "optionalInput": "{input} · optional",
+        "insertInput": "{input} zur Beschreibung hinzufügen",
+        "insertHint": "Klicken, um es zur Beschreibung hinzuzufügen.",
+        "goodAt": "Stark in <items></items>.",
+        "startFrom": "Starte mit <items></items>.",
+        "useTemplate": "Vorlage {title} verwenden",
+        "examplesTitle": "Was du zurückbekommst",
+        "openExample": "Beispiel {name} öffnen"
       },
       "SimilarTasks": {
         "title": "Offene Aufgaben mit ähnlichem Titel",
@@ -12844,6 +12892,16 @@
         "newEvent": "Neuer Termin",
         "clearSearch": "Suche leeren"
       },
+      "freeTimes": {
+        "title": "Freie Zeiten kopieren",
+        "hint": "Erste fünf Werktage mit freier Zeit in den nächsten zwei Wochen, {from}–{to}. Nutzt die Kalender, die Sokosumi sieht.",
+        "length": "{minutes, plural, =60 {1 Stunde} other {# Min.}}",
+        "zone": "Zeiten in {zone}",
+        "copied": "Freie Zeiten kopiert",
+        "copyFailed": "Freie Zeiten konnten nicht kopiert werden",
+        "none": "Keine freie Zeit in den nächsten zwei Wochen.",
+        "readFailed": "Dein Kalender konnte nicht gelesen werden. Versuch es noch einmal."
+      },
       "rail": {
         "manageCalendars": "Kalender verwalten",
         "people": "People",
@@ -13119,6 +13177,8 @@
         "redo": "Wiederholen",
         "pageLimit": "Einfügen endet am Ende dieser Seite. Gehe zur letzten Seite, um Zeilen hinzuzufügen.",
         "pasteBlocked": "Erlaube den Zugriff auf die Zwischenablage oder drücke Strg+V.",
+        "pasteSkipped": "{count, plural, one {# Wert passte nicht zu seiner Spalte und wurde ausgelassen.} other {# Werte passten nicht zu ihren Spalten und wurden ausgelassen.}}",
+        "pasteTooBig": "Füge höchstens {count} Zeilen auf einmal ein.",
         "cut": "Ausschneiden",
         "copy": "Kopieren",
         "paste": "Einfügen",

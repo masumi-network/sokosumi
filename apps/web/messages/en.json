@@ -1827,7 +1827,13 @@
           "openChat": "Open the chat",
           "failedWork": "{name} couldn't finish what it was working on",
           "openBot": "Open {name}'s page",
-          "welcome": "{name} sent you a welcome"
+          "welcome": "{name} sent you a welcome",
+          "continue": "Pick up where you left off",
+          "continueKind": {
+            "document": "Document",
+            "table": "Table",
+            "file": "File"
+          }
         },
         "SokoBotSetup": {
           "title": "Get your Soko Bot",
@@ -2347,6 +2353,14 @@
           "failed": "Failed to save table. Try again.",
           "tooLarge": "This table is too big to save. A table holds up to 100 columns, column names up to 100 characters, cells up to 20,000 characters and rows up to 1 MB of text. Shorten the longest cells or rows and try again."
         },
+        "saveDocument": {
+          "save": "Save as document",
+          "open": "Open document",
+          "source": "Saved from the task {link} on {date}.",
+          "saved": "Saved “{name}” to Files.",
+          "exists": "“{name}” is already in Files.",
+          "failed": "Couldn't save the document. Try again."
+        },
         "attachingSeoReport": "Finalizing your SEO report and attaching files…"
       },
       "NewTask": {
@@ -2787,6 +2801,40 @@
         "label": "Time in this status:",
         "stuck": "Stuck",
         "since": "In this status since"
+      },
+      "AgentBrief": {
+        "label": "About {agent}",
+        "loading": "Loading the agent",
+        "byAuthor": "by {author}",
+        "credits": "{credits, plural, one {# credit} other {# credits}} per run",
+        "free": "Free to run",
+        "usually": "usually {duration}",
+        "opensInNewTab": "(opens in a new tab)",
+        "expand": "Show agent details",
+        "collapse": "Hide agent details",
+        "describe": "Describe what you want.",
+        "attach": "Attach {kinds}.",
+        "attachOptional": "Optionally attach {kinds}.",
+        "fileKind": {
+          "image": "an image",
+          "video": "a video",
+          "audio": "an audio file",
+          "pdf": "a PDF",
+          "file": "a file",
+          "named": "the {name}"
+        },
+        "needs": "Tell it <inputs></inputs>.",
+        "optional": "Optionally add <inputs></inputs>.",
+        "moreInputs": "{count, plural, one {# more} other {# more}}",
+        "requiredInput": "{input} · needed",
+        "optionalInput": "{input} · optional",
+        "insertInput": "Add {input} to the description",
+        "insertHint": "Click to add it to the description.",
+        "goodAt": "Good at <items></items>.",
+        "startFrom": "Start from <items></items>.",
+        "useTemplate": "Use the template {title}",
+        "examplesTitle": "What you get back",
+        "openExample": "Open example {name}"
       },
       "SimilarTasks": {
         "title": "Open tasks with similar titles",
@@ -12844,6 +12892,16 @@
         "newEvent": "New event",
         "clearSearch": "Clear search"
       },
+      "freeTimes": {
+        "title": "Copy free times",
+        "hint": "First five weekdays with free time in the next two weeks, {from}–{to}. Uses calendars Sokosumi can see.",
+        "length": "{minutes, plural, =60 {1 hour} other {# min}}",
+        "zone": "Times in {zone}",
+        "copied": "Free times copied",
+        "copyFailed": "Couldn't copy your free times",
+        "none": "No free time in the next two weeks.",
+        "readFailed": "Couldn't read your calendar. Try again."
+      },
       "rail": {
         "manageCalendars": "Manage calendars",
         "people": "People",
@@ -13119,6 +13177,8 @@
         "redo": "Redo",
         "pageLimit": "Paste stops at the end of this page. Go to the last page to add rows.",
         "pasteBlocked": "Allow clipboard access to paste from the menu, or press Ctrl+V.",
+        "pasteSkipped": "{count, plural, one {# value didn't fit its column and was left out.} other {# values didn't fit their columns and were left out.}}",
+        "pasteTooBig": "Paste up to {count} rows at a time.",
         "cut": "Cut",
         "copy": "Copy",
         "paste": "Paste",

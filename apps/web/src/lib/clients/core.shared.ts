@@ -279,6 +279,8 @@ import {
   getAdminUserPreprodAccess as coreGetAdminUserPreprodAccess,
   getAgents as coreGetAgents,
   getAgentsById as coreGetAgentsById,
+  getAgentsByIdInferableInputs as coreGetAgentsByIdInferableInputs,
+  getAgentsByIdInputSchema as coreGetAgentsByIdInputSchema,
   getAgentsByIdJobs as coreGetAgentsByIdJobs,
   getAgentsByIdRatingsEligibility as coreGetAgentsByIdRatingsEligibility,
   getAgentsByIdReviews as coreGetAgentsByIdReviews,
@@ -5702,6 +5704,30 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
+  async function getAgentInputSchema(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetAgentsByIdInputSchema({
+          client,
+          path: { id },
+        }),
+      "Failed to fetch agent input schema",
+    );
+  }
+
+  async function getAgentInferableInputs(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetAgentsByIdInferableInputs({
+          client,
+          path: { id },
+        }),
+      "Failed to fetch agent inferable inputs",
+    );
+  }
+
   async function getAgentRatingEligibility(id: string) {
     return executeCoreOperation(
       getClient,
@@ -7426,6 +7452,8 @@ export function createCoreClient(getClient: GetCoreClient) {
     patchNotificationRead,
     patchNotificationsReadAll,
     getAgentById,
+    getAgentInputSchema,
+    getAgentInferableInputs,
     getAgentJobs,
     getAgentRatingEligibility,
     getAgentReviews,
