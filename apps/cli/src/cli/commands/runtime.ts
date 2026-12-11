@@ -1,6 +1,10 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { createCoworkerHttpClient } from "../../api/http-client.js";
 import { verifyPersonalWorkspace } from "../../api/services/personal-workspace-service.js";
+import {
+  createTaskX402Job,
+  type X402JobHire,
+} from "../../api/services/x402-job-service.js";
 import type { CredentialStore } from "../../auth/secure-store.js";
 import {
   executeHermesTask,
@@ -27,6 +31,11 @@ import {
   record,
   writeJson,
 } from "./command-helpers.js";
+import {
+  readX402JobRequest,
+  runX402Hire,
+  X402_HIRE_OPTIONS,
+} from "./x402-hire.js";
 
 export interface RuntimeDependencies {
   fetchImpl?: typeof fetch;
@@ -54,7 +63,10 @@ const RUN_OPTIONS = new Set([
 const COMPLETE_OPTIONS = new Set(["result-file"]);
 const USAGE_OPTIONS = new Set(["input-json", "input-file"]);
 const EVENTS_OPTIONS = new Set(["limit", "cursor"]);
-const TASK_COMMANDS = ["start", "complete", "run", "receipt"];
+const X402_OPTIONS = new Set<string>(["agent-id", ...X402_HIRE_OPTIONS]);
+const TASK_COMMANDS = ["start", "complete", "run", "receipt", "x402-hire"];
+/** Task commands where the Task, not --organization-id, selects the Workspace. */
+const TASK_SCOPED_COMMANDS = ["receipt", "x402-hire"];
 /** Commands on the Coworker itself: Core answers them only for its own key. */
 const SELF_COMMANDS = ["me", "events", "report-usage"];
 const NO_TASK_COMMANDS = ["key-import", ...SELF_COMMANDS];
@@ -166,7 +178,7 @@ export async function runRuntimeCommand({
     rest.length
   ) {
     throw new Error(
-      "Use runtime start, complete, run, or receipt with TASK_ID; key-import, me, events and report-usage take no Task ID",
+      "Use runtime start, complete, run, receipt, or x402-hire with TASK_ID; key-import, me, events and report-usage take no Task ID",
     );
   }
   if (taskless && taskId !== undefined)
@@ -180,7 +192,9 @@ export async function runRuntimeCommand({
           ? USAGE_OPTIONS
           : command === "events"
             ? EVENTS_OPTIONS
-            : NO_OPTIONS;
+            : command === "x402-hire"
+              ? X402_OPTIONS
+              : NO_OPTIONS;
   if (
     command === "receipt" &&
     (options["organization-slug"] !== undefined ||
@@ -192,11 +206,12 @@ export async function runRuntimeCommand({
   for (const name of Object.keys(options)) {
     if (
       (!COMMON_OPTIONS.has(name) && !commandOptions.has(name)) ||
-      ((taskless || command === "receipt") && name === "organization-id")
+      ((taskless || TASK_SCOPED_COMMANDS.includes(command)) &&
+        name === "organization-id")
     ) {
       throw new Error(
-        command === "receipt" && name === "organization-id"
-          ? "runtime receipt does not accept --organization-id; the Task ID selects the Task"
+        TASK_SCOPED_COMMANDS.includes(command) && name === "organization-id"
+          ? `runtime ${command} does not accept --organization-id; the Task ID selects the Task`
           : `runtime ${command} does not accept --${name}; runtime runs as a Coworker on Preprod`,
       );
     }
@@ -218,7 +233,7 @@ export async function runRuntimeCommand({
     );
   const organizationId = personal
     ? null
-    : taskless || command === "receipt"
+    : taskless || TASK_SCOPED_COMMANDS.includes(command)
       ? ""
       : requiredOption(options, "organization-id");
   const controller = new AbortController();
@@ -264,6 +279,13 @@ export async function runRuntimeCommand({
       throw new Error(
         "runtime report-usage needs --input-json or --input-file with the usage body",
       );
+    const x402Request =
+      command === "x402-hire"
+        ? await readX402JobRequest(options, "runtime x402-hire")
+        : undefined;
+    const x402AgentId = optionString(options, "agent-id")?.trim();
+    if (x402Request && !x402AgentId)
+      throw new Error("runtime x402-hire requires --agent-id AGENT_ID");
     const usage =
       command === "report-usage"
         ? await readJsonObject(
@@ -324,6 +346,19 @@ export async function runRuntimeCommand({
               signal,
             );
       writeJson(stdout, redactSensitive(response, [apiKey]));
+      return;
+    }
+    if (x402Request && x402AgentId) {
+      await runX402Hire(
+        x402Request,
+        async (body) =>
+          redactSensitive(
+            await createTaskX402Job(client, taskId, x402AgentId, body, signal),
+            knownSecrets,
+          ) as X402JobHire,
+        stdout,
+        options.json === true,
+      );
       return;
     }
     if (command === "receipt") {

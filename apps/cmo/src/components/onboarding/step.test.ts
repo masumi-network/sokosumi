@@ -197,6 +197,17 @@ describe("onboardingStep", () => {
     );
   });
 
+  it("waits on the planning screen when Brand is confirmed while research is still wrapping up", () => {
+    expect(
+      onboardingStep(
+        saved({
+          brandBrainConfirmedAt: confirmed,
+          work: running("research"),
+        }),
+      ),
+    ).toEqual({ step: "plan", phase: "planning" });
+  });
+
   it("waits on the planning screen while the first plan is written", () => {
     expect(
       onboardingStep(

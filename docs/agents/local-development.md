@@ -5,10 +5,6 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ## Environment & Tooling
 
-### Dependencies
-
-- **Pin exact versions** for all external npm packages in workspace `package.json` files (no `^`, `~`, `>=`, or `*` ranges). Use `workspace:*` only for monorepo-internal packages. See [Pinned dependencies](../../.cursor/rules/pinned-dependencies.mdc).
-
 ### Prerequisites
 
 - Node.js 26.x

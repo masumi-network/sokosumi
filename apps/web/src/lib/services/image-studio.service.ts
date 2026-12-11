@@ -69,6 +69,7 @@ export const imageStudioService = {
     // wire it is the ISO string the caller already holds.
     const result = await coreClient.getProjectsByIdImageStudio(
       projectId,
+      // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
       query as unknown as {
         assetId?: string;
         before?: Date;
@@ -158,8 +159,11 @@ export const imageStudioService = {
     return (await coreClient.saveStudioBrandLook(projectId, input)).data;
   },
 
-  async uploadProjectLogo(projectId: string, file: File) {
-    return (await coreClient.uploadStudioProjectLogo(projectId, file)).data;
+  async uploadProjectLogo(
+    projectId: string,
+    source: { file: File } | { resourceId: string },
+  ) {
+    return (await coreClient.uploadStudioProjectLogo(projectId, source)).data;
   },
 
   async findWebsiteLogo(projectId: string) {

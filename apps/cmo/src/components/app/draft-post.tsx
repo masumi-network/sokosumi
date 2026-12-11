@@ -6,12 +6,12 @@ import type {
   TikTokPostSettings,
 } from "@sokosumi/core-client";
 import { Clock } from "lucide-react";
-import { useId, useState, useTransition } from "react";
-import { useTikTokCreator } from "../../hooks/effects/use-tiktok-creator";
+import { useCallback, useId, useState, useTransition } from "react";
+import { useLoaded } from "../../hooks/effects/use-loaded";
 import { AGENT_NAME } from "../../lib/agent";
 import { channelLabel } from "../../lib/calendar";
 import { ChannelIcon } from "../channel-icon";
-import { cusoArt } from "../cuso";
+import { CusoPicture } from "../cuso";
 import { LocalStamp } from "../local-day";
 import { StatusDisc } from "../status";
 
@@ -133,7 +133,17 @@ function TikTokConfirm({
   });
   const [confirmed, setConfirmed] = useState(false);
   const readCreator = actions.tikTokCreator;
-  const { creator, error } = useTikTokCreator(draft.id, readCreator);
+  const loadCreator = useCallback(
+    () =>
+      readCreator(draft.id).catch(() => ({
+        creator: null,
+        error: "TikTok could not be read. Try again.",
+      })),
+    [draft.id, readCreator],
+  );
+  const { value: creatorRead } = useLoaded(loadCreator);
+  const creator = creatorRead?.creator ?? null;
+  const error = creatorRead?.error ?? null;
 
   if (error) {
     return (
@@ -297,13 +307,7 @@ export function DraftPost({
       </div>
       {approved ? (
         <div className="cf draft-done" role="status">
-          <img
-            className="draft-done-cuso"
-            src={cusoArt("correct")}
-            alt=""
-            width={48}
-            height={48}
-          />
+          <CusoPicture className="draft-done-cuso" art="correct" size={48} />
           <span>
             <b>Approved.</b>{" "}
             {draft.scheduledAt ? (

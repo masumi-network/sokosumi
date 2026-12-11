@@ -4,7 +4,7 @@ import * as env from "@/config/env";
 import {
   CONTEXT_PACKET_END_DELIMITER,
   contextBlock,
-  latestExchange,
+  latestExchangeParts,
   modelContextBlock,
   modelUserMessage,
   TURN_PROMPT_DELIMITER,
@@ -149,7 +149,9 @@ describe("modelContextBlock", () => {
   });
 });
 
-describe("latestExchange", () => {
+describe("latestExchangeParts", () => {
+  const latestExchange = (packet: unknown, at: number) =>
+    latestExchangeParts(packet, at).lines;
   const now = Date.parse("2026-09-30T18:05:14Z");
   const offer = {
     source: "CHAT",

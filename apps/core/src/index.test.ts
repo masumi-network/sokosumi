@@ -1,8 +1,11 @@
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EnvConfig } from "@/config/env";
 import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
 
 import vercelConfig from "../vercel.json";
+import api from "./api";
+import { fetchSync } from "./sync";
 
 const {
   createMarkdownFromOpenApiMock,
@@ -13,8 +16,11 @@ const {
   serveMock,
 } = vi.hoisted(() => ({
   createMarkdownFromOpenApiMock: vi.fn(),
-  getBetterAuthPublicBaseUrlMock: vi.fn(),
-  getEnvMock: vi.fn(),
+  getBetterAuthPublicBaseUrlMock: vi.fn(() => "http://localhost:8787"),
+  getEnvMock: vi.fn<() => Partial<EnvConfig>>(() => ({
+    NODE_ENV: "development",
+    PORT: 8787,
+  })),
   getOpenAPI31DocumentMock: vi.fn(),
   initSentryMock: vi.fn(),
   serveMock: vi.fn(),
@@ -99,6 +105,7 @@ type FetchHandler = (request: Request) => Promise<Response>;
 async function loadFetchHandler(): Promise<FetchHandler> {
   vi.resetModules();
 
+  // biome-ignore lint/plugin/core-test-route-imports: Launcher assertions exercise startup and an empty docs cache under each test's mocks.
   await import("./index");
 
   expect(serveMock).toHaveBeenCalledTimes(1);
@@ -117,11 +124,6 @@ describe("core index", () => {
     }));
     vi.doMock("@scalar/openapi-to-markdown", loadMarkdownRenderer);
 
-    getEnvMock.mockReturnValue({
-      NODE_ENV: "development",
-      PORT: 8787,
-    });
-    getBetterAuthPublicBaseUrlMock.mockReturnValue("http://localhost:8787");
     getOpenAPI31DocumentMock.mockReturnValue({
       openapi: "3.1.0",
       info: {
@@ -208,10 +210,8 @@ describe("core index", () => {
 
   it("serves sync only through the cron function or the local launcher", async () => {
     const request = () => new Request("http://localhost/sync/jobs");
-    const { default: api } = await import("./api");
     expect((await api.fetch(request())).status).toBe(404);
 
-    const { fetchSync } = await import("./sync");
     expect((await fetchSync(request())).status).toBe(401);
 
     const local = await loadFetchHandler();

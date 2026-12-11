@@ -30,13 +30,18 @@ import {
   orphanGate,
   type Summary,
   sokoBotCatchUpGate,
+  sokoBotDelegationTagsGate,
   sokoBotScheduleTagsGate,
   summarizeTable,
   taskEventTagsGate,
+  taskHistoryAmountsGate,
   taskPaymentClaimsGate,
   validatedKeysGate,
 } from "./checks.js";
+import { assertSplitCrossingKeys } from "./crossing-keys.js";
+import { renameCounts, renameCursorKeys, restoreCursorKeys } from "./keys.js";
 
+import { checkOutcome } from "./outcome.js";
 import {
   lockSchemas,
   lockSplitRelations,
@@ -44,6 +49,7 @@ import {
 } from "./placement.js";
 
 import {
+  createCanonicalSchemas,
   createRecord,
   type MoveDelta,
   placementRecord,
@@ -371,9 +377,24 @@ export const crossingKeys = (catalog: CatalogObject[]) =>
         (networkTables.has(row.details.reference.table) ? "mainnet" : "shared"),
   );
 
-// Ticket 54 will fill these steps after the owner has decided the policy.
-async function applyCrossingKeyDecision(): Promise<void> {}
-async function reverseCrossingKeyDecision(): Promise<void> {}
+// Ticket 54: assert the crossing-key manifest and retired columns in the move, and Preprod tags before reversal.
+function applyCrossingKeyDecision(split: CatalogObject[]) {
+  assertSplitCrossingKeys(split);
+}
+
+async function reverseCrossingKeyDecision(db: Client) {
+  const gates = [
+    await taskEventTagsGate(db, layouts.split),
+    await sokoBotDelegationTagsGate(db, layouts.split),
+    await sokoBotScheduleTagsGate(db, layouts.split),
+  ];
+  const failures = gates.filter(({ pass }) => !pass);
+  if (failures.length) {
+    throw new RehearsalError(
+      failures.map(({ name, detail }) => `${name}: ${detail}`).join(" "),
+    );
+  }
+}
 
 async function refuseEnabledEventTrigger(db: Client) {
   const { rows } = await db.query<{ evtname: string }>(
@@ -404,6 +425,14 @@ async function transaction(
         db.query("SELECT pg_catalog.pg_advisory_xact_lock(40, 45)"),
       );
       if (mode === "rollback") await refuseEnabledEventTrigger(db);
+      else
+        await step("Check event triggers", async () => {
+          // Other sessions cannot change the event-trigger catalog until this transaction ends; this transaction itself still can.
+          await db.query(
+            "LOCK TABLE pg_catalog.pg_event_trigger IN SHARE ROW EXCLUSIVE MODE",
+          );
+          await refuseEnabledEventTrigger(db);
+        });
     });
     await run();
     if (mode === "dry-run") await time("Rollback", () => db.query("ROLLBACK"));
@@ -508,14 +537,7 @@ async function applyBodies(
   db: Client,
   time: Time,
   split: CatalogObject[],
-): Promise<MoveDelta> {
-  await time("Check event triggers", async () => {
-    // The event-trigger catalog is locked for the rest of the transaction.
-    await db.query(
-      "LOCK TABLE pg_catalog.pg_event_trigger IN SHARE ROW EXCLUSIVE MODE",
-    );
-    await refuseEnabledEventTrigger(db);
-  });
+): Promise<Omit<MoveDelta, "keys">> {
   const captured = captureDelta(split);
   const versions = await time("Drop legacy unique indexes", async () => {
     const { rows } = await db.query<{
@@ -717,6 +739,9 @@ export async function move(
         originals.filter((row) => !isPlacementRecord(row)),
         true,
       );
+      await time("Restore Network cursor keys", () =>
+        restoreCursorKeys(db, delta.keys),
+      );
       await time("Remove placement record", () =>
         db.query(
           `DROP TABLE ${qualified(placementRecord.schema, placementRecord.name)} RESTRICT`,
@@ -729,7 +754,9 @@ export async function move(
         step(`Drop schema ${schema}`, () =>
           db.query(`DROP SCHEMA ${schema} RESTRICT`),
         );
-      await time("Ticket 54 reversal (pending)", reverseCrossingKeyDecision);
+      await time("Assert Ticket 54 reversal gates", () =>
+        reverseCrossingKeyDecision(db),
+      );
       await time("Remove empty Preprod", async () => {
         const preprod = split.filter((row) => row.schema === "preprod");
         const tables = preprod.filter(({ kind }) => kind === "table");
@@ -829,6 +856,14 @@ export async function move(
         return rows;
       },
     );
+    const historyBefore = await time(
+      "Compare TASK History amounts on today's layout",
+      () => taskHistoryAmountsGate(db, layouts.public),
+    );
+    if (!historyBefore.pass)
+      throw new RehearsalError(
+        `${historyBefore.name}: ${historyBefore.detail}`,
+      );
     const objects = moveObjects(catalog);
     const clone = cloneDefinitions(catalog, await nativeKeyOrder(db));
     if (mode === "dry-run") {
@@ -846,14 +881,7 @@ export async function move(
         `Preprod: ${clone.length} DDL statements. Native key creation also locks referenced shared tables (SHARE ROW EXCLUSIVE).`,
       );
     }
-    await time("Create schemas", async () => {
-      for (const schema of ["shared", "mainnet", "preprod"]) {
-        await db.query(
-          `CREATE SCHEMA ${quote(schema)} AUTHORIZATION pg_database_owner`,
-        );
-        await db.query(`GRANT USAGE ON SCHEMA ${quote(schema)} TO PUBLIC`);
-      }
-    });
+    await time("Create schemas", () => createCanonicalSchemas(db));
     await time("Relocate objects in place", async () => {
       for (const row of objects) {
         try {
@@ -899,17 +927,8 @@ export async function move(
       }
     });
 
-    for (const row of crossingKeys(catalog)) {
-      const ref = row.details.reference;
-      log(
-        `${destination(row)}.${row.table}.${row.name} → ${ref && (networkTables.has(ref.table) ? "mainnet" : "shared")}.${ref?.table} (undecided, native in rehearsal, DELETE ${ref?.onDelete}, UPDATE ${ref?.onUpdate})`,
-      );
-    }
-    await time(
-      "Ticket 54 crossing-key decision (pending)",
-      applyCrossingKeyDecision,
-    );
-    await time("Assert placement and gates before commit", async () => {
+    const placementStage = "Assert placement and gates before commit";
+    const written = await time(placementStage, async () => {
       const split = await readSplitCatalog(db);
       verifyInventory(
         split.filter((row) => row.schema !== "preprod"),
@@ -951,6 +970,7 @@ export async function move(
       const gates = [
         await taskPaymentClaimsGate(db, layouts.split),
         await taskEventTagsGate(db, layouts.split),
+        await sokoBotDelegationTagsGate(db, layouts.split),
         await sokoBotScheduleTagsGate(db, layouts.split),
         await historyJobTagsGate(db, layouts.split),
         await sokoBotCatchUpGate(db, layouts.split),
@@ -977,15 +997,36 @@ export async function move(
           failures.map(({ name, detail }) => `${name}: ${detail}`).join(" "),
         );
       }
-      const delta = await applyBodies(db, time, split);
+      const historyAfter = await time(
+        "Compare TASK History amounts on Mainnet's schema",
+        () => taskHistoryAmountsGate(db, layouts.split),
+      );
+      if (!historyAfter.pass)
+        throw new RehearsalError(
+          `${historyAfter.name}: ${historyAfter.detail}`,
+        );
+      const bodies = await applyBodies(db, time, split);
+      const keys = await time("Rename Network cursor keys", () =>
+        renameCursorKeys(db),
+      );
+      const delta = { ...bodies, keys };
+      if (mode === "dry-run") log(renameCounts(keys.length));
       const final = await time("Read final split catalog", () =>
         readSplitCatalog(db),
       );
-      // This value contains only an opaque hash and a generated UUID.
-      await db.query(
-        `COMMENT ON SCHEMA mainnet IS 'network-rehearsal-v1:${runId}:${markerChecksum(final)}'`,
+      await time("Assert Ticket 54 crossing keys", async () =>
+        applyCrossingKeyDecision(final),
       );
-      await createRecord(db, { endpointDigest }, previous, runId, delta);
+      const marker = `network-rehearsal-v1:${runId}:${markerChecksum(final)}`;
+      // This value contains only an opaque hash and a generated UUID.
+      await db.query(`COMMENT ON SCHEMA mainnet IS '${marker}'`);
+      const record = await createRecord(
+        db,
+        { endpointDigest },
+        previous,
+        runId,
+        delta,
+      );
       if (mode === "move" && gate) {
         const {
           rows: [transaction],
@@ -1005,9 +1046,15 @@ export async function move(
         );
         await gate({}, transaction.xid, transaction.started, functionChecksums);
       }
+      return { delta, record, marker };
     });
-    await time("Check event triggers before commit", () =>
-      refuseEnabledEventTrigger(db),
-    );
+    await time("Check outcome before commit", async () => {
+      await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+      await checkOutcome(
+        db,
+        written,
+        legacyIndexes.map((index) => index.name),
+      );
+    });
   });
 }

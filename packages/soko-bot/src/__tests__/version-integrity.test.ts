@@ -127,7 +127,17 @@ describe("version integrity", () => {
       VERSIONS.filter((version) => version.strongOwnerChat === true).map(
         (version) => version.id,
       ),
-    ).toEqual(["v40", "v41", "v42", "cmo-v29", "cmo-v30", "cmo-v31"]);
+    ).toEqual([
+      "v40",
+      "v41",
+      "v42",
+      "v43",
+      "cmo-v29",
+      "cmo-v30",
+      "cmo-v31",
+      "cmo-v32",
+      "cmo-v33",
+    ]);
 
     const v33 = getSokoBotVersion("v33");
     expect(
@@ -167,7 +177,7 @@ describe("version integrity", () => {
       VERSIONS.filter((version) => version.strongPostWriter === true).map(
         (version) => version.id,
       ),
-    ).toEqual(["cmo-v29", "cmo-v30", "cmo-v31"]);
+    ).toEqual(["cmo-v29", "cmo-v30", "cmo-v31", "cmo-v32", "cmo-v33"]);
 
     const v36 = getSokoBotVersion("v36");
     expect(
@@ -194,13 +204,47 @@ describe("version integrity", () => {
     ).toEqual([]);
   });
 
+  it("keeps postWriterModel off on frozen versions before cmo-v32 and enforces CMO + provider/model format", () => {
+    expect(
+      VERSIONS.filter((version) => version.postWriterModel !== undefined).map(
+        (version) => [version.id, version.postWriterModel],
+      ),
+    ).toEqual([
+      ["cmo-v32", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v33", "deepseek/deepseek-v4.1-flash"],
+    ]);
+
+    const v36 = getSokoBotVersion("v36");
+    expect(
+      versionIntegrityProblems(
+        { ...v36, postWriterModel: "deepseek/deepseek-v4.1-flash" },
+        everyTurn(v36),
+      ),
+    ).toContain("postWriterModel is only supported on CMO versions");
+
+    const cmoV25 = getSokoBotVersion("cmo-v25");
+    expect(
+      versionIntegrityProblems(
+        { ...cmoV25, postWriterModel: "invalid-model-id" },
+        everyTurn(cmoV25),
+      ),
+    ).toContain("postWriterModel must be a non-empty provider/model id");
+
+    expect(
+      versionIntegrityProblems(
+        { ...cmoV25, postWriterModel: "deepseek/deepseek-v4.1-flash" },
+        everyTurn(cmoV25),
+      ),
+    ).toEqual([]);
+  });
+
   describe("cmoChatGuidance opt-in flag", () => {
     it("is enabled only on cmo-v29 and cmo-v30 and stays disabled on every frozen version", () => {
       expect(
         VERSIONS.filter((version) => version.cmoChatGuidance === true).map(
           (version) => version.id,
         ),
-      ).toEqual(["cmo-v29", "cmo-v30", "cmo-v31"]);
+      ).toEqual(["cmo-v29", "cmo-v30", "cmo-v31", "cmo-v32", "cmo-v33"]);
     });
 
     it("appends general review and unconnected-channel guidance only on opted-in CMO versions", () => {
@@ -427,7 +471,9 @@ describe("version integrity", () => {
           version.id === "cmo-v28-apply" ||
           version.id === "cmo-v29" ||
           version.id === "cmo-v30" ||
-          version.id === "cmo-v31"
+          version.id === "cmo-v31" ||
+          version.id === "cmo-v32" ||
+          version.id === "cmo-v33"
         )
           continue;
         expect(version.skills, version.id).not.toContain(CMO_APPLY_CHANGES.id);

@@ -155,7 +155,7 @@ export function Sidebar({
             onClick={onShare}
           >
             <Gift size={14} aria-hidden="true" />
-            <span>Share, get 1 mo free</span>
+            <span>Share, get 1 month free</span>
           </button>
         ) : null}
       </div>

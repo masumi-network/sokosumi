@@ -754,4 +754,112 @@ describe.runIf(enabled)("Calendar range read", () => {
       await prisma.sokoBotIntegration.delete({ where: { id: connection.id } });
     }
   });
+
+  it("stamps lastIngestAt on calendar reads without advancing updatedAt or busting the meetings cache", async () => {
+    const composioTools = await import(
+      "@/services/composio-integration-tools.service"
+    );
+    const { fetchCalendarEvents: realFetchCalendarEvents, resolveProvider } =
+      await vi.importActual<
+        typeof import("@/services/soko-bot-integrations.service")
+      >("@/services/soko-bot-integrations.service");
+    const connection = await prisma.sokoBotIntegration.create({
+      data: {
+        sokoBotId: world.bots.member,
+        provider: "googlecalendar",
+        status: "ACTIVE",
+        composioAccountId: randomUUID(),
+        calendarVisibility: "SHARED",
+      },
+    });
+    const executeSpy = vi
+      .spyOn(composioTools, "executeIntegrationTool")
+      .mockResolvedValue({ items: [] });
+    try {
+      await realFetchCalendarEvents(
+        {
+          id: connection.id,
+          sokoBotId: connection.sokoBotId,
+          provider: resolveProvider(connection.provider),
+          composioAccountId: connection.composioAccountId,
+          connectorUserId: connection.connectorUserId,
+          cursor: null,
+        },
+        { from: FROM, to: new Date(FROM.getTime() + DAY), limit: 10 },
+      );
+      const after = await prisma.sokoBotIntegration.findUniqueOrThrow({
+        where: { id: connection.id },
+        select: { updatedAt: true, lastIngestAt: true },
+      });
+      expect(after.lastIngestAt).not.toBeNull();
+      expect(after.updatedAt.getTime()).toBe(connection.updatedAt.getTime());
+    } finally {
+      executeSpy.mockRestore();
+      await prisma.sokoBotIntegration.delete({ where: { id: connection.id } });
+    }
+  });
+
+  it("keeps folded and unfolded Task Schedule Runs aligned when a released Task moves workspaces", async () => {
+    const movedTask = await prisma.task.create({
+      data: {
+        workspaceId: world.personalWorkspaceId,
+        ownerId: world.memberId,
+        name: "Moved released task",
+        status: "COMPLETED",
+      },
+    });
+    const epochId = randomUUID();
+    const schedule = await prisma.taskSchedule.create({
+      data: {
+        workspaceId: world.workspaceId,
+        ownerId: world.memberId,
+        epochId,
+        name: "Schedule with moved released task",
+        timezone: "UTC",
+        expr: "0 9 * * *",
+        anchorAt: FROM,
+        ruleEffectiveFrom: FROM,
+      },
+    });
+    const run = await prisma.taskScheduleRun.create({
+      data: {
+        scheduleId: schedule.id,
+        epochId,
+        timezone: "UTC",
+        originalScheduledAt: FROM,
+        effectiveScheduledAt: FROM,
+        state: "RELEASED",
+        sourceWorkspaceId: world.workspaceId,
+        sourceType: "WORKSPACE",
+        releasedTaskId: movedTask.id,
+      },
+    });
+    const runId = run.id;
+    try {
+      const unfolded = await read({ types: ["tasks"] });
+      const folded = await read({ types: ["tasks"], collapse: "day" });
+      expect(unfolded.items.map((item) => item.id)).toContain(runId);
+      expect(folded.items.map((item) => item.id)).toEqual(
+        unfolded.items.map((item) => item.id),
+      );
+      expect(folded.pagination.total).toBe(unfolded.pagination.total);
+    } finally {
+      await prisma.taskSchedule.delete({ where: { id: schedule.id } });
+      await prisma.task.delete({ where: { id: movedTask.id } });
+    }
+  });
+
+  it("reads Social, Contacts, Leave, Marketing and folded Tasks without per-relation fan-out", async () => {
+    const sql = recordStatements();
+    try {
+      await read({
+        types: ["social", "contacts", "leave", "marketing", "tasks"],
+        collapse: "day",
+      });
+      // 1 query each for social, contacts, leave, marketing, plus 2 for tasks (folded runs + runAt tasks).
+      expect(sql.texts.length).toBeLessThanOrEqual(7);
+    } finally {
+      sql.restore();
+    }
+  });
 });

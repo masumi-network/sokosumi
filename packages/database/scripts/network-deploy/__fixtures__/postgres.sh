@@ -4,6 +4,7 @@ set -euo pipefail
 port=$1
 if [[ ${2:-} != container && $(uname -s) == Linux ]]; then
   container="deploy-tls-$(openssl rand -hex 8)"
+  echo "CONTAINER $container" >&2
   owned=$(docker run --detach --name "$container" --user postgres --entrypoint sleep \
     --network host --volume "$0:/fixture.sh:ro" pgvector/pgvector:pg17 infinity)
   trap 'docker rm --force "$owned" >/dev/null' EXIT
@@ -15,7 +16,8 @@ root=$(mktemp -d)
 cd "$root"
 trap 'if [[ -f data/postmaster.pid ]]; then pg_ctl -D data -m immediate -w stop >/dev/null; fi; cd /; rm -r -- "$root"' EXIT
 trap 'exit 1' INT TERM
-[[ $(pg_ctl --version) == *" 17."* ]]
+version=$(pg_ctl --version)
+[[ $version =~ [[:space:]]17\. || ( ${2:-} != container && $version =~ [[:space:]]18\. ) ]] || exit 1
 initdb -D data -U canary_user --encoding=UTF8 --locale=C --auth-local=trust --auth-host=scram-sha-256 --pwfile=<(printf '%s\n' canary_pw) >/dev/null
 cp data/pg_hba.conf scram.hba
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout ca.key -out ca.crt -subj /CN=fixture-ca \

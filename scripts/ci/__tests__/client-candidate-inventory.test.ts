@@ -38,11 +38,14 @@ function scriptTaskFixture() {
   const { tasks } = JSON.parse(
     readFileSync(path.join(ROOT, "turbo.json"), "utf8"),
   );
+  const { packageManager } = JSON.parse(
+    readFileSync(path.join(ROOT, "package.json"), "utf8"),
+  );
   const files: Record<string, string> = {
     "package.json": JSON.stringify({
       name: "fixture",
       private: true,
-      packageManager: "pnpm@12.23.0",
+      packageManager,
       scripts: Object.fromEntries(
         SCRIPT_TASKS.map((task) => [task, "node scan.mjs"]),
       ),
@@ -169,10 +172,214 @@ it("selects the uncached CI config tests for every candidate inventory root", ()
   }
 });
 
+let cachedRepoInventory: ReturnType<typeof inventoryCandidateImports> | null =
+  null;
+const repoInventory = () => {
+  cachedRepoInventory ??= inventoryCandidateImports(ROOT);
+  return cachedRepoInventory;
+};
+
 // It resolves every production module: ~13s locally, 35-38s on CI runners.
 it("production modules resolve without reaching restricted client candidates", () => {
-  assertNoCandidateImports(inventoryCandidateImports(ROOT));
+  assertNoCandidateImports(repoInventory());
 }, 120_000);
+
+const DEPLOY_TOOLING_PREFIX = "packages/database/scripts/network-deploy/";
+
+function findDeployToolingCrossings(
+  inventory: Pick<
+    ReturnType<typeof inventoryCandidateImports>,
+    "roots" | "edges"
+  >,
+): string[] {
+  const seeds = inventory.roots.filter(
+    (file) => !file.startsWith(DEPLOY_TOOLING_PREFIX),
+  );
+  const adjacency = new Map<string, string[]>();
+  for (const { from, to } of inventory.edges) {
+    let targets = adjacency.get(from);
+    if (!targets) {
+      targets = [];
+      adjacency.set(from, targets);
+    }
+    targets.push(to);
+  }
+
+  const reached = new Set<string>(seeds);
+  const queue = [...seeds];
+  for (let i = 0; i < queue.length; i++) {
+    for (const next of adjacency.get(queue[i]) ?? []) {
+      if (!reached.has(next)) {
+        reached.add(next);
+        queue.push(next);
+      }
+    }
+  }
+
+  return inventory.edges
+    .filter(
+      ({ from, to }) =>
+        reached.has(from) &&
+        !from.startsWith(DEPLOY_TOOLING_PREFIX) &&
+        to.startsWith(DEPLOY_TOOLING_PREFIX),
+    )
+    .map(({ from, to }) => `${from} -> ${to}`)
+    .sort();
+}
+
+function scriptMentionsDeployTooling(value: string): boolean {
+  if (value.includes("network-deploy")) return true;
+  return value
+    .split(/\s+/)
+    .filter(Boolean)
+    .some((token) => path.posix.normalize(token).includes("network-deploy"));
+}
+
+function findDeployToolingScripts(root: string): {
+  packageJsonCount: number;
+  refs: string[];
+} {
+  const packageJsonFiles = execFileSync(
+    "git",
+    ["ls-files", "-z", "package.json", "**/package.json"],
+    { cwd: root, encoding: "utf8" },
+  )
+    .split("\0")
+    .filter(Boolean);
+
+  const refs: string[] = [];
+  for (const file of packageJsonFiles) {
+    const pkg = JSON.parse(readFileSync(path.join(root, file), "utf8")) as {
+      scripts?: Record<string, unknown>;
+    };
+    for (const [name, value] of Object.entries(pkg.scripts ?? {})) {
+      if (typeof value === "string" && scriptMentionsDeployTooling(value))
+        refs.push(`${file}#${name}`);
+    }
+  }
+  return { packageJsonCount: packageJsonFiles.length, refs: refs.sort() };
+}
+
+function deployToolingFixture(files: Record<string, string>) {
+  const dir = realpathSync(
+    mkdtempSync(path.join(tmpdir(), "sokosumi-deploy-isolation-")),
+  );
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const baseFiles: Record<string, string> = {
+    "package.json": JSON.stringify({
+      name: "fixture",
+      private: true,
+      scripts: { ok: "tsx packages/database/scripts/migrate-deploy.ts" },
+    }),
+    "packages/database/scripts/network-deploy/legacy.ts":
+      "export function guard() {}\n",
+    "packages/database/scripts/network-deploy/child.ts":
+      'import "./legacy.js";\nexport {};\n',
+    "packages/database/scripts/network-deploy/legacy.test.ts":
+      'import "./legacy.js";\n',
+    "packages/database/scripts/migrate-deploy.ts": "export {};\n",
+    ...files,
+  };
+  for (const [name, content] of Object.entries(baseFiles)) {
+    mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    writeFileSync(path.join(dir, name), content);
+  }
+  execFileSync("git", ["init", "-q"], { cwd: dir, env: fixtureGitEnv() });
+  execFileSync("git", ["add", "."], { cwd: dir, env: fixtureGitEnv() });
+  return dir;
+}
+
+// Every import crossing from live code into the deploy tooling, reviewed one
+// by one, sorted. The importer -> target pairs and package scripts must equal these
+// lists exactly, so an unlisted crossing and an entry nothing uses both fail.
+const ALLOWED_DEPLOY_TOOLING_CROSSINGS: string[] = [];
+const ALLOWED_DEPLOY_TOOLING_SCRIPTS: string[] = [];
+
+it("pins deploy tooling imports and package scripts to their exact lists", () => {
+  const inventory = inventoryCandidateImports(
+    ROOT,
+    execFileSync("git", ["ls-files", "-z"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    })
+      .split("\0")
+      .filter(Boolean),
+  );
+  const requiredEntrypoints = [
+    "packages/database/scripts/migrate-deploy.ts",
+    "packages/database/prisma.config.ts",
+  ];
+  for (const entry of requiredEntrypoints) {
+    expect(inventory.roots).toContain(entry);
+  }
+  expect(inventory.roots.some((file) => file.startsWith("apps/"))).toBe(true);
+  expect(findDeployToolingCrossings(inventory)).toEqual(
+    ALLOWED_DEPLOY_TOOLING_CROSSINGS,
+  );
+
+  const { packageJsonCount, refs } = findDeployToolingScripts(ROOT);
+  expect(packageJsonCount).toBeGreaterThan(0);
+  expect(refs).toEqual(ALLOWED_DEPLOY_TOOLING_SCRIPTS);
+}, 120_000);
+
+it("flags imports, re-exports, literal dynamic imports, and package scripts targeting deploy tooling", () => {
+  const cleanDir = deployToolingFixture({});
+  expect(
+    findDeployToolingCrossings(inventoryCandidateImports(cleanDir)),
+  ).toEqual([]);
+  expect(findDeployToolingScripts(cleanDir).refs).toEqual([]);
+
+  for (const source of [
+    'import "./network-deploy/legacy.js";\n',
+    'export * from "./network-deploy/legacy.js";\n',
+    'export async function load() { return import("./network-deploy/legacy.js"); }\n',
+  ]) {
+    const dir = deployToolingFixture({
+      "packages/database/scripts/generate-client-candidates.ts": source,
+    });
+    expect(findDeployToolingCrossings(inventoryCandidateImports(dir))).toEqual([
+      "packages/database/scripts/generate-client-candidates.ts -> packages/database/scripts/network-deploy/legacy.ts",
+    ]);
+  }
+
+  const firstImporter = "packages/database/scripts/migrate-deploy.ts";
+  const secondImporter = "apps/core/src/index.ts";
+  const target = "packages/database/scripts/network-deploy/child.ts";
+  for (const second of [false, true]) {
+    const dir = deployToolingFixture({
+      [firstImporter]: 'import "./network-deploy/child.js";\n',
+      ...(second
+        ? {
+            [secondImporter]:
+              'import "../../../packages/database/scripts/network-deploy/child.js";\n',
+          }
+        : {}),
+    });
+    expect(findDeployToolingCrossings(inventoryCandidateImports(dir))).toEqual(
+      [
+        `${firstImporter} -> ${target}`,
+        ...(second ? [`${secondImporter} -> ${target}`] : []),
+      ].sort(),
+    );
+  }
+
+  const scriptDir = deployToolingFixture({
+    "packages/database/package.json": JSON.stringify({
+      name: "@sokosumi/database",
+      private: true,
+      scripts: {
+        ok: "tsx scripts/migrate-deploy.ts",
+        chdir: "cd scripts && tsx network-deploy/legacy.ts",
+        normalized: "tsx scripts/./network-deploy/legacy.ts",
+      },
+    }),
+  });
+  expect(findDeployToolingScripts(scriptDir).refs).toEqual([
+    "packages/database/package.json#chdir",
+    "packages/database/package.json#normalized",
+  ]);
+});
 
 function reviewedCopy(files: string[]) {
   const dir = realpathSync(

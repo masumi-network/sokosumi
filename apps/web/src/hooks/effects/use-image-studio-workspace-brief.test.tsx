@@ -42,6 +42,9 @@ describe("useImageStudioWorkspaceBrief", () => {
     });
     expect(result.current[0]).toBe("Summer launch hero");
     expect(readLatestPrompt?.()).toBe("Summer launch hero");
+    expect(takeStudioBriefFor).toHaveBeenCalledTimes(1);
+    expect(registerStudioWorkspaceBrief).toHaveBeenCalledTimes(1);
+    expect(unregister).not.toHaveBeenCalled();
 
     unmount();
     expect(unregister).toHaveBeenCalledTimes(1);

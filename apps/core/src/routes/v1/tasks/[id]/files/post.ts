@@ -77,7 +77,7 @@ function mountTaskFileRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
       "",
       "Agent / REST:",
       "1. POST this endpoint with `filename`, `contentType`, and `size`.",
-      "2. PUT raw bytes to `data.uploadUrl` with `Content-Type` from `data.headers`.",
+      "2. PUT raw bytes to `data.uploadUrl` with the headers in `data.headers` (`Content-Type` and `x-content-type`).",
       "3. Done — no register call. TaskFile appears via webhook; refresh the task if you need the row.",
       "",
       `Max size: ${TASK_FILE_MAX_SIZE_BYTES} bytes. MIME allowlist matches user uploads except image/svg+xml.`,

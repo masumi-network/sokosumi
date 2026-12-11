@@ -152,4 +152,114 @@ describe("StrategyDeck", () => {
     });
     expect(onOpenFull).toHaveBeenCalledTimes(1);
   });
+
+  it("explains what to connect to measure instead of showing missing-analytics disclaimers during onboarding", async () => {
+    const base = draft();
+    const overview: CmoOverview = {
+      ...base,
+      strategyVersion: {
+        ...base.strategyVersion!,
+        approvedAt: null,
+      },
+      strategy: {
+        ...base.strategy!,
+        objective: {
+          metric: "New Studio accounts",
+          outcome: "More token founders opening NMKR Studio accounts",
+          baseline: "No site analytics supplied.",
+          target: "40 accounts a month",
+        },
+        measurement: {
+          ...base.strategy!.measurement!,
+          sourceOfTruth:
+            "Google Analytics key events for completed Studio account signups",
+        },
+        funnel: [
+          {
+            stage: "awareness",
+            goal: "Founders discover NMKR.",
+            owner: "cuso",
+            channels: ["x", "youtube"],
+            metric: "People who saw posts",
+            measure: {
+              basis: "unknown",
+              source: "X follower estimate does not measure post views.",
+            },
+          },
+          {
+            stage: "interest",
+            goal: "Founders inspect Studio pages.",
+            owner: "cuso",
+            channels: ["x", "seo"],
+            metric: "Visits to Studio pages",
+            measure: {
+              basis: "unknown",
+              source: "No site analytics supplied.",
+            },
+          },
+          {
+            stage: "desire",
+            goal: "Founders check Studio pricing.",
+            owner: "cuso",
+            channels: ["x"],
+            metric: "Clicks to Studio pricing",
+            measure: {
+              basis: "unknown",
+              source: "No pricing click totals supplied.",
+            },
+          },
+          {
+            stage: "action",
+            goal: "Founders open a Studio account.",
+            owner: "shared",
+            channels: ["x"],
+            metric: "New Studio accounts",
+            measure: {
+              basis: "unknown",
+              source: "No connected account-start data.",
+            },
+          },
+        ],
+      },
+    };
+
+    await act(async () => {
+      root.render(
+        <StrategyDeck
+          overview={overview}
+          strategy={overview.strategy!}
+          goal="More token founders opening NMKR Studio accounts"
+        />,
+      );
+    });
+
+    expect(container.textContent).not.toContain("No site analytics supplied.");
+
+    const proofSlide = container.querySelector<HTMLButtonElement>(
+      "#ob-deck-slide-proof",
+    );
+    expect(proofSlide).toBeTruthy();
+    await act(async () => {
+      proofSlide?.click();
+    });
+
+    expect(container.textContent).toContain("What we measure");
+    expect(container.textContent).toContain(
+      "You connect these on Launch after you approve your strategy.",
+    );
+    expect(container.textContent).toContain("Connect X and YouTube on Launch");
+    expect(container.textContent).toContain(
+      "Connect Google Analytics on Launch",
+    );
+    expect(container.textContent).not.toContain(
+      "X follower estimate does not measure post views.",
+    );
+    expect(container.textContent).not.toContain("No site analytics supplied.");
+    expect(container.textContent).not.toContain(
+      "No pricing click totals supplied.",
+    );
+    expect(container.textContent).not.toContain(
+      "No connected account-start data.",
+    );
+  });
 });

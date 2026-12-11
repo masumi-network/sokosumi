@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
+import { format, isDeepStrictEqual } from "node:util";
 import { Client } from "pg";
 import { v7 as uuidv7 } from "uuid";
 import {
@@ -16,6 +17,17 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
+import {
+  cursorSnapshot,
+  expectedCursorMove,
+  seedCursorKeys,
+} from "./__tests__/__fixtures__/cursor-keys.js";
+import {
+  interruptionCauses,
+  lockTableRows,
+  type RecordedLockObservation,
+  samplerPolled,
+} from "./__tests__/__fixtures__/interruptions.js";
 import {
   buildAssetSplit,
   legacyKeys,
@@ -43,9 +55,12 @@ import {
   ledger,
   orphanGate,
   summarizeTable,
+  triggerFiringChecks,
   writeSmoke,
 } from "./checks.js";
-import { crossingKeys, matchesMoveMarker, move } from "./move.js";
+import { crossingKeyManifest } from "./crossing-keys.js";
+import { crossingKeys, matchesMoveMarker, move, recordTiming } from "./move.js";
+import { readAssetOutcome } from "./outcome.js";
 import {
   inventory,
   lockRelations,
@@ -88,7 +103,9 @@ describe.skipIf(!databaseUrl)(
     let base: URL;
     let admin: Client;
     let output: string;
-    let expectedCrossingKeys: (readonly [string, string[], string])[];
+    const expectedCrossingKeys = crossingKeyManifest.map(
+      (key) => [key.child, key.sourceColumns, key.parent] as const,
+    );
 
     function url(database: string) {
       const result = new URL(base);
@@ -283,18 +300,6 @@ describe.skipIf(!databaseUrl)(
           VALUES ('00000000-0000-4000-8000-000000000054', now(),
             '00000000-0000-4000-8000-000000000052', now());
       `);
-        await db.query("BEGIN");
-        expectedCrossingKeys = crossingKeys(
-          await readCatalog(db, ["public"]),
-        ).map(
-          ({ table, details }) =>
-            [
-              table,
-              details.reference?.sourceColumns ?? [],
-              details.reference?.table ?? "",
-            ] as const,
-        );
-        await db.query("ROLLBACK");
       });
     }, 60_000);
 
@@ -329,9 +334,15 @@ describe.skipIf(!databaseUrl)(
       database: string,
       directory: string,
       runMove?: Move,
-      options: { roles?: string[]; probes?: () => ProbeSet } = {},
+      options: {
+        roles?: string[];
+        probes?: () => ProbeSet;
+        observeLog?: (line: string) => void;
+      } = {},
     ) {
-      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const log = vi
+        .spyOn(console, "log")
+        .mockImplementation((...args) => options.observeLog?.(format(...args)));
       try {
         return await rehearse(
           [
@@ -670,6 +681,27 @@ describe.skipIf(!databaseUrl)(
           );
         };
       }
+
+      it("recovers the committed cursor record after losing the reply", async () => {
+        const { present } = await withDatabase(database, seedCursorKeys);
+        const original = await withDatabase(database, (db) =>
+          cursorSnapshot(db, "public"),
+        );
+        const expected = expectedCursorMove(original, present);
+        const lost = loseReply(async (db) => {
+          await db.query("COMMIT");
+        });
+        expect(await execute("run", database, directory, lost)).toBe(0);
+        await withDatabase(database, async (db) => {
+          expect((await savedDelta(db)).keys).toEqual(expected.keys);
+          expect(
+            isDeepStrictEqual(
+              await cursorSnapshot(db, "shared"),
+              expected.rows,
+            ),
+          ).toBe(true);
+        });
+      });
 
       it("rolls back both catalog changes when the mover ends at its pending line", async () => {
         let xid: string | undefined;
@@ -1180,6 +1212,640 @@ describe.skipIf(!databaseUrl)(
       });
     }, 30_000);
 
+    // These cases run a full move and use this file's usual timeout because hosted runners are several times slower than a local machine.
+    const outcomeTimeout = 15_000;
+
+    async function originalLayout(db: Client) {
+      return {
+        schemas: await userSchemas(db),
+        record: (
+          await db.query(
+            "SELECT relname FROM pg_catalog.pg_class WHERE relname=$1",
+            [placementRecord.name],
+          )
+        ).rows,
+        keys: await legacyKeys(db),
+        definitions: await publicDefinitions(db),
+      };
+    }
+
+    async function expectRefused(
+      database: string,
+      mode: "run" | "dry-run",
+      diagnostic: string,
+      runMove?: Move,
+    ) {
+      const directory = join(output, randomUUID());
+      await withDatabase(database, async (observer) => {
+        const before = await originalLayout(observer);
+        expect(before.schemas).toEqual(["public"]);
+        expect(before.record).toEqual([]);
+        const result = execute(mode, database, directory, runMove);
+        if (mode === "dry-run") {
+          await expect(result).rejects.toThrow(diagnostic);
+        } else {
+          expect(await result).toBe(1);
+          expect(await userSchemas(observer)).toEqual(["public"]);
+          expect(
+            await readFile(join(directory, "report.md"), "utf8"),
+          ).toContain(diagnostic);
+        }
+        expect(await originalLayout(observer)).toEqual(before);
+      });
+    }
+
+    describe("Network cursor keys", { timeout: 15_000 }, () => {
+      async function fixture() {
+        const database = await copy(`${prefix}_cursor`);
+        const seeded = await withDatabase(database, seedCursorKeys);
+        const original = await withDatabase(database, (db) =>
+          cursorSnapshot(db, "public"),
+        );
+        return {
+          database,
+          directory: join(output, randomUUID()),
+          original,
+          ...seeded,
+        };
+      }
+
+      it("preserves every other byte of each cursor across the move and way back", async () => {
+        const { database, directory, original, present, markers } =
+          await fixture();
+        const expected = expectedCursorMove(original, present);
+        const outputContainsMarker = (line: string) =>
+          markers.some((marker) => line.includes(marker));
+        let exposed = false;
+        const observeLog = (line: string) => {
+          exposed ||= outputContainsMarker(line);
+        };
+        const options = { observeLog };
+        expect(
+          await execute("run", database, directory, undefined, options),
+        ).toBe(0);
+        await withDatabase(database, async (db) => {
+          expect(
+            isDeepStrictEqual(
+              await cursorSnapshot(db, "shared"),
+              expected.rows,
+            ),
+          ).toBe(true);
+          expect((await savedDelta(db)).keys).toEqual(expected.keys);
+        });
+        expect(await readFile(join(directory, "report.md"), "utf8")).toContain(
+          'Rows and checksum "shared"."sync_metadata" | PASS',
+        );
+        expect(
+          await execute("rollback", database, directory, undefined, options),
+        ).toBe(0);
+        const restored = await withDatabase(database, (db) =>
+          cursorSnapshot(db, "public"),
+        );
+        expect(isDeepStrictEqual(restored, original)).toBe(true);
+        expect(
+          await readFile(join(directory, "rollback-report.md"), "utf8"),
+        ).toContain("## Drift: 0 differences");
+        for (const file of await readdir(directory))
+          observeLog(await readFile(join(directory, file), "utf8"));
+        expect(exposed).toBe(false);
+      });
+
+      it("accepts the recorded checksum change of the renamed cursors", async () => {
+        const { database, directory } = await fixture();
+        const exit = await execute("run", database, directory);
+        const report = await readFile(join(directory, "report.md"), "utf8");
+        expect(
+          report.includes('Rows and checksum "shared"."sync_metadata" | PASS'),
+        ).toBe(true);
+        expect(exit).toBe(0);
+      });
+
+      it("publishes the renamed cursors and placement record at the same commit", async () => {
+        const { database, directory, original, present } = await fixture();
+        const expected = expectedCursorMove(original, present);
+        await withDatabase(database, async (observer) => {
+          await observer.query(
+            "BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY",
+          );
+          const visible = async () =>
+            (
+              await observer.query<{
+                record: boolean;
+                old: boolean;
+                locked: boolean;
+              }>(
+                `SELECT to_regclass($1) IS NOT NULL AS record,
+              EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                WHERE c.relname='sync_metadata' AND n.nspname='public') AS old,
+              EXISTS (SELECT FROM pg_locks l JOIN pg_class c ON c.oid=l.relation
+                WHERE c.relname='sync_metadata' AND l.granted AND l.mode='AccessExclusiveLock'
+                AND l.database=(SELECT oid FROM pg_database WHERE datname=current_database())) AS locked`,
+                [qualified(placementRecord.schema, placementRecord.name)],
+              )
+            ).rows[0];
+          let snapshotAtGate: string | undefined;
+          const inspect: Move = (db, time, mode, log, id, endpoint, gate) =>
+            move(db, time, mode, log, id, endpoint, async (...args) => {
+              await gate!(...args);
+              expect(
+                isDeepStrictEqual(
+                  await cursorSnapshot(db, "shared"),
+                  expected.rows,
+                ),
+              ).toBe(true);
+              expect((await savedDelta(db)).keys).toEqual(expected.keys);
+              expect(await visible()).toEqual({
+                record: false,
+                old: true,
+                locked: true,
+              });
+              snapshotAtGate = (
+                await observer.query<{ snapshot: string }>(
+                  "SELECT pg_catalog.pg_current_snapshot()::text AS snapshot",
+                )
+              ).rows[0].snapshot;
+            });
+          expect(await execute("run", database, directory, inspect)).toBe(0);
+          expect(snapshotAtGate).toBeDefined();
+          // The table lock prevents reading the rows at the gate. Check their committed versions against that snapshot.
+          const visibleAtGate = await observer.query(
+            `SELECT key FROM shared.sync_metadata
+            WHERE key=ANY($1::text[]) AND pg_catalog.pg_visible_in_snapshot(xmin::text::xid8, $2::pg_snapshot)`,
+            [expected.keys.map(({ to }) => to), snapshotAtGate],
+          );
+          expect(visibleAtGate.rows).toEqual([]);
+          expect(await visible()).toEqual({
+            record: true,
+            old: false,
+            locked: false,
+          });
+          expect(
+            isDeepStrictEqual(
+              await cursorSnapshot(observer, "shared"),
+              expected.rows,
+            ),
+          ).toBe(true);
+          expect((await savedDelta(observer)).keys).toEqual(expected.keys);
+          await observer.query("ROLLBACK");
+        });
+      });
+
+      it("rolls back the cursor renames and placement record in a dry run", async () => {
+        const { database, directory, original, present } = await fixture();
+        const expected = expectedCursorMove(original, present);
+        let inspected = false;
+        const inspect: Move = (db, time, ...args) =>
+          move(
+            db,
+            (name, run) =>
+              time(name, async () => {
+                if (name === "Rollback") {
+                  expect(
+                    isDeepStrictEqual(
+                      await cursorSnapshot(db, "shared"),
+                      expected.rows,
+                    ),
+                  ).toBe(true);
+                  expect((await savedDelta(db)).keys).toEqual(expected.keys);
+                  inspected = true;
+                }
+                return run();
+              }),
+            ...args,
+          );
+        await withDatabase(database, async (observer) => {
+          const layout = await originalLayout(observer);
+          expect(await execute("dry-run", database, directory, inspect)).toBe(
+            0,
+          );
+          expect(inspected).toBe(true);
+          expect(await userSchemas(observer)).toEqual(["public"]);
+          expect(await originalLayout(observer)).toEqual(layout);
+          expect(
+            isDeepStrictEqual(
+              await cursorSnapshot(observer, "public"),
+              original,
+            ),
+          ).toBe(true);
+        });
+      });
+
+      const { causes } = interruptionCauses(() => admin, withDatabase);
+      it.each(Object.entries(causes))(
+        "rolls back a forward cursor rename interrupted by %s",
+        async (_name, fault) => {
+          const { database, directory, original } = await fixture();
+          const stage = "Rename Network cursor keys";
+          let interrupted = false;
+          const inject: Move = (db, time, ...args) =>
+            move(
+              db,
+              (name, run) =>
+                time(name, async () => {
+                  if (name === stage) {
+                    interrupted = true;
+                    await fault(db, stage);
+                  }
+                  return run();
+                }),
+              ...args,
+            );
+          await withDatabase(database, async (observer) => {
+            const layout = await originalLayout(observer);
+            expect(await execute("run", database, directory, inject)).toBe(1);
+            expect(interrupted).toBe(true);
+            expect(await userSchemas(observer)).toEqual(["public"]);
+            expect(await originalLayout(observer)).toEqual(layout);
+            expect(
+              isDeepStrictEqual(
+                await cursorSnapshot(observer, "public"),
+                original,
+              ),
+            ).toBe(true);
+          });
+        },
+      );
+
+      describe.each(["run", "dry-run"] as const)("%s", (mode) => {
+        it.each(["equal cursor", "without unique index", "unknown key"])(
+          "refuses an existing Mainnet cursor with %s",
+          async (kind) => {
+            const { database, present } = await fixture();
+            const target =
+              kind === "unknown key"
+                ? "mainnet:anything"
+                : `mainnet:${present[0]}`;
+            await withDatabase(database, async (db) => {
+              if (kind === "without unique index")
+                await db.query("DROP INDEX public.sync_metadata_key_key");
+              await db.query(
+                `INSERT INTO public.sync_metadata (id, key, "cursorId", "lastSyncedAt", "updatedAt")
+                SELECT gen_random_uuid(), $1, "cursorId", "lastSyncedAt", "updatedAt"
+                FROM public.sync_metadata WHERE key=$2`,
+                [target, present[0]],
+              );
+              const before = await cursorSnapshot(db, "public");
+              await expectRefused(database, mode, target);
+              expect(
+                isDeepStrictEqual(await cursorSnapshot(db, "public"), before),
+              ).toBe(true);
+            });
+          },
+        );
+      });
+    });
+
+    const outcomeStage = "Check outcome before commit";
+    function atStage(stage: string, statement: string): Move {
+      return (db, time, ...rest) =>
+        move(
+          db,
+          (name, run) =>
+            time(name, async () => {
+              if (name === stage) await db.query(statement);
+              return run();
+            }),
+          ...rest,
+        );
+    }
+
+    it.each(["run", "dry-run"] as const)(
+      "compares the moved routine body with the assets in %s",
+      async (mode) => {
+        const database = await copy(`${prefix}_asset_body`);
+        await expectRefused(
+          database,
+          mode,
+          "mainnet.history_job_amount(pg_catalog.text)",
+          atStage(
+            "Read final split catalog",
+            "CREATE OR REPLACE FUNCTION mainnet.history_job_amount(job_id text) RETURNS bigint LANGUAGE sql STABLE AS 'SELECT 1::bigint'",
+          ),
+        );
+      },
+      outcomeTimeout,
+    );
+
+    it.each(["run", "dry-run"] as const)(
+      "refuses an enabled event trigger before schema creation in %s",
+      async (mode) => {
+        const database = await copy(`${prefix}_start`);
+        await withDatabase(database, async (db) => {
+          await db.query(`CREATE SEQUENCE information_schema.fixture_progress_count;
+          CREATE FUNCTION information_schema.fixture_progress() RETURNS integer LANGUAGE sql AS
+            'SELECT is_called::integer FROM information_schema.fixture_progress_count';
+          CREATE FUNCTION information_schema.fixture_count_schema() RETURNS event_trigger LANGUAGE plpgsql AS
+            $$ BEGIN PERFORM nextval('information_schema.fixture_progress_count'); END $$;
+          CREATE EVENT TRIGGER fixture_count_schema ON ddl_command_end WHEN TAG IN ('CREATE SCHEMA')
+            EXECUTE FUNCTION information_schema.fixture_count_schema();`);
+          await expectRefused(
+            database,
+            mode,
+            'Enabled event trigger "fixture_count_schema"',
+          );
+          expect(
+            (
+              await db.query(
+                "SELECT information_schema.fixture_progress() AS advanced",
+              )
+            ).rows,
+          ).toEqual([{ advanced: 0 }]);
+        });
+      },
+      outcomeTimeout,
+    );
+
+    describe.each(["run", "dry-run"] as const)(
+      "final outcome in %s",
+      (mode) => {
+        const table = qualified(placementRecord.schema, placementRecord.name);
+        it.each([
+          [
+            "requires the mover's search path",
+            "SET LOCAL search_path TO preprod, shared, public, pg_temp",
+            "Unexpected search path",
+          ],
+          [
+            "requires row security to be disabled",
+            `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
+            "Placement record row security",
+          ],
+          [
+            "requires forced row security to be disabled",
+            `ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
+            "Placement record forced row security",
+          ],
+          [
+            "requires the record to have zero policies",
+            `CREATE POLICY fixture_policy ON ${table} USING (true)`,
+            "Placement record policies",
+          ],
+          [
+            "compares trigger dependencies by schema-qualified identity",
+            `CREATE OR REPLACE TRIGGER calendar_contact_invalidation AFTER INSERT OR UPDATE OR DELETE ON shared.contact
+               FOR EACH ROW EXECUTE FUNCTION shared.invalidate_calendar_for_contact_change();
+             ALTER TRIGGER calendar_contact_invalidation ON shared.contact DEPENDS ON EXTENSION pg_trgm`,
+            "Split outcome differs for triggers: shared.contact.calendar_contact_invalidation",
+          ],
+          [
+            "requires a live payload column",
+            `ALTER TABLE ${table} DROP COLUMN payload`,
+            "Placement record payload",
+          ],
+          [
+            "requires a jsonb payload",
+            `ALTER TABLE ${table} ALTER COLUMN payload TYPE pg_catalog.json USING payload::pg_catalog.json`,
+            "Placement record payload",
+          ],
+          [
+            "requires a non-generated payload",
+            `ALTER TABLE ${table} RENAME COLUMN payload TO stored_payload;
+             ALTER TABLE ${table} ADD COLUMN payload pg_catalog.jsonb GENERATED ALWAYS AS (stored_payload) STORED`,
+            "Placement record payload",
+          ],
+          [
+            "requires the heap access method",
+            `CREATE ACCESS METHOD fixture_heap TYPE TABLE HANDLER pg_catalog.heap_tableam_handler;
+             ALTER TABLE ${table} SET ACCESS METHOD fixture_heap`,
+            "Placement record access method",
+          ],
+          [
+            "requires an ordinary record table",
+            `ALTER TABLE ${table} RENAME TO fixture_record;
+           CREATE VIEW ${table} AS SELECT * FROM public.fixture_record`,
+            "Placement record relation kind",
+          ],
+        ])(
+          "%s",
+          async (_rule, statement, diagnostic) => {
+            const database = await copy(`${prefix}_final`);
+            await expectRefused(
+              database,
+              mode,
+              diagnostic,
+              atStage(outcomeStage, statement),
+            );
+          },
+          outcomeTimeout,
+        );
+      },
+    );
+
+    const helper = "shared.history_task_amount(pg_catalog.text)";
+    it.each(["run", "dry-run"] as const)(
+      "accepts routine grants in byte order in %s",
+      async (mode) => {
+        const database = await copy(`${prefix}_acl`);
+        const assets = await copy(
+          `${prefix}_acl_assets`,
+          decodeURIComponent(base.pathname.slice(1)),
+        );
+        await buildAssetSplit(url(assets));
+        const {
+          rows: [asset],
+        } = await withDatabase(assets, (db) =>
+          db.query<{ ddl: string }>(
+            "SELECT pg_catalog.pg_get_functiondef($1::pg_catalog.regprocedure) AS ddl",
+            [helper],
+          ),
+        );
+
+        const grantees = ["Z", "a"].map(
+          (letter) => `${prefix}_${mode}_${letter}`,
+        );
+        for (const role of grantees) {
+          await admin.query(`CREATE ROLE ${quote(role)}`);
+          roles.add(role);
+        }
+        const grant = (schema: string) =>
+          `GRANT EXECUTE ON FUNCTION ${schema}.history_task_amount(pg_catalog.text) TO ${grantees.map(quote).join(", ")}`;
+        const control = `${prefix}_acl_c`;
+        await admin.query(
+          `CREATE DATABASE ${quote(control)} TEMPLATE template0 LOCALE_PROVIDER libc LOCALE 'C' ENCODING 'UTF8'`,
+        );
+        databases.add(control);
+        const byteOrdered = await withDatabase(control, async (db) => {
+          await db.query(
+            `CREATE SCHEMA shared; SET check_function_bodies TO off; ${asset.ddl}; ${grant("shared")}`,
+          );
+          return (await readAssetOutcome(db)).routines[helper];
+        });
+        const { default: reference } = await import("./split-outcome.json", {
+          with: { type: "json" },
+        });
+        vi.doMock("./split-outcome.json", () => ({
+          default: {
+            ...reference,
+            routines: { ...reference.routines, [helper]: byteOrdered },
+          },
+        }));
+        onTestFinished(() => vi.doUnmock("./split-outcome.json"));
+
+        const directory = join(output, randomUUID());
+        await withDatabase(database, (db) => db.query(grant("public")));
+        expect(await execute(mode, database, directory)).toBe(0);
+        if (mode === "run") await expectPending(database, directory);
+        else
+          expect(await withDatabase(database, userSchemas)).toEqual(["public"]);
+      },
+      30_000,
+    );
+
+    const contactTrigger = "shared.contact.calendar_contact_invalidation";
+    it.each([
+      [
+        "changed routine body",
+        "CREATE OR REPLACE FUNCTION shared.history_task_amount(task_id text) RETURNS bigint LANGUAGE sql STABLE AS 'SELECT 2::bigint'",
+        helper,
+      ],
+      [
+        "missing routine",
+        "DROP FUNCTION shared.history_task_amount(text)",
+        helper,
+      ],
+      [
+        "shared routine",
+        "CREATE FUNCTION shared.fixture_value() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+        "shared.fixture_value()",
+      ],
+      [
+        "public routine",
+        "CREATE FUNCTION public.fixture_value() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+        "public.fixture_value()",
+      ],
+      [
+        "routine overload",
+        "CREATE FUNCTION mainnet.history_job_amount(i integer) RETURNS bigint LANGUAGE sql AS 'SELECT 1::bigint'",
+        "mainnet.history_job_amount(pg_catalog.int4)",
+      ],
+      [
+        "routine property",
+        "ALTER FUNCTION shared.history_task_amount(text) SECURITY DEFINER",
+        helper,
+      ],
+      [
+        "routine grant",
+        `CREATE ROLE ${quote(prefix)}; GRANT EXECUTE ON FUNCTION shared.history_task_amount(text) TO ${quote(prefix)}`,
+        helper,
+      ],
+      [
+        "routine owner",
+        `CREATE ROLE ${quote(prefix)}; ALTER FUNCTION shared.history_task_amount(text) OWNER TO ${quote(prefix)}`,
+        helper,
+      ],
+      [
+        "disabled trigger",
+        "ALTER TABLE shared.contact DISABLE TRIGGER calendar_contact_invalidation",
+        contactTrigger,
+      ],
+      [
+        "trigger binding",
+        `CREATE FUNCTION information_schema.fixture_contact() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END';
+        CREATE OR REPLACE TRIGGER calendar_contact_invalidation AFTER INSERT OR DELETE OR UPDATE ON shared.contact
+        FOR EACH ROW EXECUTE FUNCTION information_schema.fixture_contact()`,
+        contactTrigger,
+      ],
+      [
+        "record trigger",
+        `CREATE TRIGGER fixture_record BEFORE UPDATE ON public.sokosumi_network_placement
+        FOR EACH ROW EXECUTE FUNCTION pg_catalog.suppress_redundant_updates_trigger()`,
+        "public.sokosumi_network_placement.fixture_record",
+      ],
+      [
+        "legacy index",
+        'CREATE UNIQUE INDEX "history_kind_entityId_key" ON shared.history(kind, "entityId")',
+        'Unexpected legacy index "history_kind_entityId_key"',
+      ],
+      [
+        "record contents",
+        `UPDATE public.sokosumi_network_placement SET payload=pg_catalog.jsonb_set(payload,'{delta,functions,0,previous}','"fixture"')`,
+        "Placement record differs",
+      ],
+      [
+        "move marker",
+        "COMMENT ON SCHEMA mainnet IS 'fixture'",
+        "Move marker differs",
+      ],
+      [
+        "holdable cursor",
+        "DECLARE fixture_cursor CURSOR WITH HOLD FOR SELECT 1",
+        'Open holdable cursor "fixture_cursor"',
+      ],
+    ])(
+      "refuses a different split outcome for %s",
+      async (_kind, statement, diagnostic) => {
+        const database = await copy(`${prefix}_outcome`);
+        await expectRefused(
+          database,
+          "run",
+          diagnostic,
+          atStage(outcomeStage, statement),
+        );
+      },
+      outcomeTimeout,
+    );
+
+    it(
+      "refuses a source trigger disabled before the forward",
+      async () => {
+        const database = await copy(`${prefix}_disabled_source`);
+        // Disabled before the move, so the catalog comparison stays equal.
+        // The independent asset split still requires an enabled trigger.
+        await withDatabase(database, (db) =>
+          db.query(
+            "ALTER TABLE public.contact DISABLE TRIGGER calendar_contact_invalidation",
+          ),
+        );
+        await expectRefused(database, "run", contactTrigger);
+      },
+      outcomeTimeout,
+    );
+
+    it(
+      "finishes deferred work before the dry run rolls back",
+      async () => {
+        const database = await copy(`${prefix}_deferred`);
+        await expectRefused(
+          database,
+          "dry-run",
+          "Check outcome before commit: operation failed [23503]",
+          atStage(
+            outcomeStage,
+            `CREATE TEMP TABLE fixture_parent (id integer PRIMARY KEY);
+         CREATE TEMP TABLE fixture_child (id integer REFERENCES fixture_parent DEFERRABLE INITIALLY DEFERRED);
+         INSERT INTO fixture_child VALUES (1)`,
+          ),
+        );
+      },
+      outcomeTimeout,
+    );
+
+    // From the root with NETWORK_REHEARSAL_TEST_DATABASE_URL pointing to a fresh migrated test database:
+    // NETWORK_REHEARSAL_WRITE_OUTCOME=1 HEAVY_RUN_PRIORITY=high ~/.local/bin/heavy-run pnpm --filter @sokosumi/database exec vitest run scripts/network-rehearsal/runner.postgres.test.ts -t "matches the split outcome reference" --maxWorkers=2
+    it(
+      "matches the split outcome reference built from the assets",
+      async () => {
+        const database = await copy(
+          `${prefix}_asset_outcome`,
+          decodeURIComponent(base.pathname.slice(1)),
+        );
+        await buildAssetSplit(url(database));
+        const actual = await withDatabase(database, async (db) => {
+          await db.query("BEGIN READ ONLY");
+          await readSplitCatalog(db);
+          const outcome = await readAssetOutcome(db);
+          await db.query("ROLLBACK");
+          return outcome;
+        });
+        const file = new URL("./split-outcome.json", import.meta.url);
+        const contents = JSON.stringify(actual, null, 2) + "\n";
+        if (process.env.NETWORK_REHEARSAL_WRITE_OUTCOME === "1")
+          await writeFile(file, contents);
+        expect(contents).toBe(await readFile(file, "utf8"));
+      },
+      outcomeTimeout,
+    );
+
     describe("event trigger before applying trigger bodies", () => {
       let database: string;
       let directory: string;
@@ -1467,7 +2133,7 @@ describe.skipIf(!databaseUrl)(
           db,
           (stage, run) =>
             time(stage, async () => {
-              if (stage === "Create schemas")
+              if (stage === "Compare TASK History amounts on today's layout")
                 await withDatabase(database, async (other) => {
                   await other.query(
                     "BEGIN; SET LOCAL lock_timeout='2s'; SET LOCAL search_path TO public",
@@ -1564,6 +2230,7 @@ describe.skipIf(!databaseUrl)(
       const directory = join(output, "clean");
       const baseline = await withDatabase(database, publicDefinitions);
       const keys = await withDatabase(database, legacyKeys);
+      expect(await execute("dry-run", database, directory)).toBe(0);
       const exit = await execute("run", database, directory);
       const firstRun = await expectPending(database, directory);
       await withDatabase(database, async (db) => {
@@ -1635,12 +2302,17 @@ describe.skipIf(!databaseUrl)(
         '"shared"."soko_bot_admin_action"."soko_bot_admin_action_append_only" | Covered: 2/2',
       );
       expect(report).not.toMatch(/NOT CHECKED: No write probe/);
+      expect(report).not.toContain("ticket 54 undecided");
       for (const gate of [
         "Each Network's task_event_charge CHECK accepts only its own tag | PASS",
         "Each Network's soko_bot_delegation_job CHECK accepts only its own tag | PASS",
         "Preprod is empty | PASS",
         "Orphans on catalogued keys | PASS",
+        "Preprod-tagged Soko Bot delegations | PASS",
         "Preprod-tagged Soko Bot schedules | PASS",
+        "Retired link columns absent | PASS",
+        "Crossing keys match the Ticket 54 manifest | PASS",
+        "Native constraint present (manifest asserted before commit)",
       ]) {
         expect(report).toContain(gate);
       }
@@ -1678,9 +2350,12 @@ describe.skipIf(!databaseUrl)(
         ]);
       });
       expect(await execute("rollback", database, directory)).toBe(0);
-      expect(
-        await readFile(join(directory, "rollback-report.md"), "utf8"),
-      ).toContain("## Way back: PASS");
+      const rollbackReport = await readFile(
+        join(directory, "rollback-report.md"),
+        "utf8",
+      );
+      expect(rollbackReport).toContain("## Way back: PASS");
+      expect(rollbackReport).toContain("## Drift: 0 differences");
       expect(
         await readFile(join(directory, "catalog.rollback.json"), "utf8"),
       ).toEqual(await readFile(join(directory, "catalog.before.json"), "utf8"));
@@ -1955,30 +2630,68 @@ describe.skipIf(!databaseUrl)(
       expect(probeKeys(writeProbes())).toEqual(await triggerKeys(database));
     }, 15_000);
 
-    it.each([
+    const triggerInventoryCases = [
       [
         "a trigger without a probe",
-        `CREATE TRIGGER t_extra BEFORE INSERT ON task
-           FOR EACH ROW WHEN (false) EXECUTE FUNCTION public.task_assign_number()`,
+        "shared.task.t_extra",
+        (
+          schema: string,
+        ) => `CREATE TRIGGER t_extra BEFORE INSERT ON ${schema}.task
+           FOR EACH ROW WHEN (false) EXECUTE FUNCTION ${schema}.task_assign_number()`,
         /No probe for "shared"\."task"\."t_extra"/,
       ],
       [
         "a probe without its trigger",
-        "DROP TRIGGER calendar_contact_invalidation ON contact",
+        "shared.contact.calendar_contact_invalidation",
+        (schema: string) =>
+          `DROP TRIGGER calendar_contact_invalidation ON ${schema}.contact`,
         /Probe for a trigger that does not exist: "shared"\."contact"\."calendar_contact_invalidation"/,
       ],
-    ])(
-      "fails the report with %s",
-      async (kind, fault, failure) => {
-        const database = await copy(`${prefix}_${kind.replaceAll(" ", "_")}`);
-        await withDatabase(database, (db) => db.query(fault));
-        const directory = join(output, kind);
-        expect(await execute("run", database, directory)).toBe(1);
-        expect(await readFile(join(directory, "report.md"), "utf8")).toMatch(
-          failure,
+    ] as const;
+
+    it.each(triggerInventoryCases)(
+      "refuses %s before the move commits",
+      async (_kind, key, fault) => {
+        const database = await copy(`${prefix}_trigger_set`);
+        await withDatabase(database, (db) => db.query(fault("public")));
+        await expectRefused(
+          database,
+          "run",
+          `Split outcome differs for triggers: ${key}`,
         );
       },
-      15_000,
+      outcomeTimeout,
+    );
+
+    it.each(triggerInventoryCases)(
+      "reports %s in the committed split",
+      async (_kind, _key, fault, failure) => {
+        const database = await copy(`${prefix}_trigger_smoke`);
+        expect(await execute("run", database, join(output, randomUUID()))).toBe(
+          0,
+        );
+        await withDatabase(database, async (db) => {
+          await db.query(fault("shared"));
+          await db.query("BEGIN READ ONLY");
+          const keys = (await readSplitCatalog(db))
+            .filter((row) => row.kind === "trigger")
+            .map(
+              (row) => qualified(row.schema, row.table) + "." + quote(row.name),
+            );
+          await db.query("ROLLBACK");
+          const { evidence } = await writeSmoke(
+            db,
+            await applicationRoles(db, []),
+          );
+          expect(triggerFiringChecks(keys, evidence)).toContainEqual(
+            expect.objectContaining({
+              pass: false,
+              detail: expect.stringMatching(failure),
+            }),
+          );
+        });
+      },
+      outcomeTimeout,
     );
 
     it("fails a trigger whose WHEN clause the probe values do not meet", async () => {
@@ -2009,10 +2722,9 @@ describe.skipIf(!databaseUrl)(
 
     it("fails a trigger that is disabled", async () => {
       const database = await copy(`${prefix}_disabled`);
-      // Disabled before the move, so the catalog comparison stays equal.
-      await withDatabase(database, (db) =>
+      await beforeSmoke((db) =>
         db.query(
-          "ALTER TABLE contact DISABLE TRIGGER calendar_contact_invalidation",
+          "ALTER TABLE shared.contact DISABLE TRIGGER calendar_contact_invalidation",
         ),
       );
       const directory = join(output, "disabled");
@@ -2322,5 +3034,594 @@ describe.skipIf(!databaseUrl)(
       },
       15_000,
     );
+    describe("Ticket 54 crossing-key assertions", { timeout: 15_000 }, () => {
+      // Multi-database cases copy 3-4 fixtures and run 7-10 refusal passes, which exceeds 15s on slower hosted runners.
+      const multiPassTimeout = 30_000;
+
+      async function publicSnapshot(database: string) {
+        return withDatabase(database, async (db) => {
+          const layout = await originalLayout(db);
+          const { rows } = await db.query<{ name: string }>(`
+            SELECT tablename AS name FROM pg_catalog.pg_tables
+            WHERE schemaname = 'public' ORDER BY tablename COLLATE "C"
+          `);
+          const summaries: Record<string, unknown> = {};
+          for (const { name } of rows) {
+            summaries[name] = await summarizeTable(db, {
+              schema: "public",
+              name,
+            });
+          }
+          return { layout, summaries };
+        });
+      }
+
+      async function expectDirectMoveRefused(
+        database: string,
+        mode: "move" | "dry-run",
+        diagnostic: string | RegExp,
+        stageHook?: { stage: string; sql: string },
+      ) {
+        const before = await publicSnapshot(database);
+        await withDatabase(database, async (db) => {
+          const measure = recordTiming([]);
+          const timed: typeof measure = stageHook
+            ? (name, run) =>
+                measure(name, async () => {
+                  if (name === stageHook.stage) await db.query(stageHook.sql);
+                  return run();
+                })
+            : measure;
+          await expect(
+            move(db, timed, mode, () => {}, randomUUID(), digest(database)),
+          ).rejects.toThrow(diagnostic);
+        });
+        expect(await publicSnapshot(database)).toEqual(before);
+      }
+
+      async function expectPreMoveRefused(
+        database: string,
+        diagnostic: string | RegExp,
+        gateName: string,
+      ) {
+        const before = await publicSnapshot(database);
+        const directory = join(output, randomUUID());
+        expect(await execute("run", database, directory)).toBe(1);
+        const report = await readFile(join(directory, "report.md"), "utf8");
+        expect(report).toContain(`${gateName} | FAIL`);
+        if (typeof diagnostic === "string")
+          expect(report).toContain(diagnostic);
+        else expect(report).toMatch(diagnostic);
+        expect(report).toContain(
+          "Pre-move gates failed. The move did not run.",
+        );
+        expect(await publicSnapshot(database)).toEqual(before);
+      }
+
+      it.each([
+        ["taskEvent", "transactionId"],
+        ["soko_bot_delegation", "jobId"],
+      ] as const)(
+        "refuses retired column %s.%s before and inside the move",
+        async (table, column) => {
+          const database = await copy(`${prefix}_retired_${table}`);
+          await withDatabase(database, (db) =>
+            db.query(
+              `ALTER TABLE public.${quote(table)} ADD COLUMN ${quote(column)} text`,
+            ),
+          );
+          await expectPreMoveRefused(
+            database,
+            `public.${table}.${column}`,
+            "Retired link columns absent",
+          );
+          for (const mode of ["move", "dry-run"] as const) {
+            await expectDirectMoveRefused(
+              database,
+              mode,
+              `shared.${table}.${column}`,
+            );
+          }
+        },
+      );
+
+      it("refuses a Preprod-tagged Soko Bot delegation before and inside the move", async () => {
+        const insertDelegation = (schema: string) =>
+          `INSERT INTO ${qualified(schema, "soko_bot_delegation")}
+            (id, "updatedAt", "turnId", "toolCallId", kind, action, network)
+           VALUES ('00000000-0000-4000-8000-000000000060', now(),
+             '00000000-0000-4000-8000-000000000051', 'fixture-delegation', 'JOB', 'hire', 'preprod')`;
+
+        const preMoveDb = await copy(`${prefix}_preprod_delegation_pre`);
+        await withDatabase(preMoveDb, (db) =>
+          db.query(insertDelegation("public")),
+        );
+        await expectPreMoveRefused(
+          preMoveDb,
+          "preprod_soko_bot_delegations = 1",
+          "Preprod-tagged Soko Bot delegations",
+        );
+
+        const inMoveDb = await copy(`${prefix}_preprod_delegation_in`);
+        for (const mode of ["move", "dry-run"] as const) {
+          await expectDirectMoveRefused(
+            inMoveDb,
+            mode,
+            "Preprod-tagged Soko Bot delegations: Expected zero. preprod_soko_bot_delegations = 1",
+            {
+              stage: "Assert placement and gates before commit",
+              sql: insertDelegation("shared"),
+            },
+          );
+        }
+      });
+
+      const seedChargedFixtureTask = `
+        INSERT INTO public."Transaction"(id, amount, "userId", "updatedAt")
+          VALUES ('fixture-task-debit', -25, 'fixture-user', now()),
+                 ('fixture-task-credit', 10, 'fixture-user', now());
+        INSERT INTO public."taskEvent"(id, "updatedAt", "taskId", network)
+          VALUES ('fixture-task-event-debit', now(), 'fixture-task', 'mainnet'),
+                 ('fixture-task-event-credit', now(), 'fixture-task', 'mainnet');
+        INSERT INTO public.task_event_charge("taskEventId", network, "transactionId")
+          VALUES ('fixture-task-event-debit', 'mainnet', 'fixture-task-debit'),
+                 ('fixture-task-event-credit', 'mainnet', 'fixture-task-credit');
+        INSERT INTO public."taskEvent"(id, "updatedAt", "taskId", cents)
+          VALUES ('fixture-task-event-unlinked', now(), 'fixture-task', 100);
+        INSERT INTO public.task(id, "updatedAt", name, "workspaceId")
+          VALUES ('fixture-task-uncharged', now(), 'Uncharged', '00000000-0000-4000-8000-000000000040');
+      `;
+
+      it("passes TASK History amounts on both layouts, records timings, and leaves the way back untouched", async () => {
+        const database = await copy(`${prefix}_task_history_clean`);
+        await withDatabase(database, (db) => db.query(seedChargedFixtureTask));
+        expect(
+          await execute("dry-run", database, join(output, randomUUID())),
+        ).toBe(0);
+        const directory = join(output, randomUUID());
+        expect(await execute("run", database, directory)).toBe(0);
+        const report = await readFile(join(directory, "report.md"), "utf8");
+        expect(report).toContain(
+          "TASK History amounts (public) | PASS | Expected zero. task_history_rows_differing = 0",
+        );
+        expect(report).toContain(
+          "TASK History amounts (mainnet) | PASS | Expected zero. task_history_rows_differing = 0",
+        );
+        const timingsSection = report
+          .split("## Phase timings")[1]
+          ?.split("\n## ")[0];
+        expect(timingsSection).toContain(
+          "Compare TASK History amounts on today's layout",
+        );
+        expect(timingsSection).toContain(
+          "Compare TASK History amounts on Mainnet's schema",
+        );
+        expect(report).toContain(
+          "Ticket 18 baseline registration and three-schema Prisma drift (network-deploy, after the move).",
+        );
+        expect(report).not.toContain("Ticket 33");
+
+        const amounts = await withDatabase(database, async (db) => {
+          const { rows } = await db.query<{
+            entityId: string;
+            amount: string | null;
+          }>(
+            `SELECT "entityId", amount::text FROM shared.history
+             WHERE kind = 'TASK' AND "entityId" IN ('fixture-task', 'fixture-task-uncharged')
+             ORDER BY "entityId"`,
+          );
+          return rows;
+        });
+        expect(amounts).toEqual([
+          { entityId: "fixture-task", amount: "25" },
+          { entityId: "fixture-task-uncharged", amount: "0" },
+        ]);
+        expect(BigInt(amounts[0].amount ?? "0")).toBeGreaterThan(0n);
+
+        expect(await execute("rollback", database, directory)).toBe(0);
+        const rollbackReport = await readFile(
+          join(directory, "rollback-report.md"),
+          "utf8",
+        );
+        expect(rollbackReport).not.toContain("TASK History amounts");
+        expect(rollbackReport).not.toContain("Compare TASK History amounts");
+      });
+
+      it.each([
+        [
+          "differing stored amount",
+          true,
+          `UPDATE public.history SET amount = amount + 1 WHERE kind = 'TASK' AND "entityId" = 'fixture-task'`,
+        ],
+        [
+          "NULL stored amount",
+          false,
+          `UPDATE public.history SET amount = NULL WHERE kind = 'TASK' AND "entityId" = 'fixture-task'`,
+        ],
+        [
+          "TASK row without a link and a nonzero amount",
+          false,
+          `UPDATE public.history SET amount = 5 WHERE kind = 'TASK' AND "entityId" = 'fixture-task'`,
+        ],
+      ] as const)(
+        "refuses a %s before the move and in dry-run with state unchanged",
+        async (label, seedCharge, corruptSql) => {
+          const slug = label.replaceAll(/\W+/g, "_").toLowerCase();
+          const database = await copy(`${prefix}_task_history_pre_${slug}`);
+          await withDatabase(database, async (db) => {
+            if (seedCharge) await db.query(seedChargedFixtureTask);
+            await db.query(corruptSql);
+          });
+          await expectPreMoveRefused(
+            database,
+            /task_history_rows_differing = [1-9]/,
+            "TASK History amounts (public)",
+          );
+          const beforeDryRun = await publicSnapshot(database);
+          await expect(
+            execute("dry-run", database, join(output, randomUUID())),
+          ).rejects.toThrow(
+            /TASK History amounts \(public\): Expected zero\. task_history_rows_differing = [1-9]/,
+          );
+          expect(await publicSnapshot(database)).toEqual(beforeDryRun);
+          for (const mode of ["move", "dry-run"] as const) {
+            await expectDirectMoveRefused(
+              database,
+              mode,
+              /TASK History amounts \(public\): Expected zero\. task_history_rows_differing = [1-9]/,
+            );
+          }
+        },
+      );
+
+      it.each([
+        [
+          "differing stored amount",
+          true,
+          `UPDATE shared.history SET amount = amount + 1 WHERE kind = 'TASK' AND "entityId" = 'fixture-task'`,
+        ],
+        [
+          "NULL stored amount",
+          false,
+          `UPDATE shared.history SET amount = NULL WHERE kind = 'TASK' AND "entityId" = 'fixture-task'`,
+        ],
+        [
+          "TASK row without a link and a nonzero amount",
+          false,
+          `UPDATE shared.history SET amount = 5 WHERE kind = 'TASK' AND "entityId" = 'fixture-task'`,
+        ],
+      ] as const)(
+        "refuses a %s on Mainnet's schema before commit with state unchanged",
+        async (label, seedCharge, corruptSql) => {
+          const slug = label.replaceAll(/\W+/g, "_").toLowerCase();
+          const database = await copy(`${prefix}_task_history_in_${slug}`);
+          if (seedCharge) {
+            await withDatabase(database, (db) =>
+              db.query(seedChargedFixtureTask),
+            );
+          }
+          for (const mode of ["move", "dry-run"] as const) {
+            await expectDirectMoveRefused(
+              database,
+              mode,
+              /TASK History amounts \(mainnet\): Expected zero\. task_history_rows_differing = [1-9]/,
+              {
+                stage: "Compare TASK History amounts on Mainnet's schema",
+                sql: corruptSql,
+              },
+            );
+          }
+        },
+      );
+
+      it(
+        "refuses a missing crossing foreign key before and inside the move",
+        async () => {
+          const droppedBefore = await copy(`${prefix}_missing_fk_pre`);
+          await withDatabase(droppedBefore, (db) =>
+            db.query(
+              'ALTER TABLE public."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey"',
+            ),
+          );
+          await expectPreMoveRefused(
+            droppedBefore,
+            "Missing crossing foreign key shared.jobShare(jobId) -> mainnet.Job.",
+            "Crossing keys match the Ticket 54 manifest",
+          );
+          for (const mode of ["move", "dry-run"] as const) {
+            await expectDirectMoveRefused(
+              droppedBefore,
+              mode,
+              "Missing crossing foreign key shared.jobShare(jobId) -> mainnet.Job.",
+            );
+          }
+
+          for (const schema of ["mainnet", "preprod"] as const) {
+            const database = await copy(`${prefix}_missing_fk_${schema}`);
+            for (const mode of ["run", "dry-run"] as const) {
+              const before = await publicSnapshot(database);
+              await expectRefused(
+                database,
+                mode,
+                `Missing crossing foreign key ${schema}.Job(taskId) -> shared.task.`,
+                atStage(
+                  "Read final split catalog",
+                  `ALTER TABLE ${schema}."Job" DROP CONSTRAINT "Job_taskId_fkey"`,
+                ),
+              );
+              expect(await publicSnapshot(database)).toEqual(before);
+            }
+          }
+        },
+        multiPassTimeout,
+      );
+
+      it.each(["run", "dry-run"] as const)(
+        "refuses an unexpected shared -> preprod foreign key in %s",
+        async (mode) => {
+          const database = await copy(`${prefix}_shared_preprod_${mode}`);
+          const before = await publicSnapshot(database);
+          await expectRefused(
+            database,
+            mode,
+            "Unexpected crossing foreign key shared.competitor_check(transactionId) -> preprod.Transaction.",
+            atStage(
+              "Read final split catalog",
+              'ALTER TABLE shared.competitor_check ADD CONSTRAINT fixture_preprod_fk FOREIGN KEY ("transactionId") REFERENCES preprod."Transaction"(id)',
+            ),
+          );
+          expect(await publicSnapshot(database)).toEqual(before);
+        },
+      );
+
+      it.each([
+        [
+          "child",
+          `ALTER TABLE public.coworker_usage DROP CONSTRAINT "coworker_usage_coworkerId_fkey";
+           ALTER TABLE public.soko_bot_usage ADD COLUMN "coworkerId" text;
+           ALTER TABLE public.soko_bot_usage ADD CONSTRAINT "coworker_usage_coworkerId_fkey"
+             FOREIGN KEY ("coworkerId") REFERENCES public.coworker(id)
+             ON DELETE CASCADE ON UPDATE CASCADE`,
+          "Unexpected crossing foreign key mainnet.soko_bot_usage(coworkerId) -> shared.coworker.",
+        ],
+        [
+          "sourceColumns",
+          `DELETE FROM public.coworker_usage;
+           ALTER TABLE public.coworker_usage DROP CONSTRAINT "coworker_usage_userId_fkey";
+           ALTER TABLE public.coworker_usage ADD CONSTRAINT "coworker_usage_userId_fkey"
+             FOREIGN KEY ("referenceId") REFERENCES public."user"(id)
+             ON DELETE CASCADE ON UPDATE CASCADE`,
+          "Unexpected crossing foreign key mainnet.coworker_usage(referenceId) -> shared.user.",
+        ],
+        [
+          "parent",
+          `DELETE FROM public.coworker_usage;
+           ALTER TABLE public.coworker_usage DROP CONSTRAINT "coworker_usage_userId_fkey";
+           ALTER TABLE public.coworker_usage ADD CONSTRAINT "coworker_usage_userId_fkey"
+             FOREIGN KEY ("userId") REFERENCES public."organization"(id)
+             ON DELETE CASCADE ON UPDATE CASCADE`,
+          "Unexpected crossing foreign key mainnet.coworker_usage(userId) -> shared.organization.",
+        ],
+        [
+          "targetColumns",
+          `DELETE FROM public.coworker_usage;
+           ALTER TABLE public.coworker_usage DROP CONSTRAINT "coworker_usage_userId_fkey";
+           ALTER TABLE public.coworker_usage ADD CONSTRAINT "coworker_usage_userId_fkey"
+             FOREIGN KEY ("userId") REFERENCES public."user"(email)
+             ON DELETE CASCADE ON UPDATE CASCADE`,
+          "Crossing foreign key mainnet.coworker_usage(userId) -> shared.user targetColumns differs",
+        ],
+        [
+          "onDelete",
+          `ALTER TABLE public."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey";
+           ALTER TABLE public."jobShare" ADD CONSTRAINT "jobShare_jobId_fkey"
+             FOREIGN KEY ("jobId") REFERENCES public."Job"(id)
+             ON DELETE RESTRICT ON UPDATE CASCADE`,
+          "Crossing foreign key shared.jobShare(jobId) -> mainnet.Job onDelete differs",
+        ],
+        [
+          "onUpdate",
+          `ALTER TABLE public."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey";
+           ALTER TABLE public."jobShare" ADD CONSTRAINT "jobShare_jobId_fkey"
+             FOREIGN KEY ("jobId") REFERENCES public."Job"(id)
+             ON DELETE CASCADE ON UPDATE RESTRICT`,
+          "Crossing foreign key shared.jobShare(jobId) -> mainnet.Job onUpdate differs",
+        ],
+      ] as const)(
+        "refuses a crossing foreign key with an altered %s",
+        async (field, sql, diagnostic) => {
+          const database = await copy(`${prefix}_altered_${field}`);
+          await withDatabase(database, (db) => db.query(sql));
+          await expectPreMoveRefused(
+            database,
+            diagnostic,
+            "Crossing keys match the Ticket 54 manifest",
+          );
+          for (const mode of ["move", "dry-run"] as const) {
+            await expectDirectMoveRefused(database, mode, diagnostic);
+          }
+        },
+      );
+
+      it(
+        "refuses a NOT VALID or PG 18 NOT ENFORCED crossing foreign key",
+        async () => {
+          const versionNum = await withDatabase(template, async (db) => {
+            const { rows } = await db.query<{ server_version_num: string }>(
+              "SHOW server_version_num",
+            );
+            return Number(rows[0].server_version_num);
+          });
+          const modifiers =
+            versionNum >= 180000
+              ? (["NOT VALID", "NOT ENFORCED"] as const)
+              : (["NOT VALID"] as const);
+          for (const modifier of modifiers) {
+            const suffix = modifier.toLowerCase().replaceAll(" ", "_");
+            const preDb = await copy(`${prefix}_fk_${suffix}_pre`);
+            await withDatabase(preDb, (db) =>
+              db.query(`
+                ALTER TABLE public."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey";
+                ALTER TABLE public."jobShare" ADD CONSTRAINT "jobShare_jobId_fkey"
+                  FOREIGN KEY ("jobId") REFERENCES public."Job"(id)
+                  ON DELETE CASCADE ON UPDATE CASCADE ${modifier}
+              `),
+            );
+            await expectPreMoveRefused(
+              preDb,
+              "invalid_keys = 1",
+              "Native foreign key validation",
+            );
+            for (const mode of ["move", "dry-run"] as const) {
+              await expectDirectMoveRefused(
+                preDb,
+                mode,
+                "Native foreign key validation: Expected zero. invalid_keys = 1",
+              );
+            }
+
+            const lateDb = await copy(`${prefix}_fk_${suffix}_late`);
+            for (const mode of ["run", "dry-run"] as const) {
+              const before = await publicSnapshot(lateDb);
+              await expectRefused(
+                lateDb,
+                mode,
+                "Crossing foreign key shared.jobShare(jobId) -> mainnet.Job is not validated.",
+                atStage(
+                  "Read final split catalog",
+                  `ALTER TABLE shared."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey";
+                   ALTER TABLE shared."jobShare" ADD CONSTRAINT "jobShare_jobId_fkey"
+                     FOREIGN KEY ("jobId") REFERENCES mainnet."Job"(id)
+                     ON DELETE CASCADE ON UPDATE CASCADE ${modifier}`,
+                ),
+              );
+              expect(await publicSnapshot(lateDb)).toEqual(before);
+            }
+          }
+        },
+        multiPassTimeout,
+      );
+    });
+
+    describe("lock evidence", { timeout: 15_000 }, () => {
+      it("writes all lock observations to locks.json, ranks AccessExclusiveLock first in the report, and keeps dry-run fileless", async () => {
+        const database = await copy(`${prefix}_lock_evidence`);
+        const dryRunDir = join(output, randomUUID());
+        expect(await execute("dry-run", database, dryRunDir)).toBe(0);
+        await expect(readdir(dryRunDir)).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+
+        const directory = join(output, randomUUID());
+        const runMove: Move = (db, time, ...rest) =>
+          move(
+            db,
+            (name, run) =>
+              time(name, async () => {
+                if (name === "Create schemas" || name === "Commit")
+                  await samplerPolled(admin, database);
+                return run();
+              }),
+            ...rest,
+          );
+        expect(await execute("run", database, directory, runMove)).toBe(0);
+
+        const report = await readFile(join(directory, "report.md"), "utf8");
+        const lockSection = report
+          .split("## Longest observed locks")[1]
+          ?.split("\n## ")[0];
+        expect(lockSection).toContain("`locks.json`");
+        const tableRows = lockTableRows(report);
+        expect(tableRows).toHaveLength(10);
+
+        const rawLocks = await readFile(join(directory, "locks.json"), "utf8");
+        expect(rawLocks).not.toContain(base.password);
+        expect(rawLocks).not.toContain("fixture@example.invalid");
+        const locks = JSON.parse(rawLocks) as RecordedLockObservation[];
+        expect(Array.isArray(locks)).toBe(true);
+        expect(locks.length).toBeGreaterThan(tableRows.length);
+        for (const row of locks) {
+          expect(Object.keys(row).toSorted()).toEqual([
+            "first",
+            "granted",
+            "key",
+            "last",
+            "mode",
+            "relation",
+            "samples",
+            "wait_event",
+          ]);
+          expect(typeof row.key).toBe("string");
+          expect(typeof row.relation).toBe("string");
+          expect(typeof row.mode).toBe("string");
+          expect(typeof row.granted).toBe("boolean");
+          expect(
+            row.wait_event === null || typeof row.wait_event === "string",
+          ).toBe(true);
+          expect(typeof row.first).toBe("number");
+          expect(typeof row.last).toBe("number");
+          expect(typeof row.samples).toBe("number");
+        }
+
+        const accessExclusive = locks.filter(
+          (row) => row.mode === "AccessExclusiveLock",
+        );
+        expect(accessExclusive.length).toBeGreaterThan(0);
+        const longestExclusive = Math.max(
+          ...accessExclusive.map((row) => row.last - row.first),
+        );
+        const longerShare = locks.filter(
+          (row) =>
+            row.mode === "AccessShareLock" &&
+            row.last - row.first > longestExclusive,
+        );
+        expect(longerShare.length).toBeGreaterThan(tableRows.length);
+        expect(
+          tableRows.some(([, mode]) => mode === "AccessExclusiveLock"),
+        ).toBe(true);
+        expect(tableRows).toEqual(
+          locks
+            .toSorted(
+              (a, b) =>
+                Number(b.mode === "AccessExclusiveLock") -
+                  Number(a.mode === "AccessExclusiveLock") ||
+                b.last - b.first - (a.last - a.first),
+            )
+            .slice(0, 10)
+            .map((row) => [
+              row.relation,
+              row.mode,
+              row.granted ? "held" : `waiting (${row.wait_event ?? "sampled"})`,
+              (row.last - row.first).toFixed(1),
+              String(row.samples),
+            ]),
+        );
+      });
+
+      it("writes locks.json even when the run fails before commit", async () => {
+        const database = await copy(`${prefix}_lock_evidence_fail`);
+        const directory = join(output, randomUUID());
+        const runMove: Move = (db, time, ...rest) =>
+          move(
+            db,
+            (name, run) =>
+              time(name, async () => {
+                if (name === "Create schemas") {
+                  await samplerPolled(admin, database);
+                  await db.query("SELECT 1 / 0");
+                }
+                return run();
+              }),
+            ...rest,
+          );
+        expect(await execute("run", database, directory, runMove)).toBe(1);
+        const report = await readFile(join(directory, "report.md"), "utf8");
+        expect(report).toContain("`locks.json`");
+        const locks = JSON.parse(
+          await readFile(join(directory, "locks.json"), "utf8"),
+        ) as RecordedLockObservation[];
+        expect(locks.length).toBeGreaterThan(0);
+      });
+    });
   },
 );

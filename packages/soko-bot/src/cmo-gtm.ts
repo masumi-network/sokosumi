@@ -278,27 +278,3 @@ export function cmoGtmChannelTierGuidance(input: {
   if (!tier) return "";
   return `Channel ${normalizeCmoChannelKey(input.channel)} (${tier}): ${TIER_GUIDANCE[tier]}`;
 }
-
-/**
- * Builds deterministic GTM buyer-fit and channel-tier guidance for month
- * copywriting (gated on `version.gtmChannelWeighting`).
- */
-export function cmoGtmWriterGuidance(input: {
-  gtmModel?: CmoGtmModel | null;
-  channel: string;
-  role?: string | null;
-}): string {
-  const tierLine = cmoGtmChannelTierGuidance(input);
-  if (!input.gtmModel && !tierLine) return "";
-  const lines: string[] = [];
-  if (input.gtmModel) {
-    const map = CMO_GTM_CHANNEL_TIERS[input.gtmModel];
-    lines.push(
-      `Business model (${input.gtmModel}, ${map.label}): ${map.writerGuidance}`,
-    );
-  }
-  if (tierLine) {
-    lines.push(tierLine);
-  }
-  return lines.join("\n");
-}

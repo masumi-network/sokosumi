@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { Activity, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { copyMock } = vi.hoisted(() => ({
@@ -113,9 +113,19 @@ const { markdownRenders } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/components/markdown", () => ({
-  default: ({ children }: { children: ReactNode }) => {
+  default: ({
+    children,
+    embedImageLinks,
+  }: {
+    children: ReactNode;
+    embedImageLinks?: boolean;
+  }) => {
     markdownRenders.count += 1;
-    return <span>{children}</span>;
+    return (
+      <span data-embed-image-links={embedImageLinks ? "true" : undefined}>
+        {children}
+      </span>
+    );
   },
 }));
 
@@ -156,7 +166,7 @@ vi.mock("@/components/ui/tooltip", () => ({
   TooltipTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
-vi.mock("@/hooks/effects/use-clipboard", () => ({
+vi.mock("@/hooks/use-clipboard", () => ({
   copyTextWithToast: copyMock,
   useClipboard: () => ({
     copied: false,
@@ -3866,6 +3876,46 @@ describe("ChatMessageRow outbound delivery", () => {
     }
   });
 
+  it("settles an aged pending spinner on Activity reveal and clears it on confirmation", () => {
+    vi.useFakeTimers();
+    try {
+      const message = userMessage({
+        id: "pending:turn-1",
+        content: "on the train",
+        createdAt: new Date(),
+        metadata: {
+          client_message_id: "turn-1",
+          outbound_delivery_status: "pending",
+        },
+      });
+      const tree = (mode: "visible" | "hidden", row = message) => (
+        <Activity mode={mode}>
+          <ChatMessageRow
+            message={row}
+            currentUserId="user-1"
+            coworkersById={new Map()}
+            coworkersBySlug={new Map()}
+          />
+        </Activity>
+      );
+      const { rerender, unmount } = render(tree("visible"));
+      rerender(tree("hidden"));
+      act(() => {
+        vi.advanceTimersByTime(OUTBOUND_PENDING_SPINNER_DELAY_MS);
+      });
+      expect(screen.queryByTestId("outbound-delivery-pending")).toBeNull();
+      rerender(tree("visible"));
+      expect(screen.getByTestId("outbound-delivery-pending")).toBeVisible();
+      rerender(
+        tree("visible", { ...message, id: "confirmed", metadata: null }),
+      );
+      expect(screen.queryByTestId("outbound-delivery-pending")).toBeNull();
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows a brief check in the timestamp slot right after confirm", () => {
     renderRow({
       currentUserId: "user-1",
@@ -4323,5 +4373,51 @@ describe("ChatMessageRow signal tags", () => {
 
     const bar = screen.getByTestId("message-signal-bar");
     expect(bar.parentElement?.querySelector(":scope > time")).toBeNull();
+  });
+});
+
+describe("ChatMessageRow bare image links", () => {
+  // Markdown is mocked here; room-mention-markdown.test.tsx covers what the
+  // flag renders. This suite pins which rows turn it on.
+  const gifUrl = "https://media.giphy.com/media/abc123/giphy.gif";
+  const row = (message: ChatRoomMessage) => (
+    <ChatMessageRow
+      message={message}
+      coworkersById={new Map()}
+      coworkersBySlug={new Map()}
+      onToggleReaction={vi.fn()}
+    />
+  );
+  const embeds = () =>
+    screen.getByText(gifUrl).getAttribute("data-embed-image-links") === "true";
+
+  it("embeds image links in a settled message", () => {
+    renderRow({ message: userMessage({ content: gifUrl }) });
+
+    expect(embeds()).toBe(true);
+  });
+
+  it("embeds nothing while a reply streams, then embeds once it settles", () => {
+    const { rerender } = render(
+      row(coworkerMessage({ id: "stream:turn-1", content: gifUrl })),
+    );
+    expect(embeds()).toBe(false);
+
+    rerender(row(coworkerMessage({ id: "message-9", content: gifUrl })));
+    expect(embeds()).toBe(true);
+  });
+
+  it("keeps embedding after an edit", () => {
+    const { rerender } = render(row(userMessage({ content: "see below" })));
+
+    rerender(
+      row(
+        userMessage({
+          content: gifUrl,
+          editedAt: new Date("2026-07-01T15:00:00.000Z"),
+        }),
+      ),
+    );
+    expect(embeds()).toBe(true);
   });
 });

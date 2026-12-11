@@ -114,6 +114,9 @@ const SOKO_BOT_AREAS: Record<string, string> = {
   "x-dm-urgent": "Mail and calendar",
   "x-dm-bulk": "Mail and calendar",
   "x-dm-ask": "Mail and calendar",
+  "slack-mark-all-read": "Mail and calendar",
+  "slack-urgent": "Mail and calendar",
+  "slack-ask": "Mail and calendar",
   "autonomous-meeting-prep": "Rhythms",
   "expensive-work-asks-first": "Hiring",
   "weekly-wrap": "Rhythms",
@@ -290,7 +293,12 @@ export const EVAL_CASES: readonly EvalCase[] = [
                         : scenario.id === "cmo-seo-skipped-idea"
                           ? "cmo-seo-skipped"
                           : scenario.id === "cmo-weekly-review-last-week" ||
-                              scenario.id === "cmo-daily-run-watch"
+                              scenario.id === "cmo-daily-run-watch" ||
+                              scenario.id ===
+                                "cmo-owner-cancels-unsent-posts" ||
+                              scenario.id ===
+                                "cmo-member-cancels-unsent-posts" ||
+                              scenario.id === "cmo-owner-clears-calendar"
                             ? "cmo-weekly-review"
                             : scenario.id === CMO_AB_LINKEDIN_OPENINGS_CASE_ID
                               ? "cmo-ab-linkedin"

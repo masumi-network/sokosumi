@@ -13,6 +13,10 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
+import {
+  SEGMENTED_CONTROL_CLASS_NAME,
+  SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+} from "@/components/ui/segmented-control-classes";
 import { useAbortController } from "@/hooks/effects/use-abort-controller";
 import {
   useSeoResultFormatter,
@@ -20,9 +24,18 @@ import {
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import {
+  SEO_MAP_BANDS,
+  SEO_MAP_MODES,
   SEO_MAP_RADIUS,
   type SeoKeywordPoint,
-  seoKeywordMap,
+  type SeoMapMode,
+  seoMapCardPosition,
+  seoMapDotFillClass,
+  seoMapKeyAction,
+  seoMapLegendItems,
+  seoMapViewModel,
+  seoMapVisibleLines,
+  seoMapZoomCenter,
   seoNearestPoint,
 } from "./seo-keyword-map-model";
 import { SeoKeywordMapPopover } from "./seo-keyword-map-popover";
@@ -36,7 +49,9 @@ import {
   SEO_DIFFICULTY_MEDIUM_FROM,
   type SeoKeywordGroup,
 } from "./seo-keyword-rows-model";
-import { assessKeywordIdeas, priorityFirst } from "./seo-keyword-shortlist";
+import { priorityFirst } from "./seo-keyword-shortlist";
+import { normalizeQuery } from "./seo-search-model";
+import { useSeasonalClock } from "./seo-seasonal-ideas-model";
 import { SeoFoldSummary } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -50,15 +65,8 @@ const PAD = 12;
 const MINOR_FROM = 2;
 /** The plot height: one class for the axis column and the frame, so the labels stand on their lines. */
 const PLOT_HEIGHT = "h-44 sm:h-52";
-/** The three bands of the Difficulty column, with the place of their word on the axis. */
-const BANDS = [
-  { band: "easy", middle: SEO_DIFFICULTY_MEDIUM_FROM / 2 },
-  {
-    band: "medium",
-    middle: (SEO_DIFFICULTY_MEDIUM_FROM + SEO_DIFFICULTY_HARD_FROM) / 2,
-  },
-  { band: "hard", middle: (SEO_DIFFICULTY_HARD_FROM + 100) / 2 },
-] as const;
+/** Diameter in px for quiet comparison dots, keeping recommended and seasonal diamonds visually dominant. */
+const COMPACT_DOT_SIZE = 6;
 
 /**
  * Searches a month against keyword difficulty: a keyword high and to the left is worth the most work.
@@ -70,9 +78,11 @@ const BANDS = [
 export function SeoKeywordMap({
   groups,
   model,
+  hideTable = false,
 }: {
   groups: { checked: SeoKeywordGroup[]; ideas: SeoKeywordGroup[] };
   model: SeoWorkspaceModel;
+  hideTable?: boolean;
 }) {
   const t = useTranslations("App.Seo.keywords");
   const result = useSeoResultTranslations("App.Seo.keywords");
@@ -108,17 +118,28 @@ export function SeoKeywordMap({
       setOpenId(null);
     }
   }
-  const assessments = useMemo(
-    () => assessKeywordIdeas(groups.ideas),
-    [groups.ideas],
+  const now = useSeasonalClock(Boolean(model.data.seasonalIdeas?.length));
+  const [mode, setMode] = useState<SeoMapMode>("compare");
+  const viewModel = useMemo(
+    () => seoMapViewModel(groups, model.data.seasonalIdeas, now, mode),
+    [groups, model.data.seasonalIdeas, now, mode],
   );
-  const map = useMemo(() => seoKeywordMap(groups), [groups]);
-  if (!map) {
+  if (!viewModel) {
     // Too few keywords for a map: an open keyword closes, and does not open again when the map is back.
     if (openId) setOpenId(null);
     return null;
   }
-  const { points, ticks, minorTicks } = map;
+  const {
+    map: { points, ticks, minorTicks },
+    assessments,
+    seasonalKeywords,
+    canCompare,
+    totalPlottableIdeas,
+    effectiveMode,
+    legend,
+    hasChecked,
+    leadIdea,
+  } = viewModel;
   const { k, x: panX, y: panY } = transform;
   const measured = size.width > 0 && size.height > 0;
   // Map units, 0 to 100, to px of the zoomed frame.
@@ -127,41 +148,21 @@ export function SeoKeywordMap({
   const toY = (value: number) =>
     (PAD + (value / 100) * (size.height - 2 * PAD)) * k + panY;
   const inX = (px: number) => px >= 0 && px <= size.width;
-  const inY = (px: number) => px >= 0 && px <= size.height;
   // The buttons and keys zoom around the middle of the dots, so a zoom in keeps them in view.
-  const middleOf = (
-    values: number[],
-    to: (value: number) => number,
-    max: number,
-  ) =>
-    Math.min(
-      Math.max(to((Math.min(...values) + Math.max(...values)) / 2), 0),
-      max,
-    );
   const zoomAt = (factor: number | null) =>
     zoomBy(
       factor,
-      measured
-        ? [
-            middleOf(
-              points.map((point) => point.x),
-              toX,
-              size.width,
-            ),
-            middleOf(
-              points.map((point) => point.y),
-              toY,
-              size.height,
-            ),
-          ]
-        : undefined,
+      measured ? seoMapZoomCenter(points, toX, toY, size) : undefined,
     );
-  const lines = [
-    ...ticks.map((tick) => ({ ...tick, minor: false })),
-    ...(k >= MINOR_FROM
-      ? minorTicks.map((tick) => ({ ...tick, minor: true }))
-      : []),
-  ].filter((tick) => !measured || inY(toY(tick.y)));
+  const lines = seoMapVisibleLines(
+    ticks,
+    minorTicks,
+    k,
+    MINOR_FROM,
+    measured,
+    toY,
+    size.height,
+  );
   const found = points.findIndex((point) => point.group.lead.id === activeId);
   const active = found < 0 ? null : found;
   const setActive = (index: number | null) =>
@@ -176,13 +177,19 @@ export function SeoKeywordMap({
         : null;
   const assessmentOf = (point: SeoKeywordPoint) =>
     point.checked ? undefined : assessments.get(point.group.lead.id);
+  const seasonalOf = (point: SeoKeywordPoint) =>
+    !point.checked &&
+    seasonalKeywords.has(normalizeQuery(point.group.lead.keyword));
   const reasonOf = (point: SeoKeywordPoint) =>
     assessmentOf(point)?.reason === "priority";
   const reasonText = (point: SeoKeywordPoint) =>
     reasonOf(point) ? result("shortlist.label") : null;
-  const leadIdea = points
-    .filter(reasonOf)
-    .toSorted((a, b) => priorityFirst(assessmentOf(a), assessmentOf(b)))[0];
+  const legendItems =
+    legend.recommended > 0 ||
+    legend.seasonal > 0 ||
+    (!hasChecked && legend.otherShown > 0)
+      ? seoMapLegendItems(legend)
+      : [];
   const details = (point: SeoKeywordPoint) => [
     // Said in words too: the ring of an idea is not the only sign.
     ...(point.checked ? [] : [reasonText(point) ?? result("map.idea")]),
@@ -230,28 +237,17 @@ export function SeoKeywordMap({
     setHovered(nearest !== null);
   }
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === "Escape") return setActive(null);
-    if ((event.key === "Enter" || event.key === " ") && active !== null) {
-      event.preventDefault();
-      return openKeyword(points[active]?.group.lead.id ?? null);
-    }
     // Ctrl or Cmd with + or - is the zoom of the page: keep it for readers who need it.
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const factor = { "+": 2, "=": 2, "-": 0.5, "0": null }[event.key];
-    if (factor !== undefined) {
-      event.preventDefault();
-      return zoomAt(factor);
-    }
-    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-    if (step === undefined) return;
+    const action = seoMapKeyAction(event, active, points.length);
+    if (!action) return;
+    if (action.kind === "clear") return setActive(null);
     event.preventDefault();
+    if (action.kind === "open") {
+      return openKeyword(points[active!]?.group.lead.id ?? null);
+    }
+    if (action.kind === "zoom") return zoomAt(action.factor);
     setKeyed(true);
-    setActive(
-      Math.min(
-        Math.max((active ?? (step > 0 ? -1 : points.length)) + step, 0),
-        points.length - 1,
-      ),
-    );
+    setActive(action.next);
   }
   const zoomButton = "size-10 md:size-8";
   return (
@@ -271,7 +267,7 @@ export function SeoKeywordMap({
       }}
     >
       <figure className="bg-card-background min-w-0 space-y-4 rounded-xl p-4 sm:p-5">
-        <figcaption className="flex items-start justify-between gap-4">
+        <figcaption className="flex flex-wrap items-start justify-between gap-3">
           {/* One line says how to read the map: no note under it, no label inside it. */}
           <span className="min-w-0 space-y-1">
             <span className="block font-semibold">{t("map.title")}</span>
@@ -282,45 +278,73 @@ export function SeoKeywordMap({
               {result("map.subtitle")}
             </span>
           </span>
-          {/* The zoom stands beside the title, not over the dots. */}
-          <span className="flex shrink-0 gap-1">
-            {k > 1 ? (
+          {/* The comparison toggle and zoom stand beside the title, not over the dots. */}
+          <span className="flex shrink-0 flex-wrap items-center gap-2">
+            {canCompare ? (
+              <fieldset
+                className={cn(
+                  SEGMENTED_CONTROL_CLASS_NAME,
+                  "min-w-0 overflow-x-auto",
+                )}
+              >
+                <legend className="sr-only">{t("map.mode.label")}</legend>
+                {SEO_MAP_MODES.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={effectiveMode === option}
+                    data-state={effectiveMode === option ? "on" : "off"}
+                    className={cn(
+                      SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+                      "flex-none text-xs",
+                    )}
+                    onClick={() => setMode(option)}
+                  >
+                    {option === "all"
+                      ? t("map.mode.all", { count: totalPlottableIdeas })
+                      : t(`map.mode.${option}`)}
+                  </button>
+                ))}
+              </fieldset>
+            ) : null}
+            <span className="flex shrink-0 gap-1">
+              {k > 1 ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={zoomButton}
+                  aria-label={t("map.zoomReset")}
+                  onClick={() => zoomAt(null)}
+                >
+                  <Maximize2 />
+                </Button>
+              ) : null}
               <Button
-                variant="ghost"
+                variant="outline"
                 size="icon"
                 className={zoomButton}
-                aria-label={t("map.zoomReset")}
-                onClick={() => zoomAt(null)}
+                aria-label={t("map.zoomOut")}
+                disabled={k <= 1}
+                onClick={() => zoomAt(0.5)}
               >
-                <Maximize2 />
+                <Minus />
               </Button>
-            ) : null}
-            <Button
-              variant="outline"
-              size="icon"
-              className={zoomButton}
-              aria-label={t("map.zoomOut")}
-              disabled={k <= 1}
-              onClick={() => zoomAt(0.5)}
-            >
-              <Minus />
-            </Button>
-            <Button
-              variant="outline"
-              size="icon"
-              className={zoomButton}
-              aria-label={t("map.zoomIn")}
-              disabled={k >= SEO_MAP_MAX_ZOOM}
-              onClick={() => zoomAt(2)}
-            >
-              <Plus />
-            </Button>
+              <Button
+                variant="outline"
+                size="icon"
+                className={zoomButton}
+                aria-label={t("map.zoomIn")}
+                disabled={k >= SEO_MAP_MAX_ZOOM}
+                onClick={() => zoomAt(2)}
+              >
+                <Plus />
+              </Button>
+            </span>
           </span>
         </figcaption>
         {/* Identity by fill, not by color alone: filled for a keyword of yours, a ring for an idea. A map of
           one kind needs no legend. */}
-        {points.some((point) => point.checked) &&
-        points.some((point) => !point.checked) ? (
+        {hasChecked && points.some((point) => !point.checked) ? (
           <p aria-hidden className="text-muted-foreground flex gap-4 text-xs">
             <span className="flex items-center gap-1.5">
               <span className="bg-chart-5 size-2.5 rounded-full" />
@@ -336,7 +360,10 @@ export function SeoKeywordMap({
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <span
               aria-hidden
-              className="bg-chart-5 size-2.5 rotate-45 rounded-xs"
+              className={cn(
+                "size-2.5 rotate-45 rounded-xs",
+                seasonalOf(leadIdea) ? "bg-chart-2" : "bg-foreground",
+              )}
             />
             <span>{t("shortlist.chartKey")}</span>
             <button
@@ -490,36 +517,39 @@ export function SeoKeywordMap({
               {points.map((point, index) => {
                 const left = measured ? toX(point.x) : `${point.x}%`;
                 const top = measured ? toY(point.y) : `${point.y}%`;
+                const seasonal = seasonalOf(point);
+                const recommended = reasonOf(point);
+                const highlighted = index === active || point === opened;
+                const compact = !point.checked && !recommended && !highlighted;
+                const dotSize = compact ? COMPACT_DOT_SIZE : SEO_MAP_RADIUS * 2;
                 return (
                   <span
                     key={point.group.lead.id}
                     aria-hidden
                     data-testid="seo-keyword-dot"
-                    data-recommended={reasonOf(point) ? true : undefined}
+                    data-recommended={recommended ? true : undefined}
+                    data-seasonal={seasonal ? true : undefined}
                     className={cn(
-                      "ring-background pop-in stagger-delay pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 transition-colors duration-150 motion-reduce:transition-none",
-                      // The picked dot sits over a neighbour it touches.
-                      (index === active || point === opened) && "z-[1]",
-                      reasonOf(point) && "rotate-45 rounded-xs",
+                      "pop-in stagger-delay pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors duration-150 motion-reduce:transition-none",
+                      !compact && "ring-background ring-2",
+                      // Two-layer z-order: active/opened above all, recommended/seasonal diamonds above comparison dots.
+                      highlighted ? "z-[2]" : recommended ? "z-[1]" : undefined,
+                      recommended && "rotate-45 rounded-xs",
                       point === opened &&
                         "ring-foreground ring-offset-background ring-offset-2",
-                      point.checked || reasonOf(point)
-                        ? index === active || point === opened
-                          ? "bg-foreground"
-                          : "bg-chart-5"
-                        : cn(
-                            "bg-background border-2",
-                            index === active || point === opened
-                              ? "border-foreground"
-                              : "border-muted-foreground",
-                          ),
+                      seoMapDotFillClass({
+                        seasonal,
+                        recommended,
+                        checked: point.checked,
+                        highlighted,
+                      }),
                     )}
                     style={
                       {
                         left,
                         top,
-                        width: SEO_MAP_RADIUS * 2,
-                        height: SEO_MAP_RADIUS * 2,
+                        width: dotSize,
+                        height: dotSize,
                         // The dots come in one by one, by their place in the list, not by size.
                         "--stagger-index": Math.min(index, DOT_STAGGER_MAX),
                         "--stagger-step": "30ms",
@@ -550,17 +580,7 @@ export function SeoKeywordMap({
                   data-testid="seo-keyword-card"
                   className="bg-popover text-popover-foreground pointer-events-none absolute z-10 w-max max-w-[min(20rem,100%)] rounded-md border px-3 py-2 text-xs shadow-md"
                   // In the other half of the frame from the dot: it never covers the dot or leaves the screen.
-                  style={{
-                    ...((measured ? toX(focus.x) / size.width : focus.x / 100) >
-                    0.5
-                      ? { left: 8 }
-                      : { right: 8 }),
-                    ...((measured
-                      ? toY(focus.y) / size.height
-                      : focus.y / 100) < 0.5
-                      ? { bottom: 8 }
-                      : { top: 8 }),
-                  }}
+                  style={seoMapCardPosition(focus, measured, toX, toY, size)}
                 >
                   <p className="font-medium break-words">
                     <bdi lang={focus.group.lead.languageCode ?? ""}>
@@ -584,7 +604,7 @@ export function SeoKeywordMap({
               aria-hidden
               className="text-muted-foreground relative h-4 overflow-hidden text-xs"
             >
-              {BANDS.map(({ band, middle }) => {
+              {SEO_MAP_BANDS.map(({ band, middle }) => {
                 const at = measured ? toX(middle) : null;
                 return at === null || inX(at) ? (
                   <span
@@ -599,6 +619,19 @@ export function SeoKeywordMap({
             </div>
           </div>
         </div>
+        {legendItems.length > 0 ? (
+          <p
+            data-testid="seo-keyword-map-legend"
+            className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
+          >
+            {legendItems.map(({ key, count: value, markerClass }) => (
+              <span key={key} className="inline-flex items-center gap-1.5">
+                <span aria-hidden className={markerClass} />
+                {t(`map.legend.${key}`, { count: value })}
+              </span>
+            ))}
+          </p>
+        ) : null}
         {opened ? (
           <SeoKeywordMapPopover
             // A new keyword mounts a new popover, so it takes the focus as the first one did.
@@ -627,64 +660,68 @@ export function SeoKeywordMap({
             }}
           />
         ) : null}
-        <details className="text-sm">
-          <SeoFoldSummary className="text-muted-foreground py-1 text-xs">
-            {t("map.table")}
-          </SeoFoldSummary>
-          <p className="text-muted-foreground pt-2 text-xs">
-            {result("map.source")}
-          </p>
-          <div className="max-h-64 overflow-auto pt-2">
-            <table className="w-full text-xs">
-              <thead className="text-muted-foreground text-left">
-                <tr>
-                  <th scope="col" className="py-1 font-normal">
-                    {t("keyword")}
-                  </th>
-                  <th scope="col" className="py-1 text-right font-normal">
-                    {t("volume")}
-                  </th>
-                  <th scope="col" className="py-1 text-right font-normal">
-                    {t("map.axis")}
-                  </th>
-                  <th scope="col" className="py-1 text-right font-normal">
-                    {t("shortlist.gain")}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {points
-                  .toSorted(
-                    (left, right) =>
-                      priorityFirst(assessmentOf(left), assessmentOf(right)) ||
-                      (right.gain?.top10 ?? 0) - (left.gain?.top10 ?? 0),
-                  )
-                  .map((point) => (
-                    <tr key={point.group.lead.id} className="border-t">
-                      <td className="py-1 break-words">
-                        {point.group.lead.keyword}
-                        {point.checked ? null : (
-                          <span className="text-muted-foreground">
-                            {" "}
-                            · {reasonText(point) ?? result("map.idea")}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-1 text-right tabular-nums">
-                        {format.number(point.volume)}
-                      </td>
-                      <td className="py-1 text-right tabular-nums">
-                        {Math.round(point.difficulty)}
-                      </td>
-                      <td className="py-1 text-right tabular-nums">
-                        {point.gain ? format.number(point.gain.top10) : null}
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
-        </details>
+        {hideTable ? null : (
+          <details className="text-sm">
+            <SeoFoldSummary className="text-muted-foreground py-1 text-xs">
+              {t("map.table")}
+            </SeoFoldSummary>
+            <p className="text-muted-foreground pt-2 text-xs">
+              {result("map.source")}
+            </p>
+            <div className="max-h-64 overflow-auto pt-2">
+              <table className="w-full text-xs">
+                <thead className="text-muted-foreground text-left">
+                  <tr>
+                    <th scope="col" className="py-1 font-normal">
+                      {t("keyword")}
+                    </th>
+                    <th scope="col" className="py-1 text-right font-normal">
+                      {t("volume")}
+                    </th>
+                    <th scope="col" className="py-1 text-right font-normal">
+                      {t("map.axis")}
+                    </th>
+                    <th scope="col" className="py-1 text-right font-normal">
+                      {t("shortlist.gain")}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {points
+                    .toSorted(
+                      (left, right) =>
+                        priorityFirst(
+                          assessmentOf(left),
+                          assessmentOf(right),
+                        ) || (right.gain?.top10 ?? 0) - (left.gain?.top10 ?? 0),
+                    )
+                    .map((point) => (
+                      <tr key={point.group.lead.id} className="border-t">
+                        <td className="py-1 break-words">
+                          {point.group.lead.keyword}
+                          {point.checked ? null : (
+                            <span className="text-muted-foreground">
+                              {" "}
+                              · {reasonText(point) ?? result("map.idea")}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-1 text-right tabular-nums">
+                          {format.number(point.volume)}
+                        </td>
+                        <td className="py-1 text-right tabular-nums">
+                          {Math.round(point.difficulty)}
+                        </td>
+                        <td className="py-1 text-right tabular-nums">
+                          {point.gain ? format.number(point.gain.top10) : null}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        )}
       </figure>
     </Popover>
   );

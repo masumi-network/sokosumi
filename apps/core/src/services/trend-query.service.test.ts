@@ -571,4 +571,107 @@ describe("trend-query.service", () => {
       }),
     );
   });
+
+  it("includes global_platform seed breakouts by default and supports global vs market scope lenses", async () => {
+    projectTrendSourceFindMany.mockResolvedValue([
+      {
+        trendAccountId: "acct-watched",
+        trendAccount: {
+          nicheLinks: [{ gtmModel: "plg_saas", nicheKey: "plg_workflow_saas" }],
+        },
+      },
+    ]);
+    // 1st call: niche peers, 2nd call: global_platform seeds
+    trendAccountNicheFindMany
+      .mockResolvedValueOnce([
+        { trendAccountId: "acct-peer", nicheKey: "plg_workflow_saas" },
+      ])
+      .mockResolvedValueOnce([
+        { trendAccountId: "acct-global-1", nicheKey: "global_platform" },
+      ]);
+    trendPostFindMany.mockResolvedValueOnce([
+      {
+        id: "post-global-1",
+        trendAccountId: "acct-global-1",
+        platform: "TIKTOK",
+        externalPostId: "ext-g1",
+        postUrl: "https://www.tiktok.com/@duolingo/video/ext-g1",
+        publishedAt: daysAgo(1),
+        format: "short_video",
+        caption: "POV hook",
+        thumbnailUrl: null,
+        durationSec: 18,
+        views: 1_200_000n,
+        likes: 110_000,
+        comments: 1_800,
+        shares: 9_000,
+        saves: 14_000,
+        adActiveDays: null,
+        adEuReach: null,
+        primaryMetric: 1_200_000,
+        secondaryMetric: 0.11,
+        primaryMultiple: 6.4,
+        breakoutScore: 8.8,
+        isBreakout: true,
+        trendAccount: {
+          id: "acct-global-1",
+          platform: "TIKTOK",
+          canonicalHandle: "duolingo",
+          displayName: "Duolingo",
+          profileUrl: "https://www.tiktok.com/@duolingo",
+          followerCount: 15_000_000n,
+          medianPrimary: 200_000,
+        },
+        pattern: null,
+      },
+    ]);
+
+    const combined = await listProjectBreakouts(PROJECT_ID, { now: NOW });
+    expect(combined).toHaveLength(1);
+    expect(combined[0]?.sourceScope).toBe("global_platform");
+    expect(trendPostFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          trendAccountId: {
+            in: ["acct-watched", "acct-peer", "acct-global-1"],
+          },
+        }),
+      }),
+    );
+
+    // scope: "global" skips project watchlist lookup completely
+    vi.clearAllMocks();
+    trendAccountNicheFindMany.mockResolvedValueOnce([
+      { trendAccountId: "acct-global-1", nicheKey: "global_platform" },
+    ]);
+    trendPostFindMany.mockResolvedValueOnce([]);
+    await listProjectBreakouts(PROJECT_ID, { scope: "global", now: NOW });
+    expect(projectTrendSourceFindMany).not.toHaveBeenCalled();
+    expect(trendPostFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          trendAccountId: { in: ["acct-global-1"] },
+        }),
+      }),
+    );
+
+    // scope: "market" excludes global_platform seeds
+    vi.clearAllMocks();
+    projectTrendSourceFindMany.mockResolvedValueOnce([
+      {
+        trendAccountId: "acct-watched",
+        trendAccount: { nicheLinks: [] },
+      },
+    ]);
+    trendPostFindMany.mockResolvedValueOnce([]);
+    await listProjectBreakouts(PROJECT_ID, { scope: "market", now: NOW });
+    expect(trendAccountNicheFindMany).not.toHaveBeenCalled();
+    expect(trendPostFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          trendAccountId: { in: ["acct-watched"] },
+        }),
+      }),
+    );
+  });
 });

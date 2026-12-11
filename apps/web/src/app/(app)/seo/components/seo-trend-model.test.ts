@@ -350,6 +350,26 @@ describe("seoTrendModel Google update bands", () => {
         .updates,
     ).toEqual([]);
   });
+
+  it("marks clippedStart and clippedEnd accurately and aligns startX/endX to exact plotted days", () => {
+    const model = seoTrendModel(five, "position", [], false, [
+      event("2026-10-01", "2026-10-11"), // started before Oct 10 -> clippedStart
+      event("2026-10-11", "2026-10-13"), // fully inside -> neither clipped
+      event("2026-10-13", "2026-10-20"), // ends after Oct 14 -> clippedEnd
+    ]);
+    expect(
+      model.updates.map(({ clippedStart, clippedEnd, startX, endX }) => ({
+        clippedStart,
+        clippedEnd,
+        startX,
+        endX,
+      })),
+    ).toEqual([
+      { clippedStart: true, clippedEnd: false, startX: 0, endX: 25 },
+      { clippedStart: false, clippedEnd: false, startX: 25, endX: 75 },
+      { clippedStart: false, clippedEnd: true, startX: 75, endX: 100 },
+    ]);
+  });
 });
 
 describe("seoChartEvents", () => {

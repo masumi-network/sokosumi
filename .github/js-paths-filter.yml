@@ -23,7 +23,7 @@ cli:
 # Per-leg filters for the required test jobs. Each is `js` minus the
 # sibling apps its turbo filter cannot reach: web, core, and cmo share no
 # workspace dependency in any direction, and packages depend on no app.
-# The web leg also tests cmo, cmo-website, and @sokosumi/mcp-ui, whose token test reads
+# The web leg also tests cmo, cmo-website, @cmo-xyz/cli, and @sokosumi/mcp-ui, whose token test reads
 # apps/web/src/app/globals.css. Root files, packages, and CI changes still
 # run all three.
 web:
@@ -65,5 +65,6 @@ design-md:
 # and the Xcode project.
 # The candidate import inventory reads all tracked modules in apps, packages,
 # and scripts, including tools and documentation renderers.
+# The committed capture check reads docs and *shots folders.
 ci-config:
-  - "{*.md,**/*.md,*.mdc,**/*.mdc,package.json,**/package.json,.github/**,scripts/ci/**,scripts/agent-db/neon-api.mjs,turbo.json,vitest.config.ts,pnpm-workspace.yaml,.vercelignore,apps/*/vercel.json,apps/web/scripts/**,packages/database/src/helpers/migration-prefix-order.test.ts,apps/apple/release-please-config.json,apps/apple/.release-please-manifest.json,apps/apple/Version.xcconfig,apps/apple/Sokosumi.xcodeproj/project.pbxproj,apps/**,packages/**,scripts/**}"
+  - "{*.md,**/*.md,*.mdc,**/*.mdc,package.json,**/package.json,.github/**,scripts/ci/**,scripts/agent-db/neon-api.mjs,turbo.json,vitest.config.ts,pnpm-workspace.yaml,.vercelignore,apps/*/vercel.json,apps/web/scripts/**,packages/database/src/helpers/migration-prefix-order.test.ts,apps/apple/release-please-config.json,apps/apple/.release-please-manifest.json,apps/apple/Version.xcconfig,apps/apple/Sokosumi.xcodeproj/project.pbxproj,apps/**,packages/**,scripts/**,docs/**,**/docs/**,*shots/**,**/*shots/**}"

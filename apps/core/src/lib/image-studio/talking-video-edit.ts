@@ -104,7 +104,6 @@ function sentenceShot(sentence: number, sentences: number): EditShot {
   return sentence % 2 === 1 ? "over-page" : "page";
 }
 
-export const TIKTOK_SAFE_AREA = VIDEO_LAYOUTS["9:16"].safe;
 /** Every presenter clip is made, and its photo framed, at this size. */
 const PRESENTER_CLIP = { width: 1080, height: 1920 } as const;
 

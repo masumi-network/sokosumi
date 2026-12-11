@@ -29,6 +29,8 @@ describe.runIf(enabled)("the registry cursor ID", () => {
       try {
         for (const version of ["base", "head"]) {
           const prefix = `cursor-id-pin:${version}:`;
+          const storedPrefix =
+            version === "head" && onSplitLayout ? `mainnet:${prefix}` : prefix;
           try {
             for (let index = 0; index < 1000; index++) {
               const key = prefix + String(index).padStart(4, "0");
@@ -43,7 +45,7 @@ describe.runIf(enabled)("the registry cursor ID", () => {
               }
             }
             const rows = await table.findMany({
-              where: { key: { startsWith: prefix } },
+              where: { key: { startsWith: storedPrefix } },
               select: { id: true, createdAt: true },
               orderBy: { key: "asc" },
             });
@@ -68,7 +70,9 @@ describe.runIf(enabled)("the registry cursor ID", () => {
               outOfOrder: 0,
             });
           } finally {
-            await table.deleteMany({ where: { key: { startsWith: prefix } } });
+            await table.deleteMany({
+              where: { key: { startsWith: storedPrefix } },
+            });
           }
         }
       } finally {
@@ -94,6 +98,7 @@ it.skipIf(!enabled)(
     const scope = createNetworkScope("mainnet");
     const db = scope.sharedDb;
     const key = "cursor-row-lock-fence";
+    const storedKey = onSplitLayout ? `mainnet:${key}` : key;
     const lock = await syncLockService.acquireLock(key);
     const lease = networkSyncLease(scope, lock, null);
     const lastSyncedAt = new Date(0);
@@ -109,7 +114,7 @@ it.skipIf(!enabled)(
     const blocker = scope.sharedTransaction(async (tx) => {
       const [row] = await tx.$queryRaw<{ pid: number }[]>`
       SELECT pg_backend_pid() AS pid FROM ${sharedTable("sync_metadata")}
-      WHERE "key" = ${key} FOR UPDATE`;
+      WHERE "key" = ${storedKey} FOR UPDATE`;
       rowHeld.resolve(row.pid);
       await release.promise;
     }, "The fixture could not hold the cursor row");
@@ -129,7 +134,8 @@ it.skipIf(!enabled)(
       await writer;
       const successor = await takeover;
       expect(
-        (await db.syncMetadata.findUniqueOrThrow({ where: { key } })).cursorId,
+        (await db.syncMetadata.findUniqueOrThrow({ where: { key: storedKey } }))
+          .cursorId,
       ).toBe("first");
       await expect(lease.writeCursor(key, null)).rejects.toBeInstanceOf(
         SyncLeaseLost,
@@ -142,13 +148,14 @@ it.skipIf(!enabled)(
         lastSyncedAt,
       });
       expect(
-        (await db.syncMetadata.findUniqueOrThrow({ where: { key } })).cursorId,
+        (await db.syncMetadata.findUniqueOrThrow({ where: { key: storedKey } }))
+          .cursorId,
       ).toBe("successor");
     } finally {
       vi.useRealTimers();
       release.resolve();
       await Promise.allSettled([blocker, writer, takeover]);
-      await db.syncMetadata.delete({ where: { key } });
+      await db.syncMetadata.delete({ where: { key: storedKey } });
       await db.lock.delete({ where: { key } });
     }
   },

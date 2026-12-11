@@ -1,0 +1,155 @@
+import sharp from "sharp";
+import { describe, expect, it } from "vitest";
+import { isCmoMemePiece } from "./cmo-media-maker.service";
+import {
+  buildMemeScenePrompt,
+  chooseMemeLayout,
+  composeMemeImage,
+  deriveMemeCaptions,
+  wrapMemeLines,
+} from "./cmo-meme-composer";
+
+async function makeBlankScene(width = 800, height = 600): Promise<Buffer> {
+  return sharp({
+    create: {
+      width,
+      height,
+      channels: 4,
+      background: { r: 28, g: 36, b: 54, alpha: 1 },
+    },
+  })
+    .png()
+    .toBuffer();
+}
+
+describe("cmo-meme-composer", () => {
+  it("builds strictly text-free scene prompts for every meme layout", () => {
+    const topBar = buildMemeScenePrompt({
+      scene: "A tired founder staring at 40 open browser tabs at 4pm on Friday",
+      layout: "top_bar",
+    });
+    expect(topBar).toContain("ZERO text");
+    expect(topBar).toContain("ZERO grey browser frames");
+    expect(topBar).toContain("tired founder");
+
+    const twoPanel = buildMemeScenePrompt({
+      scene: "Top: shiny pitch deck. Bottom: empty content calendar in week 4",
+      layout: "two_panel",
+    });
+    expect(twoPanel).toContain("two-panel split scene");
+  });
+
+  it("wraps long captions cleanly within line and character caps", () => {
+    const lines = wrapMemeLines(
+      "Out of office. While I was gone the AI shipped a pricing discount nobody approved and three integrations we do not have yet.",
+      34,
+      3,
+    );
+    expect(lines.length).toBeLessThanOrEqual(3);
+    expect(lines[0]!.length).toBeLessThanOrEqual(34);
+  });
+
+  it("derives clean top and bottom captions from drafts and headlines", () => {
+    expect(
+      deriveMemeCaptions({
+        layout: "two_panel",
+        draft:
+          "What the agency pitch deck promises:\n\nWhat actually ships in week 6:",
+      }),
+    ).toEqual({
+      topText: "What the agency pitch deck promises:",
+      bottomText: "What actually ships in week 6:",
+    });
+
+    expect(
+      deriveMemeCaptions({
+        layout: "top_bar",
+        draft: "Approve once.\n\nSpend the rest of the month shipping product.",
+      }),
+    ).toEqual({
+      topText: "Approve once. Spend the rest of the month shipping product.",
+      bottomText: null,
+    });
+  });
+
+  it("composites top_bar, two_panel, and overlay meme images cleanly with sharp", async () => {
+    const scene = await makeBlankScene(800, 600);
+
+    const topBar = await composeMemeImage({
+      sceneBuffer: scene,
+      layout: "top_bar",
+      topText:
+        "Out of office. While I was out, the AI shipped a 40% discount nobody approved.",
+      brandTag: "cmo.xyz",
+    });
+    expect(topBar.mimeType).toBe("image/jpeg");
+    expect(topBar.width).toBe(800);
+    // Top bar expands canvas height cleanly above the full-bleed scene.
+    expect(topBar.height).toBeGreaterThan(600);
+    expect(topBar.buffer.length).toBeGreaterThan(5_000);
+
+    const twoPanel = await composeMemeImage({
+      sceneBuffer: scene,
+      layout: "two_panel",
+      topText: "WEEK 1: WE ARE POSTING DAILY THIS QUARTER",
+      bottomText: "WEEK 4: LAST POST WAS 19 DAYS AGO",
+      format: "png",
+    });
+    expect(twoPanel.mimeType).toBe("image/png");
+    expect(twoPanel.width).toBe(800);
+    expect(twoPanel.height).toBe(600);
+
+    const overlay = await composeMemeImage({
+      sceneBuffer: scene,
+      layout: "overlay",
+      topText: "PRODUCTION AT 2 AM",
+      bottomText: "THIS IS FINE",
+    });
+    expect(overlay.width).toBe(800);
+    expect(overlay.height).toBe(600);
+    expect(overlay.buffer.length).toBeGreaterThan(5_000);
+  });
+
+  it("picks meme layout from visual cues and detects single-image meme pieces", () => {
+    expect(
+      chooseMemeLayout({
+        visual: "Two-panel split comparing week 1 ambition vs week 4 reality",
+      }),
+    ).toBe("two_panel");
+    expect(
+      chooseMemeLayout({
+        visual: "Exhausted founder staring at empty calendar",
+        draft: "Approve once.\nShip product all month.",
+      }),
+    ).toBe("overlay");
+    expect(
+      chooseMemeLayout({
+        visual: "Exhausted founder staring at empty calendar",
+        draft:
+          "Me: we will publish every single day this quarter. Also me three weeks later staring at an empty calendar.",
+      }),
+    ).toBe("top_bar");
+
+    expect(
+      isCmoMemePiece({
+        angle: "industry_humor",
+        channel: "x",
+        format: "image",
+      }),
+    ).toBe(true);
+    expect(
+      isCmoMemePiece({
+        angle: "contrarian",
+        channel: "x",
+        format: "image",
+      }),
+    ).toBe(false);
+    expect(
+      isCmoMemePiece({
+        angle: "industry_humor",
+        channel: "instagram",
+        format: "short_video",
+      }),
+    ).toBe(false);
+  });
+});

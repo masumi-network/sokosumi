@@ -6,6 +6,10 @@ import { useTransition } from "react";
 import { AGENT_NAME } from "../../lib/agent";
 import { formatDay } from "../../lib/calendar";
 import { PlanReview } from "../onboarding/plan-step";
+import {
+  ShareStrategyButton,
+  type ShareStrategyResult,
+} from "../share-strategy-button";
 import { StatusText } from "../status";
 import { WriteNewStrategy } from "./write-new-strategy";
 
@@ -79,6 +83,8 @@ interface StrategyPageProps {
   onApprove?: (versionId: string) => Promise<void>;
   /** Asks for a whole new strategy; returns why it could not start. */
   onWriteNew?: () => Promise<string | null>;
+  /** Mints a public link so the founder can share this strategy with teammates. */
+  onShare?: () => Promise<ShareStrategyResult>;
 }
 
 /**
@@ -92,6 +98,7 @@ export function StrategyPage({
   onSetAds,
   onApprove,
   onWriteNew,
+  onShare,
 }: StrategyPageProps) {
   const strategy = overview.strategy;
   if (!strategy) {
@@ -123,6 +130,7 @@ export function StrategyPage({
           See your month in the calendar
           <ArrowRight size={15} aria-hidden="true" />
         </button>
+        {onShare ? <ShareStrategyButton onShare={onShare} /> : null}
         <StrategyVersions overview={overview} onApprove={onApprove} />
         {onAskCouncil ? (
           <button

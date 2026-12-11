@@ -1,71 +1,151 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+import { Badge } from "@/components/ui/badge";
 import { TableCell } from "@/components/ui/table";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoDate } from "./seo-date";
 import type { SeoKeywordGroup } from "./seo-keyword-rows-model";
+import { SeoTooltip } from "./seo-tooltip";
 
-/** A check's estimate for one keyword: the level, and under it its reason and the named product feature the keyword is about. */
+const CONVERSION_TOOLTIP_KEY = {
+  high: "tooltips.conversionHigh",
+  medium: "tooltips.conversionMedium",
+  low: "tooltips.conversionLow",
+} as const;
+
+type ConversionProps = Pick<
+  SeoKeywordGroup,
+  "conversion" | "feature" | "estimateAt" | "intentClass" | "fit"
+>;
+
+export function hasConversionDetails({
+  feature,
+  estimateAt,
+  intentClass,
+  fit,
+}: ConversionProps) {
+  return Boolean((intentClass && fit) || feature || estimateAt);
+}
+
+/**
+ * Compact conversion estimate cell: one scannable badge/label in the row so table rows stay compact and
+ * never clip horizontally; full intent, fit, feature and check date live in SeoConversionDetails on expand
+ * (and in the native title tooltip for quick hover inspection).
+ */
 export function SeoConversionCell({
   conversion,
   feature,
   estimateAt,
   intentClass,
   fit,
-}: Pick<
-  SeoKeywordGroup,
-  "conversion" | "feature" | "estimateAt" | "intentClass" | "fit"
->) {
+}: ConversionProps) {
+  const ui = useTranslations("App.Seo");
   const t = useSeoResultTranslations("App.Seo");
+  const tooltipParts = conversion
+    ? [
+        intentClass && fit
+          ? t("keywords.conversion.reason", {
+              intent: t(`keywords.conversion.intent.${intentClass}`),
+              fit: t(`keywords.conversion.fit.${fit}`),
+            })
+          : null,
+        feature ? `${t("keywords.conversion.featureLabel")}: ${feature}` : null,
+      ].filter((part): part is string => part !== null)
+    : [];
+  const hint = tooltipParts.length ? tooltipParts.join(" · ") : undefined;
+  const fallbackHint = conversion
+    ? ui(CONVERSION_TOOLTIP_KEY[conversion])
+    : undefined;
   return (
     <TableCell
       lang="en"
       // An estimate the check did not make shows nothing: the cell is empty on a desktop, and a phone row hides
       // an empty cell. "Not available" was a line without information, on one viewport only.
-      className="whitespace-normal"
+      className="whitespace-nowrap"
     >
       {conversion ? (
-        <>
-          {/* A low chance is no reason to look at the row: "Medium" and "High" stay bright. The level does not
-              name itself, and a phone row has no column head: there it is one phrase, "Low chance to convert".
-              A label before each value repeated "Chance to convert" on every row. */}
-          <p className={cn(conversion === "low" && "text-muted-foreground")}>
+        <SeoTooltip
+          content={hint ?? fallbackHint}
+          lang={hint ? "en" : undefined}
+        >
+          <span className="inline-flex cursor-default items-center">
             <span className="max-sm:hidden">
-              {t(`keywords.conversion.${conversion}`)}
+              {conversion === "low" ? (
+                <span className="text-muted-foreground text-xs">
+                  {t(`keywords.conversion.${conversion}`)}
+                </span>
+              ) : (
+                <Badge
+                  variant={conversion === "high" ? "secondary" : "outline"}
+                  className={cn(
+                    "text-xs font-medium",
+                    conversion === "high" && "text-foreground",
+                  )}
+                >
+                  {t(`keywords.conversion.${conversion}`)}
+                </Badge>
+              )}
             </span>
-            <span className="sm:hidden">
+            <span
+              className={cn(
+                "sm:hidden",
+                conversion === "low" && "text-muted-foreground",
+              )}
+            >
               {t(`keywords.conversion.phrase.${conversion}`)}
             </span>
-          </p>
-          {intentClass && fit ? (
-            // Why the level is what it is. A phone row shows it too: no other view names the reason.
-            <p className="text-muted-foreground text-xs">
-              {t("keywords.conversion.reason", {
-                intent: t(`keywords.conversion.intent.${intentClass}`),
-                fit: t(`keywords.conversion.fit.${fit}`),
-              })}
-            </p>
-          ) : null}
-          {estimateAt ? (
-            // A newer check that read only the rank keeps this estimate: the date says it is not of that check.
-            <p className="text-muted-foreground text-xs">
-              {t.rich("keywords.conversion.checkedOn", {
-                date: () => <SeoDate value={estimateAt} day report />,
-              })}
-            </p>
-          ) : null}
-          {feature ? (
-            // A phone row is a name line and one values line: the feature would add a third.
-            <p className="text-muted-foreground text-xs break-words max-sm:hidden">
-              {t.rich("keywords.conversion.feature", {
-                feature: () => <bdi>{feature}</bdi>,
-              })}
-            </p>
-          ) : null}
-        </>
+          </span>
+        </SeoTooltip>
       ) : null}
     </TableCell>
+  );
+}
+
+/** Full intent, product-fit, feature and check-date context shown inside an expanded keyword row. */
+export function SeoConversionDetails({
+  conversion,
+  feature,
+  estimateAt,
+  intentClass,
+  fit,
+}: ConversionProps) {
+  const t = useSeoResultTranslations("App.Seo");
+  if (
+    !conversion ||
+    !hasConversionDetails({ conversion, feature, estimateAt, intentClass, fit })
+  ) {
+    return null;
+  }
+  return (
+    <div
+      lang="en"
+      className="text-muted-foreground flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs"
+    >
+      {intentClass && fit ? (
+        <span className="text-foreground">
+          {t("keywords.conversion.reason", {
+            intent: t(`keywords.conversion.intent.${intentClass}`),
+            fit: t(`keywords.conversion.fit.${fit}`),
+          })}
+        </span>
+      ) : null}
+      {feature ? (
+        <span className="break-words">
+          {t.rich("keywords.conversion.feature", {
+            feature: () => <bdi className="text-foreground">{feature}</bdi>,
+          })}
+        </span>
+      ) : null}
+      {estimateAt ? (
+        <span>
+          {t.rich("keywords.conversion.checkedOn", {
+            date: () => <SeoDate value={estimateAt} day report />,
+          })}
+        </span>
+      ) : null}
+    </div>
   );
 }
 

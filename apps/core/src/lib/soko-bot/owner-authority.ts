@@ -27,7 +27,6 @@ import {
   SOKO_BOT_DIRECT_READ_CAPABILITIES,
   SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES,
   SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES,
-  SOKO_BOT_TOOL_INPUT_SCHEMAS,
   SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES,
   SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES,
   type SokoBotCapability,
@@ -453,6 +452,7 @@ const TAINTED_EXISTING_POST_MUTATION = new Set<string>([
 const DRAFT_AND_WORKSPACE_EXCLUDED = new Set<string>([
   ...SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES,
   "hire_agent",
+  "call_x402_resource",
   "provide_job_input",
   "send_email_draft",
   "start_background_run",
@@ -534,30 +534,6 @@ const ZERO_TOOL_DENIAL_REASONS: ReadonlySet<OwnerAuthorityDenialReason> =
 
 export function isReadOnlyCapability(capability: SokoBotCapability): boolean {
   return readOnlyCapabilities().has(capability);
-}
-
-/**
- * Input-aware read-only check reusing Core's `isExternalEffectToolCall`.
- * Unconditionally read-only capabilities return true; `investor_warm_paths`
- * returns true ONLY for valid non-research reads (`research !== true`) and
- * fails closed on `research: true` or invalid input.
- */
-export function isReadOnlyToolCall(
-  capability: SokoBotCapability,
-  rawInput: unknown,
-): boolean {
-  if (readOnlyCapabilities().has(capability)) return true;
-  if (capability === "investor_warm_paths") {
-    const parsed =
-      SOKO_BOT_TOOL_INPUT_SCHEMAS.investor_warm_paths.safeParse(rawInput);
-    return parsed.success && !isExternalEffectToolCall(capability, rawInput);
-  }
-  if (capability === "manage_trend_watchlist") {
-    const parsed =
-      SOKO_BOT_TOOL_INPUT_SCHEMAS.manage_trend_watchlist.safeParse(rawInput);
-    return parsed.success && !isTrendWatchlistWrite(rawInput);
-  }
-  return false;
 }
 
 /**

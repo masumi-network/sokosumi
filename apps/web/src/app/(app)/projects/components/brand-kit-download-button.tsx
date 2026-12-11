@@ -7,7 +7,7 @@ import {
   splitFrontMatter,
 } from "@/components/design-md/design-md-front-matter";
 import { Button } from "@/components/ui/button";
-import { useFilesArchiveDownload } from "@/hooks/effects/use-files-archive-download";
+import { useFilesArchiveDownload } from "@/hooks/use-files-archive-download";
 import type { ArchiveFile } from "@/lib/files-archive";
 
 // Subtypes whose usual extension differs from their name.

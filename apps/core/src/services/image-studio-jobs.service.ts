@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   Prisma,
+  type ProjectImageJob,
   ProjectImageJobKind,
   ProjectImageJobStatus,
   ProjectImageMediaType,
@@ -30,9 +31,11 @@ import { DriveFileDownloadError } from "@/helpers/drive-file-download";
 import {
   badRequest,
   notFound,
+  serviceUnavailable,
   tooManyRequests,
   unprocessableEntity,
 } from "@/helpers/error";
+import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
   createTaskEventTransaction,
@@ -67,6 +70,7 @@ import {
   requireProjectAccess,
   requireProjectAccessForUser,
 } from "@/lib/image-studio/access";
+import { judgeAdImage } from "@/lib/image-studio/ad-eval-judge";
 import {
   readStudioBlobToken,
   requireStudioBlobToken,
@@ -96,6 +100,10 @@ import {
 import { renderHeadlineMask } from "@/lib/image-studio/headline-mask";
 import { creditsPerImage } from "@/lib/image-studio/image-model";
 import {
+  judgePreview,
+  judgeReferenceSheet,
+} from "@/lib/image-studio/judge-preview";
+import {
   composeStudioProductCutout,
   validateStudioProductCutout,
 } from "@/lib/image-studio/product-cutout";
@@ -111,6 +119,10 @@ import {
   STUDIO_PROMPT_ASSEMBLY_VERSION,
   studioBrandPromptBlock,
 } from "@/lib/image-studio/studio-brand";
+import {
+  type StudioQaState,
+  selectStudioImage,
+} from "@/lib/image-studio/studio-self-qa";
 import {
   buildTalkingVideoBrollInput,
   buildTalkingVideoCaptionInput,
@@ -337,6 +349,7 @@ export const DEFAULT_SETTINGS: ImageJobSettings = {
 };
 
 export interface CreateImageJobInput {
+  studioQaBrief?: string;
   route?: ImageStudioRoute;
   experimentArm?: StudioRouterArm;
   modelId?: string;
@@ -510,7 +523,7 @@ async function reserveJob(input: ReserveImageJobInput) {
     // statement aborted its transaction, so it has to be read on a fresh one.
     // Re-querying inside the aborted transaction raised P2039 (SQLSTATE 25P02)
     // and turned a handled race into a 500.
-    if (!isUniqueViolation(error)) throw error;
+    if (!isPrismaUniqueViolation(error)) throw error;
     const winner = await prisma.projectImageJob.findUnique({
       where: {
         projectId_idempotencyKey: {
@@ -840,6 +853,11 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
           : {}),
         settings: jsonInput({
           ...input.settings,
+          ...(input.studioQaBrief &&
+          process.env.STUDIO_IMAGE_SELF_QA === "1" &&
+          !benchmarkLane
+            ? { studioQaBrief: input.studioQaBrief }
+            : {}),
           ...(input.route && { route: input.route }),
           ...(input.experimentArm && { experimentArm: input.experimentArm }),
           ...(input.preparePrompt ? { promptPending: true } : {}),
@@ -2199,6 +2217,7 @@ async function speakScript(
     throw new Error("The voice ran far longer than the script was quoted at.");
   const stored = await studioPut(
     `projects/${job.projectId}/image-studio/${job.id}-voice.mp3`,
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     voice.bytes as unknown as Buffer,
     {
       access: "private",
@@ -2274,6 +2293,7 @@ async function storeShortVideoPictures(
       const framed = await keepVideoPicture(await source);
       const stored = await studioPut(
         `projects/${job.projectId}/image-studio/${job.id}-picture-${index}.jpg`,
+        // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
         framed as unknown as Buffer,
         {
           access: "private",
@@ -2462,6 +2482,7 @@ async function storeTalkingVideoSitePage(
     if (!page) return null;
     const stored = await studioPut(
       `projects/${job.projectId}/image-studio/${job.id}-site${device === "desktop" ? "-desktop" : ""}.jpg`,
+      // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
       page as unknown as Buffer,
       {
         access: "private",
@@ -3497,6 +3518,13 @@ function nudgeCmoMonth(jobId: string): void {
 type StudioMediaInfo = Pick<FalMedia, "width" | "height"> &
   Partial<Pick<FalMedia, "contentType">>;
 
+interface StudioMediaRequests {
+  /** The provider request this media answers. */
+  requestId?: string | undefined;
+  /** A shape job's source request, whose cut-out its site shots read. */
+  sourceRequestId?: string;
+}
+
 /**
  * Store the generated image and publish the version.
  *
@@ -3513,7 +3541,7 @@ export async function settleWithMedia(
   requestId?: string,
 ): Promise<void> {
   if (await startTalkingVideoSecondStep(jobId, sourceUrl, requestId)) return;
-  await storeMedia(scope, jobId, sourceUrl, mediaInfo);
+  await storeMedia(scope, jobId, sourceUrl, mediaInfo, { requestId });
   nudgeCmoMonth(jobId);
 }
 
@@ -3544,14 +3572,43 @@ async function startTalkingVideoSecondStep(
   if (job?.kind !== ProjectImageJobKind.TALKING_VIDEO) return false;
   if (requestId && job.falRequestId !== requestId) return true;
   if (job.pendingMediaUrl) return false;
-  const next = talkingVideoSecondStep(
-    readTalkingVideoSettings(job.settings),
-    sourceUrl,
-  );
-  if (!next) return false;
+  const candidate = readTalkingVideoSettings(job.settings);
+  if (
+    candidate.secondStepAttempted ||
+    !talkingVideoSecondStep(candidate, sourceUrl)
+  )
+    return false;
 
-  const lease = await claimForSettlement(jobId, requestId);
+  const lease = await claimForSettlement(
+    jobId,
+    requestId ?? job.falRequestId ?? undefined,
+  );
   if (!lease) return true;
+  const claimed = await prisma.projectImageJob.findUnique({
+    where: { id: jobId, settleLeaseOwner: lease },
+    select: { pendingMediaUrl: true, settings: true },
+  });
+  if (!claimed) return true;
+  const settings = readTalkingVideoSettings(claimed.settings);
+  const next = talkingVideoSecondStep(settings, sourceUrl);
+  if (claimed.pendingMediaUrl || settings.secondStepAttempted || !next) {
+    await releaseSettlementLease(jobId, lease);
+    return claimed.pendingMediaUrl !== null;
+  }
+
+  // A retried settlement must not buy the step again, even if fal accepted it
+  // and this worker lost the response or died before it could record the result.
+  const marked = await prisma.projectImageJob.updateMany({
+    where: { id: jobId, settleLeaseOwner: lease },
+    data: {
+      settings: jsonInput({
+        ...readSettingsRecord(claimed.settings),
+        secondStepAttempted: true,
+      }),
+    },
+  });
+  if (marked.count !== 1) return true;
+
   const outcome = await submitToQueue({
     model: next.endpoint,
     input: next.input,
@@ -3622,6 +3679,32 @@ async function deliverUncaptionedTalkingVideo(
   await storeMedia(scope, job.id, job.pendingMediaUrl);
   nudgeCmoMonth(job.id);
   return true;
+}
+
+/**
+ * How long a talking video's edit is retried before the presenter clip ships
+ * without it: several passes of the five-minute `/sync/image-jobs` cron.
+ */
+const TALKING_VIDEO_EDIT_RETRY_MS = 30 * 60 * 1000;
+
+/**
+ * True once the edit first started or threw {@link TALKING_VIDEO_EDIT_RETRY_MS}
+ * ago. Its own clock, in the job's settings: no other failure moves it.
+ */
+function editRetriesSpent(
+  talking: TalkingVideoSettings,
+  now = new Date(),
+): boolean {
+  // Only a vertical source ever writes `editFailedAt`; a shape carrying one
+  // copied it from its source before shapes stopped copying the clock.
+  const failedAt = onlyEdited(talking) ? undefined : talking.editFailedAt;
+  const first = [talking.editStartedAt, failedAt]
+    .map((at) => (at === undefined ? Number.NaN : Date.parse(at)))
+    .filter(Number.isFinite);
+  return (
+    first.length > 0 &&
+    now.getTime() - Math.min(...first) >= TALKING_VIDEO_EDIT_RETRY_MS
+  );
 }
 
 /** The site's page as this job's shape shows it: a desktop's for widescreen. */
@@ -3752,6 +3835,8 @@ function isSvgContentType(contentType: string | null | undefined): boolean {
   return contentType?.split(";")[0]?.trim().toLowerCase() === "image/svg+xml";
 }
 
+let activeTalkingVideoJobId: string | null = null;
+
 /**
  * Store the generated image and publish the version.
  *
@@ -3770,15 +3855,13 @@ async function storeMedia(
    * *did* report a size had it discarded, and every non-PNG stored 0x0.
    */
   mediaInfo?: StudioMediaInfo,
-  /** A shape job's source request, whose cut-out its site shots read. */
-  sourceRequestId?: string,
+  requests?: StudioMediaRequests,
 ): Promise<void> {
   const job = await prisma.projectImageJob.findUnique({
     where: { id: jobId },
     include: { asset: { select: { id: true } } },
   });
   if (!job || job.asset) return;
-  const video = isVideoKind(job.kind);
   // An uncertain job is still settleable. The callback that arrives after an
   // outage is exactly the case this has to accept, and it is the one the
   // webhook takes.
@@ -3786,13 +3869,188 @@ async function storeMedia(
     return;
   }
 
+  const settle = () =>
+    storeLiveMedia(scope, job, sourceUrl, mediaInfo, requests);
+  if (job.kind !== ProjectImageJobKind.TALKING_VIDEO) {
+    await settle();
+    return;
+  }
+
+  // Talking-video settlement buffers media and can run a memory-heavy FFmpeg
+  // edit. Keep one in flight per instance and let fal retry before we take a
+  // lease, so a burst never waits in this invocation holding media or a lease.
+  if (activeTalkingVideoJobId === job.id) return;
+  if (activeTalkingVideoJobId !== null) {
+    throw serviceUnavailable(
+      "Talking video settlement is busy. Please retry.",
+      {
+        retryAfterSeconds: 10,
+        reportToSentry: false,
+      },
+    );
+  }
+  activeTalkingVideoJobId = job.id;
+  try {
+    await settle();
+  } finally {
+    activeTalkingVideoJobId = null;
+  }
+}
+
+async function settleStudioQa(
+  job: ProjectImageJob,
+  lease: string,
+  organizationId: string | null,
+  first: FalMedia,
+) {
+  // Read after acquiring the lease: a concurrent webhook may have loaded an older phase.
+  const current = await prisma.projectImageJob.findFirstOrThrow({
+    where: { id: job.id, settleLeaseOwner: lease },
+    select: { settings: true },
+  });
+  const settings = readSettingsRecord(current.settings);
+  const snapshot = await prisma.projectImagePromptSnapshot.findUnique({
+    where: { jobId: job.id },
+  });
+  const brief = String(settings.studioQaBrief ?? job.prompt);
+  return await selectStudioImage(
+    first,
+    settings.studioQa as StudioQaState | undefined,
+    {
+      imageEstimateUsd: convertCentsToCredits(job.chargedCents ?? 0n) / 100,
+      async checkpoint(state) {
+        const updated = await prisma.projectImageJob.updateMany({
+          where: {
+            id: job.id,
+            settleLeaseOwner: lease,
+            status: { in: [...LIVE_STATUSES] },
+          },
+          data: {
+            settings: jsonInput({
+              ...settings,
+              studioQa: {
+                ...state,
+                totalLatencyMs: Date.now() - job.createdAt.getTime(),
+              },
+            }),
+            settleLeaseAt: new Date(),
+          },
+        });
+        if (!updated.count)
+          throw new Error("Studio QA settlement lease expired");
+      },
+      async score(url) {
+        const refs: Uint8Array[] = [];
+        const roles: ("parent" | "sku")[] = [];
+        for (const id of job.referenceAssetIds) {
+          const asset = await prisma.projectImageAsset.findFirstOrThrow({
+            where: { id, projectId: job.projectId },
+            select: { blobPathname: true },
+          });
+          refs.push(
+            await readAssetBytes(
+              asset.blobPathname,
+              LIMITS.IMAGE_STUDIO_MAX_REFERENCE_BYTES,
+            ),
+          );
+          roles.push("parent");
+        }
+        for (const id of job.referenceFileIds.slice(
+          job.brandReferenceCount ?? 0,
+        )) {
+          const photo = await downloadStudioFileReference(job.workspaceId, id, {
+            userId: job.requestedByUserId,
+            organizationId,
+            kind: automatedRequestKind(job.idempotencyKey),
+          });
+          refs.push(photo.bytes);
+          roles.push("sku");
+        }
+        const media = await downloadMedia(
+          url,
+          LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES,
+        );
+        const result = await judgeAdImage({
+          image: await judgePreview(media.bytes),
+          referenceImage: await judgeReferenceSheet(refs),
+          referencePanels: roles.length ? roles : undefined,
+          finalPrompt: brief,
+          brandLook:
+            snapshot?.brandLook ?? (await loadStudioBrand(job.projectId)).look,
+          headline: job.exportHeadline,
+          conciseReasons: true,
+        });
+        return {
+          verdict: result.judge,
+          model: result.judgeModel,
+          costUsd:
+            result.costUsdMicros === null
+              ? null
+              : Number(result.costUsdMicros) / 1e6,
+          latencyMs: result.latencyMs,
+        };
+      },
+      async submit(critique) {
+        const brand = await loadStudioBrand(job.projectId);
+        const prompt =
+          (snapshot?.finalPrompt ?? job.prompt) +
+          "\n\nKeep the original brief, copy and references. Correct these visible defects in this remake: " +
+          critique;
+        const input = buildFalInput(
+          {
+            ...readSettings(job.settings),
+            prompt,
+            seed: null,
+            imageUrls: await buildReferenceUrls(job, organizationId),
+            brandColors: brand.look?.colors ?? brand.designColors,
+          },
+          job.model,
+        );
+        const outcome = await submitToQueue({
+          model: job.model,
+          input,
+          webhookUrl: null,
+        });
+        return outcome.kind === "queued" ? outcome.requestId : null;
+      },
+      async poll(requestId) {
+        const request = { model: job.model, requestId };
+        const status = await fetchQueueStatus(request);
+        if (status.kind === "error") return null;
+        if (status.kind !== "completed") return "pending";
+        const result = await fetchQueueResult(request);
+        if (result.kind === "media") return result.media[0] ?? null;
+        return result.kind === "error" ? null : "pending";
+      },
+    },
+  );
+}
+
+async function storeLiveMedia(
+  scope: MainnetScope,
+  candidate: ProjectImageJob,
+  sourceUrl: string,
+  mediaInfo?: StudioMediaInfo,
+  requests?: StudioMediaRequests,
+): Promise<void> {
   // One settler does the paid work. A webhook, a page load and the cron can
   // all arrive together, and the unique index on `jobId` deduplicates the
   // *row* — but only after each of them has already downloaded the image and
   // written it to storage. The lease moves that deduplication in front of the
   // network, so the work happens once rather than being undone afterwards.
-  const lease = await claimForSettlement(job.id);
+  const talkingVideo = candidate.kind === ProjectImageJobKind.TALKING_VIDEO;
+  const lease = await claimForSettlement(
+    candidate.id,
+    talkingVideo ? requests?.requestId : undefined,
+  );
   if (!lease) return;
+  const job = talkingVideo
+    ? await prisma.projectImageJob.findUnique({
+        where: { id: candidate.id, settleLeaseOwner: lease },
+      })
+    : candidate;
+  if (!job) return;
+  const video = isVideoKind(job.kind);
 
   // Re-check the destination *and* the person who asked for this, at the
   // moment the image arrives.
@@ -3875,6 +4133,31 @@ async function storeMedia(
     // and the next reconcile settles the image that was already paid for.
     await noteUnreachable(job.id, "image storage is not configured", "storage");
     return;
+  }
+
+  if (
+    process.env.STUDIO_IMAGE_SELF_QA === "1" &&
+    typeof readSettingsRecord(job.settings).studioQaBrief === "string" &&
+    !video &&
+    !job.exportHeadline &&
+    !job.useProductCutout &&
+    !isRealisticRender(job) &&
+    job.model !== RECRAFT_VECTOR_ENDPOINT &&
+    !isEvalStubSource(sourceUrl) &&
+    !(await isEvalWorkspaceNow(prisma, job.workspaceId))
+  ) {
+    const chosen = await settleStudioQa(job, lease, project.organizationId, {
+      url: sourceUrl,
+      width: mediaInfo?.width ?? null,
+      height: mediaInfo?.height ?? null,
+      contentType: mediaInfo?.contentType ?? null,
+    });
+    if (!chosen) {
+      await releaseSettlementLease(job.id, lease);
+      return;
+    }
+    sourceUrl = chosen.url;
+    mediaInfo = chosen;
   }
 
   const talking =
@@ -4018,11 +4301,33 @@ async function storeMedia(
     await markImageJobFailed(job.id, "unknown");
     return;
   } else if (talking && edits && "bytes" in downloaded) {
+    // An edit that runs the instance out of memory never reaches the catch
+    // below (SOKOSUMI-CORE-5Z). So every attempt first records when the edit
+    // first started, under the lease, and decides the give-up before the
+    // edit runs again. Outside the try: a failed write is not a failed edit.
+    const clock = {
+      ...talking,
+      editStartedAt: talking.editStartedAt ?? new Date().toISOString(),
+    };
+    const checkpoint = await prisma.projectImageJob.updateMany({
+      where: { id: job.id, settleLeaseOwner: lease },
+      data: {
+        settings: jsonInput({
+          ...readSettingsRecord(job.settings),
+          editStartedAt: clock.editStartedAt,
+        }),
+      },
+    });
+    // The lease expired and another settler took it: that one settles.
+    if (checkpoint.count === 0) return;
     try {
+      if (editRetriesSpent(clock)) {
+        throw new Error("The edit kept failing past its retry window.");
+      }
       const [site, endCard, broll, music, brand] = await Promise.all([
         cutOut
           ? readTalkingVideoSite(
-              { falRequestId: sourceRequestId ?? job.falRequestId },
+              { falRequestId: requests?.sourceRequestId ?? job.falRequestId },
               talking,
             )
           : null,
@@ -4054,7 +4359,7 @@ async function storeMedia(
         !talking.sourceJobId &&
         ((talking.broll && !broll) || (talking.music && !music))
       ) {
-        // An extra that did not come is taken off the charge before delivery.
+        // An extra that did not come is taken off the charge at delivery.
         chargedCents = convertCreditsToCents(
           creditsPerTalkingVideo(
             talkingVideoModelForEndpoint(job.model),
@@ -4066,11 +4371,6 @@ async function storeMedia(
             },
           ),
         );
-        await prisma.projectImageJob.update({
-          where: { id: job.id },
-          data: { chargedCents },
-          select: { id: true },
-        });
       }
       const edited = await editTalkingVideo({
         shape: talking.shape,
@@ -4110,6 +4410,40 @@ async function storeMedia(
         await markImageJobFailed(job.id, "unknown");
         return;
       }
+      // An edit that threw is often transient (memory pressure): leave the
+      // job live for the cron to settle again, and ship the clip only once
+      // the edit has kept failing past its deadline.
+      if (!editRetriesSpent(clock)) {
+        recordCoreWarning(
+          {
+            operation: "image_job_settle",
+            imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
+          },
+          {
+            message: "Will retry a talking video's edit",
+            why: "Cutting and captioning the presenter clip threw",
+            fix: "The job stays live and the cron retries the edit; it ships the presenter clip, charged for the presenter and voice only, if the edit keeps failing.",
+          },
+        );
+        // Started once, under the lease, and released in the same write.
+        await prisma.projectImageJob.updateMany({
+          where: { id: job.id, settleLeaseOwner: lease },
+          data: {
+            ...(talking.editFailedAt === undefined && {
+              settings: jsonInput({
+                ...readSettingsRecord(job.settings),
+                editStartedAt: clock.editStartedAt,
+                editFailedAt: new Date().toISOString(),
+              }),
+            }),
+            polledAt: new Date(),
+            lastPollError: "Core's edit of the talking video threw",
+            settleLeaseAt: null,
+            settleLeaseOwner: null,
+          },
+        });
+        return;
+      }
       // ffmpeg's output can name a caption, which is the script's words.
       recordCoreWarning(
         {
@@ -4118,11 +4452,35 @@ async function storeMedia(
         },
         {
           message: "Delivered a talking video without its edit",
-          why: "Cutting and captioning the presenter clip threw",
-          fix: "The video was kept as its presenter model made it. If this repeats, check that Core can fetch and run its ffmpeg build.",
+          why: "Cutting and captioning the presenter clip kept throwing",
+          fix: "The video was kept as its presenter model made it and charged for the presenter and voice only. If this repeats, check that Core can fetch and run its ffmpeg build.",
         },
       );
     }
+  }
+
+  // A video that ships as the presenter's own clip has none of what the rest
+  // of its quote paid for: captions, site, B-roll, music. It is charged for
+  // the presenter and the voice. A shape cut from another job is never charged.
+  if (
+    talking &&
+    !short &&
+    !talking.sourceJobId &&
+    editedSeconds === null &&
+    (edits || job.pendingMediaUrl === null || job.pendingMediaUrl === sourceUrl)
+  ) {
+    const clipCents = convertCreditsToCents(
+      creditsPerTalkingVideo(
+        talkingVideoModelForEndpoint(job.model),
+        job.prompt,
+        {
+          captions: false,
+        },
+      ),
+    );
+    // Local until the asset-and-debit transaction writes what was taken: the
+    // row keeps the full quote reserved while the clip may still not store.
+    if (clipCents < (chargedCents ?? 0n)) chargedCents = clipCents;
   }
 
   const backdrop =
@@ -4333,7 +4691,7 @@ async function storeMedia(
         : {}),
     });
   } catch (error) {
-    if (isUniqueViolation(error)) return; // Another settler won; its asset stands.
+    if (isPrismaUniqueViolation(error)) return; // Another settler won; its asset stands.
     await releaseSettlementLease(job.id, lease);
     throw error;
   }
@@ -4432,6 +4790,9 @@ function videoShapeJobRows(
     prompt: job.prompt,
     settings: jsonInput({
       ...talking,
+      // A shape's edit keeps its own clock, never its source's.
+      editStartedAt: undefined,
+      editFailedAt: undefined,
       aspectRatio: shape,
       shape,
       shapes: [],
@@ -4610,13 +4971,9 @@ async function settleVideoShapeJob(
     nudgeCmoMonth(job.id);
     return;
   }
-  await storeMedia(
-    scope,
-    job.id,
-    result.media[0]!.url,
-    undefined,
-    source.falRequestId,
-  );
+  await storeMedia(scope, job.id, result.media[0]!.url, undefined, {
+    sourceRequestId: source.falRequestId,
+  });
   nudgeCmoMonth(job.id);
 }
 
@@ -4896,15 +5253,6 @@ async function insertAsset(input: {
       throw new Error("The drawing job is closed");
     return { assetId: id, version, followUpJobId };
   }, "Another image finished in this lineage at the same moment. Try again.");
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "P2002"
-  );
 }
 
 /**

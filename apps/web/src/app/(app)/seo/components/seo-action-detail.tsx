@@ -1,7 +1,7 @@
 "use client";
 
 import type { ProjectSeoAction } from "@sokosumi/core-client";
-import { SearchCheck } from "lucide-react";
+import { ArrowRight, SearchCheck } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useId } from "react";
@@ -25,11 +25,30 @@ import {
   SeoMetaLine,
   SeoPageLink,
   SeoSource,
+  SeoTooltip,
   seoPageLabel,
   seoSiteUrl,
 } from "./seo-shared";
 import { useSeoActionCheck } from "./use-seo-action-check";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
+
+const ACTION_KIND_TOOLTIP = {
+  fix: "tooltips.actionKindFix",
+  opportunity: "tooltips.actionKindOpportunity",
+} as const;
+
+const ACTION_EFFORT_TOOLTIP = {
+  low: "tooltips.actionEffortLow",
+  medium: "tooltips.actionEffortMedium",
+  high: "tooltips.actionEffortHigh",
+} as const;
+
+const ACTION_STATUS_TOOLTIP = {
+  recommended: "tooltips.actionStatusRecommended",
+  task_created: "tooltips.actionStatusTaskCreated",
+  implemented: "tooltips.actionStatusImplemented",
+  verified: "tooltips.actionStatusVerified",
+} as const;
 
 /**
  * The tint of the severity chip and the found line follows the severity: the orange of an issue, the grey of a minor
@@ -52,10 +71,13 @@ export function SeoActionDetail({
   action,
   model,
   severity,
+  onShowInActions,
 }: {
   action: ProjectSeoAction;
   model: SeoWorkspaceModel;
   severity: SeoIssueSeverity | null;
+  /** Optional jump to the Actions tab highlighting this action when opened from the Agent/Chat tab. */
+  onShowInActions?: () => void;
 }) {
   const t = useTranslations("App.Seo");
   const locale = useLocale();
@@ -96,6 +118,23 @@ export function SeoActionDetail({
   const dismissed = action.dismissed === true;
   // The plan's own rating of the step this action belongs to. A dismissed action is no step of the plan any more.
   const priority = dismissed ? null : seoActionPlanPriority(model.data, action);
+  const kindTooltip =
+    action.kind === "fix" || action.kind === "opportunity"
+      ? t(ACTION_KIND_TOOLTIP[action.kind])
+      : undefined;
+  const statusTooltip =
+    action.status === "recommended" ||
+    action.status === "task_created" ||
+    action.status === "implemented" ||
+    action.status === "verified"
+      ? t(ACTION_STATUS_TOOLTIP[action.status])
+      : undefined;
+  const effortTooltip =
+    action.effort === "low" ||
+    action.effort === "medium" ||
+    action.effort === "high"
+      ? t(ACTION_EFFORT_TOOLTIP[action.effort])
+      : undefined;
   return (
     <>
       {/* The top padding keeps the close button clear of the title. */}
@@ -143,6 +182,8 @@ export function SeoActionDetail({
         <div lang="en" className="flex flex-wrap items-center gap-1.5">
           {severity ? (
             <Chip
+              tooltip={report(`severityHint.${severity}`)}
+              tooltipLang="en"
               className={tint.fill}
               mark={SEO_SEVERITY_MARK_CLASS[severity]}
             >
@@ -150,12 +191,19 @@ export function SeoActionDetail({
               {report(`issueSeverity.${severity}`)}
             </Chip>
           ) : (
-            <Chip className="text-muted-foreground border">
+            <Chip
+              tooltip={kindTooltip}
+              className="text-muted-foreground border"
+            >
               {report(`actions.kind.${action.kind}`)}
             </Chip>
           )}
           {priority ? (
-            <Chip className="text-muted-foreground border">
+            <Chip
+              tooltip={t(`planMessage.priorityHint.${priority}`)}
+              tooltipLang={locale}
+              className="text-muted-foreground border"
+            >
               <span lang={locale}>
                 {t("planMessage.priorityName")}:{" "}
                 {t(`planMessage.priority.${priority}`)}
@@ -164,7 +212,10 @@ export function SeoActionDetail({
           ) : null}
           {action.status !== "recommended" &&
           action.status !== "needs_review" ? (
-            <Chip className="text-muted-foreground border">
+            <Chip
+              tooltip={statusTooltip}
+              className="text-muted-foreground border"
+            >
               {report(`actions.${action.status}`)}
             </Chip>
           ) : null}
@@ -172,7 +223,7 @@ export function SeoActionDetail({
               requested, or that finished without reading the rule, says nothing and shows nothing. */}
           {check.result && check.resultAt ? (
             <Chip
-              title={t("fixCheck.help")}
+              tooltip={t("fixCheck.help")}
               className={
                 check.result === "fixed"
                   ? "bg-chart-3-quinary border-border"
@@ -188,10 +239,18 @@ export function SeoActionDetail({
             </Chip>
           ) : null}
           {action.effort !== "unknown" && (
-            <Chip className="bg-muted text-muted-foreground">{effort}</Chip>
+            <Chip
+              tooltip={effortTooltip}
+              className="bg-muted text-muted-foreground"
+            >
+              {effort}
+            </Chip>
           )}
           {dismissed && (
-            <Chip className="text-muted-foreground border border-dashed">
+            <Chip
+              tooltip={t("tooltips.actionStatusDismissed")}
+              className="text-muted-foreground border border-dashed"
+            >
               {report("actions.dismissed.chip")}
             </Chip>
           )}
@@ -545,6 +604,17 @@ export function SeoActionDetail({
             label={t("actions.copyInstructions")}
           />
         )}
+        {onShowInActions ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={onShowInActions}
+          >
+            {t("planMessage.posture.showInActions")}
+            <ArrowRight aria-hidden className="size-3.5" />
+          </Button>
+        ) : null}
       </div>
     </>
   );
@@ -552,20 +622,21 @@ export function SeoActionDetail({
 
 /** A fact over the action's title. All chips share one height, so the line does not step. */
 function Chip({
-  title,
+  tooltip,
+  tooltipLang,
   className,
   mark,
   children,
 }: {
-  title?: string;
+  tooltip?: string;
+  tooltipLang?: string;
   className?: string;
   /** The colour class of a dot before the words, as the impact label has. */
   mark?: string;
   children: ReactNode;
 }) {
-  return (
+  const chip = (
     <span
-      title={title}
       className={cn(
         "inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2.5 text-xs font-medium",
         className,
@@ -580,6 +651,13 @@ function Chip({
       {/* The ellipsis needs a block of text: a flex box cuts its text with none. */}
       <span className="truncate">{children}</span>
     </span>
+  );
+  return tooltip ? (
+    <SeoTooltip content={tooltip} lang={tooltipLang}>
+      {chip}
+    </SeoTooltip>
+  ) : (
+    chip
   );
 }
 

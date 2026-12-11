@@ -19,6 +19,7 @@ import {
   CMO_TALKING_EVERY_LEAD_POST,
   CMO_TALKING_EVERY_SHORT,
   type CmoMonthSlot,
+  classifyCmoVoiceProfile,
   cmoMonthChunks,
   cmoPlanMonthSlots,
   cmoQuietDates,
@@ -1004,5 +1005,165 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
     });
     expect(slots).toHaveLength(1);
     expect(slots[0]!.date >= "2026-12-08").toBe(true);
+  });
+
+  it("assigns diverse editorial angles per slot and respects formal vs bold voice profiles", () => {
+    expect(
+      classifyCmoVoiceProfile({ tone: "Formal, regulatory, institutional" }),
+    ).toBe("formal");
+    expect(
+      classifyCmoVoiceProfile({
+        tone: "Plain",
+        dont: ["Never use memes or sarcasm"],
+      }),
+    ).toBe("formal");
+    expect(classifyCmoVoiceProfile({ tone: "Bold, founder-led, candid" })).toBe(
+      "bold",
+    );
+    expect(classifyCmoVoiceProfile({ tone: "Clear and helpful" })).toBe(
+      "balanced",
+    );
+
+    const base = plan({
+      channels: [
+        { channel: "x", cadence: "top rate" },
+        { channel: "linkedin", cadence: "top rate" },
+        { channel: "instagram", cadence: "top rate" },
+      ],
+      mix: [
+        { approach: "educational", share: 45, why: "Help buyers decide." },
+        { approach: "product-led", share: 30, why: "Show the product." },
+        { approach: "social-proof", share: 15, why: "Real customer results." },
+        { approach: "promotional", share: 10, why: "Direct offer action." },
+      ],
+    });
+
+    const boldSlots = cmoPlanMonthSlots({
+      plan: base,
+      start: START,
+      level: "steady",
+      voice: { tone: "Bold, sharp, founder-led" },
+    });
+    expect(boldSlots.every((s) => Boolean(s.angle))).toBe(true);
+    const boldAngles = new Set(boldSlots.map((s) => s.angle));
+    expect(boldAngles.has("contrarian")).toBe(true);
+    expect(boldAngles.has("teardown")).toBe(true);
+    expect(boldAngles.has("myth_buster")).toBe(true);
+    expect(boldAngles.has("receipt")).toBe(true);
+    expect(boldAngles.has("founder_pov")).toBe(true);
+    expect(boldAngles.has("relatable_hook")).toBe(true);
+    expect(boldAngles.has("walkthrough")).toBe(true);
+
+    // Promotional slots stay conversion-focused; social-proof slots stay proof-focused
+    for (const s of boldSlots.filter(
+      (item) => item.approach === "promotional",
+    )) {
+      expect(["walkthrough", "receipt", "founder_pov"]).toContain(s.angle);
+    }
+    for (const s of boldSlots.filter(
+      (item) => item.approach === "social-proof",
+    )) {
+      expect(["receipt", "founder_pov", "teardown"]).toContain(s.angle);
+    }
+
+    // Formal voice profile suppresses relatable_hook completely
+    const formalSlots = cmoPlanMonthSlots({
+      plan: base,
+      start: START,
+      level: "steady",
+      voice: { tone: "Formal, legal, clinical" },
+    });
+    expect(formalSlots.some((s) => s.angle === "relatable_hook")).toBe(false);
+    expect(formalSlots.some((s) => s.angle === "teardown")).toBe(true);
+    expect(formalSlots.some((s) => s.angle === "receipt")).toBe(true);
+  });
+
+  it("dynamically binds ~18% of eligible slots to trend_adapted when live Trend Radar formats exist", () => {
+    const base = plan({
+      channels: [
+        { channel: "x", cadence: "top rate" },
+        { channel: "linkedin", cadence: "top rate" },
+        { channel: "tiktok", cadence: "top rate" },
+      ],
+    });
+
+    const withoutTrends = cmoPlanMonthSlots({
+      plan: base,
+      start: START,
+      level: "steady",
+    });
+    expect(withoutTrends.some((s) => s.angle === "trend_adapted")).toBe(false);
+
+    const withTrends = cmoPlanMonthSlots({
+      plan: base,
+      start: START,
+      level: "steady",
+      trendFormats: [
+        {
+          platform: "x",
+          label: "Side-by-side latency receipt (hook: Before vs after)",
+        },
+        {
+          platform: "x",
+          label: "Contrarian pricing teardown (hook: Why 3% is actually 10%)",
+        },
+        {
+          platform: "tiktok",
+          label: "Screen-scroll fee audit (hook: Open pricing docs on camera)",
+        },
+      ],
+    });
+
+    const xTrendSlots = withTrends.filter(
+      (s) => s.channel === "x" && s.angle === "trend_adapted",
+    );
+    expect(xTrendSlots.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(xTrendSlots.map((s) => s.trendFormat)).size).toBe(2);
+    // LinkedIn had no live trend formats supplied, so it receives zero trend_adapted slots
+    const liTrendSlots = withTrends.filter(
+      (s) => s.channel === "linkedin" && s.angle === "trend_adapted",
+    );
+    expect(liTrendSlots).toHaveLength(0);
+    // Promotional and social-proof slots are never overwritten by trend_adapted
+    expect(
+      withTrends.some(
+        (s) =>
+          s.angle === "trend_adapted" &&
+          (s.approach === "promotional" || s.approach === "social-proof"),
+      ),
+    ).toBe(false);
+  });
+
+  it("deduplicates industry seeds using structured sourceIds even when briefs contain no raw ids", () => {
+    const distributor = createCmoIndustrySeedDistributor(
+      [
+        {
+          id: "i1",
+          seed: "i1 · stat · 16M NFTs had fragile storage",
+          pillars: ["Chain Choice"],
+        },
+        {
+          id: "i2",
+          seed: "i2 · stat · Median CPC rose 15.8%",
+          pillars: ["Chain Choice"],
+        },
+      ],
+      START,
+      [
+        {
+          channel: "x",
+          date: START,
+          brief: "Clean founder-facing brief with zero raw ids.",
+          sourceIds: ["i1"],
+          status: "idea",
+        },
+      ],
+    );
+    const picked = distributor.pick({
+      channel: "x",
+      date: "2026-12-02",
+      pillar: "Chain Choice",
+    });
+    expect(picked?.id).toBe("i2");
   });
 });

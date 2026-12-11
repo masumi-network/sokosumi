@@ -1,6 +1,12 @@
 import type { Job, Prisma } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 
-import { createNetworkScope } from "@/lib/db/network-scope";
+import {
+  createNetworkScope,
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { EnvVariables } from "@/lib/hono";
 import { isUserAuthContext, requireUserContext } from "@/middleware/auth";
@@ -10,7 +16,32 @@ import {
   requireParentTaskNotParked,
 } from "./access-control";
 import { notFound } from "./error";
-import { buildHumanParentTaskVisibilityWhere } from "./task-visibility";
+import {
+  buildHumanJobParentVisibilitySql,
+  buildHumanParentTaskVisibilityWhere,
+} from "./task-visibility";
+
+async function findHumanShareableJobOnSplitLayout(
+  tx: Prisma.TransactionClient,
+  scope: NetworkScope,
+  jobId: string,
+  userId: string,
+  workspaceId: string | null,
+): Promise<Job | null> {
+  const workspaceMatch = workspaceId
+    ? PrismaRaw.sql`OR j."workspaceId" = ${workspaceId}::uuid`
+    : PrismaRaw.empty;
+  const [job] = await tx.$queryRaw<Job[]>`
+    SELECT j.*
+    FROM ${scope.networkTable("Job")} j
+    LEFT JOIN ${sharedTable("task")} t ON t.id = j."taskId"
+    WHERE j.id = ${jobId}
+      AND (j."ownerId" = ${userId} ${workspaceMatch})
+      ${buildHumanJobParentVisibilitySql(userId)}
+    LIMIT 1
+  `;
+  return job ?? null;
+}
 
 /**
  * Public-share write access for a job: create, update, or revoke the share.
@@ -54,7 +85,7 @@ export async function requireJobShareCollaboration(
   tx: Prisma.TransactionClient = prisma,
 ): Promise<Job> {
   const { authContext, workspaceContext } = vars;
-  // shortcut: Job shares stay on Mainnet until ticket 33 moves Job shares to a Network table.
+  // shortcut: Mainnet Job shares stay in shared and Preprod Job shares stay refused until ticket 33 moves Job shares to a Network table.
   const mainnet = createNetworkScope("mainnet");
 
   if (!isUserAuthContext(authContext)) {
@@ -64,6 +95,24 @@ export async function requireJobShareCollaboration(
   }
 
   const userContext = requireUserContext(authContext);
+
+  if (!networkUsesSharedSchema()) {
+    const job = await findHumanShareableJobOnSplitLayout(
+      tx,
+      mainnet,
+      jobId,
+      userContext.userId,
+      workspaceContext?.workspaceId ?? null,
+    );
+
+    if (!job) {
+      throw notFound("Job not found");
+    }
+
+    await requireParentTaskNotParked(job, mainnet, tx);
+
+    return job;
+  }
 
   const job = await tx.job.findFirst({
     where: {

@@ -51,6 +51,13 @@ export const projectTrendAccountStatusSchema = z.enum([
 export const projectTrendSourceScopeSchema = z.enum([
   "watchlist",
   "niche_peer",
+  "global_platform",
+]);
+
+export const projectTrendBreakoutScopeSchema = z.enum([
+  "all",
+  "global",
+  "market",
 ]);
 
 export const projectTrendAccountSchema = z
@@ -128,6 +135,7 @@ export const projectTrendBreakoutsQuerySchema = z.object({
   platform: projectTrendPlatformSchema.optional(),
   hookType: projectTrendHookTypeSchema.optional(),
   formatArchetype: projectTrendFormatArchetypeSchema.optional(),
+  scope: projectTrendBreakoutScopeSchema.optional(),
   windowDays: z.coerce.number().int().min(1).max(90).optional(),
   limit: z.coerce.number().int().min(1).max(50).optional(),
   includeNichePeers: z.enum(["true", "false"]).optional(),
@@ -242,3 +250,23 @@ export const projectTrendRefreshResponseSchema = z
     skippedInactive: z.number().int(),
   })
   .openapi("ProjectTrendRefreshResponse");
+
+export const projectTrendDiscoverRequestSchema = z
+  .object({
+    onlyIfNeverSeeded: z
+      .boolean()
+      .optional()
+      .describe(
+        "When true, only discovers accounts if this project has never had any watched account (active or removed).",
+      ),
+  })
+  .openapi("ProjectTrendDiscoverRequest");
+
+export const projectTrendDiscoverResponseSchema = z
+  .object({
+    added: z.number().int(),
+    sources: z.array(projectTrendSourceSchema),
+    maxSources: z.number().int(),
+    remainingSlots: z.number().int(),
+  })
+  .openapi("ProjectTrendDiscoverResponse");
