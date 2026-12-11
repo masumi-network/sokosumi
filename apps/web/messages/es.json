@@ -18606,6 +18606,8 @@
     "unavailableDescription": "Sokosumi no pudo cargar el estado de tu espacio de trabajo ahora. Es temporal: no estás bloqueado por no tener un espacio de trabajo.",
     "unavailableBody": "Inténtalo de nuevo en un momento. Si sigue fallando, cierra sesión y vuelve a entrar, o contacta con soporte. Cerrar sesión siempre está disponible aquí.",
     "retry": "Reintentar",
+    "loadingTitle": "Configurando tu cuenta",
+    "loadingDescription": "Esto tarda unos segundos.",
     "Identity": {
       "choiceLabel": "¿Cómo quieres trabajar?",
       "choiceHint": "Puedes añadir otro espacio de trabajo en cualquier momento.",
@@ -18634,7 +18636,7 @@
       "activateRetry": "Intentar cambiar de nuevo"
     },
     "Assistant": {
-      "metadataTitle": "Configura tu asistente",
+      "metadataTitle": "Configura tu Soko Bot",
       "later": "Más tarde",
       "laterHint": "Puedes configurarlo en cualquier momento desde Inicio.",
       "skip": "Omitir",

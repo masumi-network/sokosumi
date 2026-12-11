@@ -35,6 +35,7 @@ export {
 export {
   betterAuthOrganizationAdditionalFields,
   betterAuthUserAdditionalFields,
+  EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
   EMAIL_CODE_SIGN_IN_METHODS_REMOVED,
 } from "./better-auth-client-schema.js";
 export {

@@ -18606,6 +18606,8 @@
     "unavailableDescription": "Sokosumi could not load your workspace status right now. This is temporary — you are not locked out for missing a workspace.",
     "unavailableBody": "Try again in a moment. If this keeps happening, sign out and log back in, or contact support. Sign out is always available here.",
     "retry": "Try again",
+    "loadingTitle": "Setting up your account",
+    "loadingDescription": "This takes a few seconds.",
     "Identity": {
       "choiceLabel": "How do you want to work?",
       "choiceHint": "You can add another workspace at any time.",
@@ -18634,7 +18636,7 @@
       "activateRetry": "Try switching again"
     },
     "Assistant": {
-      "metadataTitle": "Set up your assistant",
+      "metadataTitle": "Set up your Soko Bot",
       "later": "Later",
       "laterHint": "Set it up any time from Home.",
       "skip": "Skip",
