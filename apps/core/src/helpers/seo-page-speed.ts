@@ -340,19 +340,29 @@ function workerVerdict(
 ): Pick<PageSpeedRows[number], "verdict" | "recommendation"> {
   const verdict = speedDeviceVerdict.safeParse(evidence.verdict);
   if (!verdict.success || !readAsWorker(evidence, row)) return {};
-  const recommendation = speedRecommendation.safeParse(evidence.recommendation);
-  const insight = recommendation.data?.insight;
+  const recommendation = workerRecommendation(evidence.recommendation);
+  return { verdict: verdict.data, ...(recommendation && { recommendation }) };
+}
+
+/**
+ * The worker's lab recommendation. An insight Core cannot read or show as public text costs the insight only:
+ * the recommendation stays, with the trace of the load as the next check.
+ */
+function workerRecommendation(raw: unknown) {
+  const read = reportObject(raw);
+  const recommendation = speedRecommendation.safeParse({
+    ...read,
+    insight: null,
+  });
+  if (!recommendation.success) return undefined;
+  const insight = speedRecommendation.shape.insight.safeParse(read?.insight);
   return {
-    verdict: verdict.data,
-    ...(recommendation.success && {
-      recommendation: {
-        ...recommendation.data,
-        insight:
-          insight && [insight.detail, insight.action].every(publicInsightText)
-            ? insight
-            : null,
-      },
-    }),
+    ...recommendation.data,
+    insight:
+      insight.data &&
+      [insight.data.detail, insight.data.action].every(publicInsightText)
+        ? insight.data
+        : null,
   };
 }
 
@@ -597,24 +607,14 @@ function storedWorkerVerdict(
 ) {
   const status = (value: unknown) => reportObject(value)?.status;
   const verdict = speedDeviceVerdict.safeParse(stored.verdict);
-  const recommendation = speedRecommendation.safeParse(stored.recommendation);
+  const recommendation = workerRecommendation(stored.recommendation);
   const pageVerdict = speedPageVerdict.safeParse(stored.pageVerdict);
-  const insight = recommendation.data?.insight;
   return {
     ...(verdict.success &&
       status(read.field) === status(stored.field) &&
       status(read.lab) === status(stored.lab) && {
         verdict: verdict.data,
-        ...(recommendation.success && {
-          recommendation: {
-            ...recommendation.data,
-            insight:
-              insight &&
-              [insight.detail, insight.action].every(publicInsightText)
-                ? insight
-                : null,
-          },
-        }),
+        ...(recommendation && { recommendation }),
         ...(pageVerdict.success && { pageVerdict: pageVerdict.data }),
       }),
   };

@@ -1185,6 +1185,18 @@ describe("the SEO worker's verdicts of a device and a page", () => {
       ...recommendation,
       insight: null,
     });
+    // An insight Core cannot read costs the insight only, not the recommendation (review round 1).
+    const [empty] = read({
+      ...speed,
+      mobile: {
+        ...speed.mobile,
+        recommendation: {
+          ...recommendation,
+          insight: { detail: "", action: "Fix it." },
+        },
+      },
+    });
+    expect(empty?.recommendation).toEqual({ ...recommendation, insight: null });
   });
 
   it("keeps the verdicts on a stored re-read, and drops them when the stored lab changed", () => {
