@@ -95,6 +95,7 @@ import {
   cmoWritesSceneVisuals,
   cmoWritesShorts,
   LAYOUT_KINDS,
+  sanitizeCmoSceneVisual,
 } from "@/services/cmo-media-maker.service";
 import { classifyCmoVoiceProfile } from "@/services/cmo-month-slots";
 import { cmoDraftProblems } from "@/services/cmo-plan-review.service";
@@ -968,7 +969,7 @@ async function writeChunk(
     maxOutputTokens: 16_000,
     abortSignal: AbortSignal.timeout(timeoutMs),
     telemetry: modelCallTelemetryFor("cmo-month-writer"),
-  }).catch(rethrowAiGatewayFailure);
+  }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
   await chargeWriterCall(input, modelId, result);
   return cmoWrittenChunkSchema.parse(result.output).pieces;
 }
@@ -1356,6 +1357,7 @@ export async function writeCmoMonthPieces(
 
     const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
     const varied = cmoMakesVariedMonth(authorized.turn.versionId);
+    const sceneVisuals = cmoWritesSceneVisuals(authorized.turn.versionId);
     const picksPictures = cmoPicksPictures(authorized.turn.versionId);
     const praise = await cmoPraiseOnly(cmoProofPoints(brain));
     await chargeCheck(input, SOKO_BOT_JEV_MODEL, praise.costUsd);
@@ -1603,7 +1605,7 @@ export async function writeCmoMonthPieces(
       brandPictures: brandPicturesAll.filter((picture) => !picture.fromSite),
       styles,
       varied,
-      scenes: cmoWritesSceneVisuals(authorized.turn.versionId),
+      scenes: sceneVisuals,
       picked: picksPictures,
       chunkSkills: points,
       versionSkills,
@@ -1913,7 +1915,11 @@ export async function writeCmoMonthPieces(
         failedMedia.has(piece.id) &&
         cmoPieceNeedsMedia(piece) &&
         !cmoPieceIsTalking(piece);
-      const writtenVisual = written.visual?.trim() || null;
+      const rawWrittenVisual = written.visual?.trim() || null;
+      const writtenVisual =
+        rawWrittenVisual && styles && sceneVisuals && cmoPieceTakesStyle(piece)
+          ? sanitizeCmoSceneVisual(rawWrittenVisual)
+          : rawWrittenVisual;
       if (
         needsReplacementVisual &&
         (!writtenVisual ||

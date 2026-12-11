@@ -165,7 +165,7 @@ async function summarisePage(
       output: Output.object({ schema: summarySchema }),
       maxOutputTokens: 1_600,
       abortSignal: AbortSignal.timeout(30_000),
-    }).catch(rethrowAiGatewayFailure);
+    }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
     const { summary, facts } = summarySchema.parse(result.output);
     const usage = gatewayCallUsage(result as never);
     return {

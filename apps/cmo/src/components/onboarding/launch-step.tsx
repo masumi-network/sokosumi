@@ -429,10 +429,22 @@ export function LaunchStep({
       liveProgress,
     );
     const parkedCount = (production.parkedForChannel ?? []).length;
+    const upcomingCount = (production.upcomingForHorizon ?? []).length;
+    const horizonDays = production.horizonDays ?? 7;
     const summary = [
       {
-        term: "This month",
-        value: celebration.thisMonthValue,
+        term: upcomingCount > 0 ? `Next ${horizonDays} days` : "This month",
+        value:
+          upcomingCount > 0 && production.total > 0
+            ? `${production.total} ${production.total === 1 ? "post" : "posts"} generating now`
+            : celebration.thisMonthValue,
+      },
+      {
+        term: "Planned ahead",
+        value:
+          upcomingCount > 0
+            ? `${upcomingCount} ${upcomingCount === 1 ? "post" : "posts"} (generated automatically ${horizonDays} days ahead)`
+            : "",
       },
       {
         term: "Parked for later",

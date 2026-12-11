@@ -1,7 +1,8 @@
-import { gateway, generateText, Output } from "ai";
+import { generateText, Output } from "ai";
 import { z } from "zod";
 
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import { aiGateway } from "@/lib/ai-gateway-purpose";
 import { flattenSurfaceColor } from "@/lib/image-studio/brand-overlay";
 import {
   localChatGptPlanEnabled,
@@ -22,7 +23,7 @@ export const LAYOUT_MODEL = "deepseek/deepseek-v4.1-flash";
 
 /** A ChatGPT plan run checks layouts on the plan's model instead of the Gateway. */
 function layoutModel() {
-  return localChatGptPlanModel(LAYOUT_MODEL) ?? gateway(LAYOUT_MODEL);
+  return localChatGptPlanModel(LAYOUT_MODEL) ?? aiGateway("cmo")(LAYOUT_MODEL);
 }
 const LAYOUT_GATEWAY_OPTIONS = {
   gateway: { zeroDataRetention: true, disallowPromptTraining: true },
@@ -113,7 +114,7 @@ export async function describeComposition(
         ],
       },
     ],
-  }).catch(rethrowAiGatewayFailure);
+  }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
   return { text: wholeSentences(result.text.trim()), costUsd: costOf(result) };
 }
 
@@ -131,7 +132,7 @@ export async function describeBrandPictureStyle(
     maxRetries: 1,
     abortSignal: AbortSignal.timeout(60_000),
     prompt: `${STYLE_ASK}\n\n---\n${designMd.slice(0, 12_000)}`,
-  }).catch(rethrowAiGatewayFailure);
+  }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
   return { text: result.text.trim().slice(0, 500), costUsd: costOf(result) };
 }
 
@@ -198,7 +199,7 @@ export async function pickBestPicture(input: {
         ],
       },
     ],
-  }).catch(rethrowAiGatewayFailure);
+  }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
   const best = Math.min(
     Math.max(result.output.best, 1),
     input.candidates.length,

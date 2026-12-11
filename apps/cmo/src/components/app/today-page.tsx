@@ -13,6 +13,9 @@ import {
   type ParkedChannelSummary,
   parkedByChannel,
   parkedPostsNote,
+  rollingHorizonDays,
+  upcomingEntryIds,
+  upcomingHorizonNote,
 } from "../../lib/parked";
 import {
   type LiveMonthStage,
@@ -35,6 +38,7 @@ import {
 import type { View } from "../../lib/views";
 import { ChannelIcon } from "../channel-icon";
 import { MonthStatusLine } from "../month-progress-status";
+import { DailyAutopilotCard } from "./daily-autopilot-card";
 import { viewIntent } from "./view-chunks";
 
 type Entry = ReturnType<typeof monthEntries>[number];
@@ -86,6 +90,9 @@ export function TodayPage({
   const entries = monthEntries(overview, now);
   const parkedChannels = parkedByChannel(overview);
   const parkedNote = parkedPostsNote(overview);
+  const upcomingCount = upcomingEntryIds(overview).size;
+  const upcomingNote = upcomingHorizonNote(overview);
+  const horizonDays = rollingHorizonDays(overview);
   const month = monthStatus(overview);
   const media = mediaEntryIds(overview);
   const livePlanning = month?.stage === "planning";
@@ -112,7 +119,9 @@ export function TodayPage({
       {month !== null || entries.length > 0 ? (
         <section className="card today-month" aria-labelledby="today-month">
           <div className="today-section-head">
-            <h2 id="today-month">This month</h2>
+            <h2 id="today-month">
+              {upcomingCount > 0 ? `Next ${horizonDays} days` : "This month"}
+            </h2>
             <button
               type="button"
               className="button button-ghost button-small"
@@ -129,6 +138,7 @@ export function TodayPage({
               media={media}
               month={month}
               parkedNote={parkedNote}
+              upcomingNote={upcomingNote}
             />
           ) : null}
           {month ? <MonthStatusLine status={month} /> : null}
@@ -166,6 +176,8 @@ export function TodayPage({
       </section>
 
       <NeedsYouList items={needs} open={open} openEntry={openEntry} />
+
+      <DailyAutopilotCard overview={overview} open={open} />
 
       <ParkedChannelsCard
         channels={parkedChannels}
@@ -223,7 +235,6 @@ function ParkedChannelsCard({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (channels.length === 0) return null;
-  const total = channels.reduce((sum, item) => sum + item.count, 0);
 
   async function handleConnect(channel: string) {
     if (busy) return;
@@ -261,10 +272,6 @@ function ParkedChannelsCard({
     <section className="card today-parked" aria-labelledby="today-parked">
       <div className="today-section-head">
         <h2 id="today-parked">More channels planned</h2>
-        <span className="note num">
-          {total === 1 ? "1 post" : `${total} posts`} · no credits spent until
-          connected
-        </span>
       </div>
       <p className="note">
         Connect a channel whenever you are ready and {AGENT_NAME} generates its
@@ -664,11 +671,13 @@ export function MonthBar({
   media,
   month,
   parkedNote,
+  upcomingNote,
 }: {
   entries: Entry[];
   media: ReadonlySet<string>;
   month: MonthStatus | null;
   parkedNote?: string | null;
+  upcomingNote?: string | null;
 }) {
   const progress = monthProgress(entries, media);
   const ready = progress.total - progress.planned;
@@ -716,6 +725,9 @@ export function MonthBar({
           </li>
         ))}
       </ul>
+      {upcomingNote ? (
+        <p className="note month-upcoming-note">{upcomingNote}</p>
+      ) : null}
     </div>
   );
 }
