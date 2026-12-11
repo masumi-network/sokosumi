@@ -41,6 +41,8 @@ const draftText = z.string().trim().min(1).max(4_000);
 export const CMO_BRAND_SECTION_KEYS = [
   "company",
   "offer",
+  "useCases",
+  "technology",
   "problems",
   "customers",
   "buyers",
@@ -53,6 +55,7 @@ export const CMO_BRAND_SECTION_KEYS = [
   "content",
   "proof",
   "reputation",
+  "team",
   "momentum",
   "opportunities",
 ] as const;
@@ -81,7 +84,7 @@ export const cmoBrandSectionSchema = z.object({
   /** The section's answer in one or two sentences. */
   answer: shortText,
   /** Left out or empty on a save, the stored findings stay. */
-  findings: z.array(cmoBrandFindingSchema).max(6).default([]),
+  findings: z.array(cmoBrandFindingSchema).max(10).default([]),
   /** What still needs the owner or a source to confirm. */
   openQuestions: z.array(shortText).max(3).default([]),
   /**
@@ -104,6 +107,8 @@ const section = cmoBrandSectionSchema.optional();
 export const cmoBrandProfileSchema = z.object({
   company: section,
   offer: section,
+  useCases: section,
+  technology: section,
   problems: section,
   customers: section,
   buyers: section,
@@ -116,6 +121,7 @@ export const cmoBrandProfileSchema = z.object({
   content: section,
   proof: section,
   reputation: section,
+  team: section,
   momentum: section,
   opportunities: section,
 } satisfies Record<CmoBrandSectionKey, typeof section>);
@@ -283,7 +289,7 @@ const brandBrainFields = {
     examples: z.array(longText).max(8),
   }),
   audience: z.array(shortText).max(8),
-  products: z.array(shortText).max(12),
+  products: z.array(shortText).max(20),
   /** What the business sells, main offer first, with its published price. */
   offers: z
     .array(
@@ -297,7 +303,7 @@ const brandBrainFields = {
         url: z.string().url().max(500).optional(),
       }),
     )
-    .max(10),
+    .max(16),
   competitors: z.array(cmoCompanyLinkSchema).max(10),
   /**
    * Customers' exact words from reviews, forums and the site, so hooks and

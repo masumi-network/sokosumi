@@ -2,6 +2,7 @@ import { CMO_PRODUCTION_TURN_PREFIX } from "@sokosumi/soko-bot";
 import { describe, expect, it } from "vitest";
 import {
   chooseTurnModel,
+  isCmoBrandBrainTurn,
   isCmoMonthReviewRewriteTurn,
   type TurnModelInput,
   turnReasoningEffortOptions,
@@ -974,5 +975,110 @@ describe("strongPostWriter opt-in routing", () => {
         clientTurnId: rewriteId,
       }),
     ).toEqual({});
+  });
+});
+
+describe("CMO Brand Brain onboarding and refresh model routing", () => {
+  const cmoWithSol = {
+    model: "openai/gpt-6-luna",
+    strongModel: "openai/gpt-6.2-sol",
+    profile: "cmo" as const,
+  };
+
+  it("identifies onboarding and cmo-brand-refresh turns cleanly", () => {
+    expect(isCmoBrandBrainTurn("cmo:onboarding:bot-1")).toBe(true);
+    expect(isCmoBrandBrainTurn("cmo:onboarding:bot-1:1795224917566")).toBe(
+      true,
+    );
+    expect(
+      isCmoBrandBrainTurn(
+        "schedule:01960001-0001-7001-8001-000000000001:2026-12-15",
+        "cmo-brand-refresh",
+      ),
+    ).toBe(true);
+    expect(isCmoBrandBrainTurn("schedule:cmo-brand-refresh:2026-12-15")).toBe(
+      true,
+    );
+    expect(
+      isCmoBrandBrainTurn(
+        "schedule:01960001-0001-7001-8001-000000000001:2026-12-15",
+        "cmo-daily-run",
+      ),
+    ).toBe(false);
+    expect(isCmoBrandBrainTurn("chat:1")).toBe(false);
+  });
+
+  it("routes cmo:onboarding:* and cmo-brand-refresh turns to openai/gpt-6.2-sol", () => {
+    expect(
+      chooseTurnModel(
+        input({
+          version: cmoWithSol,
+          clientTurnId: "cmo:onboarding:bot-1",
+          preset: true,
+          classification: { route: "MANAGE_WORK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.2-sol", reason: "brand_brain" });
+
+    expect(
+      chooseTurnModel(
+        input({
+          version: cmoWithSol,
+          clientTurnId: "cmo:onboarding:bot-1:1795224917566",
+          preset: true,
+          classification: { route: "MANAGE_WORK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.2-sol", reason: "brand_brain" });
+
+    expect(
+      chooseTurnModel(
+        input({
+          version: cmoWithSol,
+          clientTurnId:
+            "schedule:01960001-0001-7001-8001-000000000001:2026-12-15",
+          preset: true,
+          presetSystemKey: "cmo-brand-refresh",
+          classification: { route: "MANAGE_WORK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.2-sol", reason: "brand_brain" });
+
+    expect(
+      chooseTurnModel(
+        input({
+          version: cmoWithSol,
+          clientTurnId: "schedule:cmo-brand-refresh:2026-12-15",
+          preset: true,
+          classification: { route: "MANAGE_WORK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6.2-sol", reason: "brand_brain" });
+
+    // Other CMO system schedules stay on version.model.
+    expect(
+      chooseTurnModel(
+        input({
+          version: cmoWithSol,
+          clientTurnId:
+            "schedule:01960001-0001-7001-8001-000000000001:2026-12-15",
+          preset: true,
+          presetSystemKey: "cmo-daily-run",
+          classification: { route: "MANAGE_WORK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+
+    // Versions without strongModel keep onboarding and refresh on version.model.
+    expect(
+      chooseTurnModel(
+        input({
+          version: { model: "openai/gpt-6-luna", profile: "cmo" as const },
+          clientTurnId: "cmo:onboarding:bot-1",
+          preset: true,
+          classification: { route: "MANAGE_WORK" },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
   });
 });

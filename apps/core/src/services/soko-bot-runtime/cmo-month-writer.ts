@@ -67,9 +67,10 @@ import {
   sokoBotToolCallTimeoutMs,
 } from "@/lib/soko-bot/turn-loop";
 import {
-  compactBrandBrain,
+  compactBrandBrainForWriter,
   getBrandBrain,
   parseBrandBrain,
+  selectBrandBrainFindingsForChunk,
 } from "@/services/brand-brain.service";
 import { listCmoBrandPictures } from "@/services/cmo-brand-media.service";
 import {
@@ -562,7 +563,11 @@ export function cmoWriterSystem(input: {
           revisedSkills,
         ),
     "Brand Brain:",
-    JSON.stringify(compactBrandBrain(input.brain)),
+    JSON.stringify(
+      compactBrandBrainForWriter(input.brain, undefined, {
+        approvedProofPoints: new Set(input.proof),
+      }),
+    ),
     input.proof.length > 0
       ? [
           "Proof you may name, from the Brand Brain, word for word (customers, results, reviews; each in at most two pieces of the month). A piece built on one of them is better than advice any business could give:",
@@ -696,6 +701,8 @@ export interface ChunkExtras {
   trendGuidance?: string;
   /** Bounded crawled site-page excerpts for the 1-2 pages this chunk covers. */
   productContext?: string;
+  /** Bounded topic-matched deeper Brand Brain findings for this chunk. */
+  brandBrainContext?: string;
   /** Assigned brand-agnostic format blueprint directives per piece in this chunk. */
   formatDirectives?: readonly string[];
   /** Each offer piece's line: its action and where its link goes. */
@@ -715,6 +722,12 @@ export function cmoChunkPrompt(
     extras.gtmGuidance ?? "",
     extras.trendGuidance ?? "",
     extras.productContext ?? "",
+    extras.brandBrainContext
+      ? [
+          "Relevant Brand Brain details for this batch's topics (use concrete product, workflow, technical, customer, or founder specifics from here when relevant; never invent details not listed):",
+          extras.brandBrainContext,
+        ].join("\n")
+      : "",
     extras.formatDirectives && extras.formatDirectives.length > 0
       ? [
           "Assigned format blueprints for this chunk (honor each piece's exact length tier, visual shape, ending rule, and approach purity so consecutive posts feel genuinely varied):",
@@ -2355,6 +2368,11 @@ export async function writeCmoMonthPieces(
     const chunkProofByKey = new Map<number, string[]>();
     const productContextOf = (chunk: readonly CmoPiece[]) =>
       formatChunkProductContext(chunk, productContext) || undefined;
+    const approvedProofPoints = new Set(proof);
+    const brandBrainContextOf = (chunk: readonly CmoPiece[]) =>
+      selectBrandBrainFindingsForChunk(brain, chunk, undefined, {
+        approvedProofPoints,
+      }) || undefined;
     const humanizeChunk = async (
       chunk: readonly CmoPiece[],
       results: readonly WrittenPiece[],
@@ -2449,6 +2467,7 @@ export async function writeCmoMonthPieces(
               gtmGuidance: gtmGuidanceOf(channel),
               trendGuidance: trendGuidanceOf(channel),
               productContext: productContextOf(chunk),
+              brandBrainContext: brandBrainContextOf(chunk),
               formatDirectives: formatDirectivesOf(chunk),
               offers,
             },
@@ -2511,6 +2530,7 @@ export async function writeCmoMonthPieces(
                 gtmGuidance: gtmGuidanceOf(channel),
                 trendGuidance: trendGuidanceOf(channel),
                 productContext: productContextOf(chunk),
+                brandBrainContext: brandBrainContextOf(chunk),
                 formatDirectives: formatDirectivesOf(chunk),
                 offers,
               },
@@ -2618,6 +2638,7 @@ export async function writeCmoMonthPieces(
                 gtmGuidance: gtmGuidanceOf(channel),
                 trendGuidance: trendGuidanceOf(channel),
                 productContext: productContextOf(chunk),
+                brandBrainContext: brandBrainContextOf(chunk),
                 formatDirectives: formatDirectivesOf(chunk),
                 offers,
               },

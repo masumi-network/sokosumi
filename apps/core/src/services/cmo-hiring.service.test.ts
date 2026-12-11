@@ -129,6 +129,7 @@ vi.mock("@/services/cmo-brand-media.service", () => ({
 }));
 vi.mock("@/services/cmo-site-pages.service", () => ({
   documentCmoSitePages: vi.fn(async () => undefined),
+  preCrawlCmoSiteDigest: vi.fn(async () => null),
 }));
 vi.mock("@/config/env", async (importOriginal) =>
   (await import("@/test-fixtures/cmo-service")).cmoServiceMocks.env(
@@ -441,6 +442,8 @@ describe("research groups", () => {
       [
         "company",
         "offer",
+        "useCases",
+        "technology",
         "problems",
         "customers",
         "buyers",
@@ -453,10 +456,37 @@ describe("research groups", () => {
         "content",
         "proof",
         "reputation",
+        "team",
         "momentum",
         "opportunities",
       ].sort(),
     );
+  });
+
+  it("injects the pre-crawled site digest into the website part and compact directory into buyers/social/reviews", () => {
+    const parts = cmoResearchParts(
+      "cmo-v32",
+      {
+        businessName: "Acme",
+        websiteUrl: "https://acme.io",
+        brandBrain: null,
+      },
+      {
+        digest: "FULL_DIGEST_CONTENT",
+        directory: "COMPACT_DIRECTORY_CONTENT",
+        pages: [],
+        discoveredUrls: ["https://acme.io/", "https://docs.acme.io/"],
+      },
+    );
+    const byKey = Object.fromEntries(
+      parts.map((part) => [part.key, part.message]),
+    );
+    expect(byKey.website).toContain("FULL_DIGEST_CONTENT");
+    expect(byKey.buyers).toContain("COMPACT_DIRECTORY_CONTENT");
+    expect(byKey.social).toContain("COMPACT_DIRECTORY_CONTENT");
+    expect(byKey.reviews).toContain("COMPACT_DIRECTORY_CONTENT");
+    expect(byKey.competitors).not.toContain("FULL_DIGEST_CONTENT");
+    expect(byKey.news).not.toContain("FULL_DIGEST_CONTENT");
   });
 });
 
@@ -1094,7 +1124,9 @@ describe("research in parts (SOKD-167)", () => {
     expect(parts[0]?.title).toBe("Website");
     expect(parts[0]?.message).toContain("acme.io (https://acme.io)");
     expect(parts[0]?.message).toContain('"### Website"');
-    expect(parts[0]?.message).toContain("company, offer, pricing");
+    expect(parts[0]?.message).toContain(
+      "company, offer, useCases, technology, pricing",
+    );
     // Research and save only: never chat, posts or reports mid-read.
     expect(parts[0]?.tools).toContain("save_brand_brain");
     expect(parts[0]?.tools).not.toContain("post_chat");
@@ -1108,6 +1140,8 @@ describe("research in parts (SOKD-167)", () => {
         profile: {
           company: section("Acme sells rockets."),
           offer: section("Rockets."),
+          useCases: section("Launch payloads."),
+          technology: section("Liquid methane propulsion."),
           pricing: section("$9."),
           proof: section("Named customers."),
         },
