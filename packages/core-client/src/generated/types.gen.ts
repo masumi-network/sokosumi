@@ -130665,21 +130665,6 @@ export type PostWebhooksResendInboundErrors = {
             method: string;
         };
     };
-    /**
-     * Cuso email is not configured
-     */
-    503: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
 };
 
 export type PostWebhooksResendInboundError = PostWebhooksResendInboundErrors[keyof PostWebhooksResendInboundErrors];

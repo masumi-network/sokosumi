@@ -3,17 +3,13 @@ import { waitUntil } from "@vercel/functions";
 
 import { verifyEmailWebhook } from "@/clients/email.client";
 import { getEnv } from "@/config/env";
-import {
-  serviceUnavailable,
-  unauthorized,
-  unprocessableEntity,
-} from "@/helpers/error";
+import { unauthorized, unprocessableEntity } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import { parseAddress } from "@/lib/contacts/capture-provider";
 import { cusoEmailConfig, isForThisDeployment } from "@/lib/cuso-email/config";
 import prisma from "@/lib/db/prisma";
-import { runAsBackgroundWork } from "@/lib/evlog";
+import { emitCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { defaultValidationHook } from "@/lib/hono";
 import { processCusoInboundEmail } from "@/services/cuso-email-inbound.service";
 
@@ -34,13 +30,12 @@ const route = createRoute({
   tags: ["Webhooks"],
   security: [],
   description:
-    "Receive an email sent to Cuso (ADR 0093). Verifies the raw body with RESEND_INBOUND_WEBHOOK_SECRET and the svix-id, svix-timestamp and svix-signature headers, stores the email once, and checks its sender after answering. Ignores other events and mail for another deployment's reply domain.",
+    "Receive an email sent to Cuso (ADR 0093). Verifies the raw body with RESEND_INBOUND_WEBHOOK_SECRET and the svix-id, svix-timestamp and svix-signature headers, stores the email once, and checks its sender after answering. Ignores other events and mail for another deployment's reply domain. While Cuso email is not configured it stores nothing and answers received: false, so Resend keeps the webhook enabled.",
   responses: {
     200: jsonSuccessResponse(z.object({ received: z.boolean() }), "Received"),
     401: jsonErrorResponse("Invalid webhook signature"),
     422: jsonErrorResponse("Invalid webhook payload"),
     500: jsonErrorResponse("Internal Server Error"),
-    503: jsonErrorResponse("Cuso email is not configured"),
   },
 });
 
@@ -49,7 +44,18 @@ const app = new OpenAPIHono({ defaultHook: defaultValidationHook });
 app.openapi(route, async (c) => {
   const config = cusoEmailConfig(getEnv());
   if (!config) {
-    throw serviceUnavailable("Cuso email is not configured");
+    // Without the secret nothing can be verified, so nothing is trusted or
+    // stored. A failure here would make Resend retry and then disable the
+    // webhook (SOKOSUMI-CORE-63).
+    emitCoreWarning(
+      { operation: "cuso_email_inbound" },
+      {
+        message: "Ignored an inbound Cuso email: Cuso email is off",
+        why: "RESEND_INBOUND_WEBHOOK_SECRET, CUSO_EMAIL_FROM, CUSO_EMAIL_REPLY_DOMAIN or CUSO_EMAIL_REPLY_SECRET is unset",
+        fix: "Set all four to turn Cuso email on (docs/agents/core-environment.md).",
+      },
+    );
+    return ok(c, { received: false });
   }
 
   const rawBody = await c.req.text();
