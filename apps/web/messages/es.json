@@ -8976,6 +8976,7 @@
     },
     "Billing": {
       "switchedWorkspace": "Cambiado a la cuenta de {account}",
+      "loading": "Cargando facturación",
       "balanceTitle": "Saldo",
       "balanceDescriptionPersonal": "Tus Credits actuales en la cuenta personal.",
       "balanceDescriptionOrganization": "Credits actuales para {organization}. {purchased, plural, =1 {# Seat comprado} other {# Seats comprados}}, {assigned, plural, =1 {# asignado} other {# asignados}}, {unused, plural, =1 {# sin usar} other {# sin usar}}, {members, plural, =1 {# miembro} other {# miembros}}.",
@@ -9073,7 +9074,8 @@
       "Errors": {
         "invalidInput": "Por favor, introduce un importe de Credits o un código de cupón",
         "invalidCredits": "Importe de Credits no válido",
-        "invalidCoupon": "Cupón no válido",
+        "invalidCoupon": "Este código de cupón no es válido o ha caducado",
+        "couponRequired": "Introduce un código de cupón",
         "unauthenticated": "Por favor, inicia sesión para continuar",
         "unauthenticatedAction": "Iniciar sesión",
         "unauthorizedOrganization": "No tienes permiso para comprar Credits para esta organización",

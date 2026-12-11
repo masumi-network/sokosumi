@@ -200,6 +200,28 @@ describe("PersonalSubscriptionSection", () => {
     expect(beginCheckoutMock).not.toHaveBeenCalled();
   });
 
+  it("shows an error when the upgrade request never reaches the server", async () => {
+    upgradePersonalSubscriptionMock.mockRejectedValue(
+      new TypeError("Failed to fetch"),
+    );
+    render(
+      <PersonalSubscriptionSection
+        plans={createPlans()}
+        returnPath="/billing?tab=subscription"
+        scheduledCancelDate={null}
+        status={null}
+      />,
+    );
+
+    const standardPlanProps = subscriptionPlanCardMock.mock.calls.find(
+      ([props]) =>
+        (props as { plan: { name: string } }).plan.name === "standard",
+    )?.[0] as { onAction: (plan: string) => Promise<void> } | undefined;
+    await act(async () => standardPlanProps?.onAction("standard"));
+
+    expect(toast.error).toHaveBeenCalledWith("Errors.general");
+  });
+
   it("does not show a status banner when status is null", () => {
     const { queryByText } = render(
       <PersonalSubscriptionSection
