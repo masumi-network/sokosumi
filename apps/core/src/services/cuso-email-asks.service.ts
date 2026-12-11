@@ -178,7 +178,6 @@ async function emailAsk(input: {
     }
   }
 
-  const messageIdHeader = `<cuso-ask.${threadId}@${config.replyDomain}>`;
   const { id } = await sendEmail({
     // The sender and Reply-To come from env: `cuso@sandbox.cmo.xyz` for
     // now, `cuso@cmo.xyz` after the move (SOKD-719).
@@ -192,7 +191,6 @@ async function emailAsk(input: {
     html: rendered.html,
     text: rendered.text,
     headers: {
-      "Message-ID": messageIdHeader,
       "Auto-Submitted": "auto-generated",
       "X-Auto-Response-Suppress": "OOF, AutoReply",
     },
@@ -205,7 +203,10 @@ async function emailAsk(input: {
       threadId,
       direction: "OUT",
       providerEmailId: id,
-      messageIdHeader,
+      // Resend replaces any Message-ID Core sets with its own, which the send
+      // response does not return. Replies find their thread by the signed
+      // Reply-To.
+      messageIdHeader: null,
       fromAddress: config.fromAddress,
       status: "SENT",
     },
