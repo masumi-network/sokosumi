@@ -407,10 +407,10 @@ export function CmoApp({
       if (wanted.current === next) show();
     });
   }, []);
-  // Another page fades in over the old one inside the main column only, so
-  // the sidebar stays live; staying on the same page changes nothing. Once a
-  // page has turned, pages arrive whole: their own entrance is for the first
-  // load only, or it plays on after the fade.
+  // Another page steps in in place of the old one, in the main column only,
+  // so the sidebar stays live; staying on the same page changes nothing. Once
+  // a page has turned, pages arrive whole: their own entrance is for the first
+  // load only, or it plays on after the turn.
   const mainRef = useRef<HTMLElement>(null);
   const turnPage = useCallback(
     (next: View, update: () => void) => {

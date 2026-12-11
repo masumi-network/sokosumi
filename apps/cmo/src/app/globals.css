@@ -1755,61 +1755,10 @@ button.cuso-says:focus-visible {
   --column: 880px;
 }
 
-/* Turning the page: the old one is nearly gone before the new one rises in,
-   so two pages barely show through each other, and a press still answers at
-   once. Only the main column takes part. */
-.main::view-transition-group(*) {
-  animation-duration: 240ms;
-}
-
-.main::view-transition-old(root) {
-  animation: page-out 90ms cubic-bezier(0.4, 0, 1, 1) both;
-}
-
-.main::view-transition-new(root) {
-  animation: page-in 220ms cubic-bezier(0.2, 0, 0, 1) 30ms both;
-}
-
-/* A turn pressed while one still plays: the half-faded page leaves at once
-   rather than snapping back to full first, which read as a flicker. */
-.main[data-turn-again]::view-transition-old(root) {
-  animation: none;
-  opacity: 0;
-}
-
-.main[data-turn-again]::view-transition-new(root) {
-  animation-delay: 0ms;
-}
-
-@keyframes page-out {
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes page-in {
-  from {
-    opacity: 0;
-    translate: 0 6px;
-  }
-}
-
-/* The phone's top bar holds still; the week keeps its own transitions to
-   itself, so a page turn moves it with the page. */
-.phonebar {
-  view-transition-name: match-element;
-}
-
+/* Page turns play from script (withPageTurn), not a view transition. The
+   week keeps its own transitions to itself. */
 .week-wrap {
   view-transition-scope: all;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .main::view-transition-group(*),
-  .main::view-transition-old(*),
-  .main::view-transition-new(*) {
-    animation: none !important;
-  }
 }
 
 .status {
@@ -2852,6 +2801,11 @@ video.draft-media {
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px 24px;
+  /* The title's descenders hang below its tight line box. Room for them in
+     the lead's own box, given back below, lets the page turn's mask cover
+     them; otherwise they stay hidden until the mask comes off. */
+  padding-block-end: 8px;
+  margin-block-end: -8px;
 }
 
 .page-lead-text {
