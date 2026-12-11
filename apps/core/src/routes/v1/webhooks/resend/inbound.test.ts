@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
+import { expectCoreLog } from "@/test/core-log";
 import { RECEIVED_EMAIL_ID, receivedEmailEvent } from "@/test/cuso-email";
 import router from "../index";
 
@@ -137,13 +138,22 @@ describe("POST /v1/webhooks/resend/inbound", () => {
     "CUSO_EMAIL_FROM",
     "CUSO_EMAIL_REPLY_DOMAIN",
     "CUSO_EMAIL_REPLY_SECRET",
-  ])("answers 503 while %s is unset", async (name) => {
+  ])("acknowledges and stores nothing while %s is unset", async (name) => {
     m.env[name] = undefined;
+    const logs = expectCoreLog(
+      "warn",
+      "Ignored an inbound Cuso email: Cuso email is off",
+    );
 
     const response = await app().request(URL, signedRequest(event()));
 
-    expect(response.status).toBe(503);
+    // Resend disables a webhook that keeps failing (SOKOSUMI-CORE-63).
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      data: { received: false },
+    });
     expect(m.createMany).not.toHaveBeenCalled();
+    expect(JSON.stringify(logs)).not.toContain(RECEIVED_EMAIL_ID);
   });
 
   it("ignores mail Resend delivered to another deployment", async () => {
