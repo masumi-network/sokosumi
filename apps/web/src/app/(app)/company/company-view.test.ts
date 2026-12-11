@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { createTestFormatter } from "@/test/intl-formatter";
 import {
   awayOn,
+  formatPriced,
   isFreshCompany,
   parseWholeNumber,
   personKey,
   personNameOf,
   profileCompleteness,
+  roundMath,
   upcomingLeave,
 } from "./company-view";
 
@@ -24,6 +27,53 @@ describe("parseWholeNumber", () => {
     expect(parseWholeNumber("$2,000,000")).toBe(2_000_000);
     expect(parseWholeNumber("")).toBeNull();
     expect(parseWholeNumber("2.5m")).toBeUndefined();
+  });
+});
+
+describe("roundMath", () => {
+  it("prices the round at its full target", () => {
+    expect(roundMath(1_000_000, 5_000_000)).toEqual({
+      postMoneyUsd: 6_000_000,
+      sold: 1 / 6,
+    });
+  });
+
+  it("needs both a target and a pre-money above zero", () => {
+    expect(roundMath(null, 5_000_000)).toBeNull();
+    expect(roundMath(1_000_000, null)).toBeNull();
+    expect(roundMath(0, 5_000_000)).toBeNull();
+    expect(roundMath(1_000_000, 0)).toBeNull();
+    expect(roundMath(-1, 5_000_000)).toBeNull();
+  });
+
+  it("refuses amounts too large to add up", () => {
+    expect(roundMath(Number("9".repeat(309)), 5_000_000)).toBeNull();
+    expect(roundMath(Number.MAX_VALUE, Number.MAX_VALUE)).toBeNull();
+    expect(roundMath(Number.POSITIVE_INFINITY, 1)).toBeNull();
+  });
+});
+
+describe("formatPriced", () => {
+  const format = createTestFormatter();
+
+  it("formats post-money and the share sold", () => {
+    expect(formatPriced(format, 1_000_000, 5_000_000)).toEqual({
+      postMoney: "$6,000,000",
+      sold: "16.7%",
+    });
+    expect(formatPriced(format, 1_000_000, 5_000_000, "compact")).toEqual({
+      postMoney: "$6M",
+      sold: "16.7%",
+    });
+  });
+
+  it("never rounds a real share to 0% or 100%", () => {
+    expect(formatPriced(format, 1_000, 5_000_000)?.sold).toBe("<0.1%");
+    expect(formatPriced(format, 5_000_000, 1_000)?.sold).toBe(">99.9%");
+  });
+
+  it("shows nothing for amounts too large to add up", () => {
+    expect(formatPriced(format, Number("9".repeat(309)), 5_000_000)).toBeNull();
   });
 });
 
