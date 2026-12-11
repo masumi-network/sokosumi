@@ -117,6 +117,25 @@ export function seoActionPlanPriority(
   return step?.priority ?? null;
 }
 
+type PlanRow = { section: "fixes" | "content" };
+/** The folds of the later steps: all fixes, then all content. */
+function sectionGroups<Row extends PlanRow>(more: Row[]) {
+  return (["fixes", "content"] as const).flatMap((section) => {
+    const rows = more.filter((row) => row.section === section);
+    return rows.length ? [{ section, rows }] : [];
+  });
+}
+/** The worker's later steps keep its order: each run of steps of one section is a fold. */
+function workerGroups<Row extends PlanRow>(more: Row[]) {
+  const groups: { section: Row["section"]; rows: Row[] }[] = [];
+  for (const row of more) {
+    const last = groups.at(-1);
+    if (last?.section === row.section) last.rows.push(row);
+    else groups.push({ section: row.section, rows: [row] });
+  }
+  return groups;
+}
+
 export function seoReportPlan(
   data: Workspace,
   report: Report,
@@ -342,10 +361,7 @@ export function seoReportPlan(
   return {
     lead,
     more,
-    // The worker's groups follow its order: the group of its next step comes first.
-    sections: worker
-      ? [...new Set(more.map((row) => row.section))]
-      : (["fixes", "content"] as const),
+    groups: worker ? workerGroups(more) : sectionGroups(more),
     followOrigin:
       follow && ordered.find((row) => row.item === follow)?.originId,
     sources: first.sources,

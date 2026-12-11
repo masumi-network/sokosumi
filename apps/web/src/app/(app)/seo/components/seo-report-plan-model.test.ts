@@ -85,20 +85,45 @@ it("keeps the SEO worker's plan in its order, lead first, where the old ranking 
   expect(plan).toMatchObject({ lead: copy, runnerUp: { item: link } });
   expect(plan?.follow).toBeUndefined();
   expect(plan?.more.map(({ item }) => item)).toEqual([link]);
-  // The groups follow the worker's order: its next step's group comes first.
+  // The folds keep the worker's order: each run of one section is its own fold.
   const repair = { ...link, title: "Repair the guide link." };
-  const later = seoReportPlan(
-    data,
-    { ...report, planOrder: "worker", planCandidates: [link, copy, repair] },
-    brief,
-    false,
-    now,
-  );
-  expect(later?.sections).toEqual(["content", "fixes"]);
-  expect(seoReportPlan(data, report, brief, false, now)?.sections).toEqual([
-    "fixes",
-    "content",
+  const extra = { ...copy, title: "Answer the upgrade question." };
+  const section = (plan: ReturnType<typeof seoReportPlan>) =>
+    plan?.groups.map((group) => [
+      group.section,
+      group.rows.map(({ item }) => item.title),
+    ]);
+  expect(
+    section(
+      seoReportPlan(
+        data,
+        {
+          ...report,
+          planOrder: "worker",
+          planCandidates: [link, copy, repair, extra],
+        },
+        brief,
+        false,
+        now,
+      ),
+    ),
+  ).toEqual([
+    ["content", [copy.title]],
+    ["fixes", [repair.title]],
+    ["content", [extra.title]],
   ]);
+  // Legacy: all fixes, then all content.
+  expect(
+    section(
+      seoReportPlan(
+        data,
+        { ...report, planCandidates: [link, copy, repair, extra] },
+        { ...brief, objective: "traffic" },
+        false,
+        now,
+      ),
+    )?.map(([name]) => name),
+  ).toEqual(["fixes", "content"]);
 });
 
 it("reconsiders a sales edit when channel comparisons change and keeps later personal outcomes out of historical reports", () => {

@@ -366,11 +366,9 @@ export function SeoReportPlan({
                 plan.followOrigin,
                 t("reportPlan.then", { step: plan.follow.title }),
               )}
-            {plan.sections.map((section) => {
-              const rows = plan.more.filter((row) => row.section === section);
-              if (!rows.length) return null;
+            {plan.groups.map(({ section, rows }, index) => {
               return (
-                <details key={section} className="min-w-0">
+                <details key={`${index}:${section}`} className="min-w-0">
                   <SeoFoldSummary className={cn(FOLD_ROW_CLASS, "font-medium")}>
                     {t(`reportPlan.groups.${section}`, { count: rows.length })}
                   </SeoFoldSummary>
