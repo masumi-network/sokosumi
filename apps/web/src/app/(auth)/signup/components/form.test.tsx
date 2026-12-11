@@ -626,7 +626,7 @@ describe("SignUpForm with a password", () => {
 
     await waitFor(() => {
       expect(mockWaitForAuthSession).toHaveBeenCalledTimes(1);
-      expect(mockLocationReplace).toHaveBeenCalledWith("/");
+      expect(mockLocationReplace).toHaveBeenCalledWith("/setup");
       expect(mockHandleUtmConversion).toHaveBeenCalledTimes(1);
     });
 
@@ -654,7 +654,7 @@ describe("SignUpForm with a password", () => {
     await submitValidSignUpForm();
 
     await waitFor(() => {
-      expect(mockLocationReplace).toHaveBeenCalledWith("/");
+      expect(mockLocationReplace).toHaveBeenCalledWith("/setup");
     });
     expect(fireGTMEvent.signUp).not.toHaveBeenCalled();
   });

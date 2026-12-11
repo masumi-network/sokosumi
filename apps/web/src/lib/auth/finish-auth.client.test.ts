@@ -149,6 +149,32 @@ describe("finishAuthInPlace", () => {
     expect(order).toEqual(["before leaving", "navigated"]);
   });
 
+  it("sends a new account with no return URL straight to setup", async () => {
+    mockWaitForAuthSession.mockResolvedValue({ id: "session-1" });
+
+    await finishAuthInPlace({
+      eventType: "signUp",
+      provider: "email-otp",
+      returnUrl: undefined,
+      result: {},
+    });
+
+    expect(mockLocationReplace).toHaveBeenCalledWith("/setup");
+  });
+
+  it("keeps a new account's own return URL", async () => {
+    mockWaitForAuthSession.mockResolvedValue({ id: "session-1" });
+
+    await finishAuthInPlace({
+      eventType: "signUp",
+      provider: "email-otp",
+      returnUrl: "/chat/join/abc",
+      result: {},
+    });
+
+    expect(mockLocationReplace).toHaveBeenCalledWith("/chat/join/abc");
+  });
+
   it("never navigates off-origin", async () => {
     mockWaitForAuthSession.mockResolvedValue({ id: "session-1" });
 

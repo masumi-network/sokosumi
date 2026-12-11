@@ -8,6 +8,7 @@ import {
 } from "@/lib/auth/auth.utils";
 import { fireGTMEvent } from "@/lib/gtm-events";
 import type { AuthMethodId } from "@/lib/schemas/auth";
+import { WORKSPACE_GATE_PATH } from "@/lib/workspace-gate";
 
 interface FinishAuthInPlaceOptions {
   /** Which conversion to count. Matches SocialAuthCallback's prop. */
@@ -111,5 +112,12 @@ export async function finishAuthInPlace({
   if (session) {
     countConversion(eventType, provider);
   }
-  window.location.replace(sanitizeAuthRedirectPath(returnUrl));
+  const destination = sanitizeAuthRedirectPath(returnUrl);
+  // A new account with nowhere else to go starts at setup. Through `/` it
+  // waits on the whole app frame, which then sends it to setup anyway.
+  window.location.replace(
+    eventType === "signUp" && destination === "/"
+      ? WORKSPACE_GATE_PATH
+      : destination,
+  );
 }
