@@ -56861,6 +56861,12 @@ export const ProjectSeoObservationSchema = {
                 ]
             }
         },
+        planOrder: {
+            type: 'string',
+            enum: [
+                'worker'
+            ]
+        },
         planSignals: {
             type: 'array',
             items: {
@@ -57785,6 +57791,16 @@ export const SeoAuditPlanSchema = {
                             'links',
                             'offsite',
                             'measure'
+                        ]
+                    },
+                    lever: {
+                        type: 'string',
+                        enum: [
+                            'foundations',
+                            'content',
+                            'internal_links',
+                            'authority',
+                            'measurement'
                         ]
                     },
                     priority: {
@@ -59364,6 +59380,24 @@ export const ProjectSeoActionSchema = {
             type: 'integer',
             minimum: 1,
             maximum: 5
+        },
+        priority: {
+            type: 'string',
+            enum: [
+                'high',
+                'low',
+                'suggestions'
+            ]
+        },
+        lever: {
+            type: 'string',
+            enum: [
+                'foundations',
+                'content',
+                'internal_links',
+                'authority',
+                'measurement'
+            ]
         },
         decision: {
             type: 'object',
@@ -61450,6 +61484,58 @@ export const ProjectSeoStrategySchema = {
                         ],
                         maxLength: 20000
                     },
+                    priority: {
+                        type: 'string',
+                        enum: [
+                            'suggestions'
+                        ]
+                    },
+                    lever: {
+                        type: 'string',
+                        enum: [
+                            'foundations',
+                            'content',
+                            'internal_links',
+                            'authority',
+                            'measurement'
+                        ]
+                    },
+                    ease: {
+                        type: 'string',
+                        enum: [
+                            'easy',
+                            'medium',
+                            'hard'
+                        ]
+                    },
+                    easeReason: {
+                        type: 'string',
+                        enum: [
+                            'text',
+                            'self',
+                            'answer',
+                            'review',
+                            'mention',
+                            'author'
+                        ]
+                    },
+                    reads: {
+                        type: 'object',
+                        properties: {
+                            seen: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            total: {
+                                type: 'integer',
+                                minimum: 0
+                            }
+                        },
+                        required: [
+                            'seen',
+                            'total'
+                        ]
+                    },
                     place: {
                         type: 'object',
                         properties: {
@@ -61510,6 +61596,42 @@ export const ProjectSeoStrategySchema = {
                                         'null'
                                     ],
                                     maxLength: 100
+                                },
+                                ease: {
+                                    type: 'string',
+                                    enum: [
+                                        'easy',
+                                        'medium',
+                                        'hard'
+                                    ]
+                                },
+                                easeReason: {
+                                    type: 'string',
+                                    enum: [
+                                        'text',
+                                        'self',
+                                        'answer',
+                                        'review',
+                                        'mention',
+                                        'author'
+                                    ]
+                                },
+                                reads: {
+                                    type: 'object',
+                                    properties: {
+                                        seen: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        },
+                                        total: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'seen',
+                                        'total'
+                                    ]
                                 }
                             },
                             required: [
