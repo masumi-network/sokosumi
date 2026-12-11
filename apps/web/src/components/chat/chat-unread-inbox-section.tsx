@@ -141,7 +141,7 @@ export function UnreadInboxSection({
                     ?.focus();
                   onShowAll();
                 }}
-                className="text-foreground hover:decoration-foreground decoration-muted-foreground relative shrink-0 rounded-sm text-sm font-medium underline underline-offset-4 before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] md:before:-inset-y-1"
+                className="text-foreground hover:decoration-foreground decoration-muted-foreground flex h-11 shrink-0 items-center rounded-sm text-sm font-medium underline underline-offset-4 md:h-7"
               >
                 {t("UnreadNav.showAll")}
               </button>
