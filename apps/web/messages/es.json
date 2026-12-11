@@ -15184,12 +15184,10 @@
           "related": "Revisa estas búsquedas relacionadas en la misma edición: {queries}.",
           "rising": "El interés relativo por «{keyword}» aumentó durante el período. Revisa la respuesta actual y confirma la demanda antes de fijar una fecha.",
           "falling": "El interés relativo por «{keyword}» bajó durante el período. Compara la demanda y las impresiones antes de atribuir una caída al contenido.",
-          "heading": "Siguiente acción de contenido",
           "badge": {
             "gap": "Brecha competitiva",
             "idea": "Búsqueda relacionada"
-          },
-          "morePlans": "{count, plural, one {Mostrar # acción de contenido más} other {Mostrar # acciones de contenido más}}"
+          }
         },
         "seasonal": {
           "draft": "Prepara una respuesta a «{keyword}» y a la siguiente decisión del lector. Contrasta el borrador con consultas relacionadas antes de ampliar la página.",
@@ -15206,15 +15204,12 @@
           "prepareFor": "Prepara el contenido en {start} para {months}",
           "keywordTest": "Consultas que puedes probar: {queries}",
           "hypothesis": "Hipótesis de trabajo: {reason}",
-          "whyTest": "¿Por qué probar esta idea de contenido?",
           "checkOutcome": "Cómo comprobarla: {check}",
           "datedEvent": "{event} · {date}",
-          "evidence": "Ver por qué",
           "above_baseline": "El año pasado, las búsquedas locales superaron la mediana anterior.",
           "no_observed_rise": "El año pasado, las búsquedas locales no superaron la mediana anterior.",
           "windowOther": "Para {target}, en {prior} hubo unas {volume, number} búsquedas locales. La mediana de los demás meses observados ({months}) fue de {baseline, number}.",
           "incompleteComparison": "Estimaciones disponibles de búsquedas locales del año pasado: {counts}. Faltan datos para comparar la demanda.",
-          "title": "Planificación de contenido estacional",
           "audit": "{market} · Auditoría del {date}",
           "improve_existing_page": "Actualiza la página existente para el público {audience}.",
           "window": "Para {target}, consulta {prior}: hubo unas {volume, number} búsquedas locales. La mediana de los tres meses anteriores fue de {baseline, number}.",
@@ -17967,7 +17962,6 @@
         "contentRelated": "Oportunidad de búsqueda relacionada estrechamente con tus palabras clave seguidas.",
         "seasonalPrepare": "Se acerca el pico estacional — publica o actualiza contenido ahora para posicionar a tiempo.",
         "seasonalUpcoming": "La demanda estacional está más lejos; planifica contenido antes del pico.",
-        "seasonalPassed": "Este pico estacional pasó recientemente; planifica con antelación el próximo ciclo.",
         "mapTracked": "Palabra clave que estás siguiendo actualmente en posicionamiento.",
         "mapIdea": "Oportunidad de palabra clave sugerida que aún no se sigue.",
         "postureFocus": "Prioridad activa en la ola actual de estrategia.",

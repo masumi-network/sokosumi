@@ -15184,12 +15184,10 @@
           "related": "Diese verwandten Suchanfragen bei derselben Änderung prüfen: {queries}.",
           "rising": "Das relative Interesse an „{keyword}“ stieg im Beobachtungszeitraum. Die vorhandene Antwort prüfen und die Nachfrage vor der Terminplanung bestätigen.",
           "falling": "Das relative Interesse an „{keyword}“ sank im Beobachtungszeitraum. Marktnachfrage und Seitenimpressionen prüfen, bevor ein Rückgang dem Inhalt zugeschrieben wird.",
-          "heading": "Nächster Inhaltsschritt",
           "badge": {
             "gap": "Wettbewerbslücke",
             "idea": "Verwandte Suche"
-          },
-          "morePlans": "{count, plural, one {# weiteren Inhaltsschritt anzeigen} other {# weitere Inhaltsschritte anzeigen}}"
+          }
         },
         "seasonal": {
           "draft": "Eine Antwort auf „{keyword}“ und die nächste Entscheidung der Leser skizzieren. Den Entwurf vor der Erweiterung mit verwandten Suchanfragen vergleichen.",
@@ -15206,15 +15204,12 @@
           "prepareFor": "Vorbereitung im {start} für {months}",
           "keywordTest": "Suchbegriffe zum Testen: {queries}",
           "hypothesis": "Arbeitshypothese: {reason}",
-          "whyTest": "Was spricht für diese Inhaltsidee?",
           "checkOutcome": "So lässt sie sich testen: {check}",
           "datedEvent": "{event} · {date}",
-          "evidence": "Begründung ansehen",
           "above_baseline": "Die lokalen Suchanfragen lagen im Vorjahr über dem früheren Median.",
           "no_observed_rise": "Die lokalen Suchanfragen lagen im Vorjahr nicht über dem früheren Median.",
           "windowOther": "Vergleich für {target}: Im {prior} gab es geschätzt {volume, number} lokale Suchanfragen. Der Median der anderen beobachteten Monate ({months}) lag bei {baseline, number}.",
           "incompleteComparison": "Verfügbare Schätzwerte für lokale Suchanfragen im Vorjahr: {counts}. Für einen Vergleich fehlen Daten.",
-          "title": "Saisonale Inhaltsplanung",
           "audit": "{market} · Audit vom {date}",
           "improve_existing_page": "Überarbeite die vorhandene Seite für die Zielgruppe {audience}.",
           "window": "Vergleich für {target}: Im {prior} gab es geschätzt {volume, number} lokale Suchanfragen. Der Median der drei früheren Monate lag bei {baseline, number}.",
@@ -17967,7 +17962,6 @@
         "contentRelated": "Verwandte Suchchance in engem Zusammenhang mit deinen getrackten Keywords.",
         "seasonalPrepare": "Die Hauptsaison steht bevor — jetzt veröffentlichen oder aktualisieren, um rechtzeitig zu ranken.",
         "seasonalUpcoming": "Die saisonale Nachfrage liegt noch weiter voraus; Inhalte rechtzeitig vor dem Peak planen.",
-        "seasonalPassed": "Dieser saisonale Peak ist kürzlich vorbei; für den nächsten Zyklus vorplanen.",
         "mapTracked": "Keyword, das du derzeit unter Rankings trackst.",
         "mapIdea": "Vorgeschlagene Keyword-Chance, noch nicht getrackt.",
         "postureFocus": "Aktive Priorität in der aktuellen Strategiewelle.",

@@ -15184,12 +15184,10 @@
           "related": "Review these related searches in the same edit: {queries}.",
           "rising": "Relative interest in “{keyword}” rose over the period. Review the existing answer and confirm current demand before setting a publication date.",
           "falling": "Relative interest in “{keyword}” fell over the period. Check market demand alongside page impressions before attributing a decline to the content.",
-          "heading": "Next content move",
           "badge": {
             "gap": "Competitor gap",
             "idea": "Related search"
-          },
-          "morePlans": "{count, plural, one {Show # more content move} other {Show # more content moves}}"
+          }
         },
         "seasonal": {
           "draft": "Outline an answer for “{keyword}” and the decision a reader faces next. Test that outline against related queries before adding a section.",
@@ -15206,15 +15204,12 @@
           "prepareFor": "Prepare in {start} for {months}",
           "keywordTest": "Keyword ideas to test: {queries}",
           "hypothesis": "Working hypothesis: {reason}",
-          "whyTest": "Why try this content idea?",
           "checkOutcome": "How to test it: {check}",
           "datedEvent": "{event} · {date}",
-          "evidence": "See why",
           "above_baseline": "Local searches exceeded the earlier median last year.",
           "no_observed_rise": "Local searches did not rise above the earlier median last year.",
           "windowOther": "For {target}, {prior} had {volume, number} estimated local searches. The median was {baseline, number} across the other observed months ({months}).",
           "incompleteComparison": "Available local search estimates from last year: {counts}. There is too little data to compare demand.",
-          "title": "Seasonal content planning",
           "audit": "{market} · Audit on {date}",
           "improve_existing_page": "Update the existing page for {audience}.",
           "window": "For {target}, review {prior}: {volume, number} estimated local searches. The earlier three-month median was {baseline, number}.",
@@ -17967,7 +17962,6 @@
         "contentRelated": "Related search opportunity closely connected to your tracked keywords.",
         "seasonalPrepare": "Peak search season is approaching — publish or update content now to rank in time.",
         "seasonalUpcoming": "Seasonal demand is further out; plan content ahead of the peak window.",
-        "seasonalPassed": "This seasonal peak recently passed; plan ahead for the next cycle.",
         "mapTracked": "Keyword you are currently tracking in rankings.",
         "mapIdea": "Suggested keyword opportunity not yet tracked.",
         "postureFocus": "Active priority in the current strategy wave.",

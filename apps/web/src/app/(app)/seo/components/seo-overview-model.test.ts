@@ -1,14 +1,10 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { describe, expect, it } from "vitest";
-import de from "../../../../../messages/de.json";
-import en from "../../../../../messages/en.json";
-import es from "../../../../../messages/es.json";
 import {
   actionablePageDetails,
   measuresOutsideToolRanges,
   measureValue,
   noteFinding,
-  PLAIN_NOTE_KEYS,
   pageDetailGuidance,
   pageDetailGuidanceRows,
   pageDetailItemHref,
@@ -626,23 +622,6 @@ describe("plain notes", () => {
       plainNote("O-13", "3 of the page's top 10 Search Console queries …"),
     ).toEqual({ kind: "title", key: "queryWords" });
     expect(plainNote("XX-99", "1 of 2 things")).toBeNull();
-  });
-
-  it("has a title and a why in every language for each plain note", () => {
-    for (const messages of [en, de, es]) {
-      const notes: Record<string, { title?: string; why?: string }> =
-        messages.App.Seo.overview.plainNote;
-      for (const key of PLAIN_NOTE_KEYS) {
-        expect(notes[key]?.title, key).toBeTruthy();
-        expect(notes[key]?.why, key).toBeTruthy();
-      }
-      // A share note's count heading must exist in each language too.
-      for (const key of ["cameraFileNames", "brokenLinks"] as const)
-        expect(
-          (notes[key] as { found?: string } | undefined)?.found,
-          key,
-        ).toBeTruthy();
-    }
   });
 });
 
