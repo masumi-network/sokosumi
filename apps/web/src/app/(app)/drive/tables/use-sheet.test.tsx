@@ -122,7 +122,12 @@ describe("useSheet", () => {
       expect.objectContaining({ id: "r3", values: { a: "Pens" } }),
     ]);
     expect(body.insert.map((row) => row.values)).toEqual([{ a: "Ink", b: 7 }]);
-    expect(toast).toHaveBeenCalledWith("pasteSkipped");
+    // One toast, so the warning isn't stacked behind the one with Undo.
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(
+      "added. pasteSkipped",
+      expect.anything(),
+    );
     expect(hook.result.current.canUndo).toBe(true);
   });
   it("leaves out a value Core would refuse, so the rest still saves", async () => {
@@ -134,6 +139,16 @@ describe("useSheet", () => {
       patch: { values: object }[];
     };
     expect(body.patch[0].values).toEqual({ b: 5 });
+    expect(toast).toHaveBeenCalledWith(
+      "updated. pasteSkipped",
+      expect.anything(),
+    );
+  });
+  it("still says what was left out when nothing else fits", async () => {
+    const { hook, send, key } = setup();
+    key("ArrowRight");
+    await pasteText(hook, "many");
+    expect(send).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith("pasteSkipped");
   });
   it("refuses a paste over 100 rows, so it saves and undoes in one step", async () => {

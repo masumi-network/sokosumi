@@ -344,13 +344,16 @@ export function useSheet({
         if (r >= rows.length && !hasMore) inserts.push(added);
       }
       if (cut) toast(t("pageLimit"));
-      if (skipped) toast(t("pasteSkipped", { count: skipped }));
+      const done = inserts.length
+        ? t("added", { count: inserts.length })
+        : t("updated", { count: changes.length });
+      // One toast, so what was left out sits next to Undo, not behind it.
+      const left = skipped ? t("pasteSkipped", { count: skipped }) : "";
+      if (!changes.length && !inserts.length && left) toast(left);
       apply(
         changes,
         inserts,
-        inserts.length
-          ? t("added", { count: inserts.length })
-          : t("updated", { count: changes.length }),
+        left ? `${done}. ${left}` : done,
         cols,
         fresh.length ? () => addColumns(fresh) : undefined,
       );
