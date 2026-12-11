@@ -259,7 +259,7 @@ export function CalendarDetail({
           <Button
             onClick={() => actions.onEditMeeting(ownMeeting)}
             size="sm"
-            variant={link ? "secondary" : "default"}
+            variant={link || started ? "secondary" : "default"}
           >
             {t("detail.edit")}
           </Button>
