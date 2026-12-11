@@ -6126,8 +6126,7 @@
       "loading": "Loading competitors…",
       "error": {
         "title": "Failed to load competitors",
-        "description": "Try again in a moment.",
-        "retry": "Try again"
+        "description": "Try again in a moment."
       },
       "start": {
         "title": "See what your competitors changed this week",

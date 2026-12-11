@@ -269,6 +269,10 @@ Every app page uses the same three layers. The Tasks board is the reference.
    list rows and Task cards, or the `Card` component (`bg-card rounded-xl border`) for a form
    or settings block.
 
+A loading skeleton keeps the same layers: its bones (`Skeleton`, `bg-accent`) sit on white
+`HOLDER_ITEM_CLASS` items, never straight on a panel. In light mode `--accent` and
+`--card-background` are the same gray, so a bone on a panel does not show.
+
 Never put a component straight on the white page (white on white with only a border), and
 never give a panel a border. A section label sits inside the panel, above its components, in
 `text-muted-foreground text-xs font-medium`.

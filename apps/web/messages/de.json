@@ -6126,8 +6126,7 @@
       "loading": "Wettbewerber werden geladen…",
       "error": {
         "title": "Wettbewerber konnten nicht geladen werden",
-        "description": "Versuche es gleich noch einmal.",
-        "retry": "Erneut versuchen"
+        "description": "Versuche es gleich noch einmal."
       },
       "start": {
         "title": "Sieh, was deine Wettbewerber diese Woche geändert haben",
