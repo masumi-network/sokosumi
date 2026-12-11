@@ -109,7 +109,7 @@ export function seasonalPlanningOrder(idea: SeasonalIdea, now: Date) {
 
 export function canDraftSeoAction(
   data: SeoWorkspaceModel["data"],
-  action: ProjectSeoAction,
+  action: Pick<ProjectSeoAction, "id" | "status">,
   now: Date,
 ) {
   if (!data.availableActions.canEdit || action.status !== "recommended")

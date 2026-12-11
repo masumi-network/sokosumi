@@ -54834,6 +54834,16 @@ export const ProjectSeoWorkspaceSchema = {
                 }
             ]
         },
+        siteSearchConsole: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ProjectSeoSiteSearchConsole'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         landingEngagementChange: {
             type: 'object',
             properties: {
@@ -59350,6 +59360,11 @@ export const ProjectSeoActionSchema = {
         bodyDraft: {
             $ref: '#/components/schemas/ProjectSeoBodyDraft'
         },
+        siteRank: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 5
+        },
         decision: {
             type: 'object',
             properties: {
@@ -60549,6 +60564,92 @@ export const ProjectSeoIndexAssessedPageSchema = {
                 'expectedEffect'
             ],
             additionalProperties: false
+        },
+        inspection: {
+            type: 'object',
+            properties: {
+                verdict: {
+                    type: 'string',
+                    enum: [
+                        'PASS',
+                        'PARTIAL',
+                        'FAIL',
+                        'NEUTRAL',
+                        'VERDICT_UNSPECIFIED'
+                    ]
+                },
+                coverageState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 500
+                },
+                robotsTxtState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 100
+                },
+                lastCrawlTime: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date-time'
+                },
+                googleCanonical: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 2048
+                },
+                userCanonical: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 2048
+                },
+                indexingState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 100
+                },
+                pageFetchState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 100
+                }
+            },
+            required: [
+                'verdict',
+                'coverageState',
+                'robotsTxtState',
+                'lastCrawlTime',
+                'googleCanonical',
+                'userCanonical',
+                'indexingState',
+                'pageFetchState'
+            ],
+            additionalProperties: false
+        },
+        fine: {
+            type: 'boolean'
+        },
+        details: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 2000
+            },
+            maxItems: 20
         },
         taskId: {
             type: 'string'
@@ -62285,6 +62386,568 @@ export const ProjectSeoSiteSpeedSchema = {
     required: [
         'rows',
         'dropped',
+        'observationId',
+        'observedAt'
+    ]
+} as const;
+
+export const ProjectSeoSiteSearchConsoleSchema = {
+    type: 'object',
+    properties: {
+        observationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        observedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        indexCoverage: {
+            type: 'object',
+            properties: {
+                property: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 500
+                },
+                batch: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                batches: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                total: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                counts: {
+                    type: 'object',
+                    additionalProperties: {
+                        type: 'integer',
+                        minimum: 0
+                    }
+                },
+                rows: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            url: {
+                                type: 'string',
+                                maxLength: 4096,
+                                format: 'uri'
+                            },
+                            verdict: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 500
+                            },
+                            coverageState: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 500
+                            },
+                            lastCrawlTime: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 500
+                            },
+                            googleCanonical: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 2048
+                            },
+                            userCanonical: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 2048
+                            },
+                            indexingState: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 500
+                            },
+                            robotsTxtState: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 500
+                            },
+                            pageFetchState: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 500
+                            },
+                            status: {
+                                type: 'string',
+                                enum: [
+                                    'indexed',
+                                    'issue',
+                                    'review',
+                                    'expected_exclusion',
+                                    'unavailable'
+                                ]
+                            }
+                        },
+                        required: [
+                            'url',
+                            'verdict',
+                            'coverageState',
+                            'lastCrawlTime',
+                            'googleCanonical',
+                            'userCanonical'
+                        ]
+                    },
+                    maxItems: 2000
+                },
+                coverage: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 2000
+                    },
+                    maxItems: 50
+                },
+                action: {
+                    type: 'object',
+                    properties: {
+                        id: {
+                            type: 'string',
+                            pattern: '^index-coverage:[A-Za-z]{1,100}$'
+                        },
+                        scope: {
+                            type: 'string',
+                            enum: [
+                                'site'
+                            ]
+                        },
+                        code: {
+                            type: 'string',
+                            maxLength: 100
+                        },
+                        title: {
+                            type: 'string',
+                            maxLength: 2000
+                        },
+                        action: {
+                            type: 'string',
+                            maxLength: 2000
+                        },
+                        severity: {
+                            type: 'string',
+                            enum: [
+                                'critical',
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        effort: {
+                            type: 'string',
+                            enum: [
+                                'low',
+                                'medium',
+                                'high'
+                            ]
+                        },
+                        expectedEffect: {
+                            type: 'string',
+                            maxLength: 2000
+                        },
+                        why: {
+                            type: 'string',
+                            maxLength: 2000
+                        },
+                        steps: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                maxLength: 2000
+                            },
+                            maxItems: 20
+                        },
+                        urls: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    url: {
+                                        type: 'string',
+                                        maxLength: 4096,
+                                        format: 'uri'
+                                    },
+                                    coverageState: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 500
+                                    },
+                                    lastCrawlTime: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 500
+                                    }
+                                },
+                                required: [
+                                    'url',
+                                    'coverageState',
+                                    'lastCrawlTime'
+                                ]
+                            },
+                            minItems: 1,
+                            maxItems: 2000
+                        },
+                        taskId: {
+                            type: [
+                                'string',
+                                'null'
+                            ]
+                        },
+                        status: {
+                            type: 'string',
+                            enum: [
+                                'recommended',
+                                'task_created',
+                                'implemented'
+                            ]
+                        }
+                    },
+                    required: [
+                        'id',
+                        'scope',
+                        'code',
+                        'title',
+                        'action',
+                        'severity',
+                        'effort',
+                        'expectedEffect',
+                        'why',
+                        'steps',
+                        'urls',
+                        'taskId',
+                        'status'
+                    ]
+                }
+            },
+            required: [
+                'property',
+                'batch',
+                'batches',
+                'total',
+                'counts',
+                'rows',
+                'coverage'
+            ]
+        },
+        refreshQueue: {
+            type: 'object',
+            properties: {
+                before: {
+                    type: 'object',
+                    properties: {
+                        first: {
+                            type: 'string',
+                            format: 'date'
+                        },
+                        last: {
+                            type: 'string',
+                            format: 'date'
+                        }
+                    },
+                    required: [
+                        'first',
+                        'last'
+                    ]
+                },
+                after: {
+                    type: 'object',
+                    properties: {
+                        first: {
+                            type: 'string',
+                            format: 'date'
+                        },
+                        last: {
+                            type: 'string',
+                            format: 'date'
+                        }
+                    },
+                    required: [
+                        'first',
+                        'last'
+                    ]
+                },
+                yearBefore: {
+                    type: 'object',
+                    properties: {
+                        first: {
+                            type: 'string',
+                            format: 'date'
+                        },
+                        last: {
+                            type: 'string',
+                            format: 'date'
+                        }
+                    },
+                    required: [
+                        'first',
+                        'last'
+                    ]
+                },
+                yearAfter: {
+                    type: 'object',
+                    properties: {
+                        first: {
+                            type: 'string',
+                            format: 'date'
+                        },
+                        last: {
+                            type: 'string',
+                            format: 'date'
+                        }
+                    },
+                    required: [
+                        'first',
+                        'last'
+                    ]
+                },
+                rows: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            url: {
+                                type: 'string',
+                                maxLength: 4096,
+                                format: 'uri'
+                            },
+                            clicks: {
+                                type: 'object',
+                                properties: {
+                                    before: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    after: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    yearBefore: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    yearAfter: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'before',
+                                    'after',
+                                    'yearBefore',
+                                    'yearAfter'
+                                ]
+                            },
+                            impressions: {
+                                type: 'object',
+                                properties: {
+                                    before: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    after: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'before',
+                                    'after'
+                                ]
+                            },
+                            position: {
+                                type: 'object',
+                                properties: {
+                                    before: {
+                                        type: [
+                                            'number',
+                                            'null'
+                                        ]
+                                    },
+                                    after: {
+                                        type: [
+                                            'number',
+                                            'null'
+                                        ]
+                                    }
+                                },
+                                required: [
+                                    'before',
+                                    'after'
+                                ]
+                            },
+                            cause: {
+                                type: 'string',
+                                enum: [
+                                    'fewer impressions',
+                                    'lower position',
+                                    'fewer clicks per impression'
+                                ]
+                            },
+                            explanations: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    maxLength: 2000
+                                },
+                                maxItems: 20
+                            },
+                            step: {
+                                type: 'string',
+                                maxLength: 2000
+                            }
+                        },
+                        required: [
+                            'url',
+                            'clicks',
+                            'impressions',
+                            'position',
+                            'cause',
+                            'explanations',
+                            'step'
+                        ]
+                    },
+                    maxItems: 50
+                },
+                coverage: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 2000
+                    },
+                    maxItems: 50
+                }
+            },
+            required: [
+                'before',
+                'after',
+                'yearBefore',
+                'yearAfter',
+                'rows',
+                'coverage'
+            ]
+        },
+        cannibalization: {
+            type: 'object',
+            properties: {
+                period: {
+                    type: 'object',
+                    properties: {
+                        first: {
+                            type: 'string',
+                            format: 'date'
+                        },
+                        last: {
+                            type: 'string',
+                            format: 'date'
+                        }
+                    },
+                    required: [
+                        'first',
+                        'last'
+                    ]
+                },
+                queries: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            query: {
+                                type: 'string',
+                                maxLength: 500
+                            },
+                            impressions: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            pages: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        url: {
+                                            type: 'string',
+                                            maxLength: 4096,
+                                            format: 'uri'
+                                        },
+                                        clicks: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        },
+                                        impressions: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        },
+                                        share: {
+                                            type: 'number',
+                                            minimum: 0,
+                                            maximum: 1
+                                        }
+                                    },
+                                    required: [
+                                        'url',
+                                        'clicks',
+                                        'impressions',
+                                        'share'
+                                    ]
+                                },
+                                maxItems: 50
+                            }
+                        },
+                        required: [
+                            'query',
+                            'impressions',
+                            'pages'
+                        ]
+                    },
+                    maxItems: 50
+                },
+                coverage: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 2000
+                    },
+                    maxItems: 50
+                }
+            },
+            required: [
+                'period',
+                'queries',
+                'coverage'
+            ]
+        }
+    },
+    required: [
         'observationId',
         'observedAt'
     ]
@@ -85951,6 +86614,92 @@ export const ProjectSeoIndexAssessmentSchema = {
                 'expectedEffect'
             ],
             additionalProperties: false
+        },
+        inspection: {
+            type: 'object',
+            properties: {
+                verdict: {
+                    type: 'string',
+                    enum: [
+                        'PASS',
+                        'PARTIAL',
+                        'FAIL',
+                        'NEUTRAL',
+                        'VERDICT_UNSPECIFIED'
+                    ]
+                },
+                coverageState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 500
+                },
+                robotsTxtState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 100
+                },
+                lastCrawlTime: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date-time'
+                },
+                googleCanonical: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 2048
+                },
+                userCanonical: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 2048
+                },
+                indexingState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 100
+                },
+                pageFetchState: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 100
+                }
+            },
+            required: [
+                'verdict',
+                'coverageState',
+                'robotsTxtState',
+                'lastCrawlTime',
+                'googleCanonical',
+                'userCanonical',
+                'indexingState',
+                'pageFetchState'
+            ],
+            additionalProperties: false
+        },
+        fine: {
+            type: 'boolean'
+        },
+        details: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 2000
+            },
+            maxItems: 20
         },
         publicEvidenceAvailable: {
             type: 'boolean'

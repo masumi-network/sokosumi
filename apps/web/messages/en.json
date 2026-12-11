@@ -17147,7 +17147,11 @@
         },
         "lastCrawl": "Last crawl:",
         "otherCanonical": "Google chose another canonical page:",
-        "unanswered": "{count, plural, one {No index status yet for # page in view.} other {No index status yet for # pages in view.}}"
+        "unanswered": "{count, plural, one {No index status yet for # page in view.} other {No index status yet for # pages in view.}}",
+        "siteAction": {
+          "urls": "{count, plural, one {# URL} other {# URLs}}",
+          "reason": "Google: {reason}"
+        }
       },
       "setup": {
         "pausedStart": "Start audit",

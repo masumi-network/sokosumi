@@ -5297,6 +5297,11 @@ const projectSeoIndexStatusSchemaResponseTransformer = (data: any) => {
 };
 
 const projectSeoIndexAssessedPageSchemaResponseTransformer = (data: any) => {
+    if (data.inspection) {
+        if (data.inspection.lastCrawlTime) {
+            data.inspection.lastCrawlTime = new Date(data.inspection.lastCrawlTime);
+        }
+    }
     data.checkedAt = new Date(data.checkedAt);
     return data;
 };
@@ -5339,6 +5344,25 @@ const projectSeoStrategySchemaResponseTransformer = (data: any) => {
 
 const projectSeoSiteSpeedSchemaResponseTransformer = (data: any) => {
     data.observedAt = new Date(data.observedAt);
+    return data;
+};
+
+const projectSeoSiteSearchConsoleSchemaResponseTransformer = (data: any) => {
+    data.observedAt = new Date(data.observedAt);
+    if (data.refreshQueue) {
+        data.refreshQueue.before.first = new Date(data.refreshQueue.before.first);
+        data.refreshQueue.before.last = new Date(data.refreshQueue.before.last);
+        data.refreshQueue.after.first = new Date(data.refreshQueue.after.first);
+        data.refreshQueue.after.last = new Date(data.refreshQueue.after.last);
+        data.refreshQueue.yearBefore.first = new Date(data.refreshQueue.yearBefore.first);
+        data.refreshQueue.yearBefore.last = new Date(data.refreshQueue.yearBefore.last);
+        data.refreshQueue.yearAfter.first = new Date(data.refreshQueue.yearAfter.first);
+        data.refreshQueue.yearAfter.last = new Date(data.refreshQueue.yearAfter.last);
+    }
+    if (data.cannibalization) {
+        data.cannibalization.period.first = new Date(data.cannibalization.period.first);
+        data.cannibalization.period.last = new Date(data.cannibalization.period.last);
+    }
     return data;
 };
 
@@ -5465,6 +5489,9 @@ const projectSeoWorkspaceSchemaResponseTransformer = (data: any) => {
     }
     if (data.siteSpeed) {
         data.siteSpeed = projectSeoSiteSpeedSchemaResponseTransformer(data.siteSpeed);
+    }
+    if (data.siteSearchConsole) {
+        data.siteSearchConsole = projectSeoSiteSearchConsoleSchemaResponseTransformer(data.siteSearchConsole);
     }
     if (data.articleDates) {
         data.articleDates = data.articleDates.map((item: any) => {

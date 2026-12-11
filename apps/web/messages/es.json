@@ -17147,7 +17147,11 @@
         },
         "lastCrawl": "Último rastreo:",
         "otherCanonical": "Google eligió otra página canónica:",
-        "unanswered": "{count, plural, one {Aún no hay estado de indexación para # página de la vista.} other {Aún no hay estado de indexación para # páginas de la vista.}}"
+        "unanswered": "{count, plural, one {Aún no hay estado de indexación para # página de la vista.} other {Aún no hay estado de indexación para # páginas de la vista.}}",
+        "siteAction": {
+          "urls": "{count, plural, one {# URL} other {# URL}}",
+          "reason": "Google: {reason}"
+        }
       },
       "setup": {
         "pausedStart": "Iniciar auditoría",

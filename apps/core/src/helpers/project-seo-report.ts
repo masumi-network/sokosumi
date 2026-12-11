@@ -48,6 +48,7 @@ import {
   seoSerpReadsSchema,
 } from "./project-seo-report-serps";
 import { readSeasonalInsight } from "./project-seo-seasonal";
+import { siteActionRanks } from "./project-seo-site-actions";
 import {
   auditedSeoPageKey,
   publicSiteFindings,
@@ -342,6 +343,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       }),
     );
     const ranks = pages.flatMap((p) => p.reviewSources ?? []);
+    const siteRanks = siteActionRanks(raw, pages);
     const pageSpeed = pages.flatMap((page) => page.pageSpeed ?? []);
     const decisions = seoDecisions.readWorkerDecisions(
       raw,
@@ -406,6 +408,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
         page.actions.map((row) => ({
           ...row,
           id: `${index}:${row.id}`,
+          siteRank: siteRanks.get(`${index}:${row.id}`),
           findingIds: row.findingIds.map((id) => `${index}:${id}`),
         })),
       ),

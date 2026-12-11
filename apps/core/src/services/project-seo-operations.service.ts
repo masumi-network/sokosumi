@@ -76,6 +76,7 @@ import {
   assertAuditSearchConsoleCurrent,
   checkAuditSearchConsole,
 } from "./seo-audit-search-console";
+import { resolveSiteIndexAction } from "./seo-site-search-console";
 import { createTaskForActor } from "./task-domain.service";
 
 async function requireSeoTaskProject(
@@ -431,7 +432,8 @@ async function canReadSeoMetricsSource(
 /**
  * A Task source is a public report action, or an opportunity recomputed from a
  * stored Search Console observation the actor may read, or a Google indexing fix
- * from the actor's own private result of the audit. Client text is never used.
+ * from the actor's own private result of the audit, or the site index Action from
+ * the actor's own private Search Console sections of the audit. Client text is never used.
  */
 export async function resolveSeoActionSource(
   tx: Prisma.TransactionClient,
@@ -494,6 +496,18 @@ export async function resolveSeoActionSource(
         evidence: indexAction.action.evidence,
         decision: undefined,
         googleIndex: indexAction.inspectedUrl,
+      };
+    const siteIndex =
+      !strategy && !seasonal && !indexAction
+        ? await resolveSiteIndexAction(tx, actor, observation, input.actionId)
+        : null;
+    if (siteIndex)
+      return {
+        observation,
+        action: siteIndex.action,
+        evidence: siteIndex.action.evidence,
+        decision: undefined,
+        siteIndex: siteIndex.property,
       };
     if (!strategy) throw notFound("SEO recommendation not found");
     return {
@@ -584,6 +598,7 @@ export async function createProjectSeoActionTask(
       seasonalIdea,
       rankMarket,
       googleIndex,
+      siteIndex,
     } = await resolveSeoActionSource(tx, actor, input);
     // Stable opportunity IDs refer to the same work across later audits and Search Console syncs.
     const sameOpportunity = evidence.length
@@ -592,7 +607,7 @@ export async function createProjectSeoActionTask(
         })
       : null;
     if (sameOpportunity) return existingTask(sameOpportunity);
-    if (rankMarket) {
+    if (rankMarket && "pageUrl" in action) {
       const target = await tx.projectSeoPage.findFirst({
         where: {
           ...seoOwnerWhere(actor),
@@ -653,7 +668,7 @@ export async function createProjectSeoActionTask(
         workspaceId: actor.workspaceId,
         projectId: await requireSeoTaskProject(actor, tx),
         name: action.title,
-        description: `Page: ${googleIndex ?? action.pageUrl}\n\n${action.why}\n\n${decision ? `Alternative: ${decision.alternative}\n\nNext check: ${decision.nextCheck}` : `Expected effect (hypothesis): ${action.expectedEffect}`}${proposedEdit}${proposedOpening}${evidence.length ? `\n\nMeasured evidence:\n${evidence.map((line) => `- ${line}`).join("\n")}` : ""}\n\n${!decision && !seasonalIdea && !googleIndex && evidence.length ? "Compare a later Search Console period before calling this an improvement." : "Implementation needs a fresh check before it is verified."}`,
+        description: `${siteIndex ? `Site: ${siteIndex}` : `Page: ${googleIndex ?? ("pageUrl" in action ? action.pageUrl : "")}`}\n\n${action.why}\n\n${decision ? `Alternative: ${decision.alternative}\n\nNext check: ${decision.nextCheck}` : `Expected effect (hypothesis): ${action.expectedEffect}`}${proposedEdit}${proposedOpening}${evidence.length ? `\n\nMeasured evidence:\n${evidence.map((line) => `- ${line}`).join("\n")}` : ""}\n\n${!decision && !seasonalIdea && !googleIndex && !siteIndex && evidence.length ? "Compare a later Search Console period before calling this an improvement." : "Implementation needs a fresh check before it is verified."}`,
         status: "DRAFT",
         visibility: "PUBLIC",
       },
