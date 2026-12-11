@@ -2,6 +2,7 @@
 
 import { resolveAccountDisplayName, type SessionUser } from "@sokosumi/utils";
 import {
+  AudioLines,
   Binoculars,
   Bot,
   CalendarDays,
@@ -65,6 +66,7 @@ export interface YouPageClientProps extends AccountSummaryCreditProps {
   sessionUser: SessionUser;
   adminSettingsChrome: AccountAdminSettingsChrome;
   newsletterEnabled?: boolean;
+  omiBetaEnabled?: boolean;
 }
 
 export function YouPageClient({
@@ -78,6 +80,7 @@ export function YouPageClient({
   buyCreditsPath,
   adminSettingsChrome,
   newsletterEnabled = false,
+  omiBetaEnabled = false,
 }: YouPageClientProps): ReactElement {
   const t = useTranslations("App.Sidebar.Account");
   const tCredit = useTranslations("Components.UserAvatar");
@@ -251,6 +254,14 @@ export function YouPageClient({
                 icon={<Mail className="size-4 shrink-0" />}
                 label={tMenu("newsletter")}
                 testId="you-newsletter"
+              />
+            ) : null}
+            {omiBetaEnabled ? (
+              <YouRowLink
+                href="/omi"
+                icon={<AudioLines className="size-4 shrink-0" aria-hidden />}
+                label={tMenu("omi")}
+                testId="you-omi"
               />
             ) : null}
             <YouRowLink

@@ -46,6 +46,8 @@ import {
   seoTaskPacket,
   validateSeoAnalysis,
 } from "./project-seo-analysis-request";
+import { resolveGoogleIndexAction } from "./project-seo-index-action";
+import { GOOGLE_INDEX_ACTION } from "./project-seo-index-projection";
 import {
   type PlannedSeoMonitorRun,
   requirePlannedSeoMonitorRun,
@@ -428,7 +430,8 @@ async function canReadSeoMetricsSource(
 
 /**
  * A Task source is a public report action, or an opportunity recomputed from a
- * stored Search Console observation the actor may read. Client text is never used.
+ * stored Search Console observation the actor may read, or a Google indexing fix
+ * from the actor's own private result of the audit. Client text is never used.
  */
 export async function resolveSeoActionSource(
   tx: Prisma.TransactionClient,
@@ -479,6 +482,18 @@ export async function resolveSeoActionSource(
         evidence: seasonal.action.evidence,
         seasonalIdea: seasonal.idea,
         decision: undefined,
+      };
+    const indexAction =
+      !strategy && !seasonal && input.actionId.startsWith(GOOGLE_INDEX_ACTION)
+        ? await resolveGoogleIndexAction(tx, actor, observation, input.actionId)
+        : null;
+    if (indexAction)
+      return {
+        observation,
+        action: indexAction.action,
+        evidence: indexAction.action.evidence,
+        decision: undefined,
+        googleIndex: indexAction.inspectedUrl,
       };
     if (!strategy) throw notFound("SEO recommendation not found");
     return {
@@ -568,6 +583,7 @@ export async function createProjectSeoActionTask(
       decision,
       seasonalIdea,
       rankMarket,
+      googleIndex,
     } = await resolveSeoActionSource(tx, actor, input);
     // Stable opportunity IDs refer to the same work across later audits and Search Console syncs.
     const sameOpportunity = evidence.length
@@ -637,7 +653,7 @@ export async function createProjectSeoActionTask(
         workspaceId: actor.workspaceId,
         projectId: await requireSeoTaskProject(actor, tx),
         name: action.title,
-        description: `Page: ${action.pageUrl}\n\n${action.why}\n\n${decision ? `Alternative: ${decision.alternative}\n\nNext check: ${decision.nextCheck}` : `Expected effect (hypothesis): ${action.expectedEffect}`}${proposedEdit}${proposedOpening}${evidence.length ? `\n\nMeasured evidence:\n${evidence.map((line) => `- ${line}`).join("\n")}` : ""}\n\n${!decision && !seasonalIdea && evidence.length ? "Compare a later Search Console period before calling this an improvement." : "Implementation needs a fresh check before it is verified."}`,
+        description: `Page: ${googleIndex ?? action.pageUrl}\n\n${action.why}\n\n${decision ? `Alternative: ${decision.alternative}\n\nNext check: ${decision.nextCheck}` : `Expected effect (hypothesis): ${action.expectedEffect}`}${proposedEdit}${proposedOpening}${evidence.length ? `\n\nMeasured evidence:\n${evidence.map((line) => `- ${line}`).join("\n")}` : ""}\n\n${!decision && !seasonalIdea && !googleIndex && evidence.length ? "Compare a later Search Console period before calling this an improvement." : "Implementation needs a fresh check before it is verified."}`,
         status: "DRAFT",
         visibility: "PUBLIC",
       },

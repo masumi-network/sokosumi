@@ -270,6 +270,14 @@
         "body": "A {cusoName} para {businessName} le quedan {credits} créditos. Se pausa cuando se acaban.",
         "nextGrant": "Sus próximos créditos del plan llegan el {date}.",
         "button": "Recargar o cambiar de plan"
+      },
+      "cmoMonthReady": {
+        "subject": "CMO - {cusoName} terminó tu mes de publicaciones para {businessName}",
+        "preview": "{readyCount} publicaciones están listas para {businessName}.",
+        "title": "Tu mes de publicaciones está listo",
+        "body": "{cusoName} terminó de generar {readyCount} publicaciones para {businessName}. Abre tu calendario para revisar o ajustar cualquier detalle antes de que se publiquen.",
+        "button": "Abrir calendario",
+        "footer": "Recibes este correo porque aprobaste un plan mensual de marketing para {businessName} en CMO.XYZ."
       }
     }
   },

@@ -480,7 +480,7 @@ export function SeoPageDetails({
       }
     >
       {oneCheck ? (
-        // The date of the tests tile, the check's row in the details of its day or its page card links its results.
+        // The date of the tests tile or the check's row in the details of its day links its results.
         <p className="text-muted-foreground text-xs">
           {result.rich("overview.fromCheck", {
             date: () => <SeoDate report value={oneCheckAt} />,

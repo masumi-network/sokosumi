@@ -141,6 +141,7 @@ it("starts a fresh copy once the Task moves to another workspace", async () => {
   // A move changes the workspace only: the Task id, its billing organization and its (empty) project stay.
   const task = {
     id: `task-${taskId}`,
+    identifier: null,
     name: "Find leads",
     projectId: null,
     visibility: "PUBLIC" as const,
@@ -148,12 +149,20 @@ it("starts a fresh copy once the Task moves to another workspace", async () => {
   };
   const user = userEvent.setup();
   const before = renderSource(
-    taskTableSource({ ...task, workspace: { id: "workspace-1" } }),
+    taskTableSource({
+      ...task,
+      workspace: { id: "workspace-1", organizationId: "org-1" },
+    }),
   );
   await user.click(screen.getByRole("button", { name: "Save as table" }));
   before.unmount();
 
-  renderSource(taskTableSource({ ...task, workspace: { id: "workspace-2" } }));
+  renderSource(
+    taskTableSource({
+      ...task,
+      workspace: { id: "workspace-2", organizationId: "org-1" },
+    }),
+  );
   expect(
     screen.queryByRole("link", { name: "Open table" }),
   ).not.toBeInTheDocument();

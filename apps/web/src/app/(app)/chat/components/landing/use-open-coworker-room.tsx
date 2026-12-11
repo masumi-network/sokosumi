@@ -62,7 +62,17 @@ export function OpenCoworkerRoomProvider({
       inFlightRef.current = true;
       setOpeningId(coworkerId);
       startTransition(async () => {
-        const result = await ensureCoworkerDirectRoomAction(coworkerId);
+        let result: Awaited<ReturnType<typeof ensureCoworkerDirectRoomAction>>;
+        try {
+          result = await ensureCoworkerDirectRoomAction(coworkerId);
+        } catch {
+          // A rejected action (offline, server error) would otherwise leave
+          // the CTA locked on its spinner.
+          toast.error(t("cta.error"));
+          inFlightRef.current = false;
+          setOpeningId(null);
+          return;
+        }
 
         if (!result.ok || !result.value) {
           toast.error(result.ok ? t("cta.error") : result.error.message);

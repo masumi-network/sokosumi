@@ -63,6 +63,7 @@ import {
   DEFAULT_FOLD,
   type FoldableType,
 } from "@/app/calendar/calendar-types";
+import { followUpTask } from "@/app/calendar/follow-up-task";
 import type { QuickAddParse } from "@/app/calendar/quick-add-parser";
 import { repeatCron } from "@/app/calendar/quick-add-parser";
 import { ConfirmRemove } from "@/app/company/components/confirm-remove";
@@ -92,6 +93,7 @@ import { companyService } from "@/lib/services/company.client";
 import { contactsService } from "@/lib/services/contacts.client";
 import { cn } from "@/lib/utils";
 import { CalendarAgenda } from "./calendar-agenda";
+import { CalendarCopyFreeTimes } from "./calendar-copy-free-times";
 import { CalendarDetail, type DetailActions } from "./calendar-detail";
 import { CalendarEventForm, type EventFormValues } from "./calendar-event-form";
 import { CalendarFoldPanel } from "./calendar-fold-panel";
@@ -862,6 +864,32 @@ function WorkspaceCalendarView({
     onHideMeeting: (item) => void hideMeeting(item),
     onEditMeeting: (item) => openForm(null, item),
     onDuplicateMeeting: (item) => openForm(null, item, true),
+    // A follow-up belongs to no Calendar slot: the Calendar's project, else the Workspace.
+    onFollowUpMeeting: (item, when) => {
+      // The detail may close under the modal; then focus returns to the entry.
+      const opener =
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement !== document.body
+          ? document.activeElement
+          : null;
+      handleOpenWithDefaults({
+        projectId,
+        followUp: followUpTask(item, when, {
+          untitled: t("followUp.untitled"),
+          name: (title) => t("followUp.name", { title }),
+          from: (title, at) => t("followUp.from", { title, when: at }),
+          guests: t("detail.guests"),
+          notes: t("detail.notes"),
+          event: t("followUp.event"),
+        }),
+        returnFocus: () =>
+          opener?.isConnected
+            ? opener
+            : document.querySelector<HTMLElement>(
+                `[data-entry-id="${CSS.escape(item.id)}"]`,
+              ),
+      });
+    },
     onDeleteMeeting: setDeleting,
   };
 
@@ -1315,8 +1343,10 @@ function WorkspaceCalendarView({
         : null}
 
       <section className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-13 shrink-0 items-center gap-2 px-3 md:px-4">
-          <h1 className="min-w-0 text-lg font-semibold whitespace-nowrap max-md:truncate">
+        {/* Narrower than the full row (tablet, or desktop beside the sidebar):
+            the title takes its own line instead of being cut by the controls. */}
+        <div className="@container/calendar-toolbar flex min-h-13 shrink-0 items-center gap-2 px-3 py-1 md:flex-wrap md:px-4">
+          <h1 className="min-w-0 truncate text-lg font-semibold md:@max-3xl/calendar-toolbar:basis-full">
             {title}
             {titleYear ? (
               <span className="text-muted-foreground ms-1.5 font-normal max-md:hidden">
@@ -1448,6 +1478,14 @@ function WorkspaceCalendarView({
               <Search aria-hidden className="size-4" />
             </Button>
           )}
+          {!embed && !state.viewAs && currentUserId ? (
+            <CalendarCopyFreeTimes
+              // A phone's date navigation leaves no room; Agenda has none.
+              className={view === "agenda" ? undefined : "max-md:hidden"}
+              timeZone={timeZone}
+              viewerId={currentUserId}
+            />
+          ) : null}
           {!embed ? (
             <CalendarShow
               agenda={view === "agenda"}

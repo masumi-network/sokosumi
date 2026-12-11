@@ -6,6 +6,7 @@ export {
   renderVerificationEmail,
 } from "./auth.js";
 export {
+  renderCmoMonthReadyEmail,
   renderCusoLowCreditsEmail,
   renderLowBalanceEmail,
 } from "./billing.js";

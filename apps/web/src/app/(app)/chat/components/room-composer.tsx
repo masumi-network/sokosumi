@@ -983,7 +983,12 @@ export function RoomComposer({
           placeholder={placeholder}
           onSubmitShortcut={() => {
             // Enter while the mic is open would send without the recording.
-            if (!isRecordingVoice && !isTranscribing)
+            // Enter mid-upload would send without the files.
+            if (
+              !isRecordingVoice &&
+              !isTranscribing &&
+              !isUploadingFilesRef.current
+            )
               formRef.current?.requestSubmit();
           }}
           onLinkShortcut={openLinkDialog}

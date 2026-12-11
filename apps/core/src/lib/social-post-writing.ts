@@ -65,6 +65,12 @@ const BANNED_COPY: readonly { pattern: RegExp; problem: string }[] = [
       "uses a stock phrase (game-changer, unlock, elevate, seamless, say goodbye to, reimagined, delve, leverage)",
   },
   {
+    pattern:
+      /\b(excited to announce|revolutioniz(?:e|es|ed|ing)|the future is here)\b/i,
+    problem:
+      'uses press-release hype ("excited to announce", "revolutionize", "the future is here")',
+  },
+  {
     pattern: /\b(agree|thoughts)\?\s*$/im,
     problem: 'ends on engagement bait ("Agree?", "Thoughts?")',
   },
@@ -79,12 +85,6 @@ const BANNED_COPY: readonly { pattern: RegExp; problem: string }[] = [
       'asks for a like, share or comment in exchange ("Like if you agree"), which networks treat as bait',
   },
   {
-    pattern:
-      /\b(the (result|answer|secret|catch|twist)\?|here'?s the thing|let that sink in)/i,
-    problem:
-      'asks a question it answers itself or pauses for effect ("The result?", "Here\'s the thing", "Let that sink in")',
-  },
-  {
     pattern: /🧵|^\s*(a )?thread:/im,
     problem: 'labels itself ("Thread:", 🧵) instead of opening with the point',
   },
@@ -92,17 +92,6 @@ const BANNED_COPY: readonly { pattern: RegExp; problem: string }[] = [
     pattern: /^\s*1\/\s/m,
     problem:
       'opens with a thread number ("1/") instead of leading with the point',
-  },
-  {
-    pattern:
-      /^\s*(?:here'?s why\b|in a world where\b|stop doing\b|nobody talks about this\b|you won'?t believe\b|stop scrolling\b)/im,
-    problem:
-      'opens with a stock hook ("Here\'s why", "In a world where", "Stop doing", "Stop scrolling") instead of a concrete detail from the business',
-  },
-  {
-    pattern: /\bwait for the last (?:cut|step|second|part)\b/i,
-    problem:
-      'uses clickbait ("Wait for the last cut") instead of naming what the viewer gets',
   },
   {
     pattern: /^\s*(?:hook|cta|caption|slide\s*\d+)\s*:/im,
@@ -217,11 +206,14 @@ const URL = /https?:\/\/\S+/i;
 const UNCLICKABLE_LINKS = new Set<SocialPostProvider>(["instagram", "tiktok"]);
 /** Networks that show posts with a link to fewer people. */
 const LINK_PENALTY = new Set<SocialPostProvider>(["x", "linkedin", "facebook"]);
-/** Explicit comment/reply link pointer ("Link in the first comment.", "Link in replies."). */
+/** Explicit comment/reply link pointer ("Link in the first comment.", "Waitlist in the reply.", "Source in the replies."). */
 const POINTS_TO_EXPLICIT_COMMENT_LINK =
-  /\blink (?:is )?in (?:the )?(?:first )?(?:comments?|repl(?:y|ies))\b/i;
-/** "Link below." / "The link is below." — refers to firstComment unless linkInPost places a URL in the body. */
-const POINTS_TO_LINK_BELOW = /\b(?:the )?link (?:is )?below\b/i;
+  /(?<!\byour\s)\b(?:link(?:'s| is)?|source(?:'s| is)?|waitlist(?:'s| is)?)\s+(?:is\s+)?in\s+(?:the\s+)?(?:first\s+)?(?:comments?|repl(?:y|ies))\b/i;
+/** "Link below." / "Source below." / "Reply below for the waitlist." — refers to firstComment unless linkInPost places a URL in the body. */
+const POINTS_TO_LINK_BELOW =
+  /\b(?:(?:the )?(?:link|source) (?:is )?below|reply below for (?:the )?(?:link|waitlist|details|access))\b/i;
+/** LinkedIn terminology ("first comment") used on X instead of "reply". */
+const X_FIRST_COMMENT_PHRASE = /\bfirst comment\b/i;
 
 const YOUTUBE_TITLE_MIN = 40;
 const YOUTUBE_TITLE_MAX = 70;
@@ -331,6 +323,11 @@ export function socialPostFormattingError(
         `the link in the post body makes ${provider} show it to fewer people; move it to firstComment`,
       );
   }
+  if (provider === "x" && X_FIRST_COMMENT_PHRASE.test(post.body)) {
+    problems.push(
+      'it says "first comment" on X; use "in the reply" or "reply below" on X instead',
+    );
+  }
   const pointsToComment =
     POINTS_TO_EXPLICIT_COMMENT_LINK.test(post.body) ||
     (POINTS_TO_LINK_BELOW.test(post.body) &&
@@ -341,7 +338,9 @@ export function socialPostFormattingError(
     !URL.test(post.firstComment ?? "")
   )
     problems.push(
-      "it says the link is in the first comment, but firstComment holds no link; put the link in firstComment",
+      provider === "x"
+        ? "it points to a link in the reply, but firstComment holds no link; either put the link in firstComment or drop the reply pointer"
+        : "it says the link is in the first comment, but firstComment holds no link; put the link in firstComment",
     );
   if (problems.length === 0) return null;
   return `Rewrite the post: ${problems.join("; ")}.${

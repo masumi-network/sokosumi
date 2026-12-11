@@ -1,5 +1,6 @@
 import {
   betterAuthUserAdditionalFields,
+  EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
   EMAIL_CODE_SIGN_IN_METHODS_REMOVED,
 } from "@sokosumi/utils";
 import { memoryAdapter } from "better-auth/adapters/memory";
@@ -201,6 +202,9 @@ describe("password sign-up through an email code", () => {
     });
 
     expect(signUp.status).toBe(200);
+    expect(await signUp.json()).toMatchObject({
+      [EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT]: true,
+    });
     expect(auth.db.user).toEqual([
       expect.objectContaining({
         email: "ada@example.com",
@@ -506,5 +510,65 @@ describe("code sign-in to a verified account", () => {
         )
       ).status,
     ).toBe(200);
+  });
+});
+
+describe("code sign-in that creates the account", () => {
+  it("says the account was created", async () => {
+    const auth = await createTestAuth();
+    const otp = await auth.sendCode("ada@example.com");
+
+    const signIn = await auth.signInWithCode({
+      email: "ada@example.com",
+      otp,
+      firstName: "Ada",
+      lastName: "Lovelace",
+    });
+
+    expect(signIn.status).toBe(200);
+    expect(await signIn.json()).toMatchObject({
+      [EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT]: true,
+    });
+  });
+
+  it("says nothing when the address already has an account", async () => {
+    const auth = await createTestAuth({
+      user: [userRow("user-1", "ada@example.com", true)],
+    });
+    const otp = await auth.sendCode("ada@example.com");
+
+    // Register's passwordless form, for an address that got an account
+    // after its email check: an ordinary sign-in, not a new account.
+    const signIn = await auth.signInWithCode({
+      email: "ada@example.com",
+      otp,
+      firstName: "Ada",
+      lastName: "Lovelace",
+    });
+
+    expect(signIn.status).toBe(200);
+    expect(await signIn.json()).not.toHaveProperty(
+      EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
+    );
+  });
+
+  it("says nothing when an account appeared after the check", async () => {
+    const auth = await createTestAuth({}, (db) => {
+      db.user?.push(userRow("user-1", "ada@example.com", true));
+    });
+    const otp = await auth.sendCode("ada@example.com");
+
+    const signIn = await auth.signInWithCode({
+      email: "ada@example.com",
+      otp,
+      firstName: "Ada",
+      lastName: "Lovelace",
+    });
+
+    expect(signIn.status).toBe(200);
+    expect(await signIn.json()).not.toHaveProperty(
+      EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
+    );
+    expect(auth.db.user).toHaveLength(1);
   });
 });

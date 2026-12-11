@@ -306,6 +306,7 @@ export function useTasksBoardModel({
     itemsRef,
     listCursorRef,
     isLoadingListMoreRef,
+    loadingColumnIdsRef,
     resetBoard: (board) => setBoardData(board),
     mergeBoard: (merge) => setBoardData(merge),
     resetListCursor: (cursor) => setListCursor(cursor),
@@ -394,6 +395,10 @@ export function useTasksBoardModel({
               [columnId]: nextCursor,
             },
             loadedBoardColumnByTaskId: nextLoadedBoardColumnByTaskId,
+            loadedSinceRefreshIds: new Set([
+              ...(prev.loadedSinceRefreshIds ?? []),
+              ...appended.map((task) => task.id),
+            ]),
             pendingArchiveIdsByColumn: withoutPendingArchiveColumn(
               prev.pendingArchiveIdsByColumn,
               columnId,

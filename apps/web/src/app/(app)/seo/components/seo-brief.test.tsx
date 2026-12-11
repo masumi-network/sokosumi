@@ -346,7 +346,6 @@ it("ranks the brief's pages on the Pages sub tab of Advanced, and shows the advi
           actions: "fixes" as const,
         },
       }}
-      openPage={vi.fn()}
     />,
     { wrapper },
   );

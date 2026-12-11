@@ -13,6 +13,7 @@ import { replyBesideCards } from "@sokosumi/soko-bot";
 import {
   type ChannelLinkTarget,
   getExtensionFromUrl,
+  readCmoCompetitorWeek,
   unfurlCardHasPreviewContent,
 } from "@sokosumi/utils";
 import {
@@ -89,6 +90,8 @@ import {
   segmentRoomMessageContent,
 } from "@/app/chat/utils/room-message-segments";
 import { AuroraOrb } from "@/components/aurora-orb";
+import { CmoTurnWorkCards } from "@/components/chat/cmo-chat-work-card";
+import { CmoCompetitorWeekCard } from "@/components/chat/cmo-competitor-week-card";
 import type { ComposerChannelOption } from "@/components/chat/composer-suggestions";
 import { EmojiPicker } from "@/components/chat/emoji-picker";
 import {
@@ -2751,6 +2754,10 @@ export const ChatMessageRow = memo(function ChatMessageRow({
     !isDeleted && isSokoBotBriefSource(message.metadata)
       ? parseSokoBotBrief(message.content)
       : null;
+  const competitorWeek =
+    !isDeleted && message.sender.type === "sokoBot"
+      ? readCmoCompetitorWeek(message.metadata)
+      : null;
   const keepsSeenByCornerClear = newestEndsInAttachment && attachmentEndsTheRow;
   const [sheetOpen, setSheetOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -3139,6 +3146,11 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                       />
                       {bodyEndsTheRow ? <SeenByInlineReserve /> : null}
                     </>
+                  ) : competitorWeek ? (
+                    <>
+                      <CmoCompetitorWeekCard week={competitorWeek} />
+                      {bodyEndsTheRow ? <SeenByInlineReserve /> : null}
+                    </>
                   ) : backgroundFailure ? (
                     <>
                       {noticeMention ? (
@@ -3245,6 +3257,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                       />
                     )}
                   />
+                  {message.sender.type === "sokoBot" ? (
+                    <CmoTurnWorkCards metadata={message.metadata} />
+                  ) : null}
                   {hasSignalRow ? (
                     <MessageSignalBar
                       message={message}

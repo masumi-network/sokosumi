@@ -88,16 +88,20 @@ function groupDestinationsForDisplay(
 export default function MenuItems({
   newsletterEnabled = false,
   companyManage = false,
+  omiBetaEnabled = false,
 }: {
   newsletterEnabled?: boolean;
   /** The reader owns or administers the organization: the Company rows that are theirs show. */
   companyManage?: boolean;
+  /** Patrick-only Omi voice capture beta visibility. */
+  omiBetaEnabled?: boolean;
 } = {}) {
   return (
     <Suspense fallback={null}>
       <ScopedMenuItems
         newsletterEnabled={newsletterEnabled}
         companyManage={companyManage}
+        omiBetaEnabled={omiBetaEnabled}
       />
     </Suspense>
   );
@@ -106,9 +110,11 @@ export default function MenuItems({
 function ScopedMenuItems({
   newsletterEnabled,
   companyManage,
+  omiBetaEnabled,
 }: {
   newsletterEnabled: boolean;
   companyManage: boolean;
+  omiBetaEnabled: boolean;
 }) {
   const { hrefFor } = useProjectScope();
   const t = useTranslations("App.Sidebar.Content.MenuItems");
@@ -123,7 +129,8 @@ function ScopedMenuItems({
   if (group === "chats") return null;
 
   function renderItem(destination: SidebarDestination) {
-    const { key, href, labelKey, Icon, feature, prefetchContent } = destination;
+    const { key, href, labelKey, Icon, feature, betaBadge, prefetchContent } =
+      destination;
     const label = t(labelKey);
     const isActive =
       destinationIsActive(destination, navPathname, searchParams) ||
@@ -158,6 +165,17 @@ function ScopedMenuItems({
               >
                 {feature ? (
                   <SidebarFeatureLabel label={label} feature={feature} />
+                ) : betaBadge ? (
+                  <>
+                    <span className="min-w-0 truncate">{label}</span>
+                    <span
+                      aria-hidden
+                      className="bg-muted text-foreground shrink-0 rounded-sm px-1 py-0.5 text-2xs leading-none font-semibold tracking-wide uppercase"
+                    >
+                      {t("beta")}
+                    </span>
+                    <span className="sr-only">, {t("beta")}</span>
+                  </>
                 ) : (
                   <span className="min-w-0 truncate">{label}</span>
                 )}
@@ -171,7 +189,7 @@ function ScopedMenuItems({
 
   const sections = groupDestinationsForDisplay(
     visibleSidebarDestinations(
-      { newsletterEnabled, companyManage },
+      { newsletterEnabled, companyManage, omiBetaEnabled },
       isMobile,
     ).filter((destination) => destination.group === group),
   );

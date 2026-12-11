@@ -65,6 +65,10 @@ import prisma from "@/lib/db/prisma";
 import {
   cmoOnboardingStep,
   cmoUpNext,
+  countHandledSocialComments,
+  formatCmoCommentCursor,
+  listHandledSocialComments,
+  parseCmoCommentCursor,
   readCmoCalendarRevision,
   recentHandledSocialComments,
   withoutSkippedPieces,
@@ -212,6 +216,172 @@ describe("recentHandledSocialComments", () => {
       reply: "Agreed. Studio checks metadata before the mint.",
       postUrl: "https://x.com/nmkr_io/status/1",
       handledAt: "2026-11-22T08:05:00.000Z",
+    });
+  });
+});
+
+describe("listHandledSocialComments", () => {
+  const id1 = "11111111-1111-4111-8111-111111111111";
+  const id2 = "22222222-2222-4222-8222-222222222222";
+  const id3 = "33333333-3333-4333-8333-333333333333";
+
+  it("paginates handled comments across all time with cursor, total, and distinct networks", async () => {
+    const handled1 = new Date("2026-11-22T08:06:00.000Z");
+    const handled2 = new Date("2026-11-20T08:05:00.000Z");
+    const handled3 = new Date("2026-10-01T08:00:00.000Z");
+
+    const findMany = vi
+      .spyOn(prisma.socialComment, "findMany")
+      .mockResolvedValueOnce([
+        {
+          id: id1,
+          provider: "x",
+          status: "REPLIED",
+          authorName: "@alice",
+          text: "Love this feature!",
+          reply: "Thanks Alice!",
+          note: null,
+          handledAt: handled1,
+          socialPost: { publishedUrl: "https://x.com/acme/status/1" },
+        },
+        {
+          id: id2,
+          provider: "linkedin",
+          status: "OWNER",
+          authorName: "Bob",
+          text: "Do you offer enterprise plans?",
+          reply: null,
+          note: "Sales inquiry",
+          handledAt: handled2,
+          socialPost: { publishedUrl: "https://linkedin.com/posts/2" },
+        },
+        {
+          id: id3,
+          provider: "tiktok",
+          status: "REPLIED",
+          authorName: "carol",
+          text: "Old comment from last month",
+          reply: "Glad it helped!",
+          note: null,
+          handledAt: handled3,
+          socialPost: { publishedUrl: null },
+        },
+      ] as never);
+    const count = vi
+      .spyOn(prisma.socialComment, "count")
+      .mockResolvedValueOnce(12);
+    const groupBy = vi
+      .spyOn(prisma.socialComment, "groupBy")
+      .mockResolvedValueOnce([
+        { provider: "x" },
+        { provider: "tiktok" },
+        { provider: "linkedin" },
+      ] as never);
+
+    const result = await listHandledSocialComments("p-1", { limit: 2 });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 3,
+        orderBy: [{ handledAt: "desc" }, { id: "desc" }],
+        where: {
+          projectId: "p-1",
+          status: { in: ["REPLIED", "OWNER"] },
+          handledAt: { not: null },
+        },
+      }),
+    );
+    expect(count).toHaveBeenCalledTimes(1);
+    expect(groupBy).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      comments: [
+        {
+          id: id1,
+          network: "x",
+          status: "replied",
+          author: "@alice",
+          text: "Love this feature!",
+          reply: "Thanks Alice!",
+          note: null,
+          handledAt: "2026-11-22T08:06:00.000Z",
+          postUrl: "https://x.com/acme/status/1",
+        },
+        {
+          id: id2,
+          network: "linkedin",
+          status: "owner",
+          author: "Bob",
+          text: "Do you offer enterprise plans?",
+          reply: null,
+          note: "Sales inquiry",
+          handledAt: "2026-11-20T08:05:00.000Z",
+          postUrl: "https://linkedin.com/posts/2",
+        },
+      ],
+      total: 12,
+      hasMore: true,
+      nextCursor: formatCmoCommentCursor(handled2, id2),
+      networks: ["linkedin", "tiktok", "x"],
+    });
+  });
+
+  it("applies cursor tie-breaking, network normalization, and status filters", async () => {
+    const cursorDate = new Date("2026-11-20T08:05:00.000Z");
+    const cursor = formatCmoCommentCursor(cursorDate, id2);
+    const findMany = vi
+      .spyOn(prisma.socialComment, "findMany")
+      .mockResolvedValueOnce([]);
+    vi.spyOn(prisma.socialComment, "count").mockResolvedValueOnce(0);
+    vi.spyOn(prisma.socialComment, "groupBy").mockResolvedValueOnce([
+      { provider: "instagram" },
+    ] as never);
+
+    const result = await listHandledSocialComments("p-1", {
+      limit: 500,
+      cursor,
+      network: " Instagram ",
+      status: "owner",
+    });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 101,
+        where: {
+          projectId: "p-1",
+          status: "OWNER",
+          handledAt: { not: null },
+          provider: "instagram",
+          OR: [
+            { handledAt: { lt: cursorDate } },
+            { handledAt: cursorDate, id: { lt: id2 } },
+          ],
+        },
+      }),
+    );
+    expect(result.hasMore).toBe(false);
+    expect(result.nextCursor).toBeNull();
+    expect(result.networks).toEqual(["instagram"]);
+  });
+
+  it("parses valid cursors and rejects malformed ones", () => {
+    const date = new Date("2026-11-22T08:05:00.000Z");
+    const cursor = formatCmoCommentCursor(date, id1);
+    expect(parseCmoCommentCursor(cursor)).toEqual({ handledAt: date, id: id1 });
+    expect(parseCmoCommentCursor("not-a-cursor")).toBeNull();
+    expect(parseCmoCommentCursor("2026-99-99T00:00:00Z_" + id1)).toBeNull();
+  });
+
+  it("counts all handled comments for a project", async () => {
+    const count = vi
+      .spyOn(prisma.socialComment, "count")
+      .mockResolvedValueOnce(27);
+    await expect(countHandledSocialComments("p-1")).resolves.toBe(27);
+    expect(count).toHaveBeenCalledWith({
+      where: {
+        projectId: "p-1",
+        status: { in: ["REPLIED", "OWNER"] },
+        handledAt: { not: null },
+      },
     });
   });
 });

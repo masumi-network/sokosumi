@@ -80,7 +80,7 @@ export function ApiKeysList({
 
   if (apiKeys.length === 0) {
     return (
-      <div className="text-muted-foreground py-8 text-center">
+      <div className="text-muted-foreground py-8 text-center text-sm">
         {t("noKeysFound")}
       </div>
     );

@@ -335,7 +335,7 @@ export async function generateCmoStrategyMemo(input: {
       maxOutputTokens: 4_000,
       abortSignal: AbortSignal.timeout(s1Timeout),
       telemetry: modelCallTelemetryFor("cmo-strategy-step"),
-    }).catch(rethrowAiGatewayFailure);
+    }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
     await logUsage(stage1);
 
     const draftMemo = stage1.text.trim();
@@ -377,7 +377,7 @@ export async function generateCmoStrategyMemo(input: {
       maxOutputTokens: 4_000,
       abortSignal: AbortSignal.timeout(s2Timeout),
       telemetry: modelCallTelemetryFor("cmo-strategy-step"),
-    }).catch(rethrowAiGatewayFailure);
+    }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
     await logUsage(stage2);
 
     const sharpened = stage2.text.trim() || draftMemo;
