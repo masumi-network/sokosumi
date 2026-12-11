@@ -190,11 +190,15 @@ export function stripCmoInternalIds(text: string): string {
     /\b(explain\s+how|show\s+how|note\s+that|highlight\s+how)\s+\bi\d{1,4}\b\b/gi,
     "$1 recent research",
   );
-  // Parenthetical ids: "(i112)" or "[i42]"
-  out = out.replace(/\s*[([](?:\s*\bi\d{1,4}\b\s*,?\s*)+[\])]/g, "");
-  // Trailing/inline prepositional refs: "from i23:", "with i17:", "per i16", "in i42"
+  // Parenthetical/bracketed research id lists: "(i3, i7, i11)", "(i3, i7 and i11)",
+  // "(i3 & i7)", "(sources: i3, i7, i11)", "[i3, i7]"
   out = out.replace(
-    /\s+\b(?:from|with|per|via|citing|using|on)\s+\bi\d{1,4}\b(?=\s*[:;.,!?]|\s|$)/gi,
+    /\s*[([](?:\s*(?:[Ss]ources?|[Rr]efs?|[Ii]tems?|[Rr]esearch|[Ss]ee)\s*[:;]?\s*)?\bi\d{1,4}\b(?:(?:,\s*(?:(?:and|AND|&)\s+)?|\s*[;/]\s*|\s+(?:and|AND|&)\s+)\bi\d{1,4}\b)*\s*[\])]/g,
+    "",
+  );
+  // Trailing/inline prepositional refs: "from i23:", "with i17:", "per i16", "citing i3, i7 and i11"
+  out = out.replace(
+    /\s+\b(?:[Ff]rom|[Ww]ith|[Pp]er|[Vv]ia|[Cc]iting|[Uu]sing|[Oo]n)\s+\bi\d{1,4}\b(?:(?:,\s*(?:(?:and|AND|&)\s+)?|\s+(?:and|AND|&)\s+)\bi\d{1,4}\b)*(?=\s*[:;.,!?]|\s|$)/g,
     "",
   );
   // Remaining standalone research ids or internal slot ids
@@ -205,7 +209,9 @@ export function stripCmoInternalIds(text: string): string {
   out = out
     .replace(/\bthe\s+the\b/gi, "the")
     .replace(/\s+([,:;.!?])/g, "$1")
+    .replace(/,\s*([.!?])/g, "$1")
     .replace(/\(\s*\)/g, "")
+    .replace(/\[\s*\]/g, "")
     .replace(/\s{2,}/g, " ")
     .trim();
 

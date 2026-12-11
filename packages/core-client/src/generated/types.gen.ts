@@ -10431,6 +10431,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             name: string;
             share: number;
             why?: string;
+            sourceIds?: Array<string>;
         }>;
         channels: Array<{
             channel: string;
@@ -10916,6 +10917,7 @@ export type MarketingStrategyRequest = {
             name: string;
             share: number;
             why?: string;
+            sourceIds?: Array<string>;
         }>;
         channels: Array<{
             channel: string;
@@ -17041,6 +17043,7 @@ export type CmoPlan = {
         name: string;
         share: number;
         why?: string;
+        sourceIds?: Array<string>;
     }>;
     channels: Array<{
         channel: string;

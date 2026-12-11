@@ -1114,6 +1114,8 @@ export const cmoPillarsSchema = z.preprocess(
         share: z.number().int().min(5).max(100),
         /** What these pieces do for this business, in one plain line. */
         why: shortText.optional(),
+        /** Internal industry research provenance ids (e.g. "i3"), kept out of founder-facing copy. */
+        sourceIds: z.array(z.string().trim().min(1).max(24)).max(12).optional(),
       }),
     )
     .max(6),

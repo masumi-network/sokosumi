@@ -262,4 +262,89 @@ describe("StrategyDeck", () => {
       "No connected account-start data.",
     );
   });
+
+  it("strips leaked raw research citation IDs from rendered pillar copy and example posts", async () => {
+    const base = draft();
+    const overview: CmoOverview = {
+      ...base,
+      strategy: {
+        ...base.strategy!,
+        pillars: [
+          {
+            name: "Mint Confirmation Checks",
+            share: 35,
+            why: "Separate project setup from confirmed delivery (i3, i7, i11).",
+          },
+          {
+            name: "Fee Floor Math",
+            share: 30,
+            why: "Budget what a launch costs and keeps (i5, i8 and i9).",
+          },
+          {
+            name: "Buyer Wallet Readiness",
+            share: 20,
+            why: "Plan for wallet setup, purchase approval and recovery (sources: i2, i6, i10).",
+          },
+          {
+            name: "Website Sale Tradeoffs",
+            share: 15,
+            why: "Weigh checkout rules and cash access before selling [i1, i5].",
+          },
+        ],
+        calendar: [
+          {
+            ...base.strategy!.calendar[0]!,
+            id: "ex-1",
+            title: "Launch checkout teardown (i4, i9)",
+            hook: "See what stops buyers before payment (i3 & i7).",
+          },
+        ],
+      },
+    };
+
+    await act(async () => {
+      root.render(
+        <StrategyDeck
+          overview={overview}
+          strategy={overview.strategy!}
+          goal="Grow Studio launches"
+        />,
+      );
+    });
+
+    const customerSlide = container.querySelector<HTMLButtonElement>(
+      "#ob-deck-slide-customer",
+    );
+    expect(customerSlide).toBeTruthy();
+    await act(async () => {
+      customerSlide?.click();
+    });
+
+    expect(container.textContent).toContain(
+      "Separate project setup from confirmed delivery.",
+    );
+    expect(container.textContent).toContain(
+      "Budget what a launch costs and keeps.",
+    );
+    expect(container.textContent).toContain(
+      "Plan for wallet setup, purchase approval and recovery.",
+    );
+    expect(container.textContent).toContain(
+      "Weigh checkout rules and cash access before selling.",
+    );
+    expect(container.textContent).not.toMatch(/\bi\d+\b/);
+
+    const proofSlide = container.querySelector<HTMLButtonElement>(
+      "#ob-deck-slide-proof",
+    );
+    expect(proofSlide).toBeTruthy();
+    await act(async () => {
+      proofSlide?.click();
+    });
+    expect(container.textContent).toContain("Launch checkout teardown");
+    expect(container.textContent).toContain(
+      "See what stops buyers before payment.",
+    );
+    expect(container.textContent).not.toMatch(/\bi\d+\b/);
+  });
 });
