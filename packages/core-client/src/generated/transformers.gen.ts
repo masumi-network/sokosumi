@@ -5544,6 +5544,21 @@ const projectSeoWorkspaceSchemaResponseTransformer = (data: any) => {
                     item.comparison.earlierEdition.previousEventDate = new Date(item.comparison.earlierEdition.previousEventDate);
                 }
             }
+            item.windows = item.windows.map((item: any) => {
+                if (item.startsAt) {
+                    item.startsAt = new Date(item.startsAt);
+                }
+                if (item.endsAt) {
+                    item.endsAt = new Date(item.endsAt);
+                }
+                return item;
+            });
+            if (item.passedAt) {
+                item.passedAt = new Date(item.passedAt);
+            }
+            if (item.draftableUntil) {
+                item.draftableUntil = new Date(item.draftableUntil);
+            }
             return item;
         });
     }

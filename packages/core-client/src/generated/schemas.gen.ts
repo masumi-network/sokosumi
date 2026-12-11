@@ -55581,6 +55581,76 @@ export const ProjectSeoWorkspaceSchema = {
                                         'historicalVolume',
                                         'baselineMedian'
                                     ]
+                                },
+                                prepareFrom: {
+                                    type: 'string',
+                                    pattern: '^\\d{4}-(?:0[1-9]|1[0-2])$'
+                                },
+                                startsAt: {
+                                    type: 'string',
+                                    format: 'date-time'
+                                },
+                                endsAt: {
+                                    type: 'string',
+                                    format: 'date-time'
+                                },
+                                planningSignal: {
+                                    type: 'object',
+                                    properties: {
+                                        key: {
+                                            type: 'string',
+                                            enum: [
+                                                'singleSignal',
+                                                'repeatSignal',
+                                                'zeroSignal'
+                                            ]
+                                        },
+                                        rise: {
+                                            type: [
+                                                'number',
+                                                'null'
+                                            ]
+                                        },
+                                        count: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        },
+                                        months: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                pattern: '^\\d{4}-(?:0[1-9]|1[0-2])$'
+                                            },
+                                            maxItems: 4
+                                        },
+                                        trends: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    historicalPeriod: {
+                                                        type: 'string',
+                                                        pattern: '^\\d{4}-(?:0[1-9]|1[0-2])$'
+                                                    },
+                                                    peak: {
+                                                        type: 'boolean'
+                                                    }
+                                                },
+                                                required: [
+                                                    'historicalPeriod',
+                                                    'peak'
+                                                ]
+                                            },
+                                            maxItems: 4
+                                        }
+                                    },
+                                    required: [
+                                        'key',
+                                        'rise',
+                                        'count',
+                                        'months',
+                                        'trends'
+                                    ]
                                 }
                             },
                             required: [
@@ -55591,6 +55661,76 @@ export const ProjectSeoWorkspaceSchema = {
                             ]
                         },
                         maxItems: 4
+                    },
+                    passedAt: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        format: 'date-time'
+                    },
+                    draftableUntil: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        format: 'date-time'
+                    },
+                    seasonalAction: {
+                        type: [
+                            'object',
+                            'null'
+                        ],
+                        properties: {
+                            id: {
+                                type: 'string',
+                                pattern: '^seasonal:[a-f0-9]{64}$'
+                            },
+                            title: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 500
+                            },
+                            why: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 2000
+                            },
+                            expectedEffect: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 500
+                            },
+                            effort: {
+                                type: 'string',
+                                enum: [
+                                    'unknown'
+                                ]
+                            },
+                            kind: {
+                                type: 'string',
+                                enum: [
+                                    'opportunity'
+                                ]
+                            },
+                            evidence: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    maxLength: 500
+                                },
+                                maxItems: 12
+                            }
+                        },
+                        required: [
+                            'id',
+                            'title',
+                            'why',
+                            'expectedEffect',
+                            'effort',
+                            'kind',
+                            'evidence'
+                        ]
                     },
                     observedMonths: {
                         type: 'array',

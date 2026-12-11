@@ -1,10 +1,12 @@
 import type { ProjectSeoActionTask } from "@sokosumi/database";
-import { seasonalUpdateHasPassed } from "@sokosumi/utils";
 import {
   publicDecisionAction,
   readPublicSeoDecisions,
 } from "@/helpers/project-seo-decisions";
-import { seasonalPayloadActions } from "@/helpers/project-seo-seasonal";
+import {
+  seasonalIdeaHasPassed,
+  seasonalPayloadActions,
+} from "@/helpers/project-seo-seasonal";
 import { SeoContentHistory } from "@/helpers/seo-content-history";
 import type { ProjectSeoWorkspace } from "@/schemas/project-seo.schema";
 import { normalizeSeoUrl } from "./project-seo-store";
@@ -102,7 +104,7 @@ export class SeoAuditDecisions {
             if (
               id &&
               !this.linked.has(id) &&
-              seasonalUpdateHasPassed(idea, this.now)
+              seasonalIdeaHasPassed(idea, this.now)
             )
               return idea;
             return id ? { ...idea, actionId: id } : idea;
@@ -141,12 +143,12 @@ export class SeoAuditDecisions {
           return action &&
             (review ||
               this.linked.has(action.id) ||
-              !seasonalUpdateHasPassed(idea, this.now))
+              !seasonalIdeaHasPassed(idea, this.now))
             ? [
                 {
                   action,
                   review,
-                  eligible: !seasonalUpdateHasPassed(idea, this.now),
+                  eligible: !seasonalIdeaHasPassed(idea, this.now),
                 },
               ]
             : [];

@@ -73,7 +73,7 @@ export function seoSeasonalStatus(
   timing: ReturnType<typeof seasonalIdeaTiming>,
 ): "passed" | "now" | "upcoming" | null {
   if (timing.passed) return "passed";
-  if (timing.upcoming.includes(timing.currentMonth)) return "now";
+  if (timing.isNow) return "now";
   return timing.upcoming.length > 0 ? "upcoming" : null;
 }
 

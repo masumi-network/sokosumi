@@ -10156,7 +10156,7 @@ export const postWebhooksResendNewsletter = <ThrowOnError extends boolean = fals
 });
 
 /**
- * Receive an email sent to Cuso (ADR 0093). Verifies the raw body with RESEND_INBOUND_WEBHOOK_SECRET and the svix-id, svix-timestamp and svix-signature headers, stores the email once, and checks its sender after answering. Ignores other events and mail for another deployment's reply domain. While Cuso email is not configured it stores nothing and answers received: false, so Resend keeps the webhook enabled.
+ * Receive an email to Cuso's Resend Inbox (ADR 0094). Verifies the raw body with RESEND_INBOUND_WEBHOOK_SECRET and the svix-id, svix-timestamp and svix-signature headers, then handles `inbox.email.received` for CUSO_EMAIL_INBOX_ID before answering; other events and inboxes are ignored. Answers 503 only for a temporary failure, so Resend retries it; every other outcome answers 200. While Cuso email is not configured it answers received: false, so Resend keeps the webhook enabled.
  */
 export const postWebhooksResendInbound = <ThrowOnError extends boolean = false>(options?: Options<PostWebhooksResendInboundData, ThrowOnError>): RequestResult<PostWebhooksResendInboundResponses, PostWebhooksResendInboundErrors, ThrowOnError> => (options?.client ?? client).post<PostWebhooksResendInboundResponses, PostWebhooksResendInboundErrors, ThrowOnError>({
     responseTransformer: postWebhooksResendInboundResponseTransformer,
