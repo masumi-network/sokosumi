@@ -433,6 +433,10 @@ export function ContactsWorkspace({
                 placeholder={t("toolbar.searchPlaceholder")}
                 value={search}
                 maxLength={200}
+                loading={
+                  search !== debouncedSearch ||
+                  (rows.isFetching && !rows.isFetchingNextPage)
+                }
                 onValueChange={(value) => void setSearch(value || null)}
               />
             )

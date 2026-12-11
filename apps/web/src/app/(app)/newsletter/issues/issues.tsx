@@ -9,7 +9,7 @@ import { Mail, Plus } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useQueryStates } from "nuqs";
-import { useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageSearchActions } from "@/components/page-search-actions";
 import { PageSearchField } from "@/components/page-search-field";
@@ -23,6 +23,7 @@ import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { useScheduledTimeout } from "@/hooks/effects/use-scheduled-timeout";
 import { cn } from "@/lib/utils";
+import { previewSearchHits } from "@/lib/utils/page-search";
 import { newsletterHref } from "../newsletter-tabs";
 import { DraftIssueButton } from "./draft-issue-dialog";
 import { IssueDeleteButton } from "./issue-delete-button";
@@ -69,6 +70,19 @@ export function Issues({
     setPrevNavKey(navKey);
     setSearchValue(query.q);
   }
+  // The search the shown rows answer: it moves only when the server sends rows.
+  const [served, setServed] = useState({ issues, search: query.q });
+  if (served.issues !== issues) setServed({ issues, search: query.q });
+  const searchStale = searchValue.trim() !== served.search.trim();
+  const searchLoading =
+    searchValue.trim() !== query.q.trim() || (pending && pendingPage === null);
+  const shownIssues = useMemo(
+    () =>
+      previewSearchHits(issues, searchValue, searchStale, (issue) => ({
+        primary: [issue.subject],
+      })),
+    [issues, searchValue, searchStale],
+  );
   const searchTimer = useScheduledTimeout(navKey);
   useEventListener("window", "popstate", () => {
     searchTimer.cancel();
@@ -104,6 +118,7 @@ export function Issues({
           <PageSearchField
             inHeader
             value={searchValue}
+            loading={searchLoading}
             placeholder={tSearch("issues")}
             maxLength={ISSUE_SEARCH_MAX_LENGTH}
             onValueChange={(q) => {
@@ -123,7 +138,7 @@ export function Issues({
           {issues.length || searching ? newIssue : null}
         </PageSearchActions>
       </div>
-      {!issues.length ? (
+      {!shownIssues.length ? (
         <div className={HOLDER_CLASS}>
           <EmptyState
             icon={Mail}
@@ -140,7 +155,7 @@ export function Issues({
           aria-busy={pending}
           className={cn(HOLDER_CLASS, "min-w-0 space-y-2")}
         >
-          {issues.map((issue) => {
+          {shownIssues.map((issue) => {
             const href = newsletterHref(
               `/newsletter/issues/${encodeURIComponent(issue.id)}`,
               projectId,

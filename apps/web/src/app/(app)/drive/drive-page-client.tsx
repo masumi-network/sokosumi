@@ -670,6 +670,9 @@ function DrivePageWorkspace({
 
   const isRefreshingTasksPageOne =
     tasksQuery.isFetching && !tasksQuery.isFetchingNextPage;
+  const tasksSearchPending =
+    searchQuery.trim() !== debouncedSearchQuery.trim() ||
+    (isTasksSearchActive && isRefreshingTasksPageOne);
   const hasProjectFiles = projectFiles.length > 0;
   const isTasksEmptyError =
     isTasksView &&
@@ -1658,6 +1661,7 @@ function DrivePageWorkspace({
                     inputClassName="h-8"
                     placeholder={t("tasksSearchPlaceholder")}
                     value={searchQuery}
+                    loading={tasksSearchPending}
                     onValueChange={handleSearchChange}
                   />
                 </div>
@@ -1861,6 +1865,7 @@ function DrivePageWorkspace({
             className="min-w-0 flex-1"
             placeholder={t("tasksSearchPlaceholder")}
             value={searchQuery}
+            loading={tasksSearchPending}
             onValueChange={handleSearchChange}
           />
           <DropdownMenu>

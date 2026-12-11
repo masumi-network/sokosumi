@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
-import { useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useDebouncedCallback } from "use-debounce";
 import { ImpersonateUserDialog } from "@/components/admin/users/impersonate-user-dialog";
+import { PageSearchField } from "@/components/page-search-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -24,6 +24,7 @@ import type {
   AdminUserOverviewPage,
 } from "@/lib/services/admin-user.service";
 import { formatCreditsForDisplay } from "@/lib/utils/credits";
+import { previewSearchHits } from "@/lib/utils/page-search";
 
 interface UserListProps {
   initialPage: AdminUserOverviewPage;
@@ -50,6 +51,8 @@ export function UserList({ initialPage }: UserListProps) {
   // input no longer matches the list, and mixing the new text with the old
   // query's cursor would splice two different result sets.
   const [activeQuery, setActiveQuery] = useState("");
+  // The query the shown rows belong to; lags activeQuery until the result lands.
+  const [rowsQuery, setRowsQuery] = useState("");
   const [isPending, startTransition] = useTransition();
 
   // Monotonic id so out-of-order responses from rapid typing are ignored —
@@ -72,8 +75,13 @@ export function UserList({ initialPage }: UserListProps) {
         return;
       }
       if (!result.ok) {
+        // A failed search ends the preview: the last rows show unfiltered.
+        if (!cursor) setRowsQuery(query);
         toast.error(result.error.message ?? t("loadError"));
         return;
+      }
+      if (!cursor) {
+        setRowsQuery(query);
       }
       setUsers((current) =>
         cursor ? [...current, ...result.value.users] : result.value.users,
@@ -100,23 +108,33 @@ export function UserList({ initialPage }: UserListProps) {
     fetchPage(activeQuery, nextCursor);
   }
 
+  const shownUsers = useMemo(
+    () =>
+      previewSearchHits(
+        users,
+        search,
+        search.trim() !== rowsQuery.trim(),
+        (user) => ({ primary: [user.name, user.email] }),
+      ),
+    [users, search, rowsQuery],
+  );
+  const searching = isPending || search.trim() !== activeQuery.trim();
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Input
-          type="search"
+        <PageSearchField
           value={search}
-          onChange={(event) => handleSearchChange(event.target.value)}
+          onValueChange={handleSearchChange}
           placeholder={t("searchPlaceholder")}
-          className="max-w-sm"
-          aria-label={t("searchPlaceholder")}
+          loading={searching}
         />
         <p className="text-muted-foreground text-sm tabular-nums">
           {t("totalCount", { count: total })}
         </p>
       </div>
 
-      {users.length === 0 ? (
+      {shownUsers.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("empty")}</p>
       ) : (
         <div
@@ -139,7 +157,7 @@ export function UserList({ initialPage }: UserListProps) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {users.map((user) => (
+              {shownUsers.map((user) => (
                 <TableRow key={user.id}>
                   <TableCell className="pl-4">
                     <Link

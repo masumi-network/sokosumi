@@ -106,6 +106,7 @@ export default async function SeoPage({
             }
             archived={archived}
             searching={Boolean(term)}
+            query={term ?? ""}
             truncated={Boolean(
               matches && matches.length > SEO_AUDIT_LIST_PAGE_MAX,
             )}

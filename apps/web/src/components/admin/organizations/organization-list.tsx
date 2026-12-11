@@ -2,13 +2,12 @@
 
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
-import { useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useDebouncedCallback } from "use-debounce";
-
+import { PageSearchField } from "@/components/page-search-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -23,6 +22,7 @@ import type {
   AdminOrganizationOverviewItem,
   AdminOrganizationOverviewPage,
 } from "@/lib/services/admin-organization.service";
+import { previewSearchHits } from "@/lib/utils/page-search";
 
 interface OrganizationListProps {
   initialPage: AdminOrganizationOverviewPage;
@@ -39,6 +39,8 @@ export function OrganizationList({ initialPage }: OrganizationListProps) {
   const [nextCursor, setNextCursor] = useState(initialPage.nextCursor);
   const [search, setSearch] = useState("");
   const [activeQuery, setActiveQuery] = useState("");
+  // The query the shown rows belong to; lags activeQuery until the result lands.
+  const [rowsQuery, setRowsQuery] = useState("");
   const [isPending, startTransition] = useTransition();
   const latestRequestId = useRef(0);
 
@@ -56,8 +58,13 @@ export function OrganizationList({ initialPage }: OrganizationListProps) {
         return;
       }
       if (!result.ok) {
+        // A failed search ends the preview: the last rows show unfiltered.
+        if (!cursor) setRowsQuery(query);
         toast.error(result.error.message ?? t("loadError"));
         return;
+      }
+      if (!cursor) {
+        setRowsQuery(query);
       }
       setOrganizations((current) =>
         cursor
@@ -86,23 +93,33 @@ export function OrganizationList({ initialPage }: OrganizationListProps) {
     fetchPage(activeQuery, nextCursor);
   }
 
+  const shownOrganizations = useMemo(
+    () =>
+      previewSearchHits(
+        organizations,
+        search,
+        search.trim() !== rowsQuery.trim(),
+        (organization) => ({ primary: [organization.name, organization.slug] }),
+      ),
+    [organizations, search, rowsQuery],
+  );
+  const searching = isPending || search.trim() !== activeQuery.trim();
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Input
-          type="search"
+        <PageSearchField
           value={search}
-          onChange={(event) => handleSearchChange(event.target.value)}
+          onValueChange={handleSearchChange}
           placeholder={t("searchPlaceholder")}
-          className="max-w-sm"
-          aria-label={t("searchPlaceholder")}
+          loading={searching}
         />
         <p className="text-muted-foreground text-sm tabular-nums">
           {t("totalCount", { count: total })}
         </p>
       </div>
 
-      {organizations.length === 0 ? (
+      {shownOrganizations.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("empty")}</p>
       ) : (
         <div
@@ -120,7 +137,7 @@ export function OrganizationList({ initialPage }: OrganizationListProps) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {organizations.map((organization) => (
+              {shownOrganizations.map((organization) => (
                 <TableRow key={organization.id}>
                   <TableCell className="pl-4">
                     <Link

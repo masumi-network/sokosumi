@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import { createSeoAuditAction } from "@/lib/actions/seo/create-audit";
@@ -77,25 +78,27 @@ function show(
       defaultOptions: { queries: { retry: false } },
     });
   const tree = (list: SeoAuditSummary[]) => (
-    <QueryClientProvider client={client}>
-      <NextIntlClientProvider
-        locale="en"
-        timeZone="UTC"
-        messages={messages}
-        formats={createFormats()}
-      >
-        <SeoAuditIndex
-          audits={list}
-          archived={options.archived}
-          searching={options.searching}
-          truncated={options.truncated}
-          cursor={options.cursor ?? null}
-          nextCursor={options.nextCursor ?? null}
-          projectId={options.projectId ?? null}
-          addOpen={addOpen}
-        />
-      </NextIntlClientProvider>
-    </QueryClientProvider>
+    <NuqsTestingAdapter>
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider
+          locale="en"
+          timeZone="UTC"
+          messages={messages}
+          formats={createFormats()}
+        >
+          <SeoAuditIndex
+            audits={list}
+            archived={options.archived}
+            searching={options.searching}
+            truncated={options.truncated}
+            cursor={options.cursor ?? null}
+            nextCursor={options.nextCursor ?? null}
+            projectId={options.projectId ?? null}
+            addOpen={addOpen}
+          />
+        </NextIntlClientProvider>
+      </QueryClientProvider>
+    </NuqsTestingAdapter>
   );
   return render(tree(audits));
 }

@@ -2,13 +2,17 @@
 
 import type { WorkspaceSocialPost } from "@sokosumi/core-client";
 import { useFormatter, useTranslations } from "next-intl";
+import { useQueryState } from "nuqs";
+import { useMemo } from "react";
 
+import { socialPostSearchFields } from "@/app/projects/components/social-posts/social-post-list";
 import { publishFailureCopy } from "@/app/projects/components/social-posts/social-post-publish-failure";
 import { socialPostQuoteAttentionCopy } from "@/app/projects/components/social-posts/social-post-quote";
 import { SocialPostStatusBadge } from "@/app/projects/components/social-posts/social-post-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useSocialProviderAvailability } from "@/contexts/social-provider-availability-context";
+import { previewSearchHits } from "@/lib/utils/page-search";
 
 import { useSocialCalendarPreview } from "./social-calendar-preview";
 
@@ -18,7 +22,7 @@ import { useSocialCalendarPreview } from "./social-calendar-preview";
  * calendar opens, so every action and its checks stay in one place.
  */
 export function SocialAllProjectsAttention({
-  items,
+  items: loaded,
   query = "",
   hasMore,
 }: {
@@ -33,6 +37,16 @@ export function SocialAllProjectsAttention({
   const { enabledProviders, isProviderEnabled } =
     useSocialProviderAvailability();
   const openPreview = useSocialCalendarPreview();
+  // The typed text leads the URL by the debounce; narrow the rows already loaded until the server list lands.
+  const [typed] = useQueryState("q", { defaultValue: "" });
+  const stale = typed.trim() !== query.trim();
+  const items = useMemo(
+    () =>
+      previewSearchHits(loaded, typed, stale, ({ post, projectName }) =>
+        socialPostSearchFields(post, projectName),
+      ),
+    [loaded, typed, stale],
+  );
 
   if (items.length === 0) {
     return (
@@ -40,7 +54,7 @@ export function SocialAllProjectsAttention({
         className="text-muted-foreground py-6 text-sm"
         data-testid="social-all-attention-empty"
       >
-        {query ? tSearch("noMatches") : tSocial("empty")}
+        {query || typed.trim() ? tSearch("noMatches") : tSocial("empty")}
       </p>
     );
   }

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState, useTransition } from "react";
+import { useQueryState } from "nuqs";
+import { type ReactNode, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ListMobileCreateFab } from "@/app/components/list-mobile-create-fab";
 import { LIST_MOBILE_CREATE_FAB_CLEARANCE } from "@/app/components/mobile-create-fab-geometry";
@@ -20,6 +21,7 @@ import { PageSearchActions } from "@/components/page-search-actions";
 import { Button } from "@/components/ui/button";
 import { ButtonLoadingBar } from "@/components/ui/button-loading-bar";
 import { cn } from "@/lib/utils";
+import { previewSearchHits } from "@/lib/utils/page-search";
 
 import { AddProjectButton } from "./add-project-button";
 import {
@@ -160,17 +162,30 @@ export function ProjectsView({
     setItems(projects);
     setCursor(nextCursor);
   }
-  const hasLoadedProjects = items.length > 0;
+  // The typed text leads the URL by the debounce; until the server list for it
+  // lands, narrow the cards already loaded.
+  const [typed] = useQueryState("q", { defaultValue: "" });
+  const stale = typed.trim() !== query.trim();
+  const shown = useMemo(
+    () =>
+      previewSearchHits(items, typed, stale, (project) => ({
+        primary: [project.name],
+        secondary: [project.identifier, project.briefing],
+      })),
+    [items, typed, stale],
+  );
+  const hasLoadedProjects = shown.length > 0;
   const staleClass = cn(
     "transition-opacity duration-150 motion-reduce:transition-none",
     isSwitching && "pointer-events-none opacity-50",
   );
-  const isFiltering = query.length > 0;
-  const showEmptyState = !hasLoadedProjects && cursor === null;
+  const isFiltering = query.length > 0 || typed.trim().length > 0;
+  // While the typed text leads the server list, an empty preview means no loaded match, not the end of the list.
+  const showEmptyState = !hasLoadedProjects && (cursor === null || stale);
   const emptyMessage: ListMessage | null = !showEmptyState
     ? null
     : isFiltering
-      ? otherMatches.length > 0
+      ? otherMatches.length > 0 && !stale
         ? {
             title: labels.noMatchesIn[state],
             description: labels.elsewhere,
@@ -239,6 +254,7 @@ export function ProjectsView({
             <ProjectsFilter
               labels={labels.filter}
               startTransition={startSwitch}
+              loading={isSwitching}
             />
             <AddProjectButton
               label={labels.newProject}
@@ -270,7 +286,7 @@ export function ProjectsView({
               ) : null}
               {hasLoadedProjects ? (
                 <div className={cn(PROJECTS_BROWSE_LIST_CLASS, staleClass)}>
-                  {items.map((project) => (
+                  {shown.map((project) => (
                     <ProjectListItem
                       key={project.id}
                       project={project}

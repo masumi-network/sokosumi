@@ -691,6 +691,10 @@ export function DriveAllFilesPanel({
           inputClassName="h-8"
           enterKeyHint="search"
           value={query}
+          loading={
+            query.trim() !== appliedQuery.trim() ||
+            (appliedQuery.trim() !== "" && isRefreshingPageOne)
+          }
           placeholder={t("searchPlaceholder")}
           aria-label={t("searchLabel")}
           clearLabel={t("searchClear")}

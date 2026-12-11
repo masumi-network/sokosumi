@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
-import { useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useDebouncedCallback } from "use-debounce";
 
 import { TaskStatusBadge } from "@/app/tasks/components/task-status-badge";
+import { PageSearchField } from "@/components/page-search-field";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -23,6 +23,7 @@ import type {
   AdminTaskListItem,
   AdminTaskListPage,
 } from "@/lib/services/admin-task.service";
+import { previewSearchHits } from "@/lib/utils/page-search";
 
 interface TaskListProps {
   initialPage: AdminTaskListPage;
@@ -48,6 +49,8 @@ export function TaskList({ initialPage }: TaskListProps) {
   // input no longer matches the list, and mixing the new text with the old
   // query's cursor would splice two different result sets.
   const [activeQuery, setActiveQuery] = useState("");
+  // The query the shown rows belong to; lags activeQuery until the result lands.
+  const [rowsQuery, setRowsQuery] = useState("");
   const [isPending, startTransition] = useTransition();
 
   // Monotonic id so out-of-order responses from rapid typing are ignored —
@@ -70,8 +73,13 @@ export function TaskList({ initialPage }: TaskListProps) {
         return;
       }
       if (!result.ok) {
+        // A failed search ends the preview: the last rows show unfiltered.
+        if (!cursor) setRowsQuery(query);
         toast.error(result.error.message ?? t("loadError"));
         return;
+      }
+      if (!cursor) {
+        setRowsQuery(query);
       }
       setTasks((current) =>
         cursor ? [...current, ...result.value.tasks] : result.value.tasks,
@@ -98,23 +106,40 @@ export function TaskList({ initialPage }: TaskListProps) {
     fetchPage(activeQuery, nextCursor);
   }
 
+  const shownTasks = useMemo(
+    () =>
+      previewSearchHits(
+        tasks,
+        search,
+        search.trim() !== rowsQuery.trim(),
+        (task) => ({
+          primary: [task.name, task.id],
+          secondary: [
+            task.owner?.name,
+            task.owner?.email,
+            task.organization?.name,
+          ],
+        }),
+      ),
+    [tasks, search, rowsQuery],
+  );
+  const searching = isPending || search.trim() !== activeQuery.trim();
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Input
-          type="search"
+        <PageSearchField
           value={search}
-          onChange={(event) => handleSearchChange(event.target.value)}
+          onValueChange={handleSearchChange}
           placeholder={t("searchPlaceholder")}
-          className="max-w-sm"
-          aria-label={t("searchPlaceholder")}
+          loading={searching}
         />
         <p className="text-muted-foreground text-sm tabular-nums">
           {t("totalCount", { count: total })}
         </p>
       </div>
 
-      {tasks.length === 0 ? (
+      {shownTasks.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("empty")}</p>
       ) : (
         <div
@@ -132,7 +157,7 @@ export function TaskList({ initialPage }: TaskListProps) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {tasks.map((task) => (
+              {shownTasks.map((task) => (
                 <TableRow key={task.id}>
                   <TableCell className="pl-4">
                     <Link

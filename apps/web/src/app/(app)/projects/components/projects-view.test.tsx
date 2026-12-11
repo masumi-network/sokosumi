@@ -22,6 +22,9 @@ const { queryStateOptions } = vi.hoisted(() => ({
   >,
 }));
 
+// The field's text: the URL query the server list was built for, unless a test types ahead of it.
+const typedQuery = vi.hoisted(() => ({ value: "" }));
+
 vi.mock("nuqs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("nuqs")>()),
   useQueryState: (
@@ -29,7 +32,7 @@ vi.mock("nuqs", async (importOriginal) => ({
     options: { startTransition?: (callback: () => Promise<void>) => void },
   ) => {
     queryStateOptions[key] = options;
-    return ["", vi.fn()];
+    return [key === "q" ? typedQuery.value : "", vi.fn()];
   },
 }));
 
@@ -172,7 +175,9 @@ const project = {
 
 function renderView(
   overrides: Partial<React.ComponentProps<typeof ProjectsView>> = {},
+  typed = overrides.query ?? "",
 ) {
+  typedQuery.value = typed;
   return render(
     <ProjectsView
       projects={[project]}
@@ -521,6 +526,16 @@ describe("ProjectsView filter with no matches", () => {
     expect(
       screen.getByRole("link", { name: "Show hidden projects" }),
     ).toHaveAttribute("href", "/projects?state=hidden&q=a+b");
+  });
+
+  it("drops the other-view links while the typed text leads the server list", () => {
+    renderView(
+      { projects: [], query: "SPR", otherMatches: ["hidden"] },
+      "SPRX",
+    );
+
+    expect(screen.getByText("No projects match")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("keeps the plain no-match message when nothing matches anywhere", () => {

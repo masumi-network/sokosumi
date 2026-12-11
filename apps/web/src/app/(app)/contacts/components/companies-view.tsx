@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, Building2, ListMinus, ListPlus, X } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { parseAsString, useQueryState } from "nuqs";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useDebounce } from "use-debounce";
 import {
@@ -50,6 +50,7 @@ import { getEnvPublicConfig } from "@/config/env.public";
 import type { CompanyQuery } from "@/lib/services/contacts.client";
 import { contactsService } from "@/lib/services/contacts.client";
 import { cn } from "@/lib/utils";
+import { previewSearchHits } from "@/lib/utils/page-search";
 import { WARMTH_DOT } from "./company-header";
 import { ContactListDialog } from "./contact-list-dialog";
 import { Dot, ListChip } from "./contact-visuals";
@@ -103,7 +104,22 @@ export function CompaniesView({
     ...(currentList ? { listId: currentList.id } : {}),
   };
   const companies = useCompanies(query, true);
-  const rows = companies.data?.companies ?? [];
+  const loaded = companies.data?.companies ?? [];
+  const searchPending =
+    search.trim() !== debouncedSearch || companies.isFetching;
+  const rows = useMemo(
+    () =>
+      previewSearchHits(
+        loaded,
+        search,
+        search.trim() !== debouncedSearch || companies.isPlaceholderData,
+        (company) => ({
+          primary: [company.name],
+          secondary: [company.domain, company.industry],
+        }),
+      ),
+    [loaded, search, debouncedSearch, companies.isPlaceholderData],
+  );
   const total = companies.data?.total ?? 0;
   const listsById = new Map(allLists.map((list) => [list.id, list]));
   const selection = new Set(selectedIds);
@@ -169,6 +185,7 @@ export function CompaniesView({
             placeholder={t("searchPlaceholder")}
             value={search}
             maxLength={200}
+            loading={searchPending}
             onValueChange={setSearch}
           />
           {selected.length ? (
@@ -322,7 +339,7 @@ export function CompaniesView({
               icon={Building2}
               title={t("emptyTitle")}
               description={
-                debouncedSearch
+                search.trim()
                   ? t("noMatches")
                   : currentList
                     ? t("emptyList")
