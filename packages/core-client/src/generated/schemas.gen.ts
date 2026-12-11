@@ -40466,6 +40466,7 @@ export const MarketingStrategySchema = {
                                             'founder_pov',
                                             'relatable_hook',
                                             'walkthrough',
+                                            'industry_humor',
                                             'trend_adapted'
                                         ]
                                     },
@@ -41659,6 +41660,7 @@ export const MarketingStrategySchema = {
                                                     'founder_pov',
                                                     'relatable_hook',
                                                     'walkthrough',
+                                                    'industry_humor',
                                                     'trend_adapted'
                                                 ]
                                             },
@@ -43298,6 +43300,7 @@ export const MarketingStrategyRequestSchema = {
                                     'founder_pov',
                                     'relatable_hook',
                                     'walkthrough',
+                                    'industry_humor',
                                     'trend_adapted'
                                 ]
                             },
@@ -44491,6 +44494,7 @@ export const MarketingStrategyRequestSchema = {
                                             'founder_pov',
                                             'relatable_hook',
                                             'walkthrough',
+                                            'industry_humor',
                                             'trend_adapted'
                                         ]
                                     },
@@ -69707,6 +69711,7 @@ export const CmoPlanSchema = {
                             'founder_pov',
                             'relatable_hook',
                             'walkthrough',
+                            'industry_humor',
                             'trend_adapted'
                         ]
                     },
@@ -70900,6 +70905,7 @@ export const CmoPlanSchema = {
                                     'founder_pov',
                                     'relatable_hook',
                                     'walkthrough',
+                                    'industry_humor',
                                     'trend_adapted'
                                 ]
                             },
@@ -75618,6 +75624,31 @@ export const CmoProductionSchema = {
             default: [],
             description: 'Upcoming social entries parked as placeholders until their network is connected or opted into manual drafts.'
         },
+        upcomingForHorizon: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            default: [],
+            description: 'Planned entries on active channels dated beyond the rolling 7-day generation window. They generate automatically as each day enters the window.'
+        },
+        horizonDays: {
+            type: 'integer',
+            default: 7,
+            description: 'Rolling generation window length in local days.'
+        },
+        horizonUntil: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Inclusive YYYY-MM-DD local date through which pieces generate right away; null when waiting.'
+        },
         withoutPicture: {
             type: 'array',
             items: {
@@ -76105,6 +76136,25 @@ export const CmoAdsFinalizedSchema = {
     },
     required: [
         'state'
+    ]
+} as const;
+
+export const CmoGenerateCalendarEntryResponseSchema = {
+    type: 'object',
+    properties: {
+        queued: {
+            type: 'boolean'
+        },
+        affectedEntryIds: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        }
+    },
+    required: [
+        'queued',
+        'affectedEntryIds'
     ]
 } as const;
 

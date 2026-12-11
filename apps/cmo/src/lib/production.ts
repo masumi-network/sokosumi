@@ -1,6 +1,10 @@
 import type { CmoOverview } from "@sokosumi/core-client";
 import { cmoMonthFloor } from "@sokosumi/utils";
-import { parkedPostsNote } from "./parked";
+import {
+  parkedPostsNote,
+  rollingHorizonDays,
+  upcomingEntryIds,
+} from "./parked";
 import { calendarIsExamples, strategyApproved } from "./strategy";
 
 type Production = CmoOverview["production"];
@@ -250,6 +254,12 @@ export function liveMonthGeneration(
   const writtenCount = Math.min(total, production.written);
   const countLabel = `${readyCount} of ${total} ready`;
   const parkedNote = parkedPostsNote(overview);
+  const upcomingCount = upcomingEntryIds(overview).size;
+  const horizonDays = rollingHorizonDays(overview);
+  const rollingTail =
+    upcomingCount > 0
+      ? ` The remaining ${upcomingCount.toLocaleString("en-US")} planned posts generate automatically ${horizonDays} days ahead.`
+      : "";
   // Terminal withoutPicture pieces gave up on media: keep them out of readyCount
   // and out of remaining visual work so strip, stages, and detail always agree.
   const abandonedPictures = production.withoutPicture.length;
@@ -274,13 +284,16 @@ export function liveMonthGeneration(
   if (production.written < total) {
     return {
       stage: "writing",
-      title: "Writing your posts",
+      title:
+        upcomingCount > 0
+          ? `Writing your next ${horizonDays} days`
+          : "Writing your posts",
       detail:
         production.state === "starting" && production.written === 0
           ? hasVisuals
-            ? "Starting now: writing every post first, then making visuals and scheduling. Posts appear on Calendar as they are ready."
-            : "Starting now: writing every post first, then scheduling them. Posts appear on Calendar as they are ready."
-          : `${liveSteps}. Posts appear on Calendar as they are ready.`,
+            ? `Starting now: writing every post first, then making visuals and scheduling. Posts appear on Calendar as they are ready.${rollingTail}`
+            : `Starting now: writing every post first, then scheduling them. Posts appear on Calendar as they are ready.${rollingTail}`
+          : `${liveSteps}. Posts appear on Calendar as they are ready.${rollingTail}`,
       percent: share,
       countLabel,
       ...(parkedNote ? { parkedNote } : {}),
@@ -292,7 +305,7 @@ export function liveMonthGeneration(
     return {
       stage: "media",
       title: "Making visuals and videos",
-      detail: `${liveSteps}. Posts appear on Calendar as each visual finishes.`,
+      detail: `${liveSteps}. Posts appear on Calendar as each visual finishes.${rollingTail}`,
       percent: share,
       countLabel,
       ...(parkedNote ? { parkedNote } : {}),
@@ -303,7 +316,7 @@ export function liveMonthGeneration(
   return {
     stage: "scheduling",
     title: "Scheduling your posts",
-    detail: `${readyCount} of ${total} ready${abandonedNote}. Posts are being scheduled on your connected accounts.`,
+    detail: `${readyCount} of ${total} ready${abandonedNote}. Posts are being scheduled on your connected accounts.${rollingTail}`,
     percent: share,
     countLabel,
     ...(parkedNote ? { parkedNote } : {}),

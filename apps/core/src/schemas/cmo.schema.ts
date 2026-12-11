@@ -48,6 +48,13 @@ export const cmoRegenerateMediaResponseSchema = z
   })
   .openapi("CmoRegenerateMediaResponse");
 
+export const cmoGenerateCalendarEntryResponseSchema = z
+  .object({
+    queued: z.boolean(),
+    affectedEntryIds: z.array(z.string()),
+  })
+  .openapi("CmoGenerateCalendarEntryResponse");
+
 export const cmoTimeZoneSchema = z
   .string()
   .trim()
@@ -205,6 +212,23 @@ export const cmoProductionSchema = z
       .default([])
       .describe(
         "Upcoming social entries parked as placeholders until their network is connected or opted into manual drafts.",
+      ),
+    upcomingForHorizon: z
+      .array(z.string())
+      .default([])
+      .describe(
+        "Planned entries on active channels dated beyond the rolling 7-day generation window. They generate automatically as each day enters the window.",
+      ),
+    horizonDays: z
+      .number()
+      .int()
+      .default(7)
+      .describe("Rolling generation window length in local days."),
+    horizonUntil: z
+      .union([z.string(), z.null()])
+      .default(null)
+      .describe(
+        "Inclusive YYYY-MM-DD local date through which pieces generate right away; null when waiting.",
       ),
     withoutPicture: z
       .array(z.string())
