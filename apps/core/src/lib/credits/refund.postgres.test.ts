@@ -175,9 +175,10 @@ async function load(env: Record<string, string>) {
   );
   const x402 = await import("@/services/task-x402-payment.refund");
   const { creditViewForRequest } = await import("./view");
-  const { refund, COMPENSATED_SPEND_CONSUMPTIONS_SELECT } = await import(
-    "./refund"
+  const { COMPENSATED_SPEND_CONSUMPTIONS_SELECT } = await import(
+    "@/helpers/compensating-refund"
   );
+  const { refund } = await import("./refund");
   const { networkUsesSharedSchema } = await import("@/lib/db/network-scope");
   const { serializableTransaction } = await import("@/lib/db/transaction");
   const { isPrismaTransactionConflict } = await import("@/helpers/prisma");

@@ -1,4 +1,9 @@
-import type { ProjectSeoObservation } from "@sokosumi/database";
+import { createHash } from "node:crypto";
+
+import type {
+  ProjectSeoActionTask,
+  ProjectSeoObservation,
+} from "@sokosumi/database";
 
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
 import {
@@ -7,11 +12,59 @@ import {
   type SeoIndexedPage,
   type SeoWorkspaceQuery,
 } from "@/schemas/project-seo.schema";
-import { seoTaskIndexingResultSchema } from "@/schemas/seo-task-indexing.schema";
+import {
+  type SeoTaskIndexingResult,
+  seoTaskIndexingResultSchema,
+} from "@/schemas/seo-task-indexing.schema";
 import { SEO_ISSUE_SEVERITIES } from "./project-seo-check-identity";
 import { matchesSeoPeriod, normalizeSeoUrl } from "./project-seo-store";
 
 const INDEXING_ROW_ID = "AC-20";
+/** Older assessments carry no rating of their own. */
+const LEGACY_TITLE = "Google Search Console indexing";
+const LEGACY_SEVERITY = "major";
+export const GOOGLE_INDEX_ACTION = "google-index:";
+
+type IndexAssessment = SeoTaskIndexingResult["assessments"][number];
+
+/** One URL's fix of one fault is the same work across audits, so its Task carries over; another fault is new work. */
+const googleIndexActionId = (url: string, code: string) =>
+  `${GOOGLE_INDEX_ACTION}${createHash("sha256")
+    .update(`${code} ${normalizeSeoUrl(url)}`)
+    .digest("hex")
+    .slice(0, 16)}`;
+
+/** The Action of an issue the SEO bot rated. It decides every word; Core binds it to its audit and finding. */
+function googleIndexAction(
+  observationId: string,
+  findingId: string,
+  pageUrl: string,
+  assessment: IndexAssessment,
+): ProjectSeoWorkspace["actions"][number] | null {
+  const { issue } = assessment;
+  if (!issue) return null;
+  const related =
+    normalizeSeoUrl(assessment.pageUrl) !== pageUrl
+      ? `${assessment.pageUrl}: `
+      : "";
+  return {
+    id: googleIndexActionId(assessment.pageUrl, issue.code),
+    observationId,
+    pageUrl,
+    findingIds: [findingId],
+    title: issue.action,
+    why: [`${related}${assessment.reason}`, assessment.suggestedFix]
+      .filter(Boolean)
+      .join(" "),
+    effort: issue.effort,
+    expectedEffect: issue.expectedEffect,
+    edit: null,
+    kind: "fix",
+    evidence: assessment.evidence,
+    taskId: null,
+    status: "recommended",
+  };
+}
 
 /** The newest verdict per selected page; observations arrive newest first. */
 export function newestIndexStatus(
@@ -74,14 +127,13 @@ function taskIndexing(privateRows: ProjectSeoObservation[], taskId: string) {
   return triage?.success && triage.data.taskId === taskId ? triage.data : null;
 }
 
-/** The Search Console issues of one audited page and its related URLs that the public report does not name. */
-function pageIndexIssues(
+/** Every Search Console assessment of one audited page and its related URLs, by normalized URL. */
+function pageAssessments(
   valid: ReturnType<typeof taskIndexing>,
   audited: ReadonlySet<string>,
   normalized: string,
-  named: boolean,
 ) {
-  const assessments = new Map(
+  return new Map(
     (valid?.assessments ?? [])
       .filter(
         (page) =>
@@ -90,7 +142,16 @@ function pageIndexIssues(
       )
       .map((page) => [normalizeSeoUrl(page.pageUrl), page]),
   );
-  return [...assessments].filter(
+}
+
+/** The Search Console issues of one audited page and its related URLs that the public report does not name. */
+function pageIndexIssues(
+  valid: ReturnType<typeof taskIndexing>,
+  audited: ReadonlySet<string>,
+  normalized: string,
+  named: boolean,
+) {
+  return [...pageAssessments(valid, audited, normalized)].filter(
     ([url, page]) =>
       page.report && page.status === "issue" && !(named && url === normalized),
   );
@@ -170,10 +231,20 @@ export function indexAuditFindings(
   auditRows: ProjectSeoObservation[],
   selectedUrls: Set<string>,
   query: SeoWorkspaceQuery,
+  links: {
+    actionTasks: ProjectSeoActionTask[];
+    taskStatuses: Map<string, string>;
+  } = {
+    actionTasks: [],
+    taskStatuses: new Map(),
+  },
 ) {
   const findings: ProjectSeoWorkspace["findings"] = [];
+  const actions: ProjectSeoWorkspace["actions"] = [];
   const counts = new Map<string, number>();
   const latestPage = new Map<string, string>();
+  // URLs a newer audit already inspected: an older audit's verdict on them offers no fix.
+  const inspected = new Set<string>();
   const auditedPagesForTask = new Map<string, ReadonlySet<string>>();
   for (const audit of auditRows) {
     if (audit.kind !== "audit_full" || !audit.sourceTaskId) continue;
@@ -198,16 +269,40 @@ export function indexAuditFindings(
       // A newer audit without a Console issue must never inherit an older audit's Console finding.
       latestPage.set(normalized, audit.sourceTaskId);
       if (!valid) continue;
-      for (const [url, assessment] of issues)
+      for (const [url, assessment] of issues) {
+        const id = `${audit.id}:google-index:${url}`;
+        const action = inspected.has(url)
+          ? null
+          : googleIndexAction(audit.id, id, normalized, assessment);
+        // The newest Task of the same URL's fix, from any audit, is this Action's Task.
+        const link = action
+          ? links.actionTasks
+              .filter((row) => row.actionId === action.id)
+              .sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime())[0]
+          : undefined;
+        if (action) {
+          actions.push(
+            link
+              ? {
+                  ...action,
+                  taskId: link.taskId,
+                  status:
+                    links.taskStatuses.get(link.taskId) === "COMPLETED"
+                      ? "implemented"
+                      : "task_created",
+                }
+              : action,
+          );
+        }
         findings.push({
-          id: `${audit.id}:google-index:${url}`,
+          id,
           observationId: audit.id,
           pageUrl: normalized,
           ...(url !== normalized ? { relatedPageUrl: assessment.pageUrl } : {}),
           device: null,
           rowId: INDEXING_ROW_ID,
-          title: "Google Search Console indexing",
-          severity: "major",
+          title: assessment.issue?.title ?? LEGACY_TITLE,
+          severity: assessment.issue?.severity ?? LEGACY_SEVERITY,
           evidence: [
             assessment.reason,
             ...assessment.evidence,
@@ -218,10 +313,14 @@ export function indexAuditFindings(
           sourceRef: valid.receiptHash,
           observedAt: assessment.checkedAt ?? valid.checkedAt,
         });
+      }
+      for (const url of pageAssessments(valid, audited, normalized).keys())
+        inspected.add(url);
     }
   }
   return {
     findings,
+    actions,
     counts,
     triage: newestIndexTriage(
       privateRows,
@@ -245,4 +344,53 @@ export function withIndexIssueCounts<
             row.issues + (counts.get(row.id ?? row.observationId ?? "") ?? 0),
         },
   );
+}
+
+/**
+ * The rated indexing Actions of one audit from this viewer's private result, for a Task. The caller loads only the
+ * viewer's own private row of that audit's Task.
+ */
+export function auditIndexActions(
+  audit: ProjectSeoObservation,
+  privateRow: ProjectSeoObservation,
+) {
+  if (audit.kind !== "audit_full" || !audit.sourceTaskId) return [];
+  const payload = publicSeoPayloadSchema.safeParse(audit.payload);
+  const valid = taskIndexing([privateRow], audit.sourceTaskId);
+  if (!payload.success || !valid) return [];
+  const audited = new Set(payload.data.pageUrls.map(normalizeSeoUrl));
+  const named = indexingIssuePages(payload.data.findings);
+  return [...audited].flatMap((normalized) =>
+    pageIndexIssues(valid, audited, normalized, named.has(normalized)).flatMap(
+      ([url, assessment]) => {
+        const action = googleIndexAction(
+          audit.id,
+          `${audit.id}:google-index:${url}`,
+          normalized,
+          assessment,
+        );
+        // The Task names the URL to fix; the Action keeps the audited page its finding joins.
+        return action ? [{ action, inspectedUrl: assessment.pageUrl }] : [];
+      },
+    ),
+  );
+}
+
+/**
+ * Whether any of the viewer's later private indexing results inspected this URL. A newer Google verdict on the URL
+ * replaces an older audit's fix of it, whatever the viewer's page selection or date range.
+ */
+export function laterIndexingInspected(
+  laterRows: ProjectSeoObservation[],
+  pageUrl: string,
+) {
+  const url = normalizeSeoUrl(pageUrl);
+  return laterRows.some((row) => {
+    const triage = row.sourceTaskId && taskIndexing([row], row.sourceTaskId);
+    return triage
+      ? triage.assessments.some(
+          (assessment) => normalizeSeoUrl(assessment.pageUrl) === url,
+        )
+      : false;
+  });
 }

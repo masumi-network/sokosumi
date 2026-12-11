@@ -193,7 +193,8 @@ export function AgentDetail({
                   {description ? (
                     <ExpandableMarkdown
                       content={description}
-                      className="text-foreground max-w-prose"
+                      // The card padding is the inset: an opening heading drops its top margin.
+                      className="text-foreground max-w-prose [&>:first-child]:mt-0"
                       expandLabel={tTaskDetail("expand")}
                       collapseLabel={tTaskDetail("collapse")}
                       fadeClassName="to-background"

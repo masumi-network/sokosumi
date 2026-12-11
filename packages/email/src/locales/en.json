@@ -270,6 +270,14 @@
         "body": "{cusoName} for {businessName} has {credits} credits left. He pauses when they run out.",
         "nextGrant": "His next plan credits arrive on {date}.",
         "button": "Top up or change plan"
+      },
+      "cmoMonthReady": {
+        "subject": "CMO - {cusoName} finished your month of posts for {businessName}",
+        "preview": "{readyCount} posts are ready for {businessName}.",
+        "title": "Your month of posts is ready",
+        "body": "{cusoName} finished generating {readyCount} posts for {businessName}. Open your calendar to review or tweak anything before it goes out.",
+        "button": "Open calendar",
+        "footer": "You're receiving this email because you approved a monthly marketing plan for {businessName} in CMO.XYZ."
       }
     }
   },

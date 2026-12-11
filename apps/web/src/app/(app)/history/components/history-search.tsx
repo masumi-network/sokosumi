@@ -94,8 +94,6 @@ export function HistorySearch({
   return (
     <PageSearchField
       inHeader
-      // Fill the row up to Export CSV on a tablet, as Projects and Drive do.
-      className="sm:max-w-none"
       maxLength={HISTORY_SEARCH_MAX_LENGTH}
       placeholder={labels.placeholder}
       clearLabel={labels.clear}

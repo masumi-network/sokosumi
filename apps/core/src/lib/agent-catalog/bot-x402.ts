@@ -138,3 +138,71 @@ export async function isX402Agent(scope: NetworkScope, agentId: string) {
   });
   return agent !== null;
 }
+
+/**
+ * Whole words a resource that looks a person up names in its URL or
+ * description ("Personal finance" or "Leadership" must not match).
+ */
+const PERSON_LOOKUP_WORDS = [
+  /\bperson\b/,
+  /\bpeople\b/,
+  /\bprofiles?\b/,
+  /\benrich(ment)?\b/,
+  /\blinkedin\b/,
+];
+
+export interface BotX402PersonLookup extends X402Resource {
+  agentId: string;
+  agentName: string;
+}
+
+/**
+ * Payable resources that look a person up, best match first, so person
+ * research can hand the bot one it can pay right away. The ranking is a word
+ * match on seller text: a hint for the bot, never a trust decision.
+ */
+export async function x402PersonLookups(
+  scope: NetworkScope,
+  take: number,
+): Promise<BotX402PersonLookup[]> {
+  if (scope.network !== "mainnet") return [];
+  const [rows, isPayable] = await Promise.all([
+    scope.networkDb.agent.findMany({
+      where: botX402Where(),
+      orderBy: [{ jobCount: "desc" }, { id: "desc" }],
+      take: 50,
+      select: {
+        id: true,
+        name: true,
+        type: true,
+        x402ResourcesUrl: true,
+        openApiSpecUrl: true,
+        paymentSources: PAYMENT_SOURCES,
+        registrySpec: { select: { spec: true, specFormat: true } },
+      },
+    }),
+    payableFilter(scope),
+  ]);
+  const score = (item: X402Resource) => {
+    const text = `${item.resource} ${item.description ?? ""}`.toLowerCase();
+    return PERSON_LOOKUP_WORDS.filter((word) => word.test(text)).length;
+  };
+  return rows
+    .filter((agent) => agent.registrySpec && isPayable(agent))
+    .flatMap((agent) =>
+      listX402Resources({
+        spec: agent.registrySpec?.spec,
+        specFormat: agent.registrySpec?.specFormat ?? null,
+        x402ResourcesUrl: agent.x402ResourcesUrl,
+      }).map((item) => ({
+        ...item,
+        agentId: agent.id,
+        agentName: agent.name,
+        score: score(item),
+      })),
+    )
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, take)
+    .map(({ score: _, ...item }) => item);
+}

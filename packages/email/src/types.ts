@@ -213,6 +213,16 @@ export interface CusoLowCreditsEmailProps extends NotificationEmailProps {
   nextGrantAt: Date | null;
 }
 
+/** A Cuso finished generating the owner's month of posts; the action opens CMO Calendar. */
+export interface CmoMonthReadyEmailProps {
+  actionUrl: string;
+  businessName: string;
+  cusoName: string;
+  locale: string;
+  readyCount: number;
+  recipientName?: null | string;
+}
+
 /** Payment failures stay in-app; Stripe already mailed those. */
 export type BillingFollowUpReason = "lowBalance";
 

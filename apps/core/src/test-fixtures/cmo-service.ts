@@ -323,7 +323,11 @@ const client = {
     updateMany: postUpdateMany,
   },
   referenceImage: { findMany: referenceFindMany },
-  socialComment: { findMany: vi.fn(async (): Promise<unknown[]> => []) },
+  socialComment: {
+    findMany: vi.fn(async (): Promise<unknown[]> => []),
+    count: vi.fn(async (): Promise<number> => 0),
+    groupBy: vi.fn(async (): Promise<unknown[]> => []),
+  },
   // No piece of the approved version is written to Files unless a test says so.
   marketingStrategyFile: { findMany: async () => [] },
   // Calendar times read in UTC unless a test gives Cuso's rhythms a zone.

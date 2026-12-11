@@ -15,6 +15,7 @@ import {
   type CmoAdsFinalized,
   type CmoBrandMedia,
   type CmoCalendar,
+  type CmoComments,
   type CmoCompetitors,
   type CmoCusoList,
   type CmoKeywordSearch,
@@ -48,6 +49,7 @@ import {
   finalizeCmoMeasurementForProject,
   finalizeCmoSocialConnectionForProject,
   fixCmoBrandSectionForProject,
+  generateCmoCalendarEntryForProject,
   getChatsRoomsByIdMessages,
   getChatsRoomsByIdThreadsByParentMessageIdMessages,
   getCmoBrandMediaForProject,
@@ -56,6 +58,7 @@ import {
   getCmoChatWorkForProject,
   getCmoChatWorkTableForProject,
   getCmoChatWorkTextForProject,
+  getCmoCommentsForProject,
   getCmoCompetitorsForProject,
   getCmoNewsletterForProject,
   getCmoOverviewForProject,
@@ -730,6 +733,25 @@ export async function regenerateVisual(
   return { overview: await overviewOf(core, projectId), error: null };
 }
 
+/** Pulls a planned Day 8+ calendar entry into immediate production. */
+export async function generateEntry(
+  projectId: string,
+  entryId: string,
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await generateCmoCalendarEntryForProject({
+    ...core,
+    path: { projectId, id: entryId },
+  });
+  if (error || !data) {
+    return {
+      overview: null,
+      error: errorText(error, "Could not start generating this post"),
+    };
+  }
+  return { overview: await overviewOf(core, projectId), error: null };
+}
+
 /**
  * The pictures, videos and voice-overs Cuso started in chat, each as it
  * stands now. Empty when Core cannot say, so the chat still shows.
@@ -838,6 +860,43 @@ export async function loadBrandMedia(
     path: { projectId },
   });
   return data?.data.brandMedia ?? null;
+}
+
+export interface LoadCommentsOptions {
+  limit?: number;
+  cursor?: string;
+  network?: string;
+  status?: "replied" | "owner";
+}
+
+export interface LoadCommentsResult {
+  data: CmoComments | null;
+  error: string | null;
+}
+
+/** Paginated handled social comments across all connected channels. */
+export async function loadComments(
+  projectId: string,
+  options: LoadCommentsOptions = {},
+): Promise<LoadCommentsResult> {
+  const core = await requireCore();
+  const { data, error } = await getCmoCommentsForProject({
+    ...core,
+    path: { projectId },
+    query: {
+      ...(options.limit !== undefined ? { limit: options.limit } : {}),
+      ...(options.cursor ? { cursor: options.cursor } : {}),
+      ...(options.network ? { network: options.network } : {}),
+      ...(options.status ? { status: options.status } : {}),
+    },
+  });
+  if (error || !data) {
+    return {
+      data: null,
+      error: errorText(error, "Could not load comments. Try again."),
+    };
+  }
+  return { data: data.data, error: null };
 }
 
 export interface LoadAppOptions {

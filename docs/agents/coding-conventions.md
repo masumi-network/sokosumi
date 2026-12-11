@@ -5,15 +5,15 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ### TypeScript Usage
 
-- **Mandatory**: Use TypeScript for all code
+- **TypeScript for product code.** Web and CMO set `allowJs`, so nothing rejects a new `.js` module; write product code in TypeScript. Existing build and tooling scripts (`*.mjs` configs, `scripts/`) stay JavaScript.
+- **Enums**: use an `as const` map. Biome `noEnum` rejects a plain `enum`; it skips `const enum` and `declare enum`, so review catches those.
 - **Interfaces**: Prefer interfaces over types. One exception: a shape written
   verbatim into a Prisma `Json` column must be an object type alias — see
   [Prisma JSON columns](../../.cursor/rules/prisma-json-columns.mdc)
-- **Enums**: Avoid enums; use maps instead
 - **Components**: Use functional components with TypeScript interfaces
 - **Inference**: Leverage Prisma type inference when possible
 - **Nested Prisma keys**: `tsc` does not flag a removed or misspelled key inside `select`, `include`, `omit` or `data` while a valid key sits beside it, because the literal becomes the method's type argument and skips the excess-property check. Add `satisfies Prisma.<Model>FindManyArgs` (or the matching `…Args`) where it matters, and after dropping or renaming a column `git grep` its name across `apps/core`, test mocks included; mocked-Prisma tests never run Prisma's runtime validation either.
-- **Type assertions**: Avoid `as unknown as X` double casts and `as any`; they discard type safety and hide bugs. Prefer typed APIs, type guards, or schema validation. Reach for a single `as` only to narrow a known-safe type (e.g. auth context).
+- **Type assertions**: Reach for a single `as` only to narrow a known-safe type (e.g. auth context); otherwise use a typed API, a type guard, or schema validation. `biome-plugins/no-double-cast.grit` rejects `as unknown as` (and `<unknown>`, parenthesized forms) in workspace `src/**/*.{ts,tsx,mts,cts}`, except `*.test.*`, `*.spec.*`, `__tests__/`, `test/`, `*.d.ts` and the paths `biome.jsonc` excludes (Web `src/components/ui`, generated clients); review covers the rest.
 - **Exhaustive switches.** Validate external values before switching on the supported union so unsupported input still gets the boundary's existing response.
 - **One list per set of names.** When a union, an interface's keys and a runtime `Set` name the same things (CLI option names), keep one `as const` array and derive the rest from it (`(typeof NAMES)[number]`, a mapped type, `new Set(NAMES)`). Hand-written copies drift, and an index signature on the interface hides the drift from `tsc`.
 
@@ -31,8 +31,6 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ### Code Style
 
-- **Indentation**: Two spaces, semicolons enforced by Biome
-- **Formatting**: Run `pnpm format` after substantial edits
 - **Imports**: Relative within features, use aliases (`@/lib/*`) otherwise
 - **Components**: Default to Server Components; add `'use client'` only for browser APIs
 - **Keep shared renderers server-safe.** A module Server Components import (`components/markdown.tsx`) may use only server-safe hooks (`useMemo`, `useCallback`, `use`). A piece that needs `useState`, `useEffect`, or a browser API moves into its own `'use client'` file (`markdown-bare-image-link.tsx`); `next build` fails otherwise, while Vitest and typecheck still pass.
@@ -52,38 +50,9 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 #### Biome Configuration
 
-The monorepo uses a shared Biome configuration at the repo root (`biome.jsonc`). Each app and package that Biome should cover also has a `biome.json` with `"extends": "//"` so nested projects inherit that root config (see [Biome: big projects / monorepos](https://biomejs.dev/guides/big-projects/)). `apps/apple` is excluded there (`!apps/apple/**`); do not add a nested Biome config for Swift.
-
-`@biomejs/biome` is a **root-only** `devDependency`. Root-level and workspace scripts all invoke `biome …` the same way; `pnpm run` puts `node_modules/.bin` on `PATH`, so the hoisted `@biomejs/biome` binary is used for full-repo commands (`pnpm check`, `pnpm lint`, `pnpm format`, …) and for per-package scripts without duplicating the dependency in each workspace package.
-
 - **Workspace overrides.** Use paths relative to the owning `biome.json` so overrides match the intended files. Verify that the normal check catches a deliberate violation in scope.
+- **Unused parameters.** `noUnusedVariables` is on, `noUnusedFunctionParameters` is not: prefix an intentionally unused parameter with `_` (`(_req, res) =>`, `catch (_error)`).
 - **Rules on for every workspace.** Turn a rule on in the root `biome.jsonc`, not in workspace or per-file switches. `useExhaustiveDependencies` is an error there; fix each finding as [Web UI conventions](web-ui.md#effects) describes rather than scoping the rule off.
-
-**Import Organization**:
-
-- `pnpm check` runs a repo-wide `biome check`, which enforces linting, formatting, and import organization
-- `pnpm lint` runs a repo-wide `biome lint`, which checks lint rules only
-- Unused imports are reported and can be auto-fixed by Biome
-
-**TypeScript Rules**:
-
-- Unused variables/arguments should be prefixed with `_` when intentionally unused
-- Applies to variables, function arguments, caught errors, and destructured arrays
-
-**Example of valid unused variable patterns**:
-
-```typescript
-function handler(_req, res) {
-  // unused req parameter
-  const [first, _second] = array; // unused destructured value
-  try {
-    doSomething();
-  } catch (_error) {
-    // unused error
-    return fallback;
-  }
-}
-```
 
 ## Data and Concurrency
 
@@ -97,6 +66,7 @@ function handler(_req, res) {
 - **Bound resource-heavy work.** Set concurrency from measured peak usage under overlap to stay within the worker's resource budget. At capacity, use the caller's retryable outcome and test that retry settles the work once.
 - **One background pass per subject.** When many events start the same background work for one subject (a production pass per settled image), run one pass per subject at a time on an instance and join a start to the waiting pass of its kind, so the queue stays as short as there are kinds (`kickCmoProduction` in `apps/core/src/services/cmo-production.service.ts`). Let the next pass start only when the one before it has exited or is older than any invocation (`maxDuration`): a shorter timeout starts every waiting pass at once. Keep work that only a queued start does until a pass with it finishes, and retry it from the sync through the same per-subject serialization. When API and sync run in separate functions, persist the scope before returning and acknowledge only the generations that pass processed. A second kick can target the same entry while the first is running. Bound work that holds one pool connection while it takes another (`pLimit`, as `onlyOnce` there does). Side by side, the passes of one burst each hold a pool connection while they wait for the same row lock, and user requests get `database_pool_checkout_timeout`.
 - **Start a wait budget when the caller arrives.** Behind an in-process queue (`pLimit(1)`) or a lock retry loop, take the deadline before entering the queue and give each caller at least one attempt once it reaches the front. A deadline taken at the front lets a burst of N wait N times the budget in series (`apps/core/src/lib/files/jev-admission.ts`). Test the slowest caller's total wait with the lock held.
+- **A size budget sheds, it never throws.** A fitter that cuts stored data to a byte budget (a prompt or context packet) ends with a backstop that drops the largest remaining part until it fits (`shedLargestPart` in `apps/core/src/lib/soko-bot/shed-largest-part.ts`), after its priority steps, names what it dropped in the context, and logs each shed as a Core warning. A list of named fields misses the one that grows. An outer fitter must be able to shrink every part it embeds: one inner context it could not touch failed every Cuso strategy request for one project (SOKOSUMI-CORE-5Y). Test with a fixture whose oversized field no step names.
 - **Optional reads.** Use a nullable, scoped lookup so missing optional data leaves the rest of the response available. Keep the required lookup for callers that require the resource. Cover absent, out-of-scope and inactive records.
 - **`null` means not given.** Store a missing value as `null`, and keep `""` out of use as a second marker beside it (new row vs legacy row): any writer that trims empty input to `null` silently moves a row between the two. When rows need different treatment, derive it from real data or add an explicit field.
 - **`skipDuplicates` is idempotent, not free.** PostgreSQL runs BEFORE INSERT row triggers for every proposed row, including the ones `ON CONFLICT DO NOTHING` (`createMany({ skipDuplicates: true })`) then skips. On a table with row triggers (`task_schedule_run` enqueues a calendar invalidation per row), send only the rows that are not there yet (for example, continue after the last planned row) instead of the whole set, and keep `skipDuplicates`, since a concurrent writer can still insert the same row.
@@ -111,10 +81,15 @@ function handler(_req, res) {
 - **Parallelize independent work.** Keep validation and prerequisite reads ahead of the work they gate, and test that skipped paths issue no downstream reads. Await Prisma queries sequentially inside an interactive transaction because its single connection serializes queries even with `Promise.all`. [Core data access](./core-data-access.md#interactive-transactions-avoid-on-read-only-gets)
 - **Never advance `@updatedAt` on a read whose cache keys on it.** Prisma `.update()` always bumps `@updatedAt`; stamping read telemetry (such as `lastIngestAt` in `fetchCalendarEvents`) with `.update()` silently gives an `updatedAt`-keyed cache a 0% hit rate, hidden when unit tests mock the fetcher. Stamp read-only telemetry with raw SQL that leaves `"updatedAt"` untouched and test cache-key stability against real PostgreSQL.
 - **Collapse Prisma relation fan-out on multi-layer reads.** Without `relationJoins`, every nested `select`/`include` issues a separate `WHERE id IN ($1, …)` query — even for zero parent rows (`IN (NULL)`) and with un-deduplicated foreign keys across thousands of rows. On multi-layer GETs sharing Core's 10-connection pool (such as `GET /v1/workspaces/calendar`), replace multi-relation fan-out with a single schema-qualified SQL join and bound per-request layer concurrency (`pLimit`).
+- **Count round trips on a hot read.** On Neon each statement costs a round trip of a few ms, while a catalog query runs in well under one, so a route's latency follows its statement count. A Prisma `include` sends one statement per relation, and a transaction adds `BEGIN`, `SET TRANSACTION` and `COMMIT`. On a hot listing, load the page's relations in one SQL statement (`jsonb_agg` per relation, amounts as text), and skip the `count` when a first page holds every match. `GET /v1/agents` went from 14 sequential statements to 6 this way (`readAgentListRelations` in `apps/core/src/lib/agent-catalog/list.ts`). The recorded statement counts in `catalog-mainnet.base.json` and `network-header.postgres.test.ts` fail CI when a change adds statements back. Aggregate a relation once and join it by id, not in a subquery per row: a correlated subquery over a window or CTE reruns it for every row (`EXPLAIN ANALYZE` shows `loops` equal to the row count). Before blaming a query from `pg_stat_statements`, match its text to the route's own statements: it groups by text, not by route.
 - **Keep whole-document validation and explicit cache timeouts on hot paths.** When SQL pre-filters JSONB rows to avoid transferring large payloads, still validate surviving documents through the shared Zod parser instead of cherry-picking fields. Bound best-effort Redis cache reads/writes on request hot paths with a short timeout, because the shared `getRedisClient()` has no `commandTimeout`.
 - **A SQL pre-filter only drops what the JS reader would drop.** When SQL narrows JSONB rows before a JS reader decides, every SQL condition must be at least as wide as the reader's: a lexical `entry->>'date'` bound drops `2026-02-31`, which `plannedAt` rolls to March 3. Leave a bound out when the reader can move a value across it, and prove an edge value in a `*.postgres.test.ts`.
 - **Carry one expiry through every cache tier.** A value copied from a shared cache (Redis) into a local one keeps the expiry of the source fetch; store the expiry with the value and never restart a window on a hit, or each tier adds its own TTL to the staleness. Prove it with fake timers across a simulated second instance.
 - **Keep polled overview endpoints lightweight and never serialize stripped or unused large payloads.** When an app polls Core every few seconds, serve a lightweight shell endpoint with cheap server-computed revision tokens (indexed `COUNT`/`MAX(updatedAt)` aggregates) and split heavy or unbounded collections (`/calendar`, `/updates`, `/brand-media`) into windowed, on-demand endpoints fetched only when their revision changes or the owning tab is active. Never rely on a Server Action to strip or deduplicate large payloads after Core already queried, Zod-validated, and serialized them; deduplicate identical objects in Core, omit onboarding-only blobs post-onboarding, and return booleans (such as `hasDraft`) instead of full document/article bodies when the caller only checks presence.
+- **A Blob `head()` is a call to iad1, not a cheap lookup.** Vercel answers the Blob API from iad1, a transatlantic round trip from Core in fra1, and a per-process cache is cold on every new instance, so a poll that resolves item addresses with `publicDriveUrl` pays it again and again. Share the resolved address between instances through Redis with a short bounded timeout, beside the per-process cache (`publicUrl` in `cmo-chat-work.service.ts`): both copies carry one expiry, every hit checks `isInDataRoom` first (a file moved into a Data Room keeps its pathname), and the lookup counts go on the request's wide event so the logs show where a slow request went.
+
+- **Select a JSON column only for the rows that read it.** A list read that selects `result` or `input` for every row when only some capabilities need it transfers and parses every row's document: `/v1/cmo/projects/{projectId}/shell` pulled about 2 MB of `cancel_social_post` results per poll to read three `get_image` file ids. Split the read by capability (`reportAttachmentCalls` in `cmo-drafts.service.ts`), and check a hot read's row bytes on a Neon branch of mainnet, not only its row count.
+- **Filter on a joined table's unindexed column by key lookup.** `JOIN "Transaction" t ON t.id = j."transactionId" WHERE t."createdAt" >= $since` lets PostgreSQL hash-join a scan of every Transaction in the period, whatever the Project. When the driving table is already narrowed by an index, compare through a correlated subquery on the primary key (`(SELECT t."createdAt" FROM … t WHERE t.id = j."transactionId") >= $since`), and keep `EXPLAIN (ANALYZE, BUFFERS)` before/after in the PR (`projectMediaUsageSince`: 73 ms to 8 ms).
 
 ## Security
 
@@ -129,7 +104,7 @@ function handler(_req, res) {
 - **Framework**: Vitest with Testing Library and workspace-specific environments (for example `happy-dom` in `apps/web` and Node in packages and `apps/core`)
 - **Test Files**: Name as `*.test.ts(x)` and place next to the source they cover (`foo.test.ts` beside `foo.ts`). Use `__tests__/` only for tests that do not map 1:1 to a single source file (cross-module contracts, harnesses, fixtures).
 - **Coverage**: Cover both success and failure paths when touching `src/lib`
-- **Mocking**: Colocate `vi.mock` (and Prisma factories in Core / `@sokosumi/database`) next to the test. Web has no `__mocks__/` directory.
+- **Mocking**: Colocate `vi.mock` (and Prisma factories in Core / `@sokosumi/database`) next to the test.
 - **Mocked hook callbacks**: When a test invokes a callback captured from a mocked hook (such as `useCoworkerDirectRoomStream`'s `onStreamSettled`), use a fixture that enables that hook in production and assert `enabled: true`. Invoking a callback from an `enabled: false` call exercises an unreachable state.
 - **Unit test dependencies**: Use fake timers or an injected clock. Mock network calls, worker threads or child processes (such as `verifyArtifact`'s Prisma config workers when testing downstream supervisor behavior), dynamically imported dependencies, and environment configuration to avoid I/O, worker startup, and environment reloads.
 - **Isolation**: Create fresh mutable state for each test. Set mock implementations inside the test or in `beforeEach`. Never set them in `beforeAll` or at module level, and never rely on `vi.clearAllMocks()` to undo an implementation. Restore any globals, environment stubs, mocks, or timers the test changes. Await every asynchronous effect the test starts, including background work and cleanup.
@@ -141,16 +116,10 @@ function handler(_req, res) {
 - **Targeted reruns**: Use `pnpm --filter <workspace> test path/to/file.test.ts`. Do not insert an extra `--` before the file path for Vitest reruns.
 - **Checks on SQL**: Let PostgreSQL or the type checker enforce rules on SQL and PL/pgSQL. Prepare or run the statement against the target schema, compare a digest of a function definition to detect changes, or type-check table and enum names. A pattern over SQL text always has one more corner (comments, string literals, quoted aliases, dollar quotes). When neither PostgreSQL nor the type checker can decide a rule, name it as a review step in the PR instead of building a text detector. This still allows checks on migration filenames, a narrow literal tripwire, or a phrase check on a migration file with a written opt-out.
 
-### Code References
-
-- Use backticks for file, directory, function, and class names
-- Use `@/lib/*` aliases for imports
-
 ## Additional Rules
 
 - [Color tokens](../../.cursor/rules/color-tokens.mdc) – semantic tokens only; no raw palette, hex literals, or opacity modifiers
 - [Whole pixels](../../.cursor/rules/whole-pixels.mdc) – no fractional `px` on a layout or border length
-- [Pinned dependencies](../../.cursor/rules/pinned-dependencies.mdc) – exact versions in `package.json`, no semver ranges on registry packages
 - [Result Type with neverthrow](../../.cursor/rules/neverthrow.mdc)
 - [Shared packages and deduplication](../../.cursor/rules/shared-packages.mdc) – when moving logic to `packages/utils` or refactoring duplicated code
 - [Avoid re-exports](../../.cursor/rules/avoid-re-exports.mdc) – import from the canonical owner; no passthrough barrels between packages or apps

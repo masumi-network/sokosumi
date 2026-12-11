@@ -4054,6 +4054,7 @@ export async function ownerChatRequestsChange(
       },
       questions: OWNER_CHANGE_QUESTIONS,
       timeoutMs: OWNER_CHANGE_JEV_TIMEOUT_MS,
+      purpose: "cmo",
     });
     const asks = answers.get("asksToApplyChange");
     const asksProb = asks?.type === "boolean" ? asks.probability : 0;

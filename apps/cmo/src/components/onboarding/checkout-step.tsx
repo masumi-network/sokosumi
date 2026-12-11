@@ -14,7 +14,7 @@ import { channelLabel } from "../../lib/calendar";
 import { channelInfo, channelKey } from "../../lib/channels";
 import { postsGoingOut } from "../../lib/strategy";
 import { ChannelIcon } from "../channel-icon";
-import { CusoVideo } from "../cuso";
+import { CusoVideo } from "../cuso-video";
 import { ShortLegalNotice } from "../legal-notice";
 import { money } from "../strategy-core";
 import { type SkipSubscription, SkipSubscriptionButton } from "../top-up";

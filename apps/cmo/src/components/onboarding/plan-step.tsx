@@ -10,7 +10,7 @@ import { changeIdeas } from "../../lib/change-ideas";
 import { formatMedia } from "../../lib/channels";
 import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
 import { WriteNewStrategy } from "../app/write-new-strategy";
-import { CusoVideo } from "../cuso";
+import { CusoVideo } from "../cuso-video";
 import { EntrySheet } from "../entry-sheet";
 import {
   ShareStrategyButton,
@@ -321,14 +321,14 @@ function Planning({
       <div className="ob-lead">
         {running ? (
           <CusoScene
-            scene="planning"
+            scene="writing"
             now={workNow(steps, checklist) ?? "Getting started"}
           />
         ) : (
           <CusoVideo
-            clip="point"
-            fallback="pointing"
-            alt={`${AGENT_NAME} pointing`}
+            clip="confused"
+            fallback="confused"
+            alt={`${AGENT_NAME} stopped`}
             size={176}
           />
         )}

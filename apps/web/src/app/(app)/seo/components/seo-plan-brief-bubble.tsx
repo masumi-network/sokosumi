@@ -126,6 +126,7 @@ export function SeoPlanBriefBubble({
   previousReport,
   titleRef,
   compact = false,
+  inSheet = false,
   onAskQuestion,
   onAskLever,
   onNavigateToActions,
@@ -138,8 +139,10 @@ export function SeoPlanBriefBubble({
   previousReport?: ReturnType<typeof useSelectedSeoPlan>["report"];
   /** Focus goes to the strategy headline when a prior control leaves the page. */
   titleRef?: RefObject<HTMLHeadingElement | null>;
-  /** Compact framing for narrower containers like the floating chat sheet. */
+  /** Compact content: no picker or Ask buttons, a smaller title. Older briefs on the page and the floating chat sheet. */
   compact?: boolean;
+  /** In the narrow chat sheet: a smaller face and no free gutter. On the page every brief has the width of the agent's replies. */
+  inSheet?: boolean;
   /** Prefills a context-relevant follow-up question in the active chat composer. */
   onAskQuestion?: (question: string) => void;
   /** Prefills a held/fallback lever question in the active chat composer. */
@@ -354,14 +357,14 @@ export function SeoPlanBriefBubble({
     <>
       <div
         ref={bubbleRef}
-        data-testid={compact ? "seo-sheet-plan-brief" : undefined}
+        data-testid={inSheet ? "seo-sheet-plan-brief" : undefined}
         className="space-y-1.5"
       >
         {/* The sender line of every agent answer in the thread: the plan is the agent's first message. */}
         <p
           className={cn(
             "text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium",
-            compact ? "sm:ps-9.5" : "sm:ps-12",
+            inSheet ? "sm:ps-9.5" : "sm:ps-12",
           )}
         >
           <SeoAgentOrb interactive={false} className="size-5 sm:hidden" />
@@ -372,13 +375,13 @@ export function SeoPlanBriefBubble({
           // from the agent, not as a full-width panel. The narrow sheet keeps its width.
           className={cn(
             "flex items-start",
-            compact ? "gap-2.5" : "gap-3.5 sm:pe-24",
+            inSheet ? "gap-2.5" : "gap-3.5 sm:pe-24",
           )}
         >
           <SeoAgentOrb
             className={cn(
               "mt-1 hidden sm:block",
-              compact ? "size-7" : "size-8",
+              inSheet ? "size-7" : "size-8",
             )}
           />
           <div

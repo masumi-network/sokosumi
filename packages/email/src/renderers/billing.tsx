@@ -2,6 +2,7 @@ import { createEmailTranslator } from "../i18n/translate.js";
 import { renderActionEmail } from "../templates/action-email.js";
 import type {
   BillingLowBalanceEmailProps,
+  CmoMonthReadyEmailProps,
   CusoLowCreditsEmailProps,
   RenderedEmail,
 } from "../types.js";
@@ -66,6 +67,41 @@ export function renderCusoLowCreditsEmail({
     actionUrl,
     body: `${t(`${scope}.body`, values)}${nextGrant}`,
     footer: footerNote(rich, `${BILLING_SCOPE}.footer`, settingsUrl),
+    lang,
+    greeting: trimmedName
+      ? t(`${BILLING_SCOPE}.greeting`, { name: trimmedName })
+      : t(`${BILLING_SCOPE}.greetingWithoutName`),
+    linkInstructions: t(`${BILLING_SCOPE}.linkInstructions`),
+    preview: t(`${scope}.preview`, values),
+    subject: t(`${scope}.subject`, values),
+    title: t(`${scope}.title`),
+  });
+}
+
+/** A Cuso finished generating the owner's month of posts: links straight to CMO Calendar. */
+export function renderCmoMonthReadyEmail({
+  actionUrl,
+  businessName,
+  cusoName,
+  locale,
+  readyCount,
+  recipientName,
+}: CmoMonthReadyEmailProps): Promise<RenderedEmail> {
+  const { locale: lang, t } = createEmailTranslator(locale);
+  const scope = `${BILLING_SCOPE}.cmoMonthReady`;
+  const trimmedName = recipientName?.trim();
+  const values = {
+    businessName,
+    cusoName,
+    readyCount: String(readyCount),
+  };
+
+  return renderActionEmail({
+    actionLabel: t(`${scope}.button`),
+    actionUrl,
+    body: t(`${scope}.body`, values),
+    brand: "cmo",
+    footer: t(`${scope}.footer`, values),
     lang,
     greeting: trimmedName
       ? t(`${BILLING_SCOPE}.greeting`, { name: trimmedName })

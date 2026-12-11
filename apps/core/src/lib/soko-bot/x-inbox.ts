@@ -1,5 +1,5 @@
 import prisma from "@/lib/db/prisma";
-import { type KeptInboxEntry, keptInbox } from "./kept-inbox";
+import { keptInbox } from "./kept-inbox";
 
 /**
  * A personal Soko Bot's X direct messages of the last day. Contact capture is
@@ -63,8 +63,6 @@ export function xDmToolKind(tool: string): "read" | "write" | null {
     : "write";
 }
 
-export type XInboxEntry = KeptInboxEntry;
-
 export const X_INBOX = keptInbox({
   provider: X_INBOX_PROVIDER,
   entriesKey: "xDms",
@@ -73,9 +71,4 @@ export const X_INBOX = keptInbox({
   label: "X_DM",
 });
 
-export const xInboxEntries = X_INBOX.entries;
-export const xInboxSeenIds = X_INBOX.seenIds;
 export const keepXDms = X_INBOX.keep;
-export const markXDmsSeen = X_INBOX.markSeen;
-export const xInboxMessages = X_INBOX.messages;
-export const xInboxMessageDetail = X_INBOX.detail;

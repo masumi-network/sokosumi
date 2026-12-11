@@ -128,6 +128,7 @@ export const APP_SHELL_MESSAGE_PATHS = [
   "App.Sidebar",
   "App.Tables.attach",
   "App.Tasks.Actions",
+  "App.Tasks.AgentBrief",
   "App.Tasks.Away",
   "App.Tasks.Composer",
   "App.Tasks.Detail.personalWorkspace",
@@ -239,6 +240,7 @@ export const ROUTE_MESSAGE_PATHS = {
     "PublicNewsletter.Signup",
     "PublicNewsletter.subscribe",
   ],
+  omi: ["App.Omi"],
   organization: ["App.AdDataConsent", "App.Organizations", "App.TeamStandup"],
   organizations: ["App.AdDataConsent", "App.Organizations", "App.TeamStandup"],
   "soko-bot": [
