@@ -33,7 +33,6 @@ export const calendarParsers = {
     parseAsStringEnum<Exclude<SocialPostStatusValue, "DRAFT">>(
       SOCIAL_POST_STATUSES,
     ),
-  timezone: parseAsString,
   view: parseAsStringLiteral(CALENDAR_VIEWS),
   /** Mine, Team or Everything; absent means Mine. */
   preset: parseAsStringLiteral(CALENDAR_PRESETS),

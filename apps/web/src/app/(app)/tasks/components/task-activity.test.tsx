@@ -693,32 +693,6 @@ describe("TaskActivitySection", () => {
     expect(screen.queryByText("Fallback Coworker")).not.toBeInTheDocument();
   });
 
-  it("falls back to actor maps when embedded event actors are missing", () => {
-    const events: TaskEvent[] = [
-      createEvent("mapped-user-comment", {
-        createdAt: "2026-01-01T12:00:00.000Z",
-        status: null,
-        comment: "Left a note",
-        userId: "user-2",
-      }),
-    ];
-
-    render(
-      <TaskActivitySection
-        {...baseProps}
-        events={events}
-        userById={{
-          "user-2": {
-            name: "Grace Hopper",
-            image: null,
-          },
-        }}
-      />,
-    );
-
-    expect(screen.getByText("Grace Hopper")).toBeInTheDocument();
-  });
-
   it("renders extracted file and link sources for markdown comments", () => {
     const events: TaskEvent[] = [
       createEvent("latest-comment-with-sources", {
@@ -2045,5 +2019,35 @@ describe("TaskActivitySection", () => {
 
     expect(screen.queryByText("First task comment")).not.toBeInTheDocument();
     expect(screen.getByText("Second task comment")).toBeInTheDocument();
+  });
+
+  it("shows a finalizing notice when a completed SEO task has not attached its report yet", () => {
+    const notice = "Finalizing your SEO report and attaching files…";
+    const doneEvent = createEvent("done-evt", {
+      createdAt: "2026-12-06T14:26:40.343Z",
+      status: TaskEventStatus.COMPLETED,
+      comment: "Your SEO audit is ready.",
+    });
+    const { rerender } = render(
+      <TaskActivitySection
+        {...baseProps}
+        events={[doneEvent]}
+        pendingResultNotice={notice}
+      />,
+    );
+
+    expect(screen.getByTestId("task-pending-result-notice")).toHaveTextContent(
+      notice,
+    );
+
+    rerender(
+      <TaskActivitySection
+        {...baseProps}
+        events={[doneEvent]}
+        pendingResultNotice={undefined}
+      />,
+    );
+
+    expect(screen.queryByTestId("task-pending-result-notice")).toBeNull();
   });
 });

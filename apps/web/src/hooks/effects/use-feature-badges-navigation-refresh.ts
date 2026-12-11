@@ -1,13 +1,12 @@
 "use client";
 
-import { type RefObject, useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 /** Campaigns this new are not read again by a returning tab or a navigation. */
 export const CAMPAIGNS_STALE_MS = 60_000;
 
 interface UseFeatureBadgesNavigationRefreshOptions {
   pathname: string;
-  lastPathname: RefObject<string>;
   dataUpdatedAt: number;
   refetch: () => Promise<unknown>;
 }
@@ -18,10 +17,10 @@ interface UseFeatureBadgesNavigationRefreshOptions {
  */
 export function useFeatureBadgesNavigationRefresh({
   pathname,
-  lastPathname,
   dataUpdatedAt,
   refetch,
 }: UseFeatureBadgesNavigationRefreshOptions): void {
+  const lastPathname = useRef(pathname);
   useEffect(() => {
     if (lastPathname.current !== pathname) {
       lastPathname.current = pathname;

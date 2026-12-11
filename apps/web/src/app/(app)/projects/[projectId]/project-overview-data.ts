@@ -4,6 +4,7 @@ import { cacheLife } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 
+import { PROJECT_TABLES_SHOWN } from "@/app/projects/components/project-tables";
 import { PREFETCHED_CONTENT_STALE_SECONDS } from "@/lib/navigation/prefetched-content-stale-time";
 import { projectService } from "@/lib/services/project.service";
 import { sokoBotService } from "@/lib/services/soko-bot.service";
@@ -23,7 +24,7 @@ async function readProjectOverviewData(projectId: string) {
   const project = await projectService.getProjectById(projectId);
   if (!project) return null;
 
-  const [closeStatus, stats, sharedBots, organizationId, isHidden] =
+  const [closeStatus, stats, sharedBots, organizationId, isHidden, tables] =
     await Promise.all([
       project.closingAt || project.closedAt
         ? projectService.getProjectCloseStatus(project.id)
@@ -51,6 +52,14 @@ async function readProjectOverviewData(projectId: string) {
         unstable_rethrow(error);
         return false;
       }),
+      // Without them the Tables section is left out rather than shown empty.
+      projectService
+        .listProjectTables(project.id, PROJECT_TABLES_SHOWN)
+        .catch((error: unknown) => {
+          unstable_rethrow(error);
+          console.warn("Project Overview tables failed", { error });
+          return null;
+        }),
     ]);
   return {
     project,
@@ -58,6 +67,7 @@ async function readProjectOverviewData(projectId: string) {
     stats,
     showBots: Boolean(sharedBots && organizationId),
     isHidden,
+    tables,
   };
 }
 

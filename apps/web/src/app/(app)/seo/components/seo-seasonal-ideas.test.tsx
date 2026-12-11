@@ -161,10 +161,16 @@ it("shows the month to plan for and opens the source figures on demand", async (
   expect(
     screen.getByText("Prepare in November 2026 for December 2026"),
   ).toBeVisible();
-  const summary = screen.getByText("Page and demand evidence");
+  const summary = screen.getByText("See why");
   expect(summary.closest("details")).not.toHaveAttribute("open");
   await user.click(summary);
   expect(summary.closest("details")).toHaveAttribute("open");
+  expect(screen.getByText("Why this page")).toBeVisible();
+  expect(screen.getByText("Last year’s demand")).toBeVisible();
+  expect(screen.getByText("Peak: 80/mo · Typical: 15/mo")).toBeVisible();
+  const bars = screen.getByTestId("seo-seasonal-bars");
+  expect(bars.children).toHaveLength(12);
+  expect(bars.querySelectorAll("[data-peak=true]")).toHaveLength(1);
   expect(screen.getByText(winter.pageQuote)).toBeVisible();
   expect(
     screen.getByText(
@@ -191,7 +197,7 @@ it("identifies the comparison months when a full preceding baseline is unavailab
   render(
     page([{ ...winter, windows: [{ ...winter.windows[0], referenceMonths }] }]),
   );
-  await user.click(screen.getByText("Page and demand evidence"));
+  await user.click(screen.getByText("See why"));
   expect(
     screen.getByText(
       /The median was 15 across the other observed months \(March 2026.*August 2026\)/,
@@ -232,7 +238,7 @@ it("shows the available estimate even when history cannot support a seasonal com
   expect(
     screen.getByText("Check local demand before deciding when to publish."),
   ).toBeVisible();
-  await user.click(screen.getByText("Page and demand evidence"));
+  await user.click(screen.getByText("See why"));
   expect(
     screen.getByText(/October 2025: 0.*too little data to compare demand/),
   ).toBeVisible();
@@ -255,9 +261,7 @@ it("states that an older report's planned months and event date have passed", ()
       "This timing has passed (December 2026). Run a new audit to plan the next season.",
     ),
   ).toBeVisible();
-  expect(
-    screen.queryByRole("button", { name: /Create draft task/ }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: /Create task/ })).toBeNull();
   view.rerender(page([holiday], "", january));
   expect(screen.getByText("Diwali · Nov 8, 2026")).toBeVisible();
   expect(
@@ -281,9 +285,7 @@ it("explains why a seasonal draft already linked to an inaccessible Task cannot 
     ]),
   );
   expect(screen.getByText("Task unavailable")).toBeVisible();
-  expect(
-    screen.queryByRole("button", { name: /Create draft task/ }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: /Create task/ })).toBeNull();
 });
 
 it("keeps a current planned month and an event on its market day", () => {
@@ -328,7 +330,7 @@ it("shows the measured months of a query without a qualifying rise", async () =>
       "Last year, local searches did not rise clearly in this month or the next three.",
     ),
   ).toBeVisible();
-  await user.click(screen.getByText("Page and demand evidence"));
+  await user.click(screen.getByText("See why"));
   expect(
     screen.getByText(
       "Estimated local searches for this exact query: December 2025: 40 and October 2026: 0.",
@@ -349,7 +351,7 @@ it("drafts the existing page update from a supported idea", async () => {
   expect(
     screen.getByText("Update the existing page for boat owners."),
   ).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /Create draft task/ }));
+  await user.click(screen.getByRole("button", { name: /Create task/ }));
   expect(createActionTask).toHaveBeenCalledWith(update);
 });
 
@@ -401,13 +403,11 @@ it("rechecks a cached worklist and chat before offering to draft seasonal work",
     );
   };
   const view = render(entryPoints(new Date("2026-12-31T22:59:00Z"), update));
-  expect(
-    screen.getAllByRole("button", { name: /create draft task/i }),
-  ).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: /create task/i })).toHaveLength(
+    2,
+  );
   view.rerender(entryPoints(new Date("2026-12-31T23:00:00Z"), update));
-  expect(
-    screen.queryByRole("button", { name: /create draft task/i }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: /create task/i })).toBeNull();
   view.rerender(
     entryPoints(new Date("2027-01-01T12:00:00Z"), {
       ...update,
@@ -425,15 +425,11 @@ it("withdraws an open seasonal offer when its last month ends while the owner is
     render(
       page([{ ...winter, actionId: update.id }], "", new Date(), [update]),
     );
-    expect(
-      screen.getByRole("button", { name: /create draft task/i }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: /create task/i })).toBeVisible();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
-    expect(
-      screen.queryByRole("button", { name: /create draft task/i }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /create task/i })).toBeNull();
   } finally {
     vi.useRealTimers();
   }
@@ -490,12 +486,10 @@ it("leads with a checked reader task and shows the conflicting Trends month befo
   expect(
     screen.getByText(/Google Trends did not identify December 2025 as a peak/),
   ).toBeVisible();
-  expect(
-    screen.getByText("Page and demand evidence").closest("details"),
-  ).not.toHaveAttribute("open");
-  expect(
-    screen.queryByRole("button", { name: /Create draft task/ }),
-  ).toBeNull();
+  expect(screen.getByText("See why").closest("details")).not.toHaveAttribute(
+    "open",
+  );
+  expect(screen.queryByRole("button", { name: /Create task/ })).toBeNull();
 });
 
 it("shows the two MacBook peaks as one editorial brief and keeps the monthly ledger in the disclosure", () => {
@@ -514,14 +508,14 @@ it("shows the two MacBook peaks as one editorial brief and keeps the monthly led
   };
   render(page([idea]));
   expect(
-    screen.getByText(/November 2025 and January 2026 were 69% above/),
+    screen.getByText(
+      /Searches jumped 69% above typical months in November 2025 and January 2026/,
+    ),
   ).toBeVisible();
   expect(
     screen.getByText("Start the brief now for November 2026 and January 2027"),
   ).toBeVisible();
-  expect(
-    screen.queryByRole("button", { name: /Create draft task/ }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: /Create task/ })).toBeNull();
 });
 
 it("shows proposed terms and discloses the hypothesis and the outcome check on click", async () => {
@@ -548,4 +542,31 @@ it("shows proposed terms and discloses the hypothesis and the outcome check on c
   await userEvent.setup().click(screen.getByText("Why try this content idea?"));
   expect(screen.getByText(/Buyers may be deciding/)).toBeVisible();
   expect(screen.getByText(/Compare clicks from repair queries/)).toBeVisible();
+});
+
+it("renders without an outer section wrapper when embedded in Actions", () => {
+  const { container } = render(
+    <NextIntlClientProvider
+      locale="en"
+      messages={messages}
+      now={new Date("2026-11-19T12:00:00Z")}
+      timeZone="America/Los_Angeles"
+    >
+      <SeoResultMessagesProvider messages={messages.App.Seo}>
+        <SeoSeasonalIdeas
+          embedded
+          model={
+            {
+              data: { ...data, actions: [], seasonalIdeas: [winter] },
+              keywordSearch: "unrelated search from ideas",
+              pending: false,
+              createActionTask,
+            } as unknown as SeoWorkspaceModel
+          }
+        />
+      </SeoResultMessagesProvider>
+    </NextIntlClientProvider>,
+  );
+  expect(container.querySelector("section")).toBeNull();
+  expect(screen.getByRole("heading", { name: winter.keyword })).toBeVisible();
 });

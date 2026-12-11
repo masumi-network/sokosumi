@@ -322,6 +322,42 @@ it("moves a recurring topic ahead of an evergreen edit when an earlier competito
   ).toEqual(["2025-03", "2026-03"]);
 });
 
+it("lifts a seasonal page due now to step 2 and keeps the lead", () => {
+  const repair = (severity: "critical" | "major"): Candidate => ({
+    kind: "repair",
+    pageUrl: guide.url,
+    severity,
+    title: `Repair the ${severity} problem.`,
+    reason: "The crawl found it.",
+    evidence: [],
+  });
+  const seasonal: Candidate = {
+    ...copy,
+    title: "Add a battery condition comparison.",
+    season: {
+      country: "US",
+      through: new Date("2027-03-31"),
+      windows: [{ month: "2027-03", peaks: ["2025-03", "2026-03"] }],
+      pageGap: true,
+    },
+  };
+  const items = [repair("critical"), repair("major"), copy, seasonal];
+  const plan = seoReportPlan(
+    data,
+    { ...report, observedAt: new Date("2027-02-05"), planCandidates: items },
+    { ...brief, objective: "traffic" },
+    false,
+    new Date("2027-02-05T12:00Z"),
+  );
+  expect(plan?.lead).toEqual(items[0]);
+  expect(plan?.runnerUp?.item).toEqual(seasonal);
+  expect(plan?.more.map((row) => row.item.title)).toEqual([
+    seasonal.title,
+    "Repair the major problem.",
+    copy.title,
+  ]);
+});
+
 it("uses a booking event chosen for this page and calls out missing booking evidence", () => {
   const pages = [
     {

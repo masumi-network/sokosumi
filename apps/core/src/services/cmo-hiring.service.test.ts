@@ -146,6 +146,7 @@ import {
   cmoWork,
   describeCmoStep,
   mayHireCuso,
+  mayHireCusoEmail,
   retryCmoOnboarding,
   setCmoTimeZone,
   startCmoOnboarding,
@@ -785,6 +786,8 @@ describe("startCmoOnboarding", () => {
         callerUserId: "user-1",
         workspaceId: "ws-1",
         projectId: "project-1",
+        roomName: "Cuso - acme.io",
+        initialRoomMemberIds: ["user-1"],
         versionId: CMO_SOKO_BOT_VERSION_ID,
       }),
     );
@@ -891,6 +894,21 @@ describe("startCmoOnboarding", () => {
     await expect(mayHireCuso("user-1")).resolves.toBe(false);
     userFindUnique.mockResolvedValue(null);
     await expect(mayHireCuso("user-1")).resolves.toBe(false);
+  });
+
+  it("checks an email against CMO_HIRE_ALLOWLIST (exact and @domain) for pre-account registration", async () => {
+    envOverrides.CMO_HIRE_ALLOWLIST = [
+      "founder@example.com",
+      "@harborbikes.com",
+    ];
+    await expect(mayHireCusoEmail(" Founder@Example.COM ")).resolves.toBe(true);
+    await expect(mayHireCusoEmail("lena@harborbikes.com")).resolves.toBe(true);
+    await expect(mayHireCusoEmail("lena@shop.harborbikes.com")).resolves.toBe(
+      false,
+    );
+    await expect(mayHireCusoEmail("stranger@other.io")).resolves.toBe(false);
+    envOverrides.CMO_HIRE_ALLOWLIST = [];
+    await expect(mayHireCusoEmail("founder@example.com")).resolves.toBe(false);
   });
 
   it("refuses an organization the person is not a member of", async () => {

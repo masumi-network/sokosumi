@@ -23,6 +23,7 @@ import { seoMonitorPagesDiffer, seoMonitorRunsLeft } from "./seo-monitor-model";
 import { useSeoMonitorPlanText } from "./seo-monitor-text";
 import { SeoSearchConsoleWarning } from "./seo-search-console-warning";
 import { SeoDate, SeoState } from "./seo-shared";
+import { savedSeoStatistics } from "./seo-statistics-model";
 import { useSeoMonitor } from "./use-seo-monitor";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -35,6 +36,7 @@ export function SeoMonitorRow({
   monitor: ProjectSeoMonitor;
 }) {
   const t = useTranslations("App.Seo.monitor");
+  const tooltips = useTranslations("App.Seo.tooltips");
   const scheduleT = useTranslations("App.Tasks.Schedules");
   const planText = useSeoMonitorPlanText();
   const row = useSeoMonitor(model, monitor);
@@ -43,6 +45,14 @@ export function SeoMonitorRow({
   const runsLeft = seoMonitorRunsLeft(monitor);
   const pagesDiffer =
     !ended && seoMonitorPagesDiffer(monitor, model.data.scope.pageIds);
+  const stateTooltip =
+    monitor.state === "ACTIVE"
+      ? tooltips("monitorActive")
+      : monitor.state === "PAUSED"
+        ? tooltips("monitorPaused")
+        : monitor.state === "ENDED"
+          ? tooltips("monitorEnded")
+          : undefined;
   return (
     <li
       className="space-y-2 py-3 first:pt-0 last:pb-0"
@@ -51,7 +61,7 @@ export function SeoMonitorRow({
     >
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
         <p className="min-w-0 max-w-prose text-sm">{planText(monitor)}</p>
-        <SeoState>
+        <SeoState tooltip={stateTooltip}>
           {scheduleT.has(`state.${monitor.state}`)
             ? scheduleT(`state.${monitor.state}`)
             : monitor.state}
@@ -123,9 +133,20 @@ export function SeoMonitorRow({
             },
           }}
           onClose={row.cancelRun}
-          onRetry={(id) =>
-            void row.runNow(id ? { searchConsolePropertyId: id } : undefined)
-          }
+          onRetry={(id) => {
+            const analyticsPropertyId = savedSeoStatistics(
+              model.data.metrics,
+              "ga4",
+            )?.propertyId;
+            void row.runNow(
+              id
+                ? {
+                    searchConsolePropertyId: id,
+                    ...(analyticsPropertyId && { analyticsPropertyId }),
+                  }
+                : undefined,
+            );
+          }}
           onLimited={() => void row.runNow({ allowLimitedAudit: true })}
         />
       ) : null}

@@ -25,14 +25,33 @@ export const SEO_MARKER_KINDS = [
   "audit",
   "change",
   "task",
+  "fixed",
   "verified",
 ] as const;
 export type SeoMarkerKind = (typeof SEO_MARKER_KINDS)[number];
+/** Rich details attached to a chart marker so clicking the marker reveals what changed on that check. */
+export interface SeoChartMarkerDetail {
+  /** Check kind or short title (e.g. "Full audit", "Page check"). */
+  summary?: string;
+  /** Titles of issues confirmed fixed compared with the previous check. */
+  fixed?: string[];
+  /** Total count of issues fixed (may exceed `fixed.length` when Core truncates long lists). */
+  fixedTotal?: number;
+  /** Titles of new issues found compared with the previous check. */
+  added?: string[];
+  /** Total count of new issues found. */
+  addedTotal?: number;
+  /** Open issue total before and after this check. */
+  issueDelta?: { from: number | null; to: number };
+  /** Observation id of the check that produced this marker, if applicable. */
+  observationId?: string;
+}
 /** One event on the site that a chart marks on its day. */
 export interface SeoChartMarker {
   date: string;
   kind: SeoMarkerKind;
   label: string;
+  detail?: SeoChartMarkerDetail;
 }
 
 /**
@@ -314,25 +333,40 @@ export function seoTrendModel(
   // A lasting change (no last day) is a step on its first day.
   const updates = points.length
     ? events.flatMap((event) => {
-        const from = Math.max(dayNumber(event.first), first);
+        const eventFirst = dayNumber(event.first);
+        const eventLast = event.open
+          ? OPEN_UPDATE_LAST_DAY
+          : dayNumber(event.last ?? event.first);
+        const from = Math.max(eventFirst, first);
         // An update still rolling out has no known end: its band runs on, at most to OPEN_UPDATE_LAST_DAY.
-        const to = Math.min(
-          event.open
-            ? OPEN_UPDATE_LAST_DAY
-            : dayNumber(event.last ?? event.first),
-          last,
-        );
+        const to = Math.min(eventLast, last);
         if (from > to) return [];
         const x = clip(edges(from)[0]);
+        const width = clip(edges(to)[1]) - x;
+        const pointX = (day: number) =>
+          clip(
+            bars
+              ? (day - first + 0.5) * band
+              : span > 0
+                ? ((day - first) / span) * 100
+                : 50,
+          );
         return [
           {
             name: event.name,
+            kind: event.kind,
             first: event.first,
             last: event.last,
             // Still rolling out on the as-of day: last is that day, not the real end.
             open: event.open === true,
+            clippedStart: eventFirst < first,
+            clippedEnd: event.open === true || eventLast > last,
             x,
-            width: clip(edges(to)[1]) - x,
+            width,
+            /** Exact plotted x (%) of the update's first visible day (matches the data point / cursor). */
+            startX: pointX(from),
+            /** Exact plotted x (%) of the update's last visible day. */
+            endX: pointX(to),
           },
         ];
       })
@@ -403,6 +437,20 @@ export function seoTrendModel(
         : null,
     lines: runs.filter((run) => run.length > 1),
     dots: runs.filter((run) => run.length === 1).map(([index]) => index),
+    /** Pairs of consecutive measured indices separated by unmeasured gaps, for subtle dashed bridge connectors. */
+    gapBridges: (() => {
+      const measuredIndices = plotted.reduce<number[]>((acc, point, index) => {
+        if (point.y !== null && !point.outside) acc.push(index);
+        return acc;
+      }, []);
+      const bridges: [number, number][] = [];
+      for (let i = 1; i < measuredIndices.length; i += 1) {
+        const prevIdx = measuredIndices[i - 1];
+        const nextIdx = measuredIndices[i];
+        if (nextIdx - prevIdx > 1) bridges.push([prevIdx, nextIdx]);
+      }
+      return bridges;
+    })(),
     ticks: ticks.map((value) => ({ value, y: y(value) })),
     bars,
     band,

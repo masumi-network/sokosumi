@@ -4,7 +4,7 @@ import { seoUrlSchema } from "./seo-page.schema";
 /** The limits sit a little above the SEO worker's own, so a small change there does not drop a plan here. */
 export const SEO_AUDIT_PLAN_LIMITS = {
   summary: 900,
-  strategy: 500,
+  strategy: 750,
   action: 200,
   why: 700,
   order: 400,
@@ -16,11 +16,13 @@ export const SEO_AUDIT_PLAN_LIMITS = {
   source: 200,
   thesis: 300,
   fact: 200,
+  implication: 200,
   leverWhy: 200,
   queries: 8,
+  keywords: 8,
   ideas: 4,
   steps: 7,
-  insights: 3,
+  insights: 4,
   levers: 5,
 } as const;
 const limits = SEO_AUDIT_PLAN_LIMITS;
@@ -68,6 +70,8 @@ export const seoAuditPlanInsightSchema = z.object({
   // A bare number says nothing: the fact names what it counts.
   fact: z.string().trim().min(1).max(limits.fact).regex(/\d/).regex(/\p{L}/u),
   source: z.enum(seoAuditPlanInsightSources),
+  /** Optional concise strategic takeaway explaining what this signal means for the plan. */
+  implication: z.string().trim().min(1).max(limits.implication).optional(),
 });
 
 /** A lever the worker weighed: in the plan, or left out for now with its reason. */
@@ -98,6 +102,8 @@ export const seoAuditPlanStepSchema = z.object({
   /** Why the step stands at this position of the plan. */
   order: words(limits.order).optional(),
   queries: z.array(words(limits.phrase)).max(limits.queries).optional(),
+  /** The keywords of the audit records the step cites. The worker's code writes them, never a model. */
+  keywords: z.array(words(limits.phrase)).max(limits.keywords).optional(),
   ideas: z.array(words(limits.phrase)).max(limits.ideas).optional(),
   wording: words(limits.wording).optional(),
   window: seoAuditPlanMonth.optional(),

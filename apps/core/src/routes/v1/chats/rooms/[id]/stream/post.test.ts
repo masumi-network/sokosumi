@@ -534,14 +534,12 @@ describe("POST /chats/rooms/{id}/stream", () => {
     const streamArgs = streamTextMock.mock.calls[0]![0] as {
       providerOptions: {
         sokosumi: {
-          mode: string;
           providerConversationId: string | null;
           coworkerSlug: string | null;
           getAuthorization?: () => Promise<string>;
         };
       };
     };
-    expect(streamArgs.providerOptions.sokosumi.mode).toBe("coworker");
     expect(streamArgs.providerOptions.sokosumi.providerConversationId).toBe(
       "conv_remote_1",
     );

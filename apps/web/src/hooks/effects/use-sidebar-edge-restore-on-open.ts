@@ -1,6 +1,6 @@
 "use client";
 
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useRef } from "react";
 import {
   parseSidebarWidthCookieHeader,
   SIDEBAR_USER_WIDTH_VAR,
@@ -42,11 +42,11 @@ export function useSidebarEdgeRestoreOnOpen(
   const restoreTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   /** Ends the wait for the slide-out and puts the stored width back now. */
-  function restoreNow() {
+  const restoreNow = useCallback(() => {
     if (restoreTimer.current) clearTimeout(restoreTimer.current);
     restoreTimer.current = null;
     applyStoredSidebarWidth();
-  }
+  }, []);
 
   /** The narrowed width is for show: restore once the panel is out of sight. */
   function restoreAfterSlideOut() {
@@ -58,7 +58,7 @@ export function useSidebarEdgeRestoreOnOpen(
   // from the stored width, not wait for the timer.
   useEffect(() => {
     if (open && restoreTimer.current) restoreNow();
-  }, [open]);
+  }, [open, restoreNow]);
 
   return { restoreTimer, restoreNow, restoreAfterSlideOut };
 }

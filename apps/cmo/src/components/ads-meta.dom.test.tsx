@@ -218,3 +218,47 @@ it("offers paused Meta campaign creation inside AdsPanel when Meta Ads is connec
     dailyBudget: 10,
   });
 });
+
+it("skips loading ad campaigns when disconnected and recovers to empty when loading rejects", async () => {
+  const disconnected = cmoOverview({ adProviders: [] });
+  const connected = cmoOverview({ adProviders: ["google_ads"] });
+  const loadAdCampaigns = vi.fn(async () => {
+    throw new Error("boom");
+  });
+
+  const host = await mount(
+    <AdsPanel
+      overview={disconnected}
+      actions={{
+        loadAdCampaigns,
+        setAdCampaignStatus: vi.fn(async () => ({
+          overview: connected,
+          error: null,
+        })),
+      }}
+      onChange={vi.fn()}
+      openView={vi.fn()}
+    />,
+  );
+  expect(loadAdCampaigns).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("Connect Google Ads or Meta Ads");
+
+  await act(async () => {
+    root?.render(
+      <AdsPanel
+        overview={connected}
+        actions={{
+          loadAdCampaigns,
+          setAdCampaignStatus: vi.fn(async () => ({
+            overview: connected,
+            error: null,
+          })),
+        }}
+        onChange={vi.fn()}
+        openView={vi.fn()}
+      />,
+    );
+  });
+  expect(loadAdCampaigns).toHaveBeenCalledWith("LAST_7_DAYS");
+  expect(host.textContent).not.toContain("Reading your ad accounts");
+});

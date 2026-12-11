@@ -117,5 +117,6 @@ export function useOrganizationChatRooms({
     replaceRoom: store.replaceRoom,
     replaceAllRooms: store.replaceAllRooms,
     applyPinnedOrder: store.applyPinnedOrder,
+    settlePinnedOrder: store.settlePinnedOrder,
   };
 }

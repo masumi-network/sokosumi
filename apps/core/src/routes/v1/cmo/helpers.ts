@@ -9,7 +9,13 @@ import {
   serviceUnavailable,
 } from "@/helpers/error";
 import { mapControlPlaneError } from "@/routes/v1/soko-bots/helpers";
-import { cmoOverviewSchema } from "@/schemas/cmo.schema";
+import {
+  cmoBrandMediaResponseSchema,
+  cmoCalendarSchema,
+  cmoOverviewSchema,
+  cmoOverviewShellSchema,
+  cmoUpdatesSchema,
+} from "@/schemas/cmo.schema";
 import {
   CmoConflictError,
   CmoError,
@@ -19,13 +25,33 @@ import {
 } from "@/services/cmo-cuso.service";
 import {
   type CmoOverview,
+  type CmoOverviewShell,
+  getCmoBrandMedia,
+  getCmoCalendar,
   getCmoOverview,
+  getCmoOverviewShell,
+  getCmoUpdates,
 } from "@/services/cmo-overview.service";
 import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
 
-function mapOverview(overview: CmoOverview) {
+function mapUpdate(update: CmoOverview["updates"][number]) {
+  const {
+    previousVersionId,
+    versionId,
+    revertedAt,
+    turnId: _turnId,
+    ...rest
+  } = update;
+  return {
+    ...rest,
+    revertible: !!previousVersionId && !!versionId && !revertedAt,
+    revertedAt: revertedAt ?? null,
+  };
+}
+
+function mapShellFields(overview: CmoOverview | CmoOverviewShell) {
   const { cuso } = overview;
-  return cmoOverviewSchema.parse({
+  return {
     businessName: cuso.businessName,
     websiteUrl: cuso.websiteUrl,
     organizationSlug: overview.organizationSlug,
@@ -41,46 +67,26 @@ function mapOverview(overview: CmoOverview) {
     brandVisual: overview.brandVisual,
     projectLogo: overview.projectLogo,
     presenterSet: overview.presenterSet,
+    videoSettings: overview.videoSettings,
     upgrade: overview.upgrade,
     onboardingStep: overview.onboardingStep,
     routines: overview.routines,
     timeZone: overview.timeZone,
     subscriptionActive: overview.subscriptionActive,
     viewerCanApprove: overview.viewerCanApprove,
-    brandBrain: overview.brandBrain,
     brandBrainUpdatedAt: cuso.brandBrainUpdatedAt,
     brandBrainConfirmedAt: cuso.brandBrainConfirmedAt,
-    brandMedia: overview.brandMedia,
-    strategy: overview.strategy,
-    strategyShort: overview.strategyShort,
-    ...(overview.strategyCalendarIncomplete !== undefined
-      ? { strategyCalendarIncomplete: overview.strategyCalendarIncomplete }
-      : {}),
-    approvedStrategy: overview.approvedStrategy,
-    media: overview.media,
-    postRevisions: overview.postRevisions,
-    strategyVersion: overview.strategyVersions[0] ?? null,
-    strategyVersions: overview.strategyVersions,
     hiredAt: overview.hiredAt,
-    updates: overview.updates.map(
-      ({ previousVersionId, versionId, revertedAt, turnId, ...update }) => ({
-        ...update,
-        revertible: !!previousVersionId && !!versionId && !revertedAt,
-        revertedAt: revertedAt ?? null,
-      }),
-    ),
     drafts: overview.drafts,
     // Every field of the row, so a field the schema gains is never dropped here.
     channels: overview.channels.map(({ externalHandle, ...channel }) => ({
       ...channel,
       handle: externalHandle,
     })),
-    upNext: overview.upNext,
     connectChannelUrl: overview.connectChannelUrl,
     tiktokEnabled: overview.tiktokEnabled,
     adProviders: overview.adProviders,
     measurement: overview.measurement,
-    production: overview.production,
     mailingListSize: overview.mailingListSize,
     comments: overview.comments,
     billing: overview.billing,
@@ -91,7 +97,35 @@ function mapOverview(overview: CmoOverview) {
       published: overview.posts.PUBLISHED ?? 0,
       failed: (overview.posts.FAILED ?? 0) + (overview.posts.MISSED ?? 0),
     },
+    calendarRevision: overview.calendarRevision,
+    updatesRevision: overview.updatesRevision,
     createdAt: cuso.createdAt,
+  };
+}
+
+function mapOverview(overview: CmoOverview) {
+  return cmoOverviewSchema.parse({
+    ...mapShellFields(overview),
+    brandBrain: overview.brandBrain,
+    brandMedia: overview.brandMedia,
+    strategy: overview.strategy,
+    strategyShort: overview.strategyShort,
+    ...(overview.strategyCalendarIncomplete !== undefined
+      ? { strategyCalendarIncomplete: overview.strategyCalendarIncomplete }
+      : {}),
+    // Never double-validate or double-serialize when approvedStrategy equals strategy.
+    approvedStrategy:
+      overview.approvedStrategy &&
+      overview.approvedStrategy !== overview.strategy
+        ? overview.approvedStrategy
+        : null,
+    media: overview.media,
+    postRevisions: overview.postRevisions,
+    strategyVersion: overview.strategyVersions[0] ?? null,
+    strategyVersions: overview.strategyVersions,
+    updates: overview.updates.map(mapUpdate),
+    upNext: overview.upNext,
+    production: overview.production,
   });
 }
 
@@ -100,6 +134,48 @@ export async function requireOverview(target: CusoTarget) {
   const overview = await getCmoOverview(target);
   if (!overview) throw notFound("Cuso is not hired yet");
   return mapOverview(overview);
+}
+
+/** The lightweight shell of the Cuso a CMO poll names. */
+export async function requireOverviewShell(target: CusoTarget) {
+  const shell = await getCmoOverviewShell(target);
+  if (!shell) throw notFound("Cuso is not hired yet");
+  return cmoOverviewShellSchema.parse({
+    ...mapShellFields(shell),
+    strategyVersion: shell.strategyVersion,
+  });
+}
+
+/** Windowed calendar, strategy, media, post revisions and production state. */
+export async function requireCalendar(
+  target: CusoTarget,
+  options?: { from?: string; to?: string },
+) {
+  const calendar = await getCmoCalendar(target, options);
+  if (!calendar) throw notFound("Cuso is not hired yet");
+  return cmoCalendarSchema.parse(calendar);
+}
+
+/** Paginated report updates for chat and results views. */
+export async function requireUpdates(
+  target: CusoTarget,
+  options?: { limit?: number; before?: Date; beforeId?: string },
+) {
+  const page = await getCmoUpdates(target, options);
+  if (!page) throw notFound("Cuso is not hired yet");
+  return cmoUpdatesSchema.parse({
+    updates: page.updates.map(mapUpdate),
+    nextCursor: page.nextCursor,
+    nextCursorId: page.nextCursorId,
+    updatesRevision: page.updatesRevision,
+  });
+}
+
+/** On-demand onboarding brand research media. */
+export async function requireBrandMedia(target: CusoTarget) {
+  const result = await getCmoBrandMedia(target);
+  if (!result) throw notFound("Cuso is not hired yet");
+  return cmoBrandMediaResponseSchema.parse(result);
 }
 
 export function rethrow(error: unknown): never {

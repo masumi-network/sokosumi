@@ -98,6 +98,7 @@ import {
   DriveViewTabs,
 } from "@/app/drive/components/drive-view-tabs";
 import { PROJECTS_LIST_CARD_MIN_H_CLASS } from "@/app/projects/constants";
+import { useDriveOrganizationName } from "@/components/drive/use-drive-organization-name";
 import { PageSearchField } from "@/components/page-search-field";
 import {
   AlertDialog,
@@ -129,10 +130,9 @@ import { FileTypeIcon } from "@/components/ui/file-icon";
 import { Input } from "@/components/ui/input";
 import { ListGridViewSwitch } from "@/components/ui/list-grid-view-switch";
 import { getEnvPublicConfig } from "@/config/env.public";
-import { useDriveOrganizationName } from "@/hooks/effects/use-drive-organization-name";
 import { useDriveWorkspaceSwitchUrlReset } from "@/hooks/effects/use-drive-workspace-switch-url-reset";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { useIsMobile } from "@/hooks/effects/use-mobile";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useSession } from "@/lib/auth/auth.client";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
 import { isDocumentFile } from "@/lib/documents/is-document";

@@ -66,6 +66,36 @@ describe("useRoomsClientReopenActiveStreamThread", () => {
     expect(nextLoad).not.toHaveBeenCalled();
     expect(loadThreadMessages).toHaveBeenCalledTimes(1);
 
+    // A changed room triggers a load using the callback from the same commit.
+    const nextRoom = { ...ROOM, id: "room-2" };
+    rerender(<Probe selectedRoom={nextRoom} onLoad={nextLoad} />);
+    expect(nextLoad).toHaveBeenCalledExactlyOnceWith(PARENT);
+
+    const nextMessages = [
+      PARENT,
+      OTHER,
+      { id: "new-message" } as ChatRoomMessage,
+    ];
+    rerender(
+      <Probe
+        selectedRoom={nextRoom}
+        topLevelRoomMessages={nextMessages}
+        onLoad={nextLoad}
+      />,
+    );
+    expect(nextLoad).toHaveBeenCalledTimes(2);
+
+    rerender(
+      <Probe
+        selectedRoom={nextRoom}
+        topLevelRoomMessages={nextMessages}
+        activeStreamParentMessageId={OTHER.id}
+        onLoad={nextLoad}
+      />,
+    );
+    expect(nextLoad).toHaveBeenCalledTimes(3);
+    expect(nextLoad).toHaveBeenLastCalledWith(OTHER);
+
     unmount();
   });
 

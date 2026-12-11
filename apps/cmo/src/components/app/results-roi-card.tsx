@@ -2,7 +2,7 @@
 
 import type { CmoResults } from "@sokosumi/core-client";
 import type { ReactNode } from "react";
-import { useCmoResults } from "../../hooks/effects/use-cmo-results";
+import { useLoaded } from "../../hooks/effects/use-loaded";
 import { channelLabel } from "../../lib/calendar";
 import { ChannelIcon } from "../channel-icon";
 
@@ -53,7 +53,14 @@ export function ResultsRoiCard({
   loadResults,
   fallback,
 }: ResultsRoiCardProps) {
-  const { results, loading, failed } = useCmoResults(projectId, loadResults);
+  const {
+    value: results,
+    loading,
+    failed,
+  } = useLoaded(loadResults ?? null, {
+    resetKey: projectId,
+    resetOnChange: true,
+  });
 
   if (loading) {
     return (

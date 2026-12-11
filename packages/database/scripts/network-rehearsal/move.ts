@@ -1,9 +1,11 @@
+import { readdir, readFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import type { Client } from "pg";
 import {
   type CatalogObject,
   destination,
   digest,
+  mainnetCatalogPath,
   networkEnums,
   networkFunctions,
   networkTables,
@@ -28,13 +30,18 @@ import {
   orphanGate,
   type Summary,
   sokoBotCatchUpGate,
+  sokoBotDelegationTagsGate,
   sokoBotScheduleTagsGate,
   summarizeTable,
   taskEventTagsGate,
+  taskHistoryAmountsGate,
   taskPaymentClaimsGate,
   validatedKeysGate,
 } from "./checks.js";
+import { assertSplitCrossingKeys } from "./crossing-keys.js";
+import { renameCounts, renameCursorKeys, restoreCursorKeys } from "./keys.js";
 
+import { checkOutcome } from "./outcome.js";
 import {
   lockSchemas,
   lockSplitRelations,
@@ -42,7 +49,9 @@ import {
 } from "./placement.js";
 
 import {
+  createCanonicalSchemas,
   createRecord,
+  type MoveDelta,
   placementRecord,
   type RecordState,
   readPlacement,
@@ -74,9 +83,10 @@ export async function checkPendingMove(
     throw new RehearsalError("Check placement record: origin differs.");
   if (state.record.runId !== runId)
     throw new RehearsalError("Check placement record: runId differs.");
+  return state.record;
 }
 
-export type Timing = { name: string; milliseconds: number };
+export type Timing = { name: string; start: number; milliseconds: number };
 export type Time = <T>(name: string, run: () => Promise<T>) => Promise<T>;
 
 export function recordTiming(timings: Timing[]): Time {
@@ -85,7 +95,7 @@ export function recordTiming(timings: Timing[]): Time {
     try {
       return await run();
     } finally {
-      timings.push({ name, milliseconds: performance.now() - start });
+      timings.push({ name, start, milliseconds: performance.now() - start });
     }
   };
 }
@@ -367,9 +377,24 @@ export const crossingKeys = (catalog: CatalogObject[]) =>
         (networkTables.has(row.details.reference.table) ? "mainnet" : "shared"),
   );
 
-// Ticket 54 will fill these steps after the owner has decided the policy.
-async function applyCrossingKeyDecision(): Promise<void> {}
-async function reverseCrossingKeyDecision(): Promise<void> {}
+// Ticket 54: assert the crossing-key manifest and retired columns in the move, and Preprod tags before reversal.
+function applyCrossingKeyDecision(split: CatalogObject[]) {
+  assertSplitCrossingKeys(split);
+}
+
+async function reverseCrossingKeyDecision(db: Client) {
+  const gates = [
+    await taskEventTagsGate(db, layouts.split),
+    await sokoBotDelegationTagsGate(db, layouts.split),
+    await sokoBotScheduleTagsGate(db, layouts.split),
+  ];
+  const failures = gates.filter(({ pass }) => !pass);
+  if (failures.length) {
+    throw new RehearsalError(
+      failures.map(({ name, detail }) => `${name}: ${detail}`).join(" "),
+    );
+  }
+}
 
 async function refuseEnabledEventTrigger(db: Client) {
   const { rows } = await db.query<{ evtname: string }>(
@@ -377,7 +402,7 @@ async function refuseEnabledEventTrigger(db: Client) {
   );
   if (rows.length)
     throw new RehearsalError(
-      `Enabled event trigger ${quote(rows[0].evtname)}.`,
+      `Check event triggers: Enabled event trigger ${quote(rows[0].evtname)}.`,
     );
 }
 
@@ -400,6 +425,14 @@ async function transaction(
         db.query("SELECT pg_catalog.pg_advisory_xact_lock(40, 45)"),
       );
       if (mode === "rollback") await refuseEnabledEventTrigger(db);
+      else
+        await step("Check event triggers", async () => {
+          // Other sessions cannot change the event-trigger catalog until this transaction ends; this transaction itself still can.
+          await db.query(
+            "LOCK TABLE pg_catalog.pg_event_trigger IN SHARE ROW EXCLUSIVE MODE",
+          );
+          await refuseEnabledEventTrigger(db);
+        });
     });
     await run();
     if (mode === "dry-run") await time("Rollback", () => db.query("ROLLBACK"));
@@ -462,6 +495,189 @@ export function matchesMoveMarker(catalog: CatalogObject[], runId: string) {
   );
 }
 
+const legacyIndexes = [
+  { table: "history", name: "history_kind_entityId_key" },
+  {
+    table: "notification",
+    name: "notification_userId_kind_referenceId_eventId_messageKey_key",
+  },
+];
+
+function captureDelta(
+  split: CatalogObject[],
+): Pick<MoveDelta, "functions" | "indexes"> {
+  const functions = split
+    .filter((row) => row.kind === "function" && row.schema !== "public")
+    .map((row) => ({
+      schema: row.schema,
+      signature: row.name,
+      previous: row.schema === "preprod" ? null : row.definition,
+    }));
+  const indexes = legacyIndexes.map(({ table, name }) => {
+    const row = split.find(
+      (r) =>
+        r.kind === "index" &&
+        r.schema === "shared" &&
+        r.table === table &&
+        r.name === name,
+    );
+    if (!row?.definition)
+      throw new RehearsalError(`Missing index shared.${name}.`);
+    return { schema: row.schema, table, name, definition: row.definition };
+  });
+  return { functions, indexes };
+}
+
+const functionVersions = `SELECT p.oid, p.ctid,
+    pg_catalog.format('%I.%I(%s)', n.nspname, p.proname, pg_catalog.oidvectortypes(p.proargtypes)) AS signature
+  FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname IN ('shared', 'mainnet', 'preprod')`;
+
+async function applyBodies(
+  db: Client,
+  time: Time,
+  split: CatalogObject[],
+): Promise<Omit<MoveDelta, "keys">> {
+  const captured = captureDelta(split);
+  const versions = await time("Drop legacy unique indexes", async () => {
+    const { rows } = await db.query<{
+      oid: number;
+      ctid: string;
+      signature: string;
+    }>(functionVersions);
+    for (const { schema, name } of captured.indexes)
+      await step(`Drop index ${qualified(schema, name)}`, () =>
+        db.query(`DROP INDEX ${qualified(schema, name)}`),
+      );
+    return rows;
+  });
+  await time("Apply trigger bodies", async () => {
+    const assets = new URL("../../prisma/network-layout/", import.meta.url);
+    const read = (file: string) => readFile(new URL(file, assets), "utf8");
+    await step("shared-trigger-bodies.sql", async () =>
+      db.query(await read("shared-trigger-bodies.sql")),
+    );
+    const directory = "network-trigger-bodies/";
+    const files = (await readdir(new URL(directory, assets)))
+      .filter((name) => name.endsWith(".sql"))
+      .sort();
+    const template = (
+      await Promise.all(files.map((name) => read(directory + name)))
+    ).join("\n");
+    for (const schema of ["mainnet", "preprod"])
+      await step(`${schema} ${files.join(", ")}`, () =>
+        db.query(template.replaceAll("@network@", schema)),
+      );
+  });
+  const quoting = await time("Check trigger body coverage", async () => {
+    const {
+      rows: [result],
+    } = await db.query<{
+      signature: string | null;
+      quoting: MoveDelta["quoting"];
+    }>(
+      `WITH live AS (${functionVersions}), before AS (
+         SELECT * FROM ROWS FROM (pg_catalog.unnest($1::oid[]), pg_catalog.unnest($2::tid[]),
+           pg_catalog.unnest($3::text[])) v(oid,ctid_before,signature))
+       SELECT current_setting('quote_all_identifiers') AS quoting,
+         (SELECT coalesce(live.signature, before.signature) FROM live FULL JOIN before USING (oid)
+          WHERE live.oid IS NULL OR before.oid IS NULL OR live.ctid = before.ctid_before
+          ORDER BY 1 LIMIT 1) AS signature`,
+      [
+        versions.map((r) => r.oid),
+        versions.map((r) => r.ctid),
+        versions.map((r) => r.signature),
+      ],
+    );
+    if (result.signature)
+      throw new RehearsalError(
+        `Trigger body coverage differs for ${result.signature}.`,
+      );
+    return result.quoting;
+  });
+  return { ...captured, path: mainnetCatalogPath, quoting };
+}
+
+function checkDelta(delta: MoveDelta, rows: CatalogObject[], restored = false) {
+  const key = (schema: string, name: string) => qualified(schema, name);
+  const functions = new Map(
+    rows
+      .filter((r) => r.kind === "function" && r.schema !== "public")
+      .map((r) => [key(r.schema, r.name), r]),
+  );
+  for (const { schema, signature, previous } of delta.functions) {
+    if (restored && previous === null) continue;
+    const id = key(schema, signature);
+    const row = functions.get(id);
+    if (!row || (restored && row.definition !== previous))
+      throw new RehearsalError(`Function differs: ${id}.`);
+    functions.delete(id);
+  }
+  for (const id of functions.keys())
+    throw new RehearsalError(`Unrecorded function: ${id}.`);
+  const names = new Map(
+    legacyIndexes.map((index) => [index.name, index.table]),
+  );
+  for (const { schema, table, name, definition } of delta.indexes) {
+    const index = rows.find(
+      (row) =>
+        row.kind === "index" && row.schema === schema && row.name === name,
+    );
+    if (
+      names.get(name) !== table ||
+      (restored
+        ? index?.table !== table ||
+          index.definition !== definition ||
+          !(
+            "valid" in index.details &&
+            index.details.valid === true &&
+            "ready" in index.details &&
+            index.details.ready === true
+          )
+        : index !== undefined)
+    )
+      throw new RehearsalError(`Index differs: ${key(schema, name)}.`);
+    names.delete(name);
+  }
+  for (const name of names.keys())
+    throw new RehearsalError(`Unrecorded index: ${name}.`);
+}
+
+async function restoreBodies(db: Client, delta: MoveDelta, time: Time) {
+  const settings = `SELECT set_config('search_path', $1, true), set_config('quote_all_identifiers', $2, true),
+                          set_config('check_function_bodies', $3, true)`;
+  const {
+    rows: [prior],
+  } = await db.query<{ path: string; quoting: string; checking: string }>(
+    `SELECT current_setting('search_path') AS path, current_setting('quote_all_identifiers') AS quoting,
+            current_setting('check_function_bodies') AS checking`,
+  );
+  await db.query(settings, [
+    delta.path.map(quote).join(", "),
+    delta.quoting,
+    "off",
+  ]);
+  const prefix = "CREATE OR REPLACE FUNCTION ";
+  for (const { schema, signature, previous } of delta.functions) {
+    if (previous !== null)
+      await step(`Restore function ${qualified(schema, signature)}`, () =>
+        db.query(prefix + quote(schema) + "." + previous.slice(prefix.length)),
+      );
+  }
+  for (const { schema, name, definition } of delta.indexes)
+    await time(`Restore index ${qualified(schema, name)}`, () =>
+      db.query(definition),
+    );
+  await time("Check restored definitions", async () =>
+    checkDelta(
+      delta,
+      await readCatalog(db, ["shared", "mainnet"], delta.path),
+      true,
+    ),
+  );
+  await db.query(settings, [prior.path, prior.quoting, prior.checking]);
+}
+
 export async function move(
   db: Client,
   measure: Time,
@@ -473,6 +689,7 @@ export async function move(
     rows: Record<string, Summary>,
     xid: string,
     started?: string,
+    functionChecksums?: Map<string, string | null>,
   ) => Promise<void>,
 ) {
   const time: Time = (name, run) => step(name, () => measure(name, run));
@@ -504,7 +721,7 @@ export async function move(
     }
 
     if (mode === "rollback") {
-      await time("Check placement record", () =>
+      const { delta } = await time("Check placement record", () =>
         checkPendingMove(db, endpointDigest, runId),
       );
       const split = await time("Check move marker", async () => {
@@ -516,21 +733,30 @@ export async function move(
         }
         return catalog;
       });
+      await time("Check placement delta", async () => checkDelta(delta, split));
       const originals = split.filter((row) => row.schema !== "preprod");
       verifyInventory(
         originals.filter((row) => !isPlacementRecord(row)),
         true,
+      );
+      await time("Restore Network cursor keys", () =>
+        restoreCursorKeys(db, delta.keys),
       );
       await time("Remove placement record", () =>
         db.query(
           `DROP TABLE ${qualified(placementRecord.schema, placementRecord.name)} RESTRICT`,
         ),
       );
+      await time("Restore function bodies and indexes", () =>
+        restoreBodies(db, delta, time),
+      );
       const dropSchema = (schema: string) =>
         step(`Drop schema ${schema}`, () =>
           db.query(`DROP SCHEMA ${schema} RESTRICT`),
         );
-      await time("Ticket 54 reversal (pending)", reverseCrossingKeyDecision);
+      await time("Assert Ticket 54 reversal gates", () =>
+        reverseCrossingKeyDecision(db),
+      );
       await time("Remove empty Preprod", async () => {
         const preprod = split.filter((row) => row.schema === "preprod");
         const tables = preprod.filter(({ kind }) => kind === "table");
@@ -630,6 +856,14 @@ export async function move(
         return rows;
       },
     );
+    const historyBefore = await time(
+      "Compare TASK History amounts on today's layout",
+      () => taskHistoryAmountsGate(db, layouts.public),
+    );
+    if (!historyBefore.pass)
+      throw new RehearsalError(
+        `${historyBefore.name}: ${historyBefore.detail}`,
+      );
     const objects = moveObjects(catalog);
     const clone = cloneDefinitions(catalog, await nativeKeyOrder(db));
     if (mode === "dry-run") {
@@ -647,14 +881,7 @@ export async function move(
         `Preprod: ${clone.length} DDL statements. Native key creation also locks referenced shared tables (SHARE ROW EXCLUSIVE).`,
       );
     }
-    await time("Create schemas", async () => {
-      for (const schema of ["shared", "mainnet", "preprod"]) {
-        await db.query(
-          `CREATE SCHEMA ${quote(schema)} AUTHORIZATION pg_database_owner`,
-        );
-        await db.query(`GRANT USAGE ON SCHEMA ${quote(schema)} TO PUBLIC`);
-      }
-    });
+    await time("Create schemas", () => createCanonicalSchemas(db));
     await time("Relocate objects in place", async () => {
       for (const row of objects) {
         try {
@@ -669,7 +896,7 @@ export async function move(
     await time("Create empty Preprod definitions", async () => {
       await db.query("SET LOCAL search_path = preprod, shared, public");
       // Legacy function bodies are preserved in this skeleton. Ticket 19 supplies
-      // the qualified bodies for the release after placement and before reopening.
+      // the qualified bodies, which this move applies after its gates in the same transaction.
       await db.query("SET LOCAL check_function_bodies = off");
       for (const [index, sql] of clone.entries()) {
         try {
@@ -700,17 +927,8 @@ export async function move(
       }
     });
 
-    for (const row of crossingKeys(catalog)) {
-      const ref = row.details.reference;
-      log(
-        `${destination(row)}.${row.table}.${row.name} → ${ref && (networkTables.has(ref.table) ? "mainnet" : "shared")}.${ref?.table} (undecided, native in rehearsal, DELETE ${ref?.onDelete}, UPDATE ${ref?.onUpdate})`,
-      );
-    }
-    await time(
-      "Ticket 54 crossing-key decision (pending)",
-      applyCrossingKeyDecision,
-    );
-    await time("Assert placement and gates before commit", async () => {
+    const placementStage = "Assert placement and gates before commit";
+    const written = await time(placementStage, async () => {
       const split = await readSplitCatalog(db);
       verifyInventory(
         split.filter((row) => row.schema !== "preprod"),
@@ -752,6 +970,7 @@ export async function move(
       const gates = [
         await taskPaymentClaimsGate(db, layouts.split),
         await taskEventTagsGate(db, layouts.split),
+        await sokoBotDelegationTagsGate(db, layouts.split),
         await sokoBotScheduleTagsGate(db, layouts.split),
         await historyJobTagsGate(db, layouts.split),
         await sokoBotCatchUpGate(db, layouts.split),
@@ -778,11 +997,36 @@ export async function move(
           failures.map(({ name, detail }) => `${name}: ${detail}`).join(" "),
         );
       }
-      // This value contains only an opaque hash and a generated UUID.
-      await db.query(
-        `COMMENT ON SCHEMA mainnet IS 'network-rehearsal-v1:${runId}:${markerChecksum(split)}'`,
+      const historyAfter = await time(
+        "Compare TASK History amounts on Mainnet's schema",
+        () => taskHistoryAmountsGate(db, layouts.split),
       );
-      await createRecord(db, { endpointDigest }, previous, runId);
+      if (!historyAfter.pass)
+        throw new RehearsalError(
+          `${historyAfter.name}: ${historyAfter.detail}`,
+        );
+      const bodies = await applyBodies(db, time, split);
+      const keys = await time("Rename Network cursor keys", () =>
+        renameCursorKeys(db),
+      );
+      const delta = { ...bodies, keys };
+      if (mode === "dry-run") log(renameCounts(keys.length));
+      const final = await time("Read final split catalog", () =>
+        readSplitCatalog(db),
+      );
+      await time("Assert Ticket 54 crossing keys", async () =>
+        applyCrossingKeyDecision(final),
+      );
+      const marker = `network-rehearsal-v1:${runId}:${markerChecksum(final)}`;
+      // This value contains only an opaque hash and a generated UUID.
+      await db.query(`COMMENT ON SCHEMA mainnet IS '${marker}'`);
+      const record = await createRecord(
+        db,
+        { endpointDigest },
+        previous,
+        runId,
+        delta,
+      );
       if (mode === "move" && gate) {
         const {
           rows: [transaction],
@@ -795,8 +1039,22 @@ export async function move(
           throw new RehearsalError(
             `Missing backend start time for transaction ${transaction.xid}.`,
           );
-        await gate({}, transaction.xid, transaction.started);
+        const functionChecksums = new Map(
+          publicCatalog(final.filter((row) => row.kind === "function")).map(
+            (row) => [qualified(row.schema, row.name), row.definitionChecksum],
+          ),
+        );
+        await gate({}, transaction.xid, transaction.started, functionChecksums);
       }
+      return { delta, record, marker };
+    });
+    await time("Check outcome before commit", async () => {
+      await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+      await checkOutcome(
+        db,
+        written,
+        legacyIndexes.map((index) => index.name),
+      );
     });
   });
 }

@@ -216,4 +216,28 @@ describe("useResizeObserver", () => {
 
     expect(() => renderToString(createElement(ServerProbe))).not.toThrow();
   });
+
+  it("resolves a getter target at effect time without running it during SSR", () => {
+    const getter = vi.fn(() => document.createElement("div"));
+    function ServerProbe() {
+      useResizeObserver(getter, () => {});
+      return createElement("div", null, "ok");
+    }
+
+    expect(() => renderToString(createElement(ServerProbe))).not.toThrow();
+    expect(getter).not.toHaveBeenCalled();
+
+    const element = document.createElement("div");
+    const getElement = () => element;
+    const onResize = vi.fn();
+    const { unmount } = renderHook(() =>
+      useResizeObserver(getElement, onResize, { immediate: true }),
+    );
+    expect(onResize).toHaveBeenCalledTimes(1);
+    expect(instances).toHaveLength(1);
+    expect(instances[0]?.observed).toEqual([element]);
+
+    unmount();
+    expect(instances[0]?.disconnected).toBe(true);
+  });
 });

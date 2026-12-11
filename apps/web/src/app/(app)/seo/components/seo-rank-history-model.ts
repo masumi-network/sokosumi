@@ -49,8 +49,8 @@ const DEVICE_ORDER: Record<string, number> = { mobile: 0, desktop: 1 };
 
 /**
  * The paid position reads of a keyword's rows, one series per device: rows of one device (a read and the same
- * keyword listed for another reason) share it. A failed read ("unavailable") is no point. A series of one read
- * repeats the position cell, so only a keyword with two days of reads has a history.
+ * keyword listed for another reason) share it. A failed read ("unavailable") is no point. By default a series
+ * of one read repeats the position cell, so only a keyword with two days of reads has a multi-day history.
  */
 export function seoRankHistory(
   rows: Keyword[],
@@ -59,6 +59,7 @@ export function seoRankHistory(
    * Default: UTC.
    */
   timeZone = "UTC",
+  options?: { includeSingleDay?: boolean },
 ): SeoRankSeries[] {
   const dayOf = dayIn(timeZone);
   const byDevice = new Map<
@@ -98,8 +99,20 @@ export function seoRankHistory(
         (DEVICE_ORDER[a.device ?? ""] ?? 2) -
         (DEVICE_ORDER[b.device ?? ""] ?? 2),
     );
-  // One day is no history, unless older checks exist and are not shown: the reader must see that note.
-  return series.some((item) => item.points.length > 1 || item.cut)
+  // One day is no multi-day history, unless older checks exist and are not shown: the reader must see that note.
+  return options?.includeSingleDay ||
+    series.some((item) => item.points.length > 1 || item.cut)
     ? series
     : [];
+}
+
+/**
+ * All paid position reads of a keyword's rows, one series per device, including single-check snapshots.
+ * A failed read ("unavailable") is omitted.
+ */
+export function seoRankSnapshots(
+  rows: Keyword[],
+  timeZone = "UTC",
+): SeoRankSeries[] {
+  return seoRankHistory(rows, timeZone, { includeSingleDay: true });
 }

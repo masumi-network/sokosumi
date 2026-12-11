@@ -4,7 +4,7 @@ import {
   VendorGrantStatus,
 } from "@sokosumi/database";
 import { Hono } from "hono";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EnvVariables } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
@@ -13,6 +13,7 @@ const {
   coworkerFindFirstMock,
   memberFindFirstMock,
   projectFindFirstMock,
+  queryRawMock,
   taskFindManyMock,
   taskFindFirstMock,
   taskScheduleOccurrenceCountMock,
@@ -25,6 +26,7 @@ const {
   coworkerFindFirstMock: vi.fn(),
   memberFindFirstMock: vi.fn(),
   projectFindFirstMock: vi.fn(),
+  queryRawMock: vi.fn(),
   taskFindManyMock: vi.fn(),
   taskFindFirstMock: vi.fn(),
   taskScheduleOccurrenceCountMock: vi.fn(),
@@ -129,6 +131,7 @@ vi.mock("@/middleware/workspace", () => ({
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    $queryRaw: queryRawMock,
     coworker: { findFirst: coworkerFindFirstMock },
     member: { findFirst: memberFindFirstMock },
     project: { findFirst: projectFindFirstMock },
@@ -150,7 +153,7 @@ vi.mock("./calendar/read-meetings", async (importOriginal) => ({
   searchOwnMeetings: searchOwnMeetingsMock,
 }));
 
-let workspacesRouter: Hono<EnvVariables>;
+const { default: workspacesRouter } = await import("./index");
 
 function createApp(authContext: AuthenticationContext) {
   const app = new Hono<EnvVariables>();
@@ -165,17 +168,13 @@ function createApp(authContext: AuthenticationContext) {
 }
 
 describe("GET /workspaces/calendar", () => {
-  beforeAll(async () => {
-    const module = await import("./index");
-    workspacesRouter = module.default;
-  });
-
   beforeEach(() => {
     vi.clearAllMocks();
     coworkerFindFirstMock.mockResolvedValue({ id: "coworker_123" });
     projectFindFirstMock.mockResolvedValue({
       id: "22222222-2222-7222-8222-222222222222",
     });
+    queryRawMock.mockResolvedValue([]);
     taskFindManyMock.mockResolvedValue([]);
     taskScheduleOccurrenceCountMock.mockResolvedValue(0);
     taskScheduleOccurrenceFindManyMock.mockResolvedValue([]);
@@ -405,10 +404,6 @@ describe("GET /workspaces/calendar/events", () => {
     organizationId: "org_123",
     role: "user",
   };
-
-  beforeAll(async () => {
-    workspacesRouter = (await import("./index")).default;
-  });
 
   beforeEach(() => {
     vi.clearAllMocks();

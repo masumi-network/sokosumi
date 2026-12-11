@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { type SeoResearchRow, seoResearchRows } from "./seo-advanced-model";
 import { SeoResearchStatus } from "./seo-audit-coverage";
 import { SeoDiscoveryActions } from "./seo-audit-discovery";
 import { pageSpeedSummary, SeoPageSpeed } from "./seo-page-speed";
@@ -55,11 +56,14 @@ function ResearchRow({
 export function SeoAuditResearch({
   workspace,
   discovery,
+  rows,
 }: {
   workspace: ProjectSeoWorkspace;
   discovery?: NonNullable<
     ProjectSeoWorkspace["auditSearchConsole"]
   >[number]["discovery"];
+  /** The rows to show: each Advanced sub tab shows the rows of its subject. All rows when left out. */
+  rows?: readonly SeoResearchRow[];
 }) {
   const t = useSeoResultTranslations("App.Seo");
   const audit = lastAuditResearch(workspace);
@@ -73,19 +77,19 @@ export function SeoAuditResearch({
       : null,
   );
   const site = workspace.siteEvidence;
-  const consoleItems = discovery
-    ? discovery.actions.length + discovery.changes.length
-    : 0;
-  if (!research?.length && !speed?.length && !site && !consoleItems)
+  const shown = seoResearchRows(workspace, discovery);
+  const show = (row: SeoResearchRow) =>
+    shown.has(row) && (!rows || rows.includes(row));
+  if (!(["checks", "speed", "site", "console"] as const).some(show))
     return null;
   const partial = research
     ?.flatMap((entry) => entry.stages)
     .find((stage) => stage.status === "partial");
   const dates = [
-    audit?.observedAt,
-    speed?.length ? full?.observedAt : null,
-    site?.observedAt,
-    consoleItems ? discovery?.checkedAt : null,
+    show("checks") ? audit?.observedAt : null,
+    show("speed") ? full?.observedAt : null,
+    show("site") ? site?.observedAt : null,
+    show("console") ? discovery?.checkedAt : null,
   ].flatMap((value) => (value ? [new Date(value).getTime()] : []));
   return (
     <SeoSection
@@ -101,7 +105,7 @@ export function SeoAuditResearch({
       }
     >
       <ul className={SEO_ROW_LIST_CLASS}>
-        {audit && research?.length ? (
+        {audit && research?.length && show("checks") ? (
           <ResearchRow
             icon={ClipboardList}
             title={t("research.checks")}
@@ -121,7 +125,7 @@ export function SeoAuditResearch({
             <SeoResearchStatus data={research} observedAt={audit.observedAt} />
           </ResearchRow>
         ) : null}
-        {full && speed?.length ? (
+        {full && speed?.length && show("speed") ? (
           <ResearchRow
             icon={Gauge}
             title={t("pageSpeed.title")}
@@ -130,7 +134,7 @@ export function SeoAuditResearch({
             <SeoPageSpeed embedded rows={speed} at={full.observedAt} />
           </ResearchRow>
         ) : null}
-        {site && (
+        {site && show("site") && (
           <ResearchRow
             icon={Link2}
             title={t("siteEvidence.heading")}
@@ -148,7 +152,7 @@ export function SeoAuditResearch({
             <SeoSiteEvidence embedded evidence={site} />
           </ResearchRow>
         )}
-        {discovery && consoleItems > 0 && (
+        {discovery && show("console") && (
           <ResearchRow
             icon={ListChecks}
             title={t("discovery.actionsHeading")}

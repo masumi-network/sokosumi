@@ -48,7 +48,7 @@ vi.mock("next-intl", async () => {
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: refreshMock }),
 }));
-vi.mock("@/hooks/effects/use-mobile", () => ({
+vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => isMobileMock(),
 }));
 vi.mock("@/lib/ably/calendar-realtime-bridge", () => ({

@@ -54,6 +54,7 @@ function seoEvidenceRows(
   report: ReturnType<typeof currentDiscoveryResult>,
   saved: ProjectSeoAction[],
   t: ReturnType<typeof useSeoResultTranslations<"App.Seo">>,
+  options?: { includePlaces?: boolean },
 ) {
   const rows: SeoEvidenceAction[] = [];
   const keyOf = (title: string, url?: string) =>
@@ -219,20 +220,22 @@ function seoEvidenceRows(
         strategy?.actions.indexOf(action) ?? -1,
       ),
     });
-  for (const place of places)
-    add(
-      place.task
-        ? t(`strategy.links.task.${place.task}`, { site: place.name })
-        : place.name,
-      place.action.place?.url ?? place.action.targets[0]?.url,
-      "suggestions",
-      [],
-      {
-        strategy: place.action,
-        place,
-        review: seoStrategyReview(strategy, place.index, place.targetUrl),
-      },
-    );
+  if (options?.includePlaces ?? true) {
+    for (const place of places)
+      add(
+        place.task
+          ? t(`strategy.links.task.${place.task}`, { site: place.name })
+          : place.name,
+        place.action.place?.url ?? place.action.targets[0]?.url,
+        "suggestions",
+        [],
+        {
+          strategy: place.action,
+          place,
+          review: seoStrategyReview(strategy, place.index, place.targetUrl),
+        },
+      );
+  }
   return rows;
 }
 
@@ -246,8 +249,9 @@ export function seoWorklistEvidence(
   saved: ProjectSeoAction[],
   t: ReturnType<typeof useSeoResultTranslations<"App.Seo">>,
   dismissals?: SeoReviewDismissals,
+  options?: { includePlaces?: boolean },
 ) {
-  const rows = seoEvidenceRows(workspace, report, saved, t);
+  const rows = seoEvidenceRows(workspace, report, saved, t, options);
   return dismissals
     ? rows.filter((row) => !(row.review && dismissals.has(row.review)))
     : rows;
@@ -263,8 +267,9 @@ export function seoDismissedEvidence(
   saved: ProjectSeoAction[],
   t: ReturnType<typeof useSeoResultTranslations<"App.Seo">>,
   dismissals: SeoReviewDismissals,
+  options?: { includePlaces?: boolean },
 ) {
-  return seoEvidenceRows(workspace, report, saved, t).filter(
+  return seoEvidenceRows(workspace, report, saved, t, options).filter(
     (row) => row.review && dismissals.has(row.review),
   );
 }

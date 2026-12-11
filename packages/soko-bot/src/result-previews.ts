@@ -40,9 +40,6 @@ export const CHAT_RESULT_REFERENCE_KINDS = [
   "project_selection",
 ] as const;
 
-export type ChatResultReferenceKind =
-  (typeof CHAT_RESULT_REFERENCE_KINDS)[number];
-
 export type ChatResultReference = z.infer<typeof chatResultReferenceSchema>;
 export const CHAT_RESULT_PREVIEW_LIMIT = 6;
 export const sokoBotPreviewResultInputSchema = z
@@ -137,6 +134,7 @@ export const ACTION_RESULT_CARD_KINDS: Readonly<
 
   // Hired Agent Jobs
   hire_agent: "job",
+  call_x402_resource: "job",
   provide_job_input: "job",
 
   // Connected integrations and MCP servers

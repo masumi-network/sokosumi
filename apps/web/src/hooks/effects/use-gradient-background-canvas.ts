@@ -5,7 +5,7 @@ import { type RefObject, useEffect } from "react";
 import {
   matchesMediaQuery,
   REDUCED_MOTION_MEDIA_QUERY,
-} from "@/hooks/effects/use-media-query";
+} from "@/hooks/use-media-query";
 import {
   applyGradientTokens,
   GRADIENT_GLSL,

@@ -1566,7 +1566,11 @@ describe("GitHub pull request reads", () => {
       query: "pull request merged list repository",
       limit: 50,
     });
-    expect(tools.map((entry) => entry.slug)).toEqual(pullRequestTools);
+    // Pinned first, then what the word-by-word search found.
+    expect(tools.map((entry) => entry.slug)).toEqual([
+      ...pullRequestTools,
+      "GITHUB_GENERATE_RELEASE_NOTES",
+    ]);
     expect(tools.every((entry) => entry.readOnly)).toBe(true);
   });
 
@@ -1617,6 +1621,32 @@ describe("GitHub pull request reads", () => {
     ]);
   });
 
+  it("searches word by word when no tool has every word of the query", async () => {
+    mocks.getRawComposioTools.mockImplementation((query: { search?: string }) =>
+      Promise.resolve(
+        query.search === "mark"
+          ? [tool("SLACK_SET_READ_CURSOR_IN_A_CONVERSATION")]
+          : query.search === "read"
+            ? [
+                tool("SLACK_FETCH_CONVERSATION_HISTORY"),
+                tool("SLACK_SET_READ_CURSOR_IN_A_CONVERSATION"),
+              ]
+            : [],
+      ),
+    );
+    const tools = await listIntegrationTools(
+      {
+        ...githubIntegration,
+        provider: { ...githubIntegration.provider, id: "slack" },
+      },
+      { query: "mark all as read", limit: 20 },
+    );
+    expect(tools.map((entry) => entry.slug)).toEqual([
+      "SLACK_SET_READ_CURSOR_IN_A_CONVERSATION",
+      "SLACK_FETCH_CONVERSATION_HISTORY",
+    ]);
+  });
+
   it("asks Composio only for the search when the query is about something else", async () => {
     mocks.getRawComposioTools.mockResolvedValue([]);
     await listIntegrationTools(githubIntegration, {
@@ -1634,7 +1664,11 @@ describe("GitHub pull request reads", () => {
       mocks.getRawComposioTools.mock.calls.map(([query]) => query),
     ).toEqual([
       { toolkits: ["github"], search: "create issue", limit: 20 },
+      { toolkits: ["github"], search: "create", limit: 20 },
+      { toolkits: ["github"], search: "issue", limit: 20 },
       { toolkits: ["slack"], search: "pull request", limit: 20 },
+      { toolkits: ["slack"], search: "pull", limit: 20 },
+      { toolkits: ["slack"], search: "request", limit: 20 },
     ]);
   });
 

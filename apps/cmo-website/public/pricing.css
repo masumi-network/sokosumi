@@ -124,14 +124,23 @@
   transition: background .12s ease, color .12s ease, border-color .12s ease;
 }
 
-.pr-toggle__btn:hover {
+.pr-toggle__btn:hover:not(:disabled) {
   color: var(--fg);
+}
+
+.pr-toggle__btn:active:not(:disabled) {
+  background: var(--press);
 }
 
 .pr-toggle__btn[aria-pressed="true"] {
   background: var(--card);
   color: var(--fg);
   border-color: var(--border);
+}
+
+.pr-toggle__btn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
 }
 
 .pr-toggle__btn:focus-visible {
@@ -373,20 +382,6 @@
   margin-top: 22px;
   width: 100%;
   text-decoration: none;
-}
-
-.cmo-btn--quiet {
-  box-shadow: none;
-  background: var(--card);
-}
-
-.cmo-btn--quiet:hover {
-  background: var(--hover);
-}
-
-.cmo-btn--quiet:active {
-  transform: translateY(1px);
-  background: var(--press);
 }
 
 /* Guarantee strip under plans */

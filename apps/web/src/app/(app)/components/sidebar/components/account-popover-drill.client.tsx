@@ -22,7 +22,10 @@ import {
   LEGAL_LINKS,
   type LegalLinkItem,
 } from "./account-menu-config";
-import { ACCOUNT_MENU_ROW_CLASS } from "./account-summary-labels";
+import {
+  ACCOUNT_MENU_ROW_CLASS,
+  ACCOUNT_MENU_ROWS_CLASS,
+} from "./account-summary-labels";
 import type { AccountPopoverPanel } from "./account-summary-types";
 import { getDeveloperNavItems } from "./developer-menu-config";
 
@@ -120,7 +123,8 @@ export function AccountPopoverDrill({
           variant="ghost"
           size="icon"
           onClick={() => onNavigatePanel(backPanel)}
-          className="text-muted-foreground hover:text-foreground shrink-0 md:size-8"
+          // Pulled out by its icon inset so the chevron sits on the rows' icon edge.
+          className="text-muted-foreground hover:text-foreground -ml-3 shrink-0 md:-ml-2 md:size-8"
           aria-label={tMenu("back")}
         >
           <ChevronLeft className="size-4" aria-hidden />
@@ -128,7 +132,7 @@ export function AccountPopoverDrill({
         <p className="min-w-0 flex-1 truncate text-sm font-medium">{title}</p>
       </div>
       <div className="bg-border h-px" />
-      <div className="space-y-1">
+      <div className={cn(ACCOUNT_MENU_ROWS_CLASS, "space-y-1")}>
         {panel.kind === "settings" ? (
           <>
             {getAccountNavItems({

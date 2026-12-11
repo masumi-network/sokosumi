@@ -10,6 +10,7 @@ import { convertCreditsToCents } from "@sokosumi/utils";
 import { ok } from "neverthrow";
 import { privateKeyToAccount } from "viem/accounts";
 import { type Mock, vi } from "vitest";
+import { readinessKey } from "@/lib/agent-catalog/readiness";
 
 export const ORIGIN = "https://example.com";
 export const SETUP_TIMEOUT = 60_000;
@@ -26,7 +27,7 @@ export const PAYER = privateKeyToAccount(`0x${"01".repeat(32)}`);
 export const ASKED = 2_000_000n;
 export const RESOURCE = "https://agent.example.com/api/research";
 export const ANSWER = JSON.stringify({ summary: "x402 answer" });
-export const READINESS_KEY = "x402-buy-side-readiness";
+export const READINESS_KEY = readinessKey("mainnet", "x402");
 
 export async function load() {
   delete (globalThis as { coreDatabase?: unknown }).coreDatabase;
@@ -109,7 +110,7 @@ export async function signed(request: unknown) {
     nonce,
   };
   return ok({
-    attemptId: "fixture-attempt",
+    attemptId: `fixture-attempt-${randomUUID()}`,
     payer: PAYER.address.toLowerCase(),
     caip2Network: CAIP2,
     asset: USDC,
@@ -292,8 +293,15 @@ export function createWorld(loaded: Loaded) {
       made.taskIds.push(task.id);
       return { taskId: task.id, token };
     },
-    /** A listed x402 Agent for RESOURCE, buy-side ready on Base USDC. */
-    async agent(pricingType: "FIXED" | "DYNAMIC" = "FIXED") {
+    /**
+     * A listed x402 Agent, buy-side ready on Base USDC. Its one source is for
+     * `resource`, or for every resource on its origin when null.
+     */
+    async agent(
+      pricingType: "FIXED" | "DYNAMIC" = "FIXED",
+      resource: string | null = RESOURCE,
+      x402ResourcesUrl = "https://agent.example.com/.well-known/x402",
+    ) {
       const kept = await prisma.syncMetadata.findUnique({
         where: { key: READINESS_KEY },
       });
@@ -340,7 +348,7 @@ export function createWorld(loaded: Loaded) {
           lastUptimeCheck: new Date(),
           uptimeCount: 1,
           uptimeCheckCount: 1,
-          x402ResourcesUrl: "https://agent.example.com/.well-known/x402",
+          x402ResourcesUrl,
           pricing: { create: { id: pricingId, pricingType: "UNKNOWN" } },
           paymentSources: {
             create: {
@@ -350,7 +358,7 @@ export function createWorld(loaded: Loaded) {
               scheme: "exact",
               payTo: PAY_TO,
               address: USDC,
-              resource: RESOURCE,
+              resource,
               pricingType,
               ...(pricingType === "FIXED" && {
                 amounts: {

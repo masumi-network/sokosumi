@@ -548,6 +548,38 @@ export async function sendInboxDraft(
   });
 }
 
+/**
+ * The message id of a draft in the owner's mailbox: search lists a draft by
+ * its message id, while sending needs the draft id. Null when the provider
+ * cannot say, or the draft is gone.
+ */
+export async function inboxDraftMessageId(
+  integration: ActiveIntegration,
+  draftId: string,
+): Promise<string | null> {
+  const slug = integration.provider.tools.getDraft;
+  if (!slug) return null;
+  const data = await execute(integration, slug, {
+    draft_id: draftId,
+    format: "minimal",
+  }).catch(() => null);
+  return draftMessageIdIn(data);
+}
+
+/** A draft's message id wherever the toolkit put it: `message.id` or `message_id`, possibly wrapped. */
+export function draftMessageIdIn(value: unknown, depth = 0): string | null {
+  if (!value || typeof value !== "object" || depth > 3) return null;
+  const direct =
+    str(pick(pick(value, "message"), "id")) ||
+    str(pick(value, "message_id", "messageId"));
+  if (direct) return direct;
+  for (const nested of Object.values(value as Record<string, unknown>)) {
+    const found = draftMessageIdIn(nested, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
 export async function fetchInboxMessages(
   integration: ActiveIntegration,
   options: {
@@ -840,6 +872,8 @@ export async function fetchCalendarEvents(
   }
   // A calendar is read inside the stand-up, meeting prep and briefings, not
   // by the hourly mail ingest, so the read itself records that it worked.
+  // Raw SQL leaves `updatedAt` untouched so read-meetings' cache key only
+  // invalidates on real connection or event writes.
   try {
     await stampCalendarRead(integration.id);
   } catch {
@@ -848,12 +882,13 @@ export async function fetchCalendarEvents(
   return events;
 }
 
-/**
- * Records a successful calendar read. Raw SQL so `updatedAt` stays put: the
- * Calendar's event cache keys on it, and a read is not a write.
- */
+/** Records a successful calendar read without touching `updatedAt`. */
 export async function stampCalendarRead(integrationId: string): Promise<void> {
-  await prisma.$executeRaw`UPDATE ${sharedTable("soko_bot_integration")} SET "lastIngestAt" = now() WHERE id = ${integrationId}::uuid`;
+  await prisma.$executeRaw`
+    UPDATE ${sharedTable("soko_bot_integration")}
+    SET "lastIngestAt" = NOW()
+    WHERE id = ${integrationId}::uuid
+  `;
 }
 
 /**

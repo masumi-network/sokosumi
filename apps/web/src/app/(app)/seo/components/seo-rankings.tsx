@@ -9,133 +9,150 @@ import {
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
 } from "@/components/ui/segmented-control-classes";
 import { cn } from "@/lib/utils";
-import { SeoCompetitors } from "./seo-competitors";
 import { SeoKeywordMap } from "./seo-keyword-map";
 import { seoOpenArticleIdeas } from "./seo-keyword-reach";
 import { workspaceKeywordGroups } from "./seo-keyword-rows-model";
-import { SeoKeywords } from "./seo-keywords";
-import { SeoMarkets } from "./seo-markets";
-import { SeoQueryFilter } from "./seo-query-filter";
-import { SeoShareOfVoice } from "./seo-share-of-voice";
 import {
-  SEO_RANKINGS_SECTIONS,
-  type SeoRankingsSection,
-  seoSectionClass,
-} from "./seo-shared";
+  activeSeasonalStatusByKeyword,
+  assessKeywordIdeas,
+  defaultIdeaFilter,
+  ideaFilterCounts,
+  offeredIdeaFilters,
+  SEO_IDEA_FILTERS,
+  type SeoIdeaFilter,
+} from "./seo-keyword-shortlist";
+import { SeoKeywords } from "./seo-keywords";
+import {
+  seasonalIdeaTiming,
+  useSeasonalClock,
+} from "./seo-seasonal-ideas-model";
+import type { SeoKeywordSection } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
- * The Rankings tab. Keywords, ideas and competitors one under the other are
- * three screens of rows, so a switch shows one list at a time.
+ * The Keywords tab. Tracked keywords and keyword ideas share a 2-option segmented switch with live counts.
+ * Tracked leads straight into the tracking table (no duplicate scatter chart), and Ideas pairs the opportunity
+ * map with the ideas list.
  */
 export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
   const groups = workspaceKeywordGroups(model.data);
   const filtered = workspaceKeywordGroups(model.data, model.filteredKeywords);
-  const ideas = groups.ideas.length + (model.data.seasonalIdeas?.length ?? 0);
-  // The section lives in the URL, so a shared link to sorted ideas opens on the ideas.
-  const [linked, setSection] = useQueryState(
-    "rankings",
-    parseAsStringLiteral(SEO_RANKINGS_SECTIONS),
+  const seasonalNow = useSeasonalClock(
+    Boolean(model.data.seasonalIdeas?.length),
   );
-  // Without a link, a list of ideas and no checked keyword opens on the ideas: the Keywords list is empty. The
-  // choice is made once, so tracking the first idea does not move the reader to Keywords.
-  const [opening] = useState<SeoRankingsSection>(() =>
-    ideas && !groups.checked.length ? "ideas" : "keywords",
+  const activeSeasonalCount = (model.data.seasonalIdeas ?? []).filter(
+    (item) => !seasonalIdeaTiming(item, seasonalNow).passed,
+  ).length;
+  const ideasTotal = groups.ideas.length + activeSeasonalCount;
+
+  const linked = model.filters.keywords;
+  const setSection = (id: SeoKeywordSection) =>
+    void model.setFilters({ tab: "keywords", keywords: id });
+  const [opening] = useState<SeoKeywordSection>(() =>
+    ideasTotal && !groups.checked.length ? "ideas" : "tracked",
   );
   const chosen = linked ?? opening;
-  const sections: { id: SeoRankingsSection; label: string }[] = [
-    { id: "keywords", label: t("keywords.title") },
-    ...(ideas
-      ? [{ id: "ideas" as const, label: t("keywords.ideas.short") }]
+  const sections: {
+    id: SeoKeywordSection;
+    label: string;
+    count: number;
+  }[] = [
+    {
+      id: "tracked",
+      label: t("keywords.trackedTab"),
+      count: groups.checked.length,
+    },
+    ...(ideasTotal
+      ? [
+          {
+            id: "ideas" as const,
+            label: t("keywords.ideas.short"),
+            count: ideasTotal,
+          },
+        ]
       : []),
-    { id: "competitors", label: t("competitors.title") },
   ];
-  // The last idea can leave the list while it shows: then the keywords show, not an empty tab.
-  const section = sections.some(({ id }) => id === chosen)
-    ? chosen
-    : "keywords";
+  const section = sections.some(({ id }) => id === chosen) ? chosen : "tracked";
+
+  // Lifted Ideas bucket filter so Opportunity map and Ideas table stay in sync (defaulting to Recommended when split).
+  const [ideaFilterParam, setIdeaFilterParam] = useQueryState(
+    "ideasFilter",
+    parseAsStringLiteral(SEO_IDEA_FILTERS).withOptions({ history: "push" }),
+  );
+  const seasonalKeywords = new Set(
+    activeSeasonalStatusByKeyword(model.data.seasonalIdeas, seasonalNow).keys(),
+  );
+  const filteredIdeaAssessments = assessKeywordIdeas(
+    filtered.ideas,
+    seasonalKeywords,
+  );
+  const filteredIdeaCounts = ideaFilterCounts(
+    filtered.ideas,
+    filteredIdeaAssessments,
+  );
+  const offeredIdeas = offeredIdeaFilters(filteredIdeaCounts);
+  const activeIdeaFilter: SeoIdeaFilter =
+    ideaFilterParam && offeredIdeas.includes(ideaFilterParam)
+      ? ideaFilterParam
+      : defaultIdeaFilter(filteredIdeaCounts);
+
   return (
-    <div className="stagger min-w-0 space-y-6">
-      {/* The switch and the filter of its list share one line; on a phone the filter is the line under it. */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        {/* One control with three parts: three framed buttons read as three things. The look is the app's
-            segmented control; the parts stay buttons with a pressed state, so a hidden list is not a hidden panel. */}
+    <div className="stagger min-w-0 space-y-6 pb-20">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <fieldset
           className={cn(
             SEGMENTED_CONTROL_CLASS_NAME,
-            "max-sm:flex max-sm:w-full",
+            "min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
           )}
         >
-          <legend className="sr-only">{t("tabs.rankings")}</legend>
-          {sections.map(({ id, label }) => (
+          <legend className="sr-only">{t("tabs.keywords")}</legend>
+          {sections.map(({ id, label, count }) => (
             <button
               key={id}
               type="button"
               aria-pressed={section === id}
               data-state={section === id ? "on" : "off"}
-              // 40 px for a finger on a phone, as the other controls of the tab.
               className={cn(
                 SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                "max-sm:h-10 sm:flex-none sm:px-4",
+                "max-sm:h-10 max-sm:gap-1 max-sm:px-2 sm:flex-none sm:px-4",
               )}
               onClick={() => setSection(id)}
             >
-              {label}
+              <span>{label}</span>
+              {count > 0 ? (
+                <span
+                  aria-hidden
+                  className="text-muted-foreground text-xs tabular-nums"
+                >
+                  {count}
+                </span>
+              ) : null}
             </button>
           ))}
         </fieldset>
-        {/* One filter for keywords and ideas: the lists show a keyword once, so it counts keywords, not device rows. */}
-        <div
-          className={cn(
-            "w-full empty:hidden sm:ms-auto sm:w-72",
-            seoSectionClass(section !== "competitors"),
-          )}
-        >
-          <SeoQueryFilter
-            model={model}
-            // The list in view decides: 16 keywords need no filter box, 71 ideas do.
-            rows={section === "ideas" ? ideas : groups.checked.length}
-          />
-        </div>
       </div>
-      {/* Over the list, the map of the list in view: which keywords are worth the work, at one look (owner,
-          after pass 59). The competitors list has no use for the map. */}
-      {section === "ideas" && (
+
+      {/* Ideas subtab passes all filtered ideas so the Opportunity map can compare recommended vs. all ideas. */}
+      {section === "ideas" && filtered.ideas.length > 0 && (
         <SeoKeywordMap
           key="ideas"
           model={model}
           groups={{ checked: [], ideas: filtered.ideas }}
+          hideTable
         />
       )}
-      {section === "keywords" && (
-        <SeoKeywordMap
-          key="keywords"
-          model={model}
-          groups={{ checked: filtered.checked, ideas: [] }}
-        />
-      )}
+
       <SeoKeywords
         model={model}
-        section={section}
-        // The article ideas sit under the Keywords list: it shows first, so the fold can take the focus.
+        section={section === "ideas" ? "ideas" : "keywords"}
+        ideaFilter={activeIdeaFilter}
+        onIdeaFilterChange={(next) => void setIdeaFilterParam(next)}
         onArticleIdeas={() => {
-          flushSync(() => setSection("keywords"));
+          flushSync(() => setSection("tracked"));
           seoOpenArticleIdeas();
         }}
       />
-      <div
-        className={cn("space-y-6", seoSectionClass(section === "competitors"))}
-      >
-        <SeoCompetitors model={model} />
-        {/* The site against its confirmed competitors over the tracked keywords: no use on the list of ideas. */}
-        {section === "competitors" && (
-          <SeoShareOfVoice shareOfVoice={model.data.shareOfVoice} />
-        )}
-      </div>
-      {section === "competitors" && (
-        <SeoMarkets data={model.data} pageId={model.filters.pageId} />
-      )}
     </div>
   );
 }

@@ -11,6 +11,7 @@ const {
   trendAccountFindMany,
   trendAccountUpdateMany,
   trendAccountUpdate,
+  trendAccountNicheFindFirst,
   trendPostUpsert,
   trendPostFindMany,
   trendPostUpdate,
@@ -21,6 +22,7 @@ const {
   trendAccountFindMany: vi.fn(),
   trendAccountUpdateMany: vi.fn(),
   trendAccountUpdate: vi.fn(),
+  trendAccountNicheFindFirst: vi.fn(),
   trendPostUpsert: vi.fn(),
   trendPostFindMany: vi.fn(),
   trendPostUpdate: vi.fn(),
@@ -35,6 +37,9 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: trendAccountFindMany,
       updateMany: trendAccountUpdateMany,
       update: trendAccountUpdate,
+    },
+    trendAccountNiche: {
+      findFirst: trendAccountNicheFindFirst,
     },
     trendPost: {
       upsert: trendPostUpsert,

@@ -473,3 +473,86 @@ it("names each recommendation as Core does, and moves a dismissed one from the l
     places: false,
   });
 });
+
+it("omits promotion places from active and dismissed evidence when includePlaces is false", () => {
+  const data = seoTestWorkspace();
+  data.strategy = {
+    ...seoTestStrategy(),
+    observationId: "strategy-observation",
+    actions: [
+      {
+        kind: "promote",
+        title: "Post in r/macapps",
+        why: "Threads ask for it.",
+        expectedEffect: "Links.",
+        effort: "low",
+        limit: null,
+        place: {
+          name: "r/macapps",
+          url: "https://www.reddit.com/r/macapps/",
+          form: "post",
+        },
+        targets: [],
+      },
+      {
+        kind: "get listed",
+        title: "Ask to be added to lists",
+        why: "Lists exist.",
+        expectedEffect: "Listed.",
+        effort: "medium",
+        limit: null,
+        targets: [
+          {
+            url: "https://lists.example/best",
+            title: "Best Mac apps",
+            type: "listicle",
+            serps: 2,
+            state: "not mentioned",
+          },
+        ],
+      },
+      {
+        kind: "new page",
+        title: "Write a comparison page",
+        why: "People search it.",
+        expectedEffect: "Traffic.",
+        effort: "high",
+        limit: null,
+        targets: [],
+      },
+    ],
+  };
+  const dismissals = seoReviewDismissals({
+    reviewDismissals: [
+      {
+        kind: "strategy_action",
+        observationId: "strategy-observation",
+        targetId: JSON.stringify([1, "https://lists.example/best"]),
+      },
+      {
+        kind: "strategy_action",
+        observationId: "strategy-observation",
+        targetId: "2",
+      },
+    ],
+  });
+  // Default (includePlaces: true) returns both places and non-place strategy actions.
+  expect(
+    seoWorklistEvidence(data, undefined, [], t).map((row) => row.title),
+  ).toEqual([
+    "Write a comparison page",
+    "Post in r/macapps",
+    "Ask lists.example to list the product",
+  ]);
+  // With includePlaces: false, places are owned by Promotion and excluded from Fixes worklist.
+  expect(
+    seoWorklistEvidence(data, undefined, [], t, undefined, {
+      includePlaces: false,
+    }).map((row) => row.title),
+  ).toEqual(["Write a comparison page"]);
+  expect(
+    seoDismissedEvidence(data, undefined, [], t, dismissals, {
+      includePlaces: false,
+    }).map((row) => row.title),
+  ).toEqual(["Write a comparison page"]);
+});

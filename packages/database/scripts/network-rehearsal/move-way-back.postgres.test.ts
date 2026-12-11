@@ -1,8 +1,9 @@
-import { randomBytes, randomInt, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "pg";
+import { v7 as uuidv7 } from "uuid";
 import {
   afterAll,
   afterEach,
@@ -12,18 +13,39 @@ import {
   it,
   vi,
 } from "vitest";
+import { createPrismaClient } from "../../src/client.js";
+import { createSqlTables, PUBLIC_LAYOUT } from "../../src/sql-tables.js";
+import {
+  cursorSnapshot,
+  expectedCursorMove,
+  seedCursorKeys,
+} from "./__tests__/__fixtures__/cursor-keys.js";
+import {
+  interruptionCauses,
+  lockTableRows,
+  pidOf,
+  type RecordedLockObservation,
+  samplerPolled,
+  until,
+} from "./__tests__/__fixtures__/interruptions.js";
+import {
+  publicDefinitions,
+  savedDelta,
+  splitFunctions,
+} from "./__tests__/__fixtures__/trigger-delta.js";
 import {
   digest,
   qualified,
   quote,
   RehearsalError,
-  readCatalog,
   userSchemas,
 } from "./catalog.js";
 import { layouts, ledger } from "./checks.js";
+import { crossingKeyManifest } from "./crossing-keys.js";
 import { rehearsalDestination } from "./destination.js";
-import { crossingKeys, move } from "./move.js";
-import { placementSchemas } from "./placement.js";
+import { networkCursorKeys } from "./keys.js";
+import { move, recordTiming } from "./move.js";
+import { lockSchemas, placementSchemas } from "./placement.js";
 import { placementRecord, readPlacement } from "./record.js";
 import { guardedUrl, type Move, rehearse, reportError } from "./runner.js";
 
@@ -50,7 +72,9 @@ describe.skipIf(!databaseUrl)(
     let base: URL;
     let admin: Client;
     let output: string;
-    let expectedCrossingKeys: (readonly [string, string[], string])[];
+    const expectedCrossingKeys = crossingKeyManifest.map(
+      (key) => [key.child, key.sourceColumns, key.parent] as const,
+    );
 
     function url(database: string, user?: string) {
       const result = new URL(base);
@@ -158,18 +182,11 @@ describe.skipIf(!databaseUrl)(
         END $$;
         RESET search_path;
       `);
-          // Trigger functions keep the write's effect, so the forward run's
-          // write probes pass (as in runner.postgres.test.ts).
-          const { rows } = await db.query<{ fn: string }>(
-            `SELECT DISTINCT t.tgfoid::regprocedure::text AS fn
-           FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
-           WHERE NOT t.tgisinternal AND c.relnamespace = 'public'::regnamespace
-             AND t.tgname <> 'soko_bot_admin_action_append_only'`,
+          await db.query(
+            `GRANT MAINTAIN ON pg_catalog.pg_event_trigger TO ${quote(owner)}`,
           );
-          for (const { fn } of rows) {
-            await db.query(`CREATE OR REPLACE FUNCTION ${fn} RETURNS trigger LANGUAGE plpgsql
-            AS $$ BEGIN IF TG_OP = 'DELETE' THEN RETURN OLD; END IF; RETURN NEW; END $$`);
-          }
+          // The forward write probes exercise the migrated functions after the
+          // move installs their bodies for the split schemas.
           // Everything the migrations created belongs to the owner, as on a
           // hosted database. Extensions stay the superuser's.
           await db.query(
@@ -185,18 +202,6 @@ describe.skipIf(!databaseUrl)(
               `'${owner}'`,
             ),
           );
-          await db.query("BEGIN");
-          expectedCrossingKeys = crossingKeys(
-            await readCatalog(db, ["public"]),
-          ).map(
-            ({ table, details }) =>
-              [
-                table,
-                details.reference?.sourceColumns ?? [],
-                details.reference?.table ?? "",
-              ] as const,
-          );
-          await db.query("ROLLBACK");
         },
         true,
       );
@@ -904,6 +909,185 @@ describe.skipIf(!databaseUrl)(
       return { database, source };
     }
 
+    it("rolls back the forward when the owner cannot lock the event-trigger catalog", async () => {
+      const database = await copy("without_catalog_maintain");
+      await within(
+        database,
+        (db) =>
+          db.query(
+            `REVOKE MAINTAIN ON pg_catalog.pg_event_trigger FROM ${quote(owner)}`,
+          ),
+        true,
+      );
+      const baseline = await attemptRecord(database, undefined, layouts.public);
+      expect(await execute("run", database)).toBe(1);
+      expect(await report(database, "report.md")).toContain(
+        "Check event triggers: operation failed [42501]",
+      );
+      expect(await within(database, userSchemas)).toEqual(["public"]);
+      expect(await recordRelations(database)).toEqual([]);
+      expect(await attemptRecord(database, undefined, layouts.public)).toEqual(
+        baseline,
+      );
+    });
+
+    it.each([
+      "partial delta",
+      "changed function",
+      "recreated index",
+      "duplicate jobs",
+    ])(
+      "preserves the committed split when it finds %s",
+      async (kind) => {
+        const { database } = await moved(kind.replaceAll(" ", "_"));
+        const table = qualified(placementRecord.schema, placementRecord.name);
+        await within(database, async (db) => {
+          const delta = await savedDelta(db);
+          if (kind === "partial delta") {
+            const index = delta.functions.findIndex(
+              (fn) => fn.schema === "shared",
+            );
+            expect(index).toBeGreaterThanOrEqual(0);
+            await db.query(
+              `UPDATE ${table} SET payload=payload #- ARRAY['delta','functions',$1]`,
+              [String(index)],
+            );
+          } else if (kind === "changed function") {
+            await db.query(`CREATE OR REPLACE FUNCTION shared.reject_soko_bot_admin_action_mutation()
+              RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END $$`);
+          } else if (kind === "recreated index") {
+            const i = delta.indexes.find((i) => i.table === "history")!;
+            await db.query(
+              `CREATE INDEX ${quote(i.name)} ON shared.history(network)`,
+            );
+          } else {
+            const result = await db.query(
+              `INSERT INTO shared.history (id,kind,"entityId",network,title,status,"sortAt")
+              SELECT $1,kind,"entityId",'preprod',title,status,"sortAt" FROM shared.history
+              WHERE kind='JOB' AND network='mainnet' AND "entityId"='fixture-job'`,
+              [uuidv7()],
+            );
+            expect(result.rowCount).toBe(1);
+          }
+        });
+        const beforeAttempt = await attemptRecord(database);
+        const observed = hooked({});
+        expect(await execute("rollback", database, observed.runMove)).toBe(1);
+        expect(await within(database, userSchemas)).toEqual(split);
+        expect(await attemptRecord(database)).toEqual(beforeAttempt);
+        expect(await report(database)).toContain("## Way back: FAIL");
+        if (kind === "changed function" || kind === "recreated index") {
+          expect(observed.calls.stages).toContain("Check move marker");
+          expect(observed.calls.stages).not.toContain(
+            "Remove placement record",
+          );
+        }
+      },
+      30_000,
+    );
+
+    it("restores every recorded definition before reading the row gate", async () => {
+      const database = await copy("restore_catalog");
+      const baseline = await within(database, publicDefinitions, true);
+      expect(await execute("run", database)).toBe(0);
+      const delta = await within(database, savedDelta, true);
+      const settings = async (db: Client) =>
+        (
+          await db.query(
+            "SELECT current_setting('search_path'), current_setting('quote_all_identifiers') AS quoting, current_setting('check_function_bodies') AS checking",
+          )
+        ).rows[0];
+      let priorSettings: unknown;
+      let restoredSplit = false;
+      let restoredPublic = false;
+      const inspect = hooked({
+        "Restore function bodies and indexes": async (db) => {
+          priorSettings = await settings(db);
+        },
+        "Assert Ticket 54 reversal gates": async (db) => {
+          expect(await settings(db)).toEqual(priorSettings);
+          await db.query("SAVEPOINT verify_restored");
+          await db.query(
+            `SET LOCAL search_path TO ${delta.path.map(quote).join(", ")}`,
+          );
+          for (const schema of ["shared", "mainnet"]) {
+            const live = await splitFunctions(db, schema);
+            const recorded = delta.functions.filter(
+              (fn) => fn.schema === schema,
+            );
+            expect(live.map((fn) => fn.signature).sort()).toEqual(
+              recorded.map((fn) => fn.signature).sort(),
+            );
+            for (const fn of recorded) {
+              const definition = live.find(
+                (row) => row.signature === fn.signature,
+              )?.definition;
+              expect(definition).toEqual(
+                fn.previous?.replace(
+                  "CREATE OR REPLACE FUNCTION ",
+                  `CREATE OR REPLACE FUNCTION ${schema}.`,
+                ),
+              );
+            }
+          }
+          await db.query(
+            "ROLLBACK TO verify_restored; RELEASE verify_restored",
+          );
+          restoredSplit = true;
+        },
+        "Read recorded rows": async (db) => {
+          expect(await publicDefinitions(db)).toEqual(baseline);
+          restoredPublic = true;
+        },
+      });
+      expect(await execute("rollback", database, inspect.runMove)).toBe(0);
+      expect({ restoredSplit, restoredPublic }).toEqual({
+        restoredSplit: true,
+        restoredPublic: true,
+      });
+    }, 30_000);
+
+    it("bounds the reported lock window by the elapsed reversal and its longest stage", async () => {
+      const { database } = await moved("lock_window");
+      let lockStart: number | undefined;
+      let lockEnd: number | undefined;
+      let longest = 0;
+      let depth = 0;
+      let nested = false;
+      const observe: Move = (db, measure, ...args) =>
+        move(
+          db,
+          async (stage, run) => {
+            const start = performance.now();
+            if (stage === "Lock split layout") lockStart = start;
+            if (lockStart === undefined || lockEnd !== undefined)
+              return measure(stage, run);
+            nested ||= depth > 0;
+            depth++;
+            try {
+              return await measure(stage, run);
+            } finally {
+              depth--;
+              const end = performance.now();
+              longest = Math.max(longest, end - start);
+              if (stage === "Commit") lockEnd = end;
+            }
+          },
+          ...args,
+        );
+      expect(await execute("rollback", database, observe)).toBe(0);
+      expect(nested).toBe(true);
+      expect(lockEnd).toBeDefined();
+      const seconds = (await report(database)).match(
+        /Lock window [^\n]*?: ([\d.]+) s/,
+      );
+      const milliseconds = Math.round(Number(seconds?.[1]) * 1000);
+      expect(milliseconds).toBeGreaterThanOrEqual(Math.round(longest));
+      expect(milliseconds).toBeLessThanOrEqual(
+        Math.round(lockEnd! - lockStart!),
+      );
+    }, 30_000);
+
     /** Starts a statement and reports whether it waits for a lock. */
     async function queued(other: Client, sql: string) {
       const {
@@ -1401,79 +1585,192 @@ describe.skipIf(!databaseUrl)(
       }
     }, 30_000);
 
-    const pidOf = async (db: Client) =>
-      (await db.query<{ pid: number }>("SELECT pg_backend_pid() AS pid"))
-        .rows[0].pid;
+    const { causes, gone, cancel } = interruptionCauses(() => admin, within);
 
-    async function until(observed: () => Promise<boolean>) {
-      const start = performance.now();
-      while (!(await observed())) {
-        if (performance.now() - start > 10_000)
-          throw Error("Server barrier timed out");
-      }
-    }
-
-    const gone = (pid: number) =>
-      until(
-        async () =>
-          !(
-            await admin.query("SELECT FROM pg_stat_activity WHERE pid = $1", [
-              pid,
-            ])
-          ).rowCount,
-      );
-
-    async function cancel(db: Client) {
-      const pid = await pidOf(db);
-      const sleeping = db.query("SELECT pg_catalog.pg_sleep(60)").then(
-        () => null,
-        (error: unknown) => error,
-      );
-      await until(async () =>
-        Boolean(
-          (
-            await admin.query(
-              "SELECT FROM pg_stat_activity WHERE pid = $1 AND wait_event = 'PgSleep'",
-              [pid],
-            )
-          ).rowCount,
-        ),
-      );
-      await admin.query("SELECT pg_cancel_backend($1)", [pid]);
-      throw await sleeping;
-    }
-
-    const causes = {
-      async kill(db: Client, stage: string) {
-        const pid = await pidOf(db);
-        await admin.query("SELECT pg_terminate_backend($1)", [pid]);
-        await gone(pid);
-        if (stage === "Ticket 54 reversal (pending)")
-          await db.query("SELECT 1");
-      },
-      cancel,
-      async lock_timeout(db: Client) {
-        const key = randomInt(1, 0x7fffffff);
-        // Advisory locks belong to the database in which they were taken.
-        const holder = await session(db.database!);
+    it.each(["run", "rollback"] as const)(
+      "rejects cursor writes waiting for the %s to commit",
+      async (mode) => {
+        const database = await copy(`cursor_wait_${mode}`);
+        const original = await within(database, async (db) => {
+          await seedCursorKeys(db, networkCursorKeys);
+          return cursorSnapshot(db, "public");
+        });
+        const forward = mode === "run";
+        if (!forward) expect(await execute("run", database)).toBe(0);
+        const schema = forward ? "public" : "shared";
+        const destination = forward ? "shared" : "public";
+        const key = forward
+          ? networkCursorKeys[0]
+          : `mainnet:${networkCursorKeys[0]}`;
+        const table = createSqlTables(
+          forward
+            ? PUBLIC_LAYOUT
+            : {
+                shared: "shared",
+                mainnet: "mainnet",
+                preprod: "preprod",
+                preprodOn: true,
+              },
+        ).sharedTable("sync_metadata").text;
+        const prisma = createPrismaClient(url(database, owner), { schema });
+        const prepared = await session(database);
+        const simple = await session(database);
+        const observer = await session(database);
+        const relation = (
+          await observer.query("SELECT $1::regclass::oid AS oid", [table])
+        ).rows[0].oid;
+        const data = { cursorId: randomUUID(), lastSyncedAt: new Date() };
+        const statement = {
+          name: "held_cursor_write",
+          text: `WITH held AS (SELECT 1 WHERE $1::boolean), changed AS (
+            INSERT INTO ${table} (id, key, "cursorId", "lastSyncedAt", "updatedAt")
+            SELECT $2, $3, $4, now(), now() FROM held
+            ON CONFLICT (key) DO UPDATE SET "cursorId" = EXCLUDED."cursorId",
+              "lastSyncedAt" = EXCLUDED."lastSyncedAt", "updatedAt" = EXCLUDED."updatedAt")
+            SELECT EXISTS (SELECT FROM held)`,
+        };
+        const values = [uuidv7(), key, data.cursorId];
+        let outcomes: Promise<boolean[]> | undefined;
         try {
-          await holder.query("SELECT pg_advisory_lock($1)", [key]);
-          await db.query("SET lock_timeout = '10ms'");
-          await db.query("SELECT pg_advisory_xact_lock($1)", [key]);
+          await prepared.query({ ...statement, values: [false, ...values] });
+          expect(await prisma.syncMetadata.count({ where: { key } })).toBe(1);
+          const withWaiters: Move = (
+            db,
+            time,
+            direction,
+            log,
+            id,
+            endpoint,
+            gate,
+          ) =>
+            move(db, time, direction, log, id, endpoint, async (...args) => {
+              await gate!(...args);
+              const writes = [
+                prisma.syncMetadata.upsert({
+                  where: { key },
+                  create: { key, ...data },
+                  update: data,
+                }),
+                prisma.syncMetadata.updateMany({ where: { key }, data }),
+                prepared.query({ ...statement, values: [true, ...values] }),
+                simple.query(`UPDATE ${table} SET "cursorId" = NULL`),
+              ];
+              outcomes = Promise.all(
+                writes.map(async (write) => {
+                  try {
+                    await write;
+                    return true;
+                  } catch {
+                    return false;
+                  }
+                }),
+              );
+              await until(
+                async () =>
+                  (
+                    await observer.query(
+                      "SELECT FROM pg_locks WHERE relation = $1 AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+                      [relation],
+                    )
+                  ).rowCount === writes.length,
+              );
+            });
+          const exit = await execute(mode, database, withWaiters);
+          expect(await outcomes).toEqual([false, false, false, false]);
+          expect(exit).toBe(0);
+          expect(
+            (
+              await observer.query("SELECT to_regclass($1) IS NULL AS gone", [
+                table,
+              ])
+            ).rows[0].gone,
+          ).toBe(true);
+          const expected = forward
+            ? expectedCursorMove(original, networkCursorKeys).rows
+            : original;
+          expect(
+            JSON.stringify(await cursorSnapshot(observer, destination)) ===
+              JSON.stringify(expected),
+          ).toBe(true);
         } finally {
-          await close(holder);
+          await outcomes;
+          await prisma.$disconnect();
         }
       },
-      async session_timeout(db: Client, stage: string) {
-        const pid = await pidOf(db);
-        await db.query(
-          "SET idle_in_transaction_session_timeout = '10ms'; SET idle_session_timeout = '10ms'",
-        );
-        await gone(pid);
-        if (stage === "Ticket 54 reversal (pending)")
-          await db.query("SELECT 1");
+      30_000,
+    );
+
+    it.each([
+      "advanced",
+      "missing",
+      "reverse target",
+      "unrecorded",
+      "before digest",
+    ] as const)(
+      "keeps the split layout and record when a cursor is %s",
+      async (kind) => {
+        const database = await copy(`cursor_${kind.replaceAll(" ", "_")}`);
+        const { present } = await within(database, seedCursorKeys);
+        const source = await record(database);
+        expect(await execute("run", database)).toBe(0);
+        const from = present[0];
+        const to = `mainnet:${from}`;
+        const table = qualified(placementRecord.schema, placementRecord.name);
+        await within(database, async (db) => {
+          const keys = (await savedDelta(db)).keys;
+          const index = keys.findIndex((entry) => entry.from === from);
+          expect(index).toBeGreaterThanOrEqual(0);
+          switch (kind) {
+            case "advanced":
+              await db.query(
+                'UPDATE shared.sync_metadata SET "cursorId"=gen_random_uuid()::text WHERE key=$1',
+                [to],
+              );
+              break;
+            case "missing":
+              await db.query("DELETE FROM shared.sync_metadata WHERE key=$1", [
+                to,
+              ]);
+              break;
+            case "reverse target":
+              await db.query(
+                `INSERT INTO shared.sync_metadata (id,key,"updatedAt","lastSyncedAt")
+                VALUES (gen_random_uuid(),$1,now(),now())`,
+                [from],
+              );
+              break;
+            case "unrecorded":
+              await db.query(
+                `UPDATE ${table} SET payload=payload #- $1::text[]`,
+                [["delta", "keys", String(index)]],
+              );
+              break;
+            case "before digest":
+              await db.query(
+                `UPDATE ${table} SET payload=jsonb_set(payload,$1::text[],to_jsonb($2::text))`,
+                [["delta", "keys", String(index), "before"], "0".repeat(32)],
+              );
+              break;
+          }
+        });
+        const before = await attemptRecord(database);
+        const exit = await execute("rollback", database);
+        const text = await report(database);
+        expect(exit).toBe(1);
+        expect(await within(database, userSchemas)).toEqual(split);
+        await assertOutcome(database, source, before, exit, text);
+        const reason = {
+          advanced: `Recorded Network cursor missing or changed: ${to}`,
+          missing: `Recorded Network cursor missing or changed: ${to}`,
+          "reverse target": from,
+          unrecorded:
+            'Gate: recorded rows differ before COMMIT in "public"."sync_metadata"',
+          "before digest": `Restored Network cursor differs: ${from}`,
+        };
+        expect(text).toContain(reason[kind]);
       },
-    };
+      30_000,
+    );
 
     type Source = Awaited<ReturnType<typeof record>>;
 
@@ -1652,6 +1949,7 @@ describe.skipIf(!databaseUrl)(
           "rollback-report.md",
           "catalog.rollback.json",
           "metrics.rollback.json",
+          "locks.rollback.json",
         ])
           await rm(join(output, database, file), { force: true });
       }
@@ -1780,10 +2078,25 @@ describe.skipIf(!databaseUrl)(
       30_000,
     );
 
+    async function installJobRowWrite(database: string) {
+      await within(
+        database,
+        (db) =>
+          db.query(`
+          CREATE FUNCTION information_schema.fixture_write_job(value text) RETURNS void
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog SET session_replication_role = replica
+          AS $$ BEGIN
+            UPDATE public."Job" SET name = value WHERE id = 'fixture-job' AND name IS DISTINCT FROM value;
+          END $$`),
+        true,
+      );
+    }
+
     it.each(["enabled", "unvalidated"] as const)(
       "accounts for moved rows written during DDL (%s)",
       async (mode) => {
         const { database, source } = await moved(`ddl_rows_${mode}`);
+        await installJobRowWrite(database);
         await within(
           database,
           (db) =>
@@ -1791,7 +2104,7 @@ describe.skipIf(!databaseUrl)(
           CREATE FUNCTION information_schema.fixture_ddl_row() RETURNS event_trigger LANGUAGE plpgsql
           AS $$ BEGIN
             IF to_regclass('public."Job"') IS NOT NULL THEN
-              UPDATE public."Job" SET name = 'DDL fixture' WHERE id = 'fixture-job' AND name IS DISTINCT FROM 'DDL fixture';
+              PERFORM information_schema.fixture_write_job('DDL fixture');
             END IF;
           END $$;
           CREATE EVENT TRIGGER fixture_ddl_row ON ddl_command_end WHEN TAG IN ('ALTER TABLE')
@@ -1980,6 +2293,7 @@ describe.skipIf(!databaseUrl)(
         } else if (
           cellName === "row written after its table was read by the gate"
         ) {
+          await installJobRowWrite(database);
           run = (db, time, ...rest) =>
             move(
               new Proxy(db, {
@@ -1993,7 +2307,7 @@ describe.skipIf(!databaseUrl)(
                       sql.includes('ONLY "public"."Job"')
                     )
                       await db.query(
-                        `UPDATE public."Job" SET name = 'after gate read' WHERE id = 'fixture-job'`,
+                        `SELECT information_schema.fixture_write_job('after gate read')`,
                       );
                     return result;
                   };
@@ -2168,7 +2482,20 @@ describe.skipIf(!databaseUrl)(
       expect(await report(database, "rollback-report.2.md")).toContain(
         "## Way back: PASS",
       );
+      expect(await report(database, "rollback-report.2.md")).toContain(
+        "`locks.rollback.2.json`",
+      );
       expect(await report(database)).toBe(text);
+      expect(
+        Array.isArray(
+          JSON.parse(await report(database, "locks.rollback.json")),
+        ),
+      ).toBe(true);
+      expect(
+        Array.isArray(
+          JSON.parse(await report(database, "locks.rollback.2.json")),
+        ),
+      ).toBe(true);
     }, 30_000);
 
     it.each(["gate enforced", "gate skipped"] as const)(
@@ -2635,5 +2962,105 @@ describe.skipIf(!databaseUrl)(
       },
       30_000,
     );
+    it.each([
+      [
+        "taskEvent",
+        `INSERT INTO shared."taskEvent"(id, "updatedAt", "taskId", network)
+         VALUES ('fixture-preprod-event', now(), 'fixture-task', 'preprod')`,
+        "Preprod-tagged Task events",
+      ],
+      [
+        "soko_bot_delegation",
+        `INSERT INTO shared.soko_bot(id, "updatedAt", "workspaceId")
+         VALUES ('00000000-0000-4000-8000-000000000060', now(),
+           '00000000-0000-4000-8000-000000000040');
+         INSERT INTO shared.soko_bot_turn(id, "updatedAt", "sokoBotId", "workspaceId", source,
+           "clientTurnId", "userMessage", "capabilityNames", "deadlineAt", network)
+         VALUES ('00000000-0000-4000-8000-000000000061', now(),
+           '00000000-0000-4000-8000-000000000060', '00000000-0000-4000-8000-000000000040',
+           'SCHEDULE', 'fixture-preprod-turn', 'Fixture', '{}', now(), 'mainnet');
+         INSERT INTO shared.soko_bot_delegation(id, "updatedAt", "turnId", "toolCallId", kind, action, network)
+         VALUES ('00000000-0000-4000-8000-000000000062', now(),
+           '00000000-0000-4000-8000-000000000061', 'fixture-tool-call', 'JOB', 'hire', 'preprod')`,
+        "Preprod-tagged Soko Bot delegations",
+      ],
+      [
+        "soko_bot_schedule",
+        `INSERT INTO shared.soko_bot(id, "updatedAt", "workspaceId")
+         VALUES ('00000000-0000-4000-8000-000000000070', now(),
+           '00000000-0000-4000-8000-000000000040');
+         INSERT INTO mainnet.soko_bot_schedule(id, "updatedAt", "sokoBotId", "workspaceId", name,
+           timezone, "cronExpression", prompt, "nextRunAt", network)
+         VALUES ('00000000-0000-4000-8000-000000000071', now(),
+           '00000000-0000-4000-8000-000000000070', '00000000-0000-4000-8000-000000000040',
+           'Fixture', 'UTC', '* * * * *', 'Fixture', now(), 'preprod')`,
+        "Preprod-tagged Soko Bot schedules",
+      ],
+    ] as const)(
+      "refuses reversal in reverseCrossingKeyDecision when %s carries a preprod tag",
+      async (table, insertSql, diagnostic) => {
+        const { database } = await moved(`preprod_${table}`);
+        const { runId } = JSON.parse(
+          await readFile(join(output, database, "baseline.json"), "utf8"),
+        ) as { runId: string };
+        const { endpointDigest } = rehearsalDestination(url(database, owner), [
+          base.host,
+        ]);
+        await within(database, (db) => db.query(insertSql));
+        const beforeAttempt = await attemptRecord(database);
+        await within(database, async (db) => {
+          await expect(
+            move(
+              db,
+              recordTiming([]),
+              "rollback",
+              () => {},
+              runId,
+              endpointDigest,
+              async () => {},
+            ),
+          ).rejects.toThrow(diagnostic);
+        });
+        expect(await within(database, userSchemas)).toEqual(split);
+        expect(await attemptRecord(database)).toEqual(beforeAttempt);
+        expect(
+          await within(database, async (db) => {
+            await db.query("BEGIN READ ONLY; SET LOCAL row_security = off");
+            try {
+              await lockSchemas(db);
+              return await readPlacement(db, { endpointDigest });
+            } finally {
+              await db.query("ROLLBACK");
+            }
+          }),
+        ).toMatchObject({ state: "pending", record: { runId } });
+      },
+    );
+
+    it("writes all rollback lock observations to locks.rollback.json and names it in the report", async () => {
+      const { database } = await moved("lock_evidence");
+      const run = before("Commit", () => samplerPolled(admin, database));
+      expect(await execute("rollback", database, run.runMove)).toBe(0);
+      const text = await report(database);
+      expect(text).toMatch(
+        /Lock window \(Lock split layout to Commit\): [\d.]+ s\./,
+      );
+      const lockSection = text
+        .split("## Longest observed locks")[1]
+        ?.split("\n## ")[0];
+      expect(lockSection).toContain("`locks.rollback.json`");
+      const tableRows = lockTableRows(text);
+      expect(tableRows).toHaveLength(10);
+      expect(tableRows.some(([, mode]) => mode === "AccessExclusiveLock")).toBe(
+        true,
+      );
+      const rawLocks = await report(database, "locks.rollback.json");
+      expect(rawLocks).not.toContain(ownerPassword);
+      expect(rawLocks).not.toContain(base.password);
+      expect(rawLocks).not.toContain("fixture@example.invalid");
+      const locks = JSON.parse(rawLocks) as RecordedLockObservation[];
+      expect(Array.isArray(locks)).toBe(true);
+      expect(locks.length).toBeGreaterThan(tableRows.length);
+    });
   },
 );

@@ -1351,7 +1351,22 @@ export async function saveCmoRecord(
               });
             }
           } else {
-            await startCmoProduction(authorized.turn.sokoBotId);
+            const queuedIdeaIds = (sent.calendar ?? [])
+              .filter((entry) => entry.status === "idea")
+              .map((entry) => entry.id);
+            const allSentAreIdeasOrSkips =
+              (sent.calendar?.length ?? 0) > 0 &&
+              (sent.calendar ?? []).every(
+                (entry) =>
+                  entry.status === "idea" || entry.status === "skipped",
+              );
+            if (allSentAreIdeasOrSkips && queuedIdeaIds.length > 0) {
+              await startCmoProduction(authorized.turn.sokoBotId, {
+                onlyForEntryIds: queuedIdeaIds,
+              });
+            } else {
+              await startCmoProduction(authorized.turn.sokoBotId);
+            }
           }
         }
         // A running plan's social pieces are its Social posts.

@@ -1,5 +1,6 @@
 // The public-layout recording commit ran the writers at de314fe8c.
 // The notification statement and matched rows reflect the Network predicate.
+import { networkCursorKeys } from "@sokosumi/database/network-rehearsal";
 import { Hono } from "hono";
 import type { Pool } from "pg";
 import {
@@ -17,6 +18,7 @@ import {
   registrySyncRevision,
   stubMasumiSyncHttp,
 } from "@/test/masumi-sync-http";
+import { layoutKey } from "@/test/network-cursors";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
@@ -47,8 +49,8 @@ function projectionLease(scope: NetworkScope) {
       name: string,
       cursor: { cursorId: string | null; lastSyncedAt: Date } | null,
     ) => {
-      const { networkKey } = await import("@/lib/network");
-      const key = networkKey(scope.network, name);
+      const { networkCursorKey } = await import("@/lib/network");
+      const key = networkCursorKey(scope.network, name);
       if (cursor === null) {
         await scope.sharedDb.syncMetadata.deleteMany({ where: { key } });
         return;
@@ -235,7 +237,8 @@ it
     const { payment: paymentNode, registry: registryClient } = masumiClients(
       scope.network,
     );
-    const storedKey = scope.network === "preprod" ? "preprod:" + key : key;
+    const storedKey =
+      scope.network === "mainnet" ? layoutKey(key) : `preprod:${key}`;
     const node = stubMasumiSyncHttp();
     const options = {
       abortSignal: new AbortController().signal,
@@ -547,7 +550,23 @@ it
         await expect(crossed()).rejects.toThrow("does not belong");
       expect(node.requests).toHaveLength(sends);
     }
-    expectRecordedParity(actual, baselineValue(file, actual), {
+    const expected = baselineValue(file, actual) as typeof ticks;
+    if (onSplitLayout && scope.network === "mainnet") {
+      const inventory = new Set<string>(networkCursorKeys);
+      for (const tick of expected) {
+        const cursor = tick.rows.cursor;
+        if (cursor && inventory.has(cursor.key))
+          cursor.key = `mainnet:${cursor.key}`;
+        for (const query of tick.queries) {
+          query.values = query.values.map((bind) =>
+            typeof bind === "string" && inventory.has(bind)
+              ? `mainnet:${bind}`
+              : bind,
+          );
+        }
+      }
+    }
+    expectRecordedParity(actual, expected, {
       business: (value) =>
         withoutRecordedFields(value, fieldsInEachCase("agent-sync-registry")),
     });
@@ -624,6 +643,7 @@ it.skipIf(!enabled || !onSplitLayout)(
       const { AGENTS_SYNC_METADATA_KEY: key } = await import(
         "@/routes/sync/agents/get"
       );
+      const { networkCursorKey } = await import("@/lib/network");
       const main = createNetworkScope("mainnet");
       const preprod = createNetworkScope("preprod");
       const entry = registrySyncRevision(1);
@@ -676,11 +696,13 @@ it.skipIf(!enabled || !onSplitLayout)(
         { id: "preprod", summary: "Generated summary", registryVersion: 1 },
       ]);
       expect(
-        await main.sharedDb.syncMetadata.findUnique({ where: { key } }),
+        await main.sharedDb.syncMetadata.findUnique({
+          where: { key: networkCursorKey(main.network, key) },
+        }),
       ).toBeNull();
       expect(
         await preprod.sharedDb.syncMetadata.findUnique({
-          where: { key: "preprod:" + key },
+          where: { key: networkCursorKey(preprod.network, key) },
         }),
       ).toMatchObject({
         cursorId: entry.id,
@@ -689,6 +711,30 @@ it.skipIf(!enabled || !onSplitLayout)(
     } finally {
       state.preprodEnabled = false;
       restore();
+    }
+  },
+);
+
+it.runIf(enabled).each(["mainnet", "preprod"] as const)(
+  "reads a stored registry cursor only for %s",
+  async (owner) => {
+    const { networkCursorKey } = await import("@/lib/network");
+    const { createNetworkScope } = await import("@/lib/db/network-scope");
+    const { AGENTS_SYNC_METADATA_KEY: name } = await import(
+      "@/routes/sync/agents/get"
+    );
+    const { sharedDb } = createNetworkScope("mainnet");
+    const storedKey =
+      owner === "preprod" || onSplitLayout ? `${owner}:${name}` : name;
+    await sharedDb.syncMetadata.create({
+      data: { key: storedKey, lastSyncedAt: new Date() },
+    });
+    for (const network of ["mainnet", "preprod"] as const) {
+      expect(
+        await sharedDb.syncMetadata.count({
+          where: { key: networkCursorKey(network, name) },
+        }),
+      ).toBe(network === owner ? 1 : 0);
     }
   },
 );

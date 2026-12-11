@@ -15,6 +15,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getEnvPublicConfig } from "@/config/env.public";
 import de from "@/messages/de.json";
@@ -414,6 +415,47 @@ describe("newsletter issues list", () => {
         getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME + 50,
       );
     });
+    expect(mocks.url).not.toHaveBeenCalled();
+  });
+
+  it("drops pending URL writes after project changes and when Activity hides the list", async () => {
+    vi.useFakeTimers();
+    const tree = (projectId: string, mode: "visible" | "hidden") => (
+      <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+        <NuqsTestingAdapter onUrlUpdate={mocks.url} hasMemory>
+          <Activity mode={mode}>
+            <Issues
+              projectId={projectId}
+              issues={[]}
+              pagination={{ ...PAGINATION, total: 0 }}
+              activeSubscribers={0}
+            />
+          </Activity>
+        </NuqsTestingAdapter>
+      </NextIntlClientProvider>
+    );
+    const advanceDebounce = () =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(
+          getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME + 50,
+        );
+      });
+    const { rerender } = render(tree(NEWSLETTER_PROJECT_ID, "visible"));
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "old project" },
+    });
+    rerender(tree("another-project", "visible"));
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+    await advanceDebounce();
+    expect(mocks.url).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "while visible" },
+    });
+    rerender(tree("another-project", "hidden"));
+    await advanceDebounce();
+    rerender(tree("another-project", "visible"));
+    await advanceDebounce();
     expect(mocks.url).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,4 @@
 import { render } from "@testing-library/react";
-import { useRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRoutePoller } from "./use-route-poller";
 
@@ -33,9 +32,7 @@ describe("useRoutePoller", () => {
       everyMs: number;
       times: number;
     }) {
-      const asked = useRef(0);
       useRoutePoller({
-        asked,
         everyMs,
         isPending,
         router,
@@ -49,7 +46,9 @@ describe("useRoutePoller", () => {
       <Probe isPending={false} everyMs={1000} times={2} />,
     );
 
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(500);
+    rerender(<Probe isPending={false} everyMs={1000} times={2} />);
+    vi.advanceTimersByTime(500);
     expect(router.refresh).toHaveBeenCalledTimes(1);
 
     // Hidden tab skips ticks without incrementing asked.
