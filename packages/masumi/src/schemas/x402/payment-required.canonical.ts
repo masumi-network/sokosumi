@@ -69,7 +69,7 @@ function serializeObject(
   if (depth >= X402_MAX_JSON_DEPTH) {
     throw new NotCanonicalizableError("nested too deep");
   }
-  // Not redundant with the depth guard: a short cycle trips here at depth 1.
+  // Not redundant with the depth guard: a self-reference trips here at depth 1.
   if (ancestors.has(value)) {
     throw new NotCanonicalizableError("circular reference");
   }

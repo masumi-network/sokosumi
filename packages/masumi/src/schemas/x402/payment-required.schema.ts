@@ -51,8 +51,10 @@ const CANONICAL_EVM_ADDRESS_PATTERN = /^0x[0-9a-f]{40}$/;
  * Atomic token base units, bounded by digit width and by what the node can
  * persist, so an absurd amount is a pre-charge rejection.
  *
- * Both structural checks abort: zod 4 keeps running later checks after a
- * failure, and `BigInt(value)` would throw a `SyntaxError` out of `safeParse`.
+ * Both structural checks abort, because zod 4 keeps running later checks
+ * after a failure: the regex abort stops `BigInt(value)` throwing a
+ * `SyntaxError` out of `safeParse`; the length abort stops an over-wide string
+ * of valid digits getting a full (quadratic) `BigInt` conversion.
  */
 const x402AmountSchema = z
   .string()
