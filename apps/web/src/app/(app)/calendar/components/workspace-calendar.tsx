@@ -13,7 +13,14 @@ import {
   type WorkspaceCalendarEntry,
   type WorkspaceCalendarSource,
 } from "@sokosumi/core-client";
-import { ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   type DateTimeFormatOptions,
@@ -21,7 +28,13 @@ import {
   useTranslations,
 } from "next-intl";
 import { useQueryStates } from "nuqs";
-import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useDeferredValue,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
@@ -69,6 +82,10 @@ import { repeatCron } from "@/app/calendar/quick-add-parser";
 import { ConfirmRemove } from "@/app/company/components/confirm-remove";
 import { useCalendarSidebarSlot } from "@/app/components/sidebar/components/calendar-sidebar-slot";
 import { useCreateTaskModal } from "@/app/tasks/components/create-task-modal";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -79,6 +96,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useCalendarMobileAgendaDefault } from "@/hooks/effects/use-calendar-mobile-agenda-default";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { activeSearchField } from "@/hooks/effects/use-page-search-shortcut";
 import { useUrlTimezone } from "@/hooks/effects/use-url-timezone";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CalendarRealtimeBridge } from "@/lib/ably/calendar-realtime-bridge";
@@ -92,6 +110,7 @@ import {
 import { companyService } from "@/lib/services/company.client";
 import { contactsService } from "@/lib/services/contacts.client";
 import { cn } from "@/lib/utils";
+import { OPEN_SURFACE_SELECTOR } from "@/lib/utils/is-editable-keyboard-target";
 import { CalendarAgenda } from "./calendar-agenda";
 import { CalendarCopyFreeTimes } from "./calendar-copy-free-times";
 import { CalendarDetail, type DetailActions } from "./calendar-detail";
@@ -378,7 +397,10 @@ function WorkspaceCalendarView({
   }
   const { moveBotRun, restoreBotRun, skipBotRun } = useBotRunChanges();
 
-  const needle = query.trim().toLowerCase();
+  // Typing stays instant; the filter catches up, and the field shows it is still working.
+  const deferredQuery = useDeferredValue(query);
+  const searching = query !== deferredQuery;
+  const needle = deferredQuery.trim().toLowerCase();
   const visible = [
     ...shownItems,
     ...createdMeetings.filter(
@@ -469,7 +491,10 @@ function WorkspaceCalendarView({
 
   function openSearch() {
     setSearchOpen(true);
-    requestAnimationFrame(() => searchRef.current?.focus());
+    requestAnimationFrame(() => {
+      searchRef.current?.focus();
+      searchRef.current?.select();
+    });
   }
 
   function go(next: Partial<typeof state>) {
@@ -600,6 +625,25 @@ function WorkspaceCalendarView({
     ) {
       event.preventDefault();
       undoMove();
+      return;
+    }
+    // Cmd+F on a Mac, Ctrl+F elsewhere, opens the search. A page search field outside the
+    // calendar keeps the key, and so does the browser on a phone, where the search is hidden.
+    if (
+      event.key.toLowerCase() === "f" &&
+      event.metaKey !== event.ctrlKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      !event.repeat &&
+      !event.isComposing &&
+      !event.defaultPrevented &&
+      !isMobile &&
+      (!isTypingTarget(event.target) || event.target === searchRef.current) &&
+      !document.activeElement?.closest(OPEN_SURFACE_SELECTOR) &&
+      !activeSearchField()
+    ) {
+      event.preventDefault();
+      openSearch();
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -1435,8 +1479,17 @@ function WorkspaceCalendarView({
           </ToggleGroup>
           {searchOpen ? (
             <label className="bg-muted text-muted-foreground flex h-8 shrink-0 items-center gap-1.5 rounded-lg ps-2.5 pe-1 max-md:hidden">
-              <Search aria-hidden className="size-4 shrink-0" />
+              {searching ? (
+                <Loader2
+                  aria-hidden
+                  className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+                  data-testid="calendar-search-loading"
+                />
+              ) : (
+                <Search aria-hidden className="size-4 shrink-0" />
+              )}
               <input
+                aria-busy={searching}
                 aria-label={t("toolbar.search")}
                 className="text-foreground w-36 min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                 onBlur={() => {
@@ -1587,7 +1640,10 @@ function WorkspaceCalendarView({
             </div>
           ) : null}
           <div
-            className="calendar-in flex min-h-0 flex-1 flex-col"
+            className={cn(
+              "calendar-in relative flex min-h-0 flex-1 flex-col",
+              searchResultsClass(searching),
+            )}
             key={view}
             onWheel={(event) => {
               // A sideways two-finger swipe turns the page; vertical scroll is left alone.
@@ -1619,6 +1675,7 @@ function WorkspaceCalendarView({
                 : null;
             }}
           >
+            <SearchResultsLoadingBar loading={searching} />
             {viewNode}
           </div>
           {helpOpen ? <CalendarKeysHelp /> : null}

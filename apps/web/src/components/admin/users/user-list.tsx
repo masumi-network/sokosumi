@@ -7,6 +7,10 @@ import { toast } from "sonner";
 import { useDebouncedCallback } from "use-debounce";
 import { ImpersonateUserDialog } from "@/components/admin/users/impersonate-user-dialog";
 import { PageSearchField } from "@/components/page-search-field";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -119,6 +123,8 @@ export function UserList({ initialPage }: UserListProps) {
     [users, search, rowsQuery],
   );
   const searching = isPending || search.trim() !== activeQuery.trim();
+  // Only a new search fades the rows; Load more leaves them as they are.
+  const rowsStale = search.trim() !== rowsQuery.trim();
 
   return (
     <div className="space-y-4">
@@ -138,10 +144,11 @@ export function UserList({ initialPage }: UserListProps) {
         <p className="text-muted-foreground text-sm">{t("empty")}</p>
       ) : (
         <div
-          className="overflow-hidden rounded-lg border"
+          className="relative overflow-hidden rounded-lg border"
           aria-busy={isPending}
         >
-          <Table>
+          <SearchResultsLoadingBar loading={rowsStale} />
+          <Table className={searchResultsClass(rowsStale)}>
             <TableHeader className="bg-card-background">
               <TableRow>
                 <TableHead className="pl-4">{t("user")}</TableHead>

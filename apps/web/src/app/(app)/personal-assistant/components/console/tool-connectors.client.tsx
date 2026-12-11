@@ -11,6 +11,10 @@ import { useContext, useMemo, useRef, useState } from "react";
 import { LoadErrorState } from "@/components/common/load-error-state";
 import { PageListSearchContext } from "@/components/page-list-search";
 import { PageSearchField } from "@/components/page-search-field";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { SOKO_BOT_PROVIDER_LOGOS } from "@/components/soko-bot/provider-logos";
 import { Button } from "@/components/ui/button";
 import {
@@ -223,55 +227,59 @@ export function ToolConnectors({
       (catalog.phase !== "done" || !catalog.data?.length) ? (
         <SearchOutcome query={query.trim()} catalog={catalog} />
       ) : (
-        <ul
-          className={cn(
-            HOLDER_CLASS,
-            "grid gap-2 sm:grid-cols-2 xl:grid-cols-3",
-          )}
-          aria-busy={catalog.isFetching}
-        >
-          {connectors.map((connector) => {
-            const isFocus = connector.provider === focusProvider;
-            return (
-              <li
-                key={connector.provider}
-                ref={isFocus ? focused : undefined}
-                className={cn(
-                  HOLDER_ITEM_CLASS,
-                  "flex items-center gap-3 p-3",
-                  connector.hiddenOnPhone && "max-sm:hidden",
-                  isFocus && "border-foreground",
-                )}
-              >
-                <ProviderMark
-                  provider={connector.provider}
-                  name={connector.name}
-                  logoUrl={connector.logoUrl}
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">
-                    {connector.name}
-                  </p>
-                  <p
-                    className="text-muted-foreground line-clamp-2 text-xs text-pretty"
-                    title={connector.caption}
-                  >
-                    <StateDot integration={connector.integration} />
-                    {connector.caption}
-                  </p>
-                </div>
-                {readOnly ? null : (
-                  <ConnectorAction
-                    connector={connector}
-                    busy={busy === connector.provider}
-                    onConnect={() => connect(connector.provider)}
-                    onDisconnect={() => disconnect(connector.provider)}
+        <div className="relative">
+          <SearchResultsLoadingBar loading={typing} />
+          <ul
+            className={cn(
+              HOLDER_CLASS,
+              "grid gap-2 sm:grid-cols-2 xl:grid-cols-3",
+              searchResultsClass(typing),
+            )}
+            aria-busy={catalog.isFetching}
+          >
+            {connectors.map((connector) => {
+              const isFocus = connector.provider === focusProvider;
+              return (
+                <li
+                  key={connector.provider}
+                  ref={isFocus ? focused : undefined}
+                  className={cn(
+                    HOLDER_ITEM_CLASS,
+                    "flex items-center gap-3 p-3",
+                    connector.hiddenOnPhone && "max-sm:hidden",
+                    isFocus && "border-foreground",
+                  )}
+                >
+                  <ProviderMark
+                    provider={connector.provider}
+                    name={connector.name}
+                    logoUrl={connector.logoUrl}
                   />
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">
+                      {connector.name}
+                    </p>
+                    <p
+                      className="text-muted-foreground line-clamp-2 text-xs text-pretty"
+                      title={connector.caption}
+                    >
+                      <StateDot integration={connector.integration} />
+                      {connector.caption}
+                    </p>
+                  </div>
+                  {readOnly ? null : (
+                    <ConnectorAction
+                      connector={connector}
+                      busy={busy === connector.provider}
+                      onConnect={() => connect(connector.provider)}
+                      onDisconnect={() => disconnect(connector.provider)}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
     </div>
   );

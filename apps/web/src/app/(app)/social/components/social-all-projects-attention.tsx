@@ -9,9 +9,14 @@ import { socialPostSearchFields } from "@/app/projects/components/social-posts/s
 import { publishFailureCopy } from "@/app/projects/components/social-posts/social-post-publish-failure";
 import { socialPostQuoteAttentionCopy } from "@/app/projects/components/social-posts/social-post-quote";
 import { SocialPostStatusBadge } from "@/app/projects/components/social-posts/social-post-status-badge";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useSocialProviderAvailability } from "@/contexts/social-provider-availability-context";
+import { cn } from "@/lib/utils";
 import { previewSearchHits } from "@/lib/utils/page-search";
 
 import { useSocialCalendarPreview } from "./social-calendar-preview";
@@ -60,10 +65,11 @@ export function SocialAllProjectsAttention({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="relative space-y-3">
+      <SearchResultsLoadingBar loading={stale} />
       <ul
         aria-label={tSocial("label")}
-        className="space-y-2"
+        className={cn("space-y-2", searchResultsClass(stale))}
         data-testid="social-all-attention"
       >
         {items.map(({ post, projectName, projectCmo }) => {

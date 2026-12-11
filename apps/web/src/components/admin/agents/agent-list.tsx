@@ -9,6 +9,10 @@ import { useDebouncedCallback } from "use-debounce";
 import { getAgentListColumns } from "@/components/admin/agents/agent-list-columns";
 import DataTable from "@/components/data-table/data-table";
 import { PageSearchField } from "@/components/page-search-field";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -18,6 +22,7 @@ import type {
   AdminAgentListPage,
   ListAdminAgentsParams,
 } from "@/lib/services/admin-agent.service";
+import { cn } from "@/lib/utils";
 import { previewSearchHits } from "@/lib/utils/page-search";
 
 interface AgentListProps {
@@ -189,6 +194,8 @@ export function AgentList({ initialPage }: AgentListProps) {
     [agents, search, rowsQuery],
   );
   const searching = isPending || search.trim() !== activeQuery.trim();
+  // Only a new search fades the rows; Load more leaves them as they are.
+  const rowsStale = search.trim() !== rowsQuery.trim();
 
   return (
     <div className="space-y-4">
@@ -246,11 +253,12 @@ export function AgentList({ initialPage }: AgentListProps) {
           {!hasActiveFilter ? t("empty") : t("emptyFilter")}
         </p>
       ) : (
-        <div className="rounded-md border">
+        <div className="relative overflow-hidden rounded-md border">
+          <SearchResultsLoadingBar loading={rowsStale} />
           <DataTable
             columns={columns}
             data={shownAgents}
-            containerClassName="space-y-0"
+            containerClassName={cn("space-y-0", searchResultsClass(rowsStale))}
             tableHeaderClassName="bg-card-background"
             showPagination={false}
             enableRowSelection={false}

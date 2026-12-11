@@ -101,6 +101,10 @@ import { PROJECTS_LIST_CARD_MIN_H_CLASS } from "@/app/projects/constants";
 import { useDriveOrganizationName } from "@/components/drive/use-drive-organization-name";
 import { PageSearchField } from "@/components/page-search-field";
 import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -2036,12 +2040,23 @@ function DrivePageWorkspace({
         </div>
       ) : hasItems ? (
         <div
-          className={driveItemsPanelClass(layoutMode, { fillsThePage: true })}
+          className={cn(
+            "relative",
+            driveItemsPanelClass(layoutMode, { fillsThePage: true }),
+          )}
           data-testid={
             layoutMode === "grid" ? "files-layout-grid" : "files-layout-list"
           }
         >
-          <div className={driveItemsListClass(layoutMode)}>
+          <SearchResultsLoadingBar
+            loading={isTasksView && tasksSearchPending}
+          />
+          <div
+            className={cn(
+              driveItemsListClass(layoutMode),
+              searchResultsClass(isTasksView && tasksSearchPending),
+            )}
+          >
             {exploreItems.map((item) => {
               if (item.kind === "tasks-root") {
                 return (

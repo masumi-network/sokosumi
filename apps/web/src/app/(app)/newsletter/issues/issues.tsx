@@ -13,6 +13,10 @@ import { useMemo, useRef, useState, useTransition } from "react";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageSearchActions } from "@/components/page-search-actions";
 import { PageSearchField } from "@/components/page-search-field";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
@@ -150,65 +154,72 @@ export function Issues({
           />
         </div>
       ) : (
-        <ul
-          aria-label={t("title")}
-          aria-busy={pending}
-          className={cn(HOLDER_CLASS, "min-w-0 space-y-2")}
-        >
-          {shownIssues.map((issue) => {
-            const href = newsletterHref(
-              `/newsletter/issues/${encodeURIComponent(issue.id)}`,
-              projectId,
-            );
-            const nextAction =
-              issue.status === "NEEDS_APPROVAL" &&
-              issue.approvedAt &&
-              issue.approvedByUserId
-                ? "APPROVED"
-                : issue.status;
-            return (
-              <li
-                key={issue.id}
-                className={cn(HOLDER_ITEM_CLASS, "min-w-0 space-y-3 p-4")}
-              >
-                <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-6">
-                  <div className="min-w-0 space-y-2">
-                    <h4 className="text-base font-medium wrap-anywhere">
-                      <Link
-                        href={href}
-                        className="underline-offset-4 hover:underline"
-                      >
-                        {issue.subject}
-                      </Link>
-                    </h4>
-                    <IssueStatusBadge issue={issue} />
-                    <IssueWhen issue={issue} />
-                  </div>
-                  {readOnly ? null : (
-                    <div className="flex min-w-0 flex-wrap items-center gap-2 md:justify-end">
-                      <Button
-                        asChild
-                        variant="outline"
-                        className="h-auto min-h-10 max-w-full py-2 whitespace-normal"
-                      >
-                        <Link href={href}>
-                          {t(`nextActions.${nextAction}`)}
+        <div className="relative">
+          <SearchResultsLoadingBar loading={searchLoading} />
+          <ul
+            aria-label={t("title")}
+            aria-busy={pending}
+            className={cn(
+              HOLDER_CLASS,
+              "min-w-0 space-y-2",
+              searchResultsClass(searchLoading),
+            )}
+          >
+            {shownIssues.map((issue) => {
+              const href = newsletterHref(
+                `/newsletter/issues/${encodeURIComponent(issue.id)}`,
+                projectId,
+              );
+              const nextAction =
+                issue.status === "NEEDS_APPROVAL" &&
+                issue.approvedAt &&
+                issue.approvedByUserId
+                  ? "APPROVED"
+                  : issue.status;
+              return (
+                <li
+                  key={issue.id}
+                  className={cn(HOLDER_ITEM_CLASS, "min-w-0 space-y-3 p-4")}
+                >
+                  <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-6">
+                    <div className="min-w-0 space-y-2">
+                      <h4 className="text-base font-medium wrap-anywhere">
+                        <Link
+                          href={href}
+                          className="underline-offset-4 hover:underline"
+                        >
+                          {issue.subject}
                         </Link>
-                      </Button>
-                      {issue.status === NewsletterIssueStatus.DRAFT ? (
-                        <IssueDeleteButton
-                          projectId={projectId}
-                          issue={issue}
-                        />
-                      ) : null}
+                      </h4>
+                      <IssueStatusBadge issue={issue} />
+                      <IssueWhen issue={issue} />
                     </div>
-                  )}
-                </div>
-                <IssueDeliveryOutcome issue={issue} projectId={projectId} />
-              </li>
-            );
-          })}
-        </ul>
+                    {readOnly ? null : (
+                      <div className="flex min-w-0 flex-wrap items-center gap-2 md:justify-end">
+                        <Button
+                          asChild
+                          variant="outline"
+                          className="h-auto min-h-10 max-w-full py-2 whitespace-normal"
+                        >
+                          <Link href={href}>
+                            {t(`nextActions.${nextAction}`)}
+                          </Link>
+                        </Button>
+                        {issue.status === NewsletterIssueStatus.DRAFT ? (
+                          <IssueDeleteButton
+                            projectId={projectId}
+                            issue={issue}
+                          />
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
+                  <IssueDeliveryOutcome issue={issue} projectId={projectId} />
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p role="status" className="text-muted-foreground text-sm tabular-nums">

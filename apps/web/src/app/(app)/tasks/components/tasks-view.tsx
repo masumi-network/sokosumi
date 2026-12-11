@@ -27,6 +27,10 @@ import {
   type TasksFilters,
 } from "@/app/tasks/utils/tasks-filters";
 import { EmptyState } from "@/components/common/empty-state";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Button } from "@/components/ui/button";
 import LazyAblyProvider from "@/contexts/lazy-ably-provider";
 import { OrganizationSeatContext } from "@/contexts/organization-seat-context";
@@ -171,6 +175,7 @@ function TasksBoard(props: TasksBoardProps) {
   const {
     tTasks,
     shownItems,
+    searchStale,
     columnCursorById,
     columnHiddenById,
     listCursor,
@@ -280,9 +285,12 @@ function TasksBoard(props: TasksBoardProps) {
         <div className="flex min-h-0 flex-1 flex-col gap-4">
           <div
             className={cn(
+              "relative",
               viewMode === "board" ? "flex min-h-0 min-w-0 flex-1" : "",
+              searchResultsClass(searchStale),
             )}
           >
+            <SearchResultsLoadingBar loading={searchStale} />
             {showFilteredEmpty ? (
               <div className="bg-card-background flex flex-1 items-center justify-center rounded-xl">
                 {emptySearch ? (

@@ -16,6 +16,10 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageSearchActions } from "@/components/page-search-actions";
 import { PageSearchField } from "@/components/page-search-field";
 import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -107,6 +111,9 @@ export function CompaniesView({
   const loaded = companies.data?.companies ?? [];
   const searchPending =
     search.trim() !== debouncedSearch || companies.isFetching;
+  // A background refetch keeps the list as it is; only rows for another search fade.
+  const resultsLoading =
+    search.trim() !== debouncedSearch || companies.isPlaceholderData;
   const rows = useMemo(
     () =>
       previewSearchHits(
@@ -313,7 +320,14 @@ export function CompaniesView({
         </p>
       ) : null}
       <div className={cn(HOLDER_CLASS, "min-w-0")}>
-        <div className={cn(HOLDER_ITEM_CLASS, "min-w-0 overflow-hidden")}>
+        <div
+          className={cn(
+            HOLDER_ITEM_CLASS,
+            "relative min-w-0 overflow-hidden",
+            searchResultsClass(resultsLoading),
+          )}
+        >
+          <SearchResultsLoadingBar loading={resultsLoading} />
           {companies.isPending ? (
             <div className="grid gap-2 p-4" role="status">
               <span className="sr-only">{t("loading")}</span>

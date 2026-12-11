@@ -507,6 +507,7 @@ export function useTasksBoardModel({
   return {
     tTasks,
     shownItems,
+    searchStale,
     columnCursorById,
     columnHiddenById,
     listCursor,

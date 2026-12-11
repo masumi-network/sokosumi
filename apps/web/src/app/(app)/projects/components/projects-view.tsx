@@ -18,6 +18,10 @@ import {
   type ProjectsListState,
 } from "@/app/projects/constants";
 import { PageSearchActions } from "@/components/page-search-actions";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Button } from "@/components/ui/button";
 import { ButtonLoadingBar } from "@/components/ui/button-loading-bar";
 import { cn } from "@/lib/utils";
@@ -178,6 +182,7 @@ export function ProjectsView({
   const staleClass = cn(
     "transition-opacity duration-150 motion-reduce:transition-none",
     isSwitching && "pointer-events-none opacity-50",
+    searchResultsClass(stale && !isSwitching),
   );
   const isFiltering = query.length > 0 || typed.trim().length > 0;
   // While the typed text leads the server list, an empty preview means no loaded match, not the end of the list.
@@ -283,7 +288,9 @@ export function ProjectsView({
             >
               {isSwitching ? (
                 <ButtonLoadingBar label="" className="top-0 bottom-auto" />
-              ) : null}
+              ) : (
+                <SearchResultsLoadingBar loading={stale} />
+              )}
               {hasLoadedProjects ? (
                 <div className={cn(PROJECTS_BROWSE_LIST_CLASS, staleClass)}>
                   {shown.map((project) => (

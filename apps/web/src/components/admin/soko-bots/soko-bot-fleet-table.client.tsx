@@ -11,6 +11,10 @@ import { useId, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useDebouncedCallback } from "use-debounce";
 import { PageSearchField } from "@/components/page-search-field";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { SokoBotStatusBadge } from "@/components/soko-bot/soko-bot-badges";
 import { StatusBadge } from "@/components/soko-bot/status-badge";
 import { Button } from "@/components/ui/button";
@@ -27,7 +31,6 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { listAdminSokoBotsAction } from "@/lib/actions/admin-soko-bots/action";
 import { ADMIN_SOKO_BOTS_ROUTE } from "@/lib/soko-bot/constants";
-import { cn } from "@/lib/utils";
 import { previewSearchHits } from "@/lib/utils/page-search";
 
 import { AdminDeleteAllCusos } from "./admin-delete-all-cusos.client";
@@ -202,10 +205,11 @@ export function SokoBotFleetTable({
       </div>
 
       <div
-        className={cn("rounded-md border", isPending && "opacity-70")}
+        className="relative overflow-hidden rounded-md border"
         aria-busy={isPending}
       >
-        <Table>
+        <SearchResultsLoadingBar loading={searching} />
+        <Table className={searchResultsClass(searching)}>
           <TableHeader>
             <TableRow>
               <TableHead>{t("bot")}</TableHead>

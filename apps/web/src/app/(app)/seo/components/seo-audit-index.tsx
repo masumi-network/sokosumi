@@ -17,6 +17,10 @@ import { useNow, useTranslations } from "next-intl";
 import { useQueryState } from "nuqs";
 import { useMemo, useState, useTransition } from "react";
 import { PageSearchActions } from "@/components/page-search-actions";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { StatusBadge } from "@/components/soko-bot/status-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -228,8 +232,13 @@ export function SeoAuditIndex({
       {hasAudits ? (
         <section
           aria-labelledby={SAVED_AUDITS_TITLE_ID}
-          className={cn(HOLDER_CLASS, "min-w-0 space-y-2")}
+          className={cn(
+            HOLDER_CLASS,
+            "relative min-w-0 space-y-2",
+            searchResultsClass(stale),
+          )}
         >
+          <SearchResultsLoadingBar loading={stale} />
           <ul className="space-y-2" hidden={!audits.length}>
             {audits.map((audit) => {
               const description = (

@@ -16,6 +16,10 @@ import { createAppColumnHelper } from "@/components/data-table/create-data-table
 import DataTable from "@/components/data-table/data-table";
 import { PageSearchActions } from "@/components/page-search-actions";
 import { PageSearchField } from "@/components/page-search-field";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -323,7 +327,15 @@ export function Subscribers({
         </div>
       ) : (
         <>
-          <div aria-busy={pending} className={cn(HOLDER_CLASS, "min-w-0")}>
+          <div
+            aria-busy={pending}
+            className={cn(
+              HOLDER_CLASS,
+              "relative min-w-0",
+              searchResultsClass(searchLoading),
+            )}
+          >
+            <SearchResultsLoadingBar loading={searchLoading} />
             <ul
               aria-label={t("title")}
               className="grid min-w-0 gap-2 lg:grid-cols-2 xl:hidden"
