@@ -180,8 +180,8 @@ async function emailAsk(input: {
 
   const messageIdHeader = `<cuso-ask.${threadId}@${config.replyDomain}>`;
   const { id } = await sendEmail({
-    // The sender and Reply-To are the one place the sokosumi.com domain
-    // shows until the address moves to cmo.xyz (SOKD-719); both come from env.
+    // The sender and Reply-To come from env: `cuso@sandbox.cmo.xyz` for
+    // now, `cuso@cmo.xyz` after the move (SOKD-719).
     from: `Cuso <${config.fromAddress}>`,
     to: input.to,
     replyTo: replyAddress(threadId, {

@@ -432,7 +432,16 @@
           "expand": "Expandir",
           "collapse": "Contraer",
           "yes": "Sí",
-          "no": "No"
+          "no": "No",
+          "x402Endpoint": "Endpoint",
+          "x402Body": "Body",
+          "x402Paid": "Paid",
+          "x402PaidUsdcBase": "{amount} USDC on Base",
+          "x402PaidRaw": "{amount} ({asset})",
+          "x402Technical": "Technical details",
+          "x402PayTo": "Pay to",
+          "x402Asset": "Asset",
+          "x402Network": "Network"
         },
         "Output": {
           "result": "Resultado",
@@ -490,7 +499,13 @@
               "jobNotFound": "Job no encontrado",
               "unauthorized": "Solo el propietario del job puede solicitar un reembolso"
             }
-          }
+          },
+          "open": "Open",
+          "showAll": "Show all {count}",
+          "showLess": "Show less",
+          "rawResponse": "Raw response",
+          "listTruncated": "Showing the first {shown} of {total}. The raw response has all of them.",
+          "rawResponseSize": "{size} KB"
         },
         "AwaitingInput": {
           "title": "Input requerido",
