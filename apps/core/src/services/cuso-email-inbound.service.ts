@@ -25,6 +25,7 @@ import prisma from "@/lib/db/prisma";
 import { createCoreLogger, emitCoreError, emitCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { listCusosForUser } from "@/services/cmo-cuso.service";
+import { postCusoInboundEmail } from "@/services/cuso-email-chat.service";
 
 export type CusoInboundDropReason =
   | LoopGuardReason
@@ -47,16 +48,26 @@ export type CusoInboundOutcome =
       fixedReply: CusoFixedReplyKind | null;
     }
   | {
-      outcome: "accepted";
+      /** Held in a thread that asks which business (ADR 0093 decision 4). */
+      outcome: "awaiting_choice";
       threadId: string;
+      fixedReply: null;
+    }
+  | {
+      /** The sender's member message in Cuso's room, which runs his turn. */
+      outcome: "posted";
+      threadId: string;
+      chatMessageId: string;
       fixedReply: null;
     };
 
-/**
- * An email no attempt has decided yet. A verified email routed to a Cuso
- * keeps RECEIVED with its thread set until SOKD-702 posts it (POSTED).
- */
+/** An email no attempt has decided yet. */
 const UNDECIDED = { status: "RECEIVED", threadId: null } as const;
+/**
+ * An email still to settle: undecided, or routed to a Cuso (thread set) and
+ * not yet posted to his room.
+ */
+const UNSETTLED = { status: "RECEIVED" } as const;
 
 /** Another attempt decided the email first; this one writes nothing. */
 class AlreadyDecidedError extends Error {
@@ -208,8 +219,9 @@ interface Drop {
  * Checks an inbound email stored by the Resend webhook and records the
  * outcome on its `CusoEmailMessage` (ADR 0093): DROPPED or REFUSED with a
  * reason, AWAITING_CHOICE in a thread that asks which business, or routed
- * into its Email thread. Never throws: an attempt that fails leaves the row
- * undecided for the next attempt, and the last attempt drops it.
+ * into its Email thread and POSTED to its Cuso's room. Never throws: an
+ * attempt that fails leaves the row unsettled for the next attempt, and the
+ * last attempt drops it.
  */
 export async function processCusoInboundEmail(
   providerEmailId: string,
@@ -221,8 +233,7 @@ export async function processCusoInboundEmail(
     where: { providerEmailId },
     select: { id: true, status: true, threadId: true, messageIdHeader: true },
   });
-  if (row?.status !== UNDECIDED.status || row.threadId !== UNDECIDED.threadId)
-    return { outcome: "skipped" };
+  if (row?.status !== UNSETTLED.status) return { outcome: "skipped" };
 
   const context = {
     operation: "cuso_email_inbound",
@@ -230,7 +241,14 @@ export async function processCusoInboundEmail(
   };
   const lastAttempt = options.lastAttempt ?? false;
   try {
-    const result = await decide(row, providerEmailId, config, lastAttempt);
+    const result =
+      row.threadId === null
+        ? await decide(row, providerEmailId, config, lastAttempt)
+        : await postRoutedEmail(
+            row.id,
+            await getReceivedEmail(providerEmailId),
+            {},
+          );
     const log = createCoreLogger(context);
     log.set({ cusoEmail: { id: row.id, providerEmailId, ...result.log } });
     log.emit();
@@ -264,7 +282,7 @@ export async function processCusoInboundEmail(
         context,
         {
           message: "Could not process an inbound Cuso email",
-          why: "Reading the email from Resend or recording its outcome failed",
+          why: "Reading the email from Resend, recording its outcome or posting it to Cuso's room failed",
           fix: "The cuso-email-inbound cron retries it for a day.",
         },
         fields,
@@ -287,6 +305,7 @@ export async function processCusoInboundEmail(
       },
       {},
       null,
+      UNSETTLED,
     );
   }
 }
@@ -445,20 +464,36 @@ async function decide(
       return { outcome: { outcome: "skipped" }, log: {} };
     throw error;
   }
+  const routed = {
+    ...log,
+    threadId,
+    threadState: route.state,
+    newThread: route.existingThreadId === null,
+  };
+  if (route.state === "ROUTED")
+    return postRoutedEmail(messageId, email, routed);
   return {
-    outcome: { outcome: "accepted", threadId, fixedReply: null },
-    log: {
-      ...log,
-      outcome: "accepted",
-      threadId,
-      threadState: route.state,
-      newThread: route.existingThreadId === null,
-    },
+    outcome: { outcome: "awaiting_choice", threadId, fixedReply: null },
+    log: { ...routed, outcome: "awaiting_choice" },
+  };
+}
+
+async function postRoutedEmail(
+  messageId: string,
+  email: ReceivedEmail,
+  log: Record<string, unknown>,
+): Promise<{ outcome: CusoInboundOutcome; log: Record<string, unknown> }> {
+  const posted = await postCusoInboundEmail(messageId, email);
+  if (!posted) return { outcome: { outcome: "skipped" }, log: {} };
+  return {
+    outcome: { outcome: "posted", ...posted, fixedReply: null },
+    log: { ...log, ...posted, outcome: "posted" },
   };
 }
 
 /**
- * Records a drop unless another attempt already decided this email. An
+ * Records a drop unless another attempt already settled this email (where
+ * `pending` says what still counts as unsettled). An
  * email that earned a fixed reply and got today's slot is REFUSED (SOKD-704
  * sends it); one whose slot was taken is DROPPED.
  */
@@ -467,6 +502,7 @@ async function recordDrop(
   drop: Drop,
   fields: Prisma.CusoEmailMessageUpdateManyMutationInput,
   sender: string | null,
+  pending: typeof UNDECIDED | typeof UNSETTLED = UNDECIDED,
 ): Promise<Extract<CusoInboundOutcome, { outcome: "dropped" | "skipped" }>> {
   const fixedReply =
     drop.fixedReply &&
@@ -475,7 +511,7 @@ async function recordDrop(
       ? drop.fixedReply
       : null;
   const { count } = await prisma.cusoEmailMessage.updateMany({
-    where: { id: messageId, ...UNDECIDED },
+    where: { id: messageId, ...pending },
     data: {
       ...fields,
       status: fixedReply ? "REFUSED" : "DROPPED",
@@ -498,20 +534,26 @@ const GIVE_UP_AFTER_MS = 24 * 60 * 60_000;
 const RETRY_BATCH = 25;
 
 /**
- * Runs inbound emails still undecided after the webhook's attempt again,
+ * Runs inbound emails still unsettled after the webhook's attempt again,
  * oldest first; one older than a day gets its last attempt.
  */
 export async function retryCusoInboundEmails(input: {
   shouldContinue: () => boolean;
   now?: Date;
 }): Promise<Record<CusoInboundOutcome["outcome"], number>> {
-  const counts = { skipped: 0, retry: 0, dropped: 0, accepted: 0 };
+  const counts = {
+    skipped: 0,
+    retry: 0,
+    dropped: 0,
+    awaiting_choice: 0,
+    posted: 0,
+  };
   if (!cusoEmailConfig(getEnv())) return counts;
   const now = input.now ?? new Date();
   const rows = await prisma.cusoEmailMessage.findMany({
     where: {
       direction: "IN",
-      ...UNDECIDED,
+      ...UNSETTLED,
       createdAt: { lt: new Date(now.getTime() - RETRY_AFTER_MS) },
     },
     select: { providerEmailId: true, createdAt: true },

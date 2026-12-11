@@ -236,6 +236,7 @@ const receivedEmailSchema = z.object({
     })
     .nullish()
     .catch(null),
+  attachments: z.array(z.unknown()).nullish(),
 });
 
 export interface ReceivedEmail {
@@ -257,6 +258,7 @@ export interface ReceivedEmail {
     dkim?: string | null;
     dmarc?: string | null;
   } | null;
+  attachmentCount: number;
 }
 
 /** An email Resend received for us (`GET /emails/receiving/{id}`). */
@@ -276,7 +278,41 @@ export async function getReceivedEmail(id: string): Promise<ReceivedEmail> {
     html: email.html ?? "",
     rawDownloadUrl: email.raw?.download_url ?? null,
     authentication: email.authentication ?? null,
+    attachmentCount: email.attachments?.length ?? 0,
   };
+}
+
+export interface ReceivedEmailAttachment {
+  id: string;
+  filename: string | null;
+  size: number;
+  contentType: string;
+  /** Shown in the body (a signature logo, a pasted image), not attached. */
+  inline: boolean;
+  /** A signed URL, valid about an hour. */
+  downloadUrl: string;
+}
+
+/** Far more files than reach Cuso (`CUSO_EMAIL_ATTACHMENT_MAX_COUNT`). */
+const RECEIVED_ATTACHMENT_PAGE = 100;
+
+/** The files of an email Resend received for us, with download URLs. */
+export async function listReceivedEmailAttachments(
+  emailId: string,
+): Promise<ReceivedEmailAttachment[]> {
+  const { data, error } = await resend().emails.receiving.attachments.list({
+    emailId,
+    limit: RECEIVED_ATTACHMENT_PAGE,
+  });
+  if (error) throwResendError(error);
+  return (data?.data ?? []).map((attachment) => ({
+    id: attachment.id,
+    filename: attachment.filename ?? null,
+    size: attachment.size,
+    contentType: attachment.content_type,
+    inline: attachment.content_disposition === "inline",
+    downloadUrl: attachment.download_url,
+  }));
 }
 
 /** Resend accepts inbound mail up to 40 MB, attachments included. */
@@ -284,13 +320,21 @@ const RAW_EMAIL_MAX_BYTES = 40 * 1024 * 1024;
 
 /** The original MIME of a received email, from its signed download URL. */
 export async function downloadReceivedEmailRaw(url: string): Promise<Buffer> {
+  return downloadReceivedEmailFile(url, RAW_EMAIL_MAX_BYTES);
+}
+
+/** A received email's file (raw MIME or attachment) from its signed URL. */
+export async function downloadReceivedEmailFile(
+  url: string,
+  maxBytes: number,
+): Promise<Buffer> {
   const response = await ssrfSafeFetch(url, {
-    maxResponseBytes: RAW_EMAIL_MAX_BYTES,
+    maxResponseBytes: maxBytes,
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) {
-    throw Object.assign(new Error("Resend raw email download failed"), {
-      name: "ResendRawEmailDownloadError",
+    throw Object.assign(new Error("Resend received email download failed"), {
+      name: "ResendReceivedEmailDownloadError",
       statusCode: response.status,
     });
   }

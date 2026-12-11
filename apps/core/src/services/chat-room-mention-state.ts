@@ -1,6 +1,7 @@
 import type { ChatRoomMention, Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { readSokoBotAttemptAt } from "@sokosumi/utils";
+import { chatMessageSource } from "@/helpers/chat-message-source";
 import prisma, { type DbClient } from "@/lib/db/prisma";
 import { emitCoreError } from "@/lib/evlog";
 import { isPreprodOn, type Network } from "@/lib/network";
@@ -277,6 +278,21 @@ export async function holdsSokoBotMention(
 }
 
 /**
+ * The thread a Soko Bot's reply goes in: the asker's thread, else top-level.
+ * An email that starts an Email thread starts the room thread too, so Cuso's
+ * answers fold under it (ADR 0093 decision 3).
+ */
+function sokoBotReplyParentId(mention: {
+  messageId: string;
+  message: { parentMessageId: string | null; metadata: unknown };
+}): string | null {
+  if (mention.message.parentMessageId) return mention.message.parentMessageId;
+  return chatMessageSource(mention.message.metadata) === "email"
+    ? mention.messageId
+    : null;
+}
+
+/**
  * Opens a Soko Bot reply ("Thinking…") for the claim with this `stamp`, only
  * while it still owns the mention: no turn holds it and its `updatedAt` is
  * still the claim's. Check, create or reopen, and link run under the
@@ -312,7 +328,9 @@ export async function openSokoBotReply(params: {
         responseMessage: {
           select: { id: true, content: true, deletedAt: true, metadata: true },
         },
-        message: { select: { roomId: true, parentMessageId: true } },
+        message: {
+          select: { roomId: true, parentMessageId: true, metadata: true },
+        },
       },
     });
     if (mention.status !== "sent") return null;
@@ -343,7 +361,7 @@ export async function openSokoBotReply(params: {
     const created = await tx.chatRoomMessage.create({
       data: {
         roomId: mention.message.roomId,
-        parentMessageId: mention.message.parentMessageId,
+        parentMessageId: sokoBotReplyParentId(mention),
         senderSokoBotId: mention.sokoBotId,
         content: "",
         metadata,
@@ -449,7 +467,9 @@ export async function failSokoBotReplyIfOwned(params: {
         sokoBotId: true,
         messageId: true,
         responseMessage: { select: { id: true, metadata: true } },
-        message: { select: { roomId: true, parentMessageId: true } },
+        message: {
+          select: { roomId: true, parentMessageId: true, metadata: true },
+        },
       },
     });
     if (mention.status === "responded") return null;
@@ -499,7 +519,7 @@ export async function failSokoBotReplyIfOwned(params: {
     const created = await tx.chatRoomMessage.create({
       data: {
         roomId: mention.message.roomId,
-        parentMessageId: mention.message.parentMessageId,
+        parentMessageId: sokoBotReplyParentId(mention),
         senderSokoBotId: mention.sokoBotId,
         content: "",
         metadata,
