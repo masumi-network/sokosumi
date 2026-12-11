@@ -249,36 +249,31 @@ for (const { name, ...viewport } of PROJECTS) {
           (frame?.x ?? 0) + (frame?.width ?? 0),
         );
       assert.equal(sticking, 0, "no studio control sticks out of its frame");
-      // A colour that would clash with the other picks stays full size,
-      // crossed out, and every colour row points to the line that says why.
+      // A colour that would clash with the other picks is not shown at all;
+      // every colour left is a full-size swatch you can pick.
+      // All rows together offer 9 backgrounds and 11 + 11 colours.
+      let shown = 0;
       for (const group of ["Background", "Animal colour", "Second colour"]) {
-        const row = page.getByRole("radiogroup", { name: group });
-        const why = await row.evaluate(
-          (el) =>
-            document.getElementById(el.getAttribute("aria-describedby") ?? "")
-              ?.textContent ?? "",
-        );
-        assert.match(why, /^Crossed-out colours/, `${group} says why`);
-        const swatches = await row.locator("[role=radio]").evaluateAll((els) =>
-          els.map((el) => ({
-            disabled: (el as HTMLButtonElement).disabled,
-            marked: el.querySelector("[data-unreadable-mark]") !== null,
-            width: el.getBoundingClientRect().width,
-          })),
-        );
+        const swatches = await page
+          .getByRole("radiogroup", { name: group })
+          .locator("[role=radio]")
+          .evaluateAll((els) =>
+            els.map((el) => ({
+              disabled: (el as HTMLButtonElement).disabled,
+              width: el.getBoundingClientRect().width,
+            })),
+          );
+        shown += swatches.length;
         const width = Math.max(...swatches.map((s) => s.width));
         for (const swatch of swatches) {
-          assert.equal(
-            swatch.marked,
-            swatch.disabled,
-            `${group}: strike only on unavailable colours`,
-          );
+          assert.ok(!swatch.disabled, `${group}: no greyed-out colour`);
           assert.ok(
             swatch.width >= width - 0.5,
             `${group}: every colour is full size`,
           );
         }
       }
+      assert.ok(shown < 9 + 11 + 11, "clashing colours are hidden");
       // The big preview is now above the screen; a small live one beside Back
       // and Create shows each pick, and leaves with the fold.
       const mini = create.locator("xpath=..").locator("img");

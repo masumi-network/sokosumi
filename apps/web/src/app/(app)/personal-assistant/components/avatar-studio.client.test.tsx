@@ -125,45 +125,25 @@ describe("AvatarStudio", () => {
     );
   });
 
-  it("disables the backgrounds the animal cannot be read on", () => {
+  it("hides the colours that would be hard to see with the other picks", () => {
     render(
       withIntl(
         <AvatarStudio code={formatAvatarCode(fox)} onChange={vi.fn()} />,
       ),
     );
     const row = within(screen.getByRole("radiogroup", { name: "Background" }));
-    let disabled = 0;
+    let hidden = 0;
     for (const bg of AVATAR_BACKGROUNDS) {
-      const readable = isReadable(bg, fox.body, fox.mark);
-      const swatch = row.getByRole("radio", { name: colours[bg] });
-      expect((swatch as HTMLButtonElement).disabled).toBe(!readable);
-      if (!readable) disabled++;
+      const shown = row.queryByRole("radio", { name: colours[bg] }) !== null;
+      // The current pick always shows, so the row never loses its choice.
+      expect(shown).toBe(bg === fox.bg || isReadable(bg, fox.body, fox.mark));
+      if (!shown) hidden++;
     }
-    expect(disabled).toBeGreaterThan(0);
-  });
-
-  it("crosses out the unreadable colours and says why", () => {
-    render(
-      withIntl(
-        <AvatarStudio code={formatAvatarCode(fox)} onChange={vi.fn()} />,
-      ),
-    );
-    const studio = en.App.SokoBot.AvatarStudio;
-    const row = within(screen.getByRole("radiogroup", { name: "Background" }));
-    for (const bg of AVATAR_BACKGROUNDS) {
-      const swatch = row.getByRole("radio", { name: colours[bg] });
-      const crossed = swatch.querySelector("[data-unreadable-mark]") !== null;
-      expect(crossed).toBe(!isReadable(bg, fox.body, fox.mark));
-    }
-    // Every colour row: each unavailable swatch is crossed out, and the row
-    // tells a screen reader why.
-    for (const name of [studio.background, studio.body, studio.mark]) {
-      const group = screen.getByRole("radiogroup", { name });
-      expect(group).toHaveAccessibleDescription(studio.unreadableHint);
-      for (const radio of within(group).getAllByRole("radio")) {
-        expect(radio.querySelector("[data-unreadable-mark]") !== null).toBe(
-          (radio as HTMLButtonElement).disabled,
-        );
+    expect(hidden).toBeGreaterThan(0);
+    // Every shown swatch can be picked; none is greyed out.
+    for (const radio of screen.getAllByRole("radio")) {
+      if (radio.getAttribute("style")?.includes("background-color")) {
+        expect((radio as HTMLButtonElement).disabled).toBe(false);
       }
     }
   });
