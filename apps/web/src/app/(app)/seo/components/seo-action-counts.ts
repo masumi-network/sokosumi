@@ -93,6 +93,9 @@ export function seoFixesQueue({
   );
   const health = seoHealthFindings(data, overview);
   const leverOpen = (lever: SeoPlanLeverKey) => !focus || focus === lever;
+  const keywordIdeas = leverOpen("content")
+    ? workspaceKeywordGroups(data)
+    : null;
   const queue = {
     overview,
     planMessage,
@@ -105,8 +108,8 @@ export function seoFixesQueue({
     evidence,
     unplanned: focus ? [] : health.unplanned,
     earlier: focus ? [] : health.earlierShown,
-    contentPlans: leverOpen("content")
-      ? contentPlanningIdeas(workspaceKeywordGroups(data).ideas)
+    contentPlans: keywordIdeas
+      ? contentPlanningIdeas(keywordIdeas.ideas, keywordIdeas.planIdeas)
       : [],
     // Passed seasonal ideas stay listed with their passed label, so they count too.
     seasonalIdeas: leverOpen("content") ? (data.seasonalIdeas ?? []) : [],
