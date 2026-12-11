@@ -158,6 +158,83 @@ describe("SEO plan demand signal", () => {
     expect(ask).toHaveBeenCalledWith("How do we rank for “battery widget”?");
   });
 
+  it("asks about no keyword whose position is unknown: one checked short of the whole first page or not checked", () => {
+    const ask = vi.fn();
+    renderDemand(
+      {
+        rows: [
+          {
+            keyword: "macbook battery tester",
+            ...market,
+            volume: 1600,
+            best: null,
+            checkedDepth: 5,
+          },
+          {
+            keyword: "battery app",
+            ...market,
+            volume: 900,
+            best: null,
+            checkedDepth: null,
+          },
+          {
+            keyword: "battery widget",
+            ...market,
+            volume: 720,
+            best: 15,
+            checkedDepth: null,
+          },
+        ],
+        max: 1600,
+        manyMarkets: false,
+      },
+      ask,
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "How do we rank for “battery widget”?",
+      }),
+    );
+    expect(ask).toHaveBeenCalledWith("How do we rank for “battery widget”?");
+  });
+
+  it("links a row to a step that targets its keyword before an earlier step that only cites it", () => {
+    const onOpenStep = vi.fn();
+    const steps = [
+      { index: 0, action: "Fix the home title", keywords: ["battery widget"] },
+      { index: 1, action: "Add a widget section", queries: ["battery widget"] },
+    ] as unknown as SeoPlanMessageStep[];
+    const rows = renderDemand(
+      {
+        rows: [
+          {
+            keyword: "battery widget",
+            ...market,
+            volume: 720,
+            best: 6,
+            checkedDepth: null,
+          },
+          {
+            keyword: "battery app",
+            ...market,
+            volume: 300,
+            best: 3,
+            checkedDepth: null,
+          },
+        ],
+        max: 720,
+        manyMarkets: false,
+      },
+      vi.fn(),
+      undefined,
+      { steps, onOpenStep },
+    );
+    expect(rows).toEqual([
+      "battery widget720/moRank #6 · Step 2",
+      "battery app300/moRank #3",
+    ]);
+  });
+
   it("links a row to the first plan step that names its keyword, cited keywords too", () => {
     const onOpenStep = vi.fn();
     const steps = [

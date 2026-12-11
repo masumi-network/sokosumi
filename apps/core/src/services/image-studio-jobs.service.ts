@@ -2217,6 +2217,7 @@ async function speakScript(
     throw new Error("The voice ran far longer than the script was quoted at.");
   const stored = await studioPut(
     `projects/${job.projectId}/image-studio/${job.id}-voice.mp3`,
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     voice.bytes as unknown as Buffer,
     {
       access: "private",
@@ -2292,6 +2293,7 @@ async function storeShortVideoPictures(
       const framed = await keepVideoPicture(await source);
       const stored = await studioPut(
         `projects/${job.projectId}/image-studio/${job.id}-picture-${index}.jpg`,
+        // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
         framed as unknown as Buffer,
         {
           access: "private",
@@ -2480,6 +2482,7 @@ async function storeTalkingVideoSitePage(
     if (!page) return null;
     const stored = await studioPut(
       `projects/${job.projectId}/image-studio/${job.id}-site${device === "desktop" ? "-desktop" : ""}.jpg`,
+      // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
       page as unknown as Buffer,
       {
         access: "private",
@@ -3685,17 +3688,22 @@ async function deliverUncaptionedTalkingVideo(
 const TALKING_VIDEO_EDIT_RETRY_MS = 30 * 60 * 1000;
 
 /**
- * True once the edit first threw {@link TALKING_VIDEO_EDIT_RETRY_MS} ago. Its
- * own clock, in the job's settings: no other failure moves it.
+ * True once the edit first started or threw {@link TALKING_VIDEO_EDIT_RETRY_MS}
+ * ago. Its own clock, in the job's settings: no other failure moves it.
  */
 function editRetriesSpent(
   talking: TalkingVideoSettings,
   now = new Date(),
 ): boolean {
+  // Only a vertical source ever writes `editFailedAt`; a shape carrying one
+  // copied it from its source before shapes stopped copying the clock.
+  const failedAt = onlyEdited(talking) ? undefined : talking.editFailedAt;
+  const first = [talking.editStartedAt, failedAt]
+    .map((at) => (at === undefined ? Number.NaN : Date.parse(at)))
+    .filter(Number.isFinite);
   return (
-    talking.editFailedAt !== undefined &&
-    now.getTime() - Date.parse(talking.editFailedAt) >=
-      TALKING_VIDEO_EDIT_RETRY_MS
+    first.length > 0 &&
+    now.getTime() - Math.min(...first) >= TALKING_VIDEO_EDIT_RETRY_MS
   );
 }
 
@@ -4293,7 +4301,29 @@ async function storeLiveMedia(
     await markImageJobFailed(job.id, "unknown");
     return;
   } else if (talking && edits && "bytes" in downloaded) {
+    // An edit that runs the instance out of memory never reaches the catch
+    // below (SOKOSUMI-CORE-5Z). So every attempt first records when the edit
+    // first started, under the lease, and decides the give-up before the
+    // edit runs again. Outside the try: a failed write is not a failed edit.
+    const clock = {
+      ...talking,
+      editStartedAt: talking.editStartedAt ?? new Date().toISOString(),
+    };
+    const checkpoint = await prisma.projectImageJob.updateMany({
+      where: { id: job.id, settleLeaseOwner: lease },
+      data: {
+        settings: jsonInput({
+          ...readSettingsRecord(job.settings),
+          editStartedAt: clock.editStartedAt,
+        }),
+      },
+    });
+    // The lease expired and another settler took it: that one settles.
+    if (checkpoint.count === 0) return;
     try {
+      if (editRetriesSpent(clock)) {
+        throw new Error("The edit kept failing past its retry window.");
+      }
       const [site, endCard, broll, music, brand] = await Promise.all([
         cutOut
           ? readTalkingVideoSite(
@@ -4383,7 +4413,7 @@ async function storeLiveMedia(
       // An edit that threw is often transient (memory pressure): leave the
       // job live for the cron to settle again, and ship the clip only once
       // the edit has kept failing past its deadline.
-      if (!editRetriesSpent(talking)) {
+      if (!editRetriesSpent(clock)) {
         recordCoreWarning(
           {
             operation: "image_job_settle",
@@ -4402,6 +4432,7 @@ async function storeLiveMedia(
             ...(talking.editFailedAt === undefined && {
               settings: jsonInput({
                 ...readSettingsRecord(job.settings),
+                editStartedAt: clock.editStartedAt,
                 editFailedAt: new Date().toISOString(),
               }),
             }),
@@ -4759,6 +4790,9 @@ function videoShapeJobRows(
     prompt: job.prompt,
     settings: jsonInput({
       ...talking,
+      // A shape's edit keeps its own clock, never its source's.
+      editStartedAt: undefined,
+      editFailedAt: undefined,
       aspectRatio: shape,
       shape,
       shapes: [],

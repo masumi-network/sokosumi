@@ -16,7 +16,6 @@ import { SeoArticleDates } from "./seo-article-dates";
 import { SeoAuditResearch } from "./seo-audit-research";
 import { SeoIndexStatus } from "./seo-index-status";
 import { SeoPageDetails } from "./seo-page-details";
-import { SeoPages } from "./seo-pages";
 import { SeoEmpty } from "./seo-shared";
 import { SeoSiteCrawl } from "./seo-site-crawl";
 import { SeoCrawlNextButton } from "./seo-site-crawl-next";
@@ -129,11 +128,10 @@ export function SeoSiteHealthTab({
         />
       </>
     ),
-    // The tests tile dates the last check over the list of pages.
+    // The tests tile dates the last check.
     pages: (
       <>
         <SeoSummaryTiles workspace={model.data} filters={model.filters} />
-        <SeoPages model={model} />
         <SeoStrategicPlanning model={model} prioritiesOnly />
         <SeoPageDetails model={model} overview={overview} />
         <SeoAuditResearch

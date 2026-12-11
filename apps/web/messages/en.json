@@ -1167,6 +1167,163 @@
         "selected": "Selected {name}",
         "failed": "Could not send your choice. Please try again.",
         "selectedProject": "Selected project"
+      },
+      "cmoReport": {
+        "titles": {
+          "daily": "Daily update",
+          "weekly": "Weekly results",
+          "monthly": "Next month's strategy",
+          "brand": "Brand Brain refreshed",
+          "request": "Request update",
+          "production": "Your month"
+        },
+        "changeLabels": {
+          "daily": "What changed today",
+          "weekly": "What changed in the strategy",
+          "monthly": "What changes from this month",
+          "brand": "What changed in the Brand Brain"
+        },
+        "openCmo": {
+          "daily": "Open in CMO",
+          "weekly": "Open results in CMO",
+          "monthly": "Open strategy in CMO",
+          "brand": "Open Brand Brain in CMO",
+          "request": "Open in CMO",
+          "production": "See calendar in CMO"
+        },
+        "reverted": "Reverted",
+        "awaitsApproval": "Waiting for approval",
+        "resultsLabel": "Results",
+        "noResultsYet": "No numbers from the providers yet.",
+        "doneToday": "Done today",
+        "done": "Done",
+        "proposed": "Proposed",
+        "upNext": "Up next",
+        "changed": "Changed",
+        "revertedNote": "Reverted. The strategy is back to how it was.",
+        "replyToChange": "Reply to change anything.",
+        "openProject": "Open project",
+        "production": {
+          "readyTitle": "Your month is ready",
+          "planningTitle": "Cuso is planning your month",
+          "stuckTitle": "Making your month stopped",
+          "blockedResumeTitle": "Cuso couldn't resume your month",
+          "blockedStartTitle": "Cuso couldn't start your month",
+          "startingTitle": "Cuso is about to make your month",
+          "makingTitle": "Cuso is making your month",
+          "readyCount": "{ready} of {total} ready",
+          "stagesLabel": "Generation stages",
+          "progressLabel": "Month progress",
+          "stages": {
+            "planning": "Plan",
+            "writing": "Write",
+            "media": "Visuals",
+            "scheduling": "Schedule"
+          },
+          "stepsWithPictures": "Words {written} of {total}, pictures {pictured} of {needPictures}",
+          "stepsWordsOnly": "Words {written} of {total}",
+          "withoutPictures": "{count, plural, one {# post has no picture: none made fit your brand, so it stays a draft.} other {# posts have no picture: none made fit your brand, so they stay drafts.}}"
+        }
+      },
+      "cmoCompetitorWeek": {
+        "title": "What your competitors did this week",
+        "meaningLabel": "What this means for you:",
+        "moveLabel": "Suggested move:",
+        "footerNote": "Each move with what it means for you and what to do.",
+        "openCmo": "Open in CMO",
+        "seeAll": "See every move"
+      },
+      "cmoWork": {
+        "tableEmpty": "No rows yet.",
+        "tablePartial": "{shown} of {total} rows",
+        "tableTotal": "{count, plural, one {# row} other {# rows}}",
+        "loadFailed": "Could not open this item. Try again in a moment.",
+        "showAll": "Show all",
+        "showLess": "Show less",
+        "contactsEmpty": "Nobody on it yet.",
+        "andMore": "and {count} more",
+        "seoKeyword": "For the search \"{keyword}\".",
+        "seoWrittenReady": "Written, ready to copy.",
+        "openSeoInCmo": "Open SEO in CMO",
+        "seoNow": "Now",
+        "seoAfter": "After",
+        "copy": "Copy",
+        "copied": "Copied.",
+        "copyFailed": "Could not copy.",
+        "defaultHelper": "A helper",
+        "runReady": "Done",
+        "runStopped": "Stopped",
+        "runFailed": "This did not finish",
+        "runMaking": "Working on this in the background",
+        "questionAnswered": "{who} answered",
+        "questionAsked": "Asked {who}",
+        "helperWorking": "{who} is working on this",
+        "helperWaiting": "{who} needs an answer from you",
+        "helperDone": "{who} is done",
+        "helperFailed": "{who} could not finish this",
+        "waitingQuestion": "Cuso will post here when the answer is in.",
+        "waitingAudit": "It takes about ten minutes. Findings appear in SEO.",
+        "waitingDefault": "Cuso will post here when it is done.",
+        "readIt": "Read it",
+        "close": "Close"
+      },
+      "cmoStrip": {
+        "statusPaused": "Cuso is paused",
+        "statusOutOfCredits": "Out of credits",
+        "statusWaitingApproval": "Strategy waits for approval",
+        "statusConnectChannel": "Connect a channel to publish",
+        "statusPlanning": "Planning your month",
+        "statusMaking": "Making your month",
+        "statusStopped": "Making your month paused",
+        "statusReady": "Your month is ready",
+        "statusActive": "CMO active",
+        "readyCount": "{ready} of {total} ready",
+        "progressLabel": "Month progress",
+        "strategyButton": "Strategy",
+        "brandBrainButton": "Brand Brain",
+        "reviewStrategyInCmo": "Review in CMO",
+        "connectChannelInCmo": "Connect in CMO",
+        "openCmo": "Open in CMO",
+        "strategyTitle": "Your strategy",
+        "dateRange": "{start} to {end}",
+        "approved": "Approved",
+        "waitingApproval": "Waiting for approval",
+        "openFullStrategy": "Open full strategy in CMO",
+        "goalLabel": "Goal",
+        "audienceLabel": "Audience",
+        "positioningLabel": "Positioning",
+        "channelsLabel": "Channels",
+        "calendarLabel": "Calendar",
+        "examplesLabel": "Examples",
+        "weekdays": {
+          "mon": "M",
+          "tue": "T",
+          "wed": "W",
+          "thu": "T",
+          "fri": "F",
+          "sat": "S",
+          "sun": "S"
+        },
+        "calendarKinds": {
+          "post": "Post",
+          "ad": "Ad",
+          "article": "SEO article",
+          "newsletter": "Newsletter"
+        },
+        "previewKinds": {
+          "post": "Post",
+          "ad": "Ad",
+          "seo": "SEO article",
+          "newsletter": "Newsletter"
+        },
+        "brandBrainTitle": "Brand Brain",
+        "saved": "Saved",
+        "openBrandBrain": "Open in CMO",
+        "businessLabel": "Business",
+        "voiceLabel": "Voice",
+        "competitorsLabel": "Competitors",
+        "notFoundYet": "Not found yet",
+        "brandBrainFooter": "Something off? Tell Cuso in the chat to fix it."
       }
     },
     "ConnectLink": {
@@ -1827,7 +1984,13 @@
           "openChat": "Open the chat",
           "failedWork": "{name} couldn't finish what it was working on",
           "openBot": "Open {name}'s page",
-          "welcome": "{name} sent you a welcome"
+          "welcome": "{name} sent you a welcome",
+          "continue": "Pick up where you left off",
+          "continueKind": {
+            "document": "Document",
+            "table": "Table",
+            "file": "File"
+          }
         },
         "SokoBotSetup": {
           "title": "Get your Soko Bot",
@@ -2347,6 +2510,14 @@
           "failed": "Failed to save table. Try again.",
           "tooLarge": "This table is too big to save. A table holds up to 100 columns, column names up to 100 characters, cells up to 20,000 characters and rows up to 1 MB of text. Shorten the longest cells or rows and try again."
         },
+        "saveDocument": {
+          "save": "Save as document",
+          "open": "Open document",
+          "source": "Saved from the task {link} on {date}.",
+          "saved": "Saved “{name}” to Files.",
+          "exists": "“{name}” is already in Files.",
+          "failed": "Couldn't save the document. Try again."
+        },
         "attachingSeoReport": "Finalizing your SEO report and attaching files…"
       },
       "NewTask": {
@@ -2787,6 +2958,40 @@
         "label": "Time in this status:",
         "stuck": "Stuck",
         "since": "In this status since"
+      },
+      "AgentBrief": {
+        "label": "About {agent}",
+        "loading": "Loading the agent",
+        "byAuthor": "by {author}",
+        "credits": "{credits, plural, one {# credit} other {# credits}} per run",
+        "free": "Free to run",
+        "usually": "usually {duration}",
+        "opensInNewTab": "(opens in a new tab)",
+        "expand": "Show agent details",
+        "collapse": "Hide agent details",
+        "describe": "Describe what you want.",
+        "attach": "Attach {kinds}.",
+        "attachOptional": "Optionally attach {kinds}.",
+        "fileKind": {
+          "image": "an image",
+          "video": "a video",
+          "audio": "an audio file",
+          "pdf": "a PDF",
+          "file": "a file",
+          "named": "the {name}"
+        },
+        "needs": "Tell it <inputs></inputs>.",
+        "optional": "Optionally add <inputs></inputs>.",
+        "moreInputs": "{count, plural, one {# more} other {# more}}",
+        "requiredInput": "{input} · needed",
+        "optionalInput": "{input} · optional",
+        "insertInput": "Add {input} to the description",
+        "insertHint": "Click to add it to the description.",
+        "goodAt": "Good at <items></items>.",
+        "startFrom": "Start from <items></items>.",
+        "useTemplate": "Use the template {title}",
+        "examplesTitle": "What you get back",
+        "openExample": "Open example {name}"
       },
       "SimilarTasks": {
         "title": "Open tasks with similar titles",
@@ -6208,7 +6413,9 @@
           "yourSokoBot": "Your Soko Bot",
           "sokoBotsTeam": "Team",
           "sokoBotNav": "Soko Bot",
-          "agentsNav": "Agents"
+          "agentsNav": "Agents",
+          "omi": "Omi",
+          "beta": "Beta"
         },
         "ChatLists": {
           "title": "Recent chats",
@@ -10868,6 +11075,7 @@
         "markAllRead": "Mark all as read",
         "markAllReadError": "Could not mark everything as read.",
         "caughtUp": "All caught up",
+        "showAll": "Show all",
         "justRead": "Read just now",
         "elsewhereLabel": "Unread in other workspaces",
         "elsewhereMore": "{count} more in other workspaces"
@@ -12193,7 +12401,7 @@
         "briefDesc": "The 08:00 weekday stand-up adds a prep section for each meeting with outside guests.",
         "research": "Research outside guests",
         "researchDesc": "Before the brief, Soko Bot looks up outside guests you have not met lately and creates Contacts for new ones. People you meet often are skipped. It can use web research and paid x402 services, which spend credits.",
-        "budget": "Credits per brief",
+        "budget": "Credit limit per brief",
         "error": "Could not update meeting settings"
       },
       "Schedules": {
@@ -12239,6 +12447,9 @@
           "limitTitle": "Daily limit",
           "limitDescription": "Self-started turns per day.",
           "limitUsage": "{used} of {limit} self-started turns used today.",
+          "creditCapTitle": "Daily credit limit",
+          "creditCapDescription": "Most credits this bot may spend in any 24 hours: model use, x402 calls, hires, lookups and media. Empty: no limit.",
+          "creditCapPlaceholder": "No limit",
           "timezoneTitle": "Timezone",
           "timezoneDescription": "For the morning stand-up, the weekly wrap and \"today\" in briefings.",
           "error": "Could not save the setting.",
@@ -12841,6 +13052,16 @@
         "newEvent": "New event",
         "clearSearch": "Clear search"
       },
+      "freeTimes": {
+        "title": "Copy free times",
+        "hint": "First five weekdays with free time in the next two weeks, {from}–{to}. Uses calendars Sokosumi can see.",
+        "length": "{minutes, plural, =60 {1 hour} other {# min}}",
+        "zone": "Times in {zone}",
+        "copied": "Free times copied",
+        "copyFailed": "Couldn't copy your free times",
+        "none": "No free time in the next two weeks.",
+        "readFailed": "Couldn't read your calendar. Try again."
+      },
       "rail": {
         "manageCalendars": "Manage calendars",
         "people": "People",
@@ -12934,6 +13155,7 @@
         "join": "Join",
         "edit": "Edit",
         "duplicate": "Duplicate",
+        "followUp": "Follow up",
         "delete": "Delete",
         "more": "More"
       },
@@ -13089,7 +13311,13 @@
         "sokoBot": "What your Soko Bots run and when",
         "social": "Scheduled and published posts"
       },
-      "offline": "You're offline. Changes won't save until you're back."
+      "offline": "You're offline. Changes won't save until you're back.",
+      "followUp": {
+        "untitled": "Meeting",
+        "name": "Follow up: {title}",
+        "from": "Follow-up from the meeting “{title}” on {when}.",
+        "event": "Event"
+      }
     },
     "You": {
       "Metadata": {
@@ -13116,6 +13344,8 @@
         "redo": "Redo",
         "pageLimit": "Paste stops at the end of this page. Go to the last page to add rows.",
         "pasteBlocked": "Allow clipboard access to paste from the menu, or press Ctrl+V.",
+        "pasteSkipped": "{count, plural, one {# value didn't fit its column and was left out.} other {# values didn't fit their columns and were left out.}}",
+        "pasteTooBig": "Paste up to {count} rows at a time.",
         "cut": "Cut",
         "copy": "Copy",
         "paste": "Paste",
@@ -13207,6 +13437,11 @@
       "columnName": "Column name",
       "type": "Type",
       "options": "Options (separated by semicolons)",
+      "defaultValue": "Default value",
+      "defaultValueNone": "None",
+      "defaultValueHint": "New rows start with this value. Rows already in the table stay as they are.",
+      "defaultValueInvalid": "This default does not fit the column's type or options. Pick another.",
+      "defaultValueMissing": "{value} (no longer an option)",
       "optionsFor": "Options for {column} (separated by semicolons)",
       "row": "Row",
       "importProgress": "{count, plural, one {# row imported} other {# rows imported}}. Completed batches are preserved if interrupted.",
@@ -13284,7 +13519,7 @@
       "undoBatch": "Undo batch",
       "appendCsv": {
         "title": "Add rows from CSV",
-        "description": "Adds the CSV's rows to the end of this table. Only text columns are filled, from CSV columns with the same name. Other columns stay empty.",
+        "description": "Adds the CSV's rows to the end of this table. Only text columns are filled, from CSV columns with the same name. Other columns stay empty or get their default value.",
         "file": "CSV file",
         "matched": "Fills: {columns}",
         "skipped": "Left out, no text column with this name: {columns}",
@@ -14791,10 +15026,7 @@
       },
       "manageStatistics": "Google connections",
       "syncStatistics": "Sync statistics",
-      "noPages": "Add a page to start",
-      "noPagesBody": "Pages define what each check and statistic covers.",
       "all": "All",
-      "related": "Related page",
       "url": "Page URL",
       "label": "Page name",
       "relatedTo": "Related to",
@@ -15132,12 +15364,10 @@
           "related": "Review these related searches in the same edit: {queries}.",
           "rising": "Relative interest in “{keyword}” rose over the period. Review the existing answer and confirm current demand before setting a publication date.",
           "falling": "Relative interest in “{keyword}” fell over the period. Check market demand alongside page impressions before attributing a decline to the content.",
-          "heading": "Next content move",
           "badge": {
             "gap": "Competitor gap",
             "idea": "Related search"
-          },
-          "morePlans": "{count, plural, one {Show # more content move} other {Show # more content moves}}"
+          }
         },
         "seasonal": {
           "draft": "Outline an answer for “{keyword}” and the decision a reader faces next. Test that outline against related queries before adding a section.",
@@ -15154,15 +15384,12 @@
           "prepareFor": "Prepare in {start} for {months}",
           "keywordTest": "Keyword ideas to test: {queries}",
           "hypothesis": "Working hypothesis: {reason}",
-          "whyTest": "Why try this content idea?",
           "checkOutcome": "How to test it: {check}",
           "datedEvent": "{event} · {date}",
-          "evidence": "See why",
           "above_baseline": "Local searches exceeded the earlier median last year.",
           "no_observed_rise": "Local searches did not rise above the earlier median last year.",
           "windowOther": "For {target}, {prior} had {volume, number} estimated local searches. The median was {baseline, number} across the other observed months ({months}).",
           "incompleteComparison": "Available local search estimates from last year: {counts}. There is too little data to compare demand.",
-          "title": "Seasonal content planning",
           "audit": "{market} · Audit on {date}",
           "improve_existing_page": "Update the existing page for {audience}.",
           "window": "For {target}, review {prior}: {volume, number} estimated local searches. The earlier three-month median was {baseline, number}.",
@@ -15359,7 +15586,8 @@
           },
           "why": {
             "recommended": "Why this idea is recommended",
-            "notRecommended": "Why this idea is not recommended"
+            "notRecommended": "Why this idea is not recommended",
+            "seasonal": "Why this idea is seasonal"
           }
         },
         "detailsShow": "Details",
@@ -15661,18 +15889,11 @@
         "groups": "Saved page selections",
         "relationship": "Relationship",
         "selected": "Selected",
-        "chooseSelection": "View selection",
-        "version": "Version {version}",
         "count": "{count, plural, one {# page} other {# pages}}",
         "topPages": "Top pages",
         "topPagesHelp": "Clicks and impressions per page from the listed Search Console queries. Queries Google hides are not counted.",
         "queryCount": "Queries",
         "topQuery": "Top query",
-        "lastCheck": "Last check",
-        "issues": "{count, plural, =0 {no issues} one {# issue} other {# issues}}",
-        "notChecked": "Not checked yet",
-        "notCheckedInDates": "No check in these dates",
-        "checkIncomplete": "check incomplete",
         "home": "Home page"
       },
       "consoleExports": {
@@ -17571,7 +17792,7 @@
         "countryNext": "Filter Search Console to {country} and these pages. Inspect the queries behind the impressions.",
         "moreCountries": "{count, plural, one {Show # more country} other {Show # more countries}}",
         "noExposure": "No other identified country had impressions or clicks in the returned rows.",
-        "unidentifiedImpressions": "{count, plural, one {1 impression from an unidentified country is} other {{impressions} impressions from unidentified countries are}} left out of these shares.",
+        "unidentifiedImpressions": "{count, plural, one {1 impression has no country in Search Console and counts} other {{impressions} impressions have no country in Search Console and count}} in no share.",
         "truncated": "Search Console returned a limited set of countries.",
         "partial": "Search Console returned partial coverage for these pages.",
         "note": {
@@ -17921,7 +18142,6 @@
         "contentRelated": "Related search opportunity closely connected to your tracked keywords.",
         "seasonalPrepare": "Peak search season is approaching — publish or update content now to rank in time.",
         "seasonalUpcoming": "Seasonal demand is further out; plan content ahead of the peak window.",
-        "seasonalPassed": "This seasonal peak recently passed; plan ahead for the next cycle.",
         "mapTracked": "Keyword you are currently tracking in rankings.",
         "mapIdea": "Suggested keyword opportunity not yet tracked.",
         "postureFocus": "Active priority in the current strategy wave.",
@@ -17949,7 +18169,6 @@
         "indexReview": "Google did not index this page as expected — review canonicals, noindex, or content.",
         "indexExpectedExclusion": "Excluded from Google's index as expected (for example, redirect or noindex).",
         "indexUnknown": "Google indexing status has not been confirmed yet.",
-        "pageRelated": "Related page monitored alongside your primary audited page.",
         "lcp": "Largest contentful paint (LCP): time until the main visible element finishes rendering. Good is 2.5s or less.",
         "speedSourceField": "Measured from real Chrome visitors over the last 28 days (CrUX field data).",
         "speedSourceLab": "Measured by a synthetic Lighthouse lab test on a simulated device.",
@@ -18035,6 +18254,76 @@
         "enabled": "Your week is in the stand-up.",
         "disabled": "Your week is left out of the stand-up.",
         "error": "Could not save. Try again."
+      }
+    },
+    "Omi": {
+      "Metadata": {
+        "title": "Omi",
+        "description": "Private Omi voice captures and daily summaries."
+      },
+      "title": "Omi",
+      "betaBadge": "Beta",
+      "subtitle": "Voice captures, concise summaries, and your daily brief.",
+      "today": "Today",
+      "lastSynced": "Last synced {time}",
+      "actions": {
+        "syncNow": "Sync now",
+        "refreshSummary": "Refresh summary",
+        "generateSummary": "Generate summary"
+      },
+      "webhookSetup": {
+        "toggle": "Webhook setup",
+        "title": "Omi webhook setup",
+        "description": "Paste this URL into Omi developer mode and replace YOUR_OMI_WEBHOOK_SECRET with your configured secret.",
+        "modesNote": "Supports raw PCM16 audio bytes, real-time transcript segments, and completed memory webhooks on the same endpoint.",
+        "copy": "Copy URL",
+        "copied": "Copied",
+        "webhookReady": "Webhook ready",
+        "webhookMissing": "Webhook secret missing",
+        "apiSyncReady": "API sync ready",
+        "apiSyncMissing": "API key missing",
+        "copyFailed": "Failed to copy webhook URL"
+      },
+      "days": {
+        "label": "Days"
+      },
+      "dailySummary": {
+        "title": "Summary of the day",
+        "highlights": "Key highlights",
+        "actionItems": "Action items",
+        "pendingTitle": "Daily summary not generated yet",
+        "pendingDescription": "Generate a summary of the day from the voice snippets captured on this date."
+      },
+      "stats": {
+        "summaryMeta": "{count, plural, one {# snippet} other {# snippets}} · {cost}"
+      },
+      "empty": {
+        "title": "No voice snippets for this day",
+        "description": "Configure your Omi developer mode webhook or click Sync now to pull recent conversations."
+      },
+      "snippets": {
+        "title": "Voice snippets",
+        "empty": "Voice captures for this date will appear here.",
+        "actionItems": "Action items",
+        "showTranscript": "Show transcript",
+        "hideTranscript": "Hide transcript"
+      },
+      "sources": {
+        "audioWebhook": "Live audio",
+        "transcriptWebhook": "Live transcript",
+        "memoryWebhook": "Memory",
+        "apiSync": "API sync"
+      },
+      "status": {
+        "pending": "Processing",
+        "failed": "Failed"
+      },
+      "toasts": {
+        "syncImported": "Synced {imported} new and summarized {summarized} snippets",
+        "syncUpToDate": "Omi is already up to date",
+        "syncFailed": "Failed to sync Omi conversations",
+        "summaryRefreshed": "Summary of the day refreshed",
+        "summaryFailed": "Failed to refresh summary of the day"
       }
     }
   },
@@ -18397,6 +18686,8 @@
     "unavailableDescription": "Sokosumi could not load your workspace status right now. This is temporary — you are not locked out for missing a workspace.",
     "unavailableBody": "Try again in a moment. If this keeps happening, sign out and log back in, or contact support. Sign out is always available here.",
     "retry": "Try again",
+    "loadingTitle": "Setting up your account",
+    "loadingDescription": "This takes a few seconds.",
     "Identity": {
       "choiceLabel": "How do you want to work?",
       "choiceHint": "You can add another workspace at any time.",
@@ -18425,7 +18716,7 @@
       "activateRetry": "Try switching again"
     },
     "Assistant": {
-      "metadataTitle": "Set up your assistant",
+      "metadataTitle": "Set up your Soko Bot",
       "later": "Later",
       "laterHint": "Set it up any time from Home.",
       "skip": "Skip",

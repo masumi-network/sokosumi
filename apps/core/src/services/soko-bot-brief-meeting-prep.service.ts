@@ -7,6 +7,7 @@ import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { recordCoreWarning } from "@/lib/evlog";
 import { failOpen } from "@/lib/fail-open";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { dailyCreditCentsLeft } from "@/lib/soko-bot/daily-credit-cap";
 import {
   botX402ChargedSince,
   enrichChargedSince,
@@ -270,11 +271,25 @@ export async function researchMeetingGuests(input: {
   if (!settings?.meetingGuestResearch) return null;
   if (await isEvalWorkspaceNow(prisma, bot.workspaceId)) return null;
 
-  const budget = convertCreditsToCents(settings.meetingResearchCredits);
   const mainnet = createNetworkScope("mainnet");
   const priorX402 = await botX402ChargedSince(prisma, mainnet, bot.id, since);
   let spent =
     (await enrichChargedSince(bot.workspaceId, since)) + priorX402.cents;
+  // The owner's daily limit for the bot caps the brief's budget too, leaving
+  // one minimum turn so the brief itself still runs.
+  const limitLeft = await dailyCreditCentsLeft(bot.id, now);
+  const turnReserve = convertCreditsToCents(getEnv().SOKO_BOT_MIN_TURN_CREDITS);
+  const capLeft =
+    limitLeft === null
+      ? null
+      : limitLeft > turnReserve
+        ? limitLeft - turnReserve
+        : 0n;
+  const researchBudget = convertCreditsToCents(settings.meetingResearchCredits);
+  const budget =
+    capLeft === null || spent + capLeft >= researchBudget
+      ? researchBudget
+      : spent + capLeft;
   const actor: ContactActor = {
     workspaceId: bot.workspaceId,
     userId: bot.userId,

@@ -104,6 +104,8 @@ export interface CmoChatWorkItem {
   steps: CmoChatStep[];
   /** A background run's own turn: its report in the room is this card. */
   turnId: string | null;
+  /** The turn that created this work item, when tied to a turn in Cuso's room. */
+  sourceTurnId?: string | null;
   /** seo_saved: compact summary of what Cuso saved to the SEO page. */
   suggestions?: CmoChatSeoSuggestion[];
 }
@@ -490,7 +492,11 @@ export async function listCmoChatWork(
 
   const items = await Promise.all(
     calls.map(async (call): Promise<CmoChatWorkItem | null> => {
-      const base = { id: call.id, at: call.createdAt };
+      const base = {
+        id: call.id,
+        at: call.createdAt,
+        sourceTurnId: call.turnId,
+      };
       if (HANDED_TASK.includes(call.capability)) {
         const task = tasks.find((item) => item.id === call.targetId);
         // A Task with no Coworker on it is a note for a person, not work

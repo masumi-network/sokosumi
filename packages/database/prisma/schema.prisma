@@ -1379,6 +1379,22 @@ model AgentRegistrySpec {
   @@index([syncedAt])
 }
 
+/// Which of an agent's inputs a Coworker can work out itself, as Jev judged
+/// them, so a Task brief does not ask for them. Keyed by a hash of the inputs
+/// Jev saw: every agent with that schema shares the row, and a changed schema
+/// is a new row. Never expires. Shared, because a schema is the same on every
+/// Network.
+model AgentInputInference {
+  /// sha256 hex of the question version and the inputs Jev was shown.
+  schemaHash        String   @id @db.VarChar(64)
+  /// Positions of the inputs Jev was shown (`input0`), not their ids: agents
+  /// that share a hash can name their inputs differently.
+  inferableInputIds String[]
+  createdAt         DateTime @default(now())
+
+  @@map("agent_input_inference")
+}
+
 model AgentPaymentSource {
   id        String   @id @default(uuid(7))
   createdAt DateTime @default(now())
@@ -2771,6 +2787,10 @@ model SokoBot {
   meetingGuestResearch Boolean  @default(true)
   /// Credits one brief may spend on guest research: 20, 50 or 100.
   meetingResearchCredits Int    @default(50)
+  /// Optional limit on the credits this bot may spend in any 24 hours:
+  /// model turns, x402 calls, hires, Contacts lookups and media. Null: no
+  /// limit beyond the balance and the workspace x402 cap.
+  dailyCreditCap       Int?
   /// Each mail check marks the mail Jev tags bulk as read in the owner's
   /// mailbox; urgent and notable mail stays unread for them.
   mailAutoRead        Boolean   @default(false)
@@ -5419,19 +5439,21 @@ model DataTable {
 }
 
 model TableColumn {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  tableId     String    @db.Uuid
-  table       DataTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
-  name        String
-  description String    @default("")
-  type        String
-  options     Json      @default("[]")
-  position    Int
-  version     Int       @default(1)
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tableId      String    @db.Uuid
+  table        DataTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  name         String
+  description  String    @default("")
+  type         String
+  options      Json      @default("[]")
+  position     Int
+  version      Int       @default(1)
   /// Display width in pixels, shared by everyone on the table; null uses the type's default.
-  width       Int?
+  width        Int?
   /// Wrap long values onto more lines; null uses the type's default.
-  wrap        Boolean?
+  wrap         Boolean?
+  /// Value a new row gets when its writer leaves this column out; null means none.
+  defaultValue Json?
 
   @@index([tableId, position])
   @@map("table_column")

@@ -435,6 +435,7 @@ export async function findPeopleForList(
         transactionId,
         costUsdMicros,
         createdByUserId: actor.userId,
+        sokoBotId: actor.sokoBotId,
       },
       select: { id: true },
     });
@@ -677,6 +678,7 @@ export async function enrichContactFromWeb(
         transactionId,
         costUsdMicros,
         createdByUserId: actor.userId,
+        sokoBotId: actor.sokoBotId,
       },
     });
     return { filled, sourceUrl: hit?.url ?? null, credits };

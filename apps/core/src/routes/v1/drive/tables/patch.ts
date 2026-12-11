@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { tableMutationSchema } from "@sokosumi/utils";
+import { tableMutationWithDefaultsSchema } from "@sokosumi/utils";
 import { mutateDataTable } from "@/helpers/data-table";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
@@ -27,7 +27,7 @@ const route = withCoworkerContextHeaderParameters(
       body: {
         content: {
           "application/json": {
-            schema: tableMutationSchema.extend({
+            schema: tableMutationWithDefaultsSchema.extend({
               projectId: z.uuid().nullable().optional().openapi({
                 description:
                   "Puts the table on an open Project of this workspace; null takes it off. A person only: Coworkers and Soko Bots get 403. A CMO Project, as either end, gets 409 cmo_project_read_only.",

@@ -154,7 +154,7 @@ it("shows primary vs international split share and expandable country table", as
           countryRow("FR", 3, 0),
           countryRow("JP", 2, 0),
           countryRow("AU", 2, 0),
-          countryRow("ZZ", 1200, 4),
+          countryRow("ZZZ", 1200, 4),
         ],
         truncated: false,
         rowLimit: 50,
@@ -170,14 +170,74 @@ it("shows primary vs international split share and expandable country table", as
   expect(screen.getByTestId("seo-markets-split")).toHaveTextContent(
     "United States · 60%",
   );
-  // ZZ names no country: it stays out of the shares, and the split says so.
-  expect(screen.getByTestId("seo-markets-split")).toHaveTextContent(
-    "1,200 impressions from unidentified countries are left out of these shares.",
-  );
+  // ZZZ names no country: it stays out of the shares, and the card says so.
+  expect(
+    screen.getByText(
+      "1,200 impressions have no country in Search Console and count in no share.",
+    ),
+  ).toBeVisible();
   expect(screen.getByText("Germany")).toBeVisible();
   expect(screen.queryByText("Australia")).toBeNull();
   await userEvent.click(
     screen.getByRole("button", { name: "Show 1 more country" }),
   );
   expect(screen.getByText("Australia")).toBeVisible();
+});
+
+it("counts impressions without a country when there is no split to show, and names Kosovo", () => {
+  const data = seoTestCheckedAudit();
+  data.observations[0] = {
+    ...data.observations[0],
+    kind: "audit_full",
+    countryCode: "US",
+    sourceTaskId: "audit-1",
+  };
+  const countryRow = (key: string, impressions: number) => ({
+    key,
+    impressions,
+    clicks: 0,
+    averagePosition: 5,
+    ctr: 0,
+  });
+  data.auditSearchConsole = [
+    {
+      taskId: "audit-1",
+      propertyId: "example.com",
+      pageUrls: [data.pages[0].url],
+      measuredPages: [],
+      from: new Date("2026-01-01"),
+      to: new Date("2026-01-28"),
+      opportunities: [],
+      previous: null,
+      queries: null,
+      coverage: "complete",
+      impressions: 145,
+      clicks: 0,
+      ctr: 0,
+      averagePosition: 5,
+      countries: {
+        rows: [
+          countryRow("ZZZ", 120),
+          countryRow("DE", 20),
+          countryRow("XKX", 5),
+        ],
+        truncated: false,
+        rowLimit: 50,
+      },
+    },
+  ];
+  render(
+    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+      <SeoMarkets data={data} />
+    </NextIntlClientProvider>,
+  );
+  // No United States row: no split, yet the count stays.
+  expect(screen.queryByTestId("seo-markets-split")).toBeNull();
+  expect(
+    screen.getByText(
+      "120 impressions have no country in Search Console and count in no share.",
+    ),
+  ).toBeVisible();
+  expect(screen.getByText("Germany")).toBeVisible();
+  expect(screen.getByText("Kosovo")).toBeVisible();
 });

@@ -14,12 +14,18 @@ import {
   useSeoResultFormatter,
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
-import { SEO_INLINE_CHAT_INPUT_ID, SeoInlineChat } from "./seo-chat-panel";
+import {
+  SEO_INLINE_CHAT_INPUT_ID,
+  type SeoChatThreadMessage,
+  SeoInlineChat,
+} from "./seo-chat-panel";
 import { seoRankingSiteCount } from "./seo-competitors-model";
+import { seoOverviewModel } from "./seo-overview-model";
 import { SeoPlanBriefBubble } from "./seo-plan-brief-bubble";
 import {
   type SeoPlanLeverSummary,
   type SeoPlanMessageModel,
+  seoPlanMessage,
   seoPreviousPlanReport,
 } from "./seo-plan-message-model";
 import { seoSummary } from "./seo-summary-model";
@@ -31,7 +37,9 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
  * 1. Sokosumi SEO's Strategy brief framed as an incoming agent report bubble. Its kicker row carries what the plan
  *    rests on, the plan's report picker and PDF. The picker is not the header timeline: it lists every report with a
  *    plan, while the timeline shows five days, one check a day, and moves the period of the whole page.
- * 2. Natural continuation of the shared SEO agent conversation and compact follow-up composer below.
+ * 2. The shared SEO agent conversation around it, in time order, in one bounded chat window with the composer
+ *    pinned below. Every report with a written plan is a message: a report made after a question is a new message
+ *    under it, and older reports scroll out above.
  */
 export function SeoPlanMessage({
   model,
@@ -40,7 +48,6 @@ export function SeoPlanMessage({
   titleRef,
   pdf,
   status,
-  showDemand = true,
   searchFigures,
 }: {
   model: SeoWorkspaceModel;
@@ -52,8 +59,6 @@ export function SeoPlanMessage({
   pdf?: ReactNode;
   /** Statistics refresh status (or check status when the Checks timeline is hidden). */
   status?: ReactNode;
-  /** Set false when the Search performance hero card directly above already plots keyword demand. */
-  showDemand?: boolean;
   /** How the property does in search: a section of the plan, before the keyword demand. */
   searchFigures?: ReactNode;
 }) {
@@ -185,6 +190,67 @@ export function SeoPlanMessage({
       </div>
     ) : null;
 
+  const brief = (
+    <SeoPlanBriefBubble
+      key={report?.id ?? "default"}
+      model={model}
+      message={message}
+      previousReport={seoPreviousPlanReport(selected.reports, report)}
+      titleRef={titleRef}
+      searchFigures={searchFigures}
+      onAskQuestion={askQuestion}
+      onAskLever={askAboutLever}
+      planControls={{
+        evidence: evidenceParts.length > 0 ? evidenceParts.join(" · ") : null,
+        picker,
+        pdf,
+      }}
+    />
+  );
+  const statusLine = status ? (
+    <div className="px-1 sm:ps-12">{status}</div>
+  ) : null;
+
+  // Every report with a written plan is a message of the thread, in time
+  // order. The report in view carries the plan's controls; earlier and later
+  // ones read as compact briefs.
+  const { actionSeverity } = seoOverviewModel(model.data);
+  const selectedMessage: SeoChatThreadMessage = {
+    key: report?.id ?? "default",
+    at: report?.observedAt,
+    node: brief,
+    selected: true,
+  };
+  // Oldest first, so reports of the same time keep one order whichever is picked.
+  const messages: SeoChatThreadMessage[] = selected.reports
+    .toReversed()
+    .flatMap((other): SeoChatThreadMessage[] => {
+      if (other.id === report?.id) return [selectedMessage];
+      const otherMessage = seoPlanMessage(model.data, other, actionSeverity);
+      return otherMessage
+        ? [
+            {
+              key: other.id,
+              at: other.observedAt,
+              node: (
+                <SeoPlanBriefBubble
+                  model={model}
+                  message={otherMessage}
+                  previousReport={seoPreviousPlanReport(
+                    selected.reports,
+                    other,
+                  )}
+                  compact
+                  // Actions build from the picked report: open them for this one.
+                  onNavigateToActions={() => setPicked(other.id)}
+                />
+              ),
+            },
+          ]
+        : [];
+    });
+  if (!messages.includes(selectedMessage)) messages.push(selectedMessage);
+
   return (
     <section
       aria-labelledby={regionTitleId}
@@ -195,31 +261,22 @@ export function SeoPlanMessage({
         {ui("planMessage.title")}
       </h2>
 
-      <SeoPlanBriefBubble
-        key={report?.id ?? "default"}
-        model={model}
-        message={message}
-        previousReport={seoPreviousPlanReport(selected.reports, report)}
-        titleRef={titleRef}
-        showDemand={showDemand}
-        searchFigures={searchFigures}
-        onAskQuestion={askQuestion}
-        onAskLever={askAboutLever}
-        planControls={{
-          evidence: evidenceParts.length > 0 ? evidenceParts.join(" · ") : null,
-          picker,
-          pdf,
-        }}
-      />
-
-      {status ? <div className="px-1 sm:ps-12">{status}</div> : null}
-
-      {/* Seamless continuation of the shared chat thread & compact composer */}
+      {/* The brief is a message of the chat: a window whose older messages scroll out above. */}
       {model.data.auditId ? (
         <div data-testid="seo-plan-inline-chat">
-          <SeoInlineChat model={model} plan={planChatContext} />
+          <SeoInlineChat
+            model={model}
+            plan={planChatContext}
+            messages={messages}
+            footer={statusLine}
+          />
         </div>
-      ) : null}
+      ) : (
+        <>
+          {brief}
+          {statusLine}
+        </>
+      )}
     </section>
   );
 }

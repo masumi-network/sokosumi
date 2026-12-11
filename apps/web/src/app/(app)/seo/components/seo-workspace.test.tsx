@@ -3136,117 +3136,19 @@ describe("SEO workspace integration", () => {
     expect(fold).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("puts no badge on a page while the Audit has one primary page", () => {
+  it("shows the empty Site health state for a named page with no check", () => {
     const workspace = seoTestWorkspace();
-    workspace.pages.push({
-      ...workspace.pages[0],
-      id: crypto.randomUUID(),
-      url: "https://example.com/blogs",
-      label: "Blog",
-      relationship: "related",
-      relatedToPageId: workspace.pages[0].id,
-    });
-    workspace.scope.pageIds = workspace.pages.map((page) => page.id);
+    // A page with a name of its own once kept a Pages sub tab, which now has nothing to show.
+    workspace.pages[0].label = "Pricing";
+    workspace.observations = [];
+    workspace.findings = [];
+    workspace.timeline = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => Response.json(workspace)),
     );
     renderWorkspace(workspace, "?tab=health");
-    const pages = screen
-      .getByRole("heading", { name: "Pages", level: 2 })
-      .closest("section");
-    if (!pages) throw new Error("Pages card missing");
-    const rows = within(pages).getAllByRole("listitem");
-    expect(rows).toHaveLength(2);
-    // The site repeats on every row, so the row shows the path; the link keeps the whole address as its name.
-    expect(
-      within(rows[0]).getByRole("link", { name: "https://example.com/" }),
-    ).toBeVisible();
-    expect(within(rows[0]).getByText("Home page")).toBeVisible();
-    expect(within(rows[0]).queryByText("https://example.com/")).toBeNull();
-    expect(within(rows[0]).queryByText(/^(Primary|Related) page$/)).toBeNull();
-    // One primary page: the names tell the two pages apart, so no badge and no "Related to" line.
-    expect(
-      within(rows[1]).getByRole("heading", { name: "Blog" }),
-    ).toBeVisible();
-    expect(within(rows[1]).queryByText("Related page")).toBeNull();
-    expect(within(rows[1]).queryByText(/^Related to/)).toBeNull();
-  });
-
-  it("names the parent of a related page when it is not the primary page", () => {
-    const workspace = seoTestWorkspace();
-    const blog = {
-      ...workspace.pages[0],
-      id: crypto.randomUUID(),
-      url: "https://example.com/blogs",
-      label: "Blog",
-      relationship: "related" as const,
-      relatedToPageId: workspace.pages[0].id,
-    };
-    workspace.pages.push(blog, {
-      ...blog,
-      id: crypto.randomUUID(),
-      url: "https://example.com/blogs/post",
-      label: "Post",
-      relatedToPageId: blog.id,
-    });
-    workspace.scope.pageIds = workspace.pages.map((page) => page.id);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json(workspace)),
-    );
-    renderWorkspace(workspace, "?tab=health");
-    const row = screen.getByRole("heading", { name: "Post" }).closest("li");
-    if (!row) throw new Error("Page row missing");
-    expect(within(row).getByText("Related to: Blog")).toBeVisible();
-  });
-
-  it("shows the saved selections card only once a selection exists", () => {
-    const workspace = seoTestWorkspace();
-    workspace.pages.push(
-      {
-        ...workspace.pages[0],
-        id: "a658c5bb-3084-4b26-81ee-b3208ee5ab61",
-        url: "https://example.com/pricing",
-      },
-      // With two pages a selection is one page or both; the offer starts at three.
-      {
-        ...workspace.pages[0],
-        id: "b758c5bb-3084-4b26-81ee-b3208ee5ab62",
-        url: "https://example.com/about",
-      },
-    );
-    const saved = workspace.scopes;
-    workspace.scopes = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json(workspace)),
-    );
-    const { unmount } = renderWorkspace(workspace, "?tab=health");
-    expect(
-      screen.queryByRole("heading", { name: "Saved page selections" }),
-    ).toBeNull();
-    // The way to save the first selection sits in the Pages card.
-    const pages = screen
-      .getByRole("heading", { name: "Pages" })
-      .closest("section");
-    if (!pages) throw new Error("Pages card missing");
-    expect(
-      within(pages).getByRole("button", { name: "Save page selection" }),
-    ).toBeVisible();
-    unmount();
-    workspace.scopes = saved;
-    renderWorkspace(workspace, "?tab=health");
-    const card = screen
-      .getByRole("heading", { name: "Saved page selections" })
-      .closest("section");
-    if (!card) throw new Error("Selections card missing");
-    expect(
-      within(card).getByRole("button", { name: "Save page selection" }),
-    ).toBeVisible();
-    expect(
-      screen.getAllByRole("button", { name: "Save page selection" }),
-    ).toHaveLength(1);
+    expect(screen.getByText("No checks yet")).toBeVisible();
   });
 
   it("hides the page picker when the only page is the one selected", () => {
@@ -3537,47 +3439,6 @@ describe("SEO workspace integration", () => {
     },
   );
 
-  it("names a Health page row without a name of its own only when it is the home page", () => {
-    const workspace = seoTestWorkspace();
-    workspace.findings = [];
-    // A page added without a name has its address as its label.
-    workspace.pages[0].label = workspace.pages[0].url;
-    workspace.pages.push({
-      ...workspace.pages[0],
-      id: crypto.randomUUID(),
-      url: "https://example.com/blog",
-      label: "https://example.com/blog",
-      relationship: "related",
-    });
-    // The root of another site is not the home page of this one.
-    workspace.pages.push({
-      ...workspace.pages[0],
-      id: crypto.randomUUID(),
-      url: "https://other.example/",
-      label: "https://other.example/",
-      relationship: "related",
-    });
-    workspace.timeline = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json(workspace)),
-    );
-    renderWorkspace(workspace, "?tab=health");
-    // The home page has the word the issue rows use, and its address under it.
-    const home = screen.getByRole("heading", { level: 3, name: "Home page" });
-    const homeRow = home.closest("li");
-    if (!homeRow) throw new Error("Home page row missing");
-    expect(
-      within(homeRow).getByRole("link", { name: "https://example.com/" }),
-    ).toBeVisible();
-    // Another page has no made-up name: its address is its first line.
-    const blogRow = screen
-      .getByRole("link", { name: "https://example.com/blog" })
-      .closest("li");
-    if (!blogRow) throw new Error("Blog row missing");
-    expect(within(blogRow).queryByRole("heading")).toBeNull();
-  });
-
   it("dates a Health issue row only when its finding is of another day than the tests tile", async () => {
     const workspace = seoTestWorkspace();
     const finding = {
@@ -3645,89 +3506,6 @@ describe("SEO workspace integration", () => {
     );
   });
 
-  it("dates a Health page row only when its check is of another day than the tests tile", () => {
-    const workspace = seoTestWorkspace();
-    workspace.findings = [];
-    workspace.pages.push({
-      ...workspace.pages[0],
-      id: crypto.randomUUID(),
-      url: "https://example.com/blog",
-      label: "Blog",
-    });
-    workspace.pages.push({
-      ...workspace.pages[0],
-      id: crypto.randomUUID(),
-      url: "https://example.com/guide",
-      label: "Guide",
-    });
-    const [home, blog, guide] = workspace.pages.map((page) => page.id);
-    workspace.scope.pageIds = [home, blog, guide];
-    // Newest first: the last check read the home page alone; the guide's last check is of the same day, hours
-    // before; the blog's last check is of the day before. Each check has results of its own.
-    workspace.observations = [
-      { day: 4, hour: 15, pageIds: [home] },
-      { day: 4, hour: 9, pageIds: [home, guide] },
-      { day: 3, hour: 12, pageIds: [home, blog, guide] },
-    ].map(({ day, hour, pageIds }) => ({
-      id: `check-${day}-${hour}`,
-      kind: "page_check" as const,
-      source: "seo_coworker" as const,
-      observedAt: new Date(Date.UTC(2026, 0, day, hour)),
-      pageIds,
-      scopeVersion: 2,
-      sourceTaskId: `task-${day}-${hour}`,
-      countryCode: "US",
-      languageCode: "en",
-      devices: ["desktop" as const],
-      rulebookVersion: "html-v1",
-      artifactHash: `hash-${day}-${hour}`,
-      issues: 0,
-      coverage: {
-        checked: 2,
-        skipped: 0,
-        failed: 0,
-        modules: { notRequested: 0, failed: 0 },
-      },
-    }));
-    workspace.timeline = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json(workspace)),
-    );
-    renderWorkspace(workspace, "?tab=health");
-    expect(screen.getByTestId("seo-summary-tests")).toHaveTextContent(
-      "Last check Jan 4, 2026",
-    );
-    // The date of the tile is the one link to the results of its check. The words before it are text:
-    // one underlined piece, also where the line breaks before the date.
-    const dated = within(screen.getByTestId("seo-summary-tests")).getAllByRole(
-      "link",
-    );
-    expect(dated).toHaveLength(1);
-    // The words before the date are no part of the link.
-    expect(dated[0]).toHaveAccessibleName(/^Jan 4, 2026\b.*View results$/);
-    expect(dated[0]).toHaveAttribute("href", "/tasks/task-4-15");
-    // A page row of that day repeats no date.
-    expect(
-      screen.queryByRole("link", { name: /^Last check Jan 4, 2026/ }),
-    ).toBeNull();
-    // The home page's check is the one the tile dates: its row shows the result as text. An underlined count
-    // reads as "show these issues", and the link under it opened the results the tile opens.
-    // The guide's check is another one of the same day: its row links the result, and repeats no date.
-    const results = screen.getAllByRole("link", { name: /^no issues\b/ });
-    expect(results).toHaveLength(1);
-    expect(results[0]).toHaveAttribute("href", "/tasks/task-4-9");
-    expect(
-      screen
-        .getAllByText("no issues")
-        .filter((element) => element.tagName !== "A"),
-    ).toHaveLength(1);
-    // The blog's check is older: its row keeps the date, and the date is the link.
-    expect(
-      screen.getByRole("link", { name: /^Last check Jan 3, 2026/ }),
-    ).toBeVisible();
-  });
-
   it.each([false, true])(
     "distinguishes an empty Actions tab when checked evidence exists: %s",
     async (checked) => {
@@ -3764,188 +3542,6 @@ describe("SEO workspace integration", () => {
       expect(screen.queryByText("These checks are incomplete")).toBeNull();
     },
   );
-
-  it.each([
-    // A home page without a name of its own has the name its own row has.
-    { label: "", expected: "Related to: Home page" },
-    { label: "Home", expected: "Related to: Home" },
-  ])(
-    "shows the related page's parent when its label is '$label'",
-    async ({ label, expected }) => {
-      const workspace = seoTestWorkspace();
-      workspace.pages[0].label = label;
-      workspace.pages.push({
-        ...workspace.pages[0],
-        id: crypto.randomUUID(),
-        url: "https://example.com/blogs",
-        label: "Blog",
-        relationship: "related",
-        relatedToPageId: workspace.pages[0].id,
-      });
-      // A second primary page makes the parent a fact: the badge marks the page, the line names the parent.
-      workspace.pages.push({
-        ...workspace.pages[0],
-        id: crypto.randomUUID(),
-        url: "https://example.com/shop",
-        label: "Shop",
-      });
-      workspace.scope.pageIds = workspace.pages.map((page) => page.id);
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () => Response.json(workspace)),
-      );
-      renderWorkspace(workspace, "tab=health");
-      const row = screen.getByRole("heading", { name: "Blog" }).closest("li");
-      if (!row) throw new Error("Related page row missing");
-      expect(within(row).getByText("Related page")).toBeVisible();
-      expect(within(row).getByText(expected)).toBeVisible();
-    },
-  );
-
-  it("shows search totals on a page only while the saved statistics cover that page alone", () => {
-    const workspace = seoTestWorkspace();
-    // A second page; the saved statistics still cover only the first.
-    workspace.pages.push({
-      ...workspace.pages[0],
-      id: crypto.randomUUID(),
-      label: "Blog",
-    });
-    const clicks = {
-      id: "sync:clicks",
-      key: "clicks",
-      label: "Clicks",
-      unit: "count" as const,
-      source: "search_console",
-      propertyId: "sc-domain:example.com",
-      channel: "organic" as const,
-      value: 7,
-      from: "2026-01-01",
-      to: "2026-01-28",
-      timeZone: "UTC",
-      observedAt: new Date(),
-      coverage: "complete" as const,
-      points: [],
-      notes: [],
-    };
-    workspace.metrics = [
-      clicks,
-      { ...clicks, id: "sync:ctr", key: "ctr", unit: "ratio", value: 0.057 },
-    ];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json(workspace)),
-    );
-    const { unmount } = renderWorkspace(workspace, "tab=health");
-    const row = screen.getByRole("heading", { name: "Home" }).closest("li");
-    if (!row) throw new Error("Page row missing");
-    expect(within(row).getByText("Search clicks")).toBeVisible();
-    expect(within(row).getByText("7")).toBeVisible();
-    // The same rate the Performance tiles show, as a percent.
-    expect(within(row).getByText("5.7%")).toBeVisible();
-    expect(within(row).getByText("Not checked yet")).toBeVisible();
-    unmount();
-
-    // A 1-page Audit shows these totals on Overview; the Pages tab does not repeat them.
-    const one = seoTestWorkspace();
-    one.metrics = [clicks];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json(one)),
-    );
-    const single = renderWorkspace(one, "tab=health");
-    // With one page the Timeline lists its checks; the page card does not repeat the last one.
-    const onlyPage = screen
-      .getByRole("heading", { name: "Pages" })
-      .closest("section");
-    if (!onlyPage) throw new Error("Pages card missing");
-    expect(
-      within(onlyPage).queryByText(messages.App.Seo.pages.notChecked),
-    ).toBeNull();
-    expect(within(onlyPage).queryByText(/^Last check/)).toBeNull();
-    expect(screen.queryByText("Search clicks")).toBeNull();
-    single.unmount();
-
-    // A lone page without its own name is the header's URL; the Pages card would only repeat it.
-    const bare = seoTestWorkspace();
-    bare.pages[0].label = bare.pages[0].url;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json(bare)),
-    );
-    const plain = renderWorkspace(bare, "tab=health");
-    const header = screen.getByRole("link", {
-      name: "All audits",
-    }).parentElement;
-    if (!header) throw new Error("Header missing");
-    expect(
-      within(header).getByRole("link", { name: bare.pages[0].url }),
-    ).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Pages" })).toBeNull();
-    expect(screen.queryByText("1 page")).toBeNull();
-    plain.unmount();
-    // Without that page in view the header cannot name it, so the card stays.
-    const empty = { ...bare, scope: { ...bare.scope, pageIds: [] } };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json(empty)),
-    );
-    const unscoped = renderWorkspace(empty, "tab=health");
-    expect(screen.getByRole("heading", { name: "Pages" })).toBeVisible();
-    unscoped.unmount();
-
-    // A date filter keeps the page's own line: the Timeline does not say "in these dates".
-    const filtered = seoTestWorkspace();
-    filtered.pages[0].label = filtered.pages[0].url;
-    filtered.scope.from = "2026-01-01";
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json(filtered)),
-    );
-    const dated = renderWorkspace(filtered, "tab=health&from=2026-01-01");
-    const datedPage = screen
-      .getByRole("heading", { name: "Pages" })
-      .closest("section");
-    if (!datedPage) throw new Error("Pages card missing");
-    expect(
-      within(datedPage).getByText("No check in these dates"),
-    ).toBeVisible();
-    dated.unmount();
-
-    const two = seoTestWorkspace();
-    two.metrics = [clicks];
-    two.pages.push({ ...two.pages[0], id: crypto.randomUUID(), label: "Blog" });
-    two.scope.pageIds = two.pages.map((page) => page.id);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json(two)),
-    );
-    const both = renderWorkspace(two, "tab=health");
-    // Two pages in view: the header counts them, and the count is the page filter.
-    expect(screen.getByRole("combobox", { name: "Pages" })).toHaveTextContent(
-      "All 2 pages",
-    );
-    // Totals for two pages belong to neither page.
-    expect(screen.queryByText("Search clicks")).toBeNull();
-    both.unmount();
-    // One page of two in view: the header names that page by its URL, not its name.
-    const narrowed = {
-      ...two,
-      scope: { ...two.scope, pageIds: [two.pages[1].id] },
-    };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json(narrowed)),
-    );
-    renderWorkspace(narrowed, `tab=health&pageId=${two.pages[1].id}`);
-    const narrowHeader = screen.getByRole("link", {
-      name: "All audits",
-    }).parentElement;
-    if (!narrowHeader) throw new Error("Header missing");
-    expect(
-      within(narrowHeader).getByRole("link", { name: two.pages[1].url }),
-    ).toBeVisible();
-    expect(screen.getAllByRole("heading", { name: "Pages" })[0]).toBeVisible();
-  });
 
   it("opens the chat with a comparison question for a competitor and sends nothing", async () => {
     const user = userEvent.setup();
@@ -3992,36 +3588,6 @@ describe("SEO workspace integration", () => {
     );
     expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(
       false,
-    );
-  });
-
-  it("labels a saved page group's navigation as a selection", async () => {
-    const user = userEvent.setup();
-    const workspace = seoTestWorkspace();
-    workspace.scopes[0].name = "Website and blog";
-    // Saved selections show only once there is more than one page to choose from.
-    workspace.pages.push({
-      ...workspace.pages[0],
-      id: crypto.randomUUID(),
-      url: `${workspace.pages[0].url}blog`,
-    });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json(workspace)),
-    );
-    renderWorkspace(workspace, "tab=health");
-    const row = screen
-      .getByRole("heading", { name: "Website and blog" })
-      .closest("li");
-    if (!row) throw new Error("Saved page selection missing");
-    await user.click(
-      within(row).getByRole("button", { name: "View selection" }),
-    );
-    await waitFor(() =>
-      expect(fetch).toHaveBeenCalledWith(
-        expect.stringContaining(`scopeId=${workspace.scopes[0].id}`),
-        expect.any(Object),
-      ),
     );
   });
 
@@ -6392,8 +5958,9 @@ describe("SEO workspace integration", () => {
     ).toBeNull();
     // Report import is gone: adding a page is the first step without checks.
     expect(screen.queryByRole("button", { name: /import/i })).toBeNull();
-    await openAdvanced(user);
-    await user.click(screen.getAllByRole("button", { name: "Add a page" })[0]);
+    // Adding a page stays in Manage SEO.
+    await user.click(screen.getByRole("button", { name: "Manage SEO" }));
+    await user.click(screen.getByRole("menuitem", { name: "Add a page" }));
     const addPage = screen.getByRole("dialog", { name: "Add a page" });
     expect(addPage).toBeVisible();
     // A new page relates to the main page unless the user says it stands alone.
@@ -8158,7 +7725,8 @@ describe("SEO workspace integration", () => {
 
   it("opens the Speed sub tab of Advanced from the speed line on Actions, over the sub tab the URL held", async () => {
     const user = userEvent.setup();
-    const workspace = seoTestWorkspace();
+    // A finished check keeps the Pages sub tab beside Speed.
+    const workspace = seoTestCheckedAudit();
     const url = workspace.pages[0].url;
     workspace.siteSpeed = {
       observationId: "962a86bb-5702-4d64-a6c4-15be5bf8ed80",
@@ -9748,32 +9316,6 @@ describe("SEO workspace integration", () => {
     );
   });
 
-  it("offers a saved page selection from three pages on", () => {
-    const workspace = seoTestWorkspace();
-    workspace.scopes = [];
-    workspace.pages.push({
-      ...workspace.pages[0],
-      id: "a658c5bb-3084-4b26-81ee-b3208ee5ab61",
-      url: "https://example.com/pricing",
-    });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json(workspace)),
-    );
-    renderWorkspace(workspace, "?tab=health");
-    // With two pages a selection is one page or both, and the page picker offers each.
-    const pages = screen
-      .getByRole("heading", { name: "Pages" })
-      .closest("section");
-    if (!pages) throw new Error("Pages card missing");
-    expect(
-      within(pages).queryByRole("button", { name: "Save page selection" }),
-    ).toBeNull();
-    expect(
-      within(pages).getByRole("button", { name: "Add a page" }),
-    ).toBeVisible();
-  });
-
   it("shows keywords and ideas together while a search holds text, and opens on the ideas without a checked keyword", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
@@ -10211,6 +9753,90 @@ it("opens a report plan on the Agent tab and switches its recommendation and rea
   expect(card.getByText(earlier.planCandidates[0]!.reason)).toBeVisible();
 });
 
+it("places every plan among the chat turns in time order: older reports above, a newer report as a new message below", async () => {
+  const workspace = seoTestCheckedAudit();
+  const audit = workspace.observations[0]!;
+  audit.kind = "audit_full";
+  audit.issues = 1;
+  audit.planCandidates = [];
+  audit.auditPlan = {
+    summary: "The audit found two prices on the home page.",
+    strategy: "Make the page say one thing before any new content.",
+    revisit: "A price that changes each week.",
+    steps: [
+      {
+        action: "Read the next audit",
+        why: "It shows whether the price is right.",
+        nextCheck: "No price finding.",
+        actionIds: [],
+      },
+    ],
+  };
+  const reportTime = new Date(audit.observedAt).getTime();
+  // An earlier report with its own plan: a message above the older question.
+  workspace.observations.push({
+    ...audit,
+    id: "4f1c2b9e-7a3d-4e8f-9b6c-2d5e8a1f3c70",
+    observedAt: new Date(reportTime - 2 * 86_400_000),
+    artifactHash: "earlier",
+    auditPlan: {
+      summary: "The first audit found no titles.",
+      strategy: "Write a title for each page.",
+      revisit: "Titles that repeat.",
+      steps: [
+        {
+          action: "Write the titles",
+          why: "Search shows the title.",
+          nextCheck: "No title finding.",
+          actionIds: [],
+        },
+      ],
+    },
+  });
+  const turn = (question: string, at: number) => ({
+    id: crypto.randomUUID(),
+    author: null,
+    question,
+    response: `Answer to ${question}`,
+    status: "completed",
+    actions: [],
+    scope: { pageIds: workspace.scope.pageIds },
+    createdAt: new Date(at).toISOString(),
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.endsWith("/chat")
+        ? Response.json({
+            sharing: "personal",
+            turns: [
+              turn("Asked before the report?", reportTime - 86_400_000),
+              turn("Asked after the report?", reportTime + 3_600_000),
+            ],
+          })
+        : connectedSeoResponse(workspace, url),
+    ),
+  );
+  renderWorkspace(workspace);
+  const chat = within(await screen.findByTestId("seo-plan-inline-chat"));
+  const older = await chat.findByText("Asked before the report?");
+  const newer = chat.getByText("Asked after the report?");
+  const plan = chat.getByText(
+    "The audit found two prices on the home page. Make the page say one thing before any new content.",
+  );
+  const earlierPlan = chat.getByText(/The first audit found no titles\./);
+  expect(
+    earlierPlan.compareDocumentPosition(older) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    older.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    plan.compareDocumentPosition(newer) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
 it("shows the worker's written plan in place of the plan block and the verdict, and a step opens its action", async () => {
   const user = userEvent.setup(),
     workspace = seoTestCheckedAudit();
@@ -10271,6 +9897,12 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     id: "f1111111-1111-4111-8111-111111111111",
     artifactHash: "earlier-report",
     observedAt: new Date("2025-12-03T12:00:00Z"),
+    // Its own written plan: a message of the thread above the newer report's.
+    auditPlan: {
+      ...audit.auditPlan!,
+      summary: "The earlier audit found a slow home page.",
+      revisit: "A page that loads slowly on phones.",
+    },
     // An earlier audit keeps its written plan in the data. Its actions may be gone, so the plan block shows it.
     planCandidates: [
       {
@@ -10493,7 +10125,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   );
   expect(screen.queryByRole("region", { name: "Recommended plan" })).toBeNull();
   expect(
-    earlierCard.getByText("A price that changes each week."),
+    earlierCard.getByText("A page that loads slowly on phones."),
   ).toBeVisible();
   await user.click(earlierCard.getByRole("combobox"));
   await user.click(await screen.findByRole("option", { name: /2026/ }));
@@ -11738,11 +11370,8 @@ it("keeps long audit text available on demand and background refresh below the s
     handoff.compareDocumentPosition(refreshing) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  expect(
-    card
-      .getByTestId("seo-plan-inline-chat")
-      .compareDocumentPosition(refreshing) & Node.DOCUMENT_POSITION_PRECEDING,
-  ).toBeTruthy();
+  // The refresh line is part of the brief's message inside the chat window.
+  expect(card.getByTestId("seo-plan-inline-chat")).toContainElement(refreshing);
   connection.resolve();
   await waitFor(() => expect(refreshing).not.toBeInTheDocument());
   // Full step body text lives inside First wave on the Actions tab.

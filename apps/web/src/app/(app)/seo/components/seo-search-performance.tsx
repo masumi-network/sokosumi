@@ -54,25 +54,6 @@ type AuditSearchConsoleEvidence = NonNullable<
   ProjectSeoWorkspace["auditSearchConsole"]
 >[number];
 
-/** Synced Search Console series that have >1 measured day, keyed by audit propertyTotals metric key. */
-export function seoSyncedSearchSeries(
-  model: Pick<SeoWorkspaceModel, "data">,
-): Partial<Record<AuditMetricKey, ProjectSeoMetric>> {
-  const latest = latestSeoMeasurements(model.data.metrics).filter(
-    (metric) =>
-      metric.source === "search_console" &&
-      metric.coverage !== "unavailable" &&
-      metric.points.filter((point) => point.value !== null).length > 1,
-  );
-  const byKey: Partial<Record<AuditMetricKey, ProjectSeoMetric>> = {};
-  for (const [auditKey] of auditMetrics) {
-    const candidates = AUDIT_TO_METRIC_KEYS[auditKey];
-    const found = latest.find((metric) => candidates.includes(metric.key));
-    if (found) byKey[auditKey] = found;
-  }
-  return byKey;
-}
-
 function resolveKpiTotals(
   auditReport: AuditSearchConsoleEvidence | undefined,
   syncedMetrics: ProjectSeoMetric[],

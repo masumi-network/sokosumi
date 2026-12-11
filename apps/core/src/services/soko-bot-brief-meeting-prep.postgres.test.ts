@@ -10,6 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { getEnv } from "@/config/env";
+import { x402EnabledFor } from "@/lib/agent-catalog/bot-x402";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { PeopleSearchDeps } from "./contact-suggestions.service";
@@ -22,6 +23,7 @@ import { researchMeetingGuests } from "./soko-bot-brief-meeting-prep.service";
 import { guestHistoryLines } from "./soko-bot-guest-familiarity.service";
 import type { GuestWebSearch } from "./soko-bot-guest-web-research.service";
 import type { WindowMeetings } from "./soko-bot-meeting-evidence.service";
+import { researchPersonForOwner } from "./soko-bot-person-research.service";
 
 const mainnetDb = createNetworkScope("mainnet").networkDb;
 
@@ -555,6 +557,88 @@ describe.runIf(enabled)("Brief guest research on PostgreSQL", () => {
       select: { chargedCents: true },
     });
     expect(halfRows.map(({ chargedCents }) => chargedCents)).toEqual([CREDIT]);
+  });
+
+  it("researches one person on request like a first-meeting guest", async () => {
+    const queries: string[] = [];
+    const webSearch: GuestWebSearch = async ({ query, category }) => {
+      queries.push(query);
+      return {
+        costUsd: 0.005,
+        results: [
+          {
+            title: category === "news" ? "Northwind news" : "A talk",
+            url:
+              category === "news"
+                ? "https://news.test/n"
+                : "https://blog.test/a",
+            publishedDate: "2026-11-02",
+            passages: ["About it."],
+          },
+        ],
+      };
+    };
+    const { id } = await prisma.contact.create({
+      data: {
+        workspaceId,
+        name: "Rita Research",
+        kind: "PERSON",
+        channels: {
+          create: { workspaceId, type: "EMAIL", value: "rita@first.test" },
+        },
+      },
+      select: { id: true },
+    });
+    const found = await researchPersonForOwner(actor as never, id, {
+      deps: scripted(),
+      search: webSearch,
+    });
+    expect(found.profile).toMatchObject({
+      name: "Rita Research",
+      role: "Partner",
+      organization: "Northwind",
+    });
+    expect(found.profile.links[0]).toMatch(/^https:\/\/www\.linkedin\.com/);
+    expect(found.history).toEqual({
+      tier: "new",
+      meetings: 0,
+      lastMetAt: null,
+    });
+    expect(queries).toEqual([
+      "Posts, articles, interviews and talks by Rita Research of Northwind",
+      "Northwind news",
+    ]);
+    expect(
+      "activity" in found.web && found.web.activity.map(({ url }) => url),
+    ).toEqual(["https://blog.test/a"]);
+    // Enrich and two searches, 1 credit each, from a 20-credit budget.
+    expect(found.creditsSpent).toBe(3);
+    expect(found.x402).toEqual(
+      (await x402EnabledFor(workspaceId))
+        ? { maxCredits: 17, resources: [] }
+        : null,
+    );
+
+    // Asked again minutes later: the searches are not paid twice.
+    const again = await researchPersonForOwner(actor as never, id, {
+      deps: scripted(),
+      search: webSearch,
+    });
+    expect(again.web).toHaveProperty("skipped");
+    expect(queries).toHaveLength(2);
+    // One budget across both calls: the x402 allowance does not reset.
+    expect(again.x402).toEqual(
+      (await x402EnabledFor(workspaceId))
+        ? { maxCredits: 17 - again.creditsSpent, resources: [] }
+        : null,
+    );
+    // A turn that cannot pay gets no offer it cannot follow.
+    const unpaid = await researchPersonForOwner(actor as never, id, {
+      deps: scripted(),
+      search: webSearch,
+      x402: false,
+    });
+    expect(unpaid.x402).toBeNull();
   });
 
   it("does nothing on Preprod, with the switch off, or in an eval lane", async () => {

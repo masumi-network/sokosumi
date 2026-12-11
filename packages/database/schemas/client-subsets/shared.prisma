@@ -1077,11 +1077,14 @@ model ContactPeopleSearch {
   transactionId   String?             @unique
   costUsdMicros   Int                 @default(0)
   createdByUserId String?
+  /// The Soko Bot that ran the lookup; null when a member ran it by hand.
+  sokoBotId       String?             @db.Uuid
   createdAt       DateTime            @default(now())
   suggestions     ContactSuggestion[]
 
   @@index([listId, createdAt])
   @@index([contactId])
+  @@index([sokoBotId, createdAt])
   @@map("contact_people_search")
 }
 
@@ -2125,6 +2128,62 @@ model Notification {
   @@index([createdAt])
   @@index([publishNextAttemptAt], where: { publishNextAttemptAt: { not: null } })
   @@map("notification")
+}
+
+/// One ingested Omi voice snippet or conversation for the beta user.
+model OmiSnippet {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Upstream Omi conversation/memory id when synced from API or memory webhook.
+  externalId      String?
+  /// Real-time Omi session id used to append streaming transcript chunks.
+  sessionId       String?
+  /// Ingestion channel: "audio_webhook" | "transcript_webhook" | "memory_webhook" | "api_sync".
+  source          String
+  recordedAt      DateTime
+  durationSeconds Int?
+  audioBlobUrl    String?
+  transcript      String
+  title           String?
+  summary         String?
+  keyPoints       Json     @default("[]")
+  actionItems     Json     @default("[]")
+  category        String?
+  /// Lifecycle status: "pending" | "transcribed" | "summarized" | "failed".
+  status          String   @default("pending")
+  error           String?
+  costUsd         Float?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([userId, externalId])
+  @@index([userId, recordedAt])
+  @@index([userId, sessionId])
+  @@map("omi_snippet")
+}
+
+
+/// Aggregated "Summary of the day" across all Omi snippets on one local date.
+model OmiDailySummary {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Local calendar date (YYYY-MM-DD, Europe/Berlin by default).
+  date          String
+  headline      String
+  summary       String
+  highlights    Json      @default("[]")
+  actionItems   Json      @default("[]")
+  snippetCount  Int       @default(0)
+  lastSnippetAt DateTime?
+  costUsd       Float     @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([userId, date])
+  @@index([userId, date])
+  @@map("omi_daily_summary")
 }
 
 /// Durable browser consent survives replacement of the Ably device ID.
@@ -3588,6 +3647,23 @@ model RateLimit {
 }
 
 
+/// Which of an agent's inputs a Coworker can work out itself, as Jev judged
+/// them, so a Task brief does not ask for them. Keyed by a hash of the inputs
+/// Jev saw: every agent with that schema shares the row, and a changed schema
+/// is a new row. Never expires. Shared, because a schema is the same on every
+/// Network.
+model AgentInputInference {
+  /// sha256 hex of the question version and the inputs Jev was shown.
+  schemaHash        String   @id @db.VarChar(64)
+  /// Positions of the inputs Jev was shown (`input0`), not their ids: agents
+  /// that share a hash can name their inputs differently.
+  inferableInputIds String[]
+  createdAt         DateTime @default(now())
+
+  @@map("agent_input_inference")
+}
+
+
 model Lock {
   id        String    @id @default(uuid(7))
   createdAt DateTime  @default(now())
@@ -4363,6 +4439,10 @@ model SokoBot {
   meetingGuestResearch Boolean  @default(true)
   /// Credits one brief may spend on guest research: 20, 50 or 100.
   meetingResearchCredits Int    @default(50)
+  /// Optional limit on the credits this bot may spend in any 24 hours:
+  /// model turns, x402 calls, hires, Contacts lookups and media. Null: no
+  /// limit beyond the balance and the workspace x402 cap.
+  dailyCreditCap       Int?
   /// Each mail check marks the mail Jev tags bulk as read in the owner's
   /// mailbox; urgent and notable mail stays unread for them.
   mailAutoRead        Boolean   @default(false)
@@ -6491,19 +6571,21 @@ model DataTable {
 
 
 model TableColumn {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  tableId     String    @db.Uuid
-  table       DataTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
-  name        String
-  description String    @default("")
-  type        String
-  options     Json      @default("[]")
-  position    Int
-  version     Int       @default(1)
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tableId      String    @db.Uuid
+  table        DataTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  name         String
+  description  String    @default("")
+  type         String
+  options      Json      @default("[]")
+  position     Int
+  version      Int       @default(1)
   /// Display width in pixels, shared by everyone on the table; null uses the type's default.
-  width       Int?
+  width        Int?
   /// Wrap long values onto more lines; null uses the type's default.
-  wrap        Boolean?
+  wrap         Boolean?
+  /// Value a new row gets when its writer leaves this column out; null means none.
+  defaultValue Json?
 
   @@index([tableId, position])
   @@map("table_column")
@@ -9007,6 +9089,8 @@ model User {
   dataRoomColleagues DataRoomColleague[]
   companyPeople      CompanyPerson[]
   calendarEvents     CalendarEvent[]
+  omiSnippets        OmiSnippet[]
+  omiDailySummaries  OmiDailySummary[]
 
   createdChatRooms                 ChatRoom[]                    @relation("ChatRoomCreator")
   chatRoomMemberships              ChatRoomUserMember[]

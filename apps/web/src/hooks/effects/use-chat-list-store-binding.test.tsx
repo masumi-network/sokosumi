@@ -82,6 +82,7 @@ function makeStoreSpy() {
     replaceRoom: vi.fn(),
     replaceAllRooms: vi.fn(() => true),
     applyPinnedOrder: vi.fn(),
+    settlePinnedOrder: vi.fn(),
   };
   return { store, events };
 }

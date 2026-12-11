@@ -9,10 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
 import messages from "../../../../../messages/en.json";
-import {
-  SeoSearchPerformance,
-  seoSyncedSearchSeries,
-} from "./seo-search-performance";
+import { SeoSearchPerformance } from "./seo-search-performance";
 import { seoSearchTraffic } from "./seo-statistics-model";
 import {
   SEO_TEST_PAGE,
@@ -286,22 +283,5 @@ describe("SeoSearchPerformance compact KPI overview", () => {
     expect(screen.queryByTestId("seo-kpi-strip")).toBeNull();
     expect(screen.getByTestId("seo-agent-figures")).toBeVisible();
     expect(screen.getByTestId("plan-diff-footer")).toBeVisible();
-  });
-
-  it("keeps seoSyncedSearchSeries mapping Core's daily position series to averagePosition", () => {
-    const data = makeWorkspace([
-      metricSeries("clicks", "count", [
-        ["2026-11-30", 1],
-        ["2026-12-01", 2],
-      ]),
-      metricSeries("position", "position", [
-        ["2026-11-30", 9.4],
-        ["2026-12-01", 8.2],
-      ]),
-    ]);
-    const series = seoSyncedSearchSeries({ data });
-    expect(series.clicks?.key).toBe("clicks");
-    expect(series.averagePosition?.key).toBe("position");
-    expect(series.impressions).toBeUndefined();
   });
 });

@@ -433,8 +433,6 @@ export function ContactsWorkspace({
                 placeholder={t("toolbar.searchPlaceholder")}
                 value={search}
                 maxLength={200}
-                // Side rooms hide the layout toggles; let search fill their room.
-                className={archived || quiet ? "sm:max-w-none" : undefined}
                 onValueChange={(value) => void setSearch(value || null)}
               />
             )
