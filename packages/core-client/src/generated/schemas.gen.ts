@@ -55607,7 +55607,7 @@ export const ProjectSeoWorkspaceSchema = {
                                         },
                                         rise: {
                                             type: [
-                                                'integer',
+                                                'number',
                                                 'null'
                                             ]
                                         },

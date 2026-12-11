@@ -500,3 +500,25 @@ it("ends a planned idea's draft window exactly at draftableUntil, never when it 
     seasonalIdeaHasPassed(supported, new Date("2026-12-31T23:00:00Z")),
   ).toBe(true);
 });
+
+it("keeps a planned idea whose rise is beyond the safe-integer range", () => {
+  const huge = {
+    ...plannedWindow,
+    historicalVolume: Number.MAX_SAFE_INTEGER,
+    baselineMedian: 1,
+    planningSignal: {
+      ...plannedWindow.planningSignal,
+      rise: Math.round(100 * (Number.MAX_SAFE_INTEGER - 1)),
+      count: Number.MAX_SAFE_INTEGER,
+    },
+  };
+  expect(
+    readSeasonalInsight({
+      ...insight,
+      windows: [huge],
+      passedAt: huge.endsAt,
+      draftableUntil: huge.endsAt,
+      seasonalAction: null,
+    })?.windows,
+  ).toEqual([huge]);
+});

@@ -119,7 +119,8 @@ export const seoSeasonalIdeaSchema = z.object({
         planningSignal: z
           .object({
             key: z.enum(["singleSignal", "repeatSignal", "zeroSignal"]),
-            rise: z.number().int().nullable(),
+            // seo-bot rounds a finite percentage; it can pass the safe-integer range.
+            rise: z.number().refine(Number.isInteger).nullable(),
             count: volume,
             months: z.array(period).max(4),
             trends: z

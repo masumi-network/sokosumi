@@ -32,8 +32,9 @@ export function seasonalIdeaTiming(idea: SeasonalIdea, now: Date) {
   const observed = (idea.observedMonths ?? []).slice(-SEASONAL_SHOWN_MONTHS);
   if (isPlannedSeasonalIdea(idea)) {
     const at = now.getTime();
+    // A planned window without an end cannot be timed; it never counts as upcoming.
     const ended = (w: SeasonalIdea["windows"][number]) =>
-      !!w.endsAt && at >= instant(w.endsAt);
+      !w.endsAt || at >= instant(w.endsAt);
     const upcoming = idea.windows.filter((w) => !ended(w));
     const first = upcoming[0];
     const isNow = !!first?.startsAt && at >= instant(first.startsAt);
