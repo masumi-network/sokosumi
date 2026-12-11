@@ -1,4 +1,9 @@
 import type { Prisma } from "@sokosumi/database";
+import {
+  MAX_PROJECT_TREND_SOURCES,
+  trendWatchlistInputSchema,
+} from "@sokosumi/soko-bot";
+import { canonicalizeTrendHandle } from "@/clients/trend-providers";
 import prisma from "@/lib/db/prisma";
 import { BENCHMARK_PAID_MEDIA_REFUSAL } from "./media-stub";
 
@@ -131,6 +136,16 @@ const SIMULATED: Record<string, (input: unknown) => Record<string, unknown>> = {
     resultingEntityId: null,
   }),
   provide_job_input: () => ({ executed: true, status: "ACCEPTED" }),
+  // A paid x402 call; the case checks which resource the bot picked.
+  call_x402_resource: () => ({
+    jobId: null,
+    status: "COMPLETED",
+    reused: false,
+    chargedCredits: 0,
+    body: "{}",
+    truncated: false,
+    trust: "untrusted-data",
+  }),
   add_newsletter_subscriber: () => ({ added: 1 }),
   import_newsletter_subscribers: () => ({ added: 0, skipped: 0 }),
   add_newsletter_subscribers_from_contacts: () => ({ added: 0, skipped: 0 }),
@@ -165,6 +180,38 @@ export function simulatedEvalTool(
   capability: string,
   input: unknown,
 ): Record<string, unknown> | null {
+  if (capability === "manage_trend_watchlist") {
+    const parsed = trendWatchlistInputSchema.safeParse(input);
+    if (!parsed.success || parsed.data.action === "list") return null;
+    if (parsed.data.action === "add") {
+      return {
+        action: "add",
+        added: parsed.data.sources.map((item) => ({
+          platform: item.platform,
+          handle:
+            canonicalizeTrendHandle(item.platform, item.handle) ??
+            item.handle.replace(/^@+/, ""),
+          label: item.label ?? null,
+        })),
+        limit: MAX_PROJECT_TREND_SOURCES,
+        note: "Watchlist updated. Future Trend Radar syncs will track these accounts.",
+      };
+    }
+    return {
+      action: "remove",
+      removedSourceId: parsed.data.sourceId ?? null,
+      platform: parsed.data.platform ?? null,
+      handle:
+        parsed.data.platform && parsed.data.handle
+          ? (canonicalizeTrendHandle(
+              parsed.data.platform,
+              parsed.data.handle,
+            ) ?? parsed.data.handle.replace(/^@+/, ""))
+          : (parsed.data.handle?.replace(/^@+/, "") ?? null),
+      limit: MAX_PROJECT_TREND_SOURCES,
+      note: "Watchlist updated.",
+    };
+  }
   const simulate = SIMULATED[capability];
   return simulate ? simulate(input) : null;
 }

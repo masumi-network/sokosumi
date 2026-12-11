@@ -11,7 +11,6 @@ import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { useQueryStates } from "nuqs";
 import { useRef, useState, useTransition } from "react";
-import { useDebouncedCallback } from "use-debounce";
 import { EmptyState } from "@/components/common/empty-state";
 import { createAppColumnHelper } from "@/components/data-table/create-data-table-hook";
 import DataTable from "@/components/data-table/data-table";
@@ -33,7 +32,8 @@ import {
 } from "@/components/ui/select";
 import { getEnvPublicConfig } from "@/config/env.public";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { useNewsletterSearchCancel } from "@/hooks/effects/use-newsletter-search-cancel";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
+import { useScheduledTimeout } from "@/hooks/effects/use-scheduled-timeout";
 import { cn } from "@/lib/utils";
 import { AddFromContactsDialog } from "./add-from-contacts-dialog";
 import { AddSubscriberDialog } from "./add-subscriber-dialog";
@@ -72,10 +72,10 @@ export function Subscribers({
     shallow: false,
     startTransition,
   });
-  const debouncedSearch = useDebouncedCallback((search: string) => {
+  const commitSearch = useLatestRef((search: string) => {
     setPendingAction("search");
     void setQuery({ search, cursor: null });
-  }, getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME);
+  });
   const navKey = `${projectId}\0${query.search}\0${query.status ?? ""}\0${query.cursor ?? ""}`;
   const [prevNavKey, setPrevNavKey] = useState(navKey);
   const [searchValue, setSearchValue] = useState(query.search);
@@ -83,9 +83,9 @@ export function Subscribers({
     setPrevNavKey(navKey);
     setSearchValue(query.search);
   }
-  useNewsletterSearchCancel({ navKey, debouncedSearch });
+  const searchTimer = useScheduledTimeout(navKey);
   useEventListener("window", "popstate", () => {
-    debouncedSearch.cancel();
+    searchTimer.cancel();
     setSearchValue(query.search);
   });
   const [dialog, setDialog] = useState<"add" | "import" | "contacts" | null>(
@@ -218,12 +218,15 @@ export function Subscribers({
             onValueChange={(search) => {
               setSearchValue(search);
               if (!search) {
-                debouncedSearch.cancel();
+                searchTimer.cancel();
                 setPendingAction("search");
                 void setQuery({ search: "", cursor: null });
                 return;
               }
-              debouncedSearch(search);
+              searchTimer.schedule(
+                () => commitSearch.current(search),
+                getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME,
+              );
             }}
           />
           {total > 0 ? actions : null}
@@ -251,7 +254,7 @@ export function Subscribers({
             value={query.status ?? "all"}
             disabled={pending}
             onValueChange={(value) => {
-              debouncedSearch.cancel();
+              searchTimer.cancel();
               setSearchValue(query.search);
               setPendingAction("status");
               void setQuery({
@@ -283,7 +286,7 @@ export function Subscribers({
             disabled={pending}
             loading={pending && pendingAction === "clear"}
             onClick={() => {
-              debouncedSearch.cancel();
+              searchTimer.cancel();
               setSearchValue("");
               setPendingAction("clear");
               void setQuery({ search: "", status: null, cursor: null });
@@ -388,7 +391,7 @@ export function Subscribers({
                 disabled={!pagination.cursor || pending}
                 loading={pending && pendingAction === "first"}
                 onClick={() => {
-                  debouncedSearch.cancel();
+                  searchTimer.cancel();
                   setSearchValue(query.search);
                   setPendingAction("first");
                   void setQuery({ cursor: null });
@@ -401,7 +404,7 @@ export function Subscribers({
                 disabled={!pagination.nextCursor || pending}
                 loading={pending && pendingAction === "next"}
                 onClick={() => {
-                  debouncedSearch.cancel();
+                  searchTimer.cancel();
                   setSearchValue(query.search);
                   setPendingAction("next");
                   void setQuery({ cursor: pagination.nextCursor });

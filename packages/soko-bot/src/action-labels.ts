@@ -65,6 +65,7 @@ export const ACTION_LABELS: Record<string, string> = {
   delete_task_schedule: "Deleted Task Schedule",
   update_memory: "Updated memory",
   hire_agent: "Hired agent",
+  call_x402_resource: "Paid an x402 resource",
   provide_job_input: "Submitted job input",
   run_integration_tool: "Integration acknowledged operation",
   run_mcp_tool: "Ran a tool on an MCP server",
@@ -100,6 +101,8 @@ const RECEIPT_HEADS = [
   "Completed task",
   "Resumed task",
   "Updated file",
+  "Researched contact",
+  "Checked contact",
   "Already satisfied",
 ];
 

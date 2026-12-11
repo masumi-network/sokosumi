@@ -148,25 +148,31 @@ export async function isCmoSubscribed(
   );
 }
 
-export async function cmoSubscriptionAllowsWork(
+export async function isCmoFreeHiring(
   scope: MainnetScope,
   projectId: string,
-  now: Date,
 ): Promise<boolean> {
-  if (await isEvalCusoProject(projectId)) return true;
   const project = sharedTable("project");
   const unpaid = freeHiringProject(scope, project, [
     PrismaRaw.raw('"t0"'),
     PrismaRaw.raw('"t1"'),
     PrismaRaw.raw('"t2"'),
   ]);
+  const rows = await scope.sharedDb.$queryRaw<
+    { id: string }[]
+  >`SELECT ${project}."id" FROM ${project} WHERE (${project}."id" = ${projectId} AND ${unpaid}) LIMIT ${1n} OFFSET ${0n}`;
+  return rows.length > 0;
+}
+
+export async function cmoSubscriptionAllowsWork(
+  scope: MainnetScope,
+  projectId: string,
+  now: Date,
+): Promise<boolean> {
+  if (await isEvalCusoProject(projectId)) return true;
   const [paid, freeHiring] = await Promise.all([
     cmoPaidFor(projectId, now, scope),
-    scope.sharedDb.$queryRaw<
-      { id: string }[]
-    >`SELECT ${project}."id" FROM ${project} WHERE (${project}."id" = ${projectId} AND ${unpaid}) LIMIT ${1n} OFFSET ${0n}`.then(
-      (rows) => rows.length > 0,
-    ),
+    isCmoFreeHiring(scope, projectId),
   ]);
   return paid.subscribed || paid.testerCreditsLeft || freeHiring;
 }
@@ -297,6 +303,7 @@ export async function maySkipCmoSubscription(
   userId: string,
   projectId: string,
   now: Date = new Date(),
+  preloadedPaid?: { subscribed: boolean; testerCreditsLeft: boolean },
 ): Promise<boolean> {
   if (
     !(await isOnEmailAllowlist(
@@ -308,7 +315,9 @@ export async function maySkipCmoSubscription(
   ) {
     return false;
   }
-  const paid = await cmoPaidFor(projectId, now, createNetworkScope("mainnet"));
+  const paid =
+    preloadedPaid ??
+    (await cmoPaidFor(projectId, now, createNetworkScope("mainnet")));
   return !paid.subscribed && !paid.testerCreditsLeft;
 }
 
@@ -494,6 +503,107 @@ async function cmoPlanTier(productId: string): Promise<string | null> {
   return (
     catalog?.plans.find((plan) => plan.productId === productId)?.tier ?? null
   );
+}
+
+export interface CmoBillingOverviewRead {
+  billing: CmoBilling;
+  /** Start of the active subscription's current billing period, when known. */
+  periodStart: Date | null;
+  paid: {
+    subscribed: boolean;
+    tier: string | null;
+    testerCreditsLeft: boolean;
+  };
+  level: CmoVolumeLevel;
+  hasLiveSubscriptionRow: boolean;
+}
+
+/**
+ * Reads a Cuso's Polar subscription and aggregated Tester credits once for the
+ * CMO overview, deriving billing display, paid gate, and volume level together.
+ */
+export async function readCmoBillingAndPaid(
+  projectId: string,
+  now: Date,
+  scope: MainnetScope = createNetworkScope("mainnet"),
+): Promise<CmoBillingOverviewRead> {
+  requireChargingNetwork(scope.network, "CMO billing");
+  const [subscription, testerRows] = await Promise.all([
+    scope.sharedDb.polarSubscription.findFirst({
+      where: { projectId, endedAt: null },
+      select: {
+        tier: true,
+        interval: true,
+        status: true,
+        currentPeriodStart: true,
+        currentPeriodEnd: true,
+        cancelAtPeriodEnd: true,
+        pendingPolarProductId: true,
+      },
+    }),
+    scope.networkDb.$queryRaw<
+      Array<{ hasTesterCredits: boolean; testerCreditsLeft: boolean }>
+    >`
+      SELECT
+        COUNT(*) > 0 AS "hasTesterCredits",
+        COALESCE(
+          BOOL_OR(
+            (b."expiresAt" IS NULL OR b."expiresAt" > ${now})
+            AND b."spent" < b."amount"
+          ),
+          false
+        ) AS "testerCreditsLeft"
+      FROM (
+        SELECT
+          cb."amount",
+          cb."expiresAt",
+          COALESCE(SUM(cc."amount"), 0) AS "spent"
+        FROM ${scope.networkTable("credit_bucket")} AS cb
+        LEFT JOIN ${scope.networkTable("credit_consumption")} AS cc
+          ON cc."bucketId" = cb."id"
+        WHERE cb."referenceType" = CAST(${CreditBucketReferenceType.CMO_TESTER_CREDITS}::text AS ${netType(scope.network, "CreditBucketReferenceType")})
+          AND cb."projectId" = ${projectId}::uuid
+        GROUP BY cb."id", cb."amount", cb."expiresAt"
+      ) AS b
+    `,
+  ]);
+  const hasTesterCredits = testerRows[0]?.hasTesterCredits === true;
+  const testerCreditsLeft = testerRows[0]?.testerCreditsLeft === true;
+  const activeSubscription =
+    subscription !== null &&
+    LIVE_SUBSCRIPTION_STATUSES.includes(subscription.status) &&
+    (!subscription.cancelAtPeriodEnd ||
+      (subscription.currentPeriodEnd !== null &&
+        subscription.currentPeriodEnd > now));
+  const paid = {
+    subscribed: activeSubscription,
+    tier: activeSubscription ? subscription.tier : null,
+    testerCreditsLeft,
+  };
+  const billing: CmoBilling = {
+    tier: subscription?.tier ?? null,
+    interval: subscription
+      ? subscription.interval === "year"
+        ? "year"
+        : "month"
+      : null,
+    status: subscription?.status ?? null,
+    periodEnd: subscription?.currentPeriodEnd ?? null,
+    cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd ?? false,
+    pendingTier: subscription?.pendingPolarProductId
+      ? await cmoPlanTier(subscription.pendingPolarProductId)
+      : null,
+    hasTesterCredits,
+  };
+  return {
+    billing,
+    periodStart: activeSubscription
+      ? (subscription.currentPeriodStart ?? null)
+      : null,
+    paid,
+    level: cmoVolumeLevelForTier(paid.testerCreditsLeft ? null : paid.tier),
+    hasLiveSubscriptionRow: subscription !== null,
+  };
 }
 
 export async function readCmoBilling(projectId: string): Promise<CmoBilling> {

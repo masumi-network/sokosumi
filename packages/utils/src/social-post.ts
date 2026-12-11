@@ -68,8 +68,6 @@ const X_LONG_POST_SUBSCRIPTION_TYPES = [
   "Premium",
   "PremiumPlus",
 ] as const;
-export type XLongPostSubscriptionType =
-  (typeof X_LONG_POST_SUBSCRIPTION_TYPES)[number];
 
 /** True for the X tiers that allow long posts. */
 export function isXLongPostSubscription(

@@ -32,10 +32,12 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { isEvalCusoProject } from "@/lib/evals/eval-guard";
+import { emitCoreWarning } from "@/lib/evlog";
 import {
   posesAsCustomerTestimonial,
   TALKING_VIDEO_TESTIMONIAL_MESSAGE,
 } from "@/lib/image-studio/talking-video";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { type PresetRoute } from "@/lib/soko-bot/classifier";
 import {
   answerBrandBrainQuestion,
@@ -52,6 +54,7 @@ import {
 } from "@/services/cmo-change-apply.service";
 import {
   CmoConflictError,
+  CmoForbiddenError,
   CmoNotFoundError,
   type Cuso,
   type CusoTarget,
@@ -68,8 +71,12 @@ import {
 } from "@/services/cmo-industry.service";
 import {
   cmoPictureStyleProblem,
+  cmoPieceIsTalking,
+  cmoPieceNeedsMedia,
   cmoPieceTakesStyle,
   cmoSceneVisualProblem,
+  cmoVisualKey,
+  hasLiveCmoMediaJob,
 } from "@/services/cmo-media-maker.service";
 import {
   CMO_MAX_VIDEOS_PER_MONTH,
@@ -87,10 +94,12 @@ import {
   cmoWithOwnerPace,
   type PlanReviewOptions,
 } from "@/services/cmo-plan-review.service";
+import { getCmoVideoSettings } from "@/services/cmo-presenter.service";
 import {
   cmoSiteFacts,
   readCmoSitePages,
 } from "@/services/cmo-site-pages.service";
+import { cusoDrive } from "@/services/cuso-project-files.service";
 import {
   approvedMarketingStrategy,
   CMO_STRATEGY_BRIEF_MARK,
@@ -100,6 +109,8 @@ import {
   cmoStrategyStepTurnId,
   cusoPostsVideoShapes,
   isMarketingFilePiece,
+  listMarketingStrategyPosts,
+  mayApproveMarketingStrategy,
   newestMarketingStrategy,
   parseMarketingPlan,
   parseSocialPostPlanning,
@@ -107,8 +118,12 @@ import {
   planMarketingStrategyPosts,
   STRATEGY_TURN_PREFIX,
   sameTitle,
+  withSocialPostCalendar,
 } from "@/services/marketing-strategy.service";
-import { readMarketingPieceText } from "@/services/marketing-strategy-files.service";
+import {
+  readMarketingPieceText,
+  writeMarketingStrategyFiles,
+} from "@/services/marketing-strategy-files.service";
 import { referenceLibraryAvailable } from "@/services/reference-library.service";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 import {
@@ -241,12 +256,6 @@ export async function setCmoAdBudget(
     });
     return { turnId: null, queued: true };
   }
-  if (cuso.pendingAdBudget) {
-    await prisma.project.update({
-      where: { id: cuso.projectId },
-      data: { cmoPendingAdBudget: Prisma.DbNull },
-    });
-  }
   const started = await requestStrategyForCuso(cuso, {
     userId: input.userId,
     patch: true,
@@ -255,6 +264,12 @@ export async function setCmoAdBudget(
         ? `My ad budget is ${currency} ${input.monthly} a month. Plan the ads around exactly that amount and say what it should bring.`
         : "I don't want to spend on ads this month. Leave paid ads out and make the strategy work without them.",
   });
+  if (cuso.pendingAdBudget) {
+    await prisma.project.update({
+      where: { id: cuso.projectId },
+      data: { cmoPendingAdBudget: Prisma.DbNull },
+    });
+  }
   // The owner's budget is the version Cuso's patch completes: his turn's
   // saves update it, so a budget writes one version.
   // shortcut: a turn that saves before this create adds a second version;
@@ -510,6 +525,7 @@ async function requestStrategyForCuso(
  */
 async function reopenUnpaidStrategy(
   cuso: Cuso,
+  userId: string,
 ): Promise<
   { id: string; approvedAt: Date; approvedByUserId: string | null }[]
 > {
@@ -527,6 +543,25 @@ async function reopenUnpaidStrategy(
     !(await isCmoProjectUnpaid(cuso.projectId))
   )
     return [];
+  const project = await prisma.project.findFirst({
+    where: { id: cuso.projectId },
+    select: {
+      workspace: { select: { id: true, userId: true, organizationId: true } },
+    },
+  });
+  if (
+    !project?.workspace ||
+    !(await mayApproveMarketingStrategy(
+      userId,
+      project.workspace,
+      prisma,
+      cuso.projectId,
+    ))
+  ) {
+    throw new CmoForbiddenError(
+      "Only an owner or admin can reopen an approved strategy",
+    );
+  }
   await prisma.marketingStrategy.updateMany({
     where: { projectId: cuso.projectId, approvedAt: { not: null } },
     data: { approvedAt: null, approvedByUserId: null },
@@ -790,7 +825,18 @@ export async function afterCmoTurn(input: {
     (mayPlan ? await startCmoPlanAfterResearch(input, cuso) : null) ??
     (await startCmoMonthFinish(input, cuso)) ??
     (await startNextCmoChange(input, cuso)) ??
-    (await startQueuedAdBudget(cuso));
+    (await startQueuedAdBudget(cuso).catch((error: unknown) => {
+      emitCoreWarning(
+        { operation: "cmo_queued_ad_budget", sokoBot: { id: cuso.sokoBotId } },
+        {
+          message: "Queued ad budget turn did not start after turn settled",
+          why: "Starting the queued ad budget turn threw",
+          fix: "The queued budget stays saved on the project and can be retried.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+      return null;
+    }));
   if (!next && input.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX))
     await announceCmoStrategyReady(cuso);
   if (
@@ -861,7 +907,7 @@ export async function resumeCmoMonthFinishes(
     select: {
       ...TURN_ROW_SELECT,
       sokoBotId: true,
-      userId: true,
+      requestedByUserId: true,
       updatedAt: true,
     },
   });
@@ -877,7 +923,7 @@ export async function resumeCmoMonthFinishes(
     const cuso = await findCusoForBot(turn.sokoBotId);
     if (!cuso) continue;
     const resumed = await startCmoMonthFinish(
-      { userId: turn.userId, clientTurnId: turn.clientTurnId },
+      { userId: turn.requestedByUserId, clientTurnId: turn.clientTurnId },
       cuso,
     ).catch(() => null);
     if (resumed) started += 1;
@@ -1005,6 +1051,7 @@ async function startCmoMonthFinish(
     .at(-1);
   return startCmoTurn(cuso, userId, {
     clientTurnId: `${STRATEGY_TURN_PREFIX}${cuso.sokoBotId}:${FINISH_KIND}:${Date.now()}:${round + 1}`,
+    personStarted: input.userId !== null,
     message: (pillars.length > 0
       ? [
           `Fix the pillars of ${cuso.businessName}'s marketing strategy:`,
@@ -1207,7 +1254,7 @@ async function startCmoStrategy(
   if (!change) {
     // An unpaid hire's approved strategy goes back to being a draft first,
     // so the clear below starts the new one on a fresh version over it.
-    reopened = await reopenUnpaidStrategy(cuso);
+    reopened = await reopenUnpaidStrategy(cuso, userId);
     await clearDraftCalendar(cuso);
     // cmo-v21: the plan rests on the buyer's industry, researched first.
     await cmoIndustryBeforePlan(cuso);
@@ -2128,7 +2175,7 @@ export async function saveCmoStrategy(
       fitted: undefined,
       applyLog: undefined,
     });
-    // A channel the plan now runs is no longer a proposal.
+    // A channel the plan now runs is no longer a proposal or left out.
     const running = new Set(whole.channels.map((channel) => channel.channel));
     // The ad budget the owner set is theirs: Cuso's saves plan around it.
     const parsed = keepOwnerAds({
@@ -2147,6 +2194,7 @@ export async function saveCmoStrategy(
       proposals: whole.proposals.filter(
         (proposal) => !running.has(proposal.channel),
       ),
+      leftOut: prunePlannedFromLeftOut(whole.leftOut, whole.channels),
     });
     const previous = options.turnId ? before : null;
     const merged = previous
@@ -2419,6 +2467,17 @@ async function canonicalizePatchCalendarIds<
 
 function nonEmptyPatchString(value: string | undefined): string | undefined {
   return value !== undefined && value.trim().length > 0 ? value : undefined;
+}
+
+function prunePlannedFromLeftOut(
+  leftOut: MarketingStrategyPlan["leftOut"],
+  channels: MarketingStrategyPlan["channels"],
+): MarketingStrategyPlan["leftOut"] {
+  if (!leftOut || leftOut.length === 0) return leftOut;
+  const running = new Set(
+    channels.map((channel) => channel.channel.toLowerCase()),
+  );
+  return leftOut.filter((item) => !running.has(item.channel.toLowerCase()));
 }
 
 function patchArrayField<T>(
@@ -2775,7 +2834,7 @@ export function patchPlan(
   const mergedBudget = mergePatchBudget(before.budget, budget, clearSet);
   const mergedFocus = mergePatchFocus(before.focus, focus, clearSet);
   const mergedStart = mergePatchStart(before.start, start, clearSet);
-  return marketingStrategyPlanSchema.parse({
+  const mergedPlan = marketingStrategyPlanSchema.parse({
     ...before,
     ...fields,
     ...(mergedMeasurement !== undefined
@@ -2791,6 +2850,10 @@ export function patchPlan(
     patched: [...patched.values()],
     applyLog: undefined,
   });
+  return {
+    ...mergedPlan,
+    leftOut: prunePlannedFromLeftOut(mergedPlan.leftOut, mergedPlan.channels),
+  };
 }
 
 /**
@@ -3056,7 +3119,7 @@ export async function setCmoChannelProductionMode(
     const { kickCmoProduction } = await import(
       "@/services/cmo-production.service"
     );
-    kickCmoProduction(cuso.sokoBotId);
+    await kickCmoProduction(cuso.sokoBotId);
   }
 }
 
@@ -3102,6 +3165,311 @@ export async function readCmoPieceText(
   if (text === null)
     throw new CmoNotFoundError("This piece is not written yet");
   return text;
+}
+
+/**
+ * Updates a non-social file piece's Markdown draft in BOTH the approved
+ * strategy plan entry and its Project File blob so later strategy saves never
+ * overwrite the owner's edit. Search ads are refused because launch reads the
+ * structured `searchAd` JSON, not Markdown.
+ */
+export async function updateCmoPieceText(
+  input: CusoTarget & {
+    entryId: string;
+    text: string;
+  },
+): Promise<string> {
+  const cuso = await requireCuso(input);
+  const approved = await approvedMarketingStrategy(cuso.projectId);
+  const plan = parseMarketingPlan(approved?.plan);
+  if (!approved || !plan) {
+    throw new CmoNotFoundError("No approved strategy yet");
+  }
+  const idx = plan.calendar.findIndex((entry) => entry.id === input.entryId);
+  if (idx === -1) {
+    throw new CmoNotFoundError("This piece is not in the strategy");
+  }
+  const entry = plan.calendar[idx]!;
+  if (entry.status === "published") {
+    throw new CmoConflictError("A published piece cannot be edited");
+  }
+  if (!isMarketingFilePiece(entry)) {
+    throw new CmoConflictError("Social posts are edited through drafts");
+  }
+  if (entry.searchAd || entry.channel === "google_ads") {
+    throw new CmoConflictError(
+      "Search ads are edited through Cuso so their headlines and keywords stay valid",
+    );
+  }
+  const trimmed = input.text.trim();
+  if (!trimmed) {
+    throw unprocessableEntity("Write some text before saving.");
+  }
+  const updatedEntry: CmoCalendarEntry = { ...entry, draft: trimmed };
+  const nextCalendar = [...plan.calendar];
+  nextCalendar[idx] = updatedEntry;
+  const nextPlan: MarketingStrategyPlan = { ...plan, calendar: nextCalendar };
+
+  const updated = await prisma.marketingStrategy.updateMany({
+    where: { id: approved.id, updatedAt: approved.updatedAt },
+    data: { plan: jsonInput(nextPlan) },
+  });
+  if (updated.count === 0) {
+    throw new CmoConflictError(
+      "The strategy just changed. Refresh and try again.",
+    );
+  }
+  const drive = await cusoDrive(cuso);
+  if (drive) {
+    await writeMarketingStrategyFiles({
+      version: { id: approved.id },
+      drive,
+      entries: [updatedEntry],
+    });
+  }
+  return trimmed;
+}
+
+const MAX_CMO_MEDIA_REGENS = 5;
+const REGENERABLE_POST_STATUSES = [
+  "DRAFT",
+  "NEEDS_APPROVAL",
+  "SCHEDULED",
+] as const;
+
+/**
+ * Forces a fresh picture or video for one approved calendar piece (either a
+ * materialized SocialPost id or a non-social file entry id).
+ * Refuses published/publishing/canceled/failed posts, refuses while a job is
+ * already running, caps remakes at 5 per piece, bumps `mediaRegenVersion` on
+ * both `SocialPost.planning` and `MarketingStrategy.plan`, and keeps shared
+ * talking/short videos (`videoOf` / matching talking key) synchronized.
+ */
+export async function regenerateCmoCalendarMedia(
+  input: CusoTarget & {
+    entryId: string;
+    feedback?: string;
+  },
+): Promise<{ regenVersion: number; affectedEntryIds: string[] }> {
+  const cuso = await requireCuso(input);
+  const approved = await approvedMarketingStrategy(cuso.projectId);
+  const plan = parseMarketingPlan(approved?.plan);
+  if (!approved || !plan) {
+    throw new CmoNotFoundError("No approved strategy yet");
+  }
+  const posts = await listMarketingStrategyPosts(approved);
+  const liveCalendar = withSocialPostCalendar(plan, posts).calendar;
+  const postById = new Map(posts.map((post) => [post.entry.id, post]));
+  const postByPlanEntryId = new Map<string, (typeof posts)[number]>();
+  for (const post of posts) {
+    if (!post.entryId || post.entry.videoOf) continue;
+    if (!postByPlanEntryId.has(post.entryId) || post.status !== "CANCELED") {
+      postByPlanEntryId.set(post.entryId, post);
+    }
+  }
+
+  const target =
+    liveCalendar.find((entry) => entry.id === input.entryId) ??
+    postByPlanEntryId.get(input.entryId)?.entry;
+  if (!target) {
+    throw new CmoNotFoundError("This piece is not in the strategy");
+  }
+  if (target.status === "published") {
+    throw new CmoConflictError(
+      "A post that already went out cannot remake its visual",
+    );
+  }
+  if (target.status === "skipped") {
+    throw new CmoConflictError("A paused post cannot remake its visual");
+  }
+  if (!cmoPieceNeedsMedia(target)) {
+    throw new CmoConflictError("This piece has no image or video to remake");
+  }
+
+  // Resolve the full active shared-video group so copies and siblings never split.
+  const sourceId = target.videoOf ?? target.id;
+  const sourceEntry =
+    liveCalendar.find((entry) => entry.id === sourceId) ?? target;
+  const videoSettings = await getCmoVideoSettings(cuso.projectId);
+  const talkingKey = cmoPieceIsTalking(sourceEntry)
+    ? cmoVisualKey({ ...sourceEntry, videoSettings })
+    : null;
+
+  const groupEntries = liveCalendar.filter((entry) => {
+    if (entry.status === "skipped") return false;
+    if (entry.id === sourceEntry.id || entry.videoOf === sourceEntry.id) {
+      return true;
+    }
+    if (
+      talkingKey &&
+      cmoPieceIsTalking(entry) &&
+      cmoVisualKey({ ...entry, videoSettings }) === talkingKey
+    ) {
+      return true;
+    }
+    return false;
+  });
+
+  const currentRegen = Math.max(
+    ...groupEntries.map((entry) => entry.mediaRegenVersion ?? 0),
+  );
+  if (currentRegen >= MAX_CMO_MEDIA_REGENS) {
+    throw new CmoConflictError(
+      `This piece already reached the limit of ${MAX_CMO_MEDIA_REGENS} visual remakes`,
+    );
+  }
+
+  const groupIds = groupEntries.map((entry) => entry.id);
+  const groupPostIds = groupEntries
+    .map((entry) => postById.get(entry.id)?.entry.socialPostId)
+    .filter((id): id is string => Boolean(id));
+
+  const postRows =
+    groupPostIds.length > 0
+      ? await prisma.socialPost.findMany({
+          where: {
+            id: { in: groupPostIds },
+            projectId: cuso.projectId,
+          },
+          select: {
+            id: true,
+            status: true,
+            revision: true,
+            planning: true,
+          },
+        })
+      : [];
+
+  for (const row of postRows) {
+    if (row.status === "PUBLISHED") {
+      throw new CmoConflictError(
+        "A post that already went out cannot remake its visual",
+      );
+    }
+    if (row.status === "PUBLISHING") {
+      throw new CmoConflictError(
+        "A post that is currently being published cannot remake its visual",
+      );
+    }
+    if (
+      row.id === target.id &&
+      !(REGENERABLE_POST_STATUSES as readonly string[]).includes(row.status)
+    ) {
+      throw new CmoConflictError(
+        "Only draft or scheduled posts can remake their visual",
+      );
+    }
+  }
+  const postsToReset = postRows.filter((row) =>
+    (REGENERABLE_POST_STATUSES as readonly string[]).includes(row.status),
+  );
+
+  // Refuse while a media job for the current visual key is still running.
+  if (
+    await hasLiveCmoMediaJob(cuso.projectId, approved.id, {
+      ...sourceEntry,
+      media: [],
+      videoSettings,
+    })
+  ) {
+    throw new CmoConflictError(
+      "A new visual is already being made for this piece",
+    );
+  }
+
+  const nextRegen = currentRegen + 1;
+  const trimmedFeedback = input.feedback?.trim().slice(0, 400) || undefined;
+
+  // Prepare plan & file mutations alongside SocialPost resets so everything
+  // commits atomically inside one transaction before kicking production.
+  const planEntryIds = new Set<string>();
+  for (const entry of groupEntries) {
+    planEntryIds.add(entry.id);
+    const linked = postById.get(entry.id);
+    if (linked?.entryId) planEntryIds.add(linked.entryId);
+  }
+  const touchesPlan = plan.calendar.some((entry) => planEntryIds.has(entry.id));
+  const nextPlan: MarketingStrategyPlan | null = touchesPlan
+    ? {
+        ...plan,
+        calendar: plan.calendar.map((entry) => {
+          if (!planEntryIds.has(entry.id)) return entry;
+          const { mediaRegenNote: _prevNote, ...rest } = entry;
+          return {
+            ...rest,
+            mediaRegenVersion: nextRegen,
+            ...(trimmedFeedback ? { mediaRegenNote: trimmedFeedback } : {}),
+          };
+        }),
+      }
+    : null;
+  const fileEntryIds = groupEntries
+    .filter((entry) => isMarketingFilePiece(entry))
+    .map((entry) => entry.id);
+
+  await prisma.$transaction(async (tx) => {
+    for (const row of postsToReset) {
+      const rawPlanning =
+        row.planning &&
+        typeof row.planning === "object" &&
+        !Array.isArray(row.planning)
+          ? (row.planning as Record<string, unknown>)
+          : {};
+      const { mediaRegenNote: _prevPlanningNote, ...planningRest } =
+        rawPlanning;
+      const nextPlanning = {
+        ...planningRest,
+        mediaRegenVersion: nextRegen,
+        ...(trimmedFeedback ? { mediaRegenNote: trimmedFeedback } : {}),
+      };
+      const updatedPost = await tx.socialPost.updateMany({
+        where: {
+          id: row.id,
+          projectId: cuso.projectId,
+          status: { in: [...REGENERABLE_POST_STATUSES] },
+          revision: row.revision,
+        },
+        data: {
+          planning: jsonInput(nextPlanning),
+          media: [],
+          status: "DRAFT",
+          scheduledByUserId: null,
+          scheduledByCoworkerId: null,
+          revision: { increment: 1 },
+        },
+      });
+      if (updatedPost.count === 0) {
+        throw new CmoConflictError(
+          "This post changed before its visual could be remade. Refresh and try again.",
+        );
+      }
+    }
+
+    if (nextPlan) {
+      const updatedStrategy = await tx.marketingStrategy.updateMany({
+        where: { id: approved.id, updatedAt: approved.updatedAt },
+        data: { plan: jsonInput(nextPlan) },
+      });
+      if (updatedStrategy.count === 0) {
+        throw new CmoConflictError(
+          "The strategy just changed. Refresh and try again.",
+        );
+      }
+    }
+
+    if (fileEntryIds.length > 0) {
+      await tx.marketingStrategyFile.updateMany({
+        where: {
+          marketingStrategyId: approved.id,
+          entryId: { in: fileEntryIds },
+        },
+        data: { mediaFileIds: [] },
+      });
+    }
+  });
+
+  await startCmoProduction(cuso.sokoBotId, { onlyForEntryIds: groupIds });
+  return { regenVersion: nextRegen, affectedEntryIds: groupIds };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

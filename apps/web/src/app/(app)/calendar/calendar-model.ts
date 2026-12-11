@@ -440,72 +440,12 @@ export function lanes<T extends Timed>(
   return out;
 }
 
-/**
- * Core folds a schedule's runs per day within one page; a day that crosses a
- * page boundary comes back as two entries. Sum them here, once the range is
- * whole.
- */
-export function stitchCollapsed(
-  entries: readonly WorkspaceCalendarEntry[],
-  timeZone: string,
-): WorkspaceCalendarEntry[] {
-  const seen = new Map<string, WorkspaceCalendarEntry & { count?: number }>();
-  const out: WorkspaceCalendarEntry[] = [];
-  for (const entry of entries) {
-    if (!isRun(entry) || entry.count === undefined) {
-      out.push(entry);
-      continue;
-    }
-    const key = `${entry.kind}:${entry.scheduleId}:${dayKeyOf(entry.scheduledAt, timeZone)}`;
-    const first = seen.get(key);
-    if (first) {
-      first.count = (first.count ?? 1) + entry.count;
-      continue;
-    }
-    const copy = { ...entry };
-    seen.set(key, copy);
-    out.push(copy);
-  }
-  return out;
-}
-
-export function leaveOn(
-  entries: readonly WorkspaceCalendarEntry[],
-  dayKey: string,
-): CompanyLeaveCalendarItem[] {
-  return entries.filter(
-    (entry): entry is WorkspaceCalendarEntry & CompanyLeaveCalendarItem =>
-      entry.kind === "companyLeave" && entry.date === dayKey,
-  );
-}
-
 export function personOf(entry: WorkspaceCalendarEntry): CalendarPerson | null {
   return entry.person ?? null;
 }
 
 export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
-}
-
-export function initials(name: string): string {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
-}
-
-/** Entries by layer, for the rail's counts; loops count as one. */
-export function countByLayer(
-  entries: readonly WorkspaceCalendarEntry[],
-): Partial<Record<CalendarType, number>> {
-  const counts: Partial<Record<CalendarType, number>> = {};
-  for (const entry of entries) {
-    const type = calendarTypeOf(entry);
-    counts[type] = (counts[type] ?? 0) + 1;
-  }
-  return counts;
 }
 
 /** The month most of `days` fall in, `yyyy-MM`; a tie goes to the later one. */

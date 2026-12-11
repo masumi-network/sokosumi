@@ -2,6 +2,7 @@ import {
   capabilitiesForClassification,
   isSokoBotCapability,
   isSokoBotSandboxCapability,
+  limitSokoBotWrites,
   SOKO_BOT_CAPABILITIES,
   type SokoBotCapability,
 } from "@sokosumi/soko-bot";
@@ -190,6 +191,28 @@ export const SYSTEM_TURN_ROUTES = {
   },
 } as const satisfies Record<string, PresetRoute>;
 
+/**
+ * x402 on a DIRECT_RESPONSE route lets the bot buy data to answer a person's
+ * question. A preset turn (inbox check, summaries, owner schedules) is not
+ * one, so it keeps the old rule: no quote and no paid call. A replay of a
+ * question that had them (`failedTurnRoute`) names them in `writes`.
+ */
+export function presetRouteAllows(
+  preset: PresetRoute,
+  capability: string,
+): boolean {
+  if (
+    preset.route !== "DIRECT_RESPONSE" ||
+    (capability !== "quote_x402_resource" &&
+      capability !== "call_x402_resource")
+  )
+    return true;
+  return (
+    (preset.writes as readonly string[] | undefined)?.includes(capability) ??
+    false
+  );
+}
+
 export function systemScheduleRoute(
   systemKey: string | null,
 ): PresetRoute | undefined {
@@ -199,6 +222,67 @@ export function systemScheduleRoute(
   const route =
     SYSTEM_TURN_ROUTES[systemKey as keyof typeof SYSTEM_TURN_ROUTES];
   return "systemKey" in route ? route : { ...route, systemKey };
+}
+
+/**
+ * The stand-up that may also pay one x402 call to research an outside
+ * guest, within `credits`. Its stored classification carries the budget,
+ * which `call_x402_resource` reads back with `storedX402Research`.
+ */
+export function standupResearchRoute(x402Research: {
+  since: string;
+  credits: number;
+}): PresetRoute {
+  const standup = SYSTEM_TURN_ROUTES.standup;
+  return {
+    ...standup,
+    systemKey: "standup",
+    x402Research,
+    capabilities: [
+      ...limitSokoBotWrites(
+        capabilitiesForClassification(
+          presetClassificationResult("", standup).classification,
+        ),
+        standup.writes,
+      ),
+      // No quote: each quote sends a request to the seller and only paid
+      // calls are counted per turn, so a quote would be an unbounded channel.
+      "list_x402_resources",
+      "call_x402_resource",
+    ],
+  };
+}
+
+/** The x402 research budget a stand-up turn was started with, if any. */
+export function storedX402Research(
+  turn: StoredSystemRoute,
+): { since: Date; credits: number } | null {
+  const record = turn.classification;
+  if (
+    turn.source !== "SCHEDULE" ||
+    turn.classifierVersion !== PRESET_VERSION ||
+    !record ||
+    typeof record !== "object" ||
+    !("systemKey" in record) ||
+    record.systemKey !== "standup" ||
+    !("x402Research" in record)
+  )
+    return null;
+  const research = record.x402Research;
+  if (!research || typeof research !== "object") return null;
+  const { since, credits } = research as Record<string, unknown>;
+  if (
+    typeof since !== "string" ||
+    typeof credits !== "number" ||
+    !Number.isInteger(credits) ||
+    credits <= 0 ||
+    credits > 100
+  )
+    return null;
+  const start = new Date(since);
+  return Number.isFinite(start.getTime()) && start.toISOString() === since
+    ? { since: start, credits }
+    : null;
 }
 
 const SYSTEM_TURN_ROUTE_VALUES: ReadonlySet<PresetRoute> = new Set(

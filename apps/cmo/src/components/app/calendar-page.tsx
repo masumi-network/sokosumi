@@ -9,11 +9,12 @@ import { AGENT_NAME } from "../../lib/agent";
 import {
   channelLabel,
   connectedNetworks,
+  excerpt,
   formatDay,
+  isSocialProvider,
   pieceMade,
   planWeeks,
   waitsForNetwork,
-  wholeWords,
 } from "../../lib/calendar";
 import {
   channelTone,
@@ -34,6 +35,7 @@ import { ChannelIcon } from "../channel-icon";
 import { EntrySheet } from "../entry-sheet";
 import { StatusDisc } from "../status";
 import { type DraftActions, DraftPost } from "./draft-post";
+import { XPostThumb } from "./x-post-thumb";
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
 type Entry = Strategy["calendar"][number];
@@ -107,18 +109,6 @@ function samePillar(named: string | undefined, pillar: string): boolean {
   return named?.trim().toLowerCase() === pillar.trim().toLowerCase();
 }
 
-/** The first words of a piece, without Markdown, for its card. */
-function excerpt(entry: Entry): string {
-  const text = entry.draft ?? entry.brief ?? "";
-  return wholeWords(
-    text
-      .replace(/[#*_>`[\]()]/g, "")
-      .replace(/\s+/g, " ")
-      .trim(),
-    320,
-  );
-}
-
 /**
  * The month piece by piece: every post, article, ad and email Cuso makes,
  * as cards by week. A made piece opens in full and the sheet steps to the
@@ -129,6 +119,8 @@ export function CalendarPage({
   drafts,
   onAsk,
   loadText,
+  onEditPieceText,
+  onRegenerateVisual,
   pieceExtra,
   onConnect,
   onConnectChannel,
@@ -151,6 +143,13 @@ export function CalendarPage({
   onAsk: (text: string) => Promise<void>;
   /** The words of a piece kept in the owner's Files. */
   loadText?: (entryId: string) => Promise<string | null>;
+  /** Saves edited words for a non-social piece kept in Files. */
+  onEditPieceText?: (entryId: string, text: string) => Promise<string | null>;
+  /** Queues a fresh picture or video for an unsent piece. */
+  onRegenerateVisual?: (
+    entryId: string,
+    feedback?: string,
+  ) => Promise<string | null>;
   /** What the owner can do with a piece beyond reading it (launch an ad). */
   pieceExtra?: (entry: Entry) => ReactNode;
   /** The post to open first, picked on Today. */
@@ -268,7 +267,7 @@ export function CalendarPage({
           `${ready} ready${ready < total ? ` · ${total - ready} being made` : ""}`,
         ]),
     ...(parkedTotal > 0
-      ? [`${parkedTotal} waiting to connect (0 credits)`]
+      ? [`${parkedTotal} paused until channels connect (no credits spent yet)`]
       : []),
     ...(ads > 0 ? [ads === 1 ? "1 ad" : `${ads} ads`] : []),
     ...(beyond.size > 0
@@ -436,6 +435,7 @@ export function CalendarPage({
                 <li key={entry.id}>
                   {made(entry) ? (
                     <PieceCard
+                      overview={overview}
                       entry={entry}
                       media={mediaFor(entry)}
                       open={entry.id === openId}
@@ -502,6 +502,15 @@ export function CalendarPage({
                       overview.postRevisions[open.socialPostId ?? open.id] ?? 0,
                       text,
                     )
+                : !openParked && fileEditable(open) && onEditPieceText
+                  ? (text) => onEditPieceText(open.id, text)
+                  : undefined
+            }
+            onRegenerateVisual={
+              !openParked &&
+              onRegenerateVisual &&
+              visualRegenerable(open, mediaFor(open))
+                ? (feedback) => onRegenerateVisual(open.id, feedback)
                 : undefined
             }
             onClose={() => setOpenId(null)}
@@ -538,9 +547,33 @@ function editable(
   );
 }
 
+/** The owner may edit a non-social Markdown file piece (not structured Google Ads). */
+function fileEditable(entry: Entry): boolean {
+  const channel = entry.channel.toLowerCase();
+  return (
+    !isSocialProvider(channel) &&
+    !entry.socialPostId &&
+    !entry.searchAd &&
+    channel !== "google_ads" &&
+    entry.status !== "published" &&
+    Boolean(entry.fileId || entry.draft)
+  );
+}
+
+/** An unsent piece that carries a generated image or video can be remade in one click. */
+function visualRegenerable(entry: Entry, media?: Media): boolean {
+  if (entry.status === "published") return false;
+  return Boolean(
+    media ||
+      formatHasImage(entry.channel, entry.format) ||
+      formatHasVideo(entry.channel, entry.format),
+  );
+}
+
 /**
  * A planned post parked for an unconnected channel: shows the planned topic
- * without generating words or media until the owner connects or opts in.
+ * with quiet skeleton lines instead of raw brief prose so it never reads as
+ * finished post copy; clicking opens the sheet with the full planned brief.
  */
 function PiecePlaceholder({
   entry,
@@ -553,7 +586,6 @@ function PiecePlaceholder({
   onOpen: () => void;
   today: boolean;
 }) {
-  const brief = entry.brief ? wholeWords(entry.brief.trim(), 120) : "";
   return (
     <button
       type="button"
@@ -574,7 +606,11 @@ function PiecePlaceholder({
           <When entry={entry} today={today} />
         </span>
         <span className="cal-title">{entry.title}</span>
-        {brief ? <span className="cal-excerpt">{brief}</span> : null}
+        <span className="cal-placeholder-lines" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
         <span className="cal-placeholder-cue">
           Connect {channelLabel(entry.channel)} to generate
         </span>
@@ -609,6 +645,7 @@ function PieceInMaking({ entry, today }: { entry: Entry; today: boolean }) {
 }
 
 function PieceCard({
+  overview,
   entry,
   media,
   open,
@@ -616,6 +653,7 @@ function PieceCard({
   waitsFor,
   today,
 }: {
+  overview: CmoOverview;
   entry: Entry;
   media?: Media;
   open: boolean;
@@ -633,13 +671,20 @@ function PieceCard({
     formatHasImage(entry.channel, entry.format) ||
     formatHasVideo(entry.channel, entry.format);
   const words = excerpt(entry);
+  // On X the card shows the post as the timeline will; a video keeps its frame.
+  const asPost =
+    channelTone(entry.channel) === "x" &&
+    Boolean(words) &&
+    media?.kind !== "video";
   return (
     <button
       type="button"
       className={open ? "cal-card card-focus" : "cal-card"}
       onClick={onOpen}
     >
-      {!visual && words ? (
+      {asPost ? (
+        <XPostThumb overview={overview} words={words} picture={picture} />
+      ) : !visual && words ? (
         <span
           className={`cal-thumb cal-words net-${channelTone(entry.channel)}`}
         >
@@ -677,7 +722,9 @@ function PieceCard({
           <span className="cal-pillar">{entry.pillar}</span>
         ) : null}
         <span className="cal-title">{entry.title}</span>
-        {visual && words ? <span className="cal-excerpt">{words}</span> : null}
+        {visual && words && !asPost ? (
+          <span className="cal-excerpt">{words}</span>
+        ) : null}
         <PieceState
           status={entry.status}
           waitsFor={waitsFor}

@@ -151,21 +151,22 @@ it("counts as drafts only the written posts the plan makes", () => {
   expect(html).not.toContain("149");
 });
 
-it("lists sending the newsletter as soon, and TikTok once, only where it can be connected", () => {
+it("links directly to Newsletter from Channels, and lists TikTok once, only where it can be connected", () => {
   const html = renderToStaticMarkup(
     <ChannelsPage
       overview={cmoOverview()}
       compose={() => {}}
       connect={async () => ({ url: null, error: null })}
       connectAds={async () => ({ url: null, error: null })}
-      addMailingList={async () => ({ overview: null, error: null })}
       onChange={() => {}}
       openSeo={() => {}}
+      openNewsletter={() => {}}
       connectMeasurement={async () => ({ url: null, error: null })}
     />,
   );
   expect(html).not.toContain("<b>TikTok</b>");
   expect(text(html)).toContain("Send from here");
+  expect(text(html)).toContain("Open Newsletter");
   // Where Core lets TikTok connect, the row is the real one, once.
   const enabled = renderToStaticMarkup(
     <ChannelsPage
@@ -173,7 +174,7 @@ it("lists sending the newsletter as soon, and TikTok once, only where it can be 
       compose={() => {}}
       connect={async () => ({ url: null, error: null })}
       connectAds={async () => ({ url: null, error: null })}
-      addMailingList={async () => ({ overview: null, error: null })}
+      openNewsletter={() => {}}
       onChange={() => {}}
       openSeo={() => {}}
       connectMeasurement={async () => ({ url: null, error: null })}
@@ -227,4 +228,67 @@ it("draws the month by network: what is out of each network's posts", () => {
   expect(html.indexOf("LinkedIn: 1 of 3")).toBeLessThan(
     html.indexOf("X: 1 of 1"),
   );
+});
+
+it("shows the month credit spend summary and breakdown link on Results", () => {
+  const base = cmoOverview().strategy;
+  if (!base) throw new Error("The fixture has a strategy");
+  const overview = cmoOverview({
+    ...cmoStrategyVersion(new Date("2026-11-02T09:00:00Z")),
+    strategy: {
+      ...base,
+      calendar: [
+        {
+          id: "a",
+          date: "2026-11-02",
+          channel: "linkedin",
+          title: "Launch post",
+          format: "post",
+          status: "scheduled",
+        },
+      ],
+    },
+  });
+  const html = renderToStaticMarkup(
+    <ResultsPage
+      overview={{
+        ...overview,
+        billing: {
+          ...overview.billing,
+          tier: "starter",
+          interval: "month",
+          status: "active",
+          usage: {
+            since: new Date("2026-11-01T00:00:00Z"),
+            period: "billing_period",
+            allowanceCredits: 10_000,
+            usedCredits: 482,
+            writingCredits: 120,
+            picturesCredits: 222,
+            picturesCount: 28,
+            shortVideosCredits: 140,
+            shortVideosCount: 10,
+            talkingVideosCredits: 0,
+            talkingVideosCount: 0,
+            seoCredits: 0,
+            seoCount: 0,
+            otherCredits: 0,
+          },
+        },
+      }}
+      compose={() => {}}
+      openUpdate={() => {}}
+      openView={() => {}}
+      connectMeasurement={async () => ({ url: null, error: null })}
+      ads={{
+        loadAdCampaigns: async () => [],
+        setAdCampaignStatus: async () => ({ overview: null, error: null }),
+      }}
+      onChange={() => {}}
+    />,
+  );
+  const plain = text(html);
+  expect(plain).toContain("482 of 10,000 credits used this month");
+  expect(plain).toContain("28 pictures, 10 short videos");
+  expect(plain).toContain("See breakdown");
 });

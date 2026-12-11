@@ -1,4 +1,6 @@
 .cookie-settings { color: inherit; font: inherit; background: transparent; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; min-height: 44px; padding: 0; }
+.cookie-settings:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; border-radius: 4px; }
+.cookie-settings:disabled { opacity: 0.45; cursor: not-allowed; }
 body:has(.cookie-panel) { padding-bottom: var(--cookie-bar-h, calc(96px + env(safe-area-inset-bottom))); }
 @media (min-width: 721px) { body:has(.cookie-panel) .fold { min-height: calc(100svh - var(--nav-h) - var(--cookie-bar-h, 84px)); } }
 .cookie-panel { position: fixed; z-index: 1000; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-1) var(--s-5); max-height: 45dvh; overflow-y: auto; padding: var(--s-3) var(--gutter, var(--s-5)) calc(var(--s-3) + env(safe-area-inset-bottom)); background: var(--paper); color: var(--ink); border-top: var(--line); }
@@ -7,7 +9,9 @@ body:has(.cookie-panel) { padding-bottom: var(--cookie-bar-h, calc(96px + env(sa
 .cookie-panel a { grid-column: 1; justify-self: start; font-size: var(--text-micro); text-decoration: underline; text-underline-offset: 3px; }
 .cookie-actions { grid-column: 2; grid-row: 1 / span 3; display: flex; align-items: center; gap: var(--s-2); margin: 0; }
 .cookie-actions button { background: var(--paper); color: var(--ink); font: 600 14px / 1 var(--font-body); border: var(--line-small, var(--line)); border-radius: var(--radius-control); padding: 10px 14px; min-height: 44px; white-space: nowrap; cursor: pointer; }
-.cookie-actions button:hover { background: var(--ink); color: var(--paper); }
+.cookie-actions button:hover:not(:disabled) { background: var(--ink); color: var(--paper); }
+.cookie-actions button:active:not(:disabled) { transform: translate(1px, 1px); }
+.cookie-actions button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .cookie-actions button:disabled { opacity: 0.5; cursor: not-allowed; }
 @media (max-width: 720px) {
   body:has(.cookie-panel) { padding-bottom: var(--cookie-bar-h, calc(168px + env(safe-area-inset-bottom))); }

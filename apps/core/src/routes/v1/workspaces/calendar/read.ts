@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import { TaskStatus } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedType } from "@sokosumi/database/sql-tables";
+import pLimit from "p-limit";
 
 import { requireCoworkerCapability } from "@/helpers/access-control";
 import { badRequest, notFound } from "@/helpers/error";
@@ -59,6 +60,21 @@ import {
   scheduledNewsletterIssueWhere,
   scheduledSocialPostWhere,
 } from "./social-post-range.js";
+
+/** Max Calendar layers read at once per request, to keep pool.max=10 uncrowded under concurrent opens. */
+const CALENDAR_LAYER_CONCURRENCY = 4;
+
+/** Longest-pole layers start first so smaller 1-query layers fill freed slots behind them. */
+const LAYER_PRIORITY: Record<CalendarType, number> = {
+  social: 0,
+  marketing: 1,
+  sokoBot: 2,
+  meetings: 3,
+  tasks: 4,
+  newsletter: 5,
+  leave: 6,
+  contacts: 7,
+};
 
 const READERS: Record<CalendarType, CalendarReader> = {
   tasks: readTasks,
@@ -286,19 +302,14 @@ export async function readWorkspaceCalendar(
     userId,
     options,
   );
-  const decoded = query.requestedCursor
+  const cursor = query.requestedCursor
     ? decodeCalendarCursor(query.requestedCursor)
     : null;
-  const cursor = decoded && "version" in decoded ? decoded : null;
   if (cursor && cursor.fingerprint !== fingerprint) {
-    throw badRequest("cursor belongs to a different query");
+    throw badRequest(
+      "cursor belongs to a different query. Start over without the cursor.",
+    );
   }
-  const legacy = decoded && "id" in decoded ? decoded : null;
-  // shortcut: legacy cursor remainder, remove once Web stops stitching
-  const legacyFoldFrom =
-    query.collapse === "day"
-      ? (cursor?.legacyFoldFrom ?? (legacy ? foldBoundary(legacy) : undefined))
-      : undefined;
   const types = requested.filter((type) => applies[type]);
 
   if (query.to.getTime() > Date.now() + RUN_HORIZON_MS) {
@@ -341,21 +352,25 @@ export async function readWorkspaceCalendar(
     throw notFound("Calendar source not found");
   }
 
+  const limitLayer = pLimit(CALENDAR_LAYER_CONCURRENCY);
+  const activeTypes = types
+    .flatMap((type) => {
+      const position = cursor ? cursor.positions[type] : null;
+      return position === undefined ? [] : [{ type, position }];
+    })
+    .sort((a, b) => LAYER_PRIORITY[a.type] - LAYER_PRIORITY[b.type]);
   const results = await Promise.all(
-    types.flatMap((type) => {
-      const position = cursor
-        ? cursor.positions[type]
-        : legacyLayerPosition(type, legacy);
-      if (position === undefined) return [];
-      return READERS[type]({
-        workspaceId,
-        userId,
-        query: { ...query, cursor: position },
-        options,
-        countTotal: !cursor,
-        legacyFoldFrom,
-      }).then((result) => ({ type, position, ...result }));
-    }),
+    activeTypes.map(({ type, position }) =>
+      limitLayer(() =>
+        READERS[type]({
+          workspaceId,
+          userId,
+          query: { ...query, cursor: position },
+          options,
+          countTotal: !cursor,
+        }).then((result) => ({ type, position, ...result })),
+      ),
+    ),
   );
   const merged = results
     .flatMap(({ type, items }) => items.map((item) => ({ type, item })))
@@ -375,8 +390,11 @@ export async function readWorkspaceCalendar(
       last: { id: item.id, scheduledAt: item.scheduledAt },
     });
   }
+  const resultsByType = new Map(results.map((result) => [result.type, result]));
   const positions: CalendarRangeCursor["positions"] = {};
-  for (const result of results) {
+  for (const type of types) {
+    const result = resultsByType.get(type);
+    if (!result) continue;
     const read = consumed.get(result.type);
     if (result.hasMore || result.items.length > (read?.count ?? 0)) {
       positions[result.type] = read?.last ?? result.position;
@@ -396,27 +414,8 @@ export async function readWorkspaceCalendar(
             fingerprint,
             total,
             positions,
-            legacyFoldFrom,
           })
         : null,
     },
   };
-}
-
-function legacyLayerPosition(
-  type: CalendarType,
-  position: CalendarCursor | null,
-): CalendarCursor | null {
-  // Only Meetings need the provider id to break a tie within their own Layer.
-  return type !== "meetings" && position?.id.startsWith("meeting:")
-    ? { id: "meeting:", scheduledAt: position.scheduledAt }
-    : position;
-}
-
-function foldBoundary({ id, scheduledAt }: CalendarCursor): CalendarCursor {
-  if (z.uuid().safeParse(id).success || id.startsWith("sokobot:")) {
-    return { id, scheduledAt };
-  }
-  // Only the position relative to the Run and Soko Bot id spaces matters here.
-  return { id: id < "sokobot:" ? "g:" : "z:", scheduledAt };
 }

@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
-import { NEWSLETTER, newsletterWorkspace } from "@/test/newsletter";
+import { NEWSLETTER_BETA_SCOPE } from "@/lib/newsletter/feature";
+import {
+  matchesNewsletterBetaScope,
+  NEWSLETTER,
+  newsletterWorkspace,
+} from "@/test/newsletter";
 
 import router from "./index";
 
@@ -66,7 +71,7 @@ describe("public newsletter info", () => {
     expect(m.newsletter).toHaveBeenCalledExactlyOnceWith({
       where: {
         publicSlug: NEWSLETTER.publicSlug,
-        project: { workspace: { organization: { slug: "utxo" } } },
+        ...NEWSLETTER_BETA_SCOPE,
       },
       select: { name: true, senderName: true, brand: true },
     });
@@ -83,8 +88,7 @@ describe("public newsletter info", () => {
     async (slug) => {
       const workspace = newsletterWorkspace(slug);
       m.newsletter.mockImplementation(({ where }) =>
-        where.project?.workspace.organization.slug ===
-        workspace.organization?.slug
+        matchesNewsletterBetaScope(where.project, workspace.organization?.slug)
           ? NEWSLETTER
           : null,
       );

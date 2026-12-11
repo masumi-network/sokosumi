@@ -156,6 +156,12 @@ function fieldRule(issue: z.core.$ZodIssue): string {
             : "";
       return `${field} must be ${bound} ${String(limit)}${unit}.`;
     }
+    case "not_multiple_of":
+    case "unrecognized_keys":
+    case "invalid_key":
+    case "invalid_element":
+    case "custom":
+      break;
   }
   return `${field} is not valid.`;
 }

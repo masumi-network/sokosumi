@@ -27,6 +27,7 @@ const spec = {
       "Forbidden: on a shared Soko Bot, only the member who asked or an organization owner or admin",
     ),
     404: jsonErrorResponse("Not Found"),
+    409: jsonErrorResponse("CMO project is read-only"),
   },
 };
 

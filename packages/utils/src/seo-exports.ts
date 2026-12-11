@@ -4,6 +4,7 @@ export {
   type SeoAuditPlan,
   type SeoAuditPlanPage,
   seoAuditPlan,
+  seoAuditSiteHost,
 } from "./seo-audit-plan.js";
 export { seoBrandMatcher } from "./seo-brand.js";
 export {

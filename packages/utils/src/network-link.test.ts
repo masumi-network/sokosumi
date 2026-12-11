@@ -47,4 +47,19 @@ describe("withNetworkQuery", () => {
       withNetworkQuery("/agents/agent-1", "preview");
     }).toThrow(RangeError);
   });
+
+  it("keeps %20 and + in an existing query parameter byte-equal", () => {
+    expect(
+      withNetworkQuery("/tasks?q=hello%20world+1&filter=a%20b", "mainnet"),
+    ).toBe("/tasks?q=hello%20world+1&filter=a%20b&network=mainnet");
+  });
+
+  it("replaces an existing network parameter without doubling it and keeps the fragment last", () => {
+    expect(
+      withNetworkQuery(
+        "/agents/agent-1?q=hello%20world&network=mainnet#results",
+        "preprod",
+      ),
+    ).toBe("/agents/agent-1?q=hello%20world&network=preprod#results");
+  });
 });

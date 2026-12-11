@@ -2,13 +2,17 @@ import type {
   ProjectSeoMetric,
   ProjectSeoWorkspace,
 } from "@sokosumi/core-client";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
 import messages from "../../../../../messages/en.json";
-import { SeoSearchPerformance } from "./seo-search-performance";
+import {
+  SeoSearchPerformance,
+  seoSyncedSearchSeries,
+} from "./seo-search-performance";
 import { seoSearchTraffic } from "./seo-statistics-model";
 import {
   SEO_TEST_PAGE,
@@ -21,6 +25,7 @@ function metricSeries(
   key: ProjectSeoMetric["key"],
   unit: ProjectSeoMetric["unit"],
   values: [string, number][],
+  totalOverride?: number,
 ): ProjectSeoMetric {
   return {
     id: `sync:${key}`,
@@ -36,42 +41,45 @@ function metricSeries(
     observedAt: new Date("2026-12-03T00:00:00Z"),
     coverage: "complete",
     notes: [],
-    value: values.reduce((sum, [, val]) => sum + val, 0),
+    value: totalOverride ?? values.reduce((sum, [, val]) => sum + val, 0),
     points: values.map(([date, value]) => ({ date, value })),
   };
 }
 
 function makeWorkspace(
   metrics: ProjectSeoMetric[],
-  withKeywords = true,
+  options: { withAudit?: boolean; withKeywords?: boolean } = {},
 ): ProjectSeoWorkspace {
+  const { withAudit = true, withKeywords = true } = options;
   const workspace = seoTestWorkspace();
   workspace.metricsStatus = "available";
   workspace.metrics = metrics;
-  workspace.auditSearchConsole = [
-    {
-      taskId: "audit-task-1",
-      propertyId: "sc-domain:sokosumi.com",
-      from: new Date("2026-09-03T00:00:00Z"),
-      to: new Date("2026-12-01T00:00:00Z"),
-      pageUrls: ["https://sokosumi.com/"],
-      measuredPages: [],
-      coverage: "complete",
-      clicks: 8,
-      impressions: 1383,
-      ctr: 0.0058,
-      averagePosition: 8.8,
-      propertyTotals: {
-        clicks: 8,
-        impressions: 1383,
-        ctr: 0.0058,
-        averagePosition: 8.8,
-      },
-      opportunities: [],
-      previous: null,
-      queries: { rows: [], truncated: false },
-    },
-  ];
+  workspace.auditSearchConsole = withAudit
+    ? [
+        {
+          taskId: "audit-task-1",
+          propertyId: "sc-domain:sokosumi.com",
+          from: new Date("2026-09-03T00:00:00Z"),
+          to: new Date("2026-12-01T00:00:00Z"),
+          pageUrls: ["https://sokosumi.com/"],
+          measuredPages: [],
+          coverage: "complete",
+          clicks: 8,
+          impressions: 1383,
+          ctr: 0.0058,
+          averagePosition: 8.8,
+          propertyTotals: {
+            clicks: 8,
+            impressions: 1383,
+            ctr: 0.0058,
+            averagePosition: 8.8,
+          },
+          opportunities: [],
+          previous: null,
+          queries: { rows: [], truncated: false },
+        },
+      ]
+    : [];
   workspace.observations = [
     {
       id: "obs-audit-1",
@@ -115,9 +123,14 @@ function makeWorkspace(
 
 function renderSearchPerformance(
   metrics: ProjectSeoMetric[],
-  withKeywords = true,
+  options: {
+    withAudit?: boolean;
+    withKeywords?: boolean;
+    planDiff?: ReactNode;
+  } = {},
 ) {
-  const data = makeWorkspace(metrics, withKeywords);
+  const data = makeWorkspace(metrics, options);
+  const setFilters = vi.fn(async () => {});
   const model = {
     data,
     filters: {
@@ -127,10 +140,10 @@ function renderSearchPerformance(
       from: null,
       to: null,
     },
-    setFilters: vi.fn(async () => {}),
+    setFilters,
     setKeywordSearch: vi.fn(),
   } as unknown as SeoWorkspaceModel;
-  return render(
+  const view = render(
     <NextIntlClientProvider
       locale="en"
       timeZone="UTC"
@@ -143,16 +156,17 @@ function renderSearchPerformance(
           auditReport={data.auditSearchConsole?.[0]}
           traffic={seoSearchTraffic(data.metrics)}
           periodId="period-1"
-          planDiff={null}
+          planDiff={options.planDiff ?? null}
         />
       </SeoResultMessagesProvider>
     </NextIntlClientProvider>,
   );
+  return { ...view, model, setFilters };
 }
 
-describe("SeoSearchPerformance KPI metric switching", () => {
-  it("switches the plotted trend metric when clicking a synced KPI tile and keeps unsynced tiles static", () => {
-    renderSearchPerformance([
+describe("SeoSearchPerformance compact KPI overview", () => {
+  it("renders a compact 4-up KPI summary strip with period pill, keyword chips, and Traffic CTA without duplicating the daily chart", () => {
+    const { setFilters } = renderSearchPerformance([
       metricSeries("clicks", "count", [
         ["2026-11-30", 1],
         ["2026-12-01", 2],
@@ -163,93 +177,131 @@ describe("SeoSearchPerformance KPI metric switching", () => {
       ]),
     ]);
 
+    const section = screen.getByRole("region", {
+      name: messages.App.Seo.agent.searchOverview,
+    });
+    // The plan's report picker names the audit and its day: the window stays, short, with no audit wording.
     expect(
-      screen.getByText(messages.App.Seo.agent.selectMetricHint),
+      within(section).getByTestId("seo-kpi-period-pill"),
+    ).toHaveTextContent(/^Last 90 days to Dec 1$/);
+    expect(section).not.toHaveTextContent(/audit/i);
+    // The audit totals cover the whole site on the audit's days: Traffic reads other days, so it says where they come from.
+    expect(
+      within(section).getByText(messages.App.Seo.agent.kpiSourceAudit),
     ).toBeVisible();
+    expect(within(section).getByTestId("seo-agent-figures")).toBeVisible();
 
     const clicksTile = screen.getByTestId("seo-kpi-tile-clicks");
     const impressionsTile = screen.getByTestId("seo-kpi-tile-impressions");
     const ctrTile = screen.getByTestId("seo-kpi-tile-ctr");
     const positionTile = screen.getByTestId("seo-kpi-tile-averagePosition");
 
-    expect(clicksTile.tagName).toBe("BUTTON");
-    expect(impressionsTile.tagName).toBe("BUTTON");
-    expect(ctrTile.tagName).toBe("DIV");
-    expect(positionTile.tagName).toBe("DIV");
-    expect(clicksTile).toHaveAttribute("aria-pressed", "true");
-    expect(impressionsTile).toHaveAttribute("aria-pressed", "false");
-    expect(
-      screen.getByRole("group", { name: "Search clicks" }),
-    ).toBeInTheDocument();
+    expect(clicksTile).toHaveTextContent("Search clicks");
+    expect(clicksTile).toHaveTextContent("8");
+    expect(impressionsTile).toHaveTextContent("Search impressions");
+    expect(impressionsTile).toHaveTextContent("1,383");
+    expect(ctrTile).toHaveTextContent("Click-through rate");
+    expect(ctrTile).toHaveTextContent("0.6%");
+    expect(positionTile).toHaveTextContent("Average position");
+    expect(positionTile).toHaveTextContent("8.8");
 
-    fireEvent.click(impressionsTile);
-    expect(impressionsTile).toHaveAttribute("aria-pressed", "true");
-    expect(clicksTile).toHaveAttribute("aria-pressed", "false");
+    // No duplicate daily trend chart or keyword demand chart inside the Agent overview card.
+    expect(screen.queryByRole("group", { name: "Search clicks" })).toBeNull();
     expect(
-      screen.getByRole("group", { name: "Search impressions" }),
-    ).toBeInTheDocument();
-
-    // Switching to Keyword searches clears active KPI state, and clicking a KPI tile returns to the trend chart.
-    fireEvent.click(screen.getByRole("radio", { name: "Keyword searches" }));
-    expect(impressionsTile).toHaveAttribute("aria-pressed", "false");
-    expect(
-      screen.queryByRole("group", { name: "Search impressions" }),
+      screen.queryByRole("button", { name: /ai agent marketplace/i }),
     ).toBeNull();
 
-    fireEvent.click(impressionsTile);
-    expect(impressionsTile).toHaveAttribute("aria-pressed", "true");
-    expect(
-      screen.getByRole("group", { name: "Search impressions" }),
-    ).toBeInTheDocument();
+    // The header button is the one way to Traffic trends: the tiles are figures, not five links to one place.
+    fireEvent.click(screen.getByTestId("seo-open-traffic"));
+    expect(setFilters).toHaveBeenLastCalledWith({ tab: "traffic" });
+    for (const tile of [clicksTile, impressionsTile, ctrTile, positionTile]) {
+      fireEvent.click(tile);
+      expect(within(tile).queryByRole("button")).toBeNull();
+    }
+    expect(setFilters).toHaveBeenCalledTimes(1);
   });
 
-  it("hides the metric-switch hint and keeps the lone active KPI tile static when only one series is synced", () => {
-    renderSearchPerformance([
+  it("falls back to synced Search Console measurements and period when no audit property totals exist", () => {
+    renderSearchPerformance(
+      [
+        metricSeries(
+          "clicks",
+          "count",
+          [
+            ["2026-11-30", 12],
+            ["2026-12-01", 18],
+          ],
+          30,
+        ),
+        metricSeries(
+          "impressions",
+          "count",
+          [
+            ["2026-11-30", 400],
+            ["2026-12-01", 600],
+          ],
+          1000,
+        ),
+        metricSeries(
+          "position",
+          "position",
+          [
+            ["2026-11-30", 9.4],
+            ["2026-12-01", 8.2],
+          ],
+          8.6,
+        ),
+      ],
+      { withAudit: false },
+    );
+
+    expect(screen.getByTestId("seo-kpi-period-pill")).toHaveTextContent(
+      /^Last 2 days to Dec 1$/,
+    );
+    // Synced figures are the pages in view, not the whole site.
+    expect(
+      screen.getByText(messages.App.Seo.agent.kpiSourcePages),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(messages.App.Seo.agent.kpiSourceAudit),
+    ).toBeNull();
+    expect(screen.getByTestId("seo-kpi-tile-clicks")).toHaveTextContent("30");
+    expect(screen.getByTestId("seo-kpi-tile-impressions")).toHaveTextContent(
+      "1,000",
+    );
+    expect(screen.getByTestId("seo-kpi-tile-ctr")).toHaveTextContent(
+      messages.App.Seo.none,
+    );
+    expect(
+      screen.getByTestId("seo-kpi-tile-averagePosition"),
+    ).toHaveTextContent("8.6");
+  });
+
+  it("omits the KPI strip when neither audit totals nor synced metrics exist, while preserving planDiff", () => {
+    renderSearchPerformance([], {
+      withAudit: false,
+      planDiff: <div data-testid="plan-diff-footer">Compared to prior run</div>,
+    });
+
+    expect(screen.queryByTestId("seo-kpi-strip")).toBeNull();
+    expect(screen.getByTestId("seo-agent-figures")).toBeVisible();
+    expect(screen.getByTestId("plan-diff-footer")).toBeVisible();
+  });
+
+  it("keeps seoSyncedSearchSeries mapping Core's daily position series to averagePosition", () => {
+    const data = makeWorkspace([
       metricSeries("clicks", "count", [
         ["2026-11-30", 1],
         ["2026-12-01", 2],
       ]),
+      metricSeries("position", "position", [
+        ["2026-11-30", 9.4],
+        ["2026-12-01", 8.2],
+      ]),
     ]);
-    expect(
-      screen.queryByText(messages.App.Seo.agent.selectMetricHint),
-    ).toBeNull();
-    expect(screen.getByTestId("seo-kpi-tile-clicks").tagName).toBe("DIV");
-  });
-
-  it("plots and switches non-clicks Search Console series even when clicks is unsynced (with or without keywords)", () => {
-    const series = [
-      metricSeries("impressions", "count", [
-        ["2026-11-30", 42],
-        ["2026-12-01", 65],
-      ]),
-      metricSeries("ctr", "ratio", [
-        ["2026-11-30", 0.02],
-        ["2026-12-01", 0.04],
-      ]),
-    ];
-
-    const first = renderSearchPerformance(series, true);
-    expect(
-      screen.getByRole("group", { name: "Search impressions" }),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("seo-kpi-tile-ctr"));
-    expect(
-      screen.getByRole("group", { name: "Click-through rate" }),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("radio", { name: "Keyword searches" }));
-    expect(
-      screen.queryByRole("group", { name: "Click-through rate" }),
-    ).toBeNull();
-    fireEvent.click(screen.getByTestId("seo-kpi-tile-impressions"));
-    expect(
-      screen.getByRole("group", { name: "Search impressions" }),
-    ).toBeInTheDocument();
-    first.unmount();
-
-    // Without keyword demand rows, it plots the synced impressions trend directly instead of an empty demand chart.
-    renderSearchPerformance(series, false);
-    expect(
-      screen.getByRole("group", { name: "Search impressions" }),
-    ).toBeInTheDocument();
+    const series = seoSyncedSearchSeries({ data });
+    expect(series.clicks?.key).toBe("clicks");
+    expect(series.averagePosition?.key).toBe("position");
+    expect(series.impressions).toBeUndefined();
   });
 });

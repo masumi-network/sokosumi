@@ -76,6 +76,7 @@ import {
   buildActionResponse,
   parseActionNarrativeText,
 } from "./action-response";
+import { actionLabel } from "./action-response-targets";
 import * as answerClaims from "./answer-claims";
 import { citationsIn, dropUnverifiedLinks } from "./citations";
 import {
@@ -1334,6 +1335,15 @@ export const RECORDED_SAVES: Record<
       typeof (result as { written?: unknown }).written === "number" &&
       (result as { written: number }).written > 0,
   },
+  // manage_trend_watchlist confirms a change only on add or remove, never on list.
+  manage_trend_watchlist: {
+    label: "Updated the Trend Radar watchlist",
+    confirmed: (result) => {
+      if (typeof result !== "object" || result === null) return false;
+      const action = (result as { action?: unknown }).action;
+      return action === "add" || action === "remove";
+    },
+  },
 };
 
 /** Tools whose completed call Core records as a change: receipts and recorded saves. */
@@ -1587,7 +1597,7 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
         return [readyMediaLabel(noun, ready)];
       }
     }
-    return [ACTION_LABELS[call.capability] ?? call.capability];
+    return [actionLabel(call)];
   });
   for (const [key, info] of readyByKey) {
     if (!matchedReadyKeys.has(key)) {

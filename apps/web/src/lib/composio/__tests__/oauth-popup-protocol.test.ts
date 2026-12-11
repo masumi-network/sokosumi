@@ -329,6 +329,166 @@ describe("hand-off from another first-party app", () => {
       expect(removeItem).toHaveBeenCalledWith(COMPOSIO_HANDOFF_STORAGE_KEY);
     },
   );
+
+  it("survives a mobile native-app redirect into a new browser tab via localStorage fallback", () => {
+    const localStore = new Map<string, string>();
+    const tab1Session = new Map<string, string>();
+    const handoffReplace = vi.fn();
+
+    // Tab 1 (CMO -> /composio/handoff): writes both sessionStorage and localStorage.
+    runInNewContext(
+      buildComposioHandoffInlineScript({
+        to: "https://connect.composio.dev/link/x-mobile",
+        returnUrl:
+          "https://app.cmo.xyz/connect/callback?from=app&project=proj-1",
+        connectionId: "ca_mobile_1",
+      }),
+      {
+        window: {
+          name: "",
+          sessionStorage: {
+            setItem: (k: string, v: string) => tab1Session.set(k, v),
+            removeItem: (k: string) => tab1Session.delete(k),
+          },
+          localStorage: {
+            setItem: (k: string, v: string) => localStore.set(k, v),
+            removeItem: (k: string) => localStore.delete(k),
+          },
+          location: { replace: handoffReplace },
+        },
+      },
+    );
+    expect(localStore.has(COMPOSIO_HANDOFF_STORAGE_KEY)).toBe(true);
+
+    // Tab 2 (opened by native X app on mobile): empty sessionStorage, shared localStorage.
+    const tab2Replace = vi.fn();
+    runInNewContext(buildComposioCallbackInlineScript(), {
+      URL,
+      URLSearchParams,
+      window: {
+        name: "",
+        sessionStorage: {
+          getItem: () => null,
+          removeItem: vi.fn(),
+        },
+        localStorage: {
+          getItem: (k: string) => localStore.get(k) ?? null,
+          removeItem: (k: string) => localStore.delete(k),
+        },
+        location: {
+          origin: "https://app.sokosumi.com",
+          hostname: "app.sokosumi.com",
+          search: "?session_uri=mobile-one-use",
+          replace: tab2Replace,
+        },
+      },
+    });
+
+    expect(tab2Replace).toHaveBeenCalledExactlyOnceWith(
+      "https://app.cmo.xyz/connect/callback?from=app&project=proj-1&session_uri=mobile-one-use&connected_account_id=ca_mobile_1",
+    );
+    expect(localStore.has(COMPOSIO_HANDOFF_STORAGE_KEY)).toBe(false);
+  });
+
+  it("does not hijack another connection when localStorage holds a different connectionId, and clears localStorage on Soko Bot connect", () => {
+    const localStore = new Map<string, string>([
+      [
+        COMPOSIO_HANDOFF_STORAGE_KEY,
+        JSON.stringify({
+          returnUrl: "https://app.cmo.xyz/connect/callback?project=proj-1",
+          connectionId: "ca_cmo_other",
+          popupNonce: null,
+          at: Date.now(),
+        }),
+      ],
+    ]);
+    const replace = vi.fn();
+    runInNewContext(buildComposioCallbackInlineScript(), {
+      URL,
+      URLSearchParams,
+      window: {
+        name: "",
+        sessionStorage: { getItem: () => null, removeItem: vi.fn() },
+        localStorage: {
+          getItem: (k: string) => localStore.get(k) ?? null,
+          removeItem: (k: string) => localStore.delete(k),
+        },
+        location: {
+          origin: "https://app.sokosumi.com",
+          hostname: "app.sokosumi.com",
+          search: "?session_uri=bot-session&connected_account_id=ca_bot_mine",
+          replace,
+        },
+      },
+    });
+
+    // Different connectionId: stays on Sokosumi verifier and leaves CMO handoff untouched.
+    expect(replace).toHaveBeenCalledExactlyOnceWith(
+      "/personal-assistant/integrations/verify?session_uri=bot-session&__sokosumi_owner_verification=1",
+    );
+    expect(localStore.has(COMPOSIO_HANDOFF_STORAGE_KEY)).toBe(true);
+
+    // Starting a Soko Bot integration clears any abandoned localStorage CMO handoff.
+    const botSession = new Map<string, string>();
+    vi.stubGlobal("window", {
+      sessionStorage: {
+        setItem: (k: string, v: string) => botSession.set(k, v),
+        removeItem: (k: string) => botSession.delete(k),
+      },
+      localStorage: {
+        removeItem: (k: string) => localStore.delete(k),
+      },
+    });
+    try {
+      rememberComposioBotId(null);
+      expect(localStore.has(COMPOSIO_HANDOFF_STORAGE_KEY)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("ignores localStorage handoff entries without a connectionId or older than 3 minutes", () => {
+    for (const entry of [
+      {
+        returnUrl: "https://app.cmo.xyz/connect/callback?project=proj-1",
+        connectionId: null,
+        popupNonce: null,
+        at: Date.now(),
+      },
+      {
+        returnUrl: "https://app.cmo.xyz/connect/callback?project=proj-1",
+        connectionId: "ca_stale",
+        popupNonce: null,
+        at: Date.now() - 4 * 60_000,
+      },
+    ]) {
+      const localStore = new Map<string, string>([
+        [COMPOSIO_HANDOFF_STORAGE_KEY, JSON.stringify(entry)],
+      ]);
+      const replace = vi.fn();
+      runInNewContext(buildComposioCallbackInlineScript(), {
+        URL,
+        URLSearchParams,
+        window: {
+          name: "",
+          sessionStorage: { getItem: () => null, removeItem: vi.fn() },
+          localStorage: {
+            getItem: (k: string) => localStore.get(k) ?? null,
+            removeItem: (k: string) => localStore.delete(k),
+          },
+          location: {
+            origin: "https://app.sokosumi.com",
+            hostname: "app.sokosumi.com",
+            search: "?session_uri=one-use",
+            replace,
+          },
+        },
+      });
+      expect(replace).toHaveBeenCalledExactlyOnceWith(
+        "/personal-assistant/integrations/verify?session_uri=one-use&__sokosumi_owner_verification=1",
+      );
+    }
+  });
 });
 
 describe("Zernio TikTok popup", () => {

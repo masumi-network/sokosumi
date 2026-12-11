@@ -52,6 +52,7 @@ vi.mock("@/config/env", async (original) => {
 vi.mock("@/lib/competitors/page-read", async (original) => ({
   ...(await original<typeof import("@/lib/competitors/page-read")>()),
   readCompetitorPage: readers.readCompetitorPage,
+  discoverCompetitorFromHomepage: vi.fn(async () => ({})),
 }));
 vi.mock("@/lib/soko-bot/exa", () => ({ searchExa: readers.searchExa }));
 vi.mock("@/lib/competitors/model", () => ({ askCompetitorModel: vi.fn() }));

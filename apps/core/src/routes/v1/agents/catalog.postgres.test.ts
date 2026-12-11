@@ -150,8 +150,8 @@ it
       );
     }
     const scope = createNetworkScope(scopeNetwork);
-    const { networkKey } = await import("@/lib/network");
-    const key = networkKey(scopeNetwork, "x402-buy-side-readiness");
+    const { readinessKey } = await import("@/lib/agent-catalog/readiness");
+    const key = readinessKey(scopeNetwork, "x402");
     const shared = scope.sharedDb;
     const app = new Hono();
     app.use(coreEvlogMiddleware());

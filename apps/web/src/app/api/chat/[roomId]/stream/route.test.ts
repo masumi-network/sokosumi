@@ -57,4 +57,35 @@ describe("GET /api/chat/[roomId]/stream", () => {
     expect(await response.text()).toContain("timeout");
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("forwards a chunk and exposes an upstream read failure to the client", async () => {
+    getSessionResultMock.mockResolvedValue(
+      ok({ session: {}, user: { id: "user-1" } }),
+    );
+    const chunk = new TextEncoder().encode("data: first\n\n");
+    const upstreamError = new Error("upstream stream failed");
+    const { promise, resolve } =
+      Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+    fetchMock.mockResolvedValue(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(chunk);
+            resolve(controller);
+          },
+        }),
+      ),
+    );
+
+    const response = await request();
+    expect(response.status).toBe(200);
+    const reader = response.body!.getReader();
+    const upstream = await promise;
+    try {
+      expect(await reader.read()).toEqual({ value: chunk, done: false });
+    } finally {
+      upstream.error(upstreamError);
+    }
+    await expect(reader.read()).rejects.toBe(upstreamError);
+  });
 });

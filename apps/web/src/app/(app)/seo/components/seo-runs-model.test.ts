@@ -348,7 +348,7 @@ describe("seoRunCountDays and seoRunDayDeltas", () => {
     expect(seoRunCountDays([day("2026-11-13", 3)]).size).toBe(1);
   });
 
-  it("computes non-zero signed deltas only where a count changed from the prior stop", () => {
+  it("computes non-zero signed deltas, with the day they count from, only where a count changed from the prior stop", () => {
     expect(
       seoRunDayDeltas([
         day("2026-11-13", 2),
@@ -357,14 +357,15 @@ describe("seoRunCountDays and seoRunDayDeltas", () => {
         day("2026-11-10", 7),
       ]),
     ).toEqual({
-      "2026-11-11": -2,
-      "2026-11-13": -3,
+      "2026-11-11": { delta: -2, since: "2026-11-10" },
+      "2026-11-13": { delta: -3, since: "2026-11-12" },
     });
   });
 
   it("keeps inline batch alerts strictly for needsAttention, multi-site running, late, or failed/partial batches", () => {
     const base = {
       id: "b1",
+      startedAt: new Date("2026-12-04T10:00:00Z"),
       day: "2026-12-04",
       days: ["2026-12-04"],
       failed: 0,
@@ -582,6 +583,7 @@ describe("seoRunBatches", () => {
     expect(rest).toEqual([]);
     expect(batch).toEqual({
       id: "batch-1",
+      startedAt: new Date("2026-11-20T23:50:00Z"),
       // The newest result is past midnight UTC: the runs row shows the batch on that day.
       day: "2026-11-21",
       // The page check saved before midnight: the batch shows on both days.
@@ -847,5 +849,47 @@ describe("seoRunBatches", () => {
       issues: 1,
       check: "observation-task-check",
     });
+  });
+
+  it("uses positive actionsCount from Core runs for unloaded full audits and normalizes 0/null/undefined/page_check to null", () => {
+    const { days } = seoRunDays(
+      {
+        runs: [
+          {
+            ...run("2026-12-05T12:00:00Z", 4, "audit_full"),
+            actionsCount: 7,
+          },
+          {
+            ...run("2026-12-03T12:00:00Z", 2, "audit_full"),
+            actionsCount: 0,
+          },
+          {
+            ...run("2026-12-02T12:00:00Z", 1, "page_check"),
+            actionsCount: 0,
+          },
+          {
+            ...run("2026-12-01T12:00:00Z", 6, "audit_full"),
+            actionsCount: null,
+          },
+          run("2026-11-30T12:00:00Z", 3, "audit_full"),
+        ],
+        observations: [],
+      },
+      none,
+    );
+    expect(
+      days.map(({ day, actions, issues, pageCheckOnly }) => ({
+        day,
+        actions,
+        issues,
+        pageCheckOnly,
+      })),
+    ).toEqual([
+      { day: "2026-12-05", actions: 7, issues: 4, pageCheckOnly: false },
+      { day: "2026-12-03", actions: null, issues: 2, pageCheckOnly: false },
+      { day: "2026-12-02", actions: null, issues: 1, pageCheckOnly: true },
+      { day: "2026-12-01", actions: null, issues: 6, pageCheckOnly: false },
+      { day: "2026-11-30", actions: null, issues: 3, pageCheckOnly: false },
+    ]);
   });
 });

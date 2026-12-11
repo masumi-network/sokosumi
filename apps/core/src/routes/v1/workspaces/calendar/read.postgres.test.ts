@@ -76,46 +76,6 @@ describe.runIf(enabled)("Calendar range read", () => {
     if (world) await cleanScheduleReadersWorld(world, ["mainnet"]);
   });
 
-  it("finishes a day split by a legacy cursor and folds the whole day on a fresh read", async () => {
-    const scheduleId = world.schedules.ownBotOtherAsked;
-    const scheduledAt = FROM.toISOString();
-    const cursor = Buffer.from(
-      JSON.stringify({
-        id: `sokobot:${scheduleId}:${scheduledAt}`,
-        scheduledAt,
-      }),
-    ).toString("base64url");
-    const query = {
-      from: scheduledAt,
-      to: new Date(FROM.getTime() + 3 * MINUTE).toISOString(),
-      types: ["sokoBot"],
-      collapse: "day" as const,
-      timeZone: "Europe/Berlin",
-      limit: 1,
-      scope: "workspace" as const,
-    };
-    const legacy = await read({ ...query, cursor });
-    expect(legacy.items).toMatchObject([
-      {
-        kind: "sokoBotRun",
-        scheduleId,
-        scheduledAt: "2026-03-23T23:01:00.000Z",
-        count: 2,
-      },
-    ]);
-    expect(legacy.pagination).toMatchObject({ total: 1, nextCursor: null });
-    const fresh = await read(query);
-    expect(fresh.items).toMatchObject([
-      {
-        kind: "sokoBotRun",
-        scheduleId,
-        scheduledAt,
-        count: 3,
-      },
-    ]);
-    expect(fresh.pagination).toMatchObject({ total: 1, nextCursor: null });
-  });
-
   it.each([20, 3_000])(
     "counts all Soko Bot runs at limit %i and carries that total",
     async (limit) => {
@@ -435,6 +395,34 @@ describe.runIf(enabled)("Calendar range read", () => {
     }
   });
 
+  it.each([undefined, "day"] as const)(
+    "asks the caller to restart with an old-format cursor and collapse=%s",
+    async (collapse) => {
+      const scheduledAt = FROM.toISOString();
+      const cursor = Buffer.from(
+        JSON.stringify({
+          id: `sokobot:${world.schedules.ownBotOtherAsked}:${scheduledAt}`,
+          scheduledAt,
+        }),
+      ).toString("base64url");
+
+      await expect(
+        read({
+          to: new Date(FROM.getTime() + 3 * MINUTE).toISOString(),
+          types: ["sokoBot"],
+          limit: 1,
+          timeZone: "Europe/Berlin",
+          collapse,
+          cursor,
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message:
+          "cursor is from an older Calendar read. Start over without the cursor.",
+      });
+    },
+  );
+
   it("rejects cursors reused with a different range, set of Layers, fold, or timezone", async () => {
     const query = { types: ["sokoBot"], limit: 1 };
     const first = await read(query);
@@ -448,7 +436,11 @@ describe.runIf(enabled)("Calendar range read", () => {
       { timeZone: "Europe/Berlin" },
     ]) {
       await expect(read({ ...query, ...change, cursor })).rejects.toMatchObject(
-        { status: 400, message: "cursor belongs to a different query" },
+        {
+          status: 400,
+          message:
+            "cursor belongs to a different query. Start over without the cursor.",
+        },
       );
     }
     await expect(read({ ...query, cursor: "!garbled" })).rejects.toMatchObject({
@@ -464,7 +456,8 @@ describe.runIf(enabled)("Calendar range read", () => {
     const cursor = pagination.nextCursor ?? undefined;
     const rejects = {
       status: 400,
-      message: "cursor belongs to a different query",
+      message:
+        "cursor belongs to a different query. Start over without the cursor.",
     };
     const filters = [
       { scope: "owned" },
@@ -759,6 +752,114 @@ describe.runIf(enabled)("Calendar range read", () => {
       clearMeetingsCache(connection.id);
       fetch.mockReset();
       await prisma.sokoBotIntegration.delete({ where: { id: connection.id } });
+    }
+  });
+
+  it("stamps lastIngestAt on calendar reads without advancing updatedAt or busting the meetings cache", async () => {
+    const composioTools = await import(
+      "@/services/composio-integration-tools.service"
+    );
+    const { fetchCalendarEvents: realFetchCalendarEvents, resolveProvider } =
+      await vi.importActual<
+        typeof import("@/services/soko-bot-integrations.service")
+      >("@/services/soko-bot-integrations.service");
+    const connection = await prisma.sokoBotIntegration.create({
+      data: {
+        sokoBotId: world.bots.member,
+        provider: "googlecalendar",
+        status: "ACTIVE",
+        composioAccountId: randomUUID(),
+        calendarVisibility: "SHARED",
+      },
+    });
+    const executeSpy = vi
+      .spyOn(composioTools, "executeIntegrationTool")
+      .mockResolvedValue({ items: [] });
+    try {
+      await realFetchCalendarEvents(
+        {
+          id: connection.id,
+          sokoBotId: connection.sokoBotId,
+          provider: resolveProvider(connection.provider),
+          composioAccountId: connection.composioAccountId,
+          connectorUserId: connection.connectorUserId,
+          cursor: null,
+        },
+        { from: FROM, to: new Date(FROM.getTime() + DAY), limit: 10 },
+      );
+      const after = await prisma.sokoBotIntegration.findUniqueOrThrow({
+        where: { id: connection.id },
+        select: { updatedAt: true, lastIngestAt: true },
+      });
+      expect(after.lastIngestAt).not.toBeNull();
+      expect(after.updatedAt.getTime()).toBe(connection.updatedAt.getTime());
+    } finally {
+      executeSpy.mockRestore();
+      await prisma.sokoBotIntegration.delete({ where: { id: connection.id } });
+    }
+  });
+
+  it("keeps folded and unfolded Task Schedule Runs aligned when a released Task moves workspaces", async () => {
+    const movedTask = await prisma.task.create({
+      data: {
+        workspaceId: world.personalWorkspaceId,
+        ownerId: world.memberId,
+        name: "Moved released task",
+        status: "COMPLETED",
+      },
+    });
+    const epochId = randomUUID();
+    const schedule = await prisma.taskSchedule.create({
+      data: {
+        workspaceId: world.workspaceId,
+        ownerId: world.memberId,
+        epochId,
+        name: "Schedule with moved released task",
+        timezone: "UTC",
+        expr: "0 9 * * *",
+        anchorAt: FROM,
+        ruleEffectiveFrom: FROM,
+      },
+    });
+    const run = await prisma.taskScheduleRun.create({
+      data: {
+        scheduleId: schedule.id,
+        epochId,
+        timezone: "UTC",
+        originalScheduledAt: FROM,
+        effectiveScheduledAt: FROM,
+        state: "RELEASED",
+        sourceWorkspaceId: world.workspaceId,
+        sourceType: "WORKSPACE",
+        releasedTaskId: movedTask.id,
+      },
+    });
+    const runId = run.id;
+    try {
+      const unfolded = await read({ types: ["tasks"] });
+      const folded = await read({ types: ["tasks"], collapse: "day" });
+      expect(unfolded.items.map((item) => item.id)).toContain(runId);
+      expect(folded.items.map((item) => item.id)).toEqual(
+        unfolded.items.map((item) => item.id),
+      );
+      expect(folded.pagination.total).toBe(unfolded.pagination.total);
+    } finally {
+      await prisma.taskSchedule.delete({ where: { id: schedule.id } });
+      await prisma.task.delete({ where: { id: movedTask.id } });
+    }
+  });
+
+  it("reads Social, Contacts, Leave, Marketing and folded Tasks without per-relation fan-out", async () => {
+    const sql = recordStatements();
+    try {
+      await read({
+        types: ["social", "contacts", "leave", "marketing", "tasks"],
+        collapse: "day",
+      });
+      // 1 query each for social, contacts, leave, marketing, plus 2 for tasks (folded runs + runAt tasks).
+      expect(sql.texts.length).toBeLessThanOrEqual(7);
+    } finally {
+      sql.restore();
     }
   });
 });

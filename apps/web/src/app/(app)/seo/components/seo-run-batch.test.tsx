@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
@@ -394,17 +400,20 @@ describe("SeoRunBatchSummary", () => {
         now={new Date("2026-12-05T14:45:00Z")}
       >
         <SeoResultMessagesProvider messages={en.App.Seo}>
-          <SeoRuns model={model} shown versions={[]} />
+          <SeoRuns model={model} shown startCompact={false} />
         </SeoResultMessagesProvider>
       </NextIntlClientProvider>,
     );
     const alert = screen.getByTestId("seo-run-batch-alert");
     expect(alert).toHaveTextContent("shop.example.com");
-    fireEvent.click(
-      within(alert).getByRole("button", { name: "View details" }),
-    );
+    const detailsButton = within(alert).getByRole("button", {
+      name: "View details",
+    });
+    fireEvent.click(detailsButton);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("shop.example.com")).toBeVisible();
     expect(within(dialog).getByText("example.com")).toBeVisible();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(detailsButton).toHaveFocus());
   });
 });

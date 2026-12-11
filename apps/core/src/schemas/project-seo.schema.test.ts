@@ -4,6 +4,7 @@ import {
   createSeoMonitorSchema,
   requestSeoAnalysisSchema,
 } from "./project-seo.schema";
+import { seoProductCompetitorSchema } from "./project-seo-product-competitors.schema";
 
 describe("SEO analysis request", () => {
   it("refuses a full-audit USD limit below one page's reserve, as the worker does", () => {
@@ -102,5 +103,27 @@ describe("SEO monitor request", () => {
         (issue) => issue.path,
       ),
     ).toEqual([["analysis", "primaryPageIds"]]);
+  });
+});
+
+describe("SEO product competitor schema", () => {
+  it("parses audit-detected and project-tracked product competitors", () => {
+    const parsed = seoProductCompetitorSchema.parse({
+      id: randomUUID(),
+      name: "AlDente",
+      host: "apphousekitchen.com",
+      websiteUrl: "https://apphousekitchen.com/",
+      pricingUrl: null,
+      source: "both",
+      priceModel: "freemium",
+      priceQuote: "Free & Pro",
+      estimatedMonthlyVisits: 10710,
+      keywordCount: 68,
+      trackedCompetitorId: null,
+      auditStatus: "product",
+    });
+    expect(parsed.name).toBe("AlDente");
+    expect(parsed.pricingUrl).toBeNull();
+    expect(parsed.auditStatus).toBe("product");
   });
 });

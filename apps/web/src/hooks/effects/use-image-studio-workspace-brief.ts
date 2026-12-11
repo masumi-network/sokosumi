@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {
   registerStudioWorkspaceBrief,
@@ -13,13 +13,14 @@ export function useImageStudioWorkspaceBrief(projectId: string | null) {
   latestPrompt.current = prompt;
   // Picking or creating a project here remounts the studio. A brief typed in
   // the All-projects view moves to that project instead of vanishing.
-  useEffect(() => {
+  const connectBriefOnMount = useEffectEvent(() => {
     const brief = takeStudioBriefFor(projectId);
     if (brief) setPrompt(brief);
     return projectId === null
       ? registerStudioWorkspaceBrief(() => latestPrompt.current)
       : undefined;
-  }, []);
+  });
+  useEffect(() => connectBriefOnMount(), []);
 
   return [prompt, setPrompt] as const;
 }

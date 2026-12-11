@@ -130,8 +130,8 @@ const PARALLEL = 3;
 /** Words of a page the summary reads and its note keeps. */
 const SUMMARY_TEXT = 8_000;
 const NOTE_TEXT = 6_000;
-const SUMMARY_MODEL = "anthropic/claude-haiku-4.5";
-const PRICE = { input: 1 / 1e6, output: 5 / 1e6 };
+const SUMMARY_MODEL = "deepseek/deepseek-v4.1-flash";
+const PRICE = { input: 0.3 / 1e6, output: 1.2 / 1e6 };
 
 const summarySchema = z.object({
   summary: z.string(),
@@ -163,7 +163,7 @@ async function summarisePage(
         words: (capture.text ?? "").slice(0, SUMMARY_TEXT),
       }),
       output: Output.object({ schema: summarySchema }),
-      maxOutputTokens: 600,
+      maxOutputTokens: 1_600,
       abortSignal: AbortSignal.timeout(30_000),
     }).catch(rethrowAiGatewayFailure);
     const { summary, facts } = summarySchema.parse(result.output);
@@ -251,11 +251,20 @@ const RETRY_EMPTY_MS = 6 * 60 * 60_000;
  * or the month's re-read is due (from the 14th, a week after the last one).
  */
 export function cmoSitePagesDue(
-  index: Pick<SiteIndex, "startedAt" | "queue" | "pages"> | null,
+  index: Pick<
+    SiteIndex,
+    "startedAt" | "queue" | "pages" | "failedAttemptAt"
+  > | null,
   now: Date,
 ): boolean {
   if (!index) return true;
   if (index.queue.length > 0) return true;
+  if (index.failedAttemptAt) {
+    return (
+      now.getTime() - new Date(index.failedAttemptAt).getTime() >=
+      RETRY_EMPTY_MS
+    );
+  }
   const started = new Date(index.startedAt);
   if (index.pages.length === 0)
     return now.getTime() - started.getTime() >= RETRY_EMPTY_MS;
@@ -387,6 +396,7 @@ export async function documentCmoSitePages(
       index.pages.filter((page) => page.readAt >= index.startedAt);
     // Two addresses can lead to one page (a redirect home): read it once.
     const claimed = new Set(thisReading().map(address));
+    const failedAddresses = new Set<string>(index.failed ?? []);
     while (index.queue.length > 0 && Date.now() < deadline) {
       const batch = index.queue.slice(0, PARALLEL);
       const taken = new Set(thisReading().map((page) => page.name));
@@ -405,6 +415,14 @@ export async function documentCmoSitePages(
           }),
         ),
       );
+      batch.forEach((url, position) => {
+        const key = samePage(url);
+        if (read[position]) {
+          failedAddresses.delete(key);
+        } else if (!claimed.has(key)) {
+          failedAddresses.add(key);
+        }
+      });
       const costUsd = read.reduce((sum, page) => sum + (page?.costUsd ?? 0), 0);
       if (costUsd > 0)
         await recordSokoBotCheckUsage({
@@ -415,15 +433,38 @@ export async function documentCmoSitePages(
       const fresh = read.flatMap((page) => (page ? [page.page] : []));
       const freshAt = new Set(fresh.map(address));
       const queue = index.queue.slice(batch.length);
+      // Never wipe a previously captured site index when an entire re-read fails;
+      // record failedAttemptAt so cmoSitePagesDue backs off for RETRY_EMPTY_MS.
+      if (
+        queue.length === 0 &&
+        fresh.length === 0 &&
+        thisReading().length === 0 &&
+        index.pages.length > 0
+      ) {
+        index = {
+          startedAt: saved?.data.startedAt ?? index.startedAt,
+          queue: [],
+          pages: index.pages,
+          failedAttemptAt: now.toISOString(),
+        };
+        await writeIndex();
+        break;
+      }
       const kept = index.pages.filter(
         (page) =>
           !freshAt.has(address(page)) &&
-          // Once the month's reading is done, a page it did not find is gone.
-          (queue.length > 0 || page.readAt >= index.startedAt),
+          // Once the month's reading is done, drop pages no longer queued,
+          // while preserving prior snapshots of pages that failed transiently.
+          (queue.length > 0 ||
+            page.readAt >= index.startedAt ||
+            failedAddresses.has(address(page))),
       );
       index = {
-        ...index,
+        startedAt: index.startedAt,
         queue,
+        ...(queue.length > 0 && failedAddresses.size > 0
+          ? { failed: [...failedAddresses] }
+          : {}),
         pages: [...kept, ...fresh].sort(
           (a, b) =>
             Number(new URL(a.url).pathname !== "/") -

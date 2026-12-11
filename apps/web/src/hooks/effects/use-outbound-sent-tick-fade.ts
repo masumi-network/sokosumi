@@ -13,6 +13,7 @@ export function useOutboundSentTickFade(
 ): boolean {
   const [sentFading, setSentFading] = useState(false);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(createdAt): A new timestamp value or Date reference restarts the fade timer while the tick is visible.
   useEffect(() => {
     if (!showSentTick) {
       setSentFading(false);

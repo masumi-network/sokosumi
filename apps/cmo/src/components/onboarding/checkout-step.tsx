@@ -14,7 +14,7 @@ import { channelLabel } from "../../lib/calendar";
 import { channelInfo, channelKey } from "../../lib/channels";
 import { postsGoingOut } from "../../lib/strategy";
 import { ChannelIcon } from "../channel-icon";
-import { CusoVideo } from "../cuso";
+import { CusoVideo } from "../cuso-video";
 import { ShortLegalNotice } from "../legal-notice";
 import { money } from "../strategy-core";
 import { type SkipSubscription, SkipSubscriptionButton } from "../top-up";
@@ -152,7 +152,7 @@ function yearlyLabel(
   }
   const saving = yearlySaving(plans);
   if (vipFreeMonth)
-    return saving > 0 ? `Save ${saving}% + 1 mo free` : "1 month free";
+    return saving > 0 ? `Save ${saving}% + 1 month free` : "1 month free";
   return saving > 0 ? `Save ${saving}%` : null;
 }
 

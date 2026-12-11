@@ -60,9 +60,10 @@ describe("gatewayCallFacts", () => {
   });
 
   it("keeps what it can read when one field is odd", () => {
-    const odd = structuredClone(FELL_BACK) as any;
-    odd.gateway.routing.modelAttempts[1].providerAttempts[0].inferenceEndpoint =
-      { geoRegion: null };
+    const odd = structuredClone(FELL_BACK);
+    Object.assign(odd.gateway.routing.modelAttempts[1].providerAttempts[0], {
+      inferenceEndpoint: { geoRegion: null },
+    });
     expect(gatewayCallFacts(odd)).toMatchObject({
       answeredModel: "google/gemini-4-hydrogen",
       provider: "vertex",

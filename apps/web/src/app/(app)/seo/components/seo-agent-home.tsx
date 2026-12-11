@@ -1,6 +1,6 @@
 "use client";
 
-import { Play } from "lucide-react";
+import { Play, Radar, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -36,6 +36,7 @@ import {
 import { currentDiscoveryResult } from "./seo-audit-discovery";
 import { useSeoChatIdentity } from "./seo-chat-panel";
 import { SeoGettingStarted } from "./seo-getting-started";
+import { SeoMarketOpportunityCard } from "./seo-markets";
 import { SeoAutomation } from "./seo-monitors";
 import { seoOverviewModel } from "./seo-overview-model";
 import { seoRarelyShown } from "./seo-performance-model";
@@ -45,7 +46,11 @@ import { SeoPlanPdfLink } from "./seo-plan-pdf-link";
 import { SeoPropertyPerformance } from "./seo-property-performance";
 import { SeoReportPlan } from "./seo-report-plan";
 import { SeoRunDiffBaseline, SeoRunDiffCard } from "./seo-run-diff-card";
-import { seoLinkBaseline, seoRunDiffOf } from "./seo-run-diff-model";
+import {
+  seoLinkBaseline,
+  seoRunDiffOf,
+  seoRunDiffView,
+} from "./seo-run-diff-model";
 import { seoRunDays, seoRunsDateCheck, seoRunsRow } from "./seo-runs-model";
 import { SeoSearchPerformance } from "./seo-search-performance";
 import { SeoCheckRunning, SeoSetupCard } from "./seo-setup";
@@ -105,24 +110,32 @@ function SeoAgentPanel({
   // the selected pages' links has no comparison: it shows the counts the next comparable check changes.
   const runDiffFold = (id: string | undefined) => {
     const diff = seoRunDiffOf(model.data, id);
-    if (diff) return <SeoRunDiffCard diff={diff} />;
+    // The card draws nothing for a check it cannot compare with no earlier plan: no element, so no wrapper rule either.
+    if (diff)
+      return seoRunDiffView(diff).kind === "notComparable" &&
+        !diff.previousPlan ? null : (
+        <SeoRunDiffCard diff={diff} />
+      );
     const links = seoLinkBaseline(model.data, id);
     return links ? <SeoRunDiffBaseline links={links} /> : null;
   };
   const check = lastRuleCheck(model.data);
+  const selectedPlan = useSelectedSeoPlan(model);
   const runsShown = seoRunsDateCheck(
     model.data,
     model.filters,
     check?.id ?? null,
   );
-  // How the pages do in search sits next to whether they are healthy.
+  // Match Search Console property totals to the selected report's own source Task so historical reports never show newer totals.
+  const auditSourceTaskId =
+    selectedPlan.report?.sourceTaskId ?? check?.sourceTaskId;
   const auditReport =
     !model.filters.pageId &&
     !model.filters.scopeId &&
     !model.filters.from &&
-    check?.sourceTaskId
+    auditSourceTaskId
       ? model.data.auditSearchConsole?.find(
-          (row) => row.taskId === check.sourceTaskId && row.propertyTotals,
+          (row) => row.taskId === auditSourceTaskId && row.propertyTotals,
         )
       : undefined;
   const traffic = auditReport ? null : seoSearchTraffic(model.data.metrics);
@@ -167,14 +180,12 @@ function SeoAgentPanel({
   );
   // Until the first check has a result, the setup card is the one thing to do: no step shows with it. A failed
   // sync has its alert and Retry in the verdict card, so the refresh step would say it twice.
-  const selectedPlan = useSelectedSeoPlan(model);
   const { actionSeverity, actions } = seoOverviewModel(model.data);
   // The plan the SEO worker wrote for the report in view (including historical reports that carry a written
   // auditPlan). Only reports without a written auditPlan fall back to the legacy plan block and verdict card.
   const message = setup
     ? null
     : seoPlanMessage(model.data, selectedPlan.report, actionSeverity);
-  // Match Search Console property totals to the selected report's own source Task so historical reports never show newer totals.
   const { days: runTimelineDays } = seoRunDays(model.data, model.filters);
   const timelineShowsRunning = seoRunsRow(runTimelineDays, checkRunning);
   const steps = setup
@@ -186,6 +197,8 @@ function SeoAgentPanel({
             // The written plan names its actions and counts the rest.
             (message || selectedPlan.actionKeys.has(seoActionKey(step.action)))
           ) &&
+          // The unified Strategy brief already summarizes and links all strategy recommendations.
+          !(message && step.kind === "strategy") &&
           step !== statisticsStep &&
           step !== analyticsStep &&
           !(step.kind === "refresh" && statisticsSync.state === "failed"),
@@ -205,6 +218,13 @@ function SeoAgentPanel({
       );
   // The lead step opens the list of steps in the verdict card. With a written plan there is no verdict card.
   const lead = message || primary === -1 ? undefined : steps[primary];
+  const hasInteractiveStep = steps.some((step) =>
+    step.kind === "refresh"
+      ? false
+      : step.kind === "competitors"
+        ? canEdit && (canRequestAnalysis || !step.available)
+        : true,
+  );
   // A viewer who cannot edit has no lead step, yet the rows still belong under the headline that counts them.
   const stepsInCard =
     lead !== undefined || (!canEdit && !setup && !message && steps.length > 0);
@@ -390,22 +410,24 @@ function SeoAgentPanel({
                   ? t("setup.checkEnded")
                   : ""}
         </p>
-        {/* Keep the pending approval above the plan. How the pages do in search comes before the plan, in its own card. */}
-        {setup || !message ? null : hasPlanFigures ? (
-          <SeoSearchPerformance
-            model={model}
-            auditReport={auditReport}
-            traffic={traffic}
-            periodId={periodId}
-            planDiff={planDiff}
-          />
-        ) : null}
+        {/* Keep the pending approval above the plan. How the pages do in search is a section of the plan. */}
         {setup ? null : message ? (
           <SeoPlanMessage
             selected={selectedPlan}
             model={model}
             message={message}
             titleRef={verdict}
+            searchFigures={
+              hasPlanFigures ? (
+                <SeoSearchPerformance
+                  model={model}
+                  auditReport={auditReport}
+                  traffic={traffic}
+                  periodId={periodId}
+                  planDiff={planDiff}
+                />
+              ) : null
+            }
             pdf={
               selectedPlan.report?.sourceTaskId ? (
                 <SeoPlanPdfLink
@@ -434,7 +456,10 @@ function SeoAgentPanel({
         )}
         {setup ? (
           <SeoSetupCard model={model} setup={setup} />
-        ) : message ? null : (
+        ) : (
+          <SeoMarketOpportunityCard model={model} />
+        )}
+        {setup ? null : message ? null : (
           <div className={cn(HOLDER_ITEM_CLASS, "content-rise space-y-2 p-4")}>
             <h3
               lang="en"
@@ -546,21 +571,73 @@ function SeoAgentPanel({
           verdict card. A viewer who cannot edit keeps the steps in the card (stepsInCard). */}
         {stepsInCard ||
         ((setup || banner) && !steps.length) ? null : steps.length ? (
-          <div className="space-y-2">
-            {/* The verdict names the issues its steps fix. A written plan has no verdict, so the list has its title. */}
-            {headlineText && !message ? null : (
-              <h3 lang="en" className="px-2 text-sm font-semibold">
-                {report("agent.nextTitle")}
-              </h3>
-            )}
-            <ul
-              role="list"
-              aria-label={report("agent.nextTitle")}
-              className={SEO_ROW_LIST_CLASS}
-            >
-              {steps.map((step, index) => stepItem(step, index))}
-            </ul>
-          </div>
+          message ? (
+            hasInteractiveStep ? (
+              <div className="sm:ps-12 sm:pe-12 lg:pe-20">
+                <div className="bg-card-background border-border overflow-hidden rounded-xl border">
+                  <h3
+                    lang="en"
+                    className="border-border text-muted-foreground border-b px-4 py-2 text-xs font-medium"
+                  >
+                    {report("agent.nextTitle")}
+                  </h3>
+                  <ul
+                    role="list"
+                    aria-label={report("agent.nextTitle")}
+                    className="divide-border divide-y [&>li]:rounded-none [&>li]:border-0 [&>li]:bg-transparent [&>li]:px-4 [&>li]:py-3 [&>li]:shadow-none"
+                  >
+                    {steps.map((step, index) => stepItem(step, index))}
+                  </ul>
+                </div>
+              </div>
+            ) : (
+              <ul
+                role="list"
+                aria-label={report("agent.nextTitle")}
+                className="space-y-1.5 sm:ps-12 sm:pe-12 lg:pe-20"
+              >
+                {steps.map((step) => {
+                  const Icon = step.kind === "refresh" ? RefreshCw : Radar;
+                  const text =
+                    step.kind === "refresh"
+                      ? t(`agent.steps.refresh.${step.reason}`)
+                      : step.kind === "competitors"
+                        ? t(
+                            step.available
+                              ? "agent.steps.competitors.available"
+                              : "agent.steps.competitors.unavailable",
+                          )
+                        : null;
+                  if (!text) return null;
+                  return (
+                    <li
+                      key={`${step.kind}:${"reason" in step ? step.reason : ""}`}
+                      className="text-muted-foreground flex items-center gap-2 px-1 text-xs"
+                    >
+                      <Icon aria-hidden className="size-3.5 shrink-0" />
+                      <span>{text}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+          ) : (
+            <div className="space-y-2">
+              {/* The verdict names the issues its steps fix. A written plan has no verdict, so the list has its title. */}
+              {headlineText ? null : (
+                <h3 lang="en" className="px-2 text-sm font-semibold">
+                  {report("agent.nextTitle")}
+                </h3>
+              )}
+              <ul
+                role="list"
+                aria-label={report("agent.nextTitle")}
+                className={SEO_ROW_LIST_CLASS}
+              >
+                {steps.map((step, index) => stepItem(step, index))}
+              </ul>
+            </div>
+          )
         ) : message ||
           selectedPlan.plan ||
           (analyticsStep &&
@@ -576,7 +653,7 @@ function SeoAgentPanel({
             {report("agent.nothingNext")}
           </p>
         )}
-        {!setup && evidence.length > 0 && (
+        {!setup && !message && evidence.length > 0 && (
           <Button
             size="sm"
             variant="outline"

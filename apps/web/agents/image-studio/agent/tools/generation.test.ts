@@ -6,6 +6,7 @@ import { z } from "zod";
 const {
   drawSvg,
   startGeneration,
+  listVersions,
   listImageOptions,
   readGeneration,
   readBrandContext,
@@ -15,6 +16,7 @@ const {
 } = vi.hoisted(() => ({
   drawSvg: vi.fn(),
   startGeneration: vi.fn(),
+  listVersions: vi.fn(),
   listImageOptions: vi.fn(),
   readGeneration: vi.fn(),
   readBrandContext: vi.fn(),
@@ -25,6 +27,7 @@ const {
 vi.mock("../lib/core", () => ({
   drawSvg,
   startGeneration,
+  listVersions,
   listImageOptions,
   readGeneration,
   readBrandContext,
@@ -267,6 +270,40 @@ describe("image generation tools", () => {
     );
   });
 
+  it("inherits each omitted parent dimension and fails before billing if unavailable", async () => {
+    const sourceVersionId = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+    const schema = refine.inputSchema as z.ZodType<
+      Parameters<typeof refine.execute>[0]
+    >;
+    const input = schema.parse({ prompt: "Warmer lighting", sourceVersionId });
+    expect(input.aspectRatio).toBeUndefined();
+    expect(input.resolution).toBeUndefined();
+    listVersions.mockResolvedValue({
+      versions: [
+        {
+          id: sourceVersionId,
+          settings: { aspectRatio: "4:5", resolution: "2K" },
+        },
+      ],
+    });
+    for (const [changes, expected] of [
+      [{}, { aspectRatio: "4:5", resolution: "2K" }],
+      [{ aspectRatio: "16:9" }, { aspectRatio: "16:9", resolution: "2K" }],
+      [{ resolution: "1K" }, { aspectRatio: "4:5", resolution: "1K" }],
+    ] as const) {
+      await refine.execute({ ...input, ...changes }, ctx);
+      expect(startGeneration).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining(expected),
+      );
+    }
+    listVersions.mockResolvedValue({ versions: [] });
+    await expect(refine.execute(input, ctx)).rejects.toThrow(
+      "Cannot inherit canvas settings",
+    );
+    expect(startGeneration).toHaveBeenCalledTimes(3);
+  });
+
   it("exposes only curated image choices and defaults to Gemini Pro", () => {
     for (const tool of [generate, refine]) {
       const schema = tool.inputSchema;
@@ -392,7 +429,7 @@ describe("non-billed agent behavior contract", () => {
       "then suggest improvements",
       "Default to one image",
       "Photos, ads and product scenes: use `generate_image` with `gemini-pro`",
-      "Text-heavy images (posters, typography, quotes, infographics with words, signage): use `generate_image` with `ideogram-v3`",
+      "Reserve `text_heavy` and `ideogram-v3` for typography-first",
       "Never use either vector path for posters, ads or photos",
       "recraft-v4-1-text-to-vector",
       "use `generate_image` with route `make_realistic`",

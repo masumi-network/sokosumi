@@ -521,6 +521,11 @@ vi.mock("@/lib/agent-catalog/bot", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/agent-catalog/bot")>()),
   searchForBot: marketplace.list,
 }));
+vi.mock("@/lib/agent-catalog/bot-x402", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/agent-catalog/bot-x402")>()),
+  searchX402ForBot: async () => [],
+  x402EnabledFor: async () => false,
+}));
 vi.mock("@/lib/soko-bot/agent-search", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/soko-bot/agent-search")>()),
   rateAgentFit: marketplace.rate,
@@ -3130,7 +3135,7 @@ describe("SokoBotRuntimeService authorization", () => {
     const { where } = taskCountMock.mock.calls[0][0];
     // The description a reader sees: a hit only in the hidden `seo_audit` line is no hit.
     // The same rule applies to the continuation's `seo_crawl_next` line.
-    // `seo_job` rows need a visible-text check for Light audits.
+    // `seo_job` rows also need a visible-text check now that machine lines are hidden.
     const visibleDescription = (word: string) => ({
       OR: [
         {
@@ -15905,6 +15910,46 @@ describe("Drive file tools", () => {
     expect(JSON.stringify(result)).not.toContain("blob.example");
   });
 
+  it.each([
+    ["page.html", "text/html"],
+    ["page.html", undefined],
+    ["page.html", "image/svg+xml"],
+    ["notes", "text/html"],
+    ["notes", "text/xml"],
+    ["notes", "text/css"],
+    ["script", "text/javascript"],
+    ["script", "text/javascript1.5"],
+    ["script", "text/livescript"],
+    ["script", "application/x-ecmascript"],
+  ])(
+    "stores direct-text uploadFile %s (%s) as plain text rather than an active or script MIME type",
+    async (filename, declared) => {
+      files.head.mockRejectedValue(new files.BlobNotFoundError("missing"));
+      files.list.mockResolvedValue({ blobs: [] });
+      files.put.mockResolvedValue({ url: `https://blob.example/${filename}` });
+      files.reserve.mockResolvedValue({
+        resourceId: "file-safe",
+        versionId: "v1",
+      });
+      files.activate.mockResolvedValue({ resourceId: "file-safe" });
+
+      await service["uploadFile"](authorized as never, {
+        filename,
+        content: "<script>alert(1)</script>",
+        ...(declared === undefined ? {} : { contentType: declared }),
+      });
+
+      expect(files.put).toHaveBeenCalledWith(
+        expect.stringContaining(filename),
+        "<script>alert(1)</script>",
+        expect.objectContaining({ contentType: "text/plain" }),
+      );
+      expect(files.activate).toHaveBeenCalledWith(
+        expect.objectContaining({ mimeType: "text/plain" }),
+      );
+    },
+  );
+
   it("replaces an existing text file only when asked to", async () => {
     const existing = {
       pathname: "",
@@ -16170,6 +16215,56 @@ describe("Drive file tools", () => {
         size: 4,
       });
       expect(JSON.stringify(result)).not.toContain("blob.vercel-storage");
+    });
+
+    it.each([
+      ["page.html", "text/html"],
+      ["invoice", "text/html"],
+      ["feed", "application/rss+xml"],
+      ["widget", "text/javascript"],
+      ["widget", "text/javascript1.5"],
+      ["widget", "text/livescript"],
+      ["widget", "application/x-ecmascript"],
+      ["diagram.svg", "image/svg+xml"],
+    ])(
+      "saves %s stored as %s into Files as plain text",
+      async (filename, stored) => {
+        files.head.mockImplementation(async (pathname: string) => {
+          if (pathname.startsWith("drive/"))
+            throw new files.BlobNotFoundError("missing");
+          return { url, size: bytes.byteLength, contentType: stored };
+        });
+        await service["uploadFile"](chatAuthorized as never, {
+          filename,
+          attachmentUrl: url,
+        });
+        expect(files.put).toHaveBeenCalledWith(
+          expect.stringContaining(filename),
+          Buffer.from(bytes),
+          expect.objectContaining({ contentType: "text/plain" }),
+        );
+      },
+    );
+
+    it("stores unrecognized non-text byte imports as application/octet-stream instead of raw MIME", async () => {
+      files.head.mockImplementation(async (pathname: string) => {
+        if (pathname.startsWith("drive/"))
+          throw new files.BlobNotFoundError("missing");
+        return {
+          url,
+          size: bytes.byteLength,
+          contentType: "application/x-custom-script",
+        };
+      });
+      await service["uploadFile"](chatAuthorized as never, {
+        filename: "payload.bin",
+        attachmentUrl: url,
+      });
+      expect(files.put).toHaveBeenCalledWith(
+        expect.stringContaining("payload.bin"),
+        Buffer.from(bytes),
+        expect.objectContaining({ contentType: "application/octet-stream" }),
+      );
     });
 
     it("refuses a link that is not a chat attachment", async () => {

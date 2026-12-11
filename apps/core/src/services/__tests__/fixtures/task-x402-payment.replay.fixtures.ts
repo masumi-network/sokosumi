@@ -1,7 +1,11 @@
 import type { Prisma } from "@sokosumi/database";
 import { normalizeX402PaymentRequiredWithSources } from "@sokosumi/masumi/schemas";
 import { vi } from "vitest";
-import { createNetworkScope } from "@/lib/db/network-scope";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  type SharedDb,
+} from "@/lib/db/network-scope";
 import { createX402DemandFingerprint } from "@/services/task-x402-payment.replay-demand";
 
 import type { StoredTaskX402Payment } from "../../task-x402-payment.replay";
@@ -12,6 +16,12 @@ import type { StoredTaskX402Payment } from "../../task-x402-payment.replay";
  * by both `.test.ts` files so the split cannot drift the two suites onto
  * different fixture shapes.
  */
+
+// These resolver cases provide model delegates on their simulated transaction.
+vi.mock("@/lib/db/network-scope", async (original) => ({
+  ...(await original<typeof import("@/lib/db/network-scope")>()),
+  sharedTxAsNetworkDb: (_scope: unknown, tx: SharedDb) => tx,
+}));
 
 export const AGENT_ID = "agent_x402_1";
 export const PAYMENT_ID = "pay_1";
@@ -139,6 +149,7 @@ export function replayInput(
   return {
     ...verificationInput(overrides.accepts),
     catalogScope: createNetworkScope("preprod"),
+    paymentRows: createNetworkScope("mainnet"),
     readySources: overrides.readySources ?? READY_SOURCES,
     // The request may use the stored payment's Network.
     requireNetwork: async () => undefined,
@@ -190,5 +201,5 @@ export function createTx(
             : options.lockedPayment,
         ),
     },
-  } as unknown as Prisma.TransactionClient;
+  } as unknown as Prisma.TransactionClient & NetworkDb;
 }

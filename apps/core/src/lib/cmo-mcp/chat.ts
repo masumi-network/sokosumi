@@ -42,14 +42,17 @@ async function resolveCusoSharedRoomId(sokoBotId: string): Promise<string> {
 }
 
 /**
- * Posts a member message into Cuso's shared chat room with `{ source: "mcp" }`
- * provenance and dispatches Cuso's mention turn asynchronously.
+ * Posts a member message into Cuso's shared chat room with provenance
+ * (`{ source: "cmo_cli" }` for verified first-party human CLI OAuth sessions,
+ * `{ source: "mcp" }` for external MCP agents and agent tokens) and dispatches
+ * Cuso's mention turn asynchronously.
  */
 export async function sendCmoMcpChatMessage(input: {
   cuso: Pick<Cuso, "sokoBotId">;
   userId: string;
   content: string;
   clientMessageId?: string | undefined;
+  source?: "mcp" | "cmo_cli";
 }): Promise<{
   messageId: string;
   mentionId: string | null;
@@ -110,7 +113,7 @@ export async function sendCmoMcpChatMessage(input: {
           content: input.content,
           ...(trimmedClientId ? { clientMessageId: trimmedClientId } : {}),
           metadata: {
-            source: "mcp",
+            source: input.source ?? "mcp",
             ...(trimmedClientId ? { client_message_id: trimmedClientId } : {}),
           },
           mentionsAsSource: {

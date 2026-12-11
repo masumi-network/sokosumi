@@ -35,7 +35,9 @@ const spec = {
       "Forbidden: a shared Soko Bot needs an organization owner or admin",
     ),
     404: jsonErrorResponse("Not Found"),
-    409: jsonErrorResponse("Another bot already has this look"),
+    409: jsonErrorResponse(
+      "Another bot already has this look, or the CMO project is read-only",
+    ),
     422: jsonErrorResponse("Not a valid avatar code"),
   },
 };

@@ -4,12 +4,14 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 import { WorkspacePageShell } from "@/app/components/workspace-page-shell";
+import { MainnetOnlyNotice } from "@/components/network/mainnet-only-notice";
 import { PageQuerySearchField } from "@/components/page-query-search-field";
 import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
-import { SearchablePageContent } from "@/components/searchable-page-content";
 import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
 import { requestClockHourCycle } from "@/i18n/time-format";
 import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
+import { PREPROD } from "@/lib/network/network-choice";
+import { getRequestNetwork } from "@/lib/network/request-network.server";
 import type { SeoOwner } from "@/lib/seo/owner";
 import { seoService } from "@/lib/services/seo.service";
 import { rankPageItems } from "@/lib/utils/page-search";
@@ -17,6 +19,7 @@ import english from "../../../../messages/en.json";
 import { SeoAuditIndex } from "./components/seo-audit-index";
 import { SEO_AUDIT_LIST_PAGE_MAX } from "./components/seo-audit-status";
 import { SeoPageError } from "./components/seo-page-error";
+import { SeoSearchableContent } from "./components/seo-searchable-content";
 import { LazySeoWorkspace } from "./components/seo-workspace-entry";
 import { SeoWorkspaceSwitchDialog } from "./components/seo-workspace-switch-dialog";
 import { seoHrefWithout, seoIndexHref } from "./seo-href";
@@ -37,6 +40,13 @@ export default async function SeoPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const t = await getTranslations("App.Seo");
+  if ((await getRequestNetwork()).network === PREPROD) {
+    return (
+      <WorkspacePageShell title={t("title")}>
+        <MainnetOnlyNotice />
+      </WorkspacePageShell>
+    );
+  }
   const raw = await searchParams;
   const parsed = readSeoPageQuery(raw);
   if (!parsed.success) {
@@ -111,15 +121,16 @@ export default async function SeoPage({
     const workspace = await seoService.getWorkspace(owner, query);
     // The audit ID selects its data. Navigation keeps the project the reader selected.
     const results = (
-      <SearchablePageContent key={workspace.auditId ?? workspace.projectId}>
+      <SeoSearchableContent key={workspace.auditId ?? workspace.projectId}>
         <LazySeoWorkspace
           workspace={workspace}
           listProjectId={projectId ?? null}
         />
-      </SearchablePageContent>
+      </SeoSearchableContent>
     );
     return (
-      <WorkspacePageShell title={t("title")}>
+      // The workspace header holds the page's one h1.
+      <WorkspacePageShell>
         {(await getLocale()) === SEO_RESULT_LOCALE ? (
           results
         ) : (

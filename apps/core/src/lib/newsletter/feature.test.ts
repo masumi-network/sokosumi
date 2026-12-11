@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CUSO_BOT_WHERE, LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 
-import { isNewsletterWorkspaceEnabled } from "./feature";
+import {
+  isNewsletterWorkspaceEnabled,
+  NEWSLETTER_BETA_SCOPE,
+  NEWSLETTER_WEBHOOK_SCOPE,
+} from "./feature";
 
 const workspace = vi.hoisted(() => ({ findUnique: vi.fn() }));
 
@@ -37,5 +42,32 @@ describe("newsletter workspace beta gate", () => {
     await expect(isNewsletterWorkspaceEnabled("workspace_1")).rejects.toThrow(
       "Database unavailable",
     );
+  });
+
+  it("keeps NEWSLETTER_BETA_SCOPE and NEWSLETTER_WEBHOOK_SCOPE under a single project key with live vs historical CMO scopes", () => {
+    expect(Object.keys(NEWSLETTER_BETA_SCOPE)).toEqual(["project"]);
+    expect(NEWSLETTER_BETA_SCOPE).toEqual({
+      project: {
+        OR: [
+          { workspace: { organization: { slug: "utxo" } } },
+          {
+            sokoBots: { some: LIVE_CUSO_WHERE },
+            testCopyOfProjectId: null,
+          },
+        ],
+      },
+    });
+    expect(Object.keys(NEWSLETTER_WEBHOOK_SCOPE)).toEqual(["project"]);
+    expect(NEWSLETTER_WEBHOOK_SCOPE).toEqual({
+      project: {
+        OR: [
+          { workspace: { organization: { slug: "utxo" } } },
+          {
+            sokoBots: { some: CUSO_BOT_WHERE },
+            testCopyOfProjectId: null,
+          },
+        ],
+      },
+    });
   });
 });

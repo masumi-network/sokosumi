@@ -12,6 +12,8 @@ import {
 import { readAuditPlan, scopedAuditPlan } from "./seo-audit-plan";
 import { scopedReportEvidence } from "./seo-report-plan";
 
+/** seo-bot caps the strategy at 700 characters since plan packet v15 (agent/lib/strategy-plan.ts). */
+const SEO_WORKER_STRATEGY_MAX = 700;
 const step = (over: Record<string, unknown> = {}) => ({
   pageUrl: SEO_TEST_PAGE,
   kind: "fix",
@@ -77,6 +79,11 @@ describe("the SEO worker's audit plan", () => {
     expect(scopedAuditPlan(plan, () => true, [SEO_TEST_PAGE])).toEqual(plan);
   });
 
+  it("keeps a strategy as long as the longest one the SEO worker writes", () => {
+    const strategy = "s".repeat(SEO_WORKER_STRATEGY_MAX);
+    expect(read(page(workerPlan({ strategy })))?.strategy).toBe(strategy);
+  });
+
   it("keeps the plan of a page audit as ordered steps with the action each step cites", () => {
     expect(read(page(workerPlan()))).toStrictEqual({
       summary: "The audit found one issue on the page.",
@@ -126,7 +133,19 @@ describe("the SEO worker's audit plan", () => {
             { lever: "content", status: "in_plan", why: "   " },
           ],
           scope: { pages: 0 },
-          nextSteps: [step({ scope: { pages: 1, sitePages: 1, clicks: 4 } })],
+          keywords: ["x".repeat(SEO_AUDIT_PLAN_LIMITS.phrase + 1)],
+          nextSteps: [
+            step({
+              scope: { pages: 1, sitePages: 1, clicks: 4 },
+              keywords: ["mac charge limiter"],
+              // One over-long phrase drops only itself.
+              queries: [
+                "battery health",
+                "x".repeat(SEO_AUDIT_PLAN_LIMITS.phrase + 1),
+                7,
+              ],
+            }),
+          ],
         }),
       ),
     );
@@ -142,6 +161,11 @@ describe("the SEO worker's audit plan", () => {
       undefined,
       { pages: 1, sitePages: 1, clicks: 4 },
     ]);
+    expect(plan?.steps.map((row) => row.keywords)).toEqual([
+      undefined,
+      ["mac charge limiter"],
+    ]);
+    expect(plan?.steps[1]?.queries).toEqual(["battery health"]);
     expect(scopedAuditPlan(plan, () => true, [SEO_TEST_PAGE])).toEqual(plan);
   });
 

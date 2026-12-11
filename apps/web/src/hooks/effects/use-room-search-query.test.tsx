@@ -87,4 +87,28 @@ describe("useRoomSearchQuery", () => {
 
     unmount();
   });
+
+  it("searches once more when the room changes with the same open query", async () => {
+    getMessagesMock.mockResolvedValue({ data: [] });
+    const { rerender } = render(
+      <Probe roomId="room-1" open={true} debouncedQuery="hi" />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("loading")).toHaveTextContent("false"),
+    );
+    expect(getMessagesMock).toHaveBeenCalledTimes(1);
+
+    rerender(<Probe roomId="room-1" open={true} debouncedQuery="hi" />);
+    expect(getMessagesMock).toHaveBeenCalledTimes(1);
+
+    rerender(<Probe roomId="room-2" open={true} debouncedQuery="hi" />);
+    await waitFor(() =>
+      expect(screen.getByTestId("loading")).toHaveTextContent("false"),
+    );
+    expect(getMessagesMock).toHaveBeenCalledTimes(2);
+    expect(getMessagesMock).toHaveBeenLastCalledWith("room-2", {
+      q: "hi",
+      limit: 50,
+    });
+  });
 });

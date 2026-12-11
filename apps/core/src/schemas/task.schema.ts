@@ -22,6 +22,7 @@ import {
 } from "@/schemas/job.schema";
 import { organizationSummarySchema } from "@/schemas/organization.schema";
 import { projectSummarySchema } from "@/schemas/project.schema";
+import { seoAnalysisOutputKindSchema } from "@/schemas/seo-analysis-enums.schema";
 import { taskShareSchema } from "@/schemas/share.schema";
 import { sokoBotSummarySchema } from "@/schemas/soko-bot.schema";
 import { workspaceTagColorFields } from "@/schemas/tag-color.schema";
@@ -507,6 +508,7 @@ export const taskSchema = taskBaseSchema
             auditId: z.string().uuid().nullable(),
             projectId: z.string().uuid().nullable(),
             resultAvailable: z.boolean().optional(),
+            kind: seoAnalysisOutputKindSchema.optional(),
           })
           .openapi("TaskSeoAudit"),
         z.null(),

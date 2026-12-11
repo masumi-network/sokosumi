@@ -87,7 +87,7 @@ beforeAll(async () => {
   );
   await waitFor(() =>
     expect(
-      screen.getByLabelText(LABELS.approvedLines).matches(":disabled"),
+      screen.getByLabelText(LABELS.approvedLines).closest("fieldset")?.disabled,
     ).toBe(false),
   );
   markup = document.body.innerHTML;
