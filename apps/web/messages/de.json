@@ -12323,6 +12323,7 @@
       }
     },
     "SokoBot": {
+      "loading": "Soko Bot wird geladen…",
       "Metadata": {
         "title": "Persönlicher Assistent",
         "description": "Dein Soko Bot: ein persönlicher Projektmanager, der Tasks an Coworker delegiert und Agents für Jobs beauftragt."
@@ -12697,6 +12698,7 @@
           "never": "nie",
           "empty": "Es sind noch keine automatischen Prüfungen eingerichtet.",
           "lastSelfStarted": "Zuletzt {when} von sich aus aktiv geworden.",
+          "neverSelfStarted": "Bisher noch nicht von sich aus aktiv geworden.",
           "lateWarning": "{count, plural, one {# Prüfung ist überfällig} other {# Prüfungen sind überfällig}} — die Automatik läuft möglicherweise nicht.",
           "ran": "lief {when}",
           "due": "fällig {when}",

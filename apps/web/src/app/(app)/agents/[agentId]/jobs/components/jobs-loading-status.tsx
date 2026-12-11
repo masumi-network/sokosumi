@@ -1,14 +1,13 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
+
+import {
+  LoadingStatus,
+  LoadingStatusRegion,
+} from "@/components/loading-status";
 
 const STATUS_ID = "agent-loading-status";
-
-const subscribe = () => () => {};
-const getRegion = () => document.getElementById(STATUS_ID);
-const getServerRegion = () => null;
 
 /**
  * The agent pages' one loading announcement, mounted empty with the agent
@@ -16,7 +15,7 @@ const getServerRegion = () => null;
  * inserted with its text is announced inconsistently.
  */
 export function AgentLoadingStatusRegion() {
-  return <p id={STATUS_ID} role="status" className="sr-only" />;
+  return <LoadingStatusRegion id={STATUS_ID} />;
 }
 
 /**
@@ -28,6 +27,5 @@ export function AgentLoadingStatusRegion() {
  */
 export function JobsLoadingStatus({ label }: { label: "jobs" | "job" }) {
   const t = useTranslations("App.Agents.Jobs.Loading");
-  const region = useSyncExternalStore(subscribe, getRegion, getServerRegion);
-  return region ? createPortal(t(label), region) : null;
+  return <LoadingStatus label={t(label)} regionId={STATUS_ID} />;
 }

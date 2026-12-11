@@ -31,13 +31,15 @@ export function AutomationChecks({
           <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>{t("lateWarning", { count: late.length })}</span>
         </p>
-      ) : (
+      ) : checks.lastSelfStartedAt ? (
         <p className="text-muted-foreground flex items-start gap-2 text-sm">
           <CheckCircle2 aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>
             {t("lastSelfStarted", { when: when(checks.lastSelfStartedAt) })}
           </span>
         </p>
+      ) : (
+        <p className="text-muted-foreground text-sm">{t("neverSelfStarted")}</p>
       )}
       {checks.items.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("empty")}</p>
