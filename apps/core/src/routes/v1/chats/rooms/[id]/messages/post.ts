@@ -100,6 +100,21 @@ const route = withOrganizationSlugHeaderParameter(
   }),
 );
 
+/**
+ * The saved row is the source of truth; the Ably event is best-effort and open
+ * clients recover through their poll. Never hold the send for Ably
+ * (SOKOSUMI-CORE-60).
+ */
+function publishCreateAfterResponse(
+  message: Parameters<typeof publishChatRoomMessageRealtime>[0],
+): void {
+  waitUntil(
+    runAsBackgroundWork(() =>
+      publishChatRoomMessageRealtime(message, "create"),
+    ),
+  );
+}
+
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const authContext = c.var.authContext;
@@ -174,7 +189,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         );
       }
 
-      await publishChatRoomMessageRealtime(message, "create");
+      publishCreateAfterResponse(message);
 
       waitUntil(
         runAsBackgroundWork(() => scheduleChatRoomMessageUnfurls(message.id)),
@@ -504,7 +519,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           "clientMessageId already used by another sender in this room",
         );
       }
-      await publishChatRoomMessageRealtime(raced, "create");
+      publishCreateAfterResponse(raced);
 
       return created(
         c,
@@ -558,7 +573,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
     }
 
-    await publishChatRoomMessageRealtime(message, "create");
+    publishCreateAfterResponse(message);
 
     return created(
       c,
