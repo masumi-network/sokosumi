@@ -1,15 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { shouldSuppressSentryForExternalError } from "@/lib/external-service-errors";
+import { RECEIVED_EMAIL_ID, receivedEmail } from "@/test/cuso-email";
 
 const {
   emailsSendMock,
   emailsCancelMock,
+  receivingGetMock,
   batchSendMock,
   resendConstructorMock,
 } = vi.hoisted(() => ({
   emailsSendMock: vi.fn(),
   emailsCancelMock: vi.fn(),
+  receivingGetMock: vi.fn(),
   batchSendMock: vi.fn(),
   resendConstructorMock: vi.fn(),
 }));
@@ -21,6 +24,9 @@ vi.mock("resend", () => ({
       emails: {
         send: (...sendArgs: unknown[]) => emailsSendMock(...sendArgs),
         cancel: (...cancelArgs: unknown[]) => emailsCancelMock(...cancelArgs),
+        receiving: {
+          get: (...getArgs: unknown[]) => receivingGetMock(...getArgs),
+        },
       },
       batch: {
         send: (...sendArgs: unknown[]) => batchSendMock(...sendArgs),
@@ -462,5 +468,70 @@ describe("sendEmails", () => {
         },
       ]),
     ).rejects.toThrow("Resend batch send returned no id");
+  });
+});
+
+describe("getReceivedEmail", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+  });
+
+  it("reads a received email with Resend's authentication verdicts", async () => {
+    receivingGetMock.mockResolvedValue({ data: receivedEmail(), error: null });
+
+    const { getReceivedEmail } = await import("./email.client");
+
+    await expect(getReceivedEmail(RECEIVED_EMAIL_ID)).resolves.toEqual({
+      id: RECEIVED_EMAIL_ID,
+      from: "Ada Lovelace <ada@acme.com>",
+      to: ["cuso@sokosumi.com"],
+      receivedFor: ["cuso@reply.sokosumi.com"],
+      subject: "Next week's posts",
+      messageId: "<CAF=m1@mail.gmail.com>",
+      headers: { "mime-version": "1.0" },
+      text: "Can you plan next week's posts?\n",
+      html: "<p>Can you plan next week's posts?</p>",
+      rawDownloadUrl: "https://inbound.resend.example/raw/4ef9a417?signature=x",
+      authentication: { spf: "pass", dkim: "pass", dmarc: "pass" },
+    });
+    expect(receivingGetMock).toHaveBeenCalledWith(RECEIVED_EMAIL_ID);
+  });
+
+  it("keeps the email when raw MIME and verdicts are missing or malformed", async () => {
+    receivingGetMock.mockResolvedValue({
+      data: receivedEmail({
+        raw: null,
+        authentication: "pass",
+        headers: null,
+        text: null,
+        html: null,
+      }),
+      error: null,
+    });
+
+    const { getReceivedEmail } = await import("./email.client");
+
+    await expect(getReceivedEmail(RECEIVED_EMAIL_ID)).resolves.toMatchObject({
+      rawDownloadUrl: null,
+      authentication: null,
+      headers: {},
+      text: "",
+      html: "",
+    });
+  });
+
+  it("throws Resend's error", async () => {
+    receivingGetMock.mockResolvedValue({
+      data: null,
+      error: { message: "Not found", name: "not_found", statusCode: 404 },
+    });
+
+    const { getReceivedEmail } = await import("./email.client");
+
+    await expect(getReceivedEmail(RECEIVED_EMAIL_ID)).rejects.toMatchObject({
+      name: "not_found",
+      statusCode: 404,
+    });
   });
 });
