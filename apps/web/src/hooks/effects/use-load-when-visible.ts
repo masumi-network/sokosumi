@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useEffect, useEffectEvent } from "react";
 
 interface UseLoadWhenVisibleOptions {
   /** Watch only while this holds; a boundary that is loading or has failed does not. */
@@ -38,12 +38,12 @@ export function useLoadWhenVisible(
   ref: RefObject<Element | null>,
   { armed, boundaryKey, onVisible, ahead }: UseLoadWhenVisibleOptions,
 ): void {
-  const onVisibleRef = useRef(onVisible);
-  onVisibleRef.current = onVisible;
+  const handleVisible = useEffectEvent(onVisible);
 
   // Syncs with the viewport, which is an external system: the element cannot
   // know it has scrolled into view any other way. `boundaryKey` is read by
   // nothing inside; it is a dependency so that a moved boundary re-arms.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(boundaryKey): Re-arms observation when the boundary moves while armed stays true.
   useEffect(() => {
     const element = ref.current;
     if (!armed || !element || typeof IntersectionObserver === "undefined") {
@@ -55,7 +55,7 @@ export function useLoadWhenVisible(
           return;
         }
         observer.disconnect();
-        onVisibleRef.current();
+        handleVisible();
       },
       // A margin only reaches past the scroller when the scroller is the root.
       ahead ? { root: scrollerOf(element), rootMargin: ahead } : undefined,

@@ -39,7 +39,6 @@ import {
   cmoSaveAnswer,
   cmoStepChange,
   cmoStepDecision,
-  cmoStrategyChangeBrief,
   cmoStrategyRepairPrompt,
   cmoStrategyStepAnswer,
   cmoStrategyStepPrompt,
@@ -68,6 +67,10 @@ const entry = (id: string, title: string) => ({
   status: "idea" as const,
   title,
 });
+
+const cmoStrategyChangeBrief = (
+  ...args: Parameters<typeof buildCmoStrategyChangeBrief>
+) => buildCmoStrategyChangeBrief(...args).brief;
 
 describe("Core's strategy step", () => {
   it("merges a repair into a fresh strategy by field and by entry", () => {
@@ -3825,5 +3828,26 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     );
     expect(brief.brief).not.toContain("page_change");
     expect(brief.brief).toContain("Preserve branching, routing, tier");
+  });
+
+  it("includes Trend Radar packet in cmoStrategyStepPrompt once without duplicating an existing brief packet", () => {
+    const packet =
+      "## What's Working Right Now\n### Rising formats across accounts\n- tiktok (across networks) | split_screen + before_after";
+    const promptWithTrends = cmoStrategyStepPrompt(
+      "Build the first month marketing strategy.",
+      null,
+      { trendPacket: packet },
+    );
+    expect(promptWithTrends).toContain("## What's Working Right Now");
+    expect(promptWithTrends).toContain("split_screen + before_after");
+
+    const alreadyIncluded = cmoStrategyStepPrompt(
+      `Monthly strategy run.\n\n${packet}`,
+      null,
+      { trendPacket: packet },
+    );
+    expect(
+      alreadyIncluded.split("## What's Working Right Now").length - 1,
+    ).toBe(1);
   });
 });

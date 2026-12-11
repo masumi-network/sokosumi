@@ -257,7 +257,7 @@ describe("liveMonthGeneration", () => {
       stage: "scheduling",
       title: "Scheduling your posts",
       detail:
-        "0 of 2 ready · 1 without picture. Posts are being scheduled on your connected accounts.",
+        "0 of 2 ready · 1 without picture. Scheduling on your connected accounts, and we'll email you as soon as everything is ready.",
       countLabel: "0 of 2 ready",
       percent: 40,
       hasVisuals: false,
@@ -281,7 +281,7 @@ describe("liveMonthGeneration", () => {
       stage: "media",
       title: "Making visuals and videos",
       detail:
-        "Words 3 of 3 · Pictures 0 of 1 · 1 without picture. Posts appear on Calendar as each visual finishes.",
+        "Words 3 of 3 · Pictures 0 of 1 · 1 without picture. Posts appear on Calendar as each visual finishes, and we'll email you once the whole month is done.",
       countLabel: "0 of 3 ready",
       hasVisuals: true,
     });
@@ -304,7 +304,7 @@ describe("liveMonthGeneration", () => {
       stage: "writing",
       title: "Writing your posts",
       detail:
-        "Words 1 of 2 · 1 without picture. Posts appear on Calendar as they are ready.",
+        "Words 1 of 2 · 1 without picture. Posts appear on Calendar as they are ready, and we'll email you once the whole month is done.",
       countLabel: "0 of 2 ready",
       hasVisuals: false,
     });
@@ -403,12 +403,28 @@ describe("monthStatus", () => {
   });
 
   it("says a month that could not start keeps trying", () => {
-    expect(monthStatus(at({ state: "blocked" }))).toMatchObject({
+    expect(
+      monthStatus(at({ state: "blocked", ready: 0, written: 0 })),
+    ).toMatchObject({
       stage: "paused",
       title: "Month not started yet",
       countLabel: "trying every ten minutes",
       detail:
         "He couldn't start your month yet. He keeps trying every ten minutes.",
+    });
+  });
+
+  it("says a partially made blocked month is paused instead of not started yet", () => {
+    expect(
+      monthStatus(
+        at({ state: "blocked", ready: 305, total: 329, written: 329 }),
+      ),
+    ).toMatchObject({
+      stage: "paused",
+      title: "Month paused",
+      countLabel: "trying every ten minutes",
+      detail:
+        "He couldn't resume your month yet. He keeps trying every ten minutes.",
     });
   });
 

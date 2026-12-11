@@ -76,6 +76,91 @@ describe("public SEO report trust boundary", () => {
     expect(stored.decisionSources ?? []).toEqual([]);
     expect(stored).toStrictEqual(JSON.parse(JSON.stringify(stored)));
   });
+  it("keeps the SEO worker's priority, lever and ease on strategy actions and their targets, and drops unknown ones", () => {
+    const raw = siteStrategyReport();
+    const [first, ...rest] = raw.strategy.actions;
+    const rated = (rating: Record<string, unknown>) =>
+      parsePublicSeoArtifact({
+        ...raw,
+        strategy: {
+          ...raw.strategy,
+          actions: [
+            {
+              ...first,
+              priority: "suggestions",
+              lever: "authority",
+              ...rating,
+              targets: first!.targets.map((target) => ({
+                ...target,
+                ...rating,
+              })),
+            },
+            ...rest,
+          ],
+        },
+      }).strategy?.actions[0];
+    const ease = {
+      ease: "hard",
+      easeReason: "author",
+      reads: { seen: 2, total: 9 },
+    };
+    const kept = rated(ease);
+    expect(kept).toMatchObject({
+      priority: "suggestions",
+      lever: "authority",
+      ...ease,
+    });
+    expect(kept?.targets[0]).toMatchObject(ease);
+    // A value Core does not know is dropped, not the action.
+    const dropped = rated({
+      lever: "luck",
+      ease: "trivial",
+      easeReason: "luck",
+    });
+    expect(dropped?.title).toBe(first!.title);
+    expect(dropped).not.toHaveProperty("lever");
+    expect(dropped).not.toHaveProperty("ease");
+    expect(dropped?.targets[0]).not.toHaveProperty("easeReason");
+  });
+  it("keeps the brand terms the audit found, each as a saved term would be", () => {
+    const raw = siteStrategyReport();
+    const strategy = (brandTerms: unknown) =>
+      parsePublicSeoArtifact({
+        ...raw,
+        strategy: { ...raw.strategy, brandTerms },
+      }).strategy;
+    const kept = strategy([
+      " Acme ",
+      "ACME",
+      "++",
+      42,
+      "x".repeat(101),
+      "Acme Shop",
+    ]);
+    expect(kept?.brandTerms).toEqual(["Acme", "Acme Shop"]);
+    // The stored payload is read back with the same schema.
+    expect(
+      publicSeoPayloadSchema.parse(
+        JSON.parse(
+          JSON.stringify(
+            parsePublicSeoArtifact({
+              ...raw,
+              strategy: { ...raw.strategy, brandTerms: ["Acme"] },
+            }),
+          ),
+        ),
+      ).strategy?.brandTerms,
+    ).toEqual(["Acme"]);
+    // A list Core cannot read loses the terms, never the strategy.
+    for (const bad of [[], ["++"], "Acme", { name: "Acme" }]) {
+      const parsed = strategy(bad);
+      expect(parsed?.verdict).toBe(raw.strategy.verdict);
+      expect(parsed).not.toHaveProperty("brandTerms");
+    }
+    expect(
+      strategy(Array.from({ length: 12 }, (_, i) => `Brand ${i}`))?.brandTerms,
+    ).toHaveLength(10);
+  });
   it("keeps observed forum questions on an audited group and discards unsafe source links", () => {
     const raw = siteStrategyReport();
     const questions = [

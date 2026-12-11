@@ -1,5 +1,9 @@
 "use client";
 
+import type {
+  LoadCommentsOptions,
+  LoadCommentsResult,
+} from "../../app/cmo-actions";
 import type { SeoActions } from "./seo-page";
 import "../onboarding/onboarding.css";
 
@@ -14,8 +18,9 @@ import { ArrowUp, CalendarDays, Gift } from "lucide-react";
 import { useCallback, useRef, useState, useTransition } from "react";
 import { useAnalytics, useAppEvents } from "../../hooks/effects/use-analytics";
 import { useCmoAppInitialUrl } from "../../hooks/effects/use-cmo-app-initial-url";
-import { useCmoAppPoll } from "../../hooks/effects/use-cmo-app-poll";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
+import { useInterval } from "../../hooks/effects/use-interval";
+import { useLatestRef } from "../../hooks/effects/use-latest-ref";
 import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
 import { AGENT_NAME } from "../../lib/agent";
 import { isSocialProvider } from "../../lib/calendar";
@@ -32,11 +37,12 @@ import {
   stoppedNote,
   withoutPictureLine,
 } from "../../lib/production";
+import { withPageTurn } from "../../lib/scoped-transition";
 import { strategyApproved } from "../../lib/strategy";
 import { buildThread, type ThreadItem } from "../../lib/thread";
 import { monthMade, needsYou } from "../../lib/today";
 import type { TrendActions } from "../../lib/trends";
-import { VIEW_PATHS, type View, viewFromPath } from "../../lib/views";
+import { cusoPath, type View, viewFromPath } from "../../lib/views";
 import { type AdActions, MetaAdControl, SearchAdControl } from "../ads";
 import { ChunkBoundary } from "../chunk-boundary";
 import { CusoFace } from "../cuso";
@@ -57,14 +63,12 @@ import {
 } from "./cards";
 import { MadeInChat } from "./chat-work";
 import type { CompetitorActions } from "./competitors-page";
+import { ConnectAgentDialog } from "./connect-agent-card";
+import { monthSpendSummary } from "./credits-card";
 import type { DraftActions, DraftResult, TikTokSettings } from "./draft-post";
 import { MessageText } from "./message-text";
 import { PageLead } from "./page-lead";
-import type {
-  AddMailingList,
-  ConnectChannel,
-  DisconnectChannel,
-} from "./pages";
+import type { ConnectChannel, DisconnectChannel } from "./pages";
 import { cmoPause, PausedBanner } from "./paused";
 import type { PictureActions } from "./pictures-page";
 import {
@@ -95,19 +99,28 @@ import {
   VIEW_CHUNKS,
   viewReady,
 } from "./view-chunks";
+import { CmoProjectIdContext } from "./view-link";
 
 export interface CmoAppActions
   extends AdActions,
     Omit<SeoActions, "connectSearchConsole"> {
   /**
-   * The overview, messages and what Cuso made in the chat, in one call. The
-   * overview leaves out the month while it is the one `monthRevision` names.
+   * Lightweight shell poll + conditional slice fetches. Leaves heavy slices out
+   * while the page holds matching revision tokens, and skips chat-work/messages
+   * off the chat tab.
    */
-  loadApp: (monthRevision?: string) => Promise<{
+  loadApp: (options?: {
+    view?: View;
+    calendarRevision?: string;
+    updatesRevision?: string;
+    brandBrainUpdatedAt?: string | null;
+  }) => Promise<{
     overview: PolledOverview | null;
-    messages: CusoMessage[];
-    work: ChatWork[];
+    messages?: CusoMessage[];
+    work?: ChatWork[];
   }>;
+  /** Paginated handled comments across all connected channels. */
+  loadComments?: (options?: LoadCommentsOptions) => Promise<LoadCommentsResult>;
   /** The full words of a file Cuso wrote or of work he handed on. */
   loadChatWorkText: (id: string) => Promise<string | null>;
   /** All the rows of a table Cuso made or filled. */
@@ -126,12 +139,21 @@ export interface CmoAppActions
     entryId: string,
     feedback?: string,
   ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
+  /** Pulls a planned Day 8+ calendar piece into immediate production. */
+  generateEntry?: (
+    entryId: string,
+  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   /** The 28-day Results ROI summary (social stats + cached Search Console). */
   loadResults?: () => Promise<CmoResults | null>;
   approveStrategy: (versionId?: string) => Promise<CmoOverview>;
   /** A whole new strategy, written as a new hire's first one. */
   requestStrategy: () => Promise<{
     overview: CmoOverview | null;
+    error: string | null;
+  }>;
+  /** Returns a public read-only link for sharing the current strategy. */
+  shareStrategy?: () => Promise<{
+    shareUrl: string | null;
     error: string | null;
   }>;
   /** The owner's own monthly ad budget; Cuso re-plans around it. */
@@ -175,7 +197,6 @@ export interface CmoAppActions
   changeChannel?: (socialConnectionId: string) => ReturnType<ConnectChannel>;
   /** Disconnects a connected social account from this Cuso's Project. */
   disconnectChannel?: DisconnectChannel;
-  addMailingList: AddMailingList;
   connectMeasurement: (
     provider: CmoOverview["measurement"][number]["provider"],
     from: "app" | "seo" | "channels",
@@ -184,6 +205,8 @@ export interface CmoAppActions
   startOver: () => Promise<string | null>;
   /** Moves Cuso's routines to this time zone; a refusal comes back as text. */
   setTimeZone: (timeZone: string) => Promise<string | null>;
+  /** Turns this member's asks by email on or off; a refusal comes back as text. */
+  setEmailAsks: (enabled: boolean) => Promise<string | null>;
   /** Uploads the owner's consented selfie to front talking videos. */
   setPresenter?: (photo: string) => Promise<{ error: string | null }>;
   /** Removes the owner's presenter photo so stock presenters speak again. */
@@ -257,6 +280,7 @@ export function OutOfCreditsBanner({ topUp }: { topUp: StartTopUp | null }) {
 
 /** How long Cuso's working row waits for him after a send, then gives up. */
 const REPLY_WAIT_MS = 60_000;
+const POLL_MS = 4_000;
 
 const INLINE = /(\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\))/g;
 const LINK = /^\[([^\]\n]+)\]\(([^)\s]+)\)$/;
@@ -337,7 +361,7 @@ export function CmoApp({
   mayHire = false,
   actions: untracked,
 }: CmoAppProps) {
-  const [overview, setOverview] = useState(initialOverview);
+  const [overview, setRenderedOverview] = useState(initialOverview);
   useAnalytics(overview);
   usePreloadWhenIdle(preloadViewsInTurn);
   const actions = useAppEvents(untracked, overview);
@@ -383,24 +407,164 @@ export function CmoApp({
       if (wanted.current === next) show();
     });
   }, []);
+  // Another page steps in in place of the old one, in the main column only,
+  // so the sidebar stays live; staying on the same page changes nothing. Once
+  // a page has turned, pages arrive whole: their own entrance is for the first
+  // load only, or it plays on after the turn.
+  const mainRef = useRef<HTMLElement>(null);
+  const turnPage = useCallback(
+    (next: View, update: () => void) => {
+      if (next === view) return update();
+      mainRef.current?.setAttribute("data-turned", "");
+      withPageTurn(mainRef.current, update);
+    },
+    [view],
+  );
+  // The owner's message from the press of Send until Core has it.
+  const [pending, setPending] = useState<CusoMessage | null>(null);
+  // When the owner's last message went in, until Cuso is seen working or
+  // answering: his working row shows from the send, not from the next read.
+  const [awaitingReply, setAwaitingReply] = useState<string | null>(null);
+  // Server actions run one at a time: a read must never queue behind another
+  // read, or a send behind both. An explicit view refresh requested while a
+  // poll or send is in flight is coalesced in `queuedView` and runs as soon as
+  // the active request settles so tab switches are never silently dropped.
+  const reading = useRef(false);
+  const sendingNow = useRef(false);
+  const queuedView = useRef<View | null>(null);
+  const pollEpoch = useRef(0);
+  const overviewRef = useRef(initialOverview);
+  const viewRef = useLatestRef(view);
+  const actionsRef = useLatestRef(actions);
+  const commitOverview = useCallback((next: CmoOverview) => {
+    overviewRef.current = next;
+    setRenderedOverview(next);
+  }, []);
+  const setOverview = useCallback(
+    (next: CmoOverview) => {
+      pollEpoch.current += 1;
+      commitOverview(next);
+    },
+    [commitOverview],
+  );
+  // The overview whose revisions the last poll named. Revisions apply only
+  // while that overview is still on screen, so an overview an action handed
+  // back since is never swapped for an older one.
+  const named = useRef(
+    initialMonthRevision ||
+      initialOverview.calendarRevision ||
+      initialOverview.updatesRevision
+      ? {
+          overview: initialOverview,
+          calendarRevision:
+            initialMonthRevision ?? initialOverview.calendarRevision,
+          updatesRevision: initialOverview.updatesRevision,
+        }
+      : null,
+  );
+
+  const runRefresh = useCallback(
+    async function runRefresh(targetView?: View, polling = false) {
+      if (targetView !== undefined && !polling) queuedView.current = targetView;
+      if (reading.current || sendingNow.current) return;
+      const explicitView = queuedView.current;
+      const activeView = explicitView ?? (polling ? targetView : undefined);
+      if (activeView === undefined) return;
+      queuedView.current = null;
+      reading.current = true;
+      const startedOverview = overviewRef.current;
+      const startedEpoch = pollEpoch.current;
+      try {
+        const held =
+          named.current?.overview === startedOverview ? named.current : null;
+        const brandBrainUpdatedAt = startedOverview.brandBrainUpdatedAt
+          ? new Date(startedOverview.brandBrainUpdatedAt).toISOString()
+          : null;
+        const state = await actionsRef.current
+          .loadApp({
+            view: activeView,
+            calendarRevision: held?.calendarRevision,
+            updatesRevision: held?.updatesRevision,
+            brandBrainUpdatedAt,
+          })
+          .catch(() => null);
+        // A send or a committed mutation can overtake a read. Retry explicit
+        // reads after that write, keeping any more recent navigation request.
+        if (pollEpoch.current !== startedEpoch) {
+          queuedView.current ??= explicitView;
+          return;
+        }
+        if (!state?.overview) return;
+        const next = withHeldMonth(state.overview, startedOverview);
+        const calendarRevision =
+          state.overview.monthRevision ?? state.overview.calendarRevision;
+        const updatesRevision = state.overview.updatesRevision;
+        named.current =
+          calendarRevision || updatesRevision
+            ? { overview: next, calendarRevision, updatesRevision }
+            : null;
+        commitOverview(next);
+        if (state.messages !== undefined) setMessages(state.messages);
+        if (state.work !== undefined) setWork(state.work);
+        setAwaitingReply((since) =>
+          since &&
+          (next.botStatus === "RUNNING" ||
+            Date.now() - Date.parse(since) > REPLY_WAIT_MS ||
+            (state.messages ?? []).some(
+              (message) => message.fromCuso && message.createdAt > since,
+            ))
+            ? null
+            : since,
+        );
+      } finally {
+        reading.current = false;
+        await runRefresh();
+      }
+    },
+    [actionsRef, commitOverview],
+  );
+  const refresh = useCallback(
+    (targetView?: View) => runRefresh(targetView ?? viewRef.current),
+    [runRefresh, viewRef],
+  );
+
   // A post picked on Today or Pictures opens on the Calendar, once: any
   // other way onto the Calendar opens it with nothing selected.
   const go = useCallback(
     (next: View, entryId: string | null = null) =>
       whenReady(next, () => {
-        setFocusEntry(entryId);
-        selectView(next);
-        if (window.location.pathname !== VIEW_PATHS[next]) {
-          window.history.pushState(null, "", VIEW_PATHS[next]);
+        const switched = next !== view;
+        turnPage(next, () => {
+          setFocusEntry(entryId);
+          selectView(next);
+        });
+        const target = cusoPath(next, overview.projectId);
+        if (`${window.location.pathname}${window.location.search}` !== target) {
+          window.history.pushState(null, "", target);
+        }
+        if (
+          switched &&
+          (next === "chat" || next === "brain" || next === "results")
+        ) {
+          void refresh(next);
         }
       }),
-    [selectView, whenReady],
+    [overview.projectId, refresh, selectView, turnPage, view, whenReady],
   );
   useEventListener("window", "popstate", () => {
     const next = viewFromPath(window.location.pathname) ?? "today";
+    const switched = next !== view;
     whenReady(next, () => {
-      setFocusEntry(null);
-      selectView(next);
+      turnPage(next, () => {
+        setFocusEntry(null);
+        selectView(next);
+      });
+      if (
+        switched &&
+        (next === "chat" || next === "brain" || next === "results")
+      ) {
+        void refresh(next);
+      }
     });
   });
   const openOnCalendar = useCallback(
@@ -413,61 +577,16 @@ export function CmoApp({
   const input = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
 
-  // A connection redirect lands on /?step=connect; show the page's own address.
-  useCmoAppInitialUrl(initialView);
+  // A connection redirect lands on /?step=connect; show the page's own address
+  // while keeping ?project= pinned for multi-tab isolation.
+  useCmoAppInitialUrl(initialView, overview.projectId);
 
-  // The owner's message from the press of Send until Core has it.
-  const [pending, setPending] = useState<CusoMessage | null>(null);
-  // When the owner's last message went in, until Cuso is seen working or
-  // answering: his working row shows from the send, not from the next read.
-  const [awaitingReply, setAwaitingReply] = useState<string | null>(null);
-  // Server actions run one at a time: a read must never queue behind another
-  // read, or a send behind both.
-  const reading = useRef(false);
-  const sendingNow = useRef(false);
-  // The overview whose month the last poll named. The poll names it only while
-  // that overview is still on screen, so a month an action handed back since is
-  // never swapped for an older one.
-  const named = useRef(
-    initialMonthRevision
-      ? { overview: initialOverview, revision: initialMonthRevision }
-      : null,
-  );
-
-  const refresh = useCallback(async () => {
-    if (reading.current || sendingNow.current) return;
-    reading.current = true;
-    try {
-      const known =
-        named.current?.overview === overview
-          ? named.current.revision
-          : undefined;
-      const state = await actions.loadApp(known).catch(() => null);
-      if (!state?.overview) return;
-      const next = withHeldMonth(state.overview, overview);
-      const { monthRevision } = state.overview;
-      named.current = monthRevision
-        ? { overview: next, revision: monthRevision }
-        : null;
-      setOverview(next);
-      setMessages(state.messages);
-      setWork(state.work);
-      setAwaitingReply((since) =>
-        since &&
-        (next.botStatus === "RUNNING" ||
-          Date.now() - Date.parse(since) > REPLY_WAIT_MS ||
-          state.messages.some(
-            (message) => message.fromCuso && message.createdAt > since,
-          ))
-          ? null
-          : since,
-      );
-    } finally {
-      reading.current = false;
-    }
-  }, [actions, overview]);
-
-  useCmoAppPoll(refresh);
+  /** Poll only while the document is visible and refresh when visibility returns. */
+  function poll() {
+    if (document.visibilityState === "visible") void runRefresh(view, true);
+  }
+  useInterval(poll, POLL_MS, { resetKey: overview });
+  useEventListener("document", "visibilitychange", poll);
 
   const thread = buildThread(
     overview,
@@ -556,6 +675,7 @@ export function CmoApp({
       sending: true,
     });
     sendingNow.current = true;
+    pollEpoch.current += 1;
     startSending(async () => {
       // A message that did not send comes back to the box, not lost.
       try {
@@ -574,6 +694,7 @@ export function CmoApp({
       } finally {
         sendingNow.current = false;
         setPending(null);
+        void runRefresh();
       }
     });
   }
@@ -601,6 +722,7 @@ export function CmoApp({
   };
 
   const [shareOpen, setShareOpen] = useState(false);
+  const [connectAgentOpen, setConnectAgentOpen] = useState(false);
   const [referral, setReferral] = useState<ReferralInfo | null>(null);
   const [referralLoading, setReferralLoading] = useState(false);
   const [referralError, setReferralError] = useState<string | null>(null);
@@ -636,427 +758,459 @@ export function CmoApp({
   const month = monthStatus(overview);
 
   return (
-    <div className="app">
-      <Sidebar
-        overview={overview}
-        manyCusos={manyCusos}
-        view={view}
-        onSelect={go}
-        name={name}
-        email={email}
-        image={image}
-        signOut={actions.signOut}
-        onShare={openShare}
-      />
+    <CmoProjectIdContext.Provider value={overview.projectId}>
+      <div className="app">
+        <Sidebar
+          overview={overview}
+          manyCusos={manyCusos}
+          view={view}
+          onSelect={go}
+          name={name}
+          email={email}
+          image={image}
+          signOut={actions.signOut}
+          onShare={openShare}
+          onConnectAgent={() => setConnectAgentOpen(true)}
+        />
 
-      <main className={view === "chat" ? "main main-chat" : "main"}>
-        {/* A phone has no sidebar: the brand's menu sits in a top bar. */}
-        <header className="phonebar">
-          <BrandMenu overview={overview} view={view} onSelect={go} />
-          {openShare ? (
-            <button
-              type="button"
-              className="button button-small phonebar-share"
-              onClick={openShare}
-            >
-              <Gift size={14} aria-hidden="true" />
-              <span>Share</span>
-            </button>
-          ) : null}
-        </header>
-        {month && month.stage !== "paused" && view !== "today" ? (
-          <MonthProgressStrip status={month} view={view} onOpen={go} />
-        ) : null}
-        {pause ? (
-          <PausedBanner
-            pause={pause}
-            billing={overview.billing}
-            subscribe={actions.subscribe}
-            openPortal={actions.openPortal}
-            skip={skip}
-          />
-        ) : outOfCredits ? (
-          <OutOfCreditsBanner topUp={topUp} />
-        ) : null}
-
-        {view === "chat" ? (
-          <>
-            <div className="scroll chat">
-              <div className="thread">
-                {thread.map((item) => (
-                  <ThreadEntry
-                    key={threadKey(item)}
-                    item={item}
-                    overview={overview}
-                    actions={cardActions}
-                    name={name || email}
-                    openCalendar={() => go("calendar")}
-                    openSeo={() => go("seo")}
-                    loadText={actions.loadChatWorkText}
-                    loadTable={actions.loadChatWorkTable}
-                  />
-                ))}
-                {cusoWorking ? (
-                  <CusoSays>
-                    <Working activity={overview.activity} />
-                  </CusoSays>
-                ) : null}
-              </div>
-              {/* Outside the thread, so it adds no gap under the last message. */}
-              <div ref={end} />
-            </div>
-            <div className="composer-wrap">
-              <div className="suggest">
-                {suggestions(overview).map((text) => (
-                  <button
-                    key={text}
-                    type="button"
-                    className="chip"
-                    onClick={() => compose(text)}
-                  >
-                    {text}
-                  </button>
-                ))}
-              </div>
-              {sendFailed ? (
-                <p className="note" role="alert">
-                  Your message didn't send. Try again.
-                </p>
-              ) : null}
-              <form className="composer" onSubmit={send}>
-                <textarea
-                  ref={input}
-                  rows={2}
-                  value={draft}
-                  aria-label={`Message ${AGENT_NAME}`}
-                  placeholder={`Ask ${AGENT_NAME} anything, or tell him what to change`}
-                  onChange={(event) => setDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) send(event);
-                  }}
-                />
-                <div className="composer-bar">
-                  <button
-                    type="submit"
-                    className="send"
-                    aria-label="Send"
-                    disabled={sending || !draft.trim()}
-                  >
-                    <ArrowUp size={16} aria-hidden="true" />
-                  </button>
-                </div>
-              </form>
-            </div>
-          </>
-        ) : (
-          // A new element per page, so each page opens at its top.
-          <div className="scroll" key={view}>
-            <div className={`page page-${view}`}>
-              {/* A page whose chunk is still on its way holds the page's place; one that failed offers a retry. */}
-              <ChunkBoundary
-                chunks={VIEW_CHUNKS[view]}
-                loading={<div className="page-loading" aria-busy="true" />}
+        <main
+          ref={mainRef}
+          className={view === "chat" ? "main main-chat" : "main"}
+        >
+          {/* A phone has no sidebar: the brand's menu sits in a top bar. */}
+          <header className="phonebar">
+            <BrandMenu overview={overview} view={view} onSelect={go} />
+            {openShare ? (
+              <button
+                type="button"
+                className="button button-small phonebar-share"
+                onClick={openShare}
               >
-                {lead &&
-                view !== "seo" &&
-                view !== "competitors" &&
-                view !== "trends" &&
-                view !== "pictures" ? (
-                  <PageLead
-                    {...lead}
-                    line={
-                      view === "results" ? (
-                        <ResultsLead overview={overview} />
-                      ) : (
-                        lead.line
-                      )
-                    }
-                  >
-                    {view === "strategy" ? (
-                      <StrategyLeadAside
-                        overview={overview}
-                        approve={async () =>
-                          setOverview(await actions.approveStrategy())
-                        }
-                      />
-                    ) : null}
-                  </PageLead>
+                <Gift size={14} aria-hidden="true" />
+                <span>Share</span>
+              </button>
+            ) : null}
+          </header>
+          {month && month.stage !== "paused" && view !== "today" ? (
+            <MonthProgressStrip status={month} view={view} onOpen={go} />
+          ) : null}
+          {pause ? (
+            <PausedBanner
+              pause={pause}
+              billing={overview.billing}
+              subscribe={actions.subscribe}
+              openPortal={actions.openPortal}
+              skip={skip}
+            />
+          ) : outOfCredits ? (
+            <OutOfCreditsBanner topUp={topUp} />
+          ) : null}
+
+          {view === "chat" ? (
+            <>
+              <div className="scroll chat">
+                <div className="thread">
+                  {thread.map((item) => (
+                    <ThreadEntry
+                      key={threadKey(item)}
+                      item={item}
+                      overview={overview}
+                      actions={cardActions}
+                      name={name || email}
+                      openCalendar={() => go("calendar")}
+                      openSeo={() => go("seo")}
+                      openSettings={() => go("settings")}
+                      loadText={actions.loadChatWorkText}
+                      loadTable={actions.loadChatWorkTable}
+                    />
+                  ))}
+                  {cusoWorking ? (
+                    <CusoSays>
+                      <Working activity={overview.activity} />
+                    </CusoSays>
+                  ) : null}
+                </div>
+                {/* Outside the thread, so it adds no gap under the last message. */}
+                <div ref={end} />
+              </div>
+              <div className="composer-wrap">
+                <div className="suggest">
+                  {suggestions(overview).map((text) => (
+                    <button
+                      key={text}
+                      type="button"
+                      className="chip"
+                      onClick={() => compose(text)}
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+                {sendFailed ? (
+                  <p className="note" role="alert">
+                    Your message didn't send. Try again.
+                  </p>
                 ) : null}
-                {view === "today" ? (
-                  <TodayPage
-                    overview={overview}
-                    firstName={name.trim().split(/\s+/)[0] ?? ""}
-                    open={go}
-                    openEntry={openOnCalendar}
-                    onConnectChannel={async (channel) => {
-                      const key = channel.toLowerCase();
-                      if (isSocialProvider(key)) {
-                        const result = await actions.connectChannel(key);
-                        if (result.url) {
-                          window.location.assign(result.url);
-                          return null;
-                        }
-                        if (result.error) return result.error;
-                      }
-                      go("channels");
-                      return null;
+                <form className="composer" onSubmit={send}>
+                  <textarea
+                    ref={input}
+                    rows={2}
+                    value={draft}
+                    aria-label={`Message ${AGENT_NAME}`}
+                    placeholder={`Ask ${AGENT_NAME} anything, or tell him what to change`}
+                    onChange={(event) => setDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.shiftKey) send(event);
                     }}
-                    onSetChannelMode={
-                      actions.setChannelMode
-                        ? async (channel, mode) => {
-                            const result = await actions.setChannelMode?.(
-                              channel,
-                              mode,
-                            );
-                            if (result?.overview) setOverview(result.overview);
-                            return result?.error ?? null;
-                          }
-                        : undefined
-                    }
                   />
-                ) : view === "calendar" ? (
-                  <CalendarPage
-                    overview={overview}
-                    initialOpenId={focusEntry}
-                    drafts={draftActions}
-                    onConnect={() => go("channels")}
-                    onConnectChannel={async (channel) => {
-                      const key = channel.toLowerCase();
-                      if (isSocialProvider(key)) {
-                        const result = await actions.connectChannel(key);
-                        if (result.url) {
-                          window.location.assign(result.url);
-                          return null;
-                        }
-                        if (result.error) return result.error;
+                  <div className="composer-bar">
+                    <button
+                      type="submit"
+                      className="send"
+                      aria-label="Send"
+                      disabled={sending || !draft.trim()}
+                    >
+                      <ArrowUp size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </>
+          ) : (
+            // A new element per page, so each page opens at its top.
+            <div className="scroll" key={view}>
+              <div className={`page page-${view}`}>
+                {/* A page whose chunk is still on its way holds the page's place; one that failed offers a retry. */}
+                <ChunkBoundary
+                  chunks={VIEW_CHUNKS[view]}
+                  loading={<div className="page-loading" aria-busy="true" />}
+                >
+                  {lead &&
+                  view !== "seo" &&
+                  view !== "competitors" &&
+                  view !== "trends" &&
+                  view !== "pictures" ? (
+                    <PageLead
+                      {...lead}
+                      line={
+                        view === "results" ? (
+                          <ResultsLead overview={overview} />
+                        ) : (
+                          lead.line
+                        )
                       }
-                      go("channels");
-                      return null;
-                    }}
-                    onSetChannelMode={
-                      actions.setChannelMode
-                        ? async (channel, mode) => {
-                            const result = await actions.setChannelMode?.(
-                              channel,
-                              mode,
-                            );
-                            if (result?.overview) setOverview(result.overview);
-                            return result?.error ?? null;
-                          }
-                        : undefined
-                    }
-                    loadText={actions.loadPieceText}
-                    onEditPieceText={
-                      actions.updatePieceText
-                        ? async (entryId, text) => {
-                            const result = await actions.updatePieceText?.(
-                              entryId,
-                              text,
-                            );
-                            if (result?.overview) setOverview(result.overview);
-                            return result?.error ?? null;
-                          }
-                        : undefined
-                    }
-                    onRegenerateVisual={
-                      actions.regenerateVisual
-                        ? async (entryId, feedback) => {
-                            const result = await actions.regenerateVisual?.(
-                              entryId,
-                              feedback,
-                            );
-                            if (result?.overview) setOverview(result.overview);
-                            return result?.error ?? null;
-                          }
-                        : undefined
-                    }
-                    pieceExtra={(entry) => (
-                      <>
-                        <SearchAdControl
-                          entry={entry}
+                    >
+                      {view === "strategy" ? (
+                        <StrategyLeadAside
                           overview={overview}
-                          actions={actions}
-                          onChange={setOverview}
+                          approve={async () =>
+                            setOverview(await actions.approveStrategy())
+                          }
                         />
-                        <MetaAdControl
-                          entry={entry}
-                          overview={overview}
-                          actions={actions}
-                          onChange={setOverview}
-                        />
-                        {entry.status === "published" ? null : (
-                          <PauseButton
-                            pause={async () =>
-                              setOverview(await actions.pauseEntry(entry.id))
+                      ) : null}
+                    </PageLead>
+                  ) : null}
+                  {view === "today" ? (
+                    <TodayPage
+                      overview={overview}
+                      firstName={name.trim().split(/\s+/)[0] ?? ""}
+                      open={go}
+                      openEntry={openOnCalendar}
+                      loadText={actions.loadPieceText}
+                      loadComments={actions.loadComments}
+                      onConnectChannel={async (channel) => {
+                        const key = channel.toLowerCase();
+                        if (isSocialProvider(key)) {
+                          const result = await actions.connectChannel(key);
+                          if (result.url) {
+                            window.location.assign(result.url);
+                            return null;
+                          }
+                          if (result.error) return result.error;
+                        }
+                        go("channels");
+                        return null;
+                      }}
+                      onSetChannelMode={
+                        actions.setChannelMode
+                          ? async (channel, mode) => {
+                              const result = await actions.setChannelMode?.(
+                                channel,
+                                mode,
+                              );
+                              if (result?.overview)
+                                setOverview(result.overview);
+                              return result?.error ?? null;
                             }
+                          : undefined
+                      }
+                    />
+                  ) : view === "calendar" ? (
+                    <CalendarPage
+                      overview={overview}
+                      initialOpenId={focusEntry}
+                      drafts={draftActions}
+                      onConnect={() => go("channels")}
+                      onConnectChannel={async (channel) => {
+                        const key = channel.toLowerCase();
+                        if (isSocialProvider(key)) {
+                          const result = await actions.connectChannel(key);
+                          if (result.url) {
+                            window.location.assign(result.url);
+                            return null;
+                          }
+                          if (result.error) return result.error;
+                        }
+                        go("channels");
+                        return null;
+                      }}
+                      onSetChannelMode={
+                        actions.setChannelMode
+                          ? async (channel, mode) => {
+                              const result = await actions.setChannelMode?.(
+                                channel,
+                                mode,
+                              );
+                              if (result?.overview)
+                                setOverview(result.overview);
+                              return result?.error ?? null;
+                            }
+                          : undefined
+                      }
+                      loadText={actions.loadPieceText}
+                      onEditPieceText={
+                        actions.updatePieceText
+                          ? async (entryId, text) => {
+                              const result = await actions.updatePieceText?.(
+                                entryId,
+                                text,
+                              );
+                              if (result?.overview)
+                                setOverview(result.overview);
+                              return result?.error ?? null;
+                            }
+                          : undefined
+                      }
+                      onRegenerateVisual={
+                        actions.regenerateVisual
+                          ? async (entryId, feedback) => {
+                              const result = await actions.regenerateVisual?.(
+                                entryId,
+                                feedback,
+                              );
+                              if (result?.overview)
+                                setOverview(result.overview);
+                              return result?.error ?? null;
+                            }
+                          : undefined
+                      }
+                      onGenerateEntry={
+                        actions.generateEntry
+                          ? async (entryId) => {
+                              const result =
+                                await actions.generateEntry?.(entryId);
+                              if (result?.overview)
+                                setOverview(result.overview);
+                              return result?.error ?? null;
+                            }
+                          : undefined
+                      }
+                      pieceExtra={(entry) => (
+                        <>
+                          <SearchAdControl
+                            entry={entry}
+                            overview={overview}
+                            actions={actions}
+                            onChange={setOverview}
                           />
-                        )}
-                      </>
-                    )}
-                    onAsk={async (text) => {
-                      await actions.sendMessage(text);
-                      await refresh();
-                    }}
-                  />
-                ) : view === "strategy" ? (
-                  <StrategyPage
-                    overview={overview}
-                    onOpenCalendar={() => go("calendar")}
-                    onAskCouncil={
-                      overview.strategy
-                        ? () => compose(MARKETING_COUNCIL_STRATEGY_PROMPT)
-                        : undefined
-                    }
-                    onSetAds={async (monthly, currency) => {
-                      const result = await actions.setAdBudget(
-                        monthly,
-                        currency,
-                      );
-                      if (result.overview) setOverview(result.overview);
-                      return result.error;
-                    }}
-                    onApprove={async (versionId) =>
-                      setOverview(await actions.approveStrategy(versionId))
-                    }
-                    onWriteNew={async () => {
-                      const result = await actions.requestStrategy();
-                      if (result.overview) setOverview(result.overview);
-                      return result.error;
-                    }}
-                  />
-                ) : view === "seo" ? (
-                  <SeoPage
-                    timeZone={overview.timeZone}
-                    actions={{
-                      ...actions,
-                      connectSearchConsole: () =>
-                        actions.connectMeasurement(
-                          "google_search_console",
-                          "seo",
-                        ),
-                    }}
-                  />
-                ) : view === "results" ? (
-                  <ResultsPage
-                    overview={overview}
-                    compose={compose}
-                    openUpdate={openUpdate}
-                    loadResults={actions.loadResults}
-                    connectMeasurement={(provider) =>
-                      actions.connectMeasurement(provider, "app")
-                    }
-                    measureError={nav.measureError}
-                    ads={actions}
-                    onChange={setOverview}
-                    openView={go}
-                  />
-                ) : view === "pictures" ? (
-                  <PicturesPage
-                    projectId={overview.projectId}
-                    actions={actions.pictures}
-                    openPost={openOnCalendar}
-                  />
-                ) : view === "competitors" ? (
-                  <CompetitorsPage
-                    overview={overview}
-                    actions={actions.competitors}
-                    compose={compose}
-                  />
-                ) : view === "trends" ? (
-                  <TrendsPage
-                    overview={overview}
-                    actions={actions.trends}
-                    compose={compose}
-                  />
-                ) : view === "newsletter" && actions.newsletter ? (
-                  <NewsletterPage
-                    actions={actions.newsletter}
-                    onListSizeChange={() => void refresh()}
-                  />
-                ) : view === "brain" ? (
-                  <BrandBrainPage
-                    overview={overview}
-                    messages={messages}
-                    onSave={async (brandBrain) =>
-                      setOverview(await actions.saveBrandBrain(brandBrain))
-                    }
-                    onAsk={async (text) => {
-                      await actions.sendMessage(text);
-                      await refresh();
-                    }}
-                  />
-                ) : view === "channels" ? (
-                  <ChannelsPage
-                    overview={overview}
-                    compose={compose}
-                    connect={actions.connectChannel}
-                    connectAds={actions.connectAds}
-                    addMailingList={actions.addMailingList}
-                    onChange={setOverview}
-                    connectError={nav.connectError}
-                    adsError={nav.adsError}
-                    change={actions.changeChannel}
-                    disconnect={actions.disconnectChannel}
-                    setChannelMode={actions.setChannelMode}
-                    openSeo={() => go("seo")}
-                    openNewsletter={() => go("newsletter")}
-                    connectMeasurement={(provider) =>
-                      actions.connectMeasurement(provider, "channels")
-                    }
-                    measureError={nav.measureError}
-                  />
-                ) : (
-                  <SettingsPage
-                    overview={overview}
-                    compose={compose}
-                    name={name}
-                    email={email}
-                    startOver={actions.startOver}
-                    mayHire={mayHire}
-                    setTimeZone={actions.setTimeZone}
-                    signOut={actions.signOut}
-                    topUp={topUp}
-                    plans={plans}
-                    changePlan={changePlan}
-                    openPortal={actions.openPortal}
-                    subscribe={actions.subscribe}
-                    openPictures={() => go("pictures")}
-                    videoSettings={{
-                      setPresenter: actions.setPresenter,
-                      clearPresenter: actions.clearPresenter,
-                      updateVideoSettings: actions.updateVideoSettings,
-                    }}
-                    onChange={setOverview}
-                  />
-                )}
-              </ChunkBoundary>
+                          <MetaAdControl
+                            entry={entry}
+                            overview={overview}
+                            actions={actions}
+                            onChange={setOverview}
+                          />
+                          {entry.status === "published" ? null : (
+                            <PauseButton
+                              pause={async () =>
+                                setOverview(await actions.pauseEntry(entry.id))
+                              }
+                            />
+                          )}
+                        </>
+                      )}
+                      onAsk={async (text) => {
+                        await actions.sendMessage(text);
+                        await refresh();
+                      }}
+                    />
+                  ) : view === "strategy" ? (
+                    <StrategyPage
+                      overview={overview}
+                      onOpenCalendar={() => go("calendar")}
+                      onAskCouncil={
+                        overview.strategy
+                          ? () => compose(MARKETING_COUNCIL_STRATEGY_PROMPT)
+                          : undefined
+                      }
+                      onSetAds={async (monthly, currency) => {
+                        const result = await actions.setAdBudget(
+                          monthly,
+                          currency,
+                        );
+                        if (result.overview) setOverview(result.overview);
+                        return result.error;
+                      }}
+                      onApprove={async (versionId) =>
+                        setOverview(await actions.approveStrategy(versionId))
+                      }
+                      onWriteNew={async () => {
+                        const result = await actions.requestStrategy();
+                        if (result.overview) setOverview(result.overview);
+                        return result.error;
+                      }}
+                      onShare={actions.shareStrategy}
+                    />
+                  ) : view === "seo" ? (
+                    <SeoPage
+                      timeZone={overview.timeZone}
+                      actions={{
+                        ...actions,
+                        connectSearchConsole: () =>
+                          actions.connectMeasurement(
+                            "google_search_console",
+                            "seo",
+                          ),
+                      }}
+                    />
+                  ) : view === "results" ? (
+                    <ResultsPage
+                      overview={overview}
+                      compose={compose}
+                      openUpdate={openUpdate}
+                      loadResults={actions.loadResults}
+                      connectMeasurement={(provider) =>
+                        actions.connectMeasurement(provider, "app")
+                      }
+                      measureError={nav.measureError}
+                      ads={actions}
+                      onChange={setOverview}
+                      openView={go}
+                    />
+                  ) : view === "pictures" ? (
+                    <PicturesPage
+                      projectId={overview.projectId}
+                      actions={actions.pictures}
+                      openPost={openOnCalendar}
+                    />
+                  ) : view === "competitors" ? (
+                    <CompetitorsPage
+                      overview={overview}
+                      actions={actions.competitors}
+                      compose={compose}
+                    />
+                  ) : view === "trends" ? (
+                    <TrendsPage
+                      overview={overview}
+                      actions={actions.trends}
+                      compose={compose}
+                    />
+                  ) : view === "newsletter" && actions.newsletter ? (
+                    <NewsletterPage
+                      actions={actions.newsletter}
+                      onListSizeChange={() => void refresh()}
+                    />
+                  ) : view === "brain" ? (
+                    <BrandBrainPage
+                      overview={overview}
+                      messages={messages}
+                      onSave={async (brandBrain) =>
+                        setOverview(await actions.saveBrandBrain(brandBrain))
+                      }
+                      onAsk={async (text) => {
+                        await actions.sendMessage(text);
+                        await refresh();
+                      }}
+                      competitors={actions.competitors}
+                    />
+                  ) : view === "channels" ? (
+                    <ChannelsPage
+                      overview={overview}
+                      compose={compose}
+                      connect={actions.connectChannel}
+                      connectAds={actions.connectAds}
+                      onChange={setOverview}
+                      connectError={nav.connectError}
+                      adsError={nav.adsError}
+                      change={actions.changeChannel}
+                      disconnect={actions.disconnectChannel}
+                      setChannelMode={actions.setChannelMode}
+                      openSeo={() => go("seo")}
+                      openNewsletter={() => go("newsletter")}
+                      connectMeasurement={(provider) =>
+                        actions.connectMeasurement(provider, "channels")
+                      }
+                      measureError={nav.measureError}
+                    />
+                  ) : (
+                    <SettingsPage
+                      overview={overview}
+                      compose={compose}
+                      name={name}
+                      email={email}
+                      startOver={actions.startOver}
+                      mayHire={mayHire}
+                      setTimeZone={actions.setTimeZone}
+                      setEmailAsks={actions.setEmailAsks}
+                      signOut={actions.signOut}
+                      topUp={topUp}
+                      plans={plans}
+                      changePlan={changePlan}
+                      openPortal={actions.openPortal}
+                      subscribe={actions.subscribe}
+                      openPictures={() => go("pictures")}
+                      videoSettings={{
+                        setPresenter: actions.setPresenter,
+                        clearPresenter: actions.clearPresenter,
+                        updateVideoSettings: actions.updateVideoSettings,
+                      }}
+                      onChange={setOverview}
+                    />
+                  )}
+                </ChunkBoundary>
+              </div>
             </div>
-          </div>
-        )}
-      </main>
-      {shareOpen ? (
-        <ShareDialog
-          referral={referral}
-          loading={referralLoading}
-          error={referralError}
-          onRetry={() => void fetchReferral()}
-          onClose={() => setShareOpen(false)}
+          )}
+        </main>
+        {shareOpen ? (
+          <ShareDialog
+            referral={referral}
+            loading={referralLoading}
+            error={referralError}
+            onRetry={() => void fetchReferral()}
+            onClose={() => setShareOpen(false)}
+          />
+        ) : null}
+        {connectAgentOpen ? (
+          <ConnectAgentDialog
+            businessName={overview.businessName}
+            onClose={() => setConnectAgentOpen(false)}
+          />
+        ) : null}
+        {upgrade ? (
+          <UpgradeNotice
+            upgrade={upgrade}
+            onClose={() => closeUpgrade(upgrade.versionId)}
+          />
+        ) : null}
+        <TabBar
+          view={view}
+          onSelect={go}
+          needs={needsYou(overview).length}
+          manyCusos={manyCusos}
+          signOut={actions.signOut}
         />
-      ) : null}
-      {upgrade ? (
-        <UpgradeNotice
-          upgrade={upgrade}
-          onClose={() => closeUpgrade(upgrade.versionId)}
-        />
-      ) : null}
-      <TabBar
-        view={view}
-        onSelect={go}
-        needs={needsYou(overview).length}
-        manyCusos={manyCusos}
-        signOut={actions.signOut}
-      />
-    </div>
+      </div>
+    </CmoProjectIdContext.Provider>
   );
 }
 
@@ -1106,6 +1260,7 @@ function ThreadEntry({
   name,
   openCalendar,
   openSeo,
+  openSettings,
   loadText,
   loadTable,
 }: {
@@ -1115,49 +1270,22 @@ function ThreadEntry({
   name: string;
   openCalendar: () => void;
   openSeo: () => void;
+  openSettings: () => void;
   loadText: (id: string) => Promise<string | null>;
   loadTable: (id: string) => Promise<ChatTable | null>;
 }) {
   let card: React.ReactNode = null;
   switch (item.kind) {
-    case "message": {
-      if (!item.message.fromCuso) {
-        return (
-          <div className="msg">
-            <span className="mav user" aria-hidden="true">
-              {initial(item.message.author || name)}
-            </span>
-            <div className="mbody">
-              <MessageMeta author={item.message.author || name} at={item.at} />
-              <p className="txt">{item.message.content}</p>
-              {item.message.sending ? (
-                <p className="note msg-sending" role="status">
-                  Sending…
-                </p>
-              ) : null}
-            </div>
-          </div>
-        );
-      }
-      if (item.message.week) {
-        return (
-          <CusoSays at={item.at}>
-            <CompetitorWeekCard week={item.message.week} actions={actions} />
-          </CusoSays>
-        );
-      }
+    case "message":
       return (
-        <CusoSays at={item.at}>
-          <MessageText
-            content={item.message.content}
-            inline={(text) => renderInline(text, webOriginOf(overview))}
-          />
-          {item.message.trace ? (
-            <HowIGotHere trace={item.message.trace} />
-          ) : null}
-        </CusoSays>
+        <ChatMessage
+          message={item.message}
+          at={item.at}
+          name={name}
+          overview={overview}
+          actions={actions}
+        />
       );
-    }
     case "work":
       return (
         <CusoSays at={item.at}>
@@ -1206,7 +1334,9 @@ function ThreadEntry({
           production={overview.production}
           month={monthMade(overview)}
           timeZone={overview.timeZone}
+          billing={overview.billing}
           openCalendar={openCalendar}
+          openSettings={openSettings}
         />
       );
       break;
@@ -1271,13 +1401,17 @@ function ProductionCard({
   production,
   month,
   timeZone,
+  billing,
   openCalendar,
+  openSettings,
 }: {
   production: CmoOverview["production"];
   /** The month's posts and how many are made, as Today and the Calendar say. */
   month: { ready: number; total: number };
   timeZone: string;
+  billing: CmoOverview["billing"];
   openCalendar: () => void;
+  openSettings: () => void;
 }) {
   const noPicture = withoutPictureLine(production);
   const ready = production.state === "ready";
@@ -1288,6 +1422,9 @@ function ProductionCard({
   // yet is about to start.
   const notStarted =
     production.state === "starting" && production.written === 0;
+  const hasProgress = month.ready > 0 || production.written > 0;
+  const spend =
+    ready || month.ready > 0 ? monthSpendSummary(billing.usage) : null;
   return (
     <div className="production">
       <p className="production-head">
@@ -1302,7 +1439,9 @@ function ProductionCard({
               : production.state === "stuck"
                 ? "Making your month stopped"
                 : production.state === "blocked"
-                  ? `${AGENT_NAME} couldn't start your month`
+                  ? hasProgress
+                    ? `${AGENT_NAME} couldn't resume your month`
+                    : `${AGENT_NAME} couldn't start your month`
                   : notStarted
                     ? `${AGENT_NAME} is about to make your month`
                     : `${AGENT_NAME} is making your month`}
@@ -1332,22 +1471,130 @@ function ProductionCard({
             : production.state === "stuck"
               ? stoppedNote(production, month.total, timeZone)
               : production.state === "blocked"
-                ? "Something on our side keeps him from starting. He tries again every ten minutes."
+                ? hasProgress
+                  ? "Something on our side keeps him from resuming. He tries again every ten minutes."
+                  : "Something on our side keeps him from starting. He tries again every ten minutes."
                 : notStarted
                   ? "He starts shortly: first every post's words, then the pictures."
                   : production.state === "starting"
                     ? `${productionSteps(production, month.total)}. He makes the rest shortly.`
                     : `${productionSteps(production, month.total)}. First the words, then the pictures.`}
       </p>
-      <button
-        type="button"
-        className="button button-secondary button-small"
-        onClick={openCalendar}
-      >
-        <CalendarDays size={14} aria-hidden="true" />
-        See your calendar
-      </button>
+      {spend ? (
+        <p className="note num">
+          {spend.headline}
+          {spend.detail ? ` (${spend.detail})` : ""}.
+        </p>
+      ) : null}
+      <div className="production-actions">
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          onClick={openCalendar}
+        >
+          <CalendarDays size={14} aria-hidden="true" />
+          See your calendar
+        </button>
+        {spend ? (
+          <button
+            type="button"
+            className="button button-ghost button-small"
+            onClick={openSettings}
+          >
+            See breakdown
+          </button>
+        ) : null}
+      </div>
     </div>
+  );
+}
+
+/**
+ * A message in the chat. One that came in by email says so, and the rest of
+ * its email thread is folded under it (ADR 0093 decision 3).
+ */
+function ChatMessage({
+  message,
+  at,
+  name,
+  overview,
+  actions,
+}: {
+  message: CusoMessage;
+  at: string;
+  name: string;
+  overview: CmoOverview;
+  actions: CardActions;
+}) {
+  const thread = message.replies?.length ? (
+    <EmailThread count={message.replies.length}>
+      {message.replies.map((reply) => (
+        <ChatMessage
+          key={reply.id}
+          message={reply}
+          at={reply.createdAt}
+          name={name}
+          overview={overview}
+          actions={actions}
+        />
+      ))}
+    </EmailThread>
+  ) : null;
+  if (!message.fromCuso) {
+    return (
+      <div className="msg">
+        <span className="mav user" aria-hidden="true">
+          {initial(message.author || name)}
+        </span>
+        <div className="mbody">
+          <MessageMeta
+            author={message.author || name}
+            at={at}
+            byEmail={message.byEmail}
+          />
+          <p className="txt">{message.content}</p>
+          {message.sending ? (
+            <p className="note msg-sending" role="status">
+              Sending…
+            </p>
+          ) : null}
+          {thread}
+        </div>
+      </div>
+    );
+  }
+  if (message.week) {
+    return (
+      <CusoSays at={at}>
+        <CompetitorWeekCard week={message.week} actions={actions} />
+      </CusoSays>
+    );
+  }
+  return (
+    <CusoSays at={at}>
+      <MessageText
+        content={message.content}
+        inline={(text) => renderInline(text, webOriginOf(overview))}
+      />
+      {message.trace ? <HowIGotHere trace={message.trace} /> : null}
+      {thread}
+    </CusoSays>
+  );
+}
+
+/** An email thread's replies, closed until opened, like "How I got here". */
+function EmailThread({
+  count,
+  children,
+}: {
+  count: number;
+  children: React.ReactNode;
+}) {
+  return (
+    <details className="trace email-thread">
+      <summary>{count === 1 ? "1 reply" : `${count} replies`}</summary>
+      <div className="email-thread-body">{children}</div>
+    </details>
   );
 }
 
@@ -1368,11 +1615,20 @@ function CusoSays({ at, children }: CusoSaysProps) {
   );
 }
 
-function MessageMeta({ author, at }: { author: string; at?: string }) {
+function MessageMeta({
+  author,
+  at,
+  byEmail = false,
+}: {
+  author: string;
+  at?: string;
+  byEmail?: boolean | undefined;
+}) {
   return (
     <span className="meta">
       <b>{author}</b>
       {at ? <LocalStamp at={at} /> : null}
+      {byEmail ? <span className="meta-via">by email</span> : null}
     </span>
   );
 }

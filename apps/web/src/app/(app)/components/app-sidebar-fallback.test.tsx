@@ -34,7 +34,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-vi.mock("@/hooks/effects/use-mobile", () => ({
+vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => false,
 }));
 
@@ -237,7 +237,7 @@ describe("AppSidebarFallback", () => {
 
     expect(
       container.querySelector(
-        '[data-slot="sidebar-content"] [data-slot="sidebar-separator"]',
+        '[data-slot="sidebar-content"] > div > [data-slot="sidebar-separator"]',
       ),
     ).toBeNull();
     expect(scoped?.parentElement?.nextElementSibling).toBe(

@@ -59,6 +59,7 @@ export async function getPrivateCachedDocument(
   if (!(resource.mimeType ?? "text/plain").startsWith("text/")) return null;
   return {
     resource,
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     text: content.data as unknown as string,
     etag: content.response?.headers.get("etag") ?? "",
   };

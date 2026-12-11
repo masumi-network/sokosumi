@@ -34,6 +34,7 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { globalCoworkersFor } from "@/lib/evals/eval-guard";
+import { recordCoreWarning } from "@/lib/evlog";
 import { buildSokoBotReaderJobVisibilitySql } from "@/lib/soko-bot/job-visibility";
 import {
   compactBrandBrain,
@@ -57,6 +58,7 @@ import {
 } from "./context-packet-scope";
 import { turnHistoryNetworkWhere } from "./detached-network";
 import { SOKO_BOT_JOB_STATUS_SELECT, sokoBotJobStatus } from "./job-status";
+import { shedLargestPart } from "./shed-largest-part";
 import { buildSourceCoverage } from "./source-coverage";
 import { isSystemTurnClassification } from "./system-routes";
 
@@ -168,6 +170,8 @@ export interface BuildContextPacketInput extends ContextPacketReaderInput {
   extraHints?: readonly string[];
   /** The lasting preference saved from this message before the turn. */
   capturedPreference?: string | null;
+  /** The message was emailed: the answer goes back as an email (ADR 0093). */
+  viaEmail?: boolean;
   /** The message as the classifier read it: Cuso's organizer picks from it. */
   turnMessage?: string;
   /** The bot's own last reply here, for a message that only answers it. */
@@ -970,11 +974,28 @@ function fitPacketToBudget(
   );
   if (map) packetWithoutHash.map = map(packetWithoutHash);
   let serialized = serializePacket(packetWithoutHash);
+  const marketingShed: string[] = [];
 
   while (serialized.byteSize > SOKO_BOT_CONTEXT_PACKET_MAX_BYTES) {
     const trimmed = trimOne(packetWithoutHash);
+    const marketing = packetWithoutHash.workspace.marketing;
+    // Cuso's marketing context is fitted to its own budget, but nothing else
+    // here could shrink it: a project past that budget failed every turn
+    // (SOKOSUMI-CORE-5Y). Its largest part goes before memory does.
+    // `organizer` picks the turn's tools, so it stays.
+    const shedMarketing =
+      trimmed || !marketing ? null : shedLargestPart(marketing, ["organizer"]);
     if (trimmed) {
       packetWithoutHash = trimmed;
+    } else if (shedMarketing) {
+      marketingShed.push(shedMarketing.shed);
+      packetWithoutHash = {
+        ...packetWithoutHash,
+        workspace: {
+          ...packetWithoutHash.workspace,
+          marketing: shedMarketing.context,
+        },
+      };
     } else if (packetWithoutHash.memory.markdown !== "# Soko Bot memory") {
       packetWithoutHash = {
         ...packetWithoutHash,
@@ -1014,6 +1035,20 @@ function fitPacketToBudget(
     if (map) packetWithoutHash.map = map(packetWithoutHash);
     serialized = serializePacket(packetWithoutHash);
   }
+  if (marketingShed.length > 0)
+    recordCoreWarning(
+      {
+        operation: "soko_bot_packet_marketing_shed",
+        budgetBytes: SOKO_BOT_CONTEXT_PACKET_MAX_BYTES,
+        finalBytes: serialized.byteSize,
+        shedSections: marketingShed.join(","),
+      },
+      {
+        message: "Soko Bot packet shed Cuso's marketing context to fit",
+        why: "Cuso's marketing context and the rest of the packet together exceeded the packet's hard limit after every list was trimmed",
+        fix: "Inspect shedSections and finalBytes to find which marketing field grew; give it a shedding step or a read tool.",
+      },
+    );
 
   return {
     ...serialized,
@@ -1547,6 +1582,7 @@ export class ContextPacketBuilder {
           ? { unsureRoute: input.classification.unsureRoute }
           : {}),
         ...(hints.length ? { hints } : {}),
+        ...(input.viaEmail ? { channel: "email" as const } : {}),
         requestedOutcome:
           sanitizeText(
             triggerRequestedOutcome(input, scheduleKey),

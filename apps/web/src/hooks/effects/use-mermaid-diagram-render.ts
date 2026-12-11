@@ -99,7 +99,7 @@ export function useMermaidDiagramRender({
       controller?.abort();
       observer.disconnect();
     };
-  }, [source, complete, error, dark]);
+  }, [source, complete, error, dark, root]);
 
   return { result, setResult };
 }

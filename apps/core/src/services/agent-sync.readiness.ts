@@ -72,11 +72,9 @@ export interface ReadinessBudget {
  * than the coupling that parse would create.
  */
 /*
- * What the suite pins about these values, and what it cannot. `backs off for
- * real when the caller injects no sleep` runs this default end to end, so
- * backoffMs is bound to what ships. The two timeouts are NOT bound: observing
- * a 20s or a 25s deadline costs that much real time, so a default that drifted
- * away from this object would pass. Change the two together.
+ * What the suite pins: `backs off for real when the caller injects no sleep`
+ * binds backoffMs to what ships. The two timeouts are NOT bound, so change the
+ * defaults and the tests together.
  */
 export const READINESS_BUDGET: ReadinessBudget = {
   attemptTimeoutMs: 20_000,
@@ -86,13 +84,7 @@ export const READINESS_BUDGET: ReadinessBudget = {
 
 const READINESS_MAX_ATTEMPTS = 4;
 
-/**
- * Local rather than shared with job-purchase-registration's identical
- * three-liner: exporting a sleep across a helper/service boundary buys nothing
- * a `setTimeout` does not already give, and the two have different backoff
- * arrays and different retry policies, so the part worth sharing is the part
- * that differs.
- */
+/** Local on purpose: job-purchase-registration's retry policy differs. */
 function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -274,15 +266,8 @@ async function refreshCardanoV2RailReadiness(
           ),
           {
             // Severity follows the user-visible impact, not the check result.
-            // Hidden IS the outage: no V2 agent can be listed or paid right
-            // now. Stale is not. Readers keep serving the last recorded
-            // sources, the next cron tick is five minutes out, and the usual
-            // cause is one timed-out attempt that costs nothing anybody can
-            // see. Paging for that teaches people to skip the alert, which is
-            // how the hidden case gets missed too. A stale streak that has
-            // outlived the threshold is no longer that case: it is an outage
-            // that has been running for half an hour, so it takes the error
-            // level back.
+            // Hidden is the outage: no V2 agent can be listed or paid. Stale is
+            // not, until the streak outlives the threshold.
             level: isCatalogueHidden || isStreakSustained ? "error" : "warning",
             tags: {
               cardano_v2_readiness: isCatalogueHidden
@@ -318,9 +303,7 @@ async function refreshCardanoV2RailReadiness(
   let readinessChanged: boolean;
   try {
     // A changed source set reprojects every V2 price, because pricing is
-    // projected from the purchase-ready source. Age alone is not a change:
-    // readers now always serve the last recorded value, so no window exists in
-    // which they saw [] and projected against the fallback instead.
+    // projected from the purchase-ready source. Age alone is not a change.
     // `undefined !== string` also covers the first run, when no row exists.
     readinessChanged = await saveReadiness(
       scope,

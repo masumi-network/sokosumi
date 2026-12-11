@@ -20,11 +20,10 @@ import {
   seoActionBucket,
   seoActionWorklist,
   seoOverviewModel,
-  seoPageSummaries,
   toolRangeFit,
   withoutRuleCodes,
 } from "./seo-overview-model";
-import { SEO_TEST_PAGE, seoTestWorkspace } from "./seo-test-fixture";
+import { seoTestWorkspace } from "./seo-test-fixture";
 
 function finding(
   id: string,
@@ -289,14 +288,6 @@ describe("SEO overview relevance", () => {
     expect(
       seoOverviewModel(workspace).unplanned.map((item) => item.id),
     ).toEqual(["b-mobile"]);
-    workspace.pages[0].url = "https://example.com/";
-    workspace.scope.pageIds = [workspace.pages[0].id];
-    workspace.observations = [
-      { ...observation(3), pageIds: [workspace.pages[0].id] },
-    ];
-    expect(seoPageSummaries(workspace).get(workspace.pages[0].id)?.issues).toBe(
-      2,
-    );
   });
 
   it("ranks cited issues while preserving strategic proposals, unknown references and linked work", () => {
@@ -378,110 +369,6 @@ describe("SEO overview relevance", () => {
     });
     workspace.findings = [finding("major", "major")];
     expect(seoOverviewModel(workspace).emptyState).toBe("issues");
-  });
-});
-
-describe("seoPageSummaries", () => {
-  it("counts a viewed page's issues and takes its newest check that ran rules", () => {
-    const other = {
-      ...seoTestWorkspace().pages[0],
-      id: "other",
-      url: "https://example.com/b",
-    };
-    const older = {
-      ...observation(5),
-      pageIds: [SEO_TEST_PAGE, "other"],
-      sourceTaskId: "older-task",
-    };
-    const newer = {
-      ...observation(0, 3),
-      observedAt: new Date("2026-01-05T12:00:00Z"),
-      pageIds: [SEO_TEST_PAGE],
-    };
-    const outside = { ...other, id: "outside", url: "https://example.com/c" };
-    const base = seoTestWorkspace();
-    const workspace: ProjectSeoWorkspace = {
-      ...base,
-      pages: [...base.pages, other, outside],
-      // The view covers two of the three pages; the API sends nothing for the third.
-      scope: { ...base.scope, pageIds: [SEO_TEST_PAGE, "other"] },
-      // Newest first; the newer one skipped every rule, so it is not a check of the page.
-      observations: [newer, older],
-      findings: [
-        finding("broken", "critical"),
-        finding("note", "note"),
-        { ...finding("elsewhere", "minor"), pageUrl: other.url },
-      ],
-    };
-    const summaries = seoPageSummaries(workspace);
-    // The last check's results open from the page row.
-    expect(summaries.get(SEO_TEST_PAGE)).toEqual({
-      issues: 1,
-      checkedAt: older.observedAt,
-      checkId: older.id,
-      incomplete: false,
-    });
-    expect(summaries.get("other")).toEqual({
-      issues: 1,
-      checkedAt: older.observedAt,
-      checkId: older.id,
-      incomplete: false,
-    });
-    // No summary rather than a false "no issues" for a page outside the view.
-    expect(summaries.has("outside")).toBe(false);
-  });
-
-  it("marks a check with unavailable rules and says nothing when a cut history shows no check", () => {
-    const base = seoTestWorkspace();
-    const partial = { ...observation(4, 0, 2), pageIds: [SEO_TEST_PAGE] };
-    expect(
-      seoPageSummaries({ ...base, observations: [partial] }).get(SEO_TEST_PAGE)
-        ?.incomplete,
-    ).toBe(true);
-    // A newer check where every rule was unavailable is the last check, not the older full one.
-    const complete = { ...observation(5), pageIds: [SEO_TEST_PAGE] };
-    const failed = {
-      ...observation(0, 0, 3),
-      observedAt: new Date("2026-01-05T12:00:00Z"),
-      pageIds: [SEO_TEST_PAGE],
-    };
-    expect(
-      seoPageSummaries({ ...base, observations: [failed, complete] }).get(
-        SEO_TEST_PAGE,
-      ),
-    ).toEqual({
-      issues: 0,
-      checkedAt: failed.observedAt,
-      // A check without a Task has no results to open.
-      checkId: null,
-      incomplete: true,
-    });
-    const cut = {
-      ...base,
-      observations: [],
-      history: { ...base.history, limited: true, evidenceLimited: true },
-    };
-    expect(seoPageSummaries(cut).has(SEO_TEST_PAGE)).toBe(false);
-    expect(
-      seoPageSummaries({ ...cut, history: base.history }).get(SEO_TEST_PAGE),
-    ).toEqual({ issues: 0, checkedAt: null, checkId: null, incomplete: false });
-    // A workspace from a Core before evidenceLimited: its cut can hide the check.
-    expect(
-      seoPageSummaries({
-        ...cut,
-        history: {
-          limit: base.history.limit,
-          limited: true,
-        } as typeof base.history,
-      }).has(SEO_TEST_PAGE),
-    ).toBe(false);
-    // A cut of the syncs only hides no check, so the page still says it has none.
-    expect(
-      seoPageSummaries({
-        ...cut,
-        history: { ...base.history, limited: true },
-      }).get(SEO_TEST_PAGE),
-    ).toEqual({ issues: 0, checkedAt: null, checkId: null, incomplete: false });
   });
 });
 
@@ -855,6 +742,18 @@ describe("seoActionBucket", () => {
     expect(seoActionBucket({ kind: "fix" }, "major")).toBe("high");
     expect(seoActionBucket({ kind: "fix" }, "minor")).toBe("low");
     expect(seoActionBucket({ kind: "fix" }, null)).toBe("low");
+  });
+
+  it("takes the SEO worker's priority over the finding's impact", () => {
+    expect(seoActionBucket({ kind: "fix", priority: "low" }, "critical")).toBe(
+      "low",
+    );
+    expect(seoActionBucket({ kind: "fix", priority: "high" }, null)).toBe(
+      "high",
+    );
+    expect(
+      seoActionBucket({ kind: "opportunity", priority: "high" }, null),
+    ).toBe("suggestions");
   });
 });
 

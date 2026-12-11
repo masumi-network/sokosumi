@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { cmoJargonIn, cmoPlainWordsLine } from "./cmo-plain-words";
+import {
+  cmoJargonIn,
+  cmoPlainWordsLine,
+  extractCmoResearchIds,
+  stripCmoInternalIds,
+} from "./cmo-plain-words";
 
 const terms = (text: string) => cmoJargonIn(text).map(({ term }) => term);
 
@@ -33,5 +38,82 @@ describe("cmoJargonIn", () => {
     expect(cmoPlainWordsLine()).toContain(
       '"cadence" → how often; "ICP" → your best buyer',
     );
+  });
+});
+
+describe("stripCmoInternalIds & extractCmoResearchIds", () => {
+  it("extracts deduped industry research ids without matching product terms like i18n", () => {
+    expect(
+      extractCmoResearchIds(
+        "Use i18 and i112 (also i18) for i18n and iOS launch checklists.",
+      ),
+    ).toEqual(["i18", "i112"]);
+  });
+
+  it.each([
+    [
+      "Use i30 to animate a gateway comparison: can the sandbox take a test buyer from wallet to payment?",
+      "Animate a gateway comparison: can the sandbox take a test buyer from wallet to payment?",
+    ],
+    [
+      "Use i95 for a split image showing an updated token record beside a wallet view.",
+      "A split image showing an updated token record beside a wallet view.",
+    ],
+    [
+      "Use i11 in a chain shortlist graphic for drop operators.",
+      "A chain shortlist graphic for drop operators.",
+    ],
+    [
+      "Use i12's 8.18% conversion benchmark as a prompt, not a target.",
+      "Use the 8.18% conversion benchmark as a prompt, not a target.",
+    ],
+    [
+      "Build on i62 with a checklist for comparing chains.",
+      "A checklist for comparing chains.",
+    ],
+    [
+      "Turn i21 into a handoff question for Google Ads.",
+      "A handoff question for Google Ads.",
+    ],
+    [
+      "Make an X decision card from i23: change course when new evidence warrants it.",
+      "Make an X decision card: change course when new evidence warrants it.",
+    ],
+    [
+      "Animate two bars from i16: Arbitrum, Base and Optimism accounted for 79.39%.",
+      "Animate two bars: Arbitrum, Base and Optimism accounted for 79.39%.",
+    ],
+    [
+      "Reply to a question about rising Google Ads click costs with i17: median costs rose 15.8%.",
+      "Reply to a question about rising Google Ads click costs: median costs rose 15.8%.",
+    ],
+    [
+      "To camera, explain how i112 found fragile off-chain storage in a study of over 16 million NFTs.",
+      "To camera, explain how recent research found fragile off-chain storage in a study of over 16 million NFTs.",
+    ],
+    [
+      "Cite i71's 547 failed transactions in the comparison sheet.",
+      "Cite the 547 failed transactions in the comparison sheet.",
+    ],
+    [
+      "Shared Dec 9 clip 1 with tt1209 and dec09-ig-r1: use only cleared cards to show the brand rules.",
+      "Use only cleared cards to show the brand rules.",
+    ],
+    [
+      "Reuse yt1209 unchanged: Dela Gothic One, PP Mori, black, white and Iris.",
+      "Reuse the shared clip unchanged: Dela Gothic One, PP Mori, black, white and Iris.",
+    ],
+    [
+      "Reuse the cleared vertical footage from yt1209 unchanged, with a saveable caption.",
+      "Reuse the cleared vertical footage unchanged, with a saveable caption.",
+    ],
+  ])("cleans leaked internal brief %j into plain English", (raw, expected) => {
+    expect(stripCmoInternalIds(raw)).toBe(expected);
+  });
+
+  it("leaves normal technical and brand tokens completely untouched", () => {
+    const clean =
+      "Support i18n, iOS 18, B2B teams, ISO 27001 compliance, and v2.4 release notes.";
+    expect(stripCmoInternalIds(clean)).toBe(clean);
   });
 });

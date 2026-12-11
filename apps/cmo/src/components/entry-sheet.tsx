@@ -1,24 +1,29 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
-import { cmoShapedVideoTarget, cmoVideoShape } from "@sokosumi/utils";
+import {
+  cmoShapedVideoTarget,
+  cmoVideoShape,
+  stripCmoInternalIds,
+} from "@sokosumi/utils";
 import {
   ChevronLeft,
   ChevronRight,
   Clock,
   Lightbulb,
   Loader2,
+  Maximize2,
   RefreshCw,
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { type ReactNode, useState, useTransition } from "react";
-import { useEntryFiledText } from "../hooks/effects/use-entry-filed-text";
+import { type ReactNode, useMemo, useState, useTransition } from "react";
 import { useEventListener } from "../hooks/effects/use-event-listener";
+import { useLoaded } from "../hooks/effects/use-loaded";
 import { AGENT_NAME } from "../lib/agent";
 import { channelLabel, formatDay, isSocialProvider } from "../lib/calendar";
 import { formatHasImage, formatHasVideo, formatName } from "../lib/channels";
-import { BusinessMark, businessDisplayName } from "./business-mark";
+import { BusinessMark, businessDisplayName, handleOf } from "./business-mark";
 import { ChannelIcon } from "./channel-icon";
 import { DraftText } from "./draft-text";
 import { withoutLabel } from "./showcases";
@@ -46,6 +51,16 @@ export interface ParkedSheetActions {
   onTurnOffChannel?: () => Promise<string | null>;
 }
 
+/** Actions available when opening a planned post outside the rolling 7-day window. */
+export interface UpcomingSheetActions {
+  /** YYYY-MM-DD local date when this post rolls into automatic generation. */
+  generatesOn: string;
+  /** Rolling generation window length in days (e.g. 7). */
+  horizonDays: number;
+  /** Pulls this post forward into immediate generation. */
+  onGenerateNow?: () => Promise<string | null>;
+}
+
 /**
  * One planned piece in a side sheet: when and where it goes out, the full
  * text, and why it is in the plan. Wrap it in AnimatePresence.
@@ -60,11 +75,13 @@ export function EntrySheet({
   position,
   onPrev,
   onNext,
+  openIn,
   overview,
   state,
   onEdit,
   onRegenerateVisual,
   parkedActions,
+  upcomingActions,
 }: {
   /** Whose post it is; with it a social post shows as it will on its network. */
   overview?: CmoOverview;
@@ -76,6 +93,8 @@ export function EntrySheet({
   onRegenerateVisual?: (feedback?: string) => Promise<string | null>;
   /** Set when opening a planned placeholder parked for an unconnected channel. */
   parkedActions?: ParkedSheetActions;
+  /** Set when opening a planned post waiting outside the rolling 7-day window. */
+  upcomingActions?: UpcomingSheetActions;
   entry: Entry;
   /** The image or video Cuso made for this piece, once he has. */
   media?: Media;
@@ -90,9 +109,18 @@ export function EntrySheet({
   position?: { index: number; total: number };
   onPrev?: () => void;
   onNext?: () => void;
+  /** Where the piece opens in full, from a sheet on another page ("Open in Calendar"). */
+  openIn?: { label: string; onOpen: () => void };
 }) {
   const filed = Boolean(entry.fileId && !entry.draft);
-  const filedText = useEntryFiledText(entry.id, filed, loadText);
+  const loadFiledText = useMemo(
+    () => (filed && loadText ? () => loadText(entry.id) : null),
+    [entry.id, filed, loadText],
+  );
+  // Stepping to another piece must not show the last one's words.
+  const { value: filedText } = useLoaded(loadFiledText, {
+    resetOnChange: true,
+  });
   const [editedFiled, setEditedFiled] = useState<{
     id: string;
     text: string;
@@ -105,6 +133,7 @@ export function EntrySheet({
     onRegenerateVisual &&
       entry.status !== "published" &&
       !parkedActions &&
+      !upcomingActions &&
       (media ||
         formatHasImage(entry.channel, entry.format) ||
         formatHasVideo(entry.channel, entry.format)),
@@ -180,6 +209,17 @@ export function EntrySheet({
                 <ChevronRight size={16} />
               </button>
             </span>
+          ) : null}
+          {openIn ? (
+            <button
+              type="button"
+              className="sheet-close"
+              onClick={openIn.onOpen}
+              aria-label={openIn.label}
+              title={openIn.label}
+            >
+              <Maximize2 size={15} />
+            </button>
           ) : null}
           <button
             type="button"
@@ -275,12 +315,18 @@ export function EntrySheet({
                 actions={parkedActions}
                 onClose={onClose}
               />
+            ) : upcomingActions ? (
+              <UpcomingPanel
+                entry={entry}
+                actions={upcomingActions}
+                onClose={onClose}
+              />
             ) : (
               <>
                 {entry.hook ? (
                   <p className="sheet-hook">“{withoutLabel(entry.hook)}”</p>
                 ) : null}
-                {entry.brief ? <p>{entry.brief}</p> : null}
+                {entry.brief ? <p>{stripCmoInternalIds(entry.brief)}</p> : null}
                 <p className="note">
                   {AGENT_NAME} makes it with the rest of the month once you
                   subscribe.
@@ -297,7 +343,10 @@ export function EntrySheet({
           </div>
         ) : null}
         {/* A post already out or not generated yet does not ask for edits. */}
-        {onAsk && entry.status !== "published" && !parkedActions ? (
+        {onAsk &&
+        entry.status !== "published" &&
+        !parkedActions &&
+        !upcomingActions ? (
           <ChangePiece entry={entry} onAsk={onAsk} />
         ) : null}
       </motion.aside>
@@ -350,11 +399,12 @@ function ParkedPanel({
       {entry.hook ? (
         <p className="sheet-hook">“{withoutLabel(entry.hook)}”</p>
       ) : null}
-      {entry.brief ? <p>{entry.brief}</p> : null}
+      {entry.brief ? <p>{stripCmoInternalIds(entry.brief)}</p> : null}
       <div className="sheet-parked">
         <p className="sheet-parked-title">Not generated yet</p>
         <p className="note">
-          0 credits used. Connect {network} and {AGENT_NAME} writes and creates{" "}
+          No credits spent on this channel yet. Connect {network} and{" "}
+          {AGENT_NAME} writes and creates{" "}
           {count === 1
             ? `this ${network} post`
             : `all ${count} ${network} ${noun}`}
@@ -419,6 +469,80 @@ function ParkedPanel({
   );
 }
 
+function UpcomingPanel({
+  entry,
+  actions,
+  onClose,
+}: {
+  entry: Entry;
+  actions: UpcomingSheetActions;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const when = formatDay(actions.generatesOn, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+
+  async function handleGenerateNow() {
+    if (busy || !actions.onGenerateNow) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const refusal = await actions.onGenerateNow();
+      if (refusal) {
+        setError(refusal);
+        setBusy(false);
+        return;
+      }
+      setBusy(false);
+      onClose();
+    } catch {
+      setError("Could not start generating this post. Try again.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      {entry.hook ? (
+        <p className="sheet-hook">“{withoutLabel(entry.hook)}”</p>
+      ) : null}
+      {entry.brief ? <p>{stripCmoInternalIds(entry.brief)}</p> : null}
+      <div className="sheet-parked">
+        <p className="sheet-parked-title">Generates {when}</p>
+        <p className="note">
+          {AGENT_NAME} writes and renders posts {actions.horizonDays} days ahead
+          so they stay fresh with your latest news, feedback, and results. No
+          credits have been spent on this post yet.
+        </p>
+        {actions.onGenerateNow ? (
+          <div className="sheet-parked-actions">
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => void handleGenerateNow()}
+            >
+              {busy ? (
+                <Loader2 size={14} className="spin" aria-hidden="true" />
+              ) : null}
+              {busy ? "Starting…" : "Generate now"}
+            </button>
+          </div>
+        ) : null}
+        {error ? (
+          <p className="alert" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
 function PieceMedia({ entry, media }: { entry: Entry; media?: Media }) {
   if (media?.kind === "video") {
     return (
@@ -449,20 +573,6 @@ function PieceMedia({ entry, media }: { entry: Entry; media?: Media }) {
   return media?.kind === "image" ? (
     <img className="post-media" src={media.url} alt={entry.title} />
   ) : null;
-}
-
-/** "cal.com" → "cal": the handle a network shows under the name. */
-function handleOf(overview: CmoOverview, channel: string): string {
-  const account = overview.channels.find(
-    (item) => item.provider.toLowerCase() === channel,
-  );
-  if (account?.handle) return account.handle.replace(/^@/, "");
-  try {
-    const host = new URL(overview.websiteUrl).hostname.replace(/^www\./, "");
-    return host.split(".")[0] ?? host;
-  } catch {
-    return overview.businessName.toLowerCase().replace(/\W+/g, "");
-  }
 }
 
 /**

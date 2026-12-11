@@ -173,6 +173,7 @@
   border-radius: 6px;
   border: 2.5px solid #000000;
   background: #110f17;
+  color: #ffffff;
   box-shadow: 7px 7px 0 var(--ink), 0 20px 42px rgba(0, 0, 0, 0.18);
   cursor: pointer;
   display: flex;
@@ -857,25 +858,26 @@
 }
 
 .cmo-btn--yellow {
-  background: var(--yellow);
-  color: #000000;
-  border-color: #000000;
-  box-shadow: 3px 3px 0 var(--ink);
-}
-
-.cmo-btn--yellow:hover {
-  background: #ffe038;
+  --btn-bg: var(--yellow);
+  --btn-fg: #000000;
+  --btn-border: #000000;
+  --btn-hover-bg: #ffe038;
+  --btn-active-bg: #e6be00;
+  --btn-shadow: 3px 3px 0 var(--ink);
 }
 
 .cmo-btn--dark {
-  background: var(--ink);
-  color: var(--paper);
-  border-color: var(--ink);
-  box-shadow: 3px 3px 0 var(--iris);
+  --btn-bg: var(--ink);
+  --btn-fg: var(--paper);
+  --btn-border: var(--ink);
+  --btn-hover-bg: #1f1f24;
+  --btn-active-bg: #2e2e36;
+  --btn-shadow: 3px 3px 0 var(--iris);
 }
 
-.cmo-btn--dark:hover {
-  opacity: 0.9;
+[data-theme="dark"] .cmo-btn--dark {
+  --btn-hover-bg: #e8e8ec;
+  --btn-active-bg: #d4d4dc;
 }
 
 .skip-link {
@@ -889,8 +891,19 @@
   padding: 4px;
 }
 
-.skip-link:hover {
+.skip-link:hover:not(:disabled) {
   color: var(--ink);
+}
+
+.skip-link:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.skip-link:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* Series 01 Collector Index Drawer */
@@ -944,14 +957,31 @@
   cursor: pointer;
 }
 
-.deck-tile.is-clickable:hover {
+.deck-tile.is-clickable:hover:not(:disabled) {
   transform: translateY(-2px);
   border-color: var(--ink);
+}
+
+.deck-tile.is-clickable:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  background: var(--press);
+}
+
+.deck-tile:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
 }
 
 .deck-tile.is-owned {
   border: 2px solid var(--iris);
   box-shadow: 3px 3px 0 var(--iris);
+}
+
+.deck-tile:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 
 .deck-tile__img {
@@ -1469,14 +1499,26 @@ body.has-ticket-overlay {
   transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 
-.ticket-overlay__close:hover {
+.ticket-overlay__close:hover:not(:disabled) {
   transform: translate(-1px, -1px);
   box-shadow: 4px 4px 0 #000000;
 }
 
-.ticket-overlay__close:active {
+.ticket-overlay__close:active:not(:disabled) {
   transform: translate(2px, 2px);
   box-shadow: 1px 1px 0 #000000;
+}
+
+.ticket-overlay__close:focus-visible {
+  outline: 2px solid #000000;
+  outline-offset: 3px;
+}
+
+.ticket-overlay__close:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 
 .ticket-overlay__inner {
@@ -1677,13 +1719,25 @@ body.has-ticket-overlay {
   box-shadow: 4px 4px 0 #fde047;
 }
 
-.ticket-btn:hover {
+.ticket-btn:hover:not(:disabled) {
   transform: translate(-1px, -1px);
 }
 
-.ticket-btn:active {
+.ticket-btn:active:not(:disabled) {
   transform: translate(2px, 2px);
   box-shadow: 1px 1px 0 #000000;
+}
+
+.ticket-btn:focus-visible {
+  outline: 2px solid #000000;
+  outline-offset: 3px;
+}
+
+.ticket-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 
 @media (max-width: 640px) {

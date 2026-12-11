@@ -2,6 +2,7 @@ import type { z } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
 import { badRequest, conflict, forbidden, notFound } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
+import { buildSeoProductCompetitors } from "@/helpers/project-seo-product-competitors";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { findSeoAnalysisExecutor } from "@/lib/seo/analysis-dispatch";
@@ -32,6 +33,7 @@ import {
   privateLandingSourceSchema,
 } from "@/schemas/seo-landing-outcomes.schema";
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
+import { listTrackedCompetitors } from "./competitors.service";
 import { withSeoActionImpact } from "./project-seo-action-impact";
 import { seoActiveCheck } from "./project-seo-analysis-concurrency";
 import { readSeoCheckSnapshot } from "./project-seo-check-snapshot";
@@ -66,6 +68,7 @@ import { seoDispatchInputs } from "./seo-crawl-next.service";
 import { loadPrivateRecommendationReviews } from "./seo-private-recommendation-reviews";
 import { privateTopicQueries } from "./seo-private-topic-queries";
 import { loadSeoReviewHistory } from "./seo-recommendation-history";
+import { loadSiteIndexLinkRows } from "./seo-site-search-console";
 import { loadSeoWorkspaceObservations } from "./seo-workspace-observations";
 
 export async function addProjectSeoPage(
@@ -446,6 +449,7 @@ export async function getProjectSeoWorkspace(
     includeActiveCheck?: boolean;
     includePrivateIndexing?: boolean;
     includePrivateReviews?: boolean;
+    includeProductCompetitors?: boolean;
     includeTaskPlans?: boolean | "shared_chat";
     includeAuditPerformance?: boolean;
     /** The caller's window length. The audit performance read brings the default one. */
@@ -498,6 +502,12 @@ export async function getProjectSeoWorkspace(
     loadSeoRankSources(actor, scope.pageIds, query),
     loadSeoBrandTerms(actor),
   ]);
+  const siteIndexRows = await loadSiteIndexLinkRows(
+    actor,
+    actionTasks,
+    observations,
+    privateMetricsAllowed && options.includePrivateIndexing !== false,
+  );
   // One snapshot for the active check, the checks and their Tasks and batches: they never disagree.
   const {
     slots,
@@ -559,10 +569,20 @@ export async function getProjectSeoWorkspace(
       ? await loadPrivateRecommendationReviews(actor, scope.pages, query)
       : undefined;
   const currentOwner = await requireSeoOwner(actor);
-  const monitorOfTask = await seoMonitorOfTasks(
-    actor.workspaceId,
-    observations.flatMap((row) => (row.sourceTaskId ? [row.sourceTaskId] : [])),
-  );
+  const linkedProjectId = currentOwner.auditId
+    ? (currentOwner.projectId ?? null)
+    : currentOwner.id;
+  const [monitorOfTask, trackedProductCompetitors] = await Promise.all([
+    seoMonitorOfTasks(
+      actor.workspaceId,
+      observations.flatMap((row) =>
+        row.sourceTaskId ? [row.sourceTaskId] : [],
+      ),
+    ),
+    options.includeProductCompetitors !== false && linkedProjectId
+      ? listTrackedCompetitors(linkedProjectId)
+      : null,
+  ]);
   const workspace = projectSeoProjection({
     project: currentOwner,
     sharing: seoSharingFor(actor),
@@ -570,7 +590,7 @@ export async function getProjectSeoWorkspace(
     scope,
     pages,
     scopes,
-    observations,
+    observations: [...observations, ...siteIndexRows],
     historyLimited,
     evidenceLimited,
     diffBaselines,
@@ -671,10 +691,24 @@ export async function getProjectSeoWorkspace(
       };
     }),
   };
+  const productCompetitors = buildSeoProductCompetitors(
+    monitored.strategy,
+    trackedProductCompetitors ?? [],
+  );
   const ranked = withSeoRankings(
-    monitored,
+    {
+      ...monitored,
+      ...(productCompetitors.length || trackedProductCompetitors
+        ? { productCompetitors }
+        : {}),
+    },
     rankSources,
     await loadSeoRankPoints(actor, seoRankKeys(monitored), query),
   );
-  return brandTerms ? { ...ranked, brandTerms } : ranked;
+  return {
+    ...ranked,
+    ...(brandTerms
+      ? { brandTerms: brandTerms.terms, brandTermsSource: brandTerms.source }
+      : {}),
+  };
 }

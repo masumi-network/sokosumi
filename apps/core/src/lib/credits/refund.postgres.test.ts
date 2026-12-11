@@ -175,9 +175,10 @@ async function load(env: Record<string, string>) {
   );
   const x402 = await import("@/services/task-x402-payment.refund");
   const { creditViewForRequest } = await import("./view");
-  const { refund, COMPENSATED_SPEND_CONSUMPTIONS_SELECT } = await import(
-    "./refund"
+  const { COMPENSATED_SPEND_CONSUMPTIONS_SELECT } = await import(
+    "@/helpers/compensating-refund"
   );
+  const { refund } = await import("./refund");
   const { networkUsesSharedSchema } = await import("@/lib/db/network-scope");
   const { serializableTransaction } = await import("@/lib/db/transaction");
   const { isPrismaTransactionConflict } = await import("@/helpers/prisma");
@@ -795,6 +796,14 @@ async function observe(
   act: () => Promise<unknown>,
 ) {
   const before = await world.rows();
+  // The call window starts strictly after every earlier row.
+  const latestBefore = Math.max(
+    0,
+    ...before.transactions.map((row) => row.createdAt.getTime()),
+  );
+  while (Date.now() <= latestBefore) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
   const call = { start: new Date(), end: new Date() };
   const { outcome, log: sentWithProbe } = await loaded.observing(async () => {
     call.start = new Date();
@@ -1555,12 +1564,22 @@ async function waiterOn(heldPid: number): Promise<string> {
   await client.connect();
   try {
     for (let tries = 0; tries < 120; tries += 1) {
-      const { rows } = await client.query<{ query: string }>(
-        `SELECT query FROM pg_stat_activity WHERE datname = current_database() AND $1::int = ANY(pg_blocking_pids(pid))`,
+      const { rows: blocked } = await client.query<{ pid: number }>(
+        `SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND $1::int = ANY(pg_blocking_pids(pid))`,
         [heldPid],
       );
-      const [row] = rows;
-      if (row) return row.query.replace(/\s+/g, " ").slice(0, 60);
+      const [waiter] = blocked;
+      if (waiter) {
+        // Read `query` in a new snapshot after `pg_blocking_pids` observed the
+        // block, so a single `pg_stat_activity` scan cannot pair the live lock
+        // wait with the previous statement.
+        const { rows } = await client.query<{ query: string }>(
+          `SELECT query FROM pg_stat_activity WHERE pid = $1::int AND state = 'active' AND wait_event_type = 'Lock' AND $2::int = ANY(pg_blocking_pids(pid))`,
+          [waiter.pid, heldPid],
+        );
+        const [row] = rows;
+        if (row) return row.query.replace(/\s+/g, " ").slice(0, 60);
+      }
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
     throw new Error("Nobody waited for the held transaction");
@@ -1881,8 +1900,11 @@ describe.runIf(enabled)(
       CASE_TIMEOUT,
     );
 
+    // Both generators are monotonic within a millisecond; 50 repeats leave margin.
+    const ORDER_REPEATS = 50;
+
     it(
-      "orders a refund before the write-off that drains it when both share a millisecond, 1000 times",
+      `orders a refund before the write-off that drains it when both share a millisecond, ${ORDER_REPEATS} times`,
       () =>
         withWorld(async (world) => {
           const payer = await world.organization("Order", "none");
@@ -1897,7 +1919,7 @@ describe.runIf(enabled)(
           const at = new Date(Date.now() + 1_000);
           vi.useFakeTimers({ toFake: ["Date"], now: at });
           try {
-            for (let n = 0; n < 1000; n += 1) {
+            for (let n = 0; n < ORDER_REPEATS; n += 1) {
               refundIds.push(
                 await loaded.payerTransaction((tx) =>
                   loaded.createCompensatingRefund(tx, {
@@ -1921,7 +1943,7 @@ describe.runIf(enabled)(
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               select: { id: true, amount: true },
             });
-          expect(rows).toHaveLength(2_000);
+          expect(rows).toHaveLength(ORDER_REPEATS * 2);
           expect(
             rows.filter((_, i) => i % 2 === 0).map((row) => row.id),
           ).toEqual(refundIds);
@@ -1984,8 +2006,8 @@ describe.runIf(enabled)(
             { take: 2 },
           );
           expect(page.rows.map((row) => [row.id, row.amount])).toEqual([
-            [rows[1_999]?.id, -CREDIT],
-            [rows[1_998]?.id, CREDIT],
+            [rows[ORDER_REPEATS * 2 - 1]?.id, -CREDIT],
+            [rows[ORDER_REPEATS * 2 - 2]?.id, CREDIT],
           ]);
         }),
       CASE_TIMEOUT,

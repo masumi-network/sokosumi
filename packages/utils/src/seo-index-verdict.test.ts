@@ -72,4 +72,35 @@ describe("audit and Search Console verdict precedence", () => {
       newerSeoAuditVerdict(pageUrl, new Date(checkedAt), [indexed]),
     ).toBeUndefined();
   });
+  it("prefers the SEO bot's inspection fields over its evidence lines", () => {
+    const pageUrl = "https://example.test/guide";
+    const assessment = {
+      pageUrl,
+      status: "review",
+      checkedAt: "2026-11-16T08:00:00Z",
+      inspection: {
+        verdict: "NEUTRAL",
+        coverageState: "Crawled - currently not indexed",
+        lastCrawlTime: "2026-11-10T08:00:00Z",
+      },
+      evidence: [
+        "Google URL Inspection: PASS; Submitted and indexed.",
+        "Google last crawled this URL at 2020-01-01T00:00:00Z.",
+      ],
+    };
+    expect(newerSeoAuditVerdict(pageUrl, undefined, [assessment])).toEqual({
+      assessment,
+      verdict: "NEUTRAL",
+      coverageState: "Crawled - currently not indexed",
+      lastCrawlTime: new Date("2026-11-10T08:00:00Z"),
+    });
+    expect(
+      newerSeoAuditVerdict(pageUrl, undefined, [
+        {
+          ...assessment,
+          inspection: { ...assessment.inspection, verdict: "MAYBE" },
+        },
+      ]),
+    ).toBeUndefined();
+  });
 });

@@ -16,6 +16,7 @@ import {
   OWNER_BENCH_CASE_IDS,
   selectEvalCases,
 } from "./eval-cases";
+import { CMO_EMAIL_SCENARIOS } from "./eval-cmo-cases";
 
 /** The tools a case checks the bot calls, or does not call. */
 function toolsCaseChecks(): Set<string> {
@@ -43,6 +44,11 @@ function toolsCaseChecks(): Set<string> {
  * case before it ships, and a tool that gains one leaves the list.
  */
 const NOT_YET_COVERED = new Set([
+  // Off for every workspace (SOKO_BOT_X402_WORKSPACE_IDS) until their
+  // ownerbench journey lands.
+  "list_x402_resources",
+  "quote_x402_resource",
+  "call_x402_resource",
   "create_project",
   "enrich_contact",
   "log_contact_interaction",
@@ -51,9 +57,7 @@ const NOT_YET_COVERED = new Set([
   "update_project",
   "update_task",
   "bulk_update_contacts",
-  "cancel_social_post",
   "delete_file",
-  "draft_email",
   "evaluate_with_jev",
   "export_contacts_to_table",
   "find_ad_targeting",
@@ -102,7 +106,6 @@ const NOT_YET_COVERED = new Set([
   "search_exa",
   "stop_background_run",
   "update_company",
-  "update_emails",
   "update_newsletter_issue",
   "update_newsletter_settings",
   "update_newsletter_subscriber",
@@ -224,6 +227,23 @@ describe("CMO chat setup", () => {
     expect(prepared(CMO_MARKETING_COUNCIL_CASE_ID)).toBe("cmo-plan");
     expect(prepared(CMO_AB_LINKEDIN_OPENINGS_CASE_ID)).toBe("cmo-ab-linkedin");
     expect(prepared(CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID)).toBe("cmo-plan");
+  });
+
+  it("asks the email cases by email in Cuso's room, on a running month", () => {
+    const emailCases = EVAL_CASES.filter((entry) => entry.area === "Email");
+    expect(emailCases.map((entry) => entry.id)).toEqual(
+      CMO_EMAIL_SCENARIOS.map((scenario) => scenario.id),
+    );
+    expect(emailCases).toHaveLength(3);
+    for (const entry of emailCases) {
+      expect(entry.suite).toBe("cmo");
+      if (entry.kind !== "scenario") throw new Error(entry.id);
+      expect(entry.prepare).toBe("cmo-weekly-review");
+      expect(entry.scenario.askedInRoomBy).toBeDefined();
+      expect(entry.scenario.viaEmail).toBe(true);
+      // Every version runs them, so cmo-v34 is compared with the ones before.
+      expect(entry.scenario.needsSkill).toBeUndefined();
+    }
   });
 
   it("covers Trend Radar, Marketing Council, A/B openings, and scoped move without altering the 18 public OwnerBench DEV journeys", () => {

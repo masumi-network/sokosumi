@@ -11,12 +11,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { useAnimationFrame } from "@/hooks/effects/use-animation-frame";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { usePrefersReducedMotion } from "@/hooks/effects/use-media-query";
 import { useResizeObserver } from "@/hooks/effects/use-resize-observer";
 import {
   applyStudioWallTransform,
   useStudioWallPaint,
 } from "@/hooks/effects/use-studio-wall-paint";
+import { usePrefersReducedMotion } from "@/hooks/use-media-query";
 import { STUDIO_EMPTY_ADS } from "./studio-empty-ads";
 import { TemplateButton } from "./studio-template-picker";
 import { STUDIO_TEMPLATES, type StudioTemplate } from "./studio-templates";

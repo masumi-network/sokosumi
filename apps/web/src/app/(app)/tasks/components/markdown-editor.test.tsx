@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MarkdownEditor } from "@/app/tasks/components/markdown-editor";
@@ -1041,5 +1042,111 @@ describe("MarkdownEditor", () => {
     const savedMarkdown = onChange.mock.calls.at(-1)?.[0] as string;
     expect(savedMarkdown).toBe("text\n> quote\n");
     expect(savedMarkdown).not.toContain("textquote");
+  });
+
+  it("shows the floating selection toolbar only in document variant, clears it when switching away and back, and detaches under Activity hide", () => {
+    const sampleRect = {
+      x: 40,
+      y: 80,
+      top: 80,
+      left: 40,
+      width: 80,
+      height: 16,
+      bottom: 96,
+      right: 120,
+      toJSON() {
+        return this;
+      },
+    } as DOMRect;
+    vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(
+      sampleRect,
+    );
+
+    const selectAll = (element: HTMLElement) => {
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+    };
+
+    const { rerender, unmount } = render(
+      <Activity mode="visible">
+        <MarkdownEditor
+          value="Hello world"
+          onChange={vi.fn()}
+          variant="document"
+        />
+      </Activity>,
+    );
+
+    expect(
+      screen.queryByRole("toolbar", { name: "Format" }),
+    ).not.toBeInTheDocument();
+
+    const editor = screen.getByRole("textbox");
+    act(() => {
+      selectAll(editor);
+    });
+    expect(screen.getByRole("toolbar", { name: "Format" })).toBeInTheDocument();
+
+    // Switching to field renders the static toolbar and drops the floating rect;
+    // switching back to document must not resurrect the old floating toolbar.
+    rerender(
+      <Activity mode="visible">
+        <MarkdownEditor
+          value="Hello world"
+          onChange={vi.fn()}
+          variant="field"
+        />
+      </Activity>,
+    );
+    rerender(
+      <Activity mode="visible">
+        <MarkdownEditor
+          value="Hello world"
+          onChange={vi.fn()}
+          variant="document"
+        />
+      </Activity>,
+    );
+    expect(
+      screen.queryByRole("toolbar", { name: "Format" }),
+    ).not.toBeInTheDocument();
+
+    // Hiding under Activity detaches document selectionchange.
+    rerender(
+      <Activity mode="hidden">
+        <MarkdownEditor
+          value="Hello world"
+          onChange={vi.fn()}
+          variant="document"
+        />
+      </Activity>,
+    );
+    act(() => {
+      selectAll(editor);
+    });
+    rerender(
+      <Activity mode="visible">
+        <MarkdownEditor
+          value="Hello world"
+          onChange={vi.fn()}
+          variant="document"
+        />
+      </Activity>,
+    );
+    expect(
+      screen.queryByRole("toolbar", { name: "Format" }),
+    ).not.toBeInTheDocument();
+
+    act(() => {
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    expect(screen.getByRole("toolbar", { name: "Format" })).toBeInTheDocument();
+
+    unmount();
+    window.getSelection()?.removeAllRanges();
   });
 });

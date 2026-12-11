@@ -92,6 +92,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw error;
     }
 
+    // awaited-publish: Revocation notice: the removed member's open tabs must drop the room
+    // awaited-publish: before this answer says the removal happened.
     await Promise.all([
       publishOrganizationExitChatRevocation(member.userId, chatRevocation),
       deliverOrganizationCalendarInvalidationsNow(

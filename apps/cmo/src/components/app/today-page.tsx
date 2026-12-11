@@ -1,17 +1,33 @@
 "use client";
 
-import type { CmoOverview } from "@sokosumi/core-client";
-import { useState } from "react";
+import type { CmoComments, CmoOverview } from "@sokosumi/core-client";
+import { lazyChunk, usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
+import { X } from "lucide-react";
+import { AnimatePresence } from "motion/react";
+import dynamic from "next/dynamic";
+import { useId, useRef, useState } from "react";
+import type {
+  LoadCommentsOptions,
+  LoadCommentsResult,
+} from "../../app/cmo-actions";
 import { AGENT_NAME } from "../../lib/agent";
 import { channelLabel, formatDay } from "../../lib/calendar";
 import { channelTone, formatName } from "../../lib/channels";
-import { type ParkedChannelSummary, parkedByChannel } from "../../lib/parked";
+import {
+  type ParkedChannelSummary,
+  parkedByChannel,
+  parkedPostsNote,
+  rollingHorizonDays,
+  upcomingEntryIds,
+  upcomingHorizonNote,
+} from "../../lib/parked";
 import {
   type LiveMonthStage,
   type MonthStatus,
   monthStatus,
   planningLine,
 } from "../../lib/production";
+import { withScopedTransition } from "../../lib/scoped-transition";
 import {
   dayIn,
   greeting,
@@ -25,10 +41,20 @@ import {
 } from "../../lib/today";
 import type { View } from "../../lib/views";
 import { ChannelIcon } from "../channel-icon";
+import { LocalStamp } from "../local-day";
 import { MonthStatusLine } from "../month-progress-status";
+import { DailyAutopilotCard } from "./daily-autopilot-card";
 import { viewIntent } from "./view-chunks";
 
 type Entry = ReturnType<typeof monthEntries>[number];
+
+// The post sheet loads on its own, so Today's chunk stays small; Today warms it.
+const entrySheet = lazyChunk(
+  dynamic(() => import("../entry-sheet").then((module) => module.EntrySheet), {
+    ssr: false,
+  }),
+  () => import("../entry-sheet").then((module) => module.EntrySheet),
+);
 
 interface TodayPageProps {
   overview: CmoOverview;
@@ -36,6 +62,10 @@ interface TodayPageProps {
   open: (view: View) => void;
   /** Opens one post of the month on the Calendar. */
   openEntry: (entryId: string) => void;
+  /** The words of a piece kept in the owner's Files, for the post sheet. */
+  loadText?: (entryId: string) => Promise<string | null>;
+  /** Paginated handled comments across all connected channels. */
+  loadComments?: (options?: LoadCommentsOptions) => Promise<LoadCommentsResult>;
   /** Starts OAuth for a parked channel (or opens Channels). */
   onConnectChannel?: (channel: string) => Promise<string | null>;
   /** Sets how an unconnected channel produces posts (manual, dismissed, parked). */
@@ -56,13 +86,21 @@ export function TodayPage({
   firstName,
   open,
   openEntry,
+  loadText,
+  loadComments,
   onConnectChannel,
   onSetChannelMode,
   now = new Date(),
 }: TodayPageProps) {
+  const [sheetId, setSheetId] = useState<string | null>(null);
+  usePreloadWhenIdle(entrySheet.preload);
   const needs = needsYou(overview);
   const entries = monthEntries(overview, now);
   const parkedChannels = parkedByChannel(overview);
+  const parkedNote = parkedPostsNote(overview);
+  const upcomingCount = upcomingEntryIds(overview).size;
+  const upcomingNote = upcomingHorizonNote(overview);
+  const horizonDays = rollingHorizonDays(overview);
   const month = monthStatus(overview);
   const media = mediaEntryIds(overview);
   const livePlanning = month?.stage === "planning";
@@ -70,6 +108,12 @@ export function TodayPage({
   const planning = livePlanning ? null : planningLine(overview.production);
   const showBar = !planning && !livePlanning && entries.length > 0;
   const today = dayIn(overview.timeZone, now);
+  // A week post opens here in the sheet; its arrows step through its day.
+  const sheet = entries.find((entry) => entry.id === sheetId) ?? null;
+  const sheetDay = sheet
+    ? entries.filter((entry) => entry.date === sheet.date)
+    : [];
+  const sheetIndex = sheet ? sheetDay.indexOf(sheet) : -1;
   return (
     <div className="today">
       <header className="today-hello">
@@ -83,7 +127,9 @@ export function TodayPage({
       {month !== null || entries.length > 0 ? (
         <section className="card today-month" aria-labelledby="today-month">
           <div className="today-section-head">
-            <h2 id="today-month">This month</h2>
+            <h2 id="today-month">
+              {upcomingCount > 0 ? `Next ${horizonDays} days` : "This month"}
+            </h2>
             <button
               type="button"
               className="button button-ghost button-small"
@@ -95,7 +141,13 @@ export function TodayPage({
           </div>
           {planning ? <p className="month-lead muted">{planning}</p> : null}
           {showBar ? (
-            <MonthBar entries={entries} media={media} month={month} />
+            <MonthBar
+              entries={entries}
+              media={media}
+              month={month}
+              parkedNote={parkedNote}
+              upcomingNote={upcomingNote}
+            />
           ) : null}
           {month ? <MonthStatusLine status={month} /> : null}
         </section>
@@ -124,7 +176,7 @@ export function TodayPage({
         <WeekStrip
           entries={entries}
           today={today}
-          openEntry={openEntry}
+          openEntry={setSheetId}
           generatingStage={
             month && month.stage !== "paused" ? month.stage : null
           }
@@ -133,6 +185,8 @@ export function TodayPage({
 
       <NeedsYouList items={needs} open={open} openEntry={openEntry} />
 
+      <DailyAutopilotCard overview={overview} open={open} />
+
       <ParkedChannelsCard
         channels={parkedChannels}
         open={open}
@@ -140,7 +194,38 @@ export function TodayPage({
         onSetChannelMode={onSetChannelMode}
       />
 
-      <CommentsList comments={overview.comments} />
+      <CommentsList
+        comments={overview.comments}
+        commentsTotal={overview.commentsTotal}
+        loadComments={loadComments}
+      />
+      <AnimatePresence>
+        {sheet ? (
+          <entrySheet.Component
+            key="sheet"
+            entry={sheet}
+            media={overview.media.find((item) => item.entryId === sheet.id)}
+            overview={overview}
+            loadText={loadText}
+            onClose={() => setSheetId(null)}
+            openIn={{
+              label: "Open in Calendar",
+              onOpen: () => openEntry(sheet.id),
+            }}
+            position={{ index: sheetIndex, total: sheetDay.length }}
+            onPrev={
+              sheetIndex > 0
+                ? () => setSheetId(sheetDay[sheetIndex - 1]?.id ?? null)
+                : undefined
+            }
+            onNext={
+              sheetIndex < sheetDay.length - 1
+                ? () => setSheetId(sheetDay[sheetIndex + 1]?.id ?? null)
+                : undefined
+            }
+          />
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }
@@ -162,7 +247,6 @@ function ParkedChannelsCard({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (channels.length === 0) return null;
-  const total = channels.reduce((sum, item) => sum + item.count, 0);
 
   async function handleConnect(channel: string) {
     if (busy) return;
@@ -200,9 +284,6 @@ function ParkedChannelsCard({
     <section className="card today-parked" aria-labelledby="today-parked">
       <div className="today-section-head">
         <h2 id="today-parked">More channels planned</h2>
-        <span className="note num">
-          {total === 1 ? "1 post" : `${total} posts`} · 0 credits used
-        </span>
       </div>
       <p className="note">
         Connect a channel whenever you are ready and {AGENT_NAME} generates its
@@ -300,59 +381,341 @@ function NeedsYouList({
   );
 }
 
-/** Comments the list shows; the daily report carries the rest. */
+/** Comments shown when collapsed; expanding loads all handled history. */
 const COMMENTS_SHOWN = 4;
+const COMMENTS_PAGE_SIZE = 50;
 
-/** What Cuso did with the latest comments: his reply, or left for the owner. */
+type CommentStatusFilter = "all" | "replied" | "owner";
+
+/** What Cuso did with handled comments: collapsed to latest 4, expandable to all channels. */
 export function CommentsList({
   comments,
+  commentsTotal,
+  loadComments,
 }: {
   comments: CmoOverview["comments"];
+  commentsTotal?: number;
+  loadComments?: (options?: LoadCommentsOptions) => Promise<LoadCommentsResult>;
 }) {
-  if (comments.length === 0) return null;
-  const replied = comments.filter(
+  const [expanded, setExpanded] = useState(false);
+  const [loaded, setLoaded] = useState<CmoComments | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<CommentStatusFilter>("all");
+  const [networkFilter, setNetworkFilter] = useState<string | null>(null);
+  const [seenStatuses, setSeenStatuses] = useState<{
+    replied: boolean;
+    owner: boolean;
+  }>({ replied: false, owner: false });
+  const requestSeqRef = useRef(0);
+
+  const totalAllTime = Math.max(commentsTotal ?? 0, comments.length);
+  if (totalAllTime === 0) return null;
+
+  const repliedInRecent = comments.filter(
     (comment) => comment.status === "replied",
   ).length;
+  const canExpand =
+    Boolean(loadComments) ||
+    comments.length > COMMENTS_SHOWN ||
+    totalAllTime > comments.length;
+
+  async function fetchPage(params: {
+    status: CommentStatusFilter;
+    network: string | null;
+    cursor?: string;
+    append: boolean;
+  }) {
+    if (!loadComments) return;
+    const seq = requestSeqRef.current + 1;
+    requestSeqRef.current = seq;
+    setError(null);
+    if (params.append) setLoadingMore(true);
+    else setLoading(true);
+    try {
+      const result = await loadComments({
+        limit: COMMENTS_PAGE_SIZE,
+        ...(params.cursor ? { cursor: params.cursor } : {}),
+        ...(params.network ? { network: params.network } : {}),
+        ...(params.status !== "all" ? { status: params.status } : {}),
+      });
+      if (requestSeqRef.current !== seq) return;
+      if (result.error || !result.data) {
+        setError(result.error ?? "Could not load comments. Try again.");
+        return;
+      }
+      const incoming = result.data;
+      if (params.status === "all" && !params.network) {
+        setSeenStatuses((prev) => ({
+          replied:
+            prev.replied ||
+            incoming.comments.some((item) => item.status === "replied"),
+          owner:
+            prev.owner ||
+            incoming.comments.some((item) => item.status === "owner"),
+        }));
+      }
+      setLoaded((previous) => {
+        if (!params.append || !previous) return incoming;
+        const existingIds = new Set(previous.comments.map((item) => item.id));
+        const merged = [
+          ...previous.comments,
+          ...incoming.comments.filter((item) => !existingIds.has(item.id)),
+        ];
+        return {
+          ...incoming,
+          comments: merged,
+        };
+      });
+    } catch {
+      if (requestSeqRef.current !== seq) return;
+      setError("Could not load comments. Try again.");
+    } finally {
+      if (requestSeqRef.current === seq) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    }
+  }
+
+  function handleExpand() {
+    setExpanded(true);
+    setStatusFilter("all");
+    setNetworkFilter(null);
+    if (loadComments) {
+      void fetchPage({ status: "all", network: null, append: false });
+    }
+  }
+
+  function handleCollapse() {
+    requestSeqRef.current += 1;
+    setExpanded(false);
+    setLoading(false);
+    setLoadingMore(false);
+    setError(null);
+    setStatusFilter("all");
+    setNetworkFilter(null);
+  }
+
+  function handleStatusChange(next: CommentStatusFilter) {
+    if (next === statusFilter) return;
+    setStatusFilter(next);
+    if (loadComments) {
+      void fetchPage({ status: next, network: networkFilter, append: false });
+    }
+  }
+
+  function handleNetworkChange(next: string | null) {
+    if (next === networkFilter) return;
+    setNetworkFilter(next);
+    if (loadComments) {
+      void fetchPage({ status: statusFilter, network: next, append: false });
+    }
+  }
+
+  function handleLoadMore() {
+    if (!loaded?.hasMore || !loaded.nextCursor || loading || loadingMore) {
+      return;
+    }
+    void fetchPage({
+      status: statusFilter,
+      network: networkFilter,
+      cursor: loaded.nextCursor,
+      append: true,
+    });
+  }
+
+  const availableNetworks = loaded
+    ? loaded.networks
+    : [...new Set(comments.map((comment) => comment.network))].sort();
+  const hasReplied =
+    seenStatuses.replied ||
+    comments.some((comment) => comment.status === "replied");
+  const hasOwner =
+    seenStatuses.owner ||
+    comments.some((comment) => comment.status === "owner");
+  const showStatusFilters =
+    expanded && ((hasReplied && hasOwner) || statusFilter !== "all");
+  const showNetworkFilters =
+    expanded && (availableNetworks.length > 1 || networkFilter !== null);
+
+  const visibleComments = !expanded
+    ? comments.slice(0, COMMENTS_SHOWN)
+    : loadComments
+      ? (loaded?.comments ?? comments)
+      : comments.filter(
+          (comment) =>
+            (statusFilter === "all" || comment.status === statusFilter) &&
+            (!networkFilter || comment.network === networkFilter),
+        );
+
+  const headerNote = !expanded
+    ? comments.length > 0
+      ? `${repliedInRecent === 1 ? "1 answered" : `${repliedInRecent} answered`} in 3 days`
+      : totalAllTime === 1
+        ? "1 handled"
+        : `${totalAllTime} handled`
+    : loaded
+      ? loaded.total === 1
+        ? "1 comment"
+        : `${loaded.total} comments`
+      : loading
+        ? "Loading comments…"
+        : visibleComments.length === 1
+          ? "1 comment"
+          : `${visibleComments.length} comments`;
+
   return (
-    <section className="today-section today-cmts" aria-labelledby="today-cmts">
+    <section
+      className="today-section today-cmts"
+      aria-labelledby="today-cmts"
+      data-expanded={expanded ? "" : undefined}
+    >
       <div className="today-section-head">
         <h2 id="today-cmts">Comments</h2>
-        <span className="note">
-          {replied === 1 ? "1 answered" : `${replied} answered`} in 3 days
-        </span>
+        <span className="note">{headerNote}</span>
+        {canExpand ? (
+          <button
+            type="button"
+            className="button button-ghost button-small"
+            aria-expanded={expanded}
+            onClick={expanded ? handleCollapse : handleExpand}
+          >
+            {expanded ? "Show less" : "See all comments"}
+          </button>
+        ) : null}
       </div>
-      <ul className="cmts">
-        {comments.slice(0, COMMENTS_SHOWN).map((comment) => (
-          <li key={comment.id} className="cmts-row">
-            <ChannelIcon channel={comment.network} size={14} />
-            <span className="cmts-text">
-              <span className="cmts-said">
-                <b>{comment.author ?? "Someone"}</b> on{" "}
-                {channelLabel(comment.network)}: {comment.text}
-              </span>
-              {comment.status === "replied" ? (
-                <span className="cmts-reply">
-                  {AGENT_NAME}: {comment.reply}
-                </span>
-              ) : (
-                <span className="cmts-reply cmts-owner">
-                  Left for you{comment.note ? `: ${comment.note}` : ""}
-                </span>
-              )}
-            </span>
-            {comment.postUrl ? (
-              <a
-                className="button button-ghost button-small"
-                href={comment.postUrl}
-                target="_blank"
-                rel="noreferrer"
+
+      {showStatusFilters || showNetworkFilters ? (
+        <div className="cmts-filters" role="group" aria-label="Filter comments">
+          {showStatusFilters ? (
+            <div className="cal-filters" role="group" aria-label="Status">
+              {(
+                [
+                  ["all", "All"],
+                  ["replied", "Answered"],
+                  ["owner", "Left for you"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="chip"
+                  aria-pressed={statusFilter === value}
+                  onClick={() => handleStatusChange(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {showNetworkFilters ? (
+            <div className="cal-filters" role="group" aria-label="Channels">
+              <button
+                type="button"
+                className="chip"
+                aria-pressed={networkFilter === null}
+                onClick={() => handleNetworkChange(null)}
               >
-                View
-              </a>
-            ) : null}
+                All channels
+              </button>
+              {availableNetworks.map((network) => (
+                <button
+                  key={network}
+                  type="button"
+                  className="chip"
+                  aria-pressed={networkFilter === network}
+                  onClick={() => handleNetworkChange(network)}
+                >
+                  <ChannelIcon channel={network} size={13} />
+                  {channelLabel(network)}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {error ? (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      <ul className="cmts" data-expanded={expanded ? "" : undefined}>
+        {visibleComments.length === 0 ? (
+          <li className="cmts-empty note">
+            {!expanded
+              ? "No comments in the last 3 days."
+              : loading
+                ? "Loading comments…"
+                : "No comments match this filter."}
           </li>
-        ))}
+        ) : (
+          visibleComments.map((comment) => (
+            <li key={comment.id} className="cmts-row">
+              <ChannelIcon channel={comment.network} size={14} />
+              <span className="cmts-text">
+                {expanded ? (
+                  <>
+                    <span className="cmts-meta">
+                      <b>{comment.author ?? "Someone"}</b>
+                      <span className="note">
+                        on {channelLabel(comment.network)}
+                      </span>
+                      <span className="note num cmts-time">
+                        <LocalStamp at={comment.handledAt} />
+                      </span>
+                    </span>
+                    <span className="cmts-said">{comment.text}</span>
+                  </>
+                ) : (
+                  <span className="cmts-said">
+                    <b>{comment.author ?? "Someone"}</b> on{" "}
+                    {channelLabel(comment.network)}: {comment.text}
+                  </span>
+                )}
+                {comment.status === "replied" ? (
+                  <span className="cmts-reply">
+                    {AGENT_NAME}: {comment.reply}
+                  </span>
+                ) : (
+                  <span className="cmts-reply cmts-owner">
+                    Left for you{comment.note ? `: ${comment.note}` : ""}
+                  </span>
+                )}
+              </span>
+              {comment.postUrl ? (
+                <a
+                  className="button button-ghost button-small"
+                  href={comment.postUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  View
+                </a>
+              ) : null}
+            </li>
+          ))
+        )}
       </ul>
+
+      {expanded && loaded?.hasMore ? (
+        <div className="cmts-more">
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            disabled={loadingMore || loading}
+            onClick={handleLoadMore}
+          >
+            {loadingMore ? "Loading…" : "Load more"}
+          </button>
+          <span className="note num">
+            Showing {visibleComments.length} of {loaded.total}
+          </span>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -363,7 +726,9 @@ const SHORT_SHOWS = 2;
 
 /**
  * Seven days, Monday first; today stands on Iris. A day counts its posts per
- * network and shows the first three; "+N more" or its date opens the rest.
+ * network and shows the first three; "+N more" or its date opens the whole
+ * day in a panel under the week, so the columns keep their size. Today's
+ * panel is open at first.
  * On a phone the week is a row of dates over the open day (today at first).
  */
 export function WeekStrip({
@@ -377,99 +742,192 @@ export function WeekStrip({
   openEntry: (entryId: string) => void;
   generatingStage?: LiveMonthStage | null;
 }) {
-  const [openDay, setOpenDay] = useState<string | null>(null);
+  // Today stands open from the start; its date or the close button folds it.
+  const [openDay, setOpenDay] = useState<string | null>(today);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const panelId = useId();
   const days = weekOf(today);
   const shownDay = openDay ?? today;
+  const postsOn = (day: string) =>
+    entries.filter((entry) => entry.date === day);
+  const emptyLabel = (day: string) =>
+    generatingStage !== null && day >= today
+      ? generatingStage === "planning"
+        ? "Being planned"
+        : "Generating…"
+      : "Nothing";
+  const pick = (next: string | null) => {
+    const from = openDay;
+    withScopedTransition(wrapRef.current, () => setOpenDay(next));
+    // Closing from the panel hands focus back to the day it showed.
+    if (next === null && from) {
+      wrapRef.current
+        ?.querySelector<HTMLButtonElement>(`[data-day="${from}"] .week-date`)
+        ?.focus();
+    }
+  };
+  const shownPosts = postsOn(shownDay);
+  const shownName = formatDay(shownDay, { weekday: "long", day: "numeric" });
   return (
-    <ol className="week" aria-label="This week">
-      {days.map((day) => {
-        const posts = entries.filter((entry) => entry.date === day);
-        const isOpen = day === openDay;
-        const isToday = day === today;
-        const shown = isOpen ? posts : posts.slice(0, DAY_SHOWS);
-        const more = posts.length - shown.length;
-        const name = formatDay(day, { weekday: "long", day: "numeric" });
-        const upcomingEmpty = generatingStage !== null && day >= today;
-        return (
-          <li
-            key={day}
-            className={isToday ? "week-day week-today" : "week-day"}
-            aria-current={isToday ? "date" : undefined}
-            data-shown={day === shownDay ? "" : undefined}
-            data-empty={posts.length === 0 ? "" : undefined}
-          >
-            <button
-              type="button"
-              className="week-date"
-              aria-expanded={isOpen}
-              aria-label={`${name}${isToday ? ", today" : ""}: ${posts.length === 1 ? "1 post" : `${posts.length} posts`}`}
-              onClick={() => setOpenDay(isOpen ? null : day)}
+    <div className="week-wrap" ref={wrapRef}>
+      <ol className="week" aria-label="This week">
+        {days.map((day) => {
+          const posts = postsOn(day);
+          const isOpen = day === openDay;
+          const isToday = day === today;
+          const shown = posts.slice(0, DAY_SHOWS);
+          const more = posts.length - shown.length;
+          const name = formatDay(day, { weekday: "long", day: "numeric" });
+          const upcomingEmpty = generatingStage !== null && day >= today;
+          return (
+            <li
+              key={day}
+              className={isToday ? "week-day week-today" : "week-day"}
+              aria-current={isToday ? "date" : undefined}
+              data-day={day}
+              data-shown={day === shownDay ? "" : undefined}
+              data-empty={posts.length === 0 ? "" : undefined}
             >
-              <span>{formatDay(day, { weekday: "short" })}</span>
-              <b className="num">{formatDay(day, { day: "numeric" })}</b>
-              {isToday ? <span className="week-label">Today</span> : null}
-              <span className="week-total num" aria-hidden="true">
-                {posts.length || ""}
-              </span>
-            </button>
-            {posts.length === 0 ? (
-              <span
-                className={
-                  upcomingEmpty
-                    ? "week-none week-generating note"
-                    : "week-none note"
-                }
+              <button
+                type="button"
+                className="week-date"
+                aria-expanded={isOpen}
+                aria-controls={isOpen ? panelId : undefined}
+                aria-label={`${name}${isToday ? ", today" : ""}: ${posts.length === 1 ? "1 post" : `${posts.length} posts`}`}
+                onClick={() => pick(isOpen ? null : day)}
               >
-                {upcomingEmpty
-                  ? generatingStage === "planning"
-                    ? "Being planned"
-                    : "Generating…"
-                  : "Nothing"}
-              </span>
-            ) : (
-              <>
-                <NetworkCounts posts={posts} />
-                <span className="week-posts">
-                  {shown.map((entry, index) => (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      // A short window shows two a day; the third gives way.
-                      className={`week-post net-${channelTone(entry.channel)}${!isOpen && index === SHORT_SHOWS ? " week-post-extra" : ""}`}
-                      {...viewIntent("calendar")}
-                      onClick={() => openEntry(entry.id)}
-                      aria-label={`${channelLabel(entry.channel)} ${formatName(entry.channel, entry.format)}${entry.time ? ` at ${entry.time}` : ""}${entry.status === "published" ? ", out" : ""}: ${entry.title}`}
-                    >
-                      <ChannelIcon channel={entry.channel} size={12} />
-                      {entry.time ? (
-                        <span className="num">{entry.time}</span>
-                      ) : null}
-                      <span className="week-post-title">{entry.title}</span>
-                    </button>
-                  ))}
+                <span>{formatDay(day, { weekday: "short" })}</span>
+                <b className="num">{formatDay(day, { day: "numeric" })}</b>
+                {isToday ? <span className="week-label">Today</span> : null}
+                <span className="week-total num" aria-hidden="true">
+                  {posts.length || ""}
                 </span>
-                {!isOpen && posts.length > SHORT_SHOWS ? (
-                  <button
-                    type="button"
-                    className={
-                      more > 0 ? "week-more" : "week-more week-more-short"
-                    }
-                    onClick={() => setOpenDay(day)}
-                  >
-                    {more > 0 ? (
-                      <span className="more-wide">+{more} more</span>
-                    ) : null}
-                    <span className="more-short">
-                      +{posts.length - SHORT_SHOWS} more
-                    </span>
-                  </button>
-                ) : null}
-              </>
-            )}
-          </li>
-        );
-      })}
-    </ol>
+              </button>
+              {posts.length === 0 ? (
+                <span
+                  className={
+                    upcomingEmpty
+                      ? "week-none week-generating note"
+                      : "week-none note"
+                  }
+                >
+                  {emptyLabel(day)}
+                </span>
+              ) : (
+                <>
+                  <NetworkCounts posts={posts} />
+                  <span className="week-posts">
+                    {shown.map((entry, index) => (
+                      <WeekPost
+                        key={entry.id}
+                        entry={entry}
+                        openEntry={openEntry}
+                        // A short window shows two a day; the third gives way.
+                        extra={index === SHORT_SHOWS}
+                      />
+                    ))}
+                  </span>
+                  {!isOpen && posts.length > SHORT_SHOWS ? (
+                    <button
+                      type="button"
+                      className={
+                        more > 0 ? "week-more" : "week-more week-more-short"
+                      }
+                      onClick={() => pick(day)}
+                    >
+                      {more > 0 ? (
+                        <span className="more-wide">+{more} more</span>
+                      ) : null}
+                      <span className="more-short">
+                        +{posts.length - SHORT_SHOWS} more
+                      </span>
+                    </button>
+                  ) : null}
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {/* The open day in full. A wide screen shows it only once a day is
+          picked; the phone always shows it under its row of dates. */}
+      <section
+        id={panelId}
+        className="week-panel"
+        aria-label={`${shownName}${shownDay === today ? ", today" : ""}`}
+        data-picked={openDay ? "" : undefined}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && openDay) pick(null);
+        }}
+      >
+        <div className="week-panel-head">
+          <h3>{shownName}</h3>
+          {shownPosts.length > 0 ? (
+            <>
+              <span className="note num">
+                {shownPosts.length === 1
+                  ? "1 post"
+                  : `${shownPosts.length} posts`}
+              </span>
+              <NetworkCounts posts={shownPosts} />
+            </>
+          ) : null}
+          <button
+            type="button"
+            className="sheet-close"
+            aria-label="Close day"
+            onClick={() => pick(null)}
+          >
+            <X size={16} />
+          </button>
+        </div>
+        {shownPosts.length === 0 ? (
+          <p
+            className={
+              emptyLabel(shownDay) === "Nothing"
+                ? "week-panel-empty week-none note"
+                : "week-panel-empty week-none week-generating note"
+            }
+          >
+            {emptyLabel(shownDay) === "Nothing"
+              ? `Nothing planned for ${formatDay(shownDay, { weekday: "long" })}.`
+              : emptyLabel(shownDay)}
+          </p>
+        ) : (
+          <ul className="week-panel-posts">
+            {shownPosts.map((entry) => (
+              <li key={entry.id}>
+                <WeekPost entry={entry} openEntry={openEntry} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/** One post of the week: its network mark, its time, its title. Opens it. */
+function WeekPost({
+  entry,
+  openEntry,
+  extra = false,
+}: {
+  entry: Entry;
+  openEntry: (entryId: string) => void;
+  extra?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={`week-post net-${channelTone(entry.channel)}${extra ? " week-post-extra" : ""}`}
+      onClick={() => openEntry(entry.id)}
+      aria-label={`${channelLabel(entry.channel)} ${formatName(entry.channel, entry.format)}${entry.time ? ` at ${entry.time}` : ""}${entry.status === "published" ? ", out" : ""}: ${entry.title}`}
+    >
+      <ChannelIcon channel={entry.channel} size={12} />
+      {entry.time ? <span className="num">{entry.time}</span> : null}
+      <span className="week-post-title">{entry.title}</span>
+    </button>
   );
 }
 
@@ -506,10 +964,14 @@ export function MonthBar({
   entries,
   media,
   month,
+  parkedNote,
+  upcomingNote,
 }: {
   entries: Entry[];
   media: ReadonlySet<string>;
   month: MonthStatus | null;
+  parkedNote?: string | null;
+  upcomingNote?: string | null;
 }) {
   const progress = monthProgress(entries, media);
   const ready = progress.total - progress.planned;
@@ -531,6 +993,7 @@ export function MonthBar({
         <span className="muted">
           of {progress.total} {progress.total === 1 ? "post" : "posts"}{" "}
           {month ? "ready" : "out"}
+          {parkedNote ? ` (${parkedNote})` : ""}
         </span>
       </p>
       <span
@@ -556,6 +1019,9 @@ export function MonthBar({
           </li>
         ))}
       </ul>
+      {upcomingNote ? (
+        <p className="note month-upcoming-note">{upcomingNote}</p>
+      ) : null}
     </div>
   );
 }

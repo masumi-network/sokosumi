@@ -7,6 +7,7 @@ import {
   seoIndexedPageSchema,
   seoUrlSchema,
 } from "./project-seo.schema";
+import { ga4PropertyIdSchema } from "./seo-page.schema";
 import { taskWorkerContextSchema } from "./task-worker-context.schema";
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
@@ -19,6 +20,15 @@ export const seoAuditSearchConsoleAccessSchema = z.object({
 });
 export const storedSeoAuditSearchConsoleSchema = z.object({
   searchConsoleAccess: seoAuditSearchConsoleAccessSchema.nullable().optional(),
+});
+/** Optional: an audit without it still runs, with no Google Analytics reads. */
+export const seoAuditAnalyticsAccessSchema = z.object({
+  propertyId: ga4PropertyIdSchema,
+  connectionVersion: hash,
+  includePropertyTotals: z.boolean().optional(),
+});
+export const storedSeoAuditAnalyticsSchema = z.object({
+  analyticsAccess: seoAuditAnalyticsAccessSchema.optional(),
 });
 
 /** A retry keeps the original Google read time for each reused page. Only Core writes these timestamps. */

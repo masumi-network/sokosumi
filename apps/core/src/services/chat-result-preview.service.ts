@@ -1396,9 +1396,17 @@ export async function hydrateChatResultSnapshots(
               snapshot.data.kind === "task_schedule"
               ? { summary: savedScheduleSummaryForUser(snapshot.data.summary) }
               : {}),
-          // A report the owner reverted says so on its card.
+          // A report hydrates live state (revert, approval, and rich cmoReport fields for older snapshots).
           ...(snapshot.data.kind === "cmo_report"
-            ? { status: current.data.status }
+            ? {
+                title: current.data.title,
+                status: current.data.status,
+                summary: current.data.summary,
+                details: current.data.details,
+                ...(current.data.cmoReport
+                  ? { cmoReport: current.data.cmoReport }
+                  : {}),
+              }
             : {}),
           // Auto tags, the project and the assignee usually land seconds
           // after the turn; the card keeps the name and status it reported.

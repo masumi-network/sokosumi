@@ -64,6 +64,7 @@ import {
   setCmoAdBudget,
   setCmoChannelProductionMode,
 } from "@/services/cmo-strategy.service";
+import { postCusoMemberMessage } from "@/services/cuso-room-message.service";
 import {
   answerMarketingStrategyQuestion,
   approveMarketingStrategy,
@@ -74,6 +75,7 @@ import {
   disconnectProjectSocialConnection,
   initiateProjectSocialConnection,
 } from "@/services/project-social-connections.service";
+import { SokoBotBusyError } from "@/services/soko-bot-control-plane.service";
 import { TrendWatchlistCapError } from "@/services/trend-watchlist.service";
 
 import {
@@ -86,7 +88,7 @@ import {
   createCmoHumanApprovalLink,
   signCmoSocialCallbackState,
 } from "./callbacks";
-import { listCmoMcpChatHistory, sendCmoMcpChatMessage } from "./chat";
+import { listCmoMcpChatHistory } from "./chat";
 import { registerCmoMcpIntelligenceSurface } from "./intelligence";
 import {
   CmoMcpRegisterError,
@@ -169,7 +171,8 @@ function errorToolResult(
 export function sanitizeCmoErrorMessage(message: string): string {
   return message
     .replace(/https?:\/\/[^\s]*sokosumi\.com[^\s]*/gi, "CMO.xyz")
-    .replace(/sokosumi/gi, "CMO.xyz");
+    .replace(/sokosumi/gi, "CMO.xyz")
+    .replace(/soko\s*bot/gi, "Cuso");
 }
 
 function mapToolError(error: unknown): CallToolResult {
@@ -192,6 +195,9 @@ function mapToolError(error: unknown): CallToolResult {
     return errorToolResult("not_found", error.message);
   }
   if (error instanceof CmoConflictError) {
+    return errorToolResult("conflict", error.message);
+  }
+  if (error instanceof SokoBotBusyError) {
     return errorToolResult("conflict", error.message);
   }
   if (error instanceof CmoError) {
@@ -1203,6 +1209,45 @@ export function createCmoMcpServer(
   );
 
   // ===========================================================================
+  // 8c2. cuso_email_asks (SOKD-706: the member's asks by email, opt-in)
+  // ===========================================================================
+  server.registerTool(
+    "cuso_email_asks",
+    {
+      title: "Read or set asks by email",
+      description:
+        "Whether Cuso also emails the signed-in member when something waits for them (a strategy to approve, posts waiting for their OK), at most 3 emails a day. Pass enabled to turn it on or off; omit it to read. Off by default. available is false while Cuso cannot send email.",
+      inputSchema: z.object({
+        projectId: z.string().uuid(),
+        enabled: z.boolean().optional(),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (args) =>
+      runTool(async () => {
+        const caller = requireOperationalCaller(context);
+        const cuso = await requireCmoMcpCuso(caller, args.projectId);
+        const { readCusoEmailAsks, setCusoEmailAsks } = await import(
+          "@/services/cuso-email-asks.service"
+        );
+        if (args.enabled !== undefined)
+          await setCusoEmailAsks(
+            { userId: caller.userId, projectId: cuso.projectId },
+            args.enabled,
+          );
+        return jsonToolResult({
+          projectId: cuso.projectId,
+          ...(await readCusoEmailAsks(caller.userId, cuso.sokoBotId)),
+        });
+      }),
+  );
+
+  // ===========================================================================
   // 8d. cuso_presenter (Phase 2: upload or clear owner selfie for talking videos)
   // ===========================================================================
   server.registerTool(
@@ -1480,7 +1525,7 @@ export function createCmoMcpServer(
     {
       title: "Send a message to Cuso",
       description:
-        "Sends a message into Cuso's shared room with delegated MCP provenance and triggers Cuso asynchronously. Cuso treats MCP chat as delegated agent conversation (it can advise, brainstorm, and answer questions, while strategy/post approvals require human approval links). Pass the returned mentionId to cuso_wait(target='chat_reply') and then read cuso_chat_history.",
+        "Sends a message into Cuso's shared room and triggers Cuso asynchronously. External MCP clients and agent tokens carry delegated MCP provenance (strategy/post approvals require human approval links); verified first-party human CLI OAuth sessions carry direct owner authority. Pass the returned mentionId to cuso_wait(target='chat_reply') and then read cuso_chat_history.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         message: z.string().trim().min(1).max(8_000),
@@ -1504,11 +1549,15 @@ export function createCmoMcpServer(
         const caller = requireOperationalCaller(context);
         const cuso = await requireCmoMcpCuso(caller, args.projectId);
         await assertCmoMcpPaidForWork(cuso);
-        const sent = await sendCmoMcpChatMessage({
-          cuso,
+        const sent = await postCusoMemberMessage({
+          sokoBotId: cuso.sokoBotId,
           userId: caller.userId,
           content: args.message,
           clientMessageId: args.clientMessageId,
+          source:
+            caller.authKind === "oauth" && caller.isFirstPartyCli === true
+              ? "cmo_cli"
+              : "mcp",
         });
         return jsonToolResult({
           projectId: cuso.projectId,

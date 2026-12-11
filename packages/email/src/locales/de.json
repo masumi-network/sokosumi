@@ -270,6 +270,14 @@
         "body": "{cusoName} für {businessName} hat noch {credits} Credits. Er pausiert, wenn sie aufgebraucht sind.",
         "nextGrant": "Seine nächsten Plan-Credits kommen am {date}.",
         "button": "Aufladen oder Plan ändern"
+      },
+      "cmoMonthReady": {
+        "subject": "CMO - {cusoName} hat deinen Beitragsmonat für {businessName} fertiggestellt",
+        "preview": "{readyCount} Beiträge sind bereit für {businessName}.",
+        "title": "Dein Beitragsmonat ist bereit",
+        "body": "{cusoName} hat {readyCount} Beiträge für {businessName} erstellt. Öffne deinen Kalender, um vor der Veröffentlichung alles zu prüfen oder anzupassen.",
+        "button": "Kalender öffnen",
+        "footer": "Du erhältst diese E-Mail, weil du in CMO.XYZ einen monatlichen Marketingplan für {businessName} freigegeben hast."
       }
     }
   },
@@ -313,6 +321,52 @@
       "button": "Aktivität ansehen",
       "linkInstructions": "Oder kopiere diese URL in deinen Browser:",
       "footer": "Du bekommst diese Nachricht einmal pro Person. Abschalten kannst du sie in den Einstellungen des Raums."
+    }
+  },
+  "cusoReply": {
+    "subjectFallback": "Deine Nachricht an Cuso",
+    "openInApp": "In {product} öffnen",
+    "footer": "Antworte auf diese E-Mail, um mit Cuso weiterzuschreiben. {product} von Sumico, Inc.",
+    "failure": {
+      "cancelled": "Die Antwort wurde abgebrochen, bevor sie fertig war.",
+      "usageLimit": "Dein Assistent hat sein Nutzungslimit erreicht. Er kann wieder antworten, sobald das Limit erhöht oder zurückgesetzt wird.",
+      "failed": "Bei uns ist etwas schiefgelaufen. Versuche es noch einmal. Wenn es weiter passiert, wende dich an den Support."
+    }
+  },
+  "cusoFixedReply": {
+    "footer": "{product} von Sumico, Inc.",
+    "chooseBusiness": {
+      "body": "Du arbeitest mit mir für mehr als ein Unternehmen. Um welches Unternehmen geht es?",
+      "after": "Antworte mit der Nummer oder dem Namen, dann beantworte ich deine Nachricht.",
+      "link": "{product} öffnen"
+    },
+    "unknownSender": {
+      "body": "Ich habe für diese Adresse kein {product}-Konto mit bestätigter E-Mail gefunden, deshalb kann ich per E-Mail noch nicht helfen. Melde dich mit dieser Adresse bei {product} an und schreib mir dann noch einmal.",
+      "link": "{product} öffnen"
+    },
+    "unverifiedMail": {
+      "body": "Ich konnte nicht prüfen, ob diese E-Mail von dir kommt, deshalb habe ich nichts unternommen. Bitte schreib mir stattdessen in {product}.",
+      "link": "{product} öffnen"
+    },
+    "noCuso": {
+      "body": "Du hast mich noch für kein Unternehmen eingestellt. Stell mich in {product} ein, dann beantworte ich auch deine E-Mails.",
+      "link": "Cuso in {product} einstellen"
+    },
+    "inviteOnly": {
+      "body": "{product} ist im Moment nur mit Einladung nutzbar. Sobald du eingeladen bist, stell mich in {product} ein, dann beantworte ich auch deine E-Mails.",
+      "link": "{product} öffnen"
+    }
+  },
+  "cusoAsk": {
+    "strategy": {
+      "subject": "Deine Strategie für {business} ist fertig",
+      "body": "Ich habe deine Strategie für {business} geschrieben. Gib sie frei, dann mache ich den Monat. Nichts geht raus, bevor du freigibst. Antworte auf diese E-Mail, wenn ich etwas ändern soll.",
+      "link": "Strategie ansehen"
+    },
+    "drafts": {
+      "subject": "{count, plural, one {# Beitrag für {business} wartet} other {# Beiträge für {business} warten}} auf dein OK",
+      "body": "{count, plural, one {# Beitrag, den ich für {business} gemacht habe, wartet} other {# Beiträge, die ich für {business} gemacht habe, warten}} auf dein OK. Nichts geht raus, bevor du freigibst. Antworte auf diese E-Mail, wenn ich etwas ändern soll.",
+      "link": "Beiträge ansehen"
     }
   }
 }

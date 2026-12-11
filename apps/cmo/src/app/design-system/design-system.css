@@ -307,9 +307,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  padding: 24px;
-  object-fit: contain;
-  object-position: 50% 100%;
+  padding: 20px;
 }
 
 .ds-r-box {
@@ -326,14 +324,13 @@
   gap: 16px;
 }
 
-.ds-scenes img {
+.ds-scenes .cuso-picture {
   width: 160px;
   height: 160px;
-  padding: 12px;
+  padding: 14px;
   border: var(--line-width) solid var(--line);
   border-radius: var(--radius);
-  background: var(--primary-hover);
-  object-fit: contain;
+  background: var(--surface);
 }
 
 /* The onboarding parts, stacked, each under a small label. */
@@ -418,13 +415,45 @@
 :root .ds-board.light .logo .logo-on-light,
 :root .ds-screen.light .logo .logo-on-light,
 :root .ds-board.dark .logo .logo-on-dark,
-:root .ds-screen.dark .logo .logo-on-dark {
+:root .ds-screen.dark .logo .logo-on-dark,
+:root .ds-board.light .cuso-picture .cuso-art-light,
+:root .ds-screen.light .cuso-picture .cuso-art-light,
+:root .ds-board.dark .cuso-picture .cuso-art-dark,
+:root .ds-screen.dark .cuso-picture .cuso-art-dark {
   display: block;
 }
 
 :root .ds-board.light .logo .logo-on-dark,
 :root .ds-screen.light .logo .logo-on-dark,
 :root .ds-board.dark .logo .logo-on-light,
-:root .ds-screen.dark .logo .logo-on-light {
+:root .ds-screen.dark .logo .logo-on-light,
+:root .ds-board.light .cuso-picture .cuso-art-dark,
+:root .ds-screen.light .cuso-picture .cuso-art-dark,
+:root .ds-board.dark .cuso-picture .cuso-art-light,
+:root .ds-screen.dark .cuso-picture .cuso-art-light {
   display: none;
+}
+
+/* On Iris and bright green discs inside dark boards/screens, keep Cuso's black ink. */
+:root .ds-board.dark .cuso-status .cuso-picture .cuso-art-dark,
+:root .ds-screen.dark .cuso-status .cuso-picture .cuso-art-dark,
+:root .ds-board.dark .ds-stage-art .cuso-art-dark,
+:root .ds-screen.dark .ds-stage-art .cuso-art-dark,
+:root .ds-board.dark .draft-done-cuso .cuso-art-dark,
+:root .ds-screen.dark .draft-done-cuso .cuso-art-dark {
+  display: none;
+}
+
+:root .ds-board.dark .cuso-status .cuso-picture .cuso-art-light,
+:root .ds-screen.dark .cuso-status .cuso-picture .cuso-art-light,
+:root .ds-board.dark .ds-stage-art .cuso-art-light,
+:root .ds-screen.dark .ds-stage-art .cuso-art-light,
+:root .ds-board.dark .draft-done-cuso .cuso-art-light,
+:root .ds-screen.dark .draft-done-cuso .cuso-art-light {
+  display: block;
+}
+
+:root .ds-board.dark :is(.cuso-status, .ds-stage-art) .cuso-video,
+:root .ds-screen.dark :is(.cuso-status, .ds-stage-art) .cuso-video {
+  filter: none;
 }

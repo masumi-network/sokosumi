@@ -1,4 +1,8 @@
 import { hasSeasonalDemandRise } from "@sokosumi/utils";
+import {
+  type SeoAuditPlan,
+  seoAuditPlanSchema,
+} from "@/schemas/seo-audit-plan.schema";
 import type { SeoReportPlanCandidate as Candidate } from "@/schemas/seo-report-plan.schema";
 import {
   publicDecisionAction,
@@ -58,6 +62,51 @@ const endOfMonth = (period: string) =>
     .toISOString()
     .slice(0, 10);
 
+// The candidate kind of a worker plan step: the Web groups fixes apart from content, tests and measurements.
+const stepCandidateKind: Record<
+  NonNullable<SeoAuditPlan["steps"][number]["kind"]>,
+  Candidate["kind"]
+> = {
+  access: "access",
+  fix: "repair",
+  content: "content",
+  links: "internal_link",
+  offsite: "experiment",
+  measure: "experiment",
+};
+
+/**
+ * A focused result's plan as the SEO worker wrote it (seo-bot focusedRecommendation): its steps in its order, the lead
+ * first, on the pages in view. Each step shows the evidence of the findings its action cites.
+ */
+function workerPlanCandidates(
+  data: PublicSeoPayload,
+  plan: SeoAuditPlan,
+  reportPage: (url: string) => boolean,
+): Candidate[] {
+  const findings = new Map(data.findings.map((row) => [row.id, row]));
+  return plan.steps.flatMap((step) => {
+    if (!step.pageUrl || !reportPage(step.pageUrl)) return [];
+    const actionId = step.actionIds[0];
+    const action = data.actions.find((row) => row.id === actionId);
+    const evidence = (action?.findingIds ?? []).flatMap(
+      (id) => findings.get(id)?.evidence ?? [],
+    );
+    return [
+      {
+        kind: stepCandidateKind[step.kind ?? "fix"],
+        pageUrl: step.pageUrl,
+        title: step.action,
+        reason: step.why,
+        evidence: [...new Set(evidence)].slice(0, evidenceLimit),
+        nextCheck: step.nextCheck,
+        ...(action && { actionId: action.id }),
+        ...(step.queries?.length && { queries: step.queries }),
+      },
+    ];
+  });
+}
+
 /** Read each report before the workspace merges or retires repeated actions. */
 export function scopedReportEvidence(
   data: PublicSeoPayload,
@@ -67,6 +116,19 @@ export function scopedReportEvidence(
   const reportPages = new Set(data.pageUrls.map(auditedSeoPageKey));
   const reportPage = (url: string) =>
     inScope(url) && reportPages.has(auditedSeoPageKey(url));
+  // Only a focused result with a lever on its lead stores a plan (readAuditPlan); a full audit's plan is its auditPlan.
+  const workerPlan =
+    data.kind !== "audit_full" ? seoAuditPlanSchema.safeParse(data.plan) : null;
+  if (workerPlan?.success)
+    return {
+      ...scopedPageMarketEvidence(data, selected),
+      planCandidates: workerPlanCandidates(data, workerPlan.data, reportPage),
+      planOrder: "worker" as const,
+      planSignals: reportPlanSignals(data, reportPage),
+      // A focused result has no audit plan of its own: its plan is the candidates above.
+      auditPlan: undefined,
+    };
+  // Legacy: reports from before seo-bot recommendedPlan (masumi-network/seo-bot#675). Remove when no shown report predates it.
   const brokenDestination = (line: string) => {
     const match = /^(https?:\/\/\S+) → (404|410)$/u.exec(line);
     if (!match || !URL.canParse(match[1]!) || !inScope(match[1]!)) return;

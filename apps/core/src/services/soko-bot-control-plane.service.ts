@@ -12,6 +12,7 @@ import { netType, sharedTable } from "@sokosumi/database/sql-tables";
 import {
   applyVersionCapabilities,
   CMO_PRODUCTION_TURN_PREFIX,
+  CMO_SOKO_BOT_VERSION_IDS,
   capabilitiesForClassification,
   composeSokoBotVersionNotice,
   createEmptySokoBotMemory,
@@ -73,6 +74,7 @@ import { isPersonalSokoBot, isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import {
   assertSokoBotManagement,
   authorizeSokoBotTurnAction,
+  isMemberAskedSokoBotTurn,
   memberAnswerableIntentWhere,
 } from "@/helpers/soko-bot-management";
 import {
@@ -199,6 +201,7 @@ import {
   isSystemTurnRoute,
   matchesReservedTurnMessage,
   PERSON_SCHEDULE_CAPABILITIES,
+  presetRouteAllows,
   withOwnScheduleTools,
 } from "@/lib/soko-bot/system-routes";
 import { chooseTurnModel } from "@/lib/soko-bot/turn-model";
@@ -210,6 +213,7 @@ import { ownerPrivateRoom } from "@/lib/soko-bot/x-inbox";
 import {
   LIVE_CUSO_WHERE,
   ONBOARDING_TURN_PREFIX,
+  requireNotCuso,
 } from "@/services/cmo-cuso.service";
 import { competitorChecksOnFor } from "@/services/competitors.service";
 import { STRATEGY_TURN_PREFIX } from "@/services/marketing-strategy.service";
@@ -872,6 +876,8 @@ function outOfCreditsNotice(
   if (
     !(error instanceof SokoBotBillingAccessError) ||
     error.reason === "cmo_paused" ||
+    // Not out of credits: the limit frees up within 24 hours.
+    error.reason === "daily_cap" ||
     source === "CHAT"
   )
     return undefined;
@@ -1142,7 +1148,15 @@ function storedContinuation(classification: unknown): string | null {
  */
 export async function fleetBotsToMove(
   fromVersionId?: string,
+  options?: { profile?: "cmo" | "soko_bot" },
 ): Promise<{ id: string; versionId: string | null }[]> {
+  const cmoIds = [...CMO_SOKO_BOT_VERSION_IDS];
+  const profileFilter =
+    options?.profile === "cmo"
+      ? PrismaRaw.sql`AND b."versionId" = ANY(${cmoIds}::text[])`
+      : options?.profile === "soko_bot"
+        ? PrismaRaw.sql`AND (b."versionId" IS NULL OR NOT (b."versionId" = ANY(${cmoIds}::text[])))`
+        : PrismaRaw.empty;
   return prisma.$queryRaw<{ id: string; versionId: string | null }[]>`
     SELECT b."id", b."versionId"
     FROM ${sharedTable("soko_bot")} b
@@ -1151,6 +1165,7 @@ export async function fleetBotsToMove(
         SELECT 1 FROM ${sharedTable("eval_lane")} e WHERE e."workspaceId" = b."workspaceId"
       )
       ${fromVersionId ? PrismaRaw.sql`AND b."versionId" = ${fromVersionId}` : PrismaRaw.empty}
+      ${profileFilter}
     ORDER BY b."id" ASC
   `;
 }
@@ -3664,6 +3679,7 @@ export class SokoBotControlPlane {
     const isLabRun = clientTurnId.startsWith("lab:");
     const unpromptedWork =
       !isLabRun &&
+      !input.personStarted &&
       (input.chat?.askedByBot === true ||
         input.source === "SCHEDULE" ||
         input.source === "EVENT" ||
@@ -3725,10 +3741,11 @@ export class SokoBotControlPlane {
     ).filter(
       (capability) =>
         !input.presetRoute ||
-        input.presetRoute.sandbox === true ||
-        !(SOKO_BOT_SANDBOX_CAPABILITIES as readonly string[]).includes(
-          capability,
-        ),
+        ((input.presetRoute.sandbox === true ||
+          !(SOKO_BOT_SANDBOX_CAPABILITIES as readonly string[]).includes(
+            capability,
+          )) &&
+          presetRouteAllows(input.presetRoute, capability)),
     );
     // Core keeps a planLoop version's plan and shows it to every turn of the
     // request, so each of them can update it, with or without a sandbox.
@@ -3876,6 +3893,7 @@ export class SokoBotControlPlane {
         : {}),
       extraHints: accountQuestion ? [accountQuestionHint(accountQuestion)] : [],
       capturedPreference,
+      ...(input.chat?.viaEmail ? { viaEmail: true } : {}),
       turnMessage: input.chat?.said ?? input.chat?.classifyMessage ?? message,
       previousReply:
         previousTurn?.status === "COMPLETED" ? previousTurn.finalAnswer : null,
@@ -5290,6 +5308,9 @@ export class SokoBotControlPlane {
         : await authorizeSokoBotTurnAction(caller, turn, turn.sokoBot))
     )
       throw new SokoBotNotFoundError("Active turn not found");
+    // A member's chat with Cuso stays cancellable; his other runs are CMO's (ADR 0066).
+    if (typeof caller === "string" && !isMemberAskedSokoBotTurn(turn))
+      await requireNotCuso(turn.sokoBotId, turn.sokoBot.workspaceId);
     if (!["STARTING", "RUNNING", "CANCEL_REQUESTED"].includes(turn.status)) {
       return;
     }
@@ -5444,6 +5465,15 @@ export class SokoBotControlPlane {
       );
     }
     const target = await resolveSokoBotVersion(input.toVersionId);
+    const targetIsCmo = target.profile === "cmo";
+    if (input.fromVersionId) {
+      const fromIsCmo = CMO_SOKO_BOT_VERSION_IDS.includes(input.fromVersionId);
+      if (fromIsCmo !== targetIsCmo) {
+        throw new SokoBotValidationError(
+          `Cannot bulk-migrate ${input.fromVersionId} onto ${input.toVersionId} across CMO and Soko Bot profiles`,
+        );
+      }
+    }
     const notice = composeSokoBotVersionNotice(target);
     const euPinned = new Map<string | null, boolean>();
     // Moving a bot off EU-pinned inference changes where its owner's data is
@@ -5462,7 +5492,9 @@ export class SokoBotControlPlane {
       }
       return pinned;
     };
-    const bots = await fleetBotsToMove(input.fromVersionId);
+    const bots = await fleetBotsToMove(input.fromVersionId, {
+      profile: targetIsCmo ? "cmo" : "soko_bot",
+    });
     // One base per run, not one supplied by the caller. A caller-supplied id
     // would make a retry replay each bot's recorded outcome, which is exactly
     // backwards: the bots worth retrying are the ones that failed.

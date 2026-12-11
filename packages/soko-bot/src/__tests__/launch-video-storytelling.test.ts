@@ -40,7 +40,12 @@ const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 describe("launchVideoStorytelling opt-in flag, upgraded launch video skill, and viral-storytelling playbook", () => {
   it("stays omitted on every frozen version (enabled only on cmo-v30) and keeps cmo-v29 and v40 unchanged", () => {
     for (const version of ALL_VERSIONS) {
-      const enabled = version.id === "cmo-v30" || version.id === "cmo-v31";
+      const enabled =
+        version.id === "cmo-v30" ||
+        version.id === "cmo-v31" ||
+        version.id === "cmo-v32" ||
+        version.id === "cmo-v33" ||
+        version.id === "cmo-v34";
       expect(version.launchVideoStorytelling, version.id).toBe(
         enabled ? true : undefined,
       );

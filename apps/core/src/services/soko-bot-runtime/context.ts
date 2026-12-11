@@ -119,7 +119,8 @@ export async function getInstalledSkills(
 
 /**
  * What a turn is, for the skills it preloads: a Cuso turn's kind from the
- * context organizer, a Soko Bot turn's route and where it came from.
+ * context organizer, a Soko Bot turn's route and where it came from, and
+ * `email` for a message that was emailed.
  */
 export function skillOccasions(
   turn: {
@@ -129,20 +130,24 @@ export function skillOccasions(
   },
   packet: unknown,
 ): string[] {
-  const kind = (
-    packet as {
-      workspace?: { marketing?: { organizer?: { kind?: string } } | null };
-    } | null
-  )?.workspace?.marketing?.organizer?.kind;
-  if (kind)
-    return turn.clientTurnId?.startsWith(ONBOARDING_TURN_PREFIX)
+  const fields = packet as {
+    workspace?: { marketing?: { organizer?: { kind?: string } } | null };
+    trigger?: { channel?: string };
+  } | null;
+  const kind = fields?.workspace?.marketing?.organizer?.kind;
+  const occasions = kind
+    ? turn.clientTurnId?.startsWith(ONBOARDING_TURN_PREFIX)
       ? [kind, "onboarding"]
-      : [kind];
-  return [
-    ...(turn.route ? [turn.route] : []),
-    ...(turn.source === "INGEST" ? ["mail"] : []),
-    ...(turn.source === "SCHEDULE" ? ["schedule"] : []),
-  ];
+      : [kind]
+    : [
+        ...(turn.route ? [turn.route] : []),
+        ...(turn.source === "INGEST" ? ["mail"] : []),
+        ...(turn.source === "SCHEDULE" ? ["schedule"] : []),
+      ];
+  // The answer to an emailed message goes back as an email (ADR 0093).
+  return fields?.trigger?.channel === "email"
+    ? [...occasions, "email"]
+    : occasions;
 }
 
 export async function getContext(

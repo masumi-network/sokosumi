@@ -43,6 +43,7 @@ import {
   summarizeTable,
   type TriggerProbeEvidence,
   taskEventTagsGate,
+  taskHistoryAmountsGate,
   taskPaymentClaimsGate,
   triggerFiringChecks,
   triggerProbeKey,
@@ -78,6 +79,7 @@ type Phase = "before" | "after" | "rollback";
 type CatalogEntry = ReturnType<typeof publicCatalog>[number];
 type Metrics = Awaited<ReturnType<typeof metrics>>;
 
+export { renameCursorKeys } from "./keys.js";
 export { crossingKeyManifest, networkCursorKeys, taskPaymentClaimsGate };
 
 export type HistoryGate = (db: Client) => Promise<Check[]>;
@@ -676,13 +678,19 @@ function renderReport(
   expectedWayBackTables: number,
   verdictRead: boolean,
   baselineSchemas: string[] | undefined,
+  locksFile: string,
 ) {
   const all = [...foreignKeys, ...comparisons, ...gates];
   const wayBackOk = wayBackPassed(all, expectedWayBackTables);
   const pass = all.every(({ pass }) => pass) && (!reverse || wayBackOk);
   const drift = all.filter(({ pass, wayBack }) => !pass && !wayBack);
   const longest = locks
-    .toSorted((a, b) => b.last - b.first - (a.last - a.first))
+    .toSorted(
+      (a, b) =>
+        Number(b.mode === "AccessExclusiveLock") -
+          Number(a.mode === "AccessExclusiveLock") ||
+        b.last - b.first - (a.last - a.first),
+    )
     .slice(0, 10);
   const secs = (ms: number) => (ms / 1000).toFixed(3);
   const rowRead = timings.find((r) => r.name === "Read recorded rows");
@@ -727,6 +735,7 @@ function renderReport(
     ),
     "\n## Longest observed locks\n",
     "The sampler polls every 10 ms plus query time. Durations are lower bounds from first to last observation.\n",
+    `Ranked with AccessExclusiveLock first, then by duration. Full observations (${locks.length}): \`${locksFile}\`.\n`,
     table(
       ["Relation or lock type", "Mode", "State", "Observed ms", "Samples"],
       longest.map((row) => [
@@ -760,7 +769,7 @@ function renderReport(
     "- Schema-scoped default privileges of roles the mover is not a member of stay with public, are not copied, and are compared after COMMIT.",
     "- NOT CHECKED: Trigger semantics beyond firing, and application behavior beyond the selected login roles. Ticket 19 owns the replacement bodies. TRUNCATE is not probed.",
     "- NOT CHECKED: Application-level delete paths for crossing keys (covered by Core's crossing-key deletion tests). The move verifies the native crossing-key manifest, validation and zero orphans.",
-    "- NOT CHECKED: Ticket 33 share cutover, lock key changes, and ticket 18 fresh baselines and Prisma drift.",
+    "- NOT CHECKED: Ticket 18 baseline registration and three-schema Prisma drift (network-deploy, after the move). Not part of the move: the share table stays in shared (owner O1, 2026-12-06), and lock keys keep their names (ruling K-3).",
     "- NOT CHECKED: Ticket 45 restore and populated two-Network behavior, including Preprod reopening, money writes and integration flows.",
     "- NOT CHECKED: Extension-member ACLs, other database-wide objects, and production-sized lock contention.",
     ...(!foreignKeys.length
@@ -919,6 +928,7 @@ export async function rehearse(
     directory,
     reverse ? `rollback-report${attempt}.md` : "report.md",
   );
+  const locksFile = reverse ? `locks.rollback${attempt}.json` : "locks.json";
   // Reserve the report before any mutation. A retry cannot overwrite
   // earlier evidence or reverse a database without a place for its report.
   await writeFile(filename, "# Network rehearsal — incomplete\n", {
@@ -1015,6 +1025,7 @@ export async function rehearse(
             await sokoBotDelegationTagsGate(db, layouts.public),
             await sokoBotScheduleTagsGate(db, layouts.public),
             await historyJobTagsGate(db, layouts.public),
+            await taskHistoryAmountsGate(db, layouts.public),
             await sokoBotCatchUpGate(db, layouts.public),
             await orphanGate(db, crossingKeys(before)),
             await validatedKeysGate(db),
@@ -1240,6 +1251,7 @@ export async function rehearse(
             ({ kind, schema }) => kind === "table" && schema === "preprod",
           );
           gates.push(
+            await taskHistoryAmountsGate(db, layouts.split),
             await nonemptyPreprodGate(db, preprod),
             await linkNetworkCheckGate(db, "task_event_charge", "taskEvent"),
             await linkNetworkCheckGate(
@@ -1384,7 +1396,9 @@ export async function rehearse(
     recorded.length,
     verdictRead,
     baselineSchemas,
+    locksFile,
   );
+  await writeJson(join(directory, locksFile), locks);
   if (reverse) {
     await writeFile(`${filename}.final`, report + unresolvedRows, {
       mode: 0o600,

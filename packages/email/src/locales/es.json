@@ -270,6 +270,14 @@
         "body": "A {cusoName} para {businessName} le quedan {credits} créditos. Se pausa cuando se acaban.",
         "nextGrant": "Sus próximos créditos del plan llegan el {date}.",
         "button": "Recargar o cambiar de plan"
+      },
+      "cmoMonthReady": {
+        "subject": "CMO - {cusoName} terminó tu mes de publicaciones para {businessName}",
+        "preview": "{readyCount} publicaciones están listas para {businessName}.",
+        "title": "Tu mes de publicaciones está listo",
+        "body": "{cusoName} terminó de generar {readyCount} publicaciones para {businessName}. Abre tu calendario para revisar o ajustar cualquier detalle antes de que se publiquen.",
+        "button": "Abrir calendario",
+        "footer": "Recibes este correo porque aprobaste un plan mensual de marketing para {businessName} en CMO.XYZ."
       }
     }
   },
@@ -313,6 +321,52 @@
       "button": "Ver la actividad",
       "linkInstructions": "O copia y pega esta URL en tu navegador:",
       "footer": "Recibes este aviso una vez por persona. Puedes desactivarlo en los ajustes de la sala."
+    }
+  },
+  "cusoReply": {
+    "subjectFallback": "Tu mensaje a Cuso",
+    "openInApp": "Abrir en {product}",
+    "footer": "Responde a este correo para seguir hablando con Cuso. {product} de Sumico, Inc.",
+    "failure": {
+      "cancelled": "La respuesta se detuvo antes de terminar.",
+      "usageLimit": "Tu asistente alcanzó su límite de uso. Podrá responder de nuevo cuando se amplíe o se restablezca el límite.",
+      "failed": "Algo salió mal por nuestra parte. Inténtalo de nuevo. Si sigue pasando, contacta con soporte."
+    }
+  },
+  "cusoFixedReply": {
+    "footer": "{product} de Sumico, Inc.",
+    "chooseBusiness": {
+      "body": "Trabajas conmigo para más de un negocio. ¿De qué negocio se trata?",
+      "after": "Responde con su número o su nombre y contestaré tu mensaje.",
+      "link": "Abrir {product}"
+    },
+    "unknownSender": {
+      "body": "No encontré una cuenta de {product} con un correo confirmado para esta dirección, así que todavía no puedo ayudarte por correo. Inicia sesión en {product} con esta dirección y vuelve a escribirme.",
+      "link": "Abrir {product}"
+    },
+    "unverifiedMail": {
+      "body": "No pude verificar que este correo viniera de ti, así que no hice nada. Escríbeme en {product}, por favor.",
+      "link": "Abrir {product}"
+    },
+    "noCuso": {
+      "body": "Todavía no me has contratado para ningún negocio. Contrátame en {product} y también responderé tus correos.",
+      "link": "Contratar a Cuso en {product}"
+    },
+    "inviteOnly": {
+      "body": "Por ahora {product} solo funciona con invitación. Cuando te inviten, contrátame en {product} y también responderé tus correos.",
+      "link": "Abrir {product}"
+    }
+  },
+  "cusoAsk": {
+    "strategy": {
+      "subject": "Tu estrategia para {business} está lista",
+      "body": "Escribí tu estrategia para {business}. Apruébala y preparo el mes. Nada se publica hasta que la apruebes. Responde a este correo si quieres que cambie algo.",
+      "link": "Revisar estrategia"
+    },
+    "drafts": {
+      "subject": "{count, plural, one {# publicación para {business} espera} other {# publicaciones para {business} esperan}} tu OK",
+      "body": "{count, plural, one {# publicación que hice para {business} espera} other {# publicaciones que hice para {business} esperan}} tu OK. Nada se publica hasta que lo apruebes. Responde a este correo si quieres que cambie algo.",
+      "link": "Revisar publicaciones"
     }
   }
 }

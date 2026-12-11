@@ -421,6 +421,160 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
     expect(approves).toBe(false);
   });
 
+  it("grants direct owner authority (askedByBot: false) and allows ownerChatApproves for first-party CLI chat messages (source: cmo_cli)", async () => {
+    h.chatRoomMentionFindUnique.mockResolvedValueOnce({
+      id: "mention-cli-1",
+      status: "pending",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      chainDepth: 0,
+      coworkerId: null,
+      coworker: null,
+      sokoBotId: BOT_ID,
+      sokoBot: {
+        id: BOT_ID,
+        userId: null,
+        workspaceId: WORKSPACE_ID,
+        archivedAt: null,
+      },
+      responseMessageId: null,
+      responseMessage: null,
+      message: {
+        id: "msg-cli-1",
+        roomId: "room-1",
+        parentMessageId: null,
+        deletedAt: null,
+        senderUserId: USER_ID,
+        senderSokoBot: null,
+        senderCoworker: null,
+        senderUser: { id: USER_ID, name: "Founder" },
+        metadata: { source: "cmo_cli" },
+        room: {
+          id: "room-1",
+          kind: "channel",
+          name: "Cuso",
+          organizationId: "org-1",
+        },
+      },
+    });
+
+    await dispatchChatRoomMention("mention-cli-1");
+
+    expect(h.runSokoBotMentionDispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mentionId: "mention-cli-1",
+        userId: USER_ID,
+        askedByBot: false,
+      }),
+    );
+
+    h.sokoBotTurnFindUnique.mockResolvedValueOnce({
+      source: "CHAT",
+      clientTurnId: "chat:mention-cli-1",
+      parentTurnId: null,
+      chainDepth: 0,
+      requestedByUserId: USER_ID,
+      askedByUserId: USER_ID,
+      chatMention: {
+        message: {
+          metadata: { source: "cmo_cli" },
+        },
+      },
+      sokoBot: {
+        project: {
+          workspace: {
+            id: WORKSPACE_ID,
+            userId: USER_ID,
+            organizationId: null,
+          },
+        },
+      },
+    });
+
+    const approves = await ownerChatApproves({
+      id: "turn-cli-1",
+      actingUserId: USER_ID,
+    });
+    expect(approves).toBe(true);
+  });
+
+  it("runs an emailed message with direct member authority (askedByBot: false) but never lets it approve (source: email)", async () => {
+    h.chatRoomMentionFindUnique.mockResolvedValueOnce({
+      id: "mention-email-1",
+      status: "pending",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      chainDepth: 0,
+      coworkerId: null,
+      coworker: null,
+      sokoBotId: BOT_ID,
+      sokoBot: {
+        id: BOT_ID,
+        userId: null,
+        workspaceId: WORKSPACE_ID,
+        archivedAt: null,
+      },
+      responseMessageId: null,
+      responseMessage: null,
+      message: {
+        id: "msg-email-1",
+        roomId: "room-1",
+        parentMessageId: null,
+        deletedAt: null,
+        senderUserId: USER_ID,
+        senderSokoBot: null,
+        senderCoworker: null,
+        senderUser: { id: USER_ID, name: "Founder" },
+        metadata: { source: "email", email_thread_id: "thread-1" },
+        room: {
+          id: "room-1",
+          kind: "channel",
+          name: "Cuso",
+          organizationId: "org-1",
+        },
+      },
+    });
+
+    await dispatchChatRoomMention("mention-email-1");
+
+    expect(h.runSokoBotMentionDispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mentionId: "mention-email-1",
+        userId: USER_ID,
+        askedByBot: false,
+      }),
+    );
+
+    h.sokoBotTurnFindUnique.mockResolvedValueOnce({
+      source: "CHAT",
+      clientTurnId: "chat:mention-email-1",
+      parentTurnId: null,
+      chainDepth: 0,
+      requestedByUserId: USER_ID,
+      askedByUserId: USER_ID,
+      chatMention: {
+        message: {
+          metadata: { source: "email", email_thread_id: "thread-1" },
+        },
+      },
+      sokoBot: {
+        project: {
+          workspace: {
+            id: WORKSPACE_ID,
+            userId: USER_ID,
+            organizationId: null,
+          },
+        },
+      },
+    });
+
+    const approves = await ownerChatApproves({
+      id: "turn-email-1",
+      actingUserId: USER_ID,
+    });
+    expect(approves).toBe(false);
+  });
+
   it("honors turnId on cuso_wait(target='strategy') instead of returning an older strategy, and terminates cleanly when strategy work fails", async () => {
     const baseOverview = {
       cuso: {
@@ -665,6 +819,7 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
       onboardingStep: "done",
       botStatus: "IDLE",
       timeZone: "UTC",
+      emailAsks: { available: false, enabled: false },
       videoSettings: {
         music: true,
         broll: true,
@@ -704,6 +859,9 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
         level: "active",
         beyondPlan: [],
         parkedForChannel: [],
+        upcomingForHorizon: [],
+        horizonDays: 7,
+        horizonUntil: "2026-12-08",
         withoutPicture: [],
         retryAt: null,
         writerFailed: false,

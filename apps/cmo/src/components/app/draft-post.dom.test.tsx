@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act } from "react";
+import { Activity, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -178,6 +178,63 @@ describe("DraftPost", () => {
       "Connect TikTok again to post this video.",
     );
     expect(host.textContent).not.toContain("Post to TikTok");
+  });
+
+  it("falls back to error copy when reading TikTok creator rejects and preserves it across Activity hide and reveal while reloading", async () => {
+    const reload = Promise.withResolvers<{
+      creator: null;
+      error: string | null;
+    }>();
+    const tikTokCreator = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("network"))
+      .mockReturnValueOnce(reload.promise);
+    const draftActions = actions({ tikTokCreator });
+    const tiktokDraft = draft({ provider: "tiktok" });
+
+    await act(async () =>
+      root.render(
+        <Activity mode="visible">
+          <DraftPost draft={tiktokDraft} actions={draftActions} />
+        </Activity>,
+      ),
+    );
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      "TikTok could not be read. Try again.",
+    );
+    expect(host.textContent).not.toContain("Post to TikTok");
+
+    await act(async () =>
+      root.render(
+        <Activity mode="hidden">
+          <DraftPost draft={tiktokDraft} actions={draftActions} />
+        </Activity>,
+      ),
+    );
+    await act(async () =>
+      root.render(
+        <Activity mode="visible">
+          <DraftPost draft={tiktokDraft} actions={draftActions} />
+        </Activity>,
+      ),
+    );
+    // While the reveal re-read is in flight, keep showing the existing error
+    // instead of briefly flashing the loading copy.
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      "TikTok could not be read. Try again.",
+    );
+    expect(host.textContent).not.toContain("Reading your TikTok account");
+
+    await act(async () => {
+      reload.resolve({
+        creator: null,
+        error: "Connect TikTok again to post this video.",
+      });
+      await Promise.resolve();
+    });
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      "Connect TikTok again to post this video.",
+    );
   });
 
   it("says why an approval was refused and keeps the draft", async () => {

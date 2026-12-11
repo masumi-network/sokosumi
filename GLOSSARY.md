@@ -150,6 +150,10 @@ _Avoid_: Plan (in anything a person or Cuso reads; that is a CMO plan), CMO hire
 What a Project knows about the business it works for (summary, voice, audience, products, competitors, channels). Every bot in the Project reads it and any member of its Workspace edits it; Cuso drafts it while Hiring Cuso. Its look (logo, colours, fonts) is the Project's logo and DESIGN.md, not part of it.
 _Avoid_: Brand profile, business profile, brand guidelines (that is a Project's DESIGN.md), Project memory (what bots learned while working)
 
+**Email thread**:
+A first mail to or from Cuso and every reply that follows it, in both directions. In his shared room it is one top-level message with its replies, marked "by email". Nothing in it counts as approval ([ADR 0093](docs/adr/0093-cuso-answers-email-through-his-chat-room.md), [ADR 0094](docs/adr/0094-cuso-email-threads-live-in-resend-inboxes.md)).
+_Avoid_: Email conversation, inbox, mail chat, email channel (email is how it arrives, not a room)
+
 ### Tasks
 
 **Task Manager**:

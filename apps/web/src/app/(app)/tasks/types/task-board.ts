@@ -116,5 +116,7 @@ export interface TasksBoardDataState {
   columnCursorById: Record<KanbanColumnId, string | null>;
   columnHiddenById: Record<KanbanColumnId, number>;
   loadedBoardColumnByTaskId: ReadonlyMap<string, KanbanColumnId>;
+  /** Load more rows since the last new snapshot; a new snapshot clears it. */
+  loadedSinceRefreshIds?: ReadonlySet<string>;
   pendingArchiveIdsByColumn: ReadonlyMap<KanbanColumnId, readonly string[]>;
 }

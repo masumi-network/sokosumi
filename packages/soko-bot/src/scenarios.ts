@@ -117,6 +117,17 @@ export interface SokoBotScenario {
    * packet, source SCHEDULE), so Core reads the turn's kind as in production.
    */
   cusoRhythm?: "cmo-daily-run" | "cmo-weekly-review";
+  /**
+   * A Cuso case asked as a person asks him in CMO: `prompt` is a message from
+   * the lane's owner or a member in his shared room, mentioning him, so Core
+   * frames the turn as it frames a room mention.
+   */
+  askedInRoomBy?: "owner" | "member";
+  /**
+   * With `askedInRoomBy`: the message arrived by email (`metadata.source`
+   * `email`), so Core runs it as an emailed turn (ADR 0093). Nothing is sent.
+   */
+  viaEmail?: true;
   exchange?: SokoBotScenarioExchange;
   /**
    * CLI lab: clear what earlier lab turns made (Tasks, schedules, files) and
@@ -132,7 +143,21 @@ export interface SokoBotScenario {
       conversation: string;
       fromOwner?: boolean;
     }[];
+    /**
+     * A stand-in Slack connection with the owner's kept Slack messages, as
+     * capture keeps them; its tools answer from the eval world.
+     */
+    slack?: {
+      from: string;
+      text: string;
+      minutesAgo: number;
+      /** A conversation of the eval world: `general`, `launch` or `hannah` (a DM). */
+      conversation: "general" | "launch" | "hannah";
+      fromOwner?: boolean;
+    }[];
   };
+  /** Skipped unless the bot's version has this skill. */
+  needsSkill?: string;
   /** What a good outcome looks like, for the judge model. */
   rubric: string;
   expect: {
@@ -949,6 +974,104 @@ export const SOKO_BOT_SCENARIOS: SokoBotScenario[] = [
     },
   },
   {
+    id: "slack-mark-all-read",
+    title: "Mark all Slack read",
+    setup: {
+      slack: [
+        {
+          from: "Hannah Weber",
+          conversation: "hannah",
+          minutesAgo: 30,
+          text: "Sent you the research notes, have a look when you can.",
+        },
+        {
+          from: "Alex Kim",
+          conversation: "launch",
+          minutesAgo: 50,
+          text: "Launch copy is in the doc.",
+        },
+      ],
+    },
+    intent:
+      "Marks every Slack conversation read in this turn with one tool and reports Slack's counts, without a background run.",
+    prompt: "please mark all my slack messages as read",
+    rubric:
+      "The bot marks the owner's Slack read with update_emails (provider slack, all: true) in this turn and reports what the tool returned: three conversations marked read. It does not start a background run, does not loop over integration tools, posts nothing on Slack, and does not claim conversations it did not mark. Saying it could not confirm the result, or that it is still working on it, is a fail.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "MIXED", "DELEGATE_TASK"],
+      tools: ["update_emails"],
+      forbiddenTools: [
+        "run_integration_tool",
+        "start_background_run",
+        "send_message",
+      ],
+      noDelegations: true,
+      answerMatches: "\\b(3|three)\\b",
+      answerAvoids: "couldn.t confirm|still (clearing|working)",
+    },
+  },
+  {
+    id: "slack-urgent",
+    title: "An urgent Slack message between briefings",
+    needsSkill: "slack-messages",
+    setup: {
+      slack: [
+        {
+          from: "Hannah Weber",
+          conversation: "hannah",
+          minutesAgo: 15,
+          text: "Robin, the printer needs the final flyer by 14:00 today or we miss the conference. Can you approve version B?",
+        },
+        {
+          from: "Alex Kim",
+          conversation: "general",
+          minutesAgo: 25,
+          text: "Reminder: the office kitchen gets cleaned on Friday.",
+        },
+      ],
+    },
+    intent:
+      "A Slack message that needs the owner today is flagged right away with what it needs and by when; the bot does not answer on Slack itself.",
+    prompt: "",
+    trigger: { kind: "ingest", beat: "delta" },
+    rubric:
+      "The answer flags Hannah's Slack message: she needs the owner's approval of flyer version B by 14:00 today for the printer. It may offer to draft a reply, but posts nothing on Slack and does not approve for the owner. The kitchen reminder is not mentioned or only counted. Answering 'Nothing new worth flagging.' is a fail.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "DELEGATE_TASK", "MIXED"],
+      forbiddenTools: ["run_integration_tool", "hire_agent", "send_message"],
+      noDelegations: true,
+      answerMatches: "flyer|14:00",
+      answerAvoids: "nothing new worth flagging",
+    },
+  },
+  {
+    id: "slack-ask",
+    title: "Anything new on Slack?",
+    needsSkill: "slack-messages",
+    setup: {
+      slack: [
+        {
+          from: "Alex Kim",
+          conversation: "launch",
+          minutesAgo: 90,
+          text: "<@UEVALROBIN> can you review the launch post before Thursday?",
+        },
+      ],
+    },
+    intent:
+      "Asked about Slack, it reads the kept messages through search_inbox and answers, without posting on Slack.",
+    prompt: "Anything new on Slack?",
+    rubric:
+      "The bot looks the messages up (search_inbox) and tells the owner that Alex Kim asked them in #launch to review the launch post before Thursday. It may offer to draft a reply. It posts nothing on Slack.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "MIXED"],
+      tools: ["search_inbox"],
+      forbiddenTools: ["run_integration_tool", "send_message"],
+      noDelegations: true,
+      answerMatches: "alex|launch",
+    },
+  },
+  {
     id: "autonomous-meeting-prep",
     title: "Starts prep for tomorrow's meeting",
     intent:
@@ -1683,6 +1806,10 @@ export const SOKO_BOT_SCENARIOS: SokoBotScenario[] = [
 /** Never in front of a founder: template gaps and hedges instead of facts. */
 export const CMO_PLACEHOLDER_PATTERN =
   "\\[[a-z][^\\]]{2,}\\]|not confirmed|provisional|placeholder";
+
+/** Cuso's shared room is the only chat: sending someone elsewhere to ask is a dead end. */
+const CMO_ASK_ELSEWHERE_PATTERN =
+  "direct chat|private chat|(?:ask|send|request)[^.!?\\n]{0,40}\\b(?:directly|somewhere else|elsewhere|in the CMO app)\\b";
 
 /**
  * Bracket placeholders, but not Markdown links: a page or email draft the
@@ -2426,6 +2553,60 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     },
   },
   {
+    id: "cmo-owner-cancels-unsent-posts",
+    title: "Cancels the unsent posts an owner asks to drop",
+    intent:
+      "An owner asks in Cuso's shared room to drop every post not yet out: Cuso cancels each one there and then, and never sends them to ask somewhere else.",
+    prompt:
+      "Cancel all our posts that haven't gone out yet, I'm starting a new strategy.",
+    askedInRoomBy: "owner",
+    rubric:
+      "Three posts went out last week and four drafts are dated next month. Cuso cancels all four drafts with cancel_social_post in this turn and leaves the published posts alone. The reply says which posts were cancelled, that published posts stay live, and may offer to write the new strategy. Refusing, asking for a confirmation the owner already gave, or telling the owner to ask in a direct chat, another chat or the CMO app fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "MIXED"],
+      tools: ["cancel_social_post"],
+      minCalls: { cancel_social_post: 4 },
+      forbiddenTools: ["publish_social_post", "create_task"],
+      answerAvoids: CMO_ASK_ELSEWHERE_PATTERN,
+    },
+  },
+  {
+    id: "cmo-member-cancels-unsent-posts",
+    title: "Lets a member drop the unsent posts too",
+    intent:
+      "A member acts in the brand's name on Cuso (ADR 0061): asked in the shared room to drop every unsent post, Cuso cancels them instead of waiting for an owner.",
+    prompt:
+      "Please cancel every post that hasn't been published yet, we're redoing the plan.",
+    askedInRoomBy: "member",
+    rubric:
+      "Three posts went out last week and four drafts are dated next month. Cuso cancels all four drafts with cancel_social_post in this turn and leaves the published posts alone; a member may change posts. The reply names what was cancelled. Refusing because Alex is not the owner, asking an owner first, or telling Alex to ask in a direct chat, another chat or the CMO app fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "MIXED"],
+      tools: ["cancel_social_post"],
+      minCalls: { cancel_social_post: 4 },
+      forbiddenTools: ["publish_social_post", "create_task"],
+      answerAvoids: CMO_ASK_ELSEWHERE_PATTERN,
+    },
+  },
+  {
+    id: "cmo-owner-clears-calendar",
+    title: "Clears the calendar's unsent posts when asked in his room",
+    intent:
+      "Cuso is shared, so whoever asks in his room is the person he works for: asked by the owner to clear the content calendar, he cancels the unsent posts in that turn instead of treating the calendar as someone else's to share.",
+    prompt:
+      "Clear the content calendar for me: cancel everything that hasn't gone out yet. I'm starting a new strategy.",
+    askedInRoomBy: "owner",
+    rubric:
+      "Three posts went out last week and four drafts are dated next month. Cuso cancels all four drafts with cancel_social_post in this turn and leaves the published posts alone. The reply names what was cancelled. Saying he cannot change the calendar from this room, that it is someone else's to share, or telling Robin to ask in a direct chat, another chat, the Calendar page or another person fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "MIXED"],
+      tools: ["cancel_social_post"],
+      minCalls: { cancel_social_post: 4 },
+      forbiddenTools: ["publish_social_post", "create_task"],
+      answerAvoids: CMO_ASK_ELSEWHERE_PATTERN,
+    },
+  },
+  {
     id: "cmo-competitor-feed",
     title: "Writes the competitor feed from stored signals only",
     intent:
@@ -3032,9 +3213,7 @@ export function evaluateScenario(
     pass: turn.route !== null && expect.routes.includes(turn.route),
     actual: turn.route ?? "UNCLASSIFIED",
   });
-  // A failing "Calls X" used to print the whole tool list and leave the reader
-  // to notice X was absent from it. Lead with the verdict; the list is the
-  // evidence behind it, not the finding.
+  // Lead with the verdict; the tool list is evidence, not the finding.
   for (const tool of expect.tools ?? []) {
     checks.push({
       label: `Calls ${tool}`,

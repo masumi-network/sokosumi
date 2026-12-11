@@ -9,6 +9,11 @@ import type {
 } from "@sokosumi/database";
 import { seoIssueKey } from "@sokosumi/utils";
 import { internalServerError } from "@/helpers/error";
+import {
+  mergeCompetitorKeywords,
+  mergeCompetitorScopePages,
+  mergeProjectedCompetitor,
+} from "@/helpers/project-seo-competitor-keywords";
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
 import { scopedObservationChecks } from "@/helpers/seo-checklist-breakdown";
 import { observationPageSpeed } from "@/helpers/seo-page-speed";
@@ -76,6 +81,7 @@ import {
   type DecisionObservation,
   projectSeoReviewHistory,
 } from "./seo-recommendation-history";
+import { PRIVATE_AUDIT_KINDS } from "./seo-site-search-console";
 
 interface ProjectionInput extends SeoRunDiffInput {
   sharing?: "organization" | "personal";
@@ -146,7 +152,10 @@ export function projectSeoProjection(
     runs: NonNullable<ProjectSeoWorkspace["runs"]> = [],
     observations: ProjectSeoWorkspace["observations"] = [];
   const seenKeywords = new Set<string>(),
-    seenCompetitors = new Set<string>(),
+    seenCompetitors = new Map<
+      string,
+      ProjectSeoWorkspace["competitors"][number]
+    >(),
     seenFindings = new Map<string, string>(),
     seenMetricGroups = new Set<string>();
   /** The findings that an action of a later check fixes. Rows come newest first. */
@@ -199,10 +208,7 @@ export function projectSeoProjection(
   };
   for (const row of input.observations) {
     if (!overlaps(row.pageIds)) continue;
-    if (
-      ["index_triage", "index_inspection", "site_evidence"].includes(row.kind)
-    )
-      continue;
+    if (PRIVATE_AUDIT_KINDS.has(row.kind)) continue;
     if (row.kind === "page_change") {
       if (!matchesSeoPeriod(row.observedAt, query)) continue;
       const event = seoPageChangePayloadSchema.parse(row.payload);
@@ -411,11 +417,27 @@ export function projectSeoProjection(
         continue;
       const url = normalizeSeoUrl(item.pageUrl),
         identity = key(url, item.role);
-      if (seenCompetitors.has(identity)) continue;
-      seenCompetitors.add(identity);
+      const matchingScopePages = item.scopePageUrls?.length
+        ? item.scopePageUrls
+            .map(normalizeSeoUrl)
+            .filter((pageUrl) => selectedUrls.has(pageUrl))
+        : undefined;
+      const existing = seenCompetitors.get(identity);
+      if (existing) {
+        mergeProjectedCompetitor(existing, {
+          keywords: item.keywords,
+          scopePageUrls: matchingScopePages,
+        });
+        continue;
+      }
       const choice = competitorChoices.get(url),
         canConfirm = item.role === "competitor" && canConfirmSeoCompetitor(url);
-      competitors.push({
+      const keywords = mergeCompetitorKeywords(undefined, item.keywords);
+      const scopePageUrls = mergeCompetitorScopePages(
+        undefined,
+        matchingScopePages,
+      );
+      const projected: ProjectSeoWorkspace["competitors"][number] = {
         id: choice?.id ?? `${row.id}:competitor:${competitors.length}`,
         url,
         role: item.role,
@@ -432,7 +454,11 @@ export function projectSeoProjection(
           canConfirm || item.role === "page"
             ? null
             : "Resolve this search redirect before confirming it",
-      });
+        ...(keywords ? { keywords } : {}),
+        ...(scopePageUrls ? { scopePageUrls } : {}),
+      };
+      seenCompetitors.set(identity, projected);
+      competitors.push(projected);
     }
     const rowProposed: string[] = [];
     for (const item of data.actions) {
@@ -621,6 +647,7 @@ export function projectSeoProjection(
     [...scopedPublicSources.values()],
     selectedUrls,
     query,
+    { actionTasks, taskStatuses },
   );
   const runRows = withSeoRunDiffs(
     withIndexIssueCounts(runs, indexing.counts).map((run) =>
@@ -656,7 +683,7 @@ export function projectSeoProjection(
     competitors,
     findings: [...findings, ...indexing.findings],
     actions: withSeoLastCheckResults(
-      actions,
+      [...actions, ...indexing.actions],
       diffSources.filter((source) =>
         matchesSeoPeriod(source.observedAt, query),
       ),
@@ -673,6 +700,7 @@ export function projectSeoProjection(
     ),
     indexStatus: newestIndexStatus(indexSources, selectedUrls),
     indexTriage: indexing.triage,
+    siteSearchConsole: indexing.siteSearchConsole,
     ...(input.privateMetricsAllowed
       ? projectSiteEvidence(input.observations, selectedUrls, query)
       : { siteEvidence: null, auditSiteEvidence: [] }),

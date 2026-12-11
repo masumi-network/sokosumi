@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CalendarSidebarSlot } from "@/app/components/sidebar/components/calendar-sidebar-slot";
 import { WorkspaceCalendar } from "./workspace-calendar";
 
@@ -19,6 +19,7 @@ const {
   postEventMock,
   deleteEventMock,
   patchEventMock,
+  openTaskMock,
 } = vi.hoisted(() => ({
   isMobileMock: vi.fn(() => false),
   urlUpdates: [] as URLSearchParams[],
@@ -27,6 +28,7 @@ const {
   postEventMock: vi.fn(),
   deleteEventMock: vi.fn(),
   patchEventMock: vi.fn(),
+  openTaskMock: vi.fn(),
 }));
 
 vi.mock("next-intl", async () => {
@@ -35,6 +37,7 @@ vi.mock("next-intl", async () => {
   return {
     useFormatter: () => formatter,
     useLocale: () => "en",
+    useNow: () => new Date(),
     useTranslations: () =>
       Object.assign(
         (key: string, values?: Record<string, string | number>) =>
@@ -46,14 +49,14 @@ vi.mock("next-intl", async () => {
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: refreshMock }),
 }));
-vi.mock("@/hooks/effects/use-mobile", () => ({
+vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => isMobileMock(),
 }));
 vi.mock("@/lib/ably/calendar-realtime-bridge", () => ({
   CalendarRealtimeBridge: () => null,
 }));
 vi.mock("@/app/tasks/components/create-task-modal", () => ({
-  useCreateTaskModal: () => ({ handleOpenWithDefaults: vi.fn() }),
+  useCreateTaskModal: () => ({ handleOpenWithDefaults: openTaskMock }),
 }));
 vi.mock("@/lib/clients/core.browser.client", () => ({
   getBrowserCoreClient: () => ({}),
@@ -466,6 +469,81 @@ describe("WorkspaceCalendar", () => {
     expect(screen.queryByTestId("calendar-detail")).toBeNull();
     fireEvent.keyDown(document, { key: "?" });
     expect(screen.getByTestId("calendar-keys")).toBeInTheDocument();
+  });
+
+  describe("follow up", () => {
+    // Board call runs 2026-12-01 14:00–15:00 UTC.
+    function at(iso: string) {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(iso));
+    }
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("follows up a started own meeting with a private Draft prefilled from it", () => {
+      at("2026-12-02T09:00:00.000Z");
+      openTaskMock.mockClear();
+      renderCalendar("?view=week&timezone=UTC");
+      fireEvent.click(
+        screen
+          .getAllByTestId("calendar-entry")
+          .find((entry) => entry.textContent?.includes("Board call"))!,
+      );
+      fireEvent.click(
+        within(screen.getByTestId("calendar-detail")).getByRole("button", {
+          name: "detail.followUp",
+        }),
+      );
+      expect(openTaskMock).toHaveBeenCalledTimes(1);
+      const [defaults] = openTaskMock.mock.calls[0];
+      // An unscoped Calendar starts the follow-up in the Workspace, no pick needed.
+      expect(defaults.projectId).toBeNull();
+      const { name, prompt } = defaults.followUp;
+      expect(name).toBe('followUp.name {"title":"Board call"}');
+      expect(prompt).toContain('"title":"Board call"');
+      expect(prompt).toContain("detail.guests: sascha@example.com");
+      expect(prompt).toContain("detail.notes:\nQ4 numbers");
+      expect(prompt).toContain(
+        "followUp.event: https://calendar.google.com/e/2",
+      );
+      // Focus goes back to the meeting when the detail is gone.
+      const entry = screen
+        .getAllByTestId("calendar-entry")
+        .find((el) => el.textContent?.includes("Board call"));
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(defaults.returnFocus()).toBe(entry);
+    });
+
+    it("offers a follow-up from the minute the meeting starts", () => {
+      at("2026-12-01T14:00:00.000Z");
+      renderCalendar("?view=week&timezone=UTC");
+      fireEvent.click(
+        screen
+          .getAllByTestId("calendar-entry")
+          .find((entry) => entry.textContent?.includes("Board call"))!,
+      );
+      expect(
+        within(screen.getByTestId("calendar-detail")).getByRole("button", {
+          name: "detail.followUp",
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it("offers no follow-up before an own meeting has started", () => {
+      at("2026-12-01T13:59:00.000Z");
+      renderCalendar("?view=week&timezone=UTC");
+      fireEvent.click(
+        screen
+          .getAllByTestId("calendar-entry")
+          .find((entry) => entry.textContent?.includes("Board call"))!,
+      );
+      expect(
+        within(screen.getByTestId("calendar-detail")).queryByRole("button", {
+          name: "detail.followUp",
+        }),
+      ).toBeNull();
+    });
   });
 
   it("shows an own meeting with Join, Edit and a menu with Delete", async () => {

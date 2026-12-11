@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import { afterResponse } from "@/helpers/after-response";
 
 import { badRequest, forbidden, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -131,11 +132,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
 
     // After commit: every member's other tabs move the room to Archived.
-    await publishChatRoomsChanged({
-      userIds: archived.memberUserIds,
-      collections: ["active", "archived"],
-      roomId: archived.id,
-    });
+    afterResponse(() =>
+      publishChatRoomsChanged({
+        userIds: archived.memberUserIds,
+        collections: ["active", "archived"],
+        roomId: archived.id,
+      }),
+    );
 
     return ok(
       c,

@@ -349,6 +349,18 @@
             "type": "string",
             "nullable": true
           },
+          "specFormat": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "OpenApi",
+              "X402Manifest",
+              "X402Discovery",
+              "A2AAgentCard",
+              null
+            ],
+            "description": "Format of the last valid spec: OpenApi, X402Manifest (Masumi x402 resource manifest), X402Discovery (plain x402 discovery JSON such as /.well-known/x402) or A2AAgentCard. Null for Standard entries and before the first successful validation."
+          },
           "A2A": {
             "type": "object",
             "nullable": true,
@@ -461,6 +473,7 @@
           "apiBaseUrl",
           "openApiSpecUrl",
           "x402ResourcesUrl",
+          "specFormat",
           "A2A",
           "authorName",
           "authorOrganization",
@@ -536,6 +549,18 @@
           "x402ResourcesUrl": {
             "type": "string",
             "nullable": true
+          },
+          "specFormat": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "OpenApi",
+              "X402Manifest",
+              "X402Discovery",
+              "A2AAgentCard",
+              null
+            ],
+            "description": "Format of the last valid spec: OpenApi, X402Manifest (Masumi x402 resource manifest), X402Discovery (plain x402 discovery JSON such as /.well-known/x402) or A2AAgentCard. Null for Standard entries and before the first successful validation."
           },
           "authorName": {
             "type": "string",
@@ -979,6 +1004,7 @@
           "apiBaseUrl",
           "openApiSpecUrl",
           "x402ResourcesUrl",
+          "specFormat",
           "authorName",
           "authorOrganization",
           "authorContactEmail",
@@ -1271,6 +1297,17 @@
             "nullable": true,
             "format": "date-time"
           },
+          "specFormat": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "OpenApi",
+              "X402Manifest",
+              "X402Discovery",
+              "A2AAgentCard",
+              null
+            ]
+          },
           "spec": {
             "nullable": true
           }
@@ -1279,7 +1316,8 @@
           "agentIdentifier",
           "type",
           "status",
-          "specValidatedAt"
+          "specValidatedAt",
+          "specFormat"
         ]
       },
       "Capability": {
@@ -2481,6 +2519,7 @@
                       "type": "OpenApi",
                       "status": "Online",
                       "specValidatedAt": "1970-01-01T00:02:00.000Z",
+                      "specFormat": "OpenApi",
                       "spec": {
                         "openapi": "3.1.0",
                         "info": {

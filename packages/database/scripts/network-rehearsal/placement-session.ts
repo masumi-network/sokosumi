@@ -1,8 +1,18 @@
 import type { Client } from "pg";
 import { RehearsalError, sqlState } from "./catalog.js";
 import type { Destination } from "./destination.js";
-import { lockSchemas } from "./placement.js";
-import { type RecordState, readPlacement } from "./record.js";
+import { boundCounts, lockSchemas } from "./placement.js";
+import {
+  type Bindings,
+  boundPlacement,
+  lockPauseTable,
+  openStep,
+  placementLockWitness,
+  type RecordState,
+  readPlacement,
+  requirePlacementSession,
+  type Step,
+} from "./record.js";
 import { connection, disconnect } from "./runner.js";
 
 export interface Quiescence {
@@ -76,11 +86,7 @@ export async function withPlacement<T>(
     const missingLock = "Placement lock was not held through the callback.";
     const openTransaction = "Placement callback left a transaction open.";
     const witness = await db
-      .query(`SELECT FROM pg_catalog.pg_locks
-        WHERE locktype OPERATOR(pg_catalog.=) 'advisory'
-          AND database OPERATOR(pg_catalog.=) ${databaseOid} AND ${placementKey}
-          AND pid OPERATOR(pg_catalog.=) pg_catalog.pg_backend_pid()
-          AND mode OPERATOR(pg_catalog.=) 'ExclusiveLock' AND granted`)
+      .query(placementLockWitness)
       .catch((error: unknown) => {
         // ReadyForQuery can outlive its backend. An aborted transaction still answers.
         if (
@@ -100,4 +106,48 @@ export async function withPlacement<T>(
   } finally {
     await disconnect(db);
   }
+}
+
+export async function holdSchemas<T>(
+  db: Client,
+  step: Step,
+  run: () => Promise<T>,
+): Promise<T> {
+  await requirePlacementSession(db);
+  if (db.getTransactionStatus() !== "I")
+    throw new RehearsalError("Schema holder requires an idle session.");
+  await db.query("BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY");
+  try {
+    await db.query(
+      "SET LOCAL row_security = off; SET LOCAL idle_in_transaction_session_timeout = 0; SET LOCAL transaction_timeout = 0",
+    );
+    await lockSchemas(db);
+    const state = boundPlacement(await readPlacement(db, step.destination));
+    openStep(state.record, step);
+    // The virtual transaction identifies the holder even when the child ends it and opens another.
+    const xid = `SELECT virtualtransaction FROM pg_catalog.pg_locks WHERE locktype OPERATOR(pg_catalog.=) 'virtualxid'
+        AND pid OPERATOR(pg_catalog.=) pg_catalog.pg_backend_pid() AND mode OPERATOR(pg_catalog.=) 'ExclusiveLock' AND granted`;
+    const before = (await db.query(xid)).rows[0].virtualtransaction;
+    const value = await run();
+    if (
+      (await db.query(xid)).rows[0]?.virtualtransaction !== before ||
+      db.getTransactionStatus() !== "T"
+    )
+      throw new RehearsalError("Schema holder ended before the child.");
+    await lockSchemas(db, state.record.bindings.namespaces);
+    return value;
+  } finally {
+    await db.query("ROLLBACK");
+  }
+}
+
+export async function preprodPaused(
+  db: Client,
+  bindings: Pick<Bindings, "namespaces" | "membership">,
+) {
+  const locked = await lockPauseTable(db, bindings, "ACCESS SHARE");
+  const counts = await boundCounts(db, locked, {
+    where: { key: "network-pause:preprod", cursorId: "paused" },
+  });
+  return counts.length === 1 && counts[0].count === 1;
 }

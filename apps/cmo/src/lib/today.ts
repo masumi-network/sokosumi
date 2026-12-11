@@ -6,7 +6,12 @@ import {
   pieceMade,
   waitsForNetwork,
 } from "./calendar";
-import { dismissedChannelSet, isDismissedIdea, parkedEntryIds } from "./parked";
+import {
+  dismissedChannelSet,
+  isDismissedIdea,
+  parkedEntryIds,
+  upcomingEntryIds,
+} from "./parked";
 import { monthGivenUp, monthStatus, retryWhen } from "./production";
 import { isAd, strategyApproved } from "./strategy";
 import type { View } from "./views";
@@ -37,6 +42,7 @@ export function monthEntries(
   const strategy = overview.approvedStrategy ?? overview.strategy;
   const beyond = new Set(overview.production.beyondPlan);
   const parked = parkedEntryIds(overview);
+  const upcoming = upcomingEntryIds(overview);
   const dismissed = dismissedChannelSet(overview);
   const connected = connectedNetworks(overview.channels);
   const today = now.toISOString().slice(0, 10);
@@ -46,6 +52,7 @@ export function monthEntries(
         entry.status !== "skipped" &&
         !beyond.has(entry.id) &&
         !parked.has(entry.id) &&
+        !upcoming.has(entry.id) &&
         !isDismissedIdea(entry, dismissed, connected) &&
         !(entry.status === "idea" && entry.date < today),
     )
@@ -308,6 +315,9 @@ export function todayLine(overview: CmoOverview, needs: number): string {
     return `I stopped making your month at ${ready} of ${total}. My last try made nothing new, so I try the rest again ${when}.`;
   }
   if (state === "blocked") {
+    if (ready > 0 || overview.production.written > 0) {
+      return `I couldn't resume your month at ${ready} of ${total}. I keep trying every ten minutes.`;
+    }
     return "I couldn't start your month yet. I keep trying every ten minutes.";
   }
   return "Nothing needs you. Everything goes out on its day.";

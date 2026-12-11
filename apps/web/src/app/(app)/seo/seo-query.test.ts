@@ -32,10 +32,11 @@ describe("SEO URL boundary", () => {
 describe("SEO tab in the URL", () => {
   it.each([
     ["overview", "agent"],
-    ["keywords", "rankings"],
-    ["competitors", "rankings"],
-    ["pages", "actions"],
-    ["health", "actions"],
+    ["rankings", "keywords"],
+    ["keywords", "keywords"],
+    ["competitors", "competitors"],
+    ["pages", "health"],
+    ["health", "health"],
     ["traffic", "traffic"],
     ["actions", "actions"],
   ])("opens %s links on the %s tab", (value, tab) => {

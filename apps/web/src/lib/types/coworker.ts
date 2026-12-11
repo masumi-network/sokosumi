@@ -33,6 +33,8 @@ export interface CoworkerOption {
   avatarSeed?: string | null;
   description?: string;
   caption?: string;
+  /** Marketplace coworkers only: whether it works in chat, Tasks, or both. */
+  capabilities?: Coworker["capabilities"];
   vendor: Pick<Vendor, "id" | "name" | "slug" | "logos">;
   /** Sort/recommend weight — higher surfaces first. From `Coworker.priority`. */
   priority?: number;

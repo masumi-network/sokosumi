@@ -3,8 +3,10 @@ import type { Client } from "pg";
 import { qualified } from "../../catalog.js";
 import { networkCursorKeys } from "../../keys.js";
 
-export async function seedCursorKeys(db: Client) {
-  const present = networkCursorKeys.slice(0, -2);
+export async function seedCursorKeys(
+  db: Client,
+  present: readonly string[] = networkCursorKeys.slice(0, -2),
+) {
   const names = [
     ...present,
     "soko-events-v2",

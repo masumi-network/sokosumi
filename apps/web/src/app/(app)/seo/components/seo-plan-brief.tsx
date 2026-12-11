@@ -12,7 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import type {
   SeoPlanLeverSummary,
   SeoPlanMessageModel,
@@ -67,38 +67,36 @@ export function SeoPlanInsights({
   insights,
   levers = [],
   onSelectLever,
+  demand,
 }: Pick<SeoPlanMessageModel, "insights"> & {
   levers?: readonly SeoPlanLeverSummary[];
   onSelectLever?: (lever: LeverKey) => void;
+  /** The search demand behind the plan: the last signal, and the only one when the audit names none. */
+  demand?: ReactNode;
 }) {
   const ui = useTranslations("App.Seo");
   const headingId = useId();
-  if (!insights.length) return null;
+  if (!insights.length && !demand) return null;
 
   return (
     <section
       className="border-border space-y-4 border-t pt-7"
       aria-labelledby={headingId}
     >
-      <div className="space-y-1">
-        <h4
-          id={headingId}
-          className="text-foreground flex items-center gap-2 text-sm font-semibold tracking-tight"
-        >
-          <Activity
-            aria-hidden
-            className="text-muted-foreground size-4 shrink-0"
-          />
-          <span>{ui("planMessage.insights")}</span>
-        </h4>
-        <p className="text-muted-foreground text-xs leading-relaxed">
-          {ui("planMessage.insightsIntro", { count: insights.length })}
-        </p>
-      </div>
+      <h4
+        id={headingId}
+        className="text-foreground flex items-center gap-2 text-sm font-semibold tracking-tight"
+      >
+        <Activity
+          aria-hidden
+          className="text-muted-foreground size-4 shrink-0"
+        />
+        <span>{ui("planMessage.insights")}</span>
+      </h4>
       <ul
         role="list"
         aria-label={ui("planMessage.insights")}
-        className="space-y-3"
+        className="divide-border divide-y"
       >
         {insights.map((insight) => {
           const SourceIcon = Object.hasOwn(SOURCE_ICON, insight.source)
@@ -113,7 +111,7 @@ export function SeoPlanInsights({
           return (
             <li
               key={insight.fact}
-              className="bg-senary border-border min-w-0 space-y-2 rounded-xl border px-4 py-3.5 sm:px-5 sm:py-4"
+              className="min-w-0 space-y-2 py-3.5 first:pt-0 last:pb-0"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
@@ -154,6 +152,9 @@ export function SeoPlanInsights({
             </li>
           );
         })}
+        {demand ? (
+          <li className="min-w-0 py-3.5 first:pt-0 last:pb-0">{demand}</li>
+        ) : null}
       </ul>
     </section>
   );

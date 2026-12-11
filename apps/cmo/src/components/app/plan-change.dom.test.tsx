@@ -123,6 +123,7 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
           },
           trends: {
             loadWatchlist: async () => ({ watchlist: null, error: null }),
+            discoverSources: async () => ({ result: null, error: null }),
             addSource: async () => ({
               source: null,
               watchlist: null,
@@ -134,7 +135,6 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
             refresh: async () => ({ summary: null, error: null }),
           },
           connectChannel: none,
-          addMailingList: result,
           connectMeasurement: none,
           connectAds: none,
           launchAd: result,
@@ -142,6 +142,7 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
           loadAdCampaigns: async () => [],
           startOver: async () => null,
           setTimeZone: async () => null,
+          setEmailAsks: async () => null,
           markUpgradeSeen: async () => undefined,
           startTopUp: none,
           subscribe: none,

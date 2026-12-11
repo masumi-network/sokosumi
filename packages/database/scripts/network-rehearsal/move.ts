@@ -34,6 +34,7 @@ import {
   sokoBotScheduleTagsGate,
   summarizeTable,
   taskEventTagsGate,
+  taskHistoryAmountsGate,
   taskPaymentClaimsGate,
   validatedKeysGate,
 } from "./checks.js";
@@ -48,6 +49,7 @@ import {
 } from "./placement.js";
 
 import {
+  createCanonicalSchemas,
   createRecord,
   type MoveDelta,
   placementRecord,
@@ -854,6 +856,14 @@ export async function move(
         return rows;
       },
     );
+    const historyBefore = await time(
+      "Compare TASK History amounts on today's layout",
+      () => taskHistoryAmountsGate(db, layouts.public),
+    );
+    if (!historyBefore.pass)
+      throw new RehearsalError(
+        `${historyBefore.name}: ${historyBefore.detail}`,
+      );
     const objects = moveObjects(catalog);
     const clone = cloneDefinitions(catalog, await nativeKeyOrder(db));
     if (mode === "dry-run") {
@@ -871,14 +881,7 @@ export async function move(
         `Preprod: ${clone.length} DDL statements. Native key creation also locks referenced shared tables (SHARE ROW EXCLUSIVE).`,
       );
     }
-    await time("Create schemas", async () => {
-      for (const schema of ["shared", "mainnet", "preprod"]) {
-        await db.query(
-          `CREATE SCHEMA ${quote(schema)} AUTHORIZATION pg_database_owner`,
-        );
-        await db.query(`GRANT USAGE ON SCHEMA ${quote(schema)} TO PUBLIC`);
-      }
-    });
+    await time("Create schemas", () => createCanonicalSchemas(db));
     await time("Relocate objects in place", async () => {
       for (const row of objects) {
         try {
@@ -994,6 +997,14 @@ export async function move(
           failures.map(({ name, detail }) => `${name}: ${detail}`).join(" "),
         );
       }
+      const historyAfter = await time(
+        "Compare TASK History amounts on Mainnet's schema",
+        () => taskHistoryAmountsGate(db, layouts.split),
+      );
+      if (!historyAfter.pass)
+        throw new RehearsalError(
+          `${historyAfter.name}: ${historyAfter.detail}`,
+        );
       const bodies = await applyBodies(db, time, split);
       const keys = await time("Rename Network cursor keys", () =>
         renameCursorKeys(db),

@@ -282,6 +282,43 @@ export function isNonSoftwareBrand(
   );
 }
 
+/** Pages whose photos are usually staff/team headshots rather than product shots. */
+const PEOPLE_PAGE_LABEL_RE = /^(about|team|people|leadership|founders?)$/i;
+
+/** URL path or filename tokens that mark team headshots, avatars, or author portraits. */
+const PEOPLE_IMAGE_URL_RE =
+  /(?:^|[/._-])(team|staff|member|members|founder|founders|co[-_]?founder|ceo|cto|cfo|coo|cmo|author|authors|avatar|avatars|headshot|headshots|portrait|portraits|profile|profiles|speaker|speakers|advisor|advisors|leadership|people|employee|employees|testimonial[-_]?avatar)(?:$|[/._-])/i;
+
+/** Alt text cues that mark team member headshots, executive roles, or avatars. */
+const PEOPLE_IMAGE_ALT_RE =
+  /\b(team\s+member|headshot|portrait\s+of|avatar|profile\s+(?:photo|picture|pic|image)|co[- ]?founder|founder|ceo|cto|cfo|coo|chief\s+\w+\s+officer|head\s+of|vp\s+of|director\s+of|managing\s+director|advisor|author\s+(?:photo|avatar|image)|our\s+team|the\s+team|staff\s+member)\b/i;
+
+/**
+ * Whether a scraped site photo looks like a team headshot, author portrait, or
+ * avatar rather than a product or venue shot. Used both at capture time and as
+ * a guard when selecting unrequested fallback photos for existing workspaces.
+ */
+export function isCmoPeopleOrAvatarPicture(input: {
+  alt?: string | null;
+  url?: string | null;
+  pageLabel?: string | null;
+}): boolean {
+  if (input.pageLabel && PEOPLE_PAGE_LABEL_RE.test(input.pageLabel.trim())) {
+    return true;
+  }
+  if (input.url) {
+    let path = input.url;
+    try {
+      path = new URL(input.url).pathname;
+    } catch {
+      // Fall back to matching raw string when a relative path is passed.
+    }
+    if (PEOPLE_IMAGE_URL_RE.test(path)) return true;
+  }
+  if (input.alt && PEOPLE_IMAGE_ALT_RE.test(input.alt)) return true;
+  return false;
+}
+
 /**
  * The brand's own pictures from the Project's files, references for images:
  * for software brands, page screenshots and UI sections come first because
@@ -467,6 +504,68 @@ export async function readCmoResearchJson<T>(
   const data = await readJsonBlob(blob, schema);
   if (data === null) throw new Error(`Could not read Brand research/${path}`);
   return { data, updatedAt: blob.uploadedAt };
+}
+
+const researchTexts = new Map<string, string>();
+
+/**
+ * Reads plain-text/markdown files under "Brand research/<within>" matching the
+ * requested `fileIds` (already project-scoped via `listResearchFiles`).
+ * Cached per uploaded blob revision; fails open per file on network/timeout errors.
+ */
+export async function readCmoResearchTextsByFileIds(
+  projectId: string,
+  within: string,
+  fileIds: readonly string[],
+  timeoutMs = 4_500,
+): Promise<Map<string, string>> {
+  const wanted = new Set(fileIds.filter(Boolean));
+  const out = new Map<string, string>();
+  if (wanted.size === 0) return out;
+
+  const files = await listResearchFiles(projectId, within);
+  const matched = files.filter((file) => wanted.has(file.fileId));
+  if (matched.length === 0) return out;
+
+  await Promise.all(
+    matched.map(async (file) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const text = await Promise.race([
+          (async (): Promise<string | null> => {
+            const blob = await head(file.pathname);
+            const key = `${blob.url}?v=${blob.uploadedAt.getTime()}`;
+            const cached = researchTexts.get(key);
+            if (cached !== undefined) return cached;
+            // Our own Blob store: its bot check refuses the SSRF-safe fetch.
+            const response = await fetch(key, {
+              signal: AbortSignal.timeout(timeoutMs),
+            });
+            if (!response.ok) return null;
+            const body = await response.text();
+            if (researchTexts.size >= RESEARCH_BLOB_CACHE_SIZE) {
+              const oldest = researchTexts.keys().next().value;
+              if (oldest !== undefined) researchTexts.delete(oldest);
+            }
+            researchTexts.set(key, body);
+            return body;
+          })(),
+          new Promise<null>((resolve) => {
+            timer = setTimeout(() => resolve(null), timeoutMs);
+          }),
+        ]);
+        if (text !== null) {
+          out.set(file.fileId, text);
+        }
+      } catch {
+        // Fail open per blob so one slow head/fetch never blocks other pages.
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
+    }),
+  );
+
+  return out;
 }
 
 const indexes = new Map<string, BrandIndex | null>();
@@ -1246,10 +1345,16 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
         });
         if (!capture) ownPagesMissed += 1;
         return capture && (await saveOwnPage(page.label, capture))
-          ? capture
+          ? { label: page.label, capture }
           : null;
       });
-      const own = [home, ...rest];
+      const own = [
+        ...(home ? [{ label: "Home", capture: home }] : []),
+        ...rest.filter(
+          (entry): entry is { label: string; capture: PageCapture } =>
+            entry !== null,
+        ),
+      ];
       step = "phones";
       await inBatches(index.pages, async (page) => {
         if (!inTime()) return;
@@ -1281,7 +1386,16 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
       step = "pictures";
       const seen = new Set<string>();
       const candidates = own
-        .flatMap((capture) => capture?.images ?? [])
+        .flatMap(({ label, capture }) =>
+          (capture.images ?? []).filter(
+            (image) =>
+              !isCmoPeopleOrAvatarPicture({
+                alt: image.alt,
+                url: image.url,
+                pageLabel: label,
+              }),
+          ),
+        )
         .filter((image) => {
           const key = image.url.split("?")[0] ?? image.url;
           if (seen.has(key)) return false;

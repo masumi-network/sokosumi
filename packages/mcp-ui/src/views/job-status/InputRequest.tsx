@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { z } from "zod";
 import { Markdown } from "../../shell/Markdown.tsx";
 import {
@@ -103,11 +103,11 @@ export function InputRequest({
   useEffect(() => {
     onPause(paused);
     return () => onPause(false);
-  }, [paused]);
+  }, [paused, onPause]);
 
-  useEffect(() => {
+  // Loads the question once, for the Job and arguments the view mounted with.
+  const loadQuestion = useEffectEvent((isStopped: () => boolean) => {
     if (!canCall) return;
-    let stopped = false;
     app
       .callServerTool({
         name: "jobs_input_request",
@@ -119,7 +119,7 @@ export function InputRequest({
             ? undefined
             : Request.safeParse(result.structuredContent).data?.data;
           const schema = request && parseInputSchema(request.inputSchema);
-          if (stopped) return;
+          if (isStopped()) return;
           setStep(
             request && schema
               ? {
@@ -135,9 +135,13 @@ export function InputRequest({
         },
         (error: unknown) => {
           warn("jobs_input_request")(error);
-          if (!stopped) setStep({ kind: "elsewhere" });
+          if (!isStopped()) setStep({ kind: "elsewhere" });
         },
       );
+  });
+  useEffect(() => {
+    let stopped = false;
+    loadQuestion(() => stopped);
     return () => {
       stopped = true;
     };

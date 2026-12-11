@@ -10,8 +10,12 @@ import { changeIdeas } from "../../lib/change-ideas";
 import { formatMedia } from "../../lib/channels";
 import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
 import { WriteNewStrategy } from "../app/write-new-strategy";
-import { CusoVideo } from "../cuso";
+import { CusoVideo } from "../cuso-video";
 import { EntrySheet } from "../entry-sheet";
+import {
+  ShareStrategyButton,
+  type ShareStrategyResult,
+} from "../share-strategy-button";
 import { AdsChoice } from "../strategy-core";
 import { outcomeLine } from "../strategy-reveal";
 import { SubmitButton } from "../submit-button";
@@ -41,7 +45,7 @@ import {
   useAnswers,
 } from "./questions";
 import { Refusal } from "./refusal";
-import { type PlanPhase, planUnfitted } from "./step";
+import { onboardingOutOfCredits, type PlanPhase, planUnfitted } from "./step";
 import { StrategyDeck } from "./strategy-deck";
 import { GoalBlock } from "./tiles";
 
@@ -234,6 +238,8 @@ interface PlanStepProps {
   subscribe?: StartTopUp | null;
   /** Continues without a subscription, for a tester Core allows it. */
   skip?: SkipSubscription | null;
+  /** Mints a public link so the founder can share this strategy with teammates. */
+  onShare?: () => Promise<ShareStrategyResult>;
 }
 
 /**
@@ -300,7 +306,7 @@ function Planning({
     starting ||
     ((work?.kind === "strategy" || work?.kind === "research") &&
       work.status === "running");
-  const noCredits = !running && overview.billing.availableCredits <= 0;
+  const noCredits = !running && onboardingOutOfCredits(overview);
   const elapsed = useElapsed(work?.startedAt, running);
   const steps = work?.kind === "strategy" ? work.steps : [];
   const checklist = planningChecklist(
@@ -315,14 +321,14 @@ function Planning({
       <div className="ob-lead">
         {running ? (
           <CusoScene
-            scene="planning"
+            scene="writing"
             now={workNow(steps, checklist) ?? "Getting started"}
           />
         ) : (
           <CusoVideo
-            clip="point"
-            fallback="pointing"
-            alt={`${AGENT_NAME} pointing`}
+            clip="confused"
+            fallback="confused"
+            alt={`${AGENT_NAME} stopped`}
             size={176}
           />
         )}
@@ -439,6 +445,7 @@ export function PlanReview({
   topUp = null,
   subscribe = null,
   skip = null,
+  onShare,
 }: PlanReviewProps) {
   const strategy = overview.strategy as Strategy;
   const tabs = planTabs(strategy);
@@ -1041,7 +1048,7 @@ export function PlanReview({
         </div>
       </div>
 
-      {locked && !primary ? null : (
+      {locked && !primary && (!onShare || readOnly) ? null : (
         <div className="ob-bar">
           {locked ? null : (
             <button
@@ -1057,6 +1064,9 @@ export function PlanReview({
               Ask for a change
             </button>
           )}
+          {onShare && !readOnly ? (
+            <ShareStrategyButton onShare={onShare} disabled={busy} />
+          ) : null}
           {primary}
         </div>
       )}

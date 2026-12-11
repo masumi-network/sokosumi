@@ -36,6 +36,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { readinessKey } from "@/lib/agent-catalog/readiness";
 
 await vi.hoisted(async () => {
   const { useHistoricalTaskEventDatabase } = await import(
@@ -227,7 +228,7 @@ const PAY_TO = "0x1111111111111111111111111111111111111111";
 const PAYER = privateKeyToAccount(`0x${"01".repeat(32)}`);
 /** What the Agent asks: 2 USDC, at 1 credit per USDC. */
 const ASKED = 2_000_000n;
-const READINESS = { key: "x402-buy-side-readiness" };
+const READINESS = { key: readinessKey("mainnet", "x402") };
 
 const record = made();
 let app: ReturnType<typeof createCoreApp>;
@@ -255,6 +256,35 @@ const demand = () => ({
   agentId,
   paymentRequired: { x402Version: 2, accepts: [accepted] },
 });
+
+/** A payTo the Agent did not register. */
+const OTHER_PAY_TO = "0x2222222222222222222222222222222222222222";
+/**
+ * Shaped like Exa's live 402: Base USDC at one price to two payTos, the
+ * unregistered one first, once under Circle's gateway domain.
+ */
+const offeringOtherPayTo = () => ({
+  ...demand(),
+  paymentRequired: {
+    x402Version: 2,
+    accepts: [
+      { ...accepted, payTo: OTHER_PAY_TO },
+      {
+        ...accepted,
+        payTo: OTHER_PAY_TO,
+        extra: { name: "GatewayWalletBatched", version: "1" },
+      },
+      accepted,
+    ],
+  },
+});
+/** What the node was asked to sign, per call. */
+const forwarded = () =>
+  outside.payX402.mock.calls.map(
+    ([request]) =>
+      (request as { paymentRequired: { accepts: unknown } }).paymentRequired
+        .accepts,
+  );
 
 /** The node's answer with a real EIP-3009 authorization, which Core verifies. */
 async function signed() {
@@ -643,6 +673,53 @@ describe.runIf(enabled)("A Task x402 payment's charge and its link", () => {
         });
         outside.payX402.mockImplementation(signed);
         expect(await pay(taskId, body)).toBe(200);
+        await expectOneLinkedCharge(payer.id, taskId, "VERIFIED");
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "pays the registered entry of a 402 that offers another payTo on the same pair, forwards it alone, and replays the key to the stored payment",
+      async () => {
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        const body = offeringOtherPayTo();
+        outside.payX402.mockImplementation(signed);
+
+        expect(await pay(taskId, body)).toBe(200);
+        expect(await pay(taskId, body)).toBe(200);
+        expect(forwarded()).toEqual([[accepted]]);
+        await expectOneLinkedCharge(payer.id, taskId, "VERIFIED");
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "re-signs a pending payment under its key when the 402's entries for another payTo change",
+      async () => {
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        const body = offeringOtherPayTo();
+
+        outside.payX402.mockResolvedValue(lost);
+        expect(await pay(taskId, body)).toBe(502);
+        await expectOneLinkedCharge(payer.id, taskId, "PENDING");
+
+        await networkDb("mainnet").taskX402Payment.updateMany({
+          where: { taskId, status: "PENDING" },
+          data: { processingAt: new Date(Date.now() - 60 * 60_000) },
+        });
+        outside.payX402.mockImplementation(signed);
+        const [other] = body.paymentRequired.accepts;
+        const replay = {
+          ...body,
+          paymentRequired: {
+            x402Version: 2,
+            accepts: [{ ...other, amount: "1000000000" }, accepted],
+          },
+        };
+        expect(await pay(taskId, replay)).toBe(200);
+        expect(forwarded()).toEqual([[accepted], [accepted]]);
         await expectOneLinkedCharge(payer.id, taskId, "VERIFIED");
       },
       CASE_TIMEOUT,

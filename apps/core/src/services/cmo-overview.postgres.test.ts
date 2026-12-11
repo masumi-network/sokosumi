@@ -15,13 +15,16 @@ import {
 } from "@sokosumi/database/sql-tables";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { CMO_REPORT_MESSAGE_PREFIX } from "@/helpers/cmo-report-card";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import { testSchemaNames } from "@/test/split-layout";
 
 import { readCmoBillingAndPaid } from "./cmo-billing.service";
+import { listCmoChatRecords } from "./cmo-chat-records.service";
 import { findCusoOverviewForMember } from "./cmo-cuso.service";
 import { listCmoMediaJobs } from "./cmo-media-maker.service";
 import { recentHandledSocialComments } from "./cmo-overview.service";
+import { readCmoUpdatesRevision } from "./cmo-reports.service";
 import { readOverviewMarketingStrategies } from "./marketing-strategy.service";
 
 const { sharedTable } = createSqlTables(sqlTableLayoutFromEnv(process.env));
@@ -126,6 +129,7 @@ describe.skipIf(!db)("CMO overview SQL readers against PostgreSQL", () => {
     await db.socialPost.deleteMany({ where: { projectId: PROJECT } });
     await db.marketingStrategy.deleteMany({ where: { projectId: PROJECT } });
     await db.sokoBot.deleteMany({ where: { workspaceId: WORKSPACE } });
+    await db.chatRoom.deleteMany({ where: { organizationId: ORGANIZATION } });
     await db.$executeRaw`DELETE FROM ${sharedTable("project")} WHERE "workspaceId" = ${WORKSPACE}::uuid`;
     await db.$executeRaw`DELETE FROM ${sharedTable("workspace")} WHERE "id" = ${WORKSPACE}::uuid`;
     await db.$executeRaw`DELETE FROM ${sharedTable("member")} WHERE "organizationId" = ${ORGANIZATION}`;
@@ -133,6 +137,199 @@ describe.skipIf(!db)("CMO overview SQL readers against PostgreSQL", () => {
     await db.$executeRaw`DELETE FROM ${sharedTable("user")} WHERE "id" IN (${MEMBER_USER}, ${STRANGER_USER})`;
     await db.$disconnect();
     await mainnet.$disconnect();
+  });
+
+  it("finds the first finished answer per question despite a busy room", async () => {
+    if (!db) throw new Error("PostgreSQL fixture unavailable");
+
+    const vendor = await db.vendor.create({
+      data: { name: "Answer fixtures", slug: `answers-${RUN_TAG}` },
+    });
+    try {
+      const sender = await db.coworker.create({
+        data: {
+          name: "Hannah",
+          slug: `hannah-${RUN_TAG}`,
+          vendorId: vendor.id,
+        },
+      });
+      const roomIds = [randomUUID(), randomUUID()] as const;
+      await db.chatRoom.createMany({
+        data: roomIds.map((id) => ({
+          id,
+          kind: "direct",
+          directKey: id,
+          name: "Coworker answers",
+          createdByUserId: MEMBER_USER,
+        })),
+      });
+      const [busyRoom, otherRoom] = roomIds;
+      const now = Date.now();
+      const askedAt = new Date(now - 3_000);
+      const answeredAt = new Date(now - 1_000);
+      try {
+        const turn = await db.sokoBotTurn.create({
+          data: {
+            sokoBotId: botId,
+            workspaceId: WORKSPACE,
+            source: "CHAT",
+            clientTurnId: "ask-coworkers",
+            userMessage: "Ask the Coworkers",
+            capabilityNames: ["ask_coworker"],
+            deadlineAt: new Date(now + 60_000),
+          },
+        });
+        await db.sokoBotToolCall.createMany({
+          data: roomIds.map((roomId, index) => ({
+            turnId: turn.id,
+            toolCallId: `ask-${index}`,
+            capability: "ask_coworker",
+            inputHash: "fixture",
+            input: { question: "When will it ship?" },
+            result: { roomId, coworkers: [{ name: "Hannah" }] },
+            status: "COMPLETED",
+            createdAt: askedAt,
+          })),
+        });
+
+        const message = (roomId: string, content: string, createdAt: Date) => ({
+          roomId,
+          content,
+          createdAt,
+          senderCoworkerId: sender.id,
+        });
+        const [firstAnswerId, secondAnswerId] = [
+          randomUUID(),
+          randomUUID(),
+        ].sort();
+        await db.chatRoomMessage.createMany({
+          data: [
+            message(otherRoom, "Before the question", new Date(now - 4_000)),
+            message(otherRoom, "At the question", askedAt),
+            ...Array.from({ length: 250 }, () => ({
+              ...message(busyRoom, "Working on it", new Date(now - 2_000)),
+              metadata: { streaming: true },
+            })),
+            {
+              ...message(otherRoom, "Deleted answer", new Date(now - 2_000)),
+              deletedAt: answeredAt,
+            },
+            message(otherRoom, "", new Date(now - 2_000)),
+            {
+              ...message(busyRoom, "Second by id", answeredAt),
+              id: secondAnswerId,
+            },
+            {
+              ...message(busyRoom, "First by id", answeredAt),
+              id: firstAnswerId,
+            },
+            message(otherRoom, "Answer in the other room", answeredAt),
+          ],
+        });
+
+        const records = await listCmoChatRecords({
+          sokoBotId: botId,
+          projectId: PROJECT,
+          workspaceId: WORKSPACE,
+        });
+        expect(records).toHaveLength(2);
+        expect(records).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              state: "ready",
+              by: "Hannah",
+              text: "First by id",
+            }),
+            expect.objectContaining({
+              state: "ready",
+              by: "Hannah",
+              text: "Answer in the other room",
+            }),
+          ]),
+        );
+      } finally {
+        await db.chatRoom.deleteMany({ where: { id: { in: [...roomIds] } } });
+      }
+    } finally {
+      await db.coworker.deleteMany({ where: { vendorId: vendor.id } });
+      await db.vendor.delete({ where: { id: vendor.id } });
+    }
+  });
+
+  it("invalidates updates when a report attachment changes without a report rewrite", async () => {
+    if (!db) throw new Error("PostgreSQL fixture unavailable");
+
+    const turn = await db.sokoBotTurn.create({
+      data: {
+        sokoBotId: botId,
+        workspaceId: WORKSPACE,
+        source: "CHAT",
+        clientTurnId: "report-attachments",
+        userMessage: "Draft a post",
+        capabilityNames: ["create_social_post"],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const room = await db.chatRoom.create({
+      data: {
+        organizationId: ORGANIZATION,
+        createdByUserId: MEMBER_USER,
+        name: "Reports",
+        slug: "reports",
+        discoverability: "private",
+      },
+    });
+    await db.sokoBot.update({
+      where: { id: botId },
+      data: { sharedRoomId: room.id },
+    });
+    await db.chatRoomMessage.create({
+      data: {
+        roomId: room.id,
+        senderSokoBotId: botId,
+        clientMessageId: `${CMO_REPORT_MESSAGE_PREFIX}fixture`,
+        content: "Draft ready",
+        metadata: { soko_bot: { turn_id: turn.id } },
+      },
+    });
+    const post = await db.socialPost.create({
+      data: {
+        projectId: PROJECT,
+        workspaceId: WORKSPACE,
+        creatorSokoBotId: botId,
+        provider: "x",
+        text: "Initial draft",
+      },
+    });
+    const initial = await readCmoUpdatesRevision(botId, db);
+    await db.sokoBotToolCall.create({
+      data: {
+        turnId: turn.id,
+        toolCallId: "create-post",
+        capability: "create_social_post",
+        inputHash: "fixture",
+        status: "COMPLETED",
+        targetId: post.id,
+      },
+    });
+    const attached = await readCmoUpdatesRevision(botId, db);
+    expect(attached).not.toBe(initial);
+
+    await db.socialPost.update({
+      where: { id: post.id },
+      data: { text: "Edited draft", revision: { increment: 1 } },
+    });
+    const edited = await readCmoUpdatesRevision(botId, db);
+    expect(edited).not.toBe(attached);
+    expect(await readCmoUpdatesRevision(botId, db)).toBe(edited);
+
+    // A post call's result is not read, but changing it still moves the
+    // token through the call's updatedAt.
+    await db.sokoBotToolCall.updateMany({
+      where: { turnId: turn.id, toolCallId: "create-post" },
+      data: { result: { post: { id: post.id, text: "Edited draft" } } },
+    });
+    expect(await readCmoUpdatesRevision(botId, db)).not.toBe(edited);
   });
 
   it("reads Cuso, org slug, and role in one query for members and refuses strangers", async () => {

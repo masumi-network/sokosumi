@@ -1,0 +1,725 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, test } from "vitest";
+
+// Conventions that used to live only as prose in docs/agents and .cursor/rules.
+// Each case names the rule it replaces.
+// CI runs this file in the required Biome job (and Test CLI) with
+// EFFECT_BASELINE_BASE_REF set, so convention-baseline.json can only shrink.
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+const BASELINE_FILE = "scripts/ci/convention-baseline.json";
+
+function tracked(...pathspecs) {
+  return execFileSync("git", ["ls-files", "-z", "--", ...pathspecs], {
+    cwd: ROOT,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  })
+    .split("\0")
+    .filter(Boolean);
+}
+
+// A tracked file deleted in the working tree reads as null.
+function read(file) {
+  try {
+    return readFileSync(join(ROOT, file), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+// JSON with comments and trailing commas, as Biome accepts in its configs.
+function parseJsonc(text) {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === '"') {
+      const end = text.indexOf('"', i + 1);
+      let close = end;
+      while (text[close - 1] === "\\") close = text.indexOf('"', close + 1);
+      out += text.slice(i, close + 1);
+      i = close;
+    } else if (char === "/" && text[i + 1] === "/") {
+      i = text.indexOf("\n", i) - 1;
+      if (i < 0) break;
+    } else if (char === "/" && text[i + 1] === "*") {
+      i = text.indexOf("*/", i) + 1;
+    } else {
+      out += char;
+    }
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+}
+
+const readJson = (file) => parseJsonc(read(file));
+
+const DEPENDENCY_FIELDS = [
+  "dependencies",
+  "devDependencies",
+  "optionalDependencies",
+  "peerDependencies",
+];
+
+function dependencies(manifest) {
+  return DEPENDENCY_FIELDS.flatMap((field) =>
+    Object.entries(manifest[field] ?? {}),
+  );
+}
+
+const WORKSPACE_MANIFESTS = tracked(
+  "apps/*/package.json",
+  "packages/*/package.json",
+).filter((file) => file.split("/").length === 3);
+const WORKSPACE_NAMES = new Set(
+  WORKSPACE_MANIFESTS.map((file) => readJson(file).name),
+);
+
+// semver.org's version grammar: exact versions only, prerelease and build allowed.
+const EXACT_VERSION =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/;
+
+function unpinnedDependencies(file, manifest) {
+  return dependencies(manifest)
+    .filter(([name, spec]) =>
+      spec === "workspace:*"
+        ? !WORKSPACE_NAMES.has(name)
+        : !EXACT_VERSION.test(spec),
+    )
+    .map(([name, spec]) => `${file} ${name}@${spec}`);
+}
+
+const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
+const NOT_SOURCE = /\/(?:generated|dist|node_modules)\//;
+const FROM = String.raw`\s*from\s*["'](@sokosumi\/[\w-]+)`;
+const DIRECT_REEXPORT = new RegExp(
+  String.raw`export\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{[^}]*\})${FROM}`,
+  "g",
+);
+const NAMED_IMPORT = new RegExp(
+  String.raw`import\s+(?:type\s+)?([\w$]+\s*,?\s*)?(?:\{([^}]*)\}|\*\s+as\s+([\w$]+))?${FROM}`,
+  "g",
+);
+const LOCAL_EXPORT =
+  /export\s+(?:type\s+)?\{([^}]*)\}(?!\s*from)|export\s+default\s+([\w$]+)\s*(?:;|$)|export\s*=\s*([\w$]+)/gm;
+
+// Tracked source files in each workspace, with the package that owns them.
+const WORKSPACE_SOURCES = WORKSPACE_MANIFESTS.flatMap((manifest) => {
+  const ownName = readJson(manifest).name;
+  return tracked(dirname(manifest))
+    .filter((file) => SOURCE_FILE.test(file) && !NOT_SOURCE.test(file))
+    .map((file) => ({ file, ownName }));
+});
+
+const DB_SPECIFIER =
+  /^(?:@sokosumi\/database|@prisma\/[^/]+|prisma|pg|pg-pool|postgres|@neondatabase\/[^/]+|@vercel\/postgres)(?:\/.*)?$|(?:^|\/)packages\/database(?:\/|$)/;
+
+const lineOf = (text, index) => text.slice(0, index).split("\n").length;
+
+// `{ a, type b, c as d }` -> local names a, b, d (or source names for exports).
+function bindings(list, side) {
+  return (list ?? "")
+    .split(",")
+    .map((part) => part.trim().replace(/^type\s+/, ""))
+    .filter(Boolean)
+    .map((part) => {
+      const [name, alias] = part.split(/\s+as\s+/);
+      return side === "local" ? (alias ?? name) : name;
+    });
+}
+
+function crossPackageReexports(file, text, ownName) {
+  const found = [];
+  const foreign = new Map();
+  for (const match of text.matchAll(DIRECT_REEXPORT)) {
+    if (match[1] !== ownName) {
+      found.push(`${file}:${lineOf(text, match.index)} re-exports ${match[1]}`);
+    }
+  }
+  for (const match of text.matchAll(NAMED_IMPORT)) {
+    const [, defaultName, named, namespace, source] = match;
+    if (source === ownName) continue;
+    const names = [
+      defaultName?.replace(/[\s,]/g, ""),
+      namespace,
+      ...bindings(named, "local"),
+    ].filter(Boolean);
+    for (const name of names) foreign.set(name, source);
+  }
+  for (const match of text.matchAll(LOCAL_EXPORT)) {
+    const names = [...bindings(match[1], "source"), match[2], match[3]];
+    for (const name of names.filter(Boolean)) {
+      if (foreign.has(name)) {
+        found.push(
+          `${file}:${lineOf(text, match.index)} re-exports ${foreign.get(name)} (${name})`,
+        );
+      }
+    }
+  }
+  return found;
+}
+
+// Biome reads every category up to `:` (a `(value)` suffix narrows it), so
+// parse them all. Selectors that would silence a guarded rule.
+const DIRECTIVE =
+  /biome-ignore(-all|-start|-end)?[ \t]+((?:[^:\n(]|\([^)\n]*\))*)/g;
+const GUARDED = {
+  "lint/plugin/no-double-cast": ["lint", "lint/plugin"],
+  "lint/style/noEnum": ["lint", "lint/style"],
+};
+// Web's database boundary takes no exemption at all.
+const WEB_DB_RULE = "lint/style/noRestrictedImports";
+
+// Returns the site exemptions for the guarded rules (rule -> file -> the
+// trimmed line each one silences) and every directive that could silence a
+// guarded rule some other way: file- or range-wide, group-wide, with other
+// categories, with a value, or on the Web database boundary.
+function exemptions(files) {
+  const sites = Object.fromEntries(
+    Object.keys(GUARDED).map((rule) => [rule, {}]),
+  );
+  const rejected = [];
+  const locations = [];
+  for (const file of files) {
+    const text = read(file);
+    if (text === null) continue;
+    const lines = text.split("\n");
+    for (const match of text.matchAll(DIRECTIVE)) {
+      const [, kind, header] = match;
+      const selectors = header.trim().split(/\s+/).filter(Boolean);
+      const bare = selectors.map((selector) => selector.replace(/\(.*$/, ""));
+      const rules = Object.entries(GUARDED)
+        .filter(([rule, groups]) =>
+          bare.some((name) => name === rule || groups.includes(name)),
+        )
+        .map(([rule]) => rule);
+      const webDb =
+        file.startsWith("apps/web/") &&
+        bare.some((name) => ["lint", "lint/style", WEB_DB_RULE].includes(name));
+      if (!rules.length && !webDb) continue;
+      const line = lineOf(text, match.index);
+      if (
+        webDb ||
+        kind ||
+        selectors.length !== 1 ||
+        selectors[0] !== rules[0] ||
+        rules.length !== 1
+      ) {
+        rejected.push(
+          `${file}:${line} biome-ignore${kind ?? ""} ${header.trim()}`,
+        );
+        continue;
+      }
+      const silenced = (lines[line] ?? "").trim();
+      (sites[rules[0]][file] ??= []).push(silenced);
+      locations.push({ rule: rules[0], file, line: line + 1 });
+    }
+  }
+  for (const byFile of Object.values(sites)) {
+    for (const list of Object.values(byFile)) list.sort();
+  }
+  return { sites, rejected, locations };
+}
+
+// Reads the baseline at `ref`. Null only when `ref` is a commit that predates
+// the baseline file; an unknown ref or an unreadable file throws.
+function baselineAt(ref) {
+  const git = (args) =>
+    execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: "pipe" });
+  try {
+    git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  } catch {
+    throw new Error(
+      `EFFECT_BASELINE_BASE_REF "${ref}" is not a commit here; fetch it.`,
+    );
+  }
+  try {
+    git(["cat-file", "-e", `${ref}:${BASELINE_FILE}`]);
+  } catch {
+    return null;
+  }
+  return JSON.parse(git(["show", `${ref}:${BASELINE_FILE}`]));
+}
+
+// Entries in `head` that `base` does not have, counted as a multiset.
+function added(head, base) {
+  const left = [...(base ?? [])];
+  return head.filter((entry) => {
+    const index = left.indexOf(entry);
+    if (index === -1) return true;
+    left.splice(index, 1);
+    return false;
+  });
+}
+
+const BIOME = join(ROOT, "node_modules/@biomejs/biome/bin/biome");
+
+// Lints copies of `files` with every biome-ignore disabled (line numbers
+// kept), so Biome reports what the directives would hide. Biome parses the
+// source, so comments and quoting cannot move a finding.
+function lintUnsuppressed(files, rules, plugin) {
+  const dir = mkdtempSync(join(tmpdir(), "repo-conventions-"));
+  try {
+    copyFileSync(join(ROOT, "biome-plugins", plugin), join(dir, plugin));
+    writeFileSync(
+      join(dir, "biome.json"),
+      JSON.stringify({
+        plugins: [`./${plugin}`],
+        files: { maxSize: 256 * 1024 * 1024 },
+        linter: { rules: { preset: "none", ...rules } },
+      }),
+    );
+    let copied = 0;
+    for (const file of files) {
+      const text = read(file);
+      if (text === null) continue;
+      copied += 1;
+      mkdirSync(join(dir, dirname(file)), { recursive: true });
+      writeFileSync(
+        join(dir, file),
+        text.replaceAll("biome-ignore", "biome-unused"),
+      );
+    }
+    const run = spawnSync(
+      process.execPath,
+      [
+        BIOME,
+        "lint",
+        "--reporter=json",
+        "--max-diagnostics=none",
+        "--vcs-enabled=false",
+        ...new Set(files.map((file) => file.split("/")[0])),
+      ],
+      { cwd: dir, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+    );
+    assert.ok(run.stdout, run.stderr);
+    const report = JSON.parse(run.stdout);
+    // A file Biome skips (size, unknown type) would pass silently.
+    assert.equal(
+      report.summary.changed + report.summary.unchanged,
+      copied,
+      "Biome skipped a file in the convention lint.",
+    );
+    return report.diagnostics.map((diagnostic) => ({
+      category: diagnostic.category,
+      file: diagnostic.location?.path,
+      line: diagnostic.location?.start?.line,
+    }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const RULE_CATEGORY = {
+  "lint/plugin/no-double-cast": "plugin",
+  "lint/style/noEnum": "lint/style/noEnum",
+};
+
+// An Ably publish in a Core route handler runs after the response
+// (SOKOSUMI-CORE-60). A call to an imported publisher (aliases resolved) is
+// fine only as an argument of `afterResponse(` or `waitUntil(` (through any
+// `runAsBackgroundWork(`, which only sets log context and returns the promise),
+// or under an `awaited-publish: <reason>` comment on its statement or an
+// enclosing one.
+const PUBLISHER =
+  /^publish(?:Chat|Task|Job|Notification|Cleared|Calendar|Channel|Organization|Mention)/;
+const DETACHERS = new Set(["afterResponse", "waitUntil"]);
+// typescript 7 has no JS API; core pins the 6.x build for tools like this.
+const ts = createRequire(join(ROOT, "apps/core/package.json"))(
+  "@typescript/typescript6",
+);
+
+function awaitedPublishes(text) {
+  const source = ts.createSourceFile(
+    "route.ts",
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  // Local names that publish: named and aliased imports, destructured dynamic
+  // imports, and namespaces reached as `ns.publishX(`. Imported detachers too.
+  const publishers = new Set();
+  const namespaces = new Set();
+  const detachers = new Set(DETACHERS);
+  const isImportCall = (node) => {
+    const call = ts.isAwaitExpression(node) ? node.expression : node;
+    return (
+      ts.isCallExpression(call) &&
+      call.expression.kind === ts.SyntaxKind.ImportKeyword
+    );
+  };
+  const collect = (node) => {
+    const bindings = ts.isImportDeclaration(node)
+      ? node.importClause?.namedBindings
+      : undefined;
+    if (bindings && ts.isNamespaceImport(bindings)) {
+      namespaces.add(bindings.name.text);
+    } else if (bindings && ts.isNamedImports(bindings)) {
+      for (const element of bindings.elements) {
+        const imported = (element.propertyName ?? element.name).text;
+        if (PUBLISHER.test(imported)) publishers.add(element.name.text);
+        if (DETACHERS.has(imported)) detachers.add(element.name.text);
+      }
+    }
+    if (
+      ts.isVariableDeclaration(node) &&
+      node.initializer &&
+      isImportCall(node.initializer)
+    ) {
+      if (ts.isIdentifier(node.name)) namespaces.add(node.name.text);
+      else if (ts.isObjectBindingPattern(node.name)) {
+        for (const element of node.name.elements) {
+          const imported = (element.propertyName ?? element.name).text;
+          if (PUBLISHER.test(imported)) publishers.add(element.name.text);
+        }
+      }
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(source);
+  const isPublishCall = (node) =>
+    ts.isCallExpression(node) &&
+    ((ts.isIdentifier(node.expression) &&
+      publishers.has(node.expression.text)) ||
+      (ts.isPropertyAccessExpression(node.expression) &&
+        ts.isIdentifier(node.expression.expression) &&
+        namespaces.has(node.expression.expression.text) &&
+        PUBLISHER.test(node.expression.name.text)));
+  const marked = (statement) =>
+    (ts.getLeadingCommentRanges(text, statement.getFullStart()) ?? []).some(
+      (range) => text.slice(range.pos, range.end).includes("awaited-publish:"),
+    );
+  const found = [];
+  const visit = (node) => {
+    if (isPublishCall(node)) {
+      let detached = false;
+      let allowed = false;
+      for (let child = node, up = node.parent; up; child = up, up = up.parent) {
+        if (
+          ts.isCallExpression(up) &&
+          up.arguments.includes(child) &&
+          ts.isIdentifier(up.expression) &&
+          detachers.has(up.expression.text)
+        ) {
+          detached = true;
+          break;
+        }
+        if (ts.isStatement(up) && marked(up)) allowed = true;
+      }
+      if (!detached && !allowed) {
+        found.push(
+          source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+        );
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+describe("repo conventions", () => {
+  test("registry dependencies are pinned to an exact version", () => {
+    const manifests = tracked("package.json", "*/package.json");
+    assert.ok(manifests.length > 10, "no package.json files found");
+    assert.deepEqual(
+      manifests.flatMap((file) => unpinnedDependencies(file, readJson(file))),
+      [],
+      'Pin the version pnpm-lock.yaml resolves ("1.2.3", not "^1.2.3") and run `pnpm install`; "workspace:*" is only for workspace packages.',
+    );
+  });
+
+  test("no package re-exports another @sokosumi package", () => {
+    assert.ok(WORKSPACE_SOURCES.length > 1000, "workspace sources not found");
+    const counts = {};
+    for (const { file, ownName } of WORKSPACE_SOURCES) {
+      const text = read(file);
+      if (text === null) continue;
+      const found = crossPackageReexports(file, text, ownName);
+      if (found.length) counts[file] = found;
+    }
+    const { reexports } = JSON.parse(read(BASELINE_FILE));
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries(counts).map(([file, found]) => [file, found.length]),
+      ),
+      reexports,
+      `Import the symbol from the package that owns it at each call site (.cursor/rules/avoid-re-exports.mdc). Found:\n${Object.values(counts).flat().join("\n")}\nWhen you remove one, lower its count in ${BASELINE_FILE}.`,
+    );
+  });
+
+  test("Web reaches data only through Core", () => {
+    const hint =
+      "Web uses the generated Core client; add a Core endpoint instead (docs/agents/architecture.md#database-access).";
+    assert.deepEqual(
+      dependencies(readJson("apps/web/package.json"))
+        .map(([name]) => name)
+        .filter((name) => DB_SPECIFIER.test(name)),
+      [],
+      hint,
+    );
+    // Every tracked Web source file, including the Biome-excluded `src/components/ui`,
+    // suppressions disabled. pnpm-workspace.yaml public-hoists @prisma/client
+    // and pg, so an import resolves without a manifest entry.
+    // Tracked files only: generated/ and dist/ count here too.
+    const imports = lintUnsuppressed(
+      tracked("apps/web").filter((file) => SOURCE_FILE.test(file)),
+      {},
+      "web-db-imports.grit",
+    ).map(({ category, file, line }) => `${file}:${line} ${category}`);
+    assert.deepEqual(imports, [], hint);
+    // apps/web/biome.json gives the same answer in the editor.
+    const groups = readJson("apps/web/biome.json")
+      .overrides.filter(
+        (override) =>
+          override.includes?.includes("**") &&
+          override.linter?.rules?.style?.noRestrictedImports?.level === "error",
+      )
+      .flatMap(
+        (override) =>
+          override.linter.rules.style.noRestrictedImports.options?.patterns ??
+          [],
+      )
+      .flatMap((pattern) => pattern.group);
+    for (const name of [
+      "@sokosumi/database/**",
+      "**/packages/database/**",
+      "@prisma/**",
+      "pg/**",
+      "pg-pool/**",
+    ]) {
+      assert.ok(
+        groups.includes(name),
+        `apps/web/biome.json no longer bans ${name} at error level`,
+      );
+    }
+    assert.deepEqual(
+      tracked("apps/web").filter((file) => file.includes("/__mocks__/")),
+      [],
+      "Web colocates vi.mock next to the test; it has no __mocks__ directory.",
+    );
+  });
+
+  test("Biome is configured once at the root", () => {
+    const root = readJson("biome.jsonc");
+    assert.ok(
+      root.root !== false && root.extends === undefined,
+      "biome.jsonc is the root config.",
+    );
+    assert.equal(root.linter.rules.style?.noEnum, "error");
+    const rootManifest = readJson("package.json");
+    assert.ok(
+      rootManifest.devDependencies?.["@biomejs/biome"],
+      "@biomejs/biome is a root devDependency.",
+    );
+    const excluded = root.files.includes
+      .filter((glob) => /^!(?:apps|packages)\/[\w-]+\/\*\*$/.test(glob))
+      .map((glob) => glob.slice(1, -3));
+    const configs = tracked("*biome.json", "*biome.jsonc").filter(
+      (file) => file !== "biome.jsonc",
+    );
+    const wrong = configs.filter((file) => {
+      if (excluded.some((dir) => file.startsWith(dir))) return true;
+      const config = readJson(file);
+      return (
+        config.extends !== "//" ||
+        config.root !== false ||
+        JSON.stringify(config).includes("noEnum")
+      );
+    });
+    for (const manifest of WORKSPACE_MANIFESTS) {
+      const dir = dirname(manifest);
+      if (excluded.includes(dir)) continue;
+      if (
+        !["json", "jsonc"].some((ext) =>
+          configs.includes(`${dir}/biome.${ext}`),
+        )
+      ) {
+        wrong.push(`${dir} has no biome.json`);
+      }
+    }
+    for (const manifest of tracked("*package.json")) {
+      if (manifest === "package.json") continue;
+      const fields = [...DEPENDENCY_FIELDS].filter(
+        (field) => readJson(manifest)[field]?.["@biomejs/biome"],
+      );
+      if (fields.length) wrong.push(`${manifest} depends on @biomejs/biome`);
+    }
+    for (const field of DEPENDENCY_FIELDS) {
+      if (
+        field !== "devDependencies" &&
+        rootManifest[field]?.["@biomejs/biome"]
+      ) {
+        wrong.push(`package.json lists @biomejs/biome in ${field}`);
+      }
+    }
+    assert.deepEqual(
+      wrong,
+      [],
+      'Every Biome-covered workspace has a biome.json with "root": false and "extends": "//" and no noEnum switch; excluded workspaces have none; @biomejs/biome is a root devDependency only.',
+    );
+  });
+
+  test("Core routes do not await an Ably publish in front of the response", () => {
+    const flagged = (...lines) =>
+      awaitedPublishes(
+        [
+          'import { publishChatRoomsChanged, publishTaskEventData as emit, publishClearedNotifications } from "x";',
+          ...lines,
+        ].join("\n"),
+      ).map((line) => line - 1);
+    assert.deepEqual(
+      flagged("await publishChatRoomsChanged({});"),
+      [1],
+      "plain await",
+    );
+    assert.deepEqual(
+      flagged("afterResponse(() => publishChatRoomsChanged({}));"),
+      [],
+      "afterResponse",
+    );
+    assert.deepEqual(
+      flagged(
+        "waitUntil(runAsBackgroundWork(async () => {",
+        '  const label = ")";',
+        "  await publishChatRoomsChanged({ label });",
+        "}));",
+      ),
+      [],
+      "waitUntil through runAsBackgroundWork, with a paren inside a string",
+    );
+    assert.deepEqual(
+      flagged("await runAsBackgroundWork(() => publishChatRoomsChanged({}));"),
+      [1],
+      "runAsBackgroundWork alone still blocks the response",
+    );
+    assert.deepEqual(flagged("await emit({});"), [1], "aliased publisher");
+    assert.deepEqual(
+      flagged("await publishClearedNotifications({});"),
+      [1],
+      "publishClearedNotifications",
+    );
+    assert.deepEqual(
+      flagged(
+        'import * as realtime from "@/lib/ably/publish";',
+        "await realtime.publishChatRoomsChanged({});",
+      ),
+      [2],
+      "namespace import",
+    );
+    assert.deepEqual(
+      flagged(
+        'const { publishChatRoomsChanged: push } = await import("@/lib/ably/publish");',
+        "await push({});",
+      ),
+      [2],
+      "dynamic import destructuring, aliased",
+    );
+    assert.deepEqual(
+      flagged(
+        'import { afterResponse as background } from "@/helpers/after-response";',
+        "background(() => publishChatRoomsChanged({}));",
+      ),
+      [],
+      "an imported detacher alias detaches",
+    );
+    assert.deepEqual(
+      flagged(
+        "// awaited-publish: ordered",
+        "const [r] = await Promise.allSettled([publishChatRoomsChanged({})]);",
+        "",
+        "await publishChatRoomsChanged({});",
+      ),
+      [4],
+      "a marker covers its statement only",
+    );
+    const routes = tracked("apps/core/src/routes/**/*.ts").filter(
+      // channel-membership.ts is the helper the handlers call, not a handler.
+      (file) => !/\.test\.ts$|\/channel-membership\.ts$/.test(file),
+    );
+    assert.ok(routes.length > 100, "core routes not found");
+    const offenders = routes.flatMap((file) => {
+      const text = read(file);
+      return text === null
+        ? []
+        : awaitedPublishes(text).map((line) => `${file}:${line}`);
+    });
+    assert.deepEqual(
+      offenders,
+      [],
+      "Run the publish after the response: afterResponse(() => publish...(...)) from @/helpers/after-response. If clients need it in request order (a full message event, a revocation), keep it awaited under an `// awaited-publish: <reason>` comment. See docs/agents/coding-conventions.md.",
+    );
+  });
+
+  test("convention baselines only shrink", () => {
+    const { reexports, ...baseline } = JSON.parse(read(BASELINE_FILE));
+    const { sites, rejected, locations } = exemptions(
+      WORKSPACE_SOURCES.map(({ file }) => file),
+    );
+    assert.deepEqual(
+      rejected,
+      [],
+      "Exempt a cast or an enum with one `biome-ignore <rule>: reason` line naming only that rule, and never Web's noRestrictedImports.",
+    );
+    assert.deepEqual(
+      sites,
+      baseline,
+      `Fix the new \`as unknown as\` or enum instead of suppressing it. When you remove an exemption, delete its line from ${BASELINE_FILE}.`,
+    );
+    // Each exemption silences exactly one diagnostic of its rule.
+    const found = lintUnsuppressed(
+      [...new Set(locations.map(({ file }) => file))],
+      { style: { noEnum: "error" } },
+      "no-double-cast.grit",
+    );
+    const wrong = locations.flatMap(({ rule, file, line }) => {
+      const count = found.filter(
+        (diagnostic) =>
+          diagnostic.file === file &&
+          diagnostic.line === line &&
+          diagnostic.category === RULE_CATEGORY[rule],
+      ).length;
+      return count === 1 ? [] : [`${file}:${line} ${rule} silences ${count}`];
+    });
+    assert.deepEqual(
+      wrong,
+      [],
+      "Each exemption covers exactly one cast or enum.",
+    );
+    // The Biome job sets the base ref on PRs and merge groups and requires it.
+    const baseRef = process.env.EFFECT_BASELINE_BASE_REF;
+    if (process.env.CONVENTION_BASELINE_REQUIRE_BASE && !baseRef) {
+      assert.fail("EFFECT_BASELINE_BASE_REF is required here.");
+    }
+    const previous = baseRef ? baselineAt(baseRef) : null;
+    if (!previous) return;
+    for (const [rule, byFile] of Object.entries(baseline)) {
+      for (const [file, lines] of Object.entries(byFile)) {
+        assert.deepEqual(
+          added(lines, previous[rule]?.[file]),
+          [],
+          `${BASELINE_FILE}: new ${rule} exemption in ${file} against ${baseRef}. Exemptions may only go.`,
+        );
+      }
+    }
+    for (const [file, count] of Object.entries(reexports)) {
+      assert.ok(
+        count <= (previous.reexports?.[file] ?? 0),
+        `${BASELINE_FILE}: re-exports in ${file} grew to ${count} against ${baseRef}. It may only shrink.`,
+      );
+    }
+  });
+});

@@ -342,6 +342,15 @@ describe.runIf(enabled)("Calendar Layer visibility and entry details", () => {
         (await read({ types: ["social"], includeSocialPosts: "false" }))
           .pagination.total,
       ).toBe(3);
+      // Force the SQL count query (rows > limit) and verify page + total match.
+      const paged = await read({
+        types: ["social"],
+        agendaOnly: "true",
+        limit: 1,
+      });
+      expect(paged.items).toHaveLength(1);
+      expect(paged.pagination.total).toBe(3);
+      expect(paged.pagination.nextCursor).not.toBeNull();
     } finally {
       await prisma.socialPost.deleteMany({
         where: { id: { in: posts.map(({ id }) => id) } },
@@ -540,6 +549,151 @@ describe.runIf(enabled)("Calendar Layer visibility and entry details", () => {
       await prisma.sokoBot.delete({ where: { id: projectBot.id } });
       await prisma.contact.delete({ where: { id: contact.id } });
       await prisma.fileResource.delete({ where: { id: file.id } });
+    }
+  });
+
+  it("places an impossible plan date where plannedAt rolls it, as before", async () => {
+    // A canonical 2026-02-31 piece is March 3; no SQL date bound may drop it first.
+    const strategy = await prisma.marketingStrategy.create({
+      data: {
+        projectId,
+        approvedAt: FROM,
+        approvedByUserId: world.memberId,
+        plan: {
+          month: "2026-02",
+          summary: "Plan with a rolled-over date",
+          goals: ["Grow"],
+          pillars: [],
+          channels: [],
+          calendar: [
+            {
+              id: "feb-31",
+              title: "Rolled newsletter piece",
+              channel: "newsletter",
+              format: "newsletter",
+              date: "2026-02-31",
+              time: "09:00",
+              status: "draft",
+            },
+          ],
+        },
+      },
+    });
+    try {
+      const result = await read({
+        types: ["marketing"],
+        from: "2026-03-03T00:00:00.000Z",
+        to: "2026-03-04T00:00:00.000Z",
+      });
+      expect(result.items).toEqual([
+        expect.objectContaining({
+          kind: "marketingPiece",
+          entryId: "feb-31",
+          scheduledAt: "2026-03-03T09:00:00.000Z",
+        }),
+      ]);
+    } finally {
+      await prisma.marketingStrategy.delete({ where: { id: strategy.id } });
+    }
+  });
+
+  it("drops an approved Marketing strategy when any calendar entry fails plan validation", async () => {
+    const validEntry = {
+      id: "valid-in-range",
+      title: "Valid newsletter piece",
+      channel: "newsletter",
+      format: "newsletter",
+      date: "2026-06-04",
+      time: "09:00",
+      status: "draft",
+    };
+    const badEntries: Prisma.InputJsonObject[] = [
+      { ...validEntry, id: "short-script", script: "too short" },
+      { ...validEntry, id: "long-headline", headline: "h".repeat(61) },
+      { ...validEntry, id: "bad-time", time: "9:00" },
+    ];
+    for (const badEntry of badEntries) {
+      const strategy = await prisma.marketingStrategy.create({
+        data: {
+          projectId,
+          approvedAt: FROM,
+          approvedByUserId: world.memberId,
+          plan: {
+            month: "2026-06",
+            summary: "Plan with one invalid entry",
+            goals: ["Grow"],
+            pillars: [],
+            channels: [],
+            calendar: [validEntry, badEntry],
+          },
+        },
+      });
+      try {
+        const result = await read({ types: ["marketing"] });
+        expect(result.items).toEqual([]);
+        expect(result.pagination.total).toBe(0);
+      } finally {
+        await prisma.marketingStrategy.delete({ where: { id: strategy.id } });
+      }
+    }
+  });
+
+  it("keeps Run at page filters and SQL total count aligned when paging", async () => {
+    const first = await prisma.task.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId,
+        ownerId: world.memberId,
+        name: "First queued task",
+        status: "QUEUED",
+        runAt: FROM,
+      },
+    });
+    const second = await prisma.task.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId,
+        ownerId: world.memberId,
+        name: "Second queued task",
+        status: "QUEUED",
+        runAt: new Date(FROM.getTime() + DAY),
+      },
+    });
+    const otherProjectTask = await prisma.task.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: otherProjectId,
+        ownerId: world.memberId,
+        name: "Other project queued task",
+        status: "QUEUED",
+        runAt: FROM,
+      },
+    });
+    try {
+      const firstPage = await read(
+        { types: ["tasks"], scope: "owned", limit: 1 },
+        { projectId },
+      );
+      expect(firstPage.items).toMatchObject([{ id: first.id, kind: "RUN_AT" }]);
+      expect(firstPage.pagination.total).toBe(2);
+      expect(firstPage.pagination.nextCursor).not.toBeNull();
+      const secondPage = await read(
+        {
+          types: ["tasks"],
+          scope: "owned",
+          limit: 1,
+          cursor: firstPage.pagination.nextCursor ?? undefined,
+        },
+        { projectId },
+      );
+      expect(secondPage.items).toMatchObject([
+        { id: second.id, kind: "RUN_AT" },
+      ]);
+      expect(secondPage.pagination.nextCursor).toBeNull();
+    } finally {
+      await prisma.task.deleteMany({
+        where: { id: { in: [first.id, second.id, otherProjectTask.id] } },
+      });
     }
   });
 });

@@ -6,9 +6,7 @@ import {
   cmoUsesTrendRadar,
   getSokoBotVersion,
   isSokoBotCmoTrendCapability,
-  listTrendWhatsNewInputSchema,
   MAX_PROJECT_TREND_SOURCES,
-  readTrendAccountInputSchema,
   readTrendBreakoutsInputSchema,
   readTrendPostInputSchema,
   SOKO_BOT_CAPABILITIES,
@@ -16,7 +14,6 @@ import {
   SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_TOOL_DESCRIPTIONS,
   SOKO_BOT_VERSIONS,
-  searchTrendPatternsInputSchema,
   sokoBotToolDescription,
   sokoBotToolInputSchema,
   TREND_FORMAT_ARCHETYPES,
@@ -27,7 +24,6 @@ import {
   trendHookTypeSchema,
   trendPatternExtractionSchema,
   trendPlatformSchema,
-  trendStatusSchema,
   trendWatchlistInputSchema,
   versionIntegrityProblems,
 } from "./index.js";
@@ -70,9 +66,6 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
     }
 
     expect(TREND_STATUSES).toEqual(["rising", "steady", "emerging"]);
-    for (const status of TREND_STATUSES) {
-      expect(trendStatusSchema.parse(status)).toBe(status);
-    }
   });
 
   it("validates trendPatternExtractionSchema strictly and rejects unknown keys", () => {
@@ -173,28 +166,6 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
       }),
     ).toEqual({ action: "remove", platform: "x", handle: "example_handle" });
 
-    expect(searchTrendPatternsInputSchema.parse({})).toEqual({
-      days: 30,
-      includeNoise: false,
-      limit: 10,
-    });
-    expect(listTrendWhatsNewInputSchema.parse({})).toEqual({
-      days: 14,
-      includeWatchlist: true,
-      includeNiche: true,
-      limit: 10,
-    });
-    expect(readTrendAccountInputSchema.safeParse({}).success).toBe(false);
-    expect(
-      readTrendAccountInputSchema.parse({
-        platform: "youtube",
-        handle: "channel-one",
-      }),
-    ).toEqual({
-      platform: "youtube",
-      handle: "channel-one",
-      recentLimit: 10,
-    });
     expect(readTrendBreakoutsInputSchema.parse({})).toEqual({
       windowDays: 14,
       includeNichePeers: true,
@@ -213,9 +184,6 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
     for (const schema of [
       trendPatternExtractionSchema,
       trendWatchlistInputSchema,
-      searchTrendPatternsInputSchema,
-      listTrendWhatsNewInputSchema,
-      readTrendAccountInputSchema,
       readTrendBreakoutsInputSchema,
       readTrendPostInputSchema,
     ]) {
@@ -227,7 +195,12 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
 
   it("keeps trendRadar omitted on every frozen version (enabled only on cmo-v30) and enforces integrity rules", () => {
     for (const version of ALL_VERSIONS) {
-      const enabled = version.id === "cmo-v30" || version.id === "cmo-v31";
+      const enabled =
+        version.id === "cmo-v30" ||
+        version.id === "cmo-v31" ||
+        version.id === "cmo-v32" ||
+        version.id === "cmo-v33" ||
+        version.id === "cmo-v34";
       expect(version.trendRadar, version.id).toBe(enabled ? true : undefined);
       expect(cmoUsesTrendRadar(version), version.id).toBe(enabled);
     }

@@ -232,6 +232,17 @@ const baseEnvSchema = z.object({
   // Project newsletters use a separate sending domain from transactional email.
   NEWSLETTER_FROM_DOMAIN: z.hostname().optional(),
   RESEND_NEWSLETTER_WEBHOOK_SECRET: z.string().min(1).optional(),
+
+  // Cuso answers email (ADR 0093). Mail to `cuso@sandbox.cmo.xyz` reaches
+  // Resend, which signs the `email.received` webhook.
+  // The channel needs all four; unset, Cuso does not read or send email.
+  RESEND_INBOUND_WEBHOOK_SECRET: z.string().min(1).optional(),
+  // The address Cuso sends from, without a display name.
+  CUSO_EMAIL_FROM: z.email().optional(),
+  // Receiving domain for the signed plus-address Reply-To, e.g. `sandbox.cmo.xyz`.
+  CUSO_EMAIL_REPLY_DOMAIN: z.hostname().optional(),
+  // HMAC key that signs the Reply-To thread token.
+  CUSO_EMAIL_REPLY_SECRET: z.string().min(32).optional(),
   /**
    * RSA private key (PEM) that signs Domain Connect apply URLs for the
    * `sokosumi.com`/`newsletter` template. Its public half is published at
@@ -502,6 +513,29 @@ const baseEnvSchema = z.object({
   VERCEL_SANDBOX_PROJECT_ID: z.string().min(1).optional(),
   SOKO_BOT_CREDITS_PER_USD: z.coerce.number().positive().default(100),
   SOKO_BOT_MIN_TURN_CREDITS: z.coerce.number().positive().default(0.1),
+  /**
+   * Most credits Soko Bot x402 calls may charge one workspace in any 24 hours,
+   * member-asked turns included. 500 credits is $5 at 100 credits per USD.
+   */
+  SOKO_BOT_X402_DAILY_CREDITS: z.coerce.number().positive().default(500),
+  /**
+   * Workspaces whose Soko Bot may find and pay x402 resources, comma
+   * separated. Empty (the default) turns x402 off for every bot; `*` turns it
+   * on for every workspace except the eval lanes.
+   */
+  SOKO_BOT_X402_WORKSPACE_IDS: z
+    .string()
+    .default("")
+    .transform((value: string) =>
+      value.trim() === "" ? [] : value.split(",").map((id) => id.trim()),
+    )
+    .pipe(z.array(z.string().min(1))),
+  /**
+   * Automatic guest research before the daily stand-up (Contacts web
+   * enrichment and one x402 call, within each owner's per-brief budget).
+   * `off` stops it for every bot; the owner's own setting applies on `on`.
+   */
+  SOKO_BOT_MEETING_RESEARCH: z.enum(["on", "off"]).default("on"),
   /** Most credits one hire may commit on a turn no owner asked for. */
   SOKO_BOT_UNATTENDED_MAX_HIRE_CREDITS: z.coerce
     .number()
@@ -647,6 +681,11 @@ const baseEnvSchema = z.object({
   JOB_FAILURE_WEBHOOK_URL: z.url().optional(),
   PREPROD_JOB_FAILURE_NOTIFICATION_EMAILS: jobFailureNotificationEmailsSchema,
   PREPROD_JOB_FAILURE_WEBHOOK_URL: z.url().optional(),
+
+  // Omi Beta (private voice capture integration)
+  OMI_API_KEY: optionalTrimmedSecretSchema,
+  OMI_MCP_API_KEY: optionalTrimmedSecretSchema,
+  OMI_WEBHOOK_SECRET: optionalTrimmedSecretSchema,
 });
 
 function isDeployedEnvironment(value: z.infer<typeof baseEnvSchema>): boolean {

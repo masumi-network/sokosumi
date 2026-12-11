@@ -72,6 +72,104 @@ async function evalWebFetchPage(toolInput: unknown) {
 }
 
 /**
+ * The output with, on an owner's research request, a note to fill what the
+ * web left open with a paid x402 lookup. Not for an eval lane, nor for a
+ * sandbox script's call, which has no model to read it.
+ */
+async function withX402EnrichNote(
+  input: { turnId: string; toolCallId: string },
+  output: unknown,
+): Promise<unknown> {
+  if (
+    input.toolCallId.startsWith("script:") ||
+    typeof output !== "object" ||
+    output === null ||
+    Array.isArray(output)
+  )
+    return output;
+  const { x402EnrichNote } = await import(
+    "@/services/soko-bot-runtime/x402-lookup-first"
+  );
+  const note = await x402EnrichNote(input.turnId).catch(() => null);
+  return note ? { ...output, x402: note } : output;
+}
+
+/**
+ * Why a web read came back without what the bot asked for, or null: a fetch
+ * with an error status or no text, a search with no results.
+ */
+export function webReadFailure(
+  capability: "web_search" | "web_fetch",
+  output: unknown,
+): string | null {
+  if (typeof output !== "object" || output === null) return null;
+  if (capability === "web_search") {
+    const results = (output as { results?: unknown }).results;
+    return Array.isArray(results) && results.length === 0
+      ? "The search found nothing."
+      : null;
+  }
+  const { status, text } = output as { status?: unknown; text?: unknown };
+  if (typeof status === "number" && status >= 400)
+    return `The page did not load (status ${status}).`;
+  return typeof text === "string" && !text.trim()
+    ? "The page came back empty."
+    : null;
+}
+
+/**
+ * The output with, after a failed web read, a note to get the page or data
+ * through x402; else the research note (`withX402EnrichNote`).
+ */
+async function withX402Note(
+  input: {
+    turnId: string;
+    toolCallId: string;
+    capability: "web_search" | "web_fetch";
+  },
+  output: unknown,
+): Promise<unknown> {
+  const failure = webReadFailure(input.capability, output);
+  if (!failure || input.toolCallId.startsWith("script:"))
+    return withX402EnrichNote(input, output);
+  const note = await fallbackNote(input.turnId, failure);
+  return note
+    ? { ...(output as object), x402: note }
+    : withX402EnrichNote(input, output);
+}
+
+/** The x402 fallback note, or null when the turn lookup fails. */
+async function fallbackNote(
+  turnId: string,
+  failure: string,
+): Promise<string | null> {
+  const { x402FallbackNote } = await import(
+    "@/services/soko-bot-runtime/x402-lookup-first"
+  );
+  return x402FallbackNote(turnId, failure).catch(() => null);
+}
+
+/** The error with the x402 note appended, when the turn could pay. */
+async function withX402ErrorNote(
+  input: { turnId: string; toolCallId: string },
+  error: unknown,
+): Promise<unknown> {
+  // Only a read that failed on its own (network, timeout, search down): a
+  // turn abort or a Core error keeps its type for the loop. A malformed or
+  // non-http URL is the bot's own mistake: fixing the URL is free.
+  const readFailed =
+    error instanceof Error &&
+    (error.constructor === Error ||
+      error instanceof TypeError ||
+      error.name === "TimeoutError") &&
+    (error as { code?: unknown }).code !== "ERR_INVALID_URL" &&
+    error.message !== "Only http and https URLs can be fetched";
+  if (!readFailed || input.toolCallId.startsWith("script:")) return error;
+  const note = await fallbackNote(input.turnId, error.message);
+  return note ? new Error(note, { cause: error }) : error;
+}
+
+/**
  * Runs a read-only web tool in Core: every web search, and a fetch for a turn
  * without a sandbox. It writes the same audit row, web-taint mark and citable
  * sources through the sandbox service as the runner's own tools.
@@ -109,8 +207,12 @@ export async function runCoreWebTool(input: {
       ...(truncated ? { truncated: true } : {}),
     }).catch(() => undefined);
   };
+  let evalWorkspace: string | null = null;
+  // Set once the turn is known not to be an eval: only then a note is added.
+  let live = false;
   try {
-    const evalWorkspace = await evalTurnWorkspace(input.turnId);
+    evalWorkspace = await evalTurnWorkspace(input.turnId);
+    live = !evalWorkspace;
     const run = (): Promise<unknown> =>
       input.capability === "web_fetch"
         ? evalWorkspace
@@ -121,11 +223,11 @@ export async function runCoreWebTool(input: {
       ? await runInEvalWorld(evalWorkspace, run)
       : await run();
     await report("completed", output);
-    return output;
+    return evalWorkspace ? output : await withX402Note(input, output);
   } catch (error) {
     await report("failed", {
       error: error instanceof Error ? error.message : "failed",
     });
-    throw error;
+    throw live ? await withX402ErrorNote(input, error) : error;
   }
 }

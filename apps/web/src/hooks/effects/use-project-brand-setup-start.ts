@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 interface UseProjectBrandSetupStartOptions {
   resolveIcon: () => void;
@@ -10,8 +10,8 @@ interface UseProjectBrandSetupStartOptions {
 }
 
 /**
- * Starts `ProjectBrandSetup`'s site icon lookup first and then, once
- * `viewerId` is known, starts DESIGN.md generation so Next's serial
+ * Starts `ProjectBrandSetup`'s site icon lookup first and then, if
+ * `viewerId` is known at setup, starts DESIGN.md generation so Next's serial
  * per-session server-action queue runs the icon lookup ahead of DESIGN.md.
  */
 export function useProjectBrandSetupStart({
@@ -20,9 +20,12 @@ export function useProjectBrandSetupStart({
   websiteUrl,
   generateDesignMd,
 }: UseProjectBrandSetupStartOptions): void {
-  useEffect(() => {
+  const startSetup = useEffectEvent(() => {
     resolveIcon();
     if (!viewerId) return;
     void generateDesignMd({ url: websiteUrl });
+  });
+  useEffect(() => {
+    startSetup();
   }, []);
 }

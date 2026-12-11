@@ -47,7 +47,8 @@ export function SeoActionTaskButton({
   model,
   className,
 }: {
-  action: ProjectSeoAction;
+  /** A page Action, or the site index Action of the private Search Console read. */
+  action: Pick<ProjectSeoAction, "id" | "observationId" | "taskId" | "status">;
   model: SeoWorkspaceModel;
   className?: string;
 }) {
@@ -64,8 +65,8 @@ export function SeoActionTaskButton({
   ) : canDraftSeoAction(model.data, action, now) ? (
     <Button
       size="sm"
-      // Tinted, not the brand fill: a draft is a quiet step the owner reviews later (owner, 2026-11-13).
-      variant="secondary"
+      // Outlined, not the brand fill or flat grey: a draft is a quiet step the owner reviews later (owner, 2026-11-13).
+      variant="outline"
       className={className}
       loading={creating}
       disabled={model.pending && !creating}

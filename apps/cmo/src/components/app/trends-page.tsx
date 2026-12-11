@@ -15,10 +15,12 @@ import {
   Flame,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
   TrendingUp,
 } from "lucide-react";
 import { useCallback, useId, useRef, useState } from "react";
+import { useAutoDiscoverTrends } from "../../hooks/effects/use-auto-discover-trends";
 import { useLoaded } from "../../hooks/effects/use-loaded";
 import { AGENT_NAME } from "../../lib/agent";
 import { channelTone } from "../../lib/channels";
@@ -35,17 +37,21 @@ import {
   safeExternalUrl,
   TREND_PLATFORMS,
   TREND_ROLES,
+  TREND_SCOPES,
   TREND_WINDOWS,
   type TrendActions,
   type TrendPlatform,
   type TrendRole,
+  type TrendScopeFilter,
   type TrendWindowDays,
   trendFormatLabel,
   trendHookLabel,
   trendMomentumLabel,
   trendPlatformLabel,
   trendPlatformPlaceholder,
+  trendRisingScopeLabel,
   trendRoleLabel,
+  trendSourceScopeLabel,
   trendStatusLabel,
 } from "../../lib/trends";
 import { ChannelIcon } from "../channel-icon";
@@ -86,6 +92,7 @@ function risingFormatKey(item: ProjectTrendRisingFormat): string {
  */
 export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
   const { loadBreakouts, loadWatchlist } = actions;
+  const [scope, setScope] = useState<TrendScopeFilter>("all");
   const [platform, setPlatform] = useState<TrendPlatform | null>(null);
   const [windowDays, setWindowDays] = useState<TrendWindowDays>(14);
   const [selectedFormat, setSelectedFormat] =
@@ -93,10 +100,15 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [discovering, setDiscovering] = useState(false);
+  const [discoverNote, setDiscoverNote] = useState<string | null>(null);
+  const [discoverError, setDiscoverError] = useState<string | null>(null);
   const handleInputRef = useRef<HTMLInputElement>(null);
   const fetchSeqRef = useRef(0);
+  const discoveringRef = useRef(false);
+  const refreshingRef = useRef(false);
 
-  const filterKey = `${platform ?? "all"}:${windowDays}`;
+  const filterKey = `${scope}:${platform ?? "all"}:${windowDays}`;
 
   const fetchWatchlist = useCallback(() => loadWatchlist(), [loadWatchlist]);
   const watchlistState = useLoaded(fetchWatchlist);
@@ -105,10 +117,11 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
     const result = await loadBreakouts({
       platform: platform ?? undefined,
       windowDays,
+      ...(scope !== "all" ? { scope } : {}),
     });
     fetchSeqRef.current += 1;
     return { key: filterKey, version: fetchSeqRef.current, result };
-  }, [loadBreakouts, platform, windowDays, filterKey]);
+  }, [loadBreakouts, platform, windowDays, scope, filterKey]);
   const breakoutsState = useLoaded(fetchBreakouts);
 
   const watchlistResult = watchlistState.value;
@@ -141,8 +154,9 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
   const breakoutsFailed = breakoutsData === null && breakoutsError !== null;
   const watchlistFailed = watchlist === null && watchlistError !== null;
 
-  async function handleRefresh() {
-    if (refreshing) return;
+  const handleRefresh = useCallback(async () => {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
     setRefreshing(true);
     setRefreshNote(null);
     setRefreshError(null);
@@ -161,9 +175,64 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
     } catch {
       setRefreshError("Could not refresh your watchlist right now. Try again.");
     } finally {
+      refreshingRef.current = false;
       setRefreshing(false);
     }
-  }
+  }, [actions, breakoutsState, watchlistState]);
+
+  const handleDiscover = useCallback(
+    async (onlyIfNeverSeeded: boolean) => {
+      if (discoveringRef.current) return;
+      discoveringRef.current = true;
+      setDiscovering(true);
+      setDiscoverNote(null);
+      setDiscoverError(null);
+      try {
+        const response = await actions.discoverSources({
+          onlyIfNeverSeeded,
+        });
+        if (response.error || !response.result) {
+          if (!onlyIfNeverSeeded) {
+            setDiscoverError(
+              response.error ??
+                "Could not find accounts for your market right now. Try again.",
+            );
+          }
+          return;
+        }
+        if (response.result.added > 0) {
+          const added = response.result.added;
+          setDiscoverNote(
+            `${AGENT_NAME} added ${added} ${added === 1 ? "account" : "accounts"} in your market.`,
+          );
+          watchlistState.reload();
+          breakoutsState.reload();
+          void handleRefresh();
+        } else if (!onlyIfNeverSeeded) {
+          setDiscoverNote(
+            "No new accounts to add right now. You can still add a specific handle below.",
+          );
+        }
+      } catch {
+        if (!onlyIfNeverSeeded) {
+          setDiscoverError(
+            "Could not find accounts for your market right now. Try again.",
+          );
+        }
+      } finally {
+        discoveringRef.current = false;
+        setDiscovering(false);
+      }
+    },
+    [actions, breakoutsState, handleRefresh, watchlistState],
+  );
+
+  useAutoDiscoverTrends(
+    !initialLoading && watchlist !== null && watchedSources.length === 0,
+    () => {
+      void handleDiscover(true);
+    },
+  );
 
   function handleJumpToAddAccount() {
     handleInputRef.current?.scrollIntoView({
@@ -259,6 +328,16 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
       </PageLead>
 
       <div className="page-body trend-page">
+        {discoverError ? (
+          <p className="alert" role="alert">
+            {discoverError}
+          </p>
+        ) : null}
+        {discoverNote ? (
+          <p className="alert" role="status">
+            {discoverNote}
+          </p>
+        ) : null}
         {refreshError ? (
           <p className="alert" role="alert">
             {refreshError}
@@ -288,6 +367,41 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
 
         <section className="card trend-controls">
           <div className="trend-controls-row">
+            <div className="cal-filters" role="group" aria-label="Trend lens">
+              {TREND_SCOPES.map((option) => (
+                <button
+                  key={option.key}
+                  type="button"
+                  className="cal-filter"
+                  aria-pressed={scope === option.key}
+                  onClick={() => {
+                    setScope(option.key);
+                    setSelectedFormat(null);
+                  }}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <div
+              className="cal-filters trend-windows"
+              role="group"
+              aria-label="Time window"
+            >
+              {TREND_WINDOWS.map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  className="cal-filter num"
+                  aria-pressed={windowDays === days}
+                  onClick={() => setWindowDays(days)}
+                >
+                  {days}d
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="trend-controls-row">
             <div className="cal-filters" role="group" aria-label="Network">
               <button
                 type="button"
@@ -312,23 +426,6 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
                 >
                   <ChannelIcon channel={key} size={13} />
                   {trendPlatformLabel(key)}
-                </button>
-              ))}
-            </div>
-            <div
-              className="cal-filters trend-windows"
-              role="group"
-              aria-label="Time window"
-            >
-              {TREND_WINDOWS.map((days) => (
-                <button
-                  key={days}
-                  type="button"
-                  className="cal-filter num"
-                  aria-pressed={windowDays === days}
-                  onClick={() => setWindowDays(days)}
-                >
-                  {days}d
                 </button>
               ))}
             </div>
@@ -393,9 +490,11 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
               windowDays={windowDays}
               watchedCount={watchlist ? watchedSources.length : null}
               maxSources={maxSources}
+              discovering={discovering}
               refreshing={refreshing}
               onClearPlatform={() => setPlatform(null)}
               onWidenWindow={() => setWindowDays(30)}
+              onDiscover={() => void handleDiscover(false)}
               onAddAccount={handleJumpToAddAccount}
               onRefresh={handleRefresh}
             />
@@ -420,7 +519,9 @@ export function TrendsPage({ overview, actions, compose }: TrendsPageProps) {
           maxSources={maxSources}
           remainingSlots={remainingSlots}
           loadError={watchlistError}
+          discovering={discovering}
           handleInputRef={handleInputRef}
+          onDiscover={() => void handleDiscover(false)}
           onReload={() => {
             watchlistState.reload();
             breakoutsState.reload();
@@ -489,6 +590,9 @@ function RisingFormatsStrip({
                   <TrendingUp size={12} aria-hidden="true" />
                   {trendMomentumLabel(item.trendStatus, item.velocity)}
                 </span>
+                <span className="tag">
+                  {trendRisingScopeLabel(item.nicheKey)}
+                </span>
               </span>
               <span className="trend-rising-name">
                 <b>{trendFormatLabel(item.formatArchetype)}</b>
@@ -512,9 +616,11 @@ interface TrendsEmptyProps {
   windowDays: TrendWindowDays;
   watchedCount: number | null;
   maxSources: number;
+  discovering: boolean;
   refreshing: boolean;
   onClearPlatform: () => void;
   onWidenWindow: () => void;
+  onDiscover: () => void;
   onAddAccount: () => void;
   onRefresh: () => void;
 }
@@ -524,9 +630,11 @@ function TrendsEmpty({
   windowDays,
   watchedCount,
   maxSources,
+  discovering,
   refreshing,
   onClearPlatform,
   onWidenWindow,
+  onDiscover,
   onAddAccount,
   onRefresh,
 }: TrendsEmptyProps) {
@@ -584,15 +692,37 @@ function TrendsEmpty({
   }
 
   if (watchedCount === 0) {
+    if (discovering) {
+      return (
+        <section className="card">
+          <h3>Finding accounts in your market</h3>
+          <p className="muted">
+            {AGENT_NAME} is finding competitors and category creators in your
+            market to watch.
+          </p>
+        </section>
+      );
+    }
+
     return (
       <section className="card">
-        <h3>Watch accounts to spot repeatable formats</h3>
+        <h3>{AGENT_NAME} watches accounts in your market for you</h3>
         <p className="muted">
-          Add up to {maxSources} accounts in your market below. Once checked,
+          Let {AGENT_NAME} find up to {maxSources} competitors and category
+          creators to watch, or add a specific account below. Once checked,
           posts that beat an account's usual reach appear here with their
           opening hook, step-by-step structure and why they worked.
         </p>
         <div className="trend-actions">
+          <button
+            type="button"
+            className="button button-small"
+            disabled={discovering}
+            onClick={onDiscover}
+          >
+            <Search size={14} aria-hidden="true" />
+            Find accounts
+          </button>
           <button
             type="button"
             className="button button-secondary button-small"
@@ -600,19 +730,6 @@ function TrendsEmpty({
           >
             <Plus size={14} aria-hidden="true" />
             Add an account
-          </button>
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            disabled={refreshing}
-            onClick={onRefresh}
-          >
-            <RefreshCw
-              size={14}
-              className={refreshing ? "spin" : undefined}
-              aria-hidden="true"
-            />
-            {refreshing ? "Refreshing…" : "Refresh"}
           </button>
         </div>
       </section>
@@ -738,9 +855,13 @@ function BreakoutCard({
           <Flame size={12} aria-hidden="true" />
           {badge}
         </span>
-        {breakout.sourceScope === "niche_peer" ? (
-          <span className="tag">Market peer</span>
-        ) : null}
+        {(() => {
+          const scopeBadge = trendSourceScopeLabel(
+            breakout.sourceScope,
+            breakout.platform,
+          );
+          return scopeBadge ? <span className="tag">{scopeBadge}</span> : null;
+        })()}
         <span className="note num trend-date">
           {shortDay(breakout.publishedAt)}
         </span>
@@ -902,7 +1023,9 @@ interface WatchlistPanelProps {
   maxSources: number;
   remainingSlots: number;
   loadError: string | null;
+  discovering: boolean;
   handleInputRef: React.RefObject<HTMLInputElement | null>;
+  onDiscover: () => void;
   onReload: () => void;
   addSource: TrendActions["addSource"];
   removeSource: TrendActions["removeSource"];
@@ -914,7 +1037,9 @@ function WatchlistPanel({
   maxSources,
   remainingSlots,
   loadError,
+  discovering,
   handleInputRef,
+  onDiscover,
   onReload,
   addSource,
   removeSource,
@@ -987,15 +1112,29 @@ function WatchlistPanel({
       <div className="comp-head">
         <h3>Watched accounts</h3>
         {loaded ? (
-          <span className="note num">
-            {sources.length} / {maxSources} watched accounts · {remainingSlots}{" "}
-            {remainingSlots === 1 ? "slot" : "slots"} left
-          </span>
+          <div className="trend-lead-actions">
+            <span className="note num">
+              {sources.length} / {maxSources} watched accounts ·{" "}
+              {remainingSlots} {remainingSlots === 1 ? "slot" : "slots"} left
+            </span>
+            {!full ? (
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                disabled={discovering}
+                onClick={onDiscover}
+              >
+                <Search size={14} aria-hidden="true" />
+                {discovering ? "Finding…" : "Find accounts"}
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
       <p className="muted">
-        Watch competitors, category creators or curated accounts to spot what
-        breaks out across their posts.
+        Global formats update automatically across every network, and{" "}
+        {AGENT_NAME} picks competitors and category creators in your market
+        automatically. Ask him to find more or add a specific account below.
       </p>
 
       {loadError ? (
@@ -1015,7 +1154,9 @@ function WatchlistPanel({
 
       {sources.length === 0 && !loadError ? (
         <p className="muted">
-          No accounts watched yet. Add your first one below.
+          {discovering
+            ? `${AGENT_NAME} is finding accounts in your market now.`
+            : "No accounts watched yet. Press Find accounts or add one below."}
         </p>
       ) : sources.length > 0 ? (
         <ul className="list">

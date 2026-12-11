@@ -28,6 +28,24 @@ import {
 export const fixtureActions: CmoAppActions = {
   // The same data every time, so the app's polling never changes the screen.
   loadApp: async () => ({ overview, messages, work: [] }),
+  loadComments: async (options = {}) => {
+    const all = overview.comments;
+    const filtered = all.filter(
+      (comment) =>
+        (!options.network || comment.network === options.network) &&
+        (!options.status || comment.status === options.status),
+    );
+    return {
+      data: {
+        comments: filtered,
+        total: filtered.length,
+        hasMore: false,
+        nextCursor: null,
+        networks: [...new Set(all.map((comment) => comment.network))].sort(),
+      },
+      error: null,
+    };
+  },
   loadChatWorkText: async () =>
     "## Three trends\n\n- Loyalty passes replace one-off drops\n- Brands mint on their own site\n- Buyers pay by card",
   loadChatWorkTable: async () => ({
@@ -58,6 +76,7 @@ export const fixtureActions: CmoAppActions = {
     overview.strategy?.calendar.find((entry) => entry.id === id)?.draft ?? null,
   updatePieceText: async () => ({ overview, error: null }),
   regenerateVisual: async () => ({ overview, error: null }),
+  generateEntry: async () => ({ overview, error: null }),
   loadResults: async () => ({
     windowDays: 28,
     social: {
@@ -179,6 +198,15 @@ export const fixtureActions: CmoAppActions = {
   },
   trends: {
     loadWatchlist: async () => ({ watchlist: trendWatchlist, error: null }),
+    discoverSources: async () => ({
+      result: {
+        added: 0,
+        sources: trendWatchlist.sources,
+        maxSources: trendWatchlist.maxSources,
+        remainingSlots: trendWatchlist.remainingSlots,
+      },
+      error: null,
+    }),
     addSource: async () => ({
       source: trendWatchlist.sources[0] ?? null,
       error: null,
@@ -230,7 +258,6 @@ export const fixtureActions: CmoAppActions = {
     }),
   },
   connectChannel: async () => ({ url: null, error: null }),
-  addMailingList: async () => ({ overview, error: null }),
   connectMeasurement: async () => ({ url: null, error: null }),
   connectAds: async () => ({ url: null, error: null }),
   launchAd: async () => ({ overview, error: null }),
@@ -265,6 +292,7 @@ export const fixtureActions: CmoAppActions = {
   // Both would leave the preview.
   startOver: async () => null,
   setTimeZone: async () => null,
+  setEmailAsks: async () => null,
   setPresenter: async () => ({ error: null }),
   clearPresenter: async () => ({ error: null }),
   updateVideoSettings: async () => ({ overview, error: null }),
@@ -316,6 +344,9 @@ interface FixtureAppProps {
     | "upgraded"
     | "planning";
 }
+
+const loadCompetitorsForever = () => new Promise<null>(() => {});
+const loadNoCompetitors = async () => noCompetitors;
 
 export function FixtureApp({ view, state }: FixtureAppProps) {
   const shown =
@@ -414,10 +445,13 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
               : channel,
           ),
         };
+  // One function per state, so the watch list loads once, not on every render.
   const loadCompetitors =
     state === "loading"
-      ? () => new Promise<null>(() => {})
-      : async () => (state === "empty" ? noCompetitors : competitors);
+      ? loadCompetitorsForever
+      : state === "empty"
+        ? loadNoCompetitors
+        : fixtureActions.competitors.loadCompetitors;
   const loadTrendWatchlist =
     state === "loading"
       ? () => new Promise<never>(() => {})

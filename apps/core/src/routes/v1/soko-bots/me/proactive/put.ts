@@ -81,9 +81,21 @@ async function handle(
       ...(input.dailyLimit !== undefined
         ? { proactiveDailyLimit: input.dailyLimit }
         : {}),
+      ...(input.dailyCreditCap !== undefined
+        ? { dailyCreditCap: input.dailyCreditCap }
+        : {}),
       ...(input.timezone ? { ingestTimezone: input.timezone } : {}),
       ...(input.mailAutoRead !== undefined
         ? { mailAutoRead: input.mailAutoRead }
+        : {}),
+      ...(input.meetingPrepInBrief !== undefined
+        ? { meetingPrepInBrief: input.meetingPrepInBrief }
+        : {}),
+      ...(input.meetingGuestResearch !== undefined
+        ? { meetingGuestResearch: input.meetingGuestResearch }
+        : {}),
+      ...(input.meetingResearchCredits !== undefined
+        ? { meetingResearchCredits: input.meetingResearchCredits }
         : {}),
     },
   });

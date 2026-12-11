@@ -1,5 +1,10 @@
 import * as Sentry from "@sentry/node";
-import { AgentJobStatus, PricingType, type Prisma } from "@sokosumi/database";
+import {
+  AgentEntryType,
+  AgentJobStatus,
+  PricingType,
+  type Prisma,
+} from "@sokosumi/database";
 import {
   type JobWithListSummaryRelations,
   jobListSummaryInclude,
@@ -40,6 +45,7 @@ import {
   findX402ReadySource,
   x402ChainNetwork,
 } from "@/lib/agent-catalog/x402";
+import { getBalance } from "@/lib/credits/balance";
 import { chargesCredits } from "@/lib/credits/policy";
 import {
   type NetworkScope,
@@ -73,7 +79,10 @@ import {
   replayWithPayment,
   type X402ResourceCall,
 } from "@/services/x402-job.resource";
-import { recordReplay } from "@/services/x402-job.terminal";
+import {
+  recordReplay,
+  X402_JOB_REPLAY_BUDGET_MS,
+} from "@/services/x402-job.terminal";
 import { verifySignedX402 } from "@/services/x402-signed-verify";
 
 /**
@@ -82,9 +91,11 @@ import { verifySignedX402 } from "@/services/x402-signed-verify";
  * the payer and creates the Job in one transaction, then replays the call
  * with the signed header and records the answer on the Job.
  *
- * No refunds: every failure before the debit charges nothing and creates no
- * Job. After the debit the charge stands, and a failed replay is a FAILED
- * Job. The signed header is never stored, logged or returned.
+ * Every failure before the debit charges nothing and creates no Job. After
+ * the debit the charge stands, and a failed replay is a FAILED Job. The
+ * debit is refunded only when the payment node later reports the payment
+ * never settled on chain. The signed header is never stored, logged or
+ * returned.
  */
 
 /** Only v2 demands are paid; v1 has no trusted domain binding here. */
@@ -111,8 +122,12 @@ export interface HireX402JobInput {
   /**
    * Repeats the caller's access check inside each serializable transaction
    * and returns the payer it reads now. A payer other than `owner` is a 409.
+   * `cents` is a floor before the 402, then its price.
    */
-  authorize?: (tx: Prisma.TransactionClient) => Promise<JobOwnerContext>;
+  authorize?: (
+    tx: Prisma.TransactionClient,
+    cents: bigint,
+  ) => Promise<JobOwnerContext>;
 }
 
 export interface HireX402JobResult {
@@ -121,12 +136,35 @@ export interface HireX402JobResult {
   network: Network;
   /** The 402 price in credits. On a repeat: the stored charge. */
   quotedCredits: number;
+  /** On a repeat: 0 once the debit was refunded. */
   chargedCredits: number;
   /** The paid call's status and Content-Type; null on a repeat or no answer. */
   httpStatus: number | null;
   contentType: string | null;
   /** What the Job stores as its result. */
   result: string | null;
+}
+
+/**
+ * Stores the seller's reported settlement tx hash on the Job. Best effort: a
+ * hint for support, which the node's verdict replaces.
+ */
+async function recordSettlementHint(
+  scope: NetworkScope,
+  jobId: string,
+  txHash: string,
+): Promise<void> {
+  try {
+    await scope.networkDb.job.updateMany({
+      where: { id: jobId, x402SettlementTxHash: null },
+      data: { x402SettlementTxHash: txHash },
+    });
+  } catch (error) {
+    Sentry.captureException(error, {
+      tags: { error_type: "x402_job_settlement_hint_write_failed" },
+      extra: { jobId },
+    });
+  }
 }
 
 /** A repeat answers with what the Job stores; the call is not made again. */
@@ -141,7 +179,8 @@ function repeatResult(
     job,
     network,
     quotedCredits: credits,
-    chargedCredits: credits,
+    // The node reported the payment as never settled, and the debit came back.
+    chargedCredits: job.x402UnsettledAt !== null ? 0 : credits,
     httpStatus: null,
     contentType: null,
     result: job.events.at(0)?.result ?? null,
@@ -187,16 +226,38 @@ function existingJobOrConflict(
   return job;
 }
 
-/** The registered payment sources whose resource is the requested one. */
+/**
+ * The payment sources that may pay for `resource`: the sources registered for
+ * it, else the agent-wide sources (no resource) when the resource is on the
+ * origin of the agent's discovery document. An x402 discovery lists many
+ * resources, and the registry stores one source for all of them. The 402's
+ * payTo and network are still matched against these sources before signing.
+ */
 function sourcesForResource<T extends { resource: string | null }>(
-  sources: readonly T[],
+  agent: {
+    type: AgentEntryType;
+    x402ResourcesUrl: string | null;
+    openApiSpecUrl: string | null;
+    paymentSources: readonly T[];
+  },
   resource: string,
 ): T[] {
-  return sources.filter(
+  const pinned = agent.paymentSources.filter(
     (source) =>
       source.resource !== null &&
       normalizeResourceUrl(source.resource) === resource,
   );
+  if (pinned.length > 0) return pinned;
+  const discoveryUrl =
+    agent.type === AgentEntryType.X402
+      ? agent.x402ResourcesUrl
+      : agent.type === AgentEntryType.OPEN_API
+        ? agent.openApiSpecUrl
+        : null;
+  // The listing gate validates the trimmed URL; the column is stored verbatim.
+  const discoveryOrigin = URL.parse(discoveryUrl?.trim() ?? "")?.origin;
+  if (discoveryOrigin !== new URL(resource).origin) return [];
+  return agent.paymentSources.filter((source) => source.resource === null);
 }
 
 export async function hireX402Job(
@@ -225,18 +286,42 @@ export async function hireX402Job(
   }
 }
 
-async function hireAdmitted(
-  input: HireX402JobInput,
-  idempotencyKey: string,
-  billed: BilledParty,
-): Promise<HireX402JobResult> {
+/** The hire input a quote needs: no key, no Creator, no cap. */
+export type X402QuoteInput = Pick<
+  HireX402JobInput,
+  "catalogScope" | "agentId" | "owner" | "taskId" | "paymentScope" | "authorize"
+> & {
+  request: Pick<
+    CreateX402JobRequest,
+    "resource" | "method" | "query" | "body" | "projectId"
+  >;
+};
+
+export interface X402Quote {
+  /** The 402's price in credits, as a hire would charge it now. */
+  quotedCredits: number;
+  /** DYNAMIC: the seller may name another price for the next 402. */
+  pricingType: "FIXED" | "DYNAMIC";
+  /** What the payer could spend now, in credits. */
+  balanceCredits: number;
+  /** The price and the balance in cents, for exact comparisons. */
+  cents: bigint;
+  balanceCents: bigint;
+}
+
+/**
+ * Steps 2 to 6 of a hire: the listing gates, the payer's floor, the unpaid
+ * call, the demand checked against the registered sources, and its price.
+ * Signs and charges nothing.
+ */
+async function priceHire(input: X402QuoteInput, billed: BilledParty) {
   const { catalogScope, agentId, request, owner } = input;
 
   // 2. The agent, its listing gates and the requested resource.
   const resource = normalizeResourceUrl(request.resource);
   if (!resource) {
     throw unprocessableEntity(
-      "resource must be an https URL. Nothing was charged.",
+      "resource must be an https URL without credentials. Nothing was charged.",
     );
   }
   const projectId = request.projectId ?? null;
@@ -274,10 +359,7 @@ async function hireAdmitted(
       "The x402 agent is not currently listed as payable on this deployment",
     );
   }
-  const resourceSources = sourcesForResource(
-    listed.agent.paymentSources,
-    resource,
-  );
+  const resourceSources = sourcesForResource(listed.agent, resource);
   if (resourceSources.length === 0) {
     throw unprocessableEntity(
       "resource does not match a registered x402 resource of this agent",
@@ -286,7 +368,7 @@ async function hireAdmitted(
 
   // 3. The payer's scope and a balance floor, before any outbound call.
   const sourceNetwork = x402ChainNetwork(resourceSources[0]?.network ?? "");
-  let scope = await input.paymentScope(
+  const scope = await input.paymentScope(
     sourceNetwork,
     billed,
     catalogScope.sharedDb,
@@ -318,7 +400,9 @@ async function hireAdmitted(
     );
   }
 
-  // 5. The demand against the registered sources of that resource.
+  // 5. The demand against the registered sources of that resource. The node
+  // gets only `demand.entry` (narrowOrThrow below) and a repeated key never
+  // re-signs, so a same-pair entry for another payTo cannot be signed.
   const demand = verifyX402DemandAgainstAgentSources(
     normalized.accepts,
     resourceSources,
@@ -328,7 +412,7 @@ async function hireAdmitted(
     throw unprocessableEntity("Only the exact x402 scheme is supported");
   }
 
-  // 6. The price and the caller's cap.
+  // 6. The price.
   const readySource = findX402ReadySource(
     demand.caip2Network,
     demand.asset,
@@ -344,6 +428,76 @@ async function hireAdmitted(
     creditCosts,
   );
   const quotedCredits = convertCentsToCredits(cents);
+  return {
+    payer,
+    listed,
+    resource,
+    call,
+    normalization,
+    normalized,
+    demand,
+    readySource,
+    cents,
+    quotedCredits,
+    scope,
+    sourceNetwork,
+  };
+}
+
+/**
+ * The price a hire of this resource would charge now, in credits. Runs the
+ * hire's checks up to the price and stops before signing: nothing is paid,
+ * charged or stored. The seller sees one unpaid request.
+ */
+export async function quoteX402Job(input: X402QuoteInput): Promise<X402Quote> {
+  const billed = {
+    userId: input.owner.ownerId,
+    organizationId: input.owner.organizationId,
+  };
+  const release = await admitHire(billed);
+  try {
+    const priced = await priceHire(input, billed);
+    const balance = await getBalance(
+      priced.scope,
+      input.owner.ownerId,
+      input.owner.organizationId,
+      prisma,
+      { projectId: priced.payer.projectId },
+    );
+    return {
+      quotedCredits: priced.quotedCredits,
+      pricingType: priced.demand.pricingType,
+      balanceCredits: convertCentsToCredits(balance),
+      cents: priced.cents,
+      balanceCents: balance,
+    };
+  } finally {
+    release();
+  }
+}
+
+async function hireAdmitted(
+  input: HireX402JobInput,
+  idempotencyKey: string,
+  billed: BilledParty,
+): Promise<HireX402JobResult> {
+  const { catalogScope, agentId, request, owner } = input;
+  const {
+    payer,
+    listed,
+    resource,
+    call,
+    normalization,
+    normalized,
+    demand,
+    readySource,
+    cents,
+    quotedCredits,
+    sourceNetwork,
+    scope: pricedScope,
+  } = await priceHire(input, billed);
+  const { projectId } = payer;
+  let scope = pricedScope;
   if (
     demand.pricingType === PricingType.DYNAMIC &&
     request.maxCredits === undefined
@@ -501,7 +655,11 @@ async function hireAdmitted(
     cost: { cents },
     jobId,
     idempotencyKey,
+    attemptId: signResult.value.attemptId,
   };
+  // Taken before the Job exists, so the replay deadline is never later than
+  // the one counted from the Job's createdAt.
+  const replayDeadlineMs = Date.now() + X402_JOB_REPLAY_BUDGET_MS;
   let created: boolean;
   try {
     created = await serializableTransaction(async (tx) => {
@@ -533,12 +691,19 @@ async function hireAdmitted(
     waitUntil(notifyLowBalanceAfterCharge(billed, scope));
   }
 
-  // 11. The paid call. The charge stands whatever the answer.
-  const replay = await replayWithPayment(call, verified.replayHeader, [
-    verified.authorization.signature,
-    verified.authorization.nonce,
-  ]);
+  // 11. The paid call. The charge stands until the payment node reports that
+  // the payment was never settled (x402-job-settlement.service.ts).
+  const replay = await replayWithPayment(
+    call,
+    verified.replayHeader,
+    [verified.authorization.signature, verified.authorization.nonce],
+    replayDeadlineMs,
+    verified.authorization.validBefore.getTime(),
+  );
   const terminal = await recordReplay(scope, jobId, agentId, replay);
+  if (replay.settlementTxHash !== null) {
+    await recordSettlementHint(scope, jobId, replay.settlementTxHash);
+  }
 
   const job = await readX402Job(scope, idempotencyKey);
   if (!job) throw internalServerError("The x402 Job was not read back");

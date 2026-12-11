@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
+import childProcess from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it, vi } from "vitest";
@@ -30,6 +31,7 @@ import {
 } from "../names.mjs";
 import {
   findBranchByName,
+  previewParentDigest,
   readNeonConfig,
   resetPreviewBranchToParent,
   resolveParentBranch,
@@ -102,6 +104,7 @@ describe("readNeonConfig", () => {
         apiKey: "k",
         projectId: "proj",
         parentBranchName: "main",
+        parentBranchExplicit: false,
         databaseName: "neondb",
         roleName: "neondb_owner",
       },
@@ -1201,6 +1204,114 @@ describe("resolveParentBranch", () => {
   });
 });
 
+describe("resolveParentBranch with NEON_PARENT_BRANCH", () => {
+  const main = { id: "br-main", name: "main", default: true };
+  const prod = { id: "br-prod", name: "production" };
+
+  it("marks an explicit NEON_PARENT_BRANCH", () => {
+    const config = readNeonConfig({
+      NEON_API_KEY: "k",
+      NEON_PROJECT_ID: "proj",
+      NEON_PARENT_BRANCH: " production ",
+    });
+    assert.equal(config.parentBranchName, "production");
+    assert.equal(config.parentBranchExplicit, true);
+  });
+
+  it("refuses a set name that does not exist and creates no branch", async () => {
+    const { config, calls } = queuedNeon([[200, { branches: [main, prod] }]]);
+    await assert.rejects(
+      () =>
+        resolveParentBranch(
+          {
+            ...config,
+            parentBranchName: "prodction",
+            parentBranchExplicit: true,
+          },
+          () => false,
+        ),
+      /parent branch "prodction" not found/,
+    );
+    assert.ok(!calls.some(({ method }) => method === "POST"));
+  });
+
+  it("falls back to the default branch when unset", async () => {
+    const trunk = { id: "br-trunk", name: "trunk", default: true };
+    const { config: neon } = queuedNeon([[200, { branches: [prod, trunk] }]]);
+    const config = readNeonConfig({
+      NEON_API_KEY: "k",
+      NEON_PROJECT_ID: "proj",
+    });
+    assert.equal(config.parentBranchExplicit, false);
+    assert.deepEqual(
+      await resolveParentBranch(
+        { ...config, fetchImpl: neon.fetchImpl },
+        () => false,
+      ),
+      trunk,
+    );
+  });
+
+  for (const [label, value] of [
+    ["blank", ""],
+    ["whitespace", " \t "],
+  ]) {
+    it(`refuses a set but ${label} name before any Neon call`, async () => {
+      const trunk = { id: "br-trunk", name: "trunk", default: true };
+      const { config: neon, calls } = queuedNeon([
+        [200, { branches: [prod, trunk] }],
+      ]);
+      const config = readNeonConfig({
+        NEON_API_KEY: "k",
+        NEON_PROJECT_ID: "proj",
+        NEON_PARENT_BRANCH: value,
+      });
+      assert.equal(config.parentBranchExplicit, true);
+      await assert.rejects(
+        () =>
+          resolveParentBranch(
+            { ...config, fetchImpl: neon.fetchImpl },
+            () => false,
+          ),
+        /NEON_PARENT_BRANCH is set but blank/,
+      );
+      assert.equal(calls.length, 0);
+    });
+  }
+
+  it("returns a set name that exists", async () => {
+    const { config } = queuedNeon([[200, { branches: [main, prod] }]]);
+    assert.deepEqual(
+      await resolveParentBranch(
+        {
+          ...config,
+          parentBranchName: "production",
+          parentBranchExplicit: true,
+        },
+        () => false,
+      ),
+      prod,
+    );
+  });
+
+  it("still refuses an agent-named parent", async () => {
+    const agent = { id: "br-a", name: "cloud-agent-bc-1" };
+    const { config } = queuedNeon([[200, { branches: [main, agent] }]]);
+    await assert.rejects(
+      () =>
+        resolveParentBranch(
+          {
+            ...config,
+            parentBranchName: agent.name,
+            parentBranchExplicit: true,
+          },
+          (name) => name.startsWith("cloud-agent-"),
+        ),
+      /Refusing to use agent branch/,
+    );
+  });
+});
+
 describe("resetPreviewBranchToParent", () => {
   it("restores the branch from its parent", async () => {
     const operations = [{ id: "op-1", status: "running" }];
@@ -1644,5 +1755,303 @@ describe("sameRepoPullRequestBodies", () => {
       fetchImpl,
     });
     assert.deepEqual(bodies, []);
+  });
+});
+
+describe("agent database migration placement", () => {
+  const parentHost = "ep-parent.c-5.us-east-2.aws.neon.tech";
+  const sourcePath = "packages/database/network-migrations/source.json";
+  const envFiles = [
+    ".agent-db/db.env",
+    "apps/core/.env",
+    "apps/web/.env",
+    "packages/database/.env",
+  ];
+  const refusal =
+    "this Neon branch is a copy of production after the Network switch, and this checkout is older than the switch. Merge origin/main once the switch has merged, then run pnpm db:down --force and pnpm db:up. Until then, use the local database.";
+
+  async function provision(
+    t,
+    {
+      placed = false,
+      source = true,
+      skip = false,
+      apps = true,
+      sourceError,
+      parentError,
+      migrationStatus = 0,
+    } = {},
+  ) {
+    const repoRoot = await mkdtemp(path.join(tmpdir(), "agent-placement-"));
+    await mkdir(path.join(repoRoot, "packages/database"), { recursive: true });
+    // CI's preview-resources.test.ts pins this helper to database admission.
+    const expectedDigest = previewParentDigest(parentHost);
+    const exitCode = process.exitCode;
+    t.onTestFinished(async () => {
+      process.exitCode = exitCode;
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      syncBuiltinESMExports();
+      await rm(repoRoot, { recursive: true, force: true });
+    });
+    if (apps) {
+      for (const file of envFiles.slice(1, 3)) {
+        await mkdir(path.dirname(path.join(repoRoot, file)), {
+          recursive: true,
+        });
+        await writeFile(
+          path.join(repoRoot, file),
+          "EXISTING=kept\nDATABASE_URL=old\n",
+        );
+      }
+    }
+    if (source) {
+      await mkdir(path.dirname(path.join(repoRoot, sourcePath)), {
+        recursive: true,
+      });
+      await writeFile(path.join(repoRoot, sourcePath), "{}");
+    }
+    for (const [name, value] of Object.entries({
+      CLOUD_AGENT_DB_FORCE: "1",
+      CLOUD_AGENT_RUN_ID: AGENT_BRANCH_NAME.slice("cloud-agent-".length),
+      CURSOR_AGENT: "0",
+      NEON_API_KEY: "synthetic-key",
+      NEON_PROJECT_ID: "proj",
+      NEON_PARENT_BRANCH: "main",
+      CLOUD_AGENT_DB_SKIP_MIGRATE: skip ? "1" : "0",
+      CLOUD_AGENT_DB_SKIP_FIXTURES: "1",
+      AGENT_ENV_CANARY: "synthetic-canary",
+      VERCEL_TOKEN: "synthetic-token",
+      PGOPTIONS: "synthetic-option",
+    }))
+      vi.stubEnv(name, value);
+    const errors = [];
+    vi.spyOn(console, "error").mockImplementation((line) => errors.push(line));
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    let placementRead = false;
+    let parentRead = false;
+    let migrated = false;
+    vi.stubGlobal("fetch", async (input, init = {}) => {
+      const url = new URL(input);
+      let body;
+      if (url.pathname === "/sql") {
+        assert.equal(skip, false, "skipped migrations need no placement read");
+        assert.equal(init.headers["Neon-Connection-String"], AGENT_URL);
+        placementRead = true;
+        if (placed instanceof Error) throw placed;
+        body = { rows: [{ placed }] };
+      } else if (url.pathname.endsWith("/branches/br-main/endpoints")) {
+        assert.equal(placed, true, "unplaced branches need no parent endpoint");
+        assert.equal(placementRead, true);
+        parentRead = true;
+        if (parentError) throw parentError;
+        body = {
+          endpoints: [
+            { branch_id: "br-main", type: "read_write", host: parentHost },
+          ],
+        };
+      } else if (url.pathname.endsWith("/branches/br-agent/endpoints")) {
+        body = {
+          endpoints: [
+            { branch_id: "br-agent", type: "read_write", host: AGENT_HOST },
+          ],
+        };
+      } else if (url.pathname.endsWith("/branches/br-agent")) {
+        assert.equal(init.method, "PATCH");
+        body = { branch: AGENT_BRANCH };
+      } else if (url.pathname.endsWith("/branches")) {
+        body = { branches: [AGENT_PARENT, AGENT_BRANCH] };
+      } else if (url.pathname.endsWith("/connection_uri")) {
+        body = {
+          uri:
+            url.searchParams.get("pooled") === "true"
+              ? AGENT_POOLED_URL
+              : AGENT_URL,
+        };
+      } else {
+        throw new Error(`Unexpected local fake route: ${url.pathname}`);
+      }
+      return Response.json(body);
+    });
+    vi.spyOn(childProcess, "spawnSync").mockImplementation(
+      (command, args, options) => {
+        assert.equal(skip, false, "skipped migrations spawn nothing");
+        assert.equal(placementRead, true, "placement is known before spawning");
+        assert.equal(command, "pnpm");
+        const urls = {
+          DATABASE_URL: AGENT_POOLED_URL,
+          DATABASE_URL_UNPOOLED: AGENT_URL,
+        };
+        const expectedOptions = {
+          cwd: repoRoot,
+          env: placed
+            ? {
+                ...urls,
+                DATABASE_SCHEMA_SHARED: "shared",
+                DATABASE_SCHEMA_MAINNET: "mainnet",
+                DATABASE_SCHEMA_PREPROD: "preprod",
+                NETWORK_PREPROD_ENABLED: "false",
+                NETWORK_PREVIEW_PARENT_DIGEST: expectedDigest,
+                PATH: process.env.PATH,
+              }
+            : { ...process.env, ...urls },
+          stdio: "inherit",
+          shell: false,
+        };
+        assert.deepEqual(
+          Object.keys(options.env).sort(),
+          Object.keys(expectedOptions.env).sort(),
+        );
+        assert.deepEqual(options, expectedOptions);
+        if (placed)
+          assert.notEqual(
+            options.env.NETWORK_PREVIEW_PARENT_DIGEST,
+            previewParentDigest(AGENT_HOST),
+          );
+        assert.deepEqual(
+          args,
+          placed
+            ? [
+                "exec",
+                "tsx",
+                "packages/database/scripts/network-deploy/migrate-deploy-network.ts",
+              ]
+            : ["prisma:migrate:deploy"],
+        );
+        assert.equal(parentRead, placed);
+        migrated = true;
+        return { status: migrationStatus };
+      },
+    );
+    syncBuiltinESMExports();
+    vi.resetModules();
+    const resolve = path.resolve;
+    const resolveSpy = vi
+      .spyOn(path, "resolve")
+      .mockImplementation((...parts) =>
+        parts.length === 2 &&
+        parts[0] === path.join(process.cwd(), "scripts/agent-db") &&
+        parts[1] === "../.."
+          ? repoRoot
+          : resolve(...parts),
+      );
+    const { main } = await import("../provision.mjs");
+    resolveSpy.mockRestore();
+    if (sourceError) {
+      const fs = await import("node:fs/promises");
+      vi.spyOn(fs.default, "access").mockRejectedValue(sourceError);
+      syncBuiltinESMExports();
+    }
+    await main();
+    const files = {};
+    for (const file of envFiles) {
+      const contents = await readFile(path.join(repoRoot, file), "utf8").catch(
+        (error) => {
+          if (error.code !== "ENOENT") throw error;
+          return null;
+        },
+      );
+      files[file] = contents;
+      if (contents !== null)
+        assert.doesNotMatch(
+          contents,
+          /DATABASE_SCHEMA_|NETWORK_PREPROD_ENABLED|NETWORK_PREVIEW_PARENT_DIGEST/,
+        );
+    }
+    return { repoRoot, files, errors, migrated };
+  }
+
+  for (const placed of [false, true]) {
+    for (const apps of [false, true]) {
+      it(`${placed ? "placed" : "unplaced"} branch uses its migration entry and leaves schema names out of ${apps ? "existing" : "absent"} app env files`, async (t) => {
+        const result = await provision(t, { placed, apps, source: placed });
+        assert.deepEqual(result.errors, []);
+        assert.equal(result.migrated, true);
+        const expected = await mkdtemp(
+          path.join(tmpdir(), "agent-env-expected-"),
+        );
+        t.onTestFinished(() => rm(expected, { recursive: true, force: true }));
+        await mkdir(path.join(expected, "packages/database"), {
+          recursive: true,
+        });
+        if (apps) {
+          for (const file of envFiles.slice(1, 3)) {
+            await mkdir(path.dirname(path.join(expected, file)), {
+              recursive: true,
+            });
+            await writeFile(
+              path.join(expected, file),
+              "EXISTING=kept\nDATABASE_URL=old\n",
+            );
+          }
+        }
+        const { patchAppEnvFiles } = await import("../apply-env.mjs");
+        const urls = {
+          databaseUrl: AGENT_POOLED_URL,
+          databaseUrlUnpooled: AGENT_URL,
+        };
+        await writeEnvFile(expected, urls);
+        await patchAppEnvFiles(expected, urls);
+        for (const [file, contents] of Object.entries(result.files)) {
+          assert.equal(
+            contents,
+            await readFile(path.join(expected, file), "utf8").catch(() => null),
+          );
+        }
+      });
+    }
+    for (const source of [false, true]) {
+      it(`skip-migrate bypasses placement, source and spawn for a ${placed ? "placed" : "unplaced"} branch with source ${source ? "present" : "absent"}`, async (t) => {
+        const result = await provision(t, { placed, source, skip: true });
+        assert.deepEqual(result.errors, []);
+        assert.equal(result.migrated, false);
+        assert.ok(result.files[".agent-db/db.env"]);
+      });
+    }
+  }
+
+  for (const [label, options, expected] of [
+    ["missing source", { placed: true, source: false }, refusal],
+    [
+      "placement read failure",
+      { placed: new Error("local read failure") },
+      "Placement read failed",
+    ],
+    [
+      "malformed placement",
+      { placed: "true" },
+      "Placement read returned an unexpected response",
+    ],
+    [
+      "source read failure",
+      {
+        placed: true,
+        sourceError: Object.assign(new Error("source unreadable"), {
+          code: "EACCES",
+        }),
+      },
+      "source unreadable",
+    ],
+    [
+      "parent lookup failure",
+      { placed: true, parentError: new Error("parent unavailable") },
+      "parent unavailable",
+    ],
+  ]) {
+    it(`${label} fails before spawning or writing provision files`, async (t) => {
+      const result = await provision(t, options);
+      assert.deepEqual(result.errors, [`[agent-db] error: ${expected}`]);
+      assert.equal(result.migrated, false);
+      assert.equal(result.files[".agent-db/db.env"], null);
+      assert.equal(process.exitCode, 1);
+    });
+  }
+
+  it("guarded migration failure fails the provision", async (t) => {
+    const result = await provision(t, { placed: true, migrationStatus: 2 });
+    assert.deepEqual(result.errors, [
+      "[agent-db] error: prisma migrate deploy exited with code 2",
+    ]);
+    assert.equal(process.exitCode, 1);
   });
 });

@@ -15,6 +15,7 @@ import {
   uploadOrganizationLogoBytes,
   uploadProfileImage,
   uploadProjectLogoBytes,
+  uploadUserChatRoomFile,
 } from "./blob";
 
 function expectBlobStorageUnset(kind: string): void {
@@ -101,42 +102,15 @@ describe("createUserFileUploadSession", () => {
       uploadUrl: "https://blob.example/upload?sig=1",
       access: "public",
       method: "PUT",
-      headers: { "Content-Type": "application/pdf" },
+      headers: {
+        "Content-Type": "application/pdf",
+        "x-content-type": "application/pdf",
+      },
       pathname: "users/user_123/my_file1.pdf",
       addRandomSuffix: true,
       maxSizeBytes: 262_144_000,
       expiresAt: expect.any(String),
     });
-  });
-
-  it("uses explicit allowedContentTypes when provided", async () => {
-    issueSignedTokenMock.mockResolvedValue({
-      delegationToken: "delegation",
-      clientSigningToken: "signing",
-      validUntil: Date.now() + 60_000,
-    });
-    presignUrlMock.mockResolvedValue({
-      presignedUrl: "https://blob.example/upload?sig=2",
-    });
-
-    await createUserFileUploadSession(
-      "user_123",
-      {
-        filename: "logo.png",
-        contentType: "image/png",
-        size: 500,
-        maxSizeBytes: 2_097_152,
-        allowedContentTypes: ["image/png", "image/jpeg"],
-      },
-      "token_123",
-    );
-
-    expect(issueSignedTokenMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        allowedContentTypes: ["image/png", "image/jpeg"],
-        maximumSizeInBytes: 500,
-      }),
-    );
   });
 });
 
@@ -357,6 +331,52 @@ describe("uploadCoworkerImage", () => {
   });
 });
 
+describe("uploadUserChatRoomFile", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("stores the bytes as the member's chat attachment in that room", async () => {
+    getEnvMock.mockReturnValue({ BLOB_READ_WRITE_TOKEN: "token" });
+    putMock.mockResolvedValue({
+      url: "https://store.public.blob.vercel-storage.com/users/user-1/chats/room-1/brief-x.pdf",
+    });
+
+    const url = await uploadUserChatRoomFile("user-1", "room-1", {
+      filename: "brief.pdf",
+      contentType: "application/pdf",
+      bytes: Buffer.from("%PDF"),
+    });
+
+    expect(url).toBe(
+      "https://store.public.blob.vercel-storage.com/users/user-1/chats/room-1/brief-x.pdf",
+    );
+    expect(putMock).toHaveBeenCalledWith(
+      "users/user-1/chats/room-1/brief.pdf",
+      Buffer.from("%PDF"),
+      expect.objectContaining({
+        access: "public",
+        contentType: "application/pdf",
+        token: "token",
+        addRandomSuffix: true,
+      }),
+    );
+  });
+
+  it("throws when blob storage is not configured", async () => {
+    getEnvMock.mockReturnValue({});
+
+    await expect(
+      uploadUserChatRoomFile("user-1", "room-1", {
+        filename: "brief.pdf",
+        contentType: "application/pdf",
+        bytes: Buffer.from("%PDF"),
+      }),
+    ).rejects.toThrow("Blob storage is not configured");
+    expect(putMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("deleteCoworkerImageIfOwned", () => {
   afterEach(() => {
     vi.resetAllMocks();
@@ -450,7 +470,10 @@ describe("createOrganizationLogoUploadSession", () => {
       uploadUrl: "https://blob.example/upload?sig=logo",
       access: "public",
       method: "PUT",
-      headers: { "Content-Type": "image/png" },
+      headers: {
+        "Content-Type": "image/png",
+        "x-content-type": "image/png",
+      },
       pathname: "organizations/org_123/logos/Ops_Logo_1.png",
       addRandomSuffix: true,
       maxSizeBytes: 2_097_152,
@@ -647,7 +670,10 @@ describe("createVendorLogoUploadSession", () => {
       uploadUrl: "https://blob.example/upload?sig=logo",
       access: "public",
       method: "PUT",
-      headers: { "Content-Type": "image/png" },
+      headers: {
+        "Content-Type": "image/png",
+        "x-content-type": "image/png",
+      },
       pathname: "vendors/vendor_123/logos/Ops_Logo_1.png",
       addRandomSuffix: true,
       maxSizeBytes: 2_097_152,

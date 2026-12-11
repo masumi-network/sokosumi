@@ -23,7 +23,9 @@ export type SkillOccasion =
   | "MANAGE_WORK"
   | "MIXED"
   | "mail"
-  | "schedule";
+  | "schedule"
+  /** A member's message that came by email (`trigger.channel`, ADR 0093). */
+  | "email";
 
 export interface SkillIndexEntry {
   /** One line the model chooses by: the work that needs this skill. */
@@ -88,6 +90,17 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
   "cmo-daily-watch": {
     useWhen:
       "the daily run, or keeping the made month current: comments, news, holidays, competitors' moves, and changes the owner asks for.",
+    preloadOn: ["daily"],
+    requiresTools: [
+      "list_social_comments",
+      "handle_social_comment",
+      "save_strategy",
+      "report_update",
+    ],
+  },
+  "cmo-daily-watch-v32": {
+    useWhen:
+      "the daily run, or keeping the made month current with comments, pre-fetched daily industry news, Trend Radar breakouts, holidays, and owner changes.",
     preloadOn: ["daily"],
     requiresTools: [
       "list_social_comments",
@@ -203,6 +216,11 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
     preloadOn: ["chat"],
     requiresTools: ["write_strategy", "report_update"],
   },
+  "cmo-email-replies": {
+    useWhen:
+      "answering a message that came by email: the answer goes back as an email reply, so it stands alone and links only to app.cmo.xyz pages.",
+    preloadOn: ["email"],
+  },
   "cmo-read-links": {
     useWhen:
       "a link the owner sent in chat (a page, video or post): fetch and read it before asking about it.",
@@ -285,6 +303,18 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
     useWhen:
       "reading, triaging, drafting or sending mail or X direct messages, the morning briefing, or anything on the calendar.",
     preloadOn: ["mail", "schedule"],
+  },
+  // v43
+  "slack-messages": {
+    useWhen:
+      "the owner's Slack messages: what is new, what needs them, or marking Slack read.",
+    preloadOn: ["mail", "schedule"],
+    requiresTools: ["search_inbox", "read_email", "update_emails"],
+  },
+  // v44
+  "web-research": {
+    useWhen:
+      "researching a person, company or topic, a page that will not open, or the web leaving a gap: when and how to buy paid x402 data.",
   },
   "context-on-demand": {
     useWhen:

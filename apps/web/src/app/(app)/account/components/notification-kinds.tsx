@@ -50,7 +50,6 @@ import {
 function FoldRow({
   name,
   description,
-  descriptionId,
   answer,
   open,
   onOpenChange,
@@ -58,8 +57,6 @@ function FoldRow({
 }: {
   name: string;
   description: string;
-  /** For a control inside the fold that is described by the row's own line. */
-  descriptionId?: string;
   /** What the whole row answers at once, for a row that has such an answer. */
   answer?: ReactNode;
   open: boolean;
@@ -75,10 +72,7 @@ function FoldRow({
               alone. */}
           <span className="min-w-0">
             <span className="block text-sm leading-5 font-medium">{name}</span>
-            <span
-              id={descriptionId}
-              className="text-muted-foreground block text-sm leading-5"
-            >
+            <span className="text-muted-foreground block text-sm leading-5">
               {description}
             </span>
           </span>

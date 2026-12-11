@@ -43,10 +43,12 @@ import { err, ok } from "neverthrow";
 import { Client, type Pool } from "pg";
 import { privateKeyToAccount } from "viem/accounts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { readinessKey } from "@/lib/agent-catalog/readiness";
 import {
   chargeLinkNetwork,
   transactionsWithoutChargeLinks,
 } from "@/test/charge-link";
+import { recordedCursorReviver } from "@/test/network-cursors";
 import {
   baseFile,
   plain,
@@ -170,7 +172,7 @@ const base = baseFile(
 const catalogBase = baseFile(
   fileURLToPath(new URL("./task-payment-catalog.base.json", import.meta.url)),
   recordingBaseline(),
-  { debitMoved: false },
+  { debitMoved: false, reviver: recordedCursorReviver },
 );
 
 type DeploymentNetwork = "Mainnet" | "Preprod";
@@ -483,7 +485,7 @@ function createWorld(loaded: Loaded, deploymentNetwork: DeploymentNetwork) {
     async x402Agent(name: string, chain: DeploymentNetwork) {
       const { caip2Network, asset, name: assetName } = X402_CHAINS[chain];
       const ready = X402_CHAINS[deploymentNetwork];
-      const key = "x402-buy-side-readiness";
+      const key = readinessKey("mainnet", "x402");
       const kept = await prisma.syncMetadata.findUnique({ where: { key } });
       const cursorId = JSON.stringify([
         {
@@ -1082,7 +1084,7 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
     async function withWorld(run: (world: World) => Promise<void>) {
       const originalReadiness = () =>
         loaded.prisma.syncMetadata.findUnique({
-          where: { key: "x402-buy-side-readiness" },
+          where: { key: readinessKey("mainnet", "x402") },
         });
       const before = await originalReadiness();
       const world = createWorld(loaded, "Mainnet");
@@ -1151,7 +1153,7 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
             "@/routes/v1/tasks/[id]/events/settle-charge"
           );
           const scope = loaded.createNetworkScope("mainnet");
-          const metadata = { key: "cardano-v2-rail-readiness" };
+          const metadata = { key: readinessKey("mainnet", "cardanoV2") };
           const saved = await loaded.prisma.syncMetadata.findUnique({
             where: metadata,
           });

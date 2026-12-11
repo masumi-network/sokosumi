@@ -370,6 +370,7 @@ function applyData(row: TaskSchedule, data: Data): TaskSchedule {
     }
     next[key] = value;
   }
+  // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
   return next as unknown as TaskSchedule;
 }
 
@@ -434,6 +435,7 @@ const taskSchedule = {
   create: vi.fn(async ({ data }: { data: Data }) => {
     const now = new Date();
     const row = applyData(
+      // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
       {
         id: randomUUID(),
         createdAt: now,

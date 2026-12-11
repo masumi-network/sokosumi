@@ -113,7 +113,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       // origin so it cannot reach this one even if something slips past the
       // inline allowlist.
       "x-content-type-options": "nosniff",
-      "content-security-policy": contentSecurityPolicyFor(result.contentType),
+      "content-security-policy": contentSecurityPolicyFor(),
     });
   });
 }

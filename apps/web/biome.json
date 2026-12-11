@@ -35,10 +35,38 @@
       ]
     },
     {
-      "includes": ["src/components/billing/**", "src/app/(auth)/**"],
+      "includes": ["**"],
       "linter": {
         "rules": {
-          "correctness": { "useExhaustiveDependencies": "error" }
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@sokosumi/database",
+                      "@sokosumi/database/**",
+                      "**/packages/database/**",
+                      "@prisma/**",
+                      "prisma",
+                      "prisma/**",
+                      "pg",
+                      "pg/**",
+                      "pg-pool",
+                      "pg-pool/**",
+                      "postgres",
+                      "postgres/**",
+                      "@neondatabase/**",
+                      "@vercel/postgres",
+                      "@vercel/postgres/**"
+                    ],
+                    "message": "Web reaches data only through the generated Core client; add a Core endpoint (docs/agents/architecture.md#database-access)."
+                  }
+                ]
+              }
+            }
+          }
         }
       }
     }

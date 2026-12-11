@@ -5,19 +5,12 @@ import type {
   SharedV4Warning,
 } from "@ai-sdk/provider";
 
-import {
-  isReactJsonFencePrefixCandidate,
-  parseReactEnvelopeBuffer,
-} from "@sokosumi/utils";
-
 import { extractTextFromCompletedOutput } from "../completed-output-text.js";
 import { isRecord } from "../is-record.js";
 
 const SSE_DATA_PREFIX = "data: ";
 const SSE_DONE_MARKER = "[DONE]";
 const TEXT_BLOCK_ID = "sokosumi-output-text";
-const REACT_THOUGHT_ID = "react-thought";
-const MAX_REACT_ENVELOPE_BUFFER_CHARS = 16_384;
 const DATA_IMAGE_URL_REGEX =
   /^data:image\/(?:png|jpe?g|gif|webp|bmp|svg\+xml);base64,/i;
 
@@ -45,7 +38,6 @@ export interface ResponsesSseToV4Options {
   warnings: SharedV4Warning[];
   onResponseStarted?: (responseId: string) => void | Promise<void>;
   onResponseCompleted?: (responseId: string) => void | Promise<void>;
-  stripReactImageGenerationEnvelope?: boolean;
 }
 
 type SseChunk = {
@@ -59,8 +51,6 @@ type SseChunk = {
   response?: { id?: string } & Record<string, unknown>;
   output?: unknown;
 };
-
-type ReactEnvelopeState = "idle" | "inEnvelope" | "afterEnvelope";
 
 function isPreviewableImageUrl(imageUrl: string): boolean {
   if (DATA_IMAGE_URL_REGEX.test(imageUrl)) {
@@ -175,12 +165,7 @@ export function createResponsesSseToV4Stream(
 ): ReadableStream<LanguageModelV4StreamPart> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
-  const {
-    warnings,
-    onResponseStarted,
-    onResponseCompleted,
-    stripReactImageGenerationEnvelope = false,
-  } = options;
+  const { warnings, onResponseStarted, onResponseCompleted } = options;
 
   return new ReadableStream<LanguageModelV4StreamPart>({
     async start(controller) {
@@ -199,14 +184,11 @@ export function createResponsesSseToV4Stream(
       const emittedImageKeys = new Set<string>();
       const emittedImageUrlsFromItems = new Set<string>();
       let needNewlineBeforeNextDelta = false;
-      let reactEnvelopeState: ReactEnvelopeState = "idle";
-      let pendingReactEnvelopeText = "";
 
       function closeWithFinish() {
         if (streamClosed) {
           return;
         }
-        flushPendingReactEnvelopeText();
         streamClosed = true;
         if (textStarted) {
           controller.enqueue({ type: "text-end", id: TEXT_BLOCK_ID });
@@ -241,82 +223,6 @@ export function createResponsesSseToV4Stream(
           id: TEXT_BLOCK_ID,
           delta,
         });
-      }
-
-      function flushPendingReactEnvelopeText() {
-        if (!pendingReactEnvelopeText) {
-          return;
-        }
-        const text = pendingReactEnvelopeText;
-        pendingReactEnvelopeText = "";
-        reactEnvelopeState = "afterEnvelope";
-        emitTextDelta(text);
-      }
-
-      function startsLikeReactEnvelopeCandidate(buffer: string): boolean {
-        const trimmed = buffer.trimStart();
-        if (trimmed.startsWith("{")) {
-          return true;
-        }
-        if (trimmed === "") {
-          return true;
-        }
-        const lower = trimmed.toLowerCase();
-        return isReactJsonFencePrefixCandidate(lower);
-      }
-
-      function routeTextDelta(delta: string) {
-        if (!delta) {
-          return;
-        }
-
-        if (!stripReactImageGenerationEnvelope) {
-          emitTextDelta(delta);
-          return;
-        }
-
-        if (reactEnvelopeState === "afterEnvelope") {
-          emitTextDelta(delta);
-          return;
-        }
-
-        const nextBuffer = pendingReactEnvelopeText + delta;
-        const startsLikeEnvelope = startsLikeReactEnvelopeCandidate(nextBuffer);
-
-        if (reactEnvelopeState === "idle" && !startsLikeEnvelope) {
-          emitTextDelta(delta);
-          // Align with {@link parseReactEnvelopeBuffer}: only a *leading* envelope is
-          // stripped on persist. After non-candidate text was emitted, later `{`
-          // chunks must pass through so streaming matches post-reload content.
-          reactEnvelopeState = "afterEnvelope";
-          return;
-        }
-
-        reactEnvelopeState = "inEnvelope";
-        pendingReactEnvelopeText = nextBuffer;
-
-        const parsed = parseReactEnvelopeBuffer(pendingReactEnvelopeText);
-        if (parsed.status === "incomplete") {
-          if (
-            pendingReactEnvelopeText.length > MAX_REACT_ENVELOPE_BUFFER_CHARS
-          ) {
-            flushPendingReactEnvelopeText();
-          }
-          return;
-        }
-
-        pendingReactEnvelopeText = "";
-        reactEnvelopeState = "afterEnvelope";
-
-        if (!parsed.isReactEnvelope) {
-          emitTextDelta(parsed.trailing);
-          return;
-        }
-
-        if (parsed.thought) {
-          emitReasoningDelta(REACT_THOUGHT_ID, parsed.thought);
-        }
-        emitTextDelta(parsed.trailing);
       }
 
       function emitCollectedImageUrls(
@@ -486,7 +392,7 @@ export function createResponsesSseToV4Stream(
             needNewlineBeforeNextDelta = false;
             toSend = `\n\n${toSend}`;
           }
-          routeTextDelta(toSend);
+          emitTextDelta(toSend);
           return false;
         }
 
@@ -568,7 +474,7 @@ export function createResponsesSseToV4Stream(
             if (parsed.status === "completed" && parsed.output !== undefined) {
               const text = extractTextFromCompletedOutput(parsed.output);
               if (text) {
-                routeTextDelta(text);
+                emitTextDelta(text);
               }
               const aggregateScope = parsed.id ?? lastKnownResponseId ?? "tail";
               emitCollectedImageUrls(

@@ -1,11 +1,14 @@
 import { z } from "@hono/zod-openapi";
+import { seoEditorialKeywordSchema } from "@/schemas/project-seo.schema";
+import {
+  importedSeoActionRatings,
+  seoBodyDraftSchema,
+} from "@/schemas/project-seo-action.schema";
+import { seoSeveritySchema } from "@/schemas/seo-analysis-enums.schema";
 import {
   seoDeviceSchema,
-  seoEditorialKeywordSchema,
-  seoSeveritySchema,
-} from "@/schemas/project-seo.schema";
-import { seoBodyDraftSchema } from "@/schemas/project-seo-action.schema";
-import { seoRuleKeySchema } from "@/schemas/seo-audit-coverage.schema";
+  seoRuleKeySchema,
+} from "@/schemas/seo-audit-coverage.schema";
 import { seoAuditFinalUrls, seoUrlSchema } from "@/schemas/seo-page.schema";
 import { difficulty, estimate } from "./project-seo-report-keywords";
 
@@ -71,6 +74,7 @@ export const legacySeoReportSchema = z.object({
           .optional(),
         // A draft Core cannot read is dropped, not the report.
         bodyDraft: seoBodyDraftSchema.optional().catch(undefined),
+        ...importedSeoActionRatings,
       }),
     )
     .max(100),
@@ -82,6 +86,10 @@ export const legacySeoReportSchema = z.object({
             url: seoUrlSchema,
             source: text,
             rank: nullableNumber,
+            keywords: z
+              .array(z.object({ keyword: text, position: nullableNumber }))
+              .optional()
+              .catch(undefined),
             referringDomains: nullableNumber.optional(),
           })
           .passthrough(),
