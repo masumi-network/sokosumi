@@ -29094,7 +29094,14 @@ export const OmiOverviewSchema = {
             }
         },
         dailySummary: {
-            $ref: '#/components/schemas/OmiDailySummary'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/OmiDailySummary'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         snippets: {
             type: 'array',
@@ -29155,10 +29162,7 @@ export const OmiDayEntrySchema = {
 } as const;
 
 export const OmiDailySummarySchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         id: {
             type: 'string'
