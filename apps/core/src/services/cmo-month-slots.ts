@@ -93,7 +93,10 @@ export function classifyCmoVoiceProfile(
 const FAST_SOCIAL_CHANNELS = new Set(["x", "tiktok", "instagram"]);
 const TREND_ADAPTED_SHARE = 0.18;
 
-type TimelessAngle = Exclude<CmoPostAngle, "trend_adapted">;
+type TimelessAngle = Exclude<
+  CmoPostAngle,
+  "trend_adapted" | "news_share" | "breaking_news"
+>;
 
 function angleWeightsFor(
   approach: Approach,

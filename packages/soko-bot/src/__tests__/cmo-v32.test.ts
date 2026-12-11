@@ -70,6 +70,11 @@ describe("cmo-v32", () => {
     expect(CMO_EDITORIAL_PIECE_WRITING_GUIDE).not.toContain(
       "You are not the business",
     );
+    expect(CMO_EDITORIAL_PIECE_WRITING_GUIDE).toContain(
+      "NEVER assume the reader already saw the headline",
+    );
+    expect(CMO_EDITORIAL_PIECE_WRITING_GUIDE).toContain("NEWS:");
+    expect(CMO_EDITORIAL_PIECE_WRITING_GUIDE).toContain("BREAKING:");
     expect(CMO_EDITORIAL_PIECE_WRITING_GUIDE).not.toMatch(
       /[\u2014\u2013\u2728\u2726\u2727]/,
     );
@@ -97,6 +102,13 @@ describe("cmo-v32", () => {
       cmoV32,
     );
     expect(dailySkill.content).toContain("Today's Industry News & Shifts");
+    expect(dailySkill.content).toContain(
+      "Never assume readers already saw the news",
+    );
+    expect(dailySkill.content).toContain("news_share");
+    expect(dailySkill.content).toContain("breaking_news");
+    expect(dailySkill.content).toContain("NEWS:");
+    expect(dailySkill.content).toContain("BREAKING:");
     expect(dailySkill.content).not.toMatch(/[\u2014\u2013\u2728\u2726\u2727]/);
   });
 });

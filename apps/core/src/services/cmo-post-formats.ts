@@ -40,7 +40,8 @@ export interface CmoPostFormatBlueprint {
     | "qa"
     | "list"
     | "conversational"
-    | "humor";
+    | "humor"
+    | "news_share";
   channels: readonly CmoPostFormatChannel[];
   approaches: readonly CmoPostFormatApproach[];
   length: CmoPostFormatLength;
@@ -1552,6 +1553,76 @@ export const CMO_POST_FORMATS: readonly CmoPostFormatBlueprint[] = [
       "Open with a 1-line insider prompt ('You know you are in [industry/situation] when:') followed by 3-4 sharp, hyper-relatable '-' bullets people immediately want to send to a coworker. Preserve bullets.",
     ending: "Stop after the final bullet.",
   },
+
+  // =========================================================================
+  // 12. SELF-CONTAINED NEWS-SHARE & COMMUNITY ALERT FORMATS
+  // =========================================================================
+  {
+    id: "news-breaking-alert",
+    name: "Breaking / NEWS alert + buyer impact",
+    category: "news_share",
+    channels: ALL_FEED,
+    approaches: ["educational", "product-led"],
+    length: "short",
+    shape: "two-line",
+    voices: ["bold", "balanced"],
+    recipe:
+      "Open directly with 'BREAKING:' (only for major same-day shifts) or 'NEWS:' followed immediately by the concrete development in plain English (who announced, launched, or changed what, assuming the reader has not seen the story yet). Blank line. Then 1-2 short lines on what it actually means for buyers or builders. Put the verified source URL in firstComment on X, LinkedIn, or Facebook.",
+    ending: "Stop cleanly after the practical impact with no sales pitch.",
+  },
+  {
+    id: "news-plain-update",
+    name: "Sober NEWS headline + operational impact",
+    category: "news_share",
+    channels: ALL_FEED,
+    approaches: ["educational", "product-led"],
+    length: "short",
+    shape: "two-line",
+    voices: "all",
+    recipe:
+      "Open with 'NEWS:' or a crisp plain factual headline stating who announced, released, or changed what in everyday language (zero hype, zero assumed prior knowledge). Blank line. Follow with 1-2 concise sentences explaining the concrete operational consequence for buyers or teams in this space. Put the verified source URL in firstComment on X, LinkedIn, or Facebook.",
+    ending: "Stop cleanly on the operational takeaway.",
+  },
+  {
+    id: "news-community-share",
+    name: "Community heads-up news share",
+    category: "news_share",
+    channels: ALL_FEED,
+    approaches: ["educational", "product-led"],
+    length: "short",
+    shape: "prose",
+    voices: "all",
+    recipe:
+      "Open with a friendly community heads-up ('Worth putting on your radar today:', 'Just spotted this for everyone building in [space]:', or 'Notable shift announced today:') that clearly summarizes what happened first so the reader learns the news from us. Then give 1-2 practical sentences on what it means for our community. Put the verified source URL in firstComment on X, LinkedIn, or Facebook.",
+    ending:
+      "Close warmly on the practical takeaway or a genuine peer question.",
+  },
+  {
+    id: "news-fact-then-take",
+    name: "Plain news fact then sharp take",
+    category: "news_share",
+    channels: ALL_FEED,
+    approaches: ["educational", "product-led"],
+    length: "short",
+    shape: "two-line",
+    voices: "all",
+    recipe:
+      "Line 1 plainly states the concrete news event (who announced, launched, or changed what, with zero assumed prior knowledge). Blank line. Follow with our sharp, grounded point of view or the practical detail most people are missing. Put the verified source URL in firstComment on X, LinkedIn, or Facebook.",
+    ending: "Stop cleanly after the take without moralizing filler.",
+  },
+  {
+    id: "news-three-line-brief",
+    name: "Three-line news digest",
+    category: "news_share",
+    channels: ALL_FEED,
+    approaches: ["educational", "product-led"],
+    length: "medium",
+    shape: "bullets",
+    voices: "all",
+    recipe:
+      "Write a crisp 3-part self-contained news brief: start with 'NEWS:' or a plain 1-line headline stating who did what, followed by 2 short '-' bullets covering what changed and why it matters for our community. Preserve the scannable bullet layout and put the verified source URL in firstComment on X, LinkedIn, or Facebook.",
+    ending: "Stop cleanly after the why-it-matters bullet.",
+  },
 ];
 
 export type CmoHookOpenerCategory =
@@ -1862,6 +1933,36 @@ function shuffleWithRand<T>(values: readonly T[], rand: () => number): T[] {
   return copy;
 }
 
+const NEWS_SLOT_ANGLES = new Set([
+  "news_share",
+  "breaking_news",
+  "news_reaction",
+  "news",
+]);
+
+const NEWS_WHY_RE =
+  /\b(?:daily\s+news|industry\s+news|breaking\s+news|news\s+(?:reaction|share|alert|shift|update)|today'?s\s+news|react(?:ing)?\s+to\s+.*news)\b/i;
+
+const NEWS_BRIEF_RE =
+  /(?:^\s*(?:BREAKING|NEWS)\s*:|\b(?:dn-[a-f0-9]{6,}|daily\s+news|breaking\s+news|news\s+reaction|news\s+share)\b)/i;
+
+/**
+ * Whether a calendar slot / piece is a timely industry-news share or reaction
+ * that must use a self-contained `news_share` blueprint and skip generic
+ * evergreen hook openers.
+ */
+export function isCmoNewsSlot(item: {
+  angle?: string | null;
+  brief?: string | null;
+  why?: string | null;
+}): boolean {
+  const rawAngle = item.angle?.trim().toLowerCase() ?? "";
+  if (NEWS_SLOT_ANGLES.has(rawAngle)) return true;
+  if (item.why && NEWS_WHY_RE.test(item.why)) return true;
+  if (item.brief && NEWS_BRIEF_RE.test(item.brief)) return true;
+  return false;
+}
+
 /**
  * Deterministically assigns varied, non-repeating format blueprints from
  * `CMO_POST_FORMATS` across a month's slots/pieces.
@@ -1881,6 +1982,8 @@ export function assignCmoPostFormats<
     channel: string;
     approach?: string | null;
     angle?: string | null;
+    brief?: string | null;
+    why?: string | null;
     date: string;
     time?: string | null;
     format?: string | null;
@@ -1933,11 +2036,14 @@ export function assignCmoPostFormats<
     const channel = normalizeChannel(item.channel);
     if (!channel || channel === "tiktok" || channel === "youtube") continue;
     const approach = normalizeApproach(item.approach);
+    const rawAngle = item.angle?.trim().toLowerCase() ?? "";
 
     const wantsHumor =
       voiceProfile !== "formal" &&
-      (item.angle?.trim().toLowerCase() === "industry_humor" ||
+      (rawAngle === "industry_humor" ||
         item.approach?.trim().toLowerCase() === "entertainment");
+
+    const wantsNews = !wantsHumor && isCmoNewsSlot(item);
 
     const humorPool = wantsHumor
       ? CMO_POST_FORMATS.filter(
@@ -1948,25 +2054,44 @@ export function assignCmoPostFormats<
         )
       : [];
 
+    const newsPool = wantsNews
+      ? CMO_POST_FORMATS.filter(
+          (bp) =>
+            bp.category === "news_share" &&
+            bp.channels.includes(channel) &&
+            voiceAllowed(bp, voiceProfile),
+        )
+      : [];
+
     const exactPool =
       humorPool.length > 0
         ? humorPool
-        : CMO_POST_FORMATS.filter(
-            (bp) =>
-              bp.category !== "humor" &&
-              bp.channels.includes(channel) &&
-              bp.approaches.includes(approach) &&
-              voiceAllowed(bp, voiceProfile),
-          );
+        : newsPool.length > 0
+          ? newsPool
+          : CMO_POST_FORMATS.filter(
+              (bp) =>
+                bp.category !== "humor" &&
+                bp.category !== "news_share" &&
+                bp.channels.includes(channel) &&
+                bp.approaches.includes(approach) &&
+                voiceAllowed(bp, voiceProfile),
+            );
     if (exactPool.length === 0) continue;
 
     const chUsed = usedByChannel.get(channel) ?? new Set<string>();
+    const breakingAlertBp =
+      rawAngle === "breaking_news"
+        ? exactPool.find(
+            (bp) => bp.id === "news-breaking-alert" && !chUsed.has(bp.id),
+          )
+        : undefined;
     const unusedBoth = exactPool.filter(
       (bp) => !usedGlobal.has(bp.id) && !chUsed.has(bp.id),
     );
     const unusedChannel = exactPool.filter((bp) => !chUsed.has(bp.id));
-    const candidates =
-      unusedBoth.length > 0
+    const candidates = breakingAlertBp
+      ? [breakingAlertBp]
+      : unusedBoth.length > 0
         ? unusedBoth
         : unusedChannel.length > 0
           ? unusedChannel
@@ -1986,7 +2111,12 @@ export function assignCmoPostFormats<
       const deficit = targetLengthWeight(channel, bp.length) - currentShare;
       const catPenalty = bp.category === lastCat ? -2.0 : 0;
       const lenPenalty = bp.length === lastLen ? -0.6 : 0;
-      const score = deficit * 3.0 + catPenalty + lenPenalty + rand() * 1.4;
+      const breakingBonus =
+        rawAngle === "breaking_news" && bp.id === "news-breaking-alert"
+          ? 2.5
+          : 0;
+      const score =
+        deficit * 3.0 + catPenalty + lenPenalty + breakingBonus + rand() * 1.4;
       if (score > bestScore) {
         bestScore = score;
         best = bp;
@@ -2026,7 +2156,7 @@ const NON_HOOK_OPENER_FORMATS = new Set([
 
 const EXCLUDED_HOOK_OPENER_CATEGORIES = new Set<
   CmoPostFormatBlueprint["category"]
->(["humor", "qa", "micro"]);
+>(["humor", "news_share", "qa", "micro"]);
 
 const EXCLUDED_HOOK_OPENER_SHAPES = new Set<CmoPostFormatShape>([
   "qa",
@@ -2042,6 +2172,8 @@ function isHookOpenerEligible(
     channel: string;
     approach?: string | null;
     angle?: string | null;
+    brief?: string | null;
+    why?: string | null;
     format?: string | null;
     videoOf?: string | null;
   },
@@ -2057,7 +2189,8 @@ function isHookOpenerEligible(
   if (
     rawApproach === "promotional" ||
     rawApproach === "entertainment" ||
-    rawAngle === "industry_humor"
+    rawAngle === "industry_humor" ||
+    isCmoNewsSlot(item)
   ) {
     return false;
   }
@@ -2077,8 +2210,8 @@ function isHookOpenerEligible(
  * - Zero duplicate openers across the entire month/batch.
  * - Never assigns opening hooks to two consecutive posts on the same channel.
  * - Respects `voiceProfile` so formal brands only draw sober openers.
- * - Skips promotional hard-sell slots, humor/Q&A/micro/labeled-pair formats,
- *   and non-feed formats (videos, stories, threads, articles, newsletters).
+ * - Skips promotional hard-sell slots, news-share slots, humor/Q&A/micro/labeled-pair
+ *   formats, and non-feed formats (videos, stories, threads, articles, newsletters).
  */
 export function assignCmoHookOpeners<
   T extends {
@@ -2086,6 +2219,8 @@ export function assignCmoHookOpeners<
     channel: string;
     approach?: string | null;
     angle?: string | null;
+    brief?: string | null;
+    why?: string | null;
     date: string;
     time?: string | null;
     format?: string | null;
@@ -2211,6 +2346,11 @@ export function formatBlueprintDirective(
   if (options?.hookOpener) {
     parts.push(
       `Opening hook: Start the post directly with "${options.hookOpener.opener}" (or its natural equivalent in the post's language) and follow immediately with the concrete point. Never repeat or stack another label after it.`,
+    );
+  }
+  if (blueprint.category === "news_share") {
+    parts.push(
+      "Self-contained news rule: Assume the reader has NOT seen the story yet. State plainly WHO announced, launched, or changed WHAT in the first 1-2 lines before giving your takeaway. Keep any NEWS: or BREAKING: lead intact and put the verified source URL in firstComment.",
     );
   }
   if (isEducational && !options?.hasOfferLink) {
