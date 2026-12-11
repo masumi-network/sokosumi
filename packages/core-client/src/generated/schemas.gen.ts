@@ -57564,6 +57564,286 @@ export const ProjectSeoObservationSchema = {
                                 ]
                             }
                         ]
+                    },
+                    verdict: {
+                        type: 'object',
+                        properties: {
+                            verdict: {
+                                type: 'string',
+                                enum: [
+                                    'pass',
+                                    'over',
+                                    'unknown'
+                                ]
+                            },
+                            source: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                enum: [
+                                    'field',
+                                    'fieldOrigin',
+                                    'fieldGroup',
+                                    'lab',
+                                    null
+                                ]
+                            },
+                            vitals: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        metric: {
+                                            type: 'string',
+                                            enum: [
+                                                'lcp',
+                                                'inp',
+                                                'cls'
+                                            ]
+                                        },
+                                        value: {
+                                            type: [
+                                                'number',
+                                                'null'
+                                            ],
+                                            minimum: 0
+                                        },
+                                        status: {
+                                            type: 'string',
+                                            enum: [
+                                                'good',
+                                                'needs_improvement',
+                                                'poor',
+                                                'too_little_data'
+                                            ]
+                                        },
+                                        good: {
+                                            type: 'number'
+                                        },
+                                        poor: {
+                                            type: 'number'
+                                        }
+                                    },
+                                    required: [
+                                        'metric',
+                                        'value',
+                                        'status',
+                                        'good',
+                                        'poor'
+                                    ]
+                                },
+                                maxItems: 3
+                            },
+                            over: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    enum: [
+                                        'lcp',
+                                        'inp',
+                                        'cls'
+                                    ]
+                                },
+                                maxItems: 3
+                            },
+                            worst: {
+                                type: 'string',
+                                enum: [
+                                    'good',
+                                    'needs_improvement',
+                                    'poor',
+                                    'too_little_data'
+                                ]
+                            },
+                            trend: {
+                                type: 'object',
+                                properties: {
+                                    lcp: {
+                                        type: 'string',
+                                        enum: [
+                                            'better',
+                                            'worse',
+                                            'steady'
+                                        ]
+                                    },
+                                    inp: {
+                                        type: 'string',
+                                        enum: [
+                                            'better',
+                                            'worse',
+                                            'steady'
+                                        ]
+                                    },
+                                    cls: {
+                                        type: 'string',
+                                        enum: [
+                                            'better',
+                                            'worse',
+                                            'steady'
+                                        ]
+                                    }
+                                }
+                            }
+                        },
+                        required: [
+                            'verdict',
+                            'source',
+                            'vitals',
+                            'over',
+                            'worst',
+                            'trend'
+                        ]
+                    },
+                    pageVerdict: {
+                        type: 'object',
+                        properties: {
+                            verdict: {
+                                type: 'string',
+                                enum: [
+                                    'pass',
+                                    'over',
+                                    'unknown'
+                                ]
+                            },
+                            over: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    enum: [
+                                        'lcp',
+                                        'inp',
+                                        'cls'
+                                    ]
+                                },
+                                maxItems: 3
+                            },
+                            worst: {
+                                type: 'string',
+                                enum: [
+                                    'good',
+                                    'needs_improvement',
+                                    'poor',
+                                    'too_little_data'
+                                ]
+                            },
+                            worstLcp: {
+                                type: [
+                                    'number',
+                                    'null'
+                                ],
+                                minimum: 0
+                            },
+                            source: {
+                                anyOf: [
+                                    {
+                                        type: 'string',
+                                        enum: [
+                                            'field',
+                                            'fieldOrigin',
+                                            'fieldGroup',
+                                            'lab'
+                                        ]
+                                    },
+                                    {
+                                        type: 'string',
+                                        enum: [
+                                            'mixed'
+                                        ]
+                                    },
+                                    {
+                                        type: 'null'
+                                    }
+                                ]
+                            },
+                            passOn: {
+                                type: [
+                                    'array',
+                                    'null'
+                                ],
+                                items: {
+                                    type: 'string',
+                                    enum: [
+                                        'mobile',
+                                        'desktop'
+                                    ]
+                                },
+                                maxItems: 2
+                            },
+                            trend: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                enum: [
+                                    'better',
+                                    'worse',
+                                    'steady',
+                                    null
+                                ]
+                            }
+                        },
+                        required: [
+                            'verdict',
+                            'over',
+                            'worst',
+                            'worstLcp',
+                            'source',
+                            'passOn',
+                            'trend'
+                        ]
+                    },
+                    recommendation: {
+                        type: 'object',
+                        properties: {
+                            action: {
+                                type: 'string',
+                                enum: [
+                                    'fixLcp',
+                                    'retest'
+                                ]
+                            },
+                            priority: {
+                                type: 'string',
+                                enum: [
+                                    'high',
+                                    'low',
+                                    'suggestion'
+                                ]
+                            },
+                            labLcpMs: {
+                                type: 'number',
+                                minimum: 0
+                            },
+                            insight: {
+                                type: [
+                                    'object',
+                                    'null'
+                                ],
+                                properties: {
+                                    detail: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 600
+                                    },
+                                    action: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 600
+                                    }
+                                },
+                                required: [
+                                    'detail',
+                                    'action'
+                                ]
+                            }
+                        },
+                        required: [
+                            'action',
+                            'priority',
+                            'labLcpMs',
+                            'insight'
+                        ]
                     }
                 },
                 required: [
@@ -58595,6 +58875,85 @@ export const ProjectSeoSiteCrawlSchema = {
                     required: [
                         'pages',
                         'skipped'
+                    ]
+                },
+                checkSeverity: {
+                    type: 'object',
+                    properties: {
+                        brokenLinks: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        noindexInSitemap: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        badCanonicals: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        missingTitle: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        redirectChains: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        missingH1: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        duplicateTitles: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        orphans: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        },
+                        javascript: {
+                            type: 'string',
+                            enum: [
+                                'major',
+                                'minor'
+                            ]
+                        }
+                    },
+                    required: [
+                        'brokenLinks',
+                        'noindexInSitemap',
+                        'badCanonicals',
+                        'missingTitle',
+                        'redirectChains',
+                        'missingH1',
+                        'duplicateTitles',
+                        'orphans',
+                        'javascript'
                     ]
                 },
                 gaps: {
@@ -62452,6 +62811,286 @@ export const ProjectSeoSiteSpeedSchema = {
                                             ]
                                         }
                                     ]
+                                },
+                                verdict: {
+                                    type: 'object',
+                                    properties: {
+                                        verdict: {
+                                            type: 'string',
+                                            enum: [
+                                                'pass',
+                                                'over',
+                                                'unknown'
+                                            ]
+                                        },
+                                        source: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            enum: [
+                                                'field',
+                                                'fieldOrigin',
+                                                'fieldGroup',
+                                                'lab',
+                                                null
+                                            ]
+                                        },
+                                        vitals: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    metric: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'lcp',
+                                                            'inp',
+                                                            'cls'
+                                                        ]
+                                                    },
+                                                    value: {
+                                                        type: [
+                                                            'number',
+                                                            'null'
+                                                        ],
+                                                        minimum: 0
+                                                    },
+                                                    status: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'good',
+                                                            'needs_improvement',
+                                                            'poor',
+                                                            'too_little_data'
+                                                        ]
+                                                    },
+                                                    good: {
+                                                        type: 'number'
+                                                    },
+                                                    poor: {
+                                                        type: 'number'
+                                                    }
+                                                },
+                                                required: [
+                                                    'metric',
+                                                    'value',
+                                                    'status',
+                                                    'good',
+                                                    'poor'
+                                                ]
+                                            },
+                                            maxItems: 3
+                                        },
+                                        over: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                enum: [
+                                                    'lcp',
+                                                    'inp',
+                                                    'cls'
+                                                ]
+                                            },
+                                            maxItems: 3
+                                        },
+                                        worst: {
+                                            type: 'string',
+                                            enum: [
+                                                'good',
+                                                'needs_improvement',
+                                                'poor',
+                                                'too_little_data'
+                                            ]
+                                        },
+                                        trend: {
+                                            type: 'object',
+                                            properties: {
+                                                lcp: {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'better',
+                                                        'worse',
+                                                        'steady'
+                                                    ]
+                                                },
+                                                inp: {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'better',
+                                                        'worse',
+                                                        'steady'
+                                                    ]
+                                                },
+                                                cls: {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'better',
+                                                        'worse',
+                                                        'steady'
+                                                    ]
+                                                }
+                                            }
+                                        }
+                                    },
+                                    required: [
+                                        'verdict',
+                                        'source',
+                                        'vitals',
+                                        'over',
+                                        'worst',
+                                        'trend'
+                                    ]
+                                },
+                                pageVerdict: {
+                                    type: 'object',
+                                    properties: {
+                                        verdict: {
+                                            type: 'string',
+                                            enum: [
+                                                'pass',
+                                                'over',
+                                                'unknown'
+                                            ]
+                                        },
+                                        over: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                enum: [
+                                                    'lcp',
+                                                    'inp',
+                                                    'cls'
+                                                ]
+                                            },
+                                            maxItems: 3
+                                        },
+                                        worst: {
+                                            type: 'string',
+                                            enum: [
+                                                'good',
+                                                'needs_improvement',
+                                                'poor',
+                                                'too_little_data'
+                                            ]
+                                        },
+                                        worstLcp: {
+                                            type: [
+                                                'number',
+                                                'null'
+                                            ],
+                                            minimum: 0
+                                        },
+                                        source: {
+                                            anyOf: [
+                                                {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'field',
+                                                        'fieldOrigin',
+                                                        'fieldGroup',
+                                                        'lab'
+                                                    ]
+                                                },
+                                                {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'mixed'
+                                                    ]
+                                                },
+                                                {
+                                                    type: 'null'
+                                                }
+                                            ]
+                                        },
+                                        passOn: {
+                                            type: [
+                                                'array',
+                                                'null'
+                                            ],
+                                            items: {
+                                                type: 'string',
+                                                enum: [
+                                                    'mobile',
+                                                    'desktop'
+                                                ]
+                                            },
+                                            maxItems: 2
+                                        },
+                                        trend: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            enum: [
+                                                'better',
+                                                'worse',
+                                                'steady',
+                                                null
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'verdict',
+                                        'over',
+                                        'worst',
+                                        'worstLcp',
+                                        'source',
+                                        'passOn',
+                                        'trend'
+                                    ]
+                                },
+                                recommendation: {
+                                    type: 'object',
+                                    properties: {
+                                        action: {
+                                            type: 'string',
+                                            enum: [
+                                                'fixLcp',
+                                                'retest'
+                                            ]
+                                        },
+                                        priority: {
+                                            type: 'string',
+                                            enum: [
+                                                'high',
+                                                'low',
+                                                'suggestion'
+                                            ]
+                                        },
+                                        labLcpMs: {
+                                            type: 'number',
+                                            minimum: 0
+                                        },
+                                        insight: {
+                                            type: [
+                                                'object',
+                                                'null'
+                                            ],
+                                            properties: {
+                                                detail: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 600
+                                                },
+                                                action: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 600
+                                                }
+                                            },
+                                            required: [
+                                                'detail',
+                                                'action'
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'action',
+                                        'priority',
+                                        'labLcpMs',
+                                        'insight'
+                                    ]
                                 }
                             },
                             required: [
@@ -62463,6 +63102,104 @@ export const ProjectSeoSiteSpeedSchema = {
                             ]
                         },
                         maxItems: 2
+                    },
+                    verdict: {
+                        type: 'object',
+                        properties: {
+                            verdict: {
+                                type: 'string',
+                                enum: [
+                                    'pass',
+                                    'over',
+                                    'unknown'
+                                ]
+                            },
+                            over: {
+                                type: 'array',
+                                items: {
+                                    type: 'string',
+                                    enum: [
+                                        'lcp',
+                                        'inp',
+                                        'cls'
+                                    ]
+                                },
+                                maxItems: 3
+                            },
+                            worst: {
+                                type: 'string',
+                                enum: [
+                                    'good',
+                                    'needs_improvement',
+                                    'poor',
+                                    'too_little_data'
+                                ]
+                            },
+                            worstLcp: {
+                                type: [
+                                    'number',
+                                    'null'
+                                ],
+                                minimum: 0
+                            },
+                            source: {
+                                anyOf: [
+                                    {
+                                        type: 'string',
+                                        enum: [
+                                            'field',
+                                            'fieldOrigin',
+                                            'fieldGroup',
+                                            'lab'
+                                        ]
+                                    },
+                                    {
+                                        type: 'string',
+                                        enum: [
+                                            'mixed'
+                                        ]
+                                    },
+                                    {
+                                        type: 'null'
+                                    }
+                                ]
+                            },
+                            passOn: {
+                                type: [
+                                    'array',
+                                    'null'
+                                ],
+                                items: {
+                                    type: 'string',
+                                    enum: [
+                                        'mobile',
+                                        'desktop'
+                                    ]
+                                },
+                                maxItems: 2
+                            },
+                            trend: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                enum: [
+                                    'better',
+                                    'worse',
+                                    'steady',
+                                    null
+                                ]
+                            }
+                        },
+                        required: [
+                            'verdict',
+                            'over',
+                            'worst',
+                            'worstLcp',
+                            'source',
+                            'passOn',
+                            'trend'
+                        ]
                     }
                 },
                 required: [

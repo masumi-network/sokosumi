@@ -35,17 +35,17 @@ export const lighthouseDetails = z.object({
   insights: z.array(speedInsight).max(20),
   measuredAt: z.string().datetime().optional(),
 });
-const gap = z.object({
-  status: z.enum([
-    "not_checked",
-    "no_data",
-    "quota",
-    "budget",
-    "unsafe",
-    "deadline",
-    "unavailable",
-  ]),
-});
+/** Why a device has no data of a kind; the SEO worker's speed section gives the same codes (seo-bot SpeedGap). */
+export const SPEED_GAPS = [
+  "not_checked",
+  "no_data",
+  "quota",
+  "budget",
+  "unsafe",
+  "deadline",
+  "unavailable",
+] as const;
+const gap = z.object({ status: z.enum(SPEED_GAPS) });
 /** The SEO worker's cap on the weekly periods of one CrUX History read. */
 export const SPEED_HISTORY_WEEKS = 40;
 export const SPEED_HISTORY_STATUSES = [
@@ -76,6 +76,69 @@ export const speedHistory = z.object({
   cls: weekly.optional(),
 });
 export type SpeedHistory = z.infer<typeof speedHistory>;
+
+/** The verdicts and the lab recommendation of the SEO worker's speed section (seo-bot speed-verdict.ts). */
+const speedVital = z.enum(["lcp", "inp", "cls"]);
+const speedVitalStatus = z.enum([
+  "good",
+  "needs_improvement",
+  "poor",
+  "too_little_data",
+]);
+const speedVerdictValue = z.enum(["pass", "over", "unknown"]);
+const speedVerdictSource = z.enum([
+  "field",
+  "fieldOrigin",
+  "fieldGroup",
+  "lab",
+]);
+const speedTrendDirection = z.enum(["better", "worse", "steady"]);
+export const speedDeviceVerdict = z.object({
+  verdict: speedVerdictValue,
+  source: speedVerdictSource.nullable(),
+  vitals: z
+    .array(
+      z.object({
+        metric: speedVital,
+        value: speedValue,
+        status: speedVitalStatus,
+        good: z.number().finite(),
+        poor: z.number().finite(),
+      }),
+    )
+    .max(3),
+  over: z.array(speedVital).max(3),
+  worst: speedVitalStatus,
+  trend: z.object({
+    lcp: speedTrendDirection.optional(),
+    inp: speedTrendDirection.optional(),
+    cls: speedTrendDirection.optional(),
+  }),
+});
+export const speedPageVerdict = z.object({
+  verdict: speedVerdictValue,
+  over: z.array(speedVital).max(3),
+  worst: speedVitalStatus,
+  worstLcp: speedValue,
+  source: z.union([speedVerdictSource, z.literal("mixed")]).nullable(),
+  passOn: z
+    .array(z.enum(["mobile", "desktop"]))
+    .max(2)
+    .nullable(),
+  trend: speedTrendDirection.nullable(),
+});
+export const speedRecommendation = z.object({
+  action: z.enum(["fixLcp", "retest"]),
+  priority: z.enum(["high", "low", "suggestion"]),
+  labLcpMs: z.number().finite().nonnegative(),
+  /** Null: no public LCP breakdown insight, so the trace of the load is the next check. */
+  insight: z
+    .object({
+      detail: speedInsight.shape.detail,
+      action: speedInsight.shape.action,
+    })
+    .nullable(),
+});
 export const seoPageSpeedRow = z.object({
   pageUrl: seoUrlSchema,
   testedUrl: seoUrlSchema,
@@ -104,6 +167,15 @@ export const seoPageSpeedRow = z.object({
       history: speedHistory.optional(),
     }),
   ]),
+  /**
+   * The SEO worker's verdict of this device. Only when Core read field and lab as the worker did: a measurement
+   * Core refused gives no verdict. Absent in a Report from before it.
+   */
+  verdict: speedDeviceVerdict.optional(),
+  /** The worker's verdict of the page, on each device row, when both devices have their verdict. */
+  pageVerdict: speedPageVerdict.optional(),
+  /** The worker's lab recommendation of this device; only with `verdict`. Absent: none. */
+  recommendation: speedRecommendation.optional(),
 });
 export const seoPageSpeed = z.array(seoPageSpeedRow).max(20);
 export type PageSpeedRows = z.infer<typeof seoPageSpeed>;

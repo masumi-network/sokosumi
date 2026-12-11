@@ -8,6 +8,19 @@ const crawlUrl = seoCrawlUrlSchema;
 const crawlText = z.string().max(2000);
 /** The first pages of a check, as the SEO bot lists them, and the count of all. */
 const pageList = z.object({ urls: z.array(crawlUrl).max(25), total: count });
+const crawlSeverity = z.enum(["major", "minor"]);
+/** The SEO bot's severity of each crawl check, by the name the view shows it under (seo-bot crawl-severity.ts). */
+export const seoCrawlCheckSeveritySchema = z.object({
+  brokenLinks: crawlSeverity,
+  noindexInSitemap: crawlSeverity,
+  badCanonicals: crawlSeverity,
+  missingTitle: crawlSeverity,
+  redirectChains: crawlSeverity,
+  missingH1: crawlSeverity,
+  duplicateTitles: crawlSeverity,
+  orphans: crawlSeverity,
+  javascript: crawlSeverity,
+});
 const notDetermined = z.object({
   state: z.literal("not determined"),
   reason: crawlText,
@@ -200,6 +213,8 @@ const crawled = z.object({
   ]),
   /** A crawl continuation's full audits of its problem pages. Absent on a site audit's own crawl. */
   deepAudit: deepAudit.optional(),
+  /** The SEO bot's severity of each check. Absent in a crawl from before it. */
+  checkSeverity: seoCrawlCheckSeveritySchema.optional(),
   /** What the crawl could not see, in the SEO bot's words. */
   gaps: z.array(z.object({ item: crawlText, reason: crawlText })).max(50),
 });
