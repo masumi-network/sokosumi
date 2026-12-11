@@ -8,6 +8,7 @@ const {
   jobCount,
   postFindUnique,
   postUpdateMany,
+  connectionFindMany,
   fileUpdateMany,
   createImageJob,
   createVideoJob,
@@ -33,6 +34,9 @@ const {
   jobCount: vi.fn(),
   postFindUnique: vi.fn(),
   postUpdateMany: vi.fn(),
+  connectionFindMany: vi.fn(
+    async (): Promise<{ id: string; provider: string }[]> => [],
+  ),
   fileUpdateMany: vi.fn(),
   createImageJob: vi.fn(),
   createVideoJob: vi.fn(),
@@ -77,6 +81,7 @@ vi.mock("@/lib/db/prisma", () => ({
       }),
     },
     socialPost: { findUnique: postFindUnique, updateMany: postUpdateMany },
+    projectSocialConnection: { findMany: connectionFindMany },
     marketingStrategyFile: { updateMany: fileUpdateMany },
     cmoPicturePick: picks,
   },
@@ -237,6 +242,7 @@ import {
   cmoStyleInks,
   cmoStylePrompt,
   cmoVisualKey,
+  cmoVisualLookWords,
   cmoWritesSceneVisuals,
   finishCmoChatPicture,
   listCmoMediaJobs,
@@ -244,6 +250,7 @@ import {
   logoForPicture,
   PLACED_SCREEN_NOTE,
   REFERENCE_STYLE_MODELS,
+  sanitizeCmoSceneVisual,
   withStyleRetryFeedback,
 } from "./cmo-media-maker.service";
 
@@ -785,6 +792,7 @@ describe("advanceCmoMedia", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    connectionFindMany.mockResolvedValue([]);
     jobCount.mockResolvedValue(1);
     brandPictures.mockResolvedValue([
       { fileId: "f-home", alt: "Home page screenshot" },
@@ -1503,6 +1511,235 @@ describe("advanceCmoMedia", () => {
       { id: "post-a", failure: { errorName: "Error", status: 409 } },
       { id: "post-b", failure: { errorName: "Error", status: 423 } },
     ]);
+  });
+
+  it("logs a closed reason code for known schedule refusals without copying the error message", async () => {
+    const warnings = expectCoreLog(
+      "warn",
+      "Could not schedule a CMO Social post",
+      2,
+    );
+    scheduleSocialPost
+      .mockRejectedValueOnce(
+        new HTTPException(400, {
+          message: "A social connection is required to schedule a post",
+        }),
+      )
+      .mockRejectedValueOnce(
+        new HTTPException(400, {
+          message: "Text must be at most 280 characters for X",
+        }),
+      );
+    postFindUnique.mockImplementation(({ where }: { where: { id: string } }) =>
+      Promise.resolve({
+        id: where.id,
+        provider: "x",
+        socialConnectionId: null,
+        text: "Rewritten words after the picture.",
+        revision: 10,
+        status: "DRAFT",
+        scheduledAt: new Date(Date.now() + 86_400_000),
+        planning: {},
+      }),
+    );
+    await advanceCmoMedia(context, [
+      piece({ id: "a", socialPostId: "post-a", media: ["file-1"] }),
+      piece({ id: "b", socialPostId: "post-b", media: ["file-1"] }),
+    ]);
+
+    expect(warnings[0]?.event).toMatchObject({
+      socialPosts: [
+        {
+          id: "post-a",
+          failure: { errorName: "Error", status: 400 },
+          reason: "missing_connection",
+        },
+      ],
+    });
+    expect(warnings[1]?.event).toMatchObject({
+      socialPosts: [
+        {
+          id: "post-b",
+          failure: { errorName: "Error", status: 400 },
+          reason: "text_too_long",
+        },
+      ],
+    });
+  });
+
+  it("attaches the Project's active socialConnectionId when scheduling written drafts that have socialConnectionId: null", async () => {
+    const at = new Date(Date.now() + 86_400_000);
+    connectionFindMany.mockResolvedValue([
+      { id: "conn-x-active", provider: "x" },
+      { id: "conn-li-active", provider: "linkedin" },
+    ]);
+    postFindUnique
+      .mockResolvedValueOnce({
+        id: "post-x",
+        provider: "x",
+        socialConnectionId: null,
+        text: "Written X post planned before connect.",
+        revision: 3,
+        status: "DRAFT",
+        scheduledAt: at,
+        planning: { textAuthored: true },
+      })
+      .mockResolvedValueOnce({
+        id: "post-li",
+        provider: "linkedin",
+        socialConnectionId: null,
+        text: "Written LinkedIn post planned before connect.",
+        revision: 5,
+        status: "DRAFT",
+        scheduledAt: at,
+        planning: { textAuthored: true },
+      });
+
+    await advanceCmoMedia(
+      {
+        ...context,
+        connected: new Set(["x", "linkedin"]),
+        schedulesEveryPost: true,
+      },
+      [
+        piece({
+          id: "x-1",
+          socialPostId: "post-x",
+          channel: "x",
+          format: "post",
+          visual: undefined,
+        }),
+        piece({
+          id: "li-1",
+          socialPostId: "post-li",
+          channel: "linkedin",
+          format: "post",
+          visual: undefined,
+        }),
+      ],
+    );
+
+    expect(connectionFindMany).toHaveBeenCalledTimes(1);
+    expect(connectionFindMany).toHaveBeenCalledWith({
+      where: { projectId: "project-1", status: "active" },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, provider: true },
+    });
+    expect(scheduleSocialPost).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        postId: "post-x",
+        revision: 3,
+        scheduledAt: at,
+        socialConnectionId: "conn-x-active",
+      }),
+    );
+    expect(scheduleSocialPost).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        postId: "post-li",
+        revision: 5,
+        scheduledAt: at,
+        socialConnectionId: "conn-li-active",
+      }),
+    );
+  });
+
+  it("replaces an inactive socialConnectionId with the newest active connection for that provider and preserves an already-active one", async () => {
+    const at = new Date(Date.now() + 86_400_000);
+    connectionFindMany.mockResolvedValue([
+      { id: "conn-x-older-active", provider: "x" },
+      { id: "conn-x-newest-active", provider: "x" },
+    ]);
+    postFindUnique
+      .mockResolvedValueOnce({
+        id: "post-retired",
+        provider: "x",
+        socialConnectionId: "conn-x-disconnected",
+        text: "Draft bound to an inactive connection.",
+        revision: 7,
+        status: "DRAFT",
+        scheduledAt: at,
+        planning: { textAuthored: true },
+      })
+      .mockResolvedValueOnce({
+        id: "post-bound",
+        provider: "x",
+        socialConnectionId: "conn-x-older-active",
+        text: "Draft already bound to an active connection.",
+        revision: 9,
+        status: "DRAFT",
+        scheduledAt: at,
+        planning: { textAuthored: true },
+      });
+
+    await advanceCmoMedia({ ...context, schedulesEveryPost: true }, [
+      piece({
+        id: "retired",
+        socialPostId: "post-retired",
+        format: "post",
+        visual: undefined,
+      }),
+      piece({
+        id: "bound",
+        socialPostId: "post-bound",
+        format: "post",
+        visual: undefined,
+      }),
+    ]);
+
+    expect(scheduleSocialPost).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        postId: "post-retired",
+        revision: 7,
+        socialConnectionId: "conn-x-newest-active",
+      }),
+    );
+    expect(scheduleSocialPost.mock.calls[1]?.[0]).toMatchObject({
+      postId: "post-bound",
+      revision: 9,
+    });
+    expect(scheduleSocialPost.mock.calls[1]?.[0]).not.toHaveProperty(
+      "socialConnectionId",
+    );
+  });
+
+  it("attaches the active TikTok connection when handing a null-connection draft to the owner", async () => {
+    connectionFindMany.mockResolvedValue([
+      { id: "conn-tt-active", provider: "tiktok" },
+    ]);
+    postFindUnique.mockResolvedValue({
+      id: "post-tt",
+      provider: "tiktok",
+      socialConnectionId: null,
+      text: "Three things nobody tells you about minting.",
+      revision: 4,
+      status: "DRAFT",
+      scheduledAt: new Date(Date.now() + 86_400_000),
+      planning: { title: "Minting myths" },
+    });
+    await advanceCmoMedia(
+      { ...context, connected: new Set([...context.connected, "tiktok"]) },
+      [
+        piece({
+          id: "tt-1",
+          socialPostId: "post-tt",
+          channel: "tiktok",
+          format: "video",
+          media: ["file-1"],
+        }),
+      ],
+    );
+    expect(scheduleSocialPost).not.toHaveBeenCalled();
+    expect(postUpdateMany).toHaveBeenCalledWith({
+      where: { id: "post-tt", status: "DRAFT", revision: 4 },
+      data: {
+        status: "NEEDS_APPROVAL",
+        revision: { increment: 1 },
+        socialConnectionId: "conn-tt-active",
+      },
+    });
   });
 
   it("schedules a post that went back to a draft after its picture went on", async () => {
@@ -3398,6 +3635,48 @@ describe("a cmo-v11 picture", () => {
           createdAt,
         },
       ]);
+    });
+  });
+
+  describe("sanitizeCmoSceneVisual", () => {
+    it("leaves clean scene descriptions untouched", () => {
+      const clean =
+        "A founder sitting at a wooden workbench holding a brass key";
+      expect(sanitizeCmoSceneVisual(clean)).toBe(clean);
+    });
+
+    it("strips stray look adjectives and negative text/number clauses while keeping the scene", () => {
+      const cases: [string, string][] = [
+        [
+          "Editorial wide shot of a founder staring at a blank whiteboard covered in half-erased arrows, no numbers, no axis labels.",
+          "Wide shot of a founder staring at a blank whiteboard covered in half-erased arrows.",
+        ],
+        [
+          "A sunlit workshop table with a brass compass next to an open leather notebook (no text, no logos).",
+          "A sunlit workshop table with a brass compass next to an open leather notebook.",
+        ],
+        [
+          "A clean minimalist editorial illustration of two hands passing a brass key",
+          "Two hands passing a brass key",
+        ],
+        [
+          "A split-screen desk: tangled cables on the left, one braided cord on the right; avoid cluttered screens or UI text.",
+          "A split-screen desk: tangled cables on the left, one braided cord on the right.",
+        ],
+      ];
+
+      for (const [input, expected] of cases) {
+        const cleaned = sanitizeCmoSceneVisual(input);
+        expect(cleaned).toBe(expected);
+        expect(cmoVisualLookWords(cleaned)).toEqual([]);
+      }
+    });
+
+    it("keeps style-only visuals untouched so cmoSceneVisualProblem still rejects empty scenes", () => {
+      const styleOnly =
+        "Minimalist vintage lithograph on cream paper, dark ink, no text";
+      expect(sanitizeCmoSceneVisual(styleOnly)).toBe(styleOnly);
+      expect(cmoVisualLookWords(styleOnly).length).toBeGreaterThan(0);
     });
   });
 });

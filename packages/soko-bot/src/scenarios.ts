@@ -3208,9 +3208,7 @@ export function evaluateScenario(
     pass: turn.route !== null && expect.routes.includes(turn.route),
     actual: turn.route ?? "UNCLASSIFIED",
   });
-  // A failing "Calls X" used to print the whole tool list and leave the reader
-  // to notice X was absent from it. Lead with the verdict; the list is the
-  // evidence behind it, not the finding.
+  // Lead with the verdict; the tool list is evidence, not the finding.
   for (const tool of expect.tools ?? []) {
     checks.push({
       label: `Calls ${tool}`,

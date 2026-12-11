@@ -18,6 +18,7 @@ import mountAnswerCmoBrandBrainQuestionForProject from "./projects/[projectId]/b
 import mountConfirmCmoBrandBrainForProject from "./projects/[projectId]/brand-brain/confirm/post.js";
 import mountUpdateCmoBrandBrainForProject from "./projects/[projectId]/brand-brain/put.js";
 import mountGetCmoBrandMediaForProject from "./projects/[projectId]/brand-media/get.js";
+import mountGenerateCmoCalendarEntryForProject from "./projects/[projectId]/calendar/[id]/generate/post.js";
 import mountPauseCmoCalendarEntryForProject from "./projects/[projectId]/calendar/[id]/pause/post.js";
 import mountRegenerateCmoCalendarEntryVisualForProject from "./projects/[projectId]/calendar/[id]/regenerate-visual/post.js";
 import mountGetCmoCalendarEntryTextForProject from "./projects/[projectId]/calendar/[id]/text/get.js";
@@ -121,6 +122,7 @@ mountListCmoAdChoicesForProject(app);
 mountFinalizeCmoAdsForProject(app);
 mountLaunchCmoSearchAdForProject(app);
 mountCreateCmoMetaCampaignForProject(app);
+mountGenerateCmoCalendarEntryForProject(app);
 mountPauseCmoCalendarEntryForProject(app);
 mountGetCmoCalendarEntryTextForProject(app);
 mountSetCmoChannelProductionModeForProject(app);

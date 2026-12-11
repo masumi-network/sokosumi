@@ -14,6 +14,7 @@ import { BotFace, botFaceSeed } from "@/components/soko-bot/bot-face";
 import { getToneStyle, StatusMarker } from "@/components/ui/status-marker";
 import { SOKO_BOT_ROUTE } from "@/lib/soko-bot/constants";
 import { chatRoomMessageHref } from "@/lib/utils/notification-href";
+import { HomeRow } from "./home-row";
 import { SokoBotHomeComposer } from "./soko-bot-home-composer.client";
 import type {
   SokoBotHomeChat,
@@ -69,6 +70,8 @@ interface SokoBotHomeFeedProps {
   /** What waits on the reader, above the team's day; one line when nothing
    * does. */
   needsYou?: ReactNode;
+  /** What the reader opened last, under Needs you and above the team's day. */
+  continueList?: ReactNode;
 }
 
 /**
@@ -177,6 +180,7 @@ export async function SokoBotHomeFeed({
   chats = [],
   schedules = [],
   needsYou,
+  continueList,
   now,
 }: SokoBotHomeFeedProps) {
   const [t, tStats, tStatus, format] = await Promise.all([
@@ -235,6 +239,7 @@ export async function SokoBotHomeFeed({
       <div id="soko-bot-home-needs-you" className="scroll-mt-4">
         {needsYou}
       </div>
+      {continueList}
       <section aria-labelledby="soko-bot-home-day">
         <h2
           id="soko-bot-home-day"
@@ -310,55 +315,6 @@ export async function SokoBotHomeFeed({
         )}
       </section>
     </>
-  );
-}
-
-/**
- * One row of the day, whatever it is: what happened on its first line, who
- * and when under it, and Open at the end, so every row reads and opens the
- * same way. The first line wraps to two on a phone and cuts at one from
- * `sm`; who truncates alone and the time keeps its width, so a long name
- * cannot push the time out of view.
- */
-function HomeRow({
-  href,
-  icon,
-  title,
-  meta,
-  time,
-  open,
-}: {
-  href: string;
-  icon: ReactNode;
-  title: string;
-  meta: string | null;
-  time: ReactNode;
-  open: string;
-}) {
-  return (
-    <li>
-      <Link
-        href={href}
-        className="hover:bg-accent focus-visible:ring-ring flex min-w-0 items-center gap-3 rounded-md px-3 py-2 outline-none transition-colors focus-visible:ring-2"
-      >
-        {icon}
-        <span className="min-w-0 flex-1 text-sm">
-          <span className="text-foreground line-clamp-2 break-words sm:line-clamp-1">
-            {title}
-          </span>
-          <span className="text-muted-foreground flex min-w-0 items-center gap-1">
-            {meta ? <span className="min-w-0 truncate">{meta}</span> : null}
-            <span className="flex shrink-0 items-center gap-1">
-              {meta ? <span aria-hidden>·</span> : null}
-              {time}
-            </span>
-          </span>
-        </span>
-        <span className="text-foreground shrink-0 text-sm font-medium">
-          {open}
-        </span>
-      </Link>
-    </li>
   );
 }
 

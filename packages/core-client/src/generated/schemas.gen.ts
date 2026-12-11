@@ -4655,6 +4655,14 @@ export const ChatRoomSokoBotParticipantSchema = {
             description: 'The shared Soko Bot\'s own room. The bot stays in it and nobody can remove it there. Null for a personal Soko Bot, or before the room exists.',
             example: '01960001-0001-7001-8001-0000000000ab'
         },
+        cmoProjectId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The CMO Project this Cuso bot manages. Null for every non-CMO Soko Bot.',
+            example: 'proj_123'
+        },
         presence: {
             $ref: '#/components/schemas/ChatRoomPresence'
         }
@@ -14116,6 +14124,22 @@ export const AgentRatingRequestSchema = {
     ]
 } as const;
 
+export const AgentInferableInputsSchema = {
+    type: 'object',
+    properties: {
+        inputIds: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Ids of the agent\'s inputs a Coworker can work out from the Task, so a brief need not ask for them'
+        }
+    },
+    required: [
+        'inputIds'
+    ]
+} as const;
+
 export const X402JobHireSchema = {
     type: 'object',
     properties: {
@@ -16469,6 +16493,83 @@ export const ChatResultAvailableSchema = {
                 'resultingEntityId',
                 'createdAt',
                 'updatedAt'
+            ]
+        },
+        cmoReport: {
+            type: 'object',
+            properties: {
+                projectId: {
+                    type: 'string',
+                    maxLength: 200
+                },
+                kind: {
+                    type: 'string',
+                    enum: [
+                        'daily',
+                        'weekly',
+                        'monthly',
+                        'brand',
+                        'request',
+                        'production'
+                    ]
+                },
+                headline: {
+                    type: 'string',
+                    maxLength: 500
+                },
+                results: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 4000,
+                    default: null
+                },
+                done: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 500
+                    },
+                    maxItems: 12,
+                    default: []
+                },
+                upNext: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 500
+                    },
+                    maxItems: 12,
+                    default: []
+                },
+                changes: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 500
+                    },
+                    maxItems: 12,
+                    default: []
+                },
+                awaitsApproval: {
+                    type: 'boolean',
+                    default: false
+                },
+                revertedAt: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date-time',
+                    default: null,
+                    example: '2021-01-01T00:00:00.000Z'
+                }
+            },
+            required: [
+                'projectId',
+                'kind',
+                'headline'
             ]
         }
     },
@@ -21661,6 +21762,12 @@ export const CreateDriveFileUploadSessionRequestSchema = {
             format: 'uuid',
             example: '019a0000-0000-7000-8000-000000000000',
             description: 'Optional project ID in the active workspace to link this file to on finalize'
+        },
+        sourceTaskId: {
+            type: 'string',
+            format: 'uuid',
+            example: '019a0000-0000-7000-8000-000000000002',
+            description: 'Optional Task in the active workspace this file was saved from, for example a Task result saved as a Document. The caller must be able to read the Task. Stored as the file\'s `sourceTaskId`.'
         }
     },
     required: [
@@ -23489,6 +23596,31 @@ export const TableColumnSchema = {
                 'null'
             ]
         },
+        defaultValue: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 20000
+                },
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 200
+                    },
+                    maxItems: 100
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         tableId: {
             type: 'string',
             format: 'uuid'
@@ -23506,6 +23638,7 @@ export const TableColumnSchema = {
         'type',
         'width',
         'wrap',
+        'defaultValue',
         'tableId',
         'position',
         'version'
@@ -40466,6 +40599,7 @@ export const MarketingStrategySchema = {
                                             'founder_pov',
                                             'relatable_hook',
                                             'walkthrough',
+                                            'industry_humor',
                                             'trend_adapted'
                                         ]
                                     },
@@ -41659,6 +41793,7 @@ export const MarketingStrategySchema = {
                                                     'founder_pov',
                                                     'relatable_hook',
                                                     'walkthrough',
+                                                    'industry_humor',
                                                     'trend_adapted'
                                                 ]
                                             },
@@ -43298,6 +43433,7 @@ export const MarketingStrategyRequestSchema = {
                                     'founder_pov',
                                     'relatable_hook',
                                     'walkthrough',
+                                    'industry_humor',
                                     'trend_adapted'
                                 ]
                             },
@@ -44491,6 +44627,7 @@ export const MarketingStrategyRequestSchema = {
                                             'founder_pov',
                                             'relatable_hook',
                                             'walkthrough',
+                                            'industry_humor',
                                             'trend_adapted'
                                         ]
                                     },
@@ -59960,6 +60097,55 @@ export const ProjectSeoIndexAssessedPageSchema = {
             },
             maxItems: 20
         },
+        issue: {
+            type: 'object',
+            properties: {
+                code: {
+                    type: 'string',
+                    pattern: '^[a-z][A-Za-z]{1,39}$'
+                },
+                title: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                action: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                severity: {
+                    type: 'string',
+                    enum: [
+                        'critical',
+                        'major',
+                        'minor'
+                    ]
+                },
+                effort: {
+                    type: 'string',
+                    enum: [
+                        'low',
+                        'medium',
+                        'high'
+                    ]
+                },
+                expectedEffect: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 600
+                }
+            },
+            required: [
+                'code',
+                'title',
+                'action',
+                'severity',
+                'effort',
+                'expectedEffect'
+            ],
+            additionalProperties: false
+        },
         taskId: {
             type: 'string'
         },
@@ -69707,6 +69893,7 @@ export const CmoPlanSchema = {
                             'founder_pov',
                             'relatable_hook',
                             'walkthrough',
+                            'industry_humor',
                             'trend_adapted'
                         ]
                     },
@@ -70900,6 +71087,7 @@ export const CmoPlanSchema = {
                                     'founder_pov',
                                     'relatable_hook',
                                     'walkthrough',
+                                    'industry_humor',
                                     'trend_adapted'
                                 ]
                             },
@@ -75618,6 +75806,31 @@ export const CmoProductionSchema = {
             default: [],
             description: 'Upcoming social entries parked as placeholders until their network is connected or opted into manual drafts.'
         },
+        upcomingForHorizon: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            default: [],
+            description: 'Planned entries on active channels dated beyond the rolling 7-day generation window. They generate automatically as each day enters the window.'
+        },
+        horizonDays: {
+            type: 'integer',
+            default: 7,
+            description: 'Rolling generation window length in local days.'
+        },
+        horizonUntil: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Inclusive YYYY-MM-DD local date through which pieces generate right away; null when waiting.'
+        },
         withoutPicture: {
             type: 'array',
             items: {
@@ -76105,6 +76318,25 @@ export const CmoAdsFinalizedSchema = {
     },
     required: [
         'state'
+    ]
+} as const;
+
+export const CmoGenerateCalendarEntryResponseSchema = {
+    type: 'object',
+    properties: {
+        queued: {
+            type: 'boolean'
+        },
+        affectedEntryIds: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        }
+    },
+    required: [
+        'queued',
+        'affectedEntryIds'
     ]
 } as const;
 
@@ -77058,6 +77290,17 @@ export const CmoChatWorkItemSchema = {
                 }
             ],
             description: 'A background run\'s own turn: its report in the room is this card.'
+        },
+        sourceTurnId: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The turn that created this work item, when tied to a turn in Cuso\'s room.'
         },
         suggestions: {
             type: 'array',
@@ -85214,6 +85457,55 @@ export const ProjectSeoIndexAssessmentSchema = {
                 maxLength: 2000
             },
             maxItems: 20
+        },
+        issue: {
+            type: 'object',
+            properties: {
+                code: {
+                    type: 'string',
+                    pattern: '^[a-z][A-Za-z]{1,39}$'
+                },
+                title: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                action: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                severity: {
+                    type: 'string',
+                    enum: [
+                        'critical',
+                        'major',
+                        'minor'
+                    ]
+                },
+                effort: {
+                    type: 'string',
+                    enum: [
+                        'low',
+                        'medium',
+                        'high'
+                    ]
+                },
+                expectedEffect: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 600
+                }
+            },
+            required: [
+                'code',
+                'title',
+                'action',
+                'severity',
+                'effort',
+                'expectedEffect'
+            ],
+            additionalProperties: false
         },
         publicEvidenceAvailable: {
             type: 'boolean'

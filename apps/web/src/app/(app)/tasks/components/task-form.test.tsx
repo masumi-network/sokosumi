@@ -1282,7 +1282,10 @@ describe("TaskForm", () => {
       kind: "user",
     });
 
-    function renderCopy(initialValues: Record<string, unknown>) {
+    function renderCopy(
+      initialValues: Record<string, unknown>,
+      options = [...coworkerOptions, bob],
+    ) {
       const client = new QueryClient({
         defaultOptions: {
           queries: { gcTime: Number.POSITIVE_INFINITY },
@@ -1294,7 +1297,7 @@ describe("TaskForm", () => {
           mode="create"
           showCancel={false}
           labels={baseLabels}
-          coworkerOptions={[...coworkerOptions, bob]}
+          coworkerOptions={options}
           projectOptions={projectOptions}
           initialValues={{
             copyOfTaskId: "source-task",
@@ -1547,6 +1550,49 @@ describe("TaskForm", () => {
       expect(createTask).toHaveBeenCalledWith(
         expect.objectContaining({
           assigneeId: "coworker-2",
+          assigneeUserId: null,
+          visibility: "PRIVATE",
+        }),
+      );
+    });
+
+    it("never publishes a form opened Private, such as a meeting follow-up, by picking another person", async () => {
+      const user = userEvent.setup();
+      renderCopy({ copyOfTaskId: undefined, visibility: "PRIVATE" });
+
+      expect(
+        screen.getByText("Private tasks cannot go to other people."),
+      ).toBeInTheDocument();
+      await user.click(
+        screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
+      );
+      expect(screen.getByRole("option", { name: "Bob" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      await user.click(screen.getByRole("option", { name: "Bob" }));
+      await user.keyboard("{Escape}");
+      await user.click(screen.getByRole("button", { name: "Create Task" }));
+
+      expect(createTask).toHaveBeenCalledWith(
+        expect.objectContaining({
+          assigneeUserId: null,
+          visibility: "PRIVATE",
+        }),
+      );
+    });
+
+    it("opens a form opened Private unassigned, never on a teammate listed first", async () => {
+      const user = userEvent.setup();
+      renderCopy({ copyOfTaskId: undefined, visibility: "PRIVATE" }, [
+        bob,
+        coworkerOptions[0],
+      ]);
+
+      await user.click(screen.getByRole("button", { name: "Create Task" }));
+
+      expect(createTask).toHaveBeenCalledWith(
+        expect.objectContaining({
           assigneeUserId: null,
           visibility: "PRIVATE",
         }),
@@ -4900,6 +4946,37 @@ describe("TaskForm composer", () => {
 
     expect(screen.getByLabelText("Task name")).toHaveValue("One line");
     expect(screen.getByTestId("markdown-editor")).toHaveFocus();
+  });
+
+  it("starts on the title, or on the brief when a coworker takes the Task", async () => {
+    const { unmount } = render(
+      <TaskForm
+        mode="create"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        initialValues={{ assigneeUserId: "user-1" }}
+        onSuccess={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("Task name")).toHaveFocus(),
+    );
+    unmount();
+
+    render(
+      <TaskForm
+        mode="create"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        initialValues={{ assigneeId: "coworker-2" }}
+        onSuccess={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("markdown-editor")).toHaveFocus(),
+    );
   });
 
   it("fills the title and brief from the assignee's template", async () => {

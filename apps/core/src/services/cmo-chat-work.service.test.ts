@@ -93,6 +93,7 @@ const alone = {
   total: null,
   steps: [],
   turnId: null,
+  sourceTurnId: TURN,
 };
 
 function call(

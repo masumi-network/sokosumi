@@ -341,3 +341,100 @@ it("shows skeleton lines instead of raw brief prose on unconnected calendar card
   expect(sheet).not.toContain("i112");
   expect(sheet).toContain("recent research found fragile off-chain storage");
 });
+
+it("renders planned rolling-horizon cards with their generation date and supports Generate now", async () => {
+  const onGenerateEntry = vi.fn(async () => null);
+  const futureEntry = {
+    id: "future-horizon-1",
+    date: "2026-11-18",
+    time: "09:00",
+    channel: "linkedin",
+    format: "post",
+    title: "Future rolling-window post",
+    brief: "Explain why rolling queues stay fresher than static monthly dumps.",
+    status: "idea" as const,
+  };
+  const reactiveEntry = {
+    id: "daily-news-1",
+    date: "2026-11-09",
+    time: "11:00",
+    channel: "x",
+    format: "post",
+    title: "Breaking industry shift",
+    draft: "Quick reaction to today's launch.",
+    angle: "trend_adapted" as const,
+    status: "scheduled" as const,
+  };
+  const baseStrategy = overview.approvedStrategy ?? overview.strategy!;
+  const nextStrategy = {
+    ...baseStrategy,
+    calendar: [...baseStrategy.calendar, futureEntry, reactiveEntry],
+  };
+  const rollingOverview = {
+    ...overview,
+    strategy: nextStrategy,
+    approvedStrategy: nextStrategy,
+    production: {
+      ...overview.production,
+      upcomingForHorizon: [futureEntry.id],
+      horizonDays: 7,
+      horizonUntil: "2026-11-11",
+    },
+  };
+
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={rollingOverview}
+        drafts={drafts()}
+        onAsk={async () => {}}
+        onGenerateEntry={onGenerateEntry}
+      />,
+    ),
+  );
+
+  // Daily reactive post carries a subtle tag.
+  const reactiveCard = [...container.querySelectorAll("button.cal-card")].find(
+    (card) => card.textContent?.includes("Breaking industry shift"),
+  );
+  expect(reactiveCard?.querySelector(".cal-daily-tag")?.textContent).toBe(
+    "Daily news add",
+  );
+
+  // Future horizon card shows skeleton lines + Generates Wed 11 Nov (18 Nov - 7d).
+  const upcomingCard = [
+    ...container.querySelectorAll("button.cal-upcoming"),
+  ].find((card) => card.textContent?.includes("Future rolling-window post"));
+  expect(upcomingCard).toBeTruthy();
+  expect(
+    upcomingCard?.querySelectorAll(".cal-placeholder-lines span"),
+  ).toHaveLength(3);
+  expect(upcomingCard?.textContent).toContain("Generates Wed 11 Nov");
+  expect(upcomingCard?.textContent).not.toContain(
+    "rolling queues stay fresher",
+  );
+  expect(container.querySelector(".cal-horizon-note")?.textContent).toContain(
+    "writes and renders each day's posts 7 days before they go out",
+  );
+
+  // Opening the sheet reveals the brief and lets the owner click Generate now.
+  await press("Future rolling-window post");
+  const sheet = container.querySelector(".sheet");
+  expect(sheet?.textContent).toContain("rolling queues stay fresher");
+  expect(sheet?.textContent).toContain("Generates Wed 11 Nov");
+
+  const genButton = [...(sheet?.querySelectorAll("button") ?? [])].find((btn) =>
+    btn.textContent?.includes("Generate now"),
+  );
+  expect(genButton).toBeTruthy();
+  await act(async () => {
+    genButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(onGenerateEntry).toHaveBeenCalledWith("future-horizon-1");
+  // Card transitions out of cal-upcoming into PieceInMaking ("Being made").
+  expect(
+    [...container.querySelectorAll("button.cal-upcoming")].find((card) =>
+      card.textContent?.includes("Future rolling-window post"),
+    ),
+  ).toBeUndefined();
+});

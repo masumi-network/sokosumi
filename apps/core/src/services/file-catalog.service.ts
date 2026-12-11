@@ -46,6 +46,8 @@ export async function reserveDriveUploadResource(input: {
   displayName: string;
   mimeType: string;
   sizeBytes: number;
+  /** The Task the file was saved from, e.g. a Task result saved as a Document. */
+  sourceTaskId?: string;
 }): Promise<{ resourceId: string; versionId: string }> {
   const { key } = input;
   const sourceScope = toSourceScope(key.scope);
@@ -98,6 +100,15 @@ export async function reserveDriveUploadResource(input: {
           sizeBytes: input.sizeBytes,
         },
       });
+      // A reservation whose bytes never landed belongs to whichever upload
+      // claims it next, so it takes that upload's Task. A live document keeps
+      // the Task it was saved from across edits. The lifecycle check sits on
+      // the write itself, so a finalize that lands after the read above still
+      // wins.
+      await tx.fileResource.updateMany({
+        where: { id: existing.id, lifecycle: FileResourceLifecycle.PENDING },
+        data: { sourceTaskId: input.sourceTaskId ?? null },
+      });
       return { resourceId: existing.id, versionId: version.id };
     }
 
@@ -113,6 +124,7 @@ export async function reserveDriveUploadResource(input: {
         normalizedName: normalizeFileResourceName(input.displayName),
         mimeType: input.mimeType,
         sizeBytes: input.sizeBytes,
+        sourceTaskId: input.sourceTaskId ?? null,
         lifecycle: FileResourceLifecycle.PENDING,
         versions: {
           create: {

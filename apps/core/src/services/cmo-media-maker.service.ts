@@ -23,6 +23,7 @@ import {
   isCmoOwnerConfirmedChannel,
   isCmoShapedVideoFormat,
   isCmoTalkingFormat,
+  SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
   socialPostMediaKindForMime,
 } from "@sokosumi/utils";
 import { head } from "@vercel/blob";
@@ -372,6 +373,82 @@ const LOOK_WORDS: readonly RegExp[] = [
 /** The look words a styled visual names, as written. */
 export function cmoVisualLookWords(visual: string): string[] {
   return LOOK_WORDS.flatMap((pattern) => visual.match(pattern)?.[0] ?? []);
+}
+
+const NEGATIVE_LOOK_CLAUSE =
+  /[,;.]?\s*\b(?:no|avoid|without any|without|do not|don't|never)\b(?:\s+[\w'-]+){0,6}\s+(?:text|words?|labels?|prices?|logos?|lettering|captions?|interface|numbers?|screens?)(?:\s*(?:,|or|and)\s*(?:no\s+)?(?:[\w'-]+\s+){0,3}(?:text|words?|labels?|prices?|logos?|lettering|captions?|interface|numbers?|screens?))*/gi;
+
+const MEDIUM_OF_PREFIX =
+  /(?:\b(?:an?|the)\s+)?(?:(?:clean|simple|flat|bold|modern|modernist|minimalist|editorial|vintage|retro|swiss|crisp|sharp|warm|muted|monochrome|sepia|duotone|isotype|flat graphic)\s+)*\b(?:illustrat\w+|lithograph\w*|woodcut|woodblock|wood engraving|engraving|etching|screen ?print\w*|silkscreen|letterpress|gouache|watercolou?r|halftone|risograph|diagrams?|infographic\w*|pictograms?|icons?)\s+of\s+/gi;
+
+const LOOK_PHRASE_PATTERNS: readonly RegExp[] = [
+  /\bin (?:a|an|the) (?:[\w'-]+\s+){0,3}style\b/gi,
+  /\bin the manner of [^,.;]+/gi,
+  /\bwith (?:a |an )?(?:[\w'-]+\s+){0,2}(?:palette|colou?r scheme|brand colou?rs?|neutral tones?|warm tones?|line ?work)\b/gi,
+  /\bon (?:a |an )?(?:cream|light|aged|off-white|textured|kraft|old|white) (?:paper|canvas|ground|background)\b/gi,
+  /\bwith (?:dark|black|green|one|two|single|bright) inks?\b/gi,
+];
+
+const SANITIZED_SCENE_MIN_LENGTH = 12;
+
+/**
+ * Strips stray look/medium words and "no text / no numbers" clauses from a
+ * styled picture's scene description before saving, while leaving pure
+ * style-only descriptions untouched so `cmoSceneVisualProblem` still refuses
+ * empty scenes.
+ */
+export function sanitizeCmoSceneVisual(visual: string): string {
+  if (cmoVisualLookWords(visual).length === 0) return visual;
+
+  const startedUpper = /^[A-Z]/.test(visual.trim());
+  let cleaned = visual
+    .replace(/\([^)]*\)/g, (match) =>
+      cmoVisualLookWords(match).length > 0 ? "" : match,
+    )
+    .replace(NEGATIVE_LOOK_CLAUSE, "")
+    .replace(/[,;.]\s*\bavoid\b[^.;]*/gi, "")
+    .replace(MEDIUM_OF_PREFIX, "");
+
+  for (const pattern of LOOK_PHRASE_PATTERNS) {
+    cleaned = cleaned.replace(pattern, "");
+  }
+  for (const pattern of LOOK_WORDS) {
+    cleaned = cleaned.replace(new RegExp(pattern.source, "gi"), "");
+  }
+
+  cleaned = cleaned
+    .replace(/\s+/g, " ")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .replace(/([,;:])(?:\s*[,;:])+/g, "$1")
+    .replace(/[,;:]\s*\./g, ".")
+    .replace(/^\s*[,;:.–—-]+\s*/, "")
+    .replace(/\s*[,;:]\s*$/, "");
+
+  for (let i = 0; i < 3; i++) {
+    const next = cleaned.replace(
+      /(?:,\s*|\s+)\b(?:with|in|on|of|and|or|a|an|the)\s*([.;]?)$/i,
+      "$1",
+    );
+    if (next === cleaned) break;
+    cleaned = next.trim();
+  }
+
+  cleaned = cleaned
+    .replace(/[,;:]\s*\./g, ".")
+    .replace(/[,;:]\s*$/, "")
+    .trim();
+
+  if (startedUpper && /^[a-z]/.test(cleaned)) {
+    cleaned = cleaned[0]!.toUpperCase() + cleaned.slice(1);
+  }
+
+  if (
+    cleaned.length < SANITIZED_SCENE_MIN_LENGTH ||
+    cmoVisualLookWords(cleaned).length > 0
+  ) {
+    return visual;
+  }
+  return cleaned;
 }
 
 /**
@@ -1808,6 +1885,45 @@ interface MediaContext {
   picksPictures?: boolean;
 }
 
+interface ActiveProjectConnections {
+  /** Active ProjectSocialConnection ids per normalized provider. */
+  idsByProvider: Map<string, Set<string>>;
+  /** Newest active ProjectSocialConnection id per normalized provider, matching `listCmoChannels`. */
+  preferredByProvider: Map<string, string>;
+}
+
+interface ResolvedMediaContext extends MediaContext {
+  activeConnectionsFor: () => Promise<ActiveProjectConnections>;
+}
+
+/**
+ * Loads the Project's active social connections once per `advanceCmoMedia` pass
+ * so written drafts created before a channel was connected (or bound to a
+ * retired/inactive connection) receive the current active `socialConnectionId`.
+ */
+async function loadActiveProjectConnections(
+  projectId: string,
+): Promise<ActiveProjectConnections> {
+  const rows = await prisma.projectSocialConnection.findMany({
+    where: { projectId, status: "active" },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, provider: true },
+  });
+  const idsByProvider = new Map<string, Set<string>>();
+  const preferredByProvider = new Map<string, string>();
+  for (const row of rows) {
+    const provider = row.provider.toLowerCase();
+    let ids = idsByProvider.get(provider);
+    if (!ids) {
+      ids = new Set();
+      idsByProvider.set(provider, ids);
+    }
+    ids.add(row.id);
+    preferredByProvider.set(provider, row.id);
+  }
+  return { idsByProvider, preferredByProvider };
+}
+
 /** The brand a styled picture is made and finished with. */
 interface StyleBrand {
   colours: string[];
@@ -1942,9 +2058,17 @@ export async function advanceCmoMedia(
   if (wanted.length === 0 && unscheduled.length === 0) return;
   const drive = await cusoDrive(context.cuso);
   if (!drive) return;
+  let activeConnectionsPromise: Promise<ActiveProjectConnections> | null = null;
+  const resolvedContext: ResolvedMediaContext = {
+    ...context,
+    activeConnectionsFor: () =>
+      (activeConnectionsPromise ??= loadActiveProjectConnections(
+        context.cuso.projectId,
+      )),
+  };
   for (const piece of unscheduled) {
     try {
-      await scheduleWhenComplete(context, drive, piece);
+      await scheduleWhenComplete(resolvedContext, drive, piece);
     } catch (error) {
       recordCoreWarning(
         { operation: "cmo_media", sokoBot: { id: context.cuso.sokoBotId } },
@@ -2048,7 +2172,7 @@ export async function advanceCmoMedia(
         if (action.kind === "attach") {
           if (inOrder) {
             inOrder = await attach(
-              context,
+              resolvedContext,
               drive,
               piece,
               action.job,
@@ -2733,7 +2857,7 @@ async function start(
  * post. True once the file is on the piece.
  */
 async function attach(
-  context: MediaContext,
+  context: ResolvedMediaContext,
   drive: CusoDrive,
   piece: CmoMediaPiece,
   job: CmoMediaJob,
@@ -2779,7 +2903,7 @@ async function videoInNetworkShape(
 }
 
 async function attachFile(
-  context: MediaContext,
+  context: ResolvedMediaContext,
   drive: CusoDrive,
   piece: CmoMediaPiece,
   job: CmoMediaJob,
@@ -2861,6 +2985,7 @@ async function attachFile(
       select: {
         id: true,
         provider: true,
+        socialConnectionId: true,
         text: true,
         media: true,
         revision: true,
@@ -3442,7 +3567,7 @@ export async function finishCmoChatPicture(input: {
 
 /** Schedules a draft post that has all its pictures, on a connected network. */
 async function scheduleWhenComplete(
-  context: MediaContext,
+  context: ResolvedMediaContext,
   drive: { workspaceId: string; organizationId: string | null; userId: string },
   piece: CmoMediaPiece,
 ): Promise<void> {
@@ -3452,6 +3577,7 @@ async function scheduleWhenComplete(
     select: {
       id: true,
       provider: true,
+      socialConnectionId: true,
       text: true,
       revision: true,
       status: true,
@@ -3476,12 +3602,86 @@ async function scheduleWhenComplete(
 /** Lead time when rescheduling a same-day CMO draft whose planned time already passed. */
 const PAST_DUE_RESCHEDULE_LEAD_MS = 15 * 60_000;
 
+type ScheduleRefusalReason =
+  | "missing_connection"
+  | "connection_inactive"
+  | "text_too_long"
+  | "text_required"
+  | "media_invalid"
+  | "past_scheduled_at"
+  | "revision_conflict"
+  | "not_schedulable"
+  | "project_closed";
+
+/**
+ * Classifies a refused `scheduleSocialPost` error into a finite, Core-owned
+ * reason code so production warnings identify the cause without ever copying
+ * `error.message` (which may quote post text).
+ */
+function scheduleRefusalReason(
+  error: HTTPException,
+): ScheduleRefusalReason | undefined {
+  const message = error.message;
+  if (
+    message === "A social connection is required to schedule a post" ||
+    message === "Project social connection not found"
+  ) {
+    return "missing_connection";
+  }
+  if (
+    message === "Social connection is disconnected" ||
+    message === "Social connection is not active"
+  ) {
+    return "connection_inactive";
+  }
+  if (
+    message.startsWith("Text must be at most ") ||
+    message.startsWith("First comment must be at most ")
+  ) {
+    return "text_too_long";
+  }
+  if (message === "Text is required" || message.endsWith(" requires text")) {
+    return "text_required";
+  }
+  if (
+    message === "Scheduled time must be in the future" ||
+    message.startsWith("A test copy schedules no post sooner than ")
+  ) {
+    return "past_scheduled_at";
+  }
+  if (
+    message.includes(" requires at least one image or video") ||
+    message.includes(" requires a video") ||
+    message.includes(" allows at most ") ||
+    message.includes(" allows one GIF per post") ||
+    message.includes(" allows one video per post") ||
+    message.includes(" does not allow a post that mixes ") ||
+    message.includes(" does not accept this file type") ||
+    message.startsWith("A file is too large for ")
+  ) {
+    return "media_invalid";
+  }
+  if (message === "Social post was modified, reload and retry") {
+    return "revision_conflict";
+  }
+  if (message === "This post can no longer be scheduled") {
+    return "not_schedulable";
+  }
+  if (
+    message ===
+    "Cannot schedule or approve Social posts in a closing or closed Project"
+  ) {
+    return "project_closed";
+  }
+  return undefined;
+}
+
 /**
  * Schedules a written post at its planned time on a connected network, or
  * hands it to the owner where the network wants each post confirmed.
  */
 async function schedule(
-  context: MediaContext,
+  context: ResolvedMediaContext,
   scope: {
     postId: string;
     projectId: string;
@@ -3492,20 +3692,39 @@ async function schedule(
   post: {
     id: string;
     provider: string;
+    socialConnectionId?: string | null;
     text: string;
     revision: number;
     scheduledAt: Date | null;
     planning: unknown;
   },
 ): Promise<void> {
+  const provider = post.provider.toLowerCase();
   const written = postWritten(post, planningMetaOf(post.planning));
-  if (!written || !context.connected.has(post.provider)) return;
+  if (!written || !context.connected.has(provider)) return;
+  const activeConnections = await context.activeConnectionsFor();
+  const activeIds = activeConnections.idsByProvider.get(provider);
+  const hasActiveConnection = Boolean(
+    post.socialConnectionId && activeIds?.has(post.socialConnectionId),
+  );
+  // Posts planned before a channel was connected (or still linked to an
+  // inactive/retired connection) need the Project's current active connection
+  // attached, otherwise `scheduleSocialPost` refuses them with 400/409.
+  const resolvedSocialConnectionId = hasActiveConnection
+    ? undefined
+    : activeConnections.preferredByProvider.get(provider);
   // TikTok asks the creator to confirm each video, so a made post waits for
   // the owner's tap instead of a schedule.
-  if (isCmoOwnerConfirmedChannel(post.provider)) {
+  if (isCmoOwnerConfirmedChannel(provider)) {
     await prisma.socialPost.updateMany({
       where: { id: post.id, status: "DRAFT", revision: post.revision },
-      data: { status: "NEEDS_APPROVAL", revision: { increment: 1 } },
+      data: {
+        status: "NEEDS_APPROVAL",
+        revision: { increment: 1 },
+        ...(resolvedSocialConnectionId
+          ? { socialConnectionId: resolvedSocialConnectionId }
+          : {}),
+      },
     });
     return;
   }
@@ -3514,16 +3733,20 @@ async function schedule(
   // A same-day post whose planned slot passed while the month was generating
   // would otherwise stay an unscheduled draft and keep the month unfinished.
   const scheduledAt =
-    post.scheduledAt.getTime() <= nowMs
+    post.scheduledAt.getTime() <= nowMs + SOCIAL_POST_MIN_SCHEDULE_LEAD_MS
       ? new Date(nowMs + PAST_DUE_RESCHEDULE_LEAD_MS)
       : post.scheduledAt;
   await scheduleSocialPost({
     ...scope,
     revision: post.revision,
     scheduledAt,
+    ...(resolvedSocialConnectionId
+      ? { socialConnectionId: resolvedSocialConnectionId }
+      : {}),
   }).catch((error: unknown) => {
     if (!(error instanceof HTTPException)) throw error;
-    // A post's refusal can quote its text, so only its status and name.
+    const reason = scheduleRefusalReason(error);
+    // A post's refusal can quote its text, so only its status, name, and closed reason code.
     recordCoreWarning(
       { operation: "cmo_media" },
       {
@@ -3533,7 +3756,13 @@ async function schedule(
       },
       // One entry per post: a month can refuse several on one event.
       {
-        socialPosts: [{ id: post.id, failure: messageSafeErrorFields(error) }],
+        socialPosts: [
+          {
+            id: post.id,
+            failure: messageSafeErrorFields(error),
+            ...(reason ? { reason } : {}),
+          },
+        ],
       },
     );
   });

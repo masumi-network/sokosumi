@@ -18,6 +18,7 @@ const PROPER_PHRASES = [
   // Sokosumi products and features.
   "Soko Bot",
   "Soko Bots",
+  "Brand Brain",
   "Content Studio",
   "TikTok Studio",
   "Sokosumi Projects",
@@ -108,6 +109,7 @@ const PROPER_WORDS = new Set([
   "X",
   "LinkedIn",
   "Claude",
+  "Cuso",
   "Eve",
   "YouTube",
   "TikTok",

@@ -3,6 +3,10 @@ import {
   findStudioWebsiteLogo as coreFindStudioWebsiteLogo,
   getChatRoomMessageResults as coreGetChatRoomMessageResults,
   getChatRoomMessageResultsBatch as coreGetChatRoomMessageResultsBatch,
+  getCmoChatWorkForProject as coreGetCmoChatWorkForProject,
+  getCmoChatWorkTableForProject as coreGetCmoChatWorkTableForProject,
+  getCmoChatWorkTextForProject as coreGetCmoChatWorkTextForProject,
+  getCmoOverviewForProject as coreGetCmoOverviewForProject,
   getStudioBrandKit as coreGetStudioBrandKit,
   getStudioComparePair as coreGetStudioComparePair,
   getStudioModelScoreboard as coreGetStudioModelScoreboard,
@@ -279,6 +283,8 @@ import {
   getAdminUserPreprodAccess as coreGetAdminUserPreprodAccess,
   getAgents as coreGetAgents,
   getAgentsById as coreGetAgentsById,
+  getAgentsByIdInferableInputs as coreGetAgentsByIdInferableInputs,
+  getAgentsByIdInputSchema as coreGetAgentsByIdInputSchema,
   getAgentsByIdJobs as coreGetAgentsByIdJobs,
   getAgentsByIdRatingsEligibility as coreGetAgentsByIdRatingsEligibility,
   getAgentsByIdReviews as coreGetAgentsByIdReviews,
@@ -2074,6 +2080,58 @@ export function createCoreClient(getClient: GetCoreClient) {
           cache: "no-store",
         }),
       "Failed to fetch message results",
+    );
+  }
+  async function getCmoOverviewForProject(projectId: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetCmoOverviewForProject({
+          client,
+          path: { projectId },
+          cache: "no-store",
+        }),
+      "Failed to fetch CMO overview",
+    );
+  }
+  async function getCmoChatWorkForProject(
+    projectId: string,
+    projection?: "slim",
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetCmoChatWorkForProject({
+          client,
+          path: { projectId },
+          query: projection ? { projection } : undefined,
+          cache: "no-store",
+        }),
+      "Failed to fetch CMO chat work",
+    );
+  }
+  async function getCmoChatWorkTextForProject(projectId: string, id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetCmoChatWorkTextForProject({
+          client,
+          path: { projectId, id },
+          cache: "no-store",
+        }),
+      "Failed to fetch CMO chat work text",
+    );
+  }
+  async function getCmoChatWorkTableForProject(projectId: string, id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetCmoChatWorkTableForProject({
+          client,
+          path: { projectId, id },
+          cache: "no-store",
+        }),
+      "Failed to fetch CMO chat work table",
     );
   }
   async function getChatRoomMessage(id: string, messageId: string) {
@@ -5702,6 +5760,30 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
+  async function getAgentInputSchema(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetAgentsByIdInputSchema({
+          client,
+          path: { id },
+        }),
+      "Failed to fetch agent input schema",
+    );
+  }
+
+  async function getAgentInferableInputs(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetAgentsByIdInferableInputs({
+          client,
+          path: { id },
+        }),
+      "Failed to fetch agent inferable inputs",
+    );
+  }
+
   async function getAgentRatingEligibility(id: string) {
     return executeCoreOperation(
       getClient,
@@ -7373,6 +7455,10 @@ export function createCoreClient(getClient: GetCoreClient) {
     getChatRoomMessage,
     getChatRoomMessageResults,
     getChatRoomMessageResultsBatch,
+    getCmoOverviewForProject,
+    getCmoChatWorkForProject,
+    getCmoChatWorkTextForProject,
+    getCmoChatWorkTableForProject,
     getChatRoomThread,
     getChatRoomThreadMessages,
     getChatRoomThreads,
@@ -7426,6 +7512,8 @@ export function createCoreClient(getClient: GetCoreClient) {
     patchNotificationRead,
     patchNotificationsReadAll,
     getAgentById,
+    getAgentInputSchema,
+    getAgentInferableInputs,
     getAgentJobs,
     getAgentRatingEligibility,
     getAgentReviews,

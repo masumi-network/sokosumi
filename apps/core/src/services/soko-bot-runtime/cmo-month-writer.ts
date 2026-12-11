@@ -95,11 +95,14 @@ import {
   cmoWritesSceneVisuals,
   cmoWritesShorts,
   LAYOUT_KINDS,
+  sanitizeCmoSceneVisual,
 } from "@/services/cmo-media-maker.service";
 import { classifyCmoVoiceProfile } from "@/services/cmo-month-slots";
 import { cmoDraftProblems } from "@/services/cmo-plan-review.service";
 import {
+  assignCmoHookOpeners,
   assignCmoPostFormats,
+  type CmoHookOpener,
   type CmoPostFormatBlueprint,
   formatBlueprintDirective,
 } from "@/services/cmo-post-formats";
@@ -966,7 +969,7 @@ async function writeChunk(
     maxOutputTokens: 16_000,
     abortSignal: AbortSignal.timeout(timeoutMs),
     telemetry: modelCallTelemetryFor("cmo-month-writer"),
-  }).catch(rethrowAiGatewayFailure);
+  }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
   await chargeWriterCall(input, modelId, result);
   return cmoWrittenChunkSchema.parse(result.output).pieces;
 }
@@ -1354,6 +1357,7 @@ export async function writeCmoMonthPieces(
 
     const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
     const varied = cmoMakesVariedMonth(authorized.turn.versionId);
+    const sceneVisuals = cmoWritesSceneVisuals(authorized.turn.versionId);
     const picksPictures = cmoPicksPictures(authorized.turn.versionId);
     const praise = await cmoPraiseOnly(cmoProofPoints(brain));
     await chargeCheck(input, SOKO_BOT_JEV_MODEL, praise.costUsd);
@@ -1522,14 +1526,23 @@ export async function writeCmoMonthPieces(
       ...selectedIndustryItems.map(cmoIndustryLine),
       ...dailyNewsLines,
     ];
+    const activeCalendarEntries = editorialCraft
+      ? strategy.calendar.filter((entry) => entry.status !== "skipped")
+      : [];
+    const voiceProfile = classifyCmoVoiceProfile(brain?.voice);
+    const seedKey = version?.id ?? cuso.projectId;
     const formatByEntryId: Map<string, CmoPostFormatBlueprint> = editorialCraft
-      ? assignCmoPostFormats(
-          strategy.calendar.filter((entry) => entry.status !== "skipped"),
-          {
-            voiceProfile: classifyCmoVoiceProfile(brain?.voice),
-            seedKey: version?.id ?? cuso.projectId,
-          },
-        )
+      ? assignCmoPostFormats(activeCalendarEntries, {
+          voiceProfile,
+          seedKey,
+        })
+      : new Map();
+    const hookOpenerByEntryId: Map<string, CmoHookOpener> = editorialCraft
+      ? assignCmoHookOpeners(activeCalendarEntries, {
+          voiceProfile,
+          seedKey,
+          formatsById: formatByEntryId,
+        })
       : new Map();
     const formatForPiece = (
       piece: CmoPiece,
@@ -1537,6 +1550,10 @@ export async function writeCmoMonthPieces(
       formatByEntryId.get(
         readResult.pieceEntryIds?.get(piece.id) ?? piece.id,
       ) ?? formatByEntryId.get(piece.id);
+    const hookOpenerForPiece = (piece: CmoPiece): CmoHookOpener | undefined =>
+      hookOpenerByEntryId.get(
+        readResult.pieceEntryIds?.get(piece.id) ?? piece.id,
+      ) ?? hookOpenerByEntryId.get(piece.id);
     const formatDirectivesOf = (
       chunk: readonly CmoPiece[],
     ): string[] | undefined => {
@@ -1552,6 +1569,7 @@ export async function writeCmoMonthPieces(
               channel: piece.channel,
               approach: piece.approach,
               hasOfferLink: offers.has(piece.id),
+              hookOpener: hookOpenerForPiece(piece),
             },
           )}`,
         ];
@@ -1587,7 +1605,7 @@ export async function writeCmoMonthPieces(
       brandPictures: brandPicturesAll.filter((picture) => !picture.fromSite),
       styles,
       varied,
-      scenes: cmoWritesSceneVisuals(authorized.turn.versionId),
+      scenes: sceneVisuals,
       picked: picksPictures,
       chunkSkills: points,
       versionSkills,
@@ -1897,7 +1915,11 @@ export async function writeCmoMonthPieces(
         failedMedia.has(piece.id) &&
         cmoPieceNeedsMedia(piece) &&
         !cmoPieceIsTalking(piece);
-      const writtenVisual = written.visual?.trim() || null;
+      const rawWrittenVisual = written.visual?.trim() || null;
+      const writtenVisual =
+        rawWrittenVisual && styles && sceneVisuals && cmoPieceTakesStyle(piece)
+          ? sanitizeCmoSceneVisual(rawWrittenVisual)
+          : rawWrittenVisual;
       if (
         needsReplacementVisual &&
         (!writtenVisual ||
@@ -2385,6 +2407,7 @@ export async function writeCmoMonthPieces(
               productContext,
             ),
             formatBlueprint: formatForPiece(piece),
+            hookOpener: hookOpenerForPiece(piece),
             winningHook,
             angle: piece.angle,
             isOffer: offers.has(piece.id),

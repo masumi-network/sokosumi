@@ -2644,6 +2644,8 @@ it("accounts for a pending dragged task against its source column rather than it
       id: `todo-drag-p2-${index + 1}`,
       status: TaskStatus.READY,
       columnId: "todo",
+      // Older than page 1, as Core orders the board by updatedAt.
+      updatedAt: "2026-05-01T08:00:00.000Z",
     }),
   );
   const draggedDone: TaskWithCoworker = {

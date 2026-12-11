@@ -1025,6 +1025,10 @@ export type ChatRoomSokoBotParticipant = {
      * The shared Soko Bot's own room. The bot stays in it and nobody can remove it there. Null for a personal Soko Bot, or before the room exists.
      */
     sharedRoomId: string | null;
+    /**
+     * The CMO Project this Cuso bot manages. Null for every non-CMO Soko Bot.
+     */
+    cmoProjectId?: string | null;
     presence: ChatRoomPresence;
 };
 
@@ -3656,6 +3660,13 @@ export type AgentRatingRequest = {
     comment?: string | null;
 };
 
+export type AgentInferableInputs = {
+    /**
+     * Ids of the agent's inputs a Coworker can work out from the Task, so a brief need not ask for them
+     */
+    inputIds: Array<string>;
+};
+
 export type X402JobHire = {
     job: JobSummary;
     /**
@@ -4355,6 +4366,17 @@ export type ChatResultAvailable = {
         createdAt: Date;
         updatedAt: Date;
     } | null;
+    cmoReport?: {
+        projectId: string;
+        kind: 'daily' | 'weekly' | 'monthly' | 'brand' | 'request' | 'production';
+        headline: string;
+        results?: string | null;
+        done?: Array<string>;
+        upNext?: Array<string>;
+        changes?: Array<string>;
+        awaitsApproval?: boolean;
+        revertedAt?: Date | null;
+    };
 };
 
 export type ChatResultOutput = {
@@ -5849,6 +5871,10 @@ export type CreateDriveFileUploadSessionRequest = {
      * Optional project ID in the active workspace to link this file to on finalize
      */
     projectId?: string;
+    /**
+     * Optional Task in the active workspace this file was saved from, for example a Task result saved as a Document. The caller must be able to read the Task. Stored as the file's `sourceTaskId`.
+     */
+    sourceTaskId?: string;
 };
 
 export type DriveGoogleSheet = {
@@ -6478,6 +6504,7 @@ export type TableColumn = {
     options?: Array<string>;
     width: number | null;
     wrap: boolean | null;
+    defaultValue: string | number | boolean | Array<string> | null;
     tableId: string;
     position: number;
     version: number;
@@ -10565,7 +10592,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
             trendFormat?: string;
             sourceIds?: Array<string>;
             pillar?: string;
@@ -10766,7 +10793,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 taskId?: string;
                 campaignId?: string;
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
                 trendFormat?: string;
                 sourceIds?: Array<string>;
                 pillar?: string;
@@ -11049,7 +11076,7 @@ export type MarketingStrategyRequest = {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
             trendFormat?: string;
             sourceIds?: Array<string>;
             pillar?: string;
@@ -11250,7 +11277,7 @@ export type MarketingStrategyRequest = {
                 taskId?: string;
                 campaignId?: string;
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
                 trendFormat?: string;
                 sourceIds?: Array<string>;
                 pillar?: string;
@@ -14776,6 +14803,14 @@ export type ProjectSeoIndexAssessedPage = {
     reason: string;
     suggestedFix: string | null;
     evidence: Array<string>;
+    issue?: {
+        code: string;
+        title: string;
+        action: string;
+        severity: 'critical' | 'major' | 'minor';
+        effort: 'low' | 'medium' | 'high';
+        expectedEffect: string;
+    };
     taskId: string;
     checkedAt: Date;
     googleReturnedUnknown?: true;
@@ -16696,7 +16731,7 @@ export type CmoPlan = {
         taskId?: string;
         campaignId?: string;
         approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-        angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+        angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
         trendFormat?: string;
         sourceIds?: Array<string>;
         pillar?: string;
@@ -16897,7 +16932,7 @@ export type CmoPlan = {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
             trendFormat?: string;
             sourceIds?: Array<string>;
             pillar?: string;
@@ -17917,6 +17952,18 @@ export type CmoProduction = {
      */
     parkedForChannel?: Array<string>;
     /**
+     * Planned entries on active channels dated beyond the rolling 7-day generation window. They generate automatically as each day enters the window.
+     */
+    upcomingForHorizon?: Array<string>;
+    /**
+     * Rolling generation window length in local days.
+     */
+    horizonDays?: number;
+    /**
+     * Inclusive YYYY-MM-DD local date through which pieces generate right away; null when waiting.
+     */
+    horizonUntil?: string | null;
+    /**
      * Written entries whose picture failed the brand check on every visual Cuso wrote. They stay drafts without a picture and no longer hold the month back.
      */
     withoutPicture: Array<string>;
@@ -18102,6 +18149,11 @@ export type CmoAdsFinalized = {
     state: 'connected' | 'none' | 'choose';
     adConnectionId?: string;
     accounts?: Array<AvailableAdAccount>;
+};
+
+export type CmoGenerateCalendarEntryResponse = {
+    queued: boolean;
+    affectedEntryIds: Array<string>;
 };
 
 export type CmoPieceText = {
@@ -18398,6 +18450,10 @@ export type CmoChatWorkItem = {
      * A background run's own turn: its report in the room is this card.
      */
     turnId: string | null;
+    /**
+     * The turn that created this work item, when tied to a turn in Cuso's room.
+     */
+    sourceTurnId?: string | null;
     /**
      * seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.
      */
@@ -20505,6 +20561,14 @@ export type ProjectSeoIndexAssessment = {
     reason: string;
     suggestedFix: string | null;
     evidence: Array<string>;
+    issue?: {
+        code: string;
+        title: string;
+        action: string;
+        severity: 'critical' | 'major' | 'minor';
+        effort: 'low' | 'medium' | 'high';
+        expectedEffect: string;
+    };
     publicEvidenceAvailable?: boolean;
 };
 
@@ -31166,6 +31230,7 @@ export type GetAgentsByIdInputSchemaResponses = {
                 data: {
                     description?: string | null;
                     outputFormat: 'url';
+                    accept?: string | null;
                 };
                 validations?: Array<{
                     validation: 'optional';
@@ -31635,6 +31700,7 @@ export type GetAgentsByIdInputSchemaResponses = {
                     data: {
                         description?: string | null;
                         outputFormat: 'url';
+                        accept?: string | null;
                     };
                     validations?: Array<{
                         validation: 'optional';
@@ -31765,6 +31831,87 @@ export type GetAgentsByIdInputSchemaResponses = {
 };
 
 export type GetAgentsByIdInputSchemaResponse = GetAgentsByIdInputSchemaResponses[keyof GetAgentsByIdInputSchemaResponses];
+
+export type GetAgentsByIdInferableInputsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/agents/{id}/inferable-inputs';
+};
+
+export type GetAgentsByIdInferableInputsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetAgentsByIdInferableInputsError = GetAgentsByIdInferableInputsErrors[keyof GetAgentsByIdInferableInputsErrors];
+
+export type GetAgentsByIdInferableInputsResponses = {
+    /**
+     * Retrieve the inferable inputs for an agent
+     */
+    200: {
+        data: AgentInferableInputs;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetAgentsByIdInferableInputsResponse = GetAgentsByIdInferableInputsResponses[keyof GetAgentsByIdInferableInputsResponses];
 
 export type GetAgentsByIdJobsData = {
     body?: never;
@@ -32246,6 +32393,7 @@ export type PostAgentsByIdJobsData = {
                 data: {
                     description?: string | null;
                     outputFormat: 'url';
+                    accept?: string | null;
                 };
                 validations?: Array<{
                     validation: 'optional';
@@ -32715,6 +32863,7 @@ export type PostAgentsByIdJobsData = {
                     data: {
                         description?: string | null;
                         outputFormat: 'url';
+                        accept?: string | null;
                     };
                     validations?: Array<{
                         validation: 'optional';
@@ -55313,6 +55462,7 @@ export type PostDriveTablesData = {
             options?: Array<string>;
             width?: number | null;
             wrap?: boolean | null;
+            defaultValue?: string | number | boolean | Array<string> | null;
         }>;
         rows?: Array<{
             id?: string;
@@ -55614,6 +55764,7 @@ export type PatchDriveTablesByIdData = {
             options?: Array<string>;
             width?: number | null;
             wrap?: boolean | null;
+            defaultValue?: string | number | boolean | Array<string> | null;
         }>;
         /**
          * Puts the table on an open Project of this workspace; null takes it off. A person only: Coworkers and Soko Bots get 403. A CMO Project, as either end, gets 409 cmo_project_read_only.
@@ -102494,6 +102645,112 @@ export type CreateCmoMetaCampaignForProjectResponses = {
 
 export type CreateCmoMetaCampaignForProjectResponse = CreateCmoMetaCampaignForProjectResponses[keyof CreateCmoMetaCampaignForProjectResponses];
 
+export type GenerateCmoCalendarEntryForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/calendar/{id}/generate';
+};
+
+export type GenerateCmoCalendarEntryForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Piece not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Piece already published or paused
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GenerateCmoCalendarEntryForProjectError = GenerateCmoCalendarEntryForProjectErrors[keyof GenerateCmoCalendarEntryForProjectErrors];
+
+export type GenerateCmoCalendarEntryForProjectResponses = {
+    /**
+     * Calendar piece queued for immediate generation
+     */
+    200: {
+        data: CmoGenerateCalendarEntryResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GenerateCmoCalendarEntryForProjectResponse = GenerateCmoCalendarEntryForProjectResponses[keyof GenerateCmoCalendarEntryForProjectResponses];
+
 export type PauseCmoCalendarEntryForProjectData = {
     body?: never;
     path: {
@@ -125723,6 +125980,7 @@ export type PostTasksByIdJobsData = {
                 data: {
                     description?: string | null;
                     outputFormat: 'url';
+                    accept?: string | null;
                 };
                 validations?: Array<{
                     validation: 'optional';
@@ -126192,6 +126450,7 @@ export type PostTasksByIdJobsData = {
                     data: {
                         description?: string | null;
                         outputFormat: 'url';
+                        accept?: string | null;
                     };
                     validations?: Array<{
                         validation: 'optional';

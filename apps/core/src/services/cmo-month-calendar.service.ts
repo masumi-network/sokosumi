@@ -814,7 +814,7 @@ async function writeSlots(
           output: Output.object({ schema: writtenSchema }),
           maxOutputTokens: 24_000,
           abortSignal: AbortSignal.timeout(timeoutMs),
-        }).catch(rethrowAiGatewayFailure);
+        }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
         const usage = gatewayCallUsage(call as never);
         const cost =
           gatewayCostUsd(call.providerMetadata) ||

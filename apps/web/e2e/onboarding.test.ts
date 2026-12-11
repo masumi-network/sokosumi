@@ -29,7 +29,7 @@ afterAll(() => browser.close());
 
 /** The step's heading sits in the page's one main landmark. */
 async function expectStep(page: Page, path: RegExp, heading: string) {
-  // Path only: setup steps carry `?next=`.
+  // Setup URLs carry `?next=…`; the step is its path.
   await page.waitForURL((url) => path.test(url.pathname));
   const main = page.getByRole("main");
   await main.getByRole("heading", { name: heading }).waitFor();
@@ -165,6 +165,12 @@ for (const { name, ...viewport } of PROJECTS) {
       await page.getByRole("button", { name: "Continue" }).click();
 
       await expectStep(page, /\/setup\/assistant$/, "Name your Soko Bot");
+      // The tab says Soko Bot, like the page.
+      // Metadata can stream in after the heading, so wait for it.
+      await page.waitForFunction(
+        (title) => document.title === title,
+        "Sokosumi - Set up your Soko Bot",
+      );
       // An empty name gets the page's own error, not the browser's bubble.
       await page.getByRole("button", { name: "Continue" }).click();
       await page

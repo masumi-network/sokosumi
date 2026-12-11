@@ -1181,6 +1181,7 @@ export async function readCmoMonth(input: {
           state,
           questions: Object.fromEntries(pendingEntries),
           timeoutMs: 30_000,
+          purpose: "cmo",
         });
         batchCost += costUsd;
         for (const [key, answer] of answers) {
