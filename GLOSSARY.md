@@ -151,7 +151,7 @@ What a Project knows about the business it works for (summary, voice, audience, 
 _Avoid_: Brand profile, business profile, brand guidelines (that is a Project's DESIGN.md), Project memory (what bots learned while working)
 
 **Email thread**:
-A member's first mail to Cuso and every reply that follows it, in both directions. In his shared room it is one top-level message with its replies, marked "by email". Nothing in it counts as approval ([ADR 0093](docs/adr/0093-cuso-answers-email-through-his-chat-room.md)).
+A first mail to or from Cuso and every reply that follows it, in both directions: one thread in Cuso's Resend Inbox. In his shared room it is one top-level message with its replies, marked "by email". Nothing in it counts as approval ([ADR 0093](docs/adr/0093-cuso-answers-email-through-his-chat-room.md), [ADR 0094](docs/adr/0094-cuso-email-threads-live-in-resend-inboxes.md)).
 _Avoid_: Email conversation, inbox, mail chat, email channel (email is how it arrives, not a room)
 
 ### Tasks
