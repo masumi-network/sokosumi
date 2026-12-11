@@ -4889,6 +4889,7 @@
       "showSite": "Deine Website im Video zeigen",
       "postToTikTok": "Auf TikTok posten",
       "title": "TikTok Studio",
+      "loading": "TikTok Studio wird geladen…",
       "pickTitle": "Projekt auswählen",
       "pickBody": "Ein Video gehört zu einem Projekt. Dessen Marke schreibt die Skripte, und dessen Dateien bewahren das Video auf.",
       "pickUnavailable": "Dieses Projekt ist in diesem Workspace nicht verfügbar. Wähle ein anderes.",

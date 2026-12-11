@@ -5,7 +5,7 @@ import type {
   ProjectTalkingVideos,
 } from "@sokosumi/core-client";
 import type { VideoShape } from "@sokosumi/utils";
-import { Download, RotateCcw, Send, VideoOff } from "lucide-react";
+import { CircleAlert, Download, RotateCcw, Send, VideoOff } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -356,6 +356,10 @@ export function StageJob({
   return (
     <Frame shape={shapeOf(job)}>
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 p-6 text-center">
+        <CircleAlert
+          aria-hidden
+          className="text-muted-foreground mb-2 size-6"
+        />
         <span className="text-sm font-medium">{t("failed")}</span>
         <span className="text-muted-foreground text-xs">{t("failedBody")}</span>
         <Button className="mt-3" onClick={onReuse} size="sm">

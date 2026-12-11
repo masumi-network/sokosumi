@@ -216,6 +216,10 @@ export function TikTokStudio({
   const [playback, setPlayback] = useState<Record<string, Playback>>({});
   const stage = useRef<HTMLElement>(null);
   const form = useRef<HTMLFormElement>(null);
+  /** The last start whose outcome is unknown, with the key it was sent with. */
+  const uncertainStart = useRef<{ signature: string; key: string } | null>(
+    null,
+  );
 
   const model =
     catalog.models.find(
@@ -339,12 +343,13 @@ export function TikTokStudio({
   function handleWrite() {
     setProblem(null);
     startWriting(async () => {
+      // A call that never reaches the server rejects; it must not end the page and its draft.
       const result = await writeTalkingVideoScripts({
         projectId,
         languageCode,
         ...(short ? { format: short } : {}),
-      });
-      if (!result.ok || result.value.length === 0) {
+      }).catch(() => null);
+      if (!result?.ok || result.value.length === 0) {
         setProblem({ step: "script", message: t("scriptsFailed") });
         return;
       }
@@ -355,10 +360,10 @@ export function TikTokStudio({
   function handleCreate() {
     if (missing || !model) return;
     setProblem(null);
-    const idempotencyKey = `ui:${crypto.randomUUID()}`;
-    startStarting(async () => {
-      const result = short
-        ? await startShortVideo({
+    const input = short
+      ? {
+          kind: "short" as const,
+          body: {
             projectId,
             format: short,
             script: trimmed,
@@ -369,9 +374,11 @@ export function TikTokStudio({
             languageCode,
             pictureAssetIds: pictureIds,
             shapes,
-            idempotencyKey,
-          })
-        : await startTalkingVideo({
+          },
+        }
+      : {
+          kind: "talking" as const,
+          body: {
             projectId,
             modelId: model.id,
             script: trimmed,
@@ -379,14 +386,40 @@ export function TikTokStudio({
             languageCode,
             presenter:
               ownPhoto && photo
-                ? { kind: "file", fileId: photo.id, consent: true }
-                : { kind: "stock", id: presenterId },
+                ? {
+                    kind: "file" as const,
+                    fileId: photo.id,
+                    consent: true as const,
+                  }
+                : { kind: "stock" as const, id: presenterId },
             siteShots,
             broll,
             music,
             shapes,
-            idempotencyKey,
-          });
+          },
+        };
+    // A retry of the same draft after an unknown outcome reuses its key, so
+    // Core makes that video once; any change is a new request.
+    const signature = JSON.stringify(input);
+    const idempotencyKey =
+      uncertainStart.current?.signature === signature
+        ? uncertainStart.current.key
+        : `ui:${crypto.randomUUID()}`;
+    uncertainStart.current = { signature, key: idempotencyKey };
+    startStarting(async () => {
+      const request =
+        input.kind === "short"
+          ? startShortVideo({ ...input.body, idempotencyKey })
+          : startTalkingVideo({ ...input.body, idempotencyKey });
+      // Lost on the way: the video may have started, so say so rather than end the page.
+      const result = await request.catch(() => null);
+      if (!result || (!result.ok && result.uncertain)) {
+        setProblem({ step: "make", message: t("startUncertain") });
+        // The list polls only videos it knows of; read it again to find one Core made.
+        void queryClient.invalidateQueries({ queryKey });
+        return;
+      }
+      uncertainStart.current = null;
       if (!result.ok) {
         const testimonial = result.kind === "talking_video_testimonial";
         setProblem({
@@ -396,9 +429,7 @@ export function TikTokStudio({
               ? t("notEnoughCredits")
               : testimonial
                 ? t("testimonial")
-                : result.uncertain
-                  ? t("startUncertain")
-                  : t("startFailed"),
+                : t("startFailed"),
         });
         return;
       }
@@ -424,8 +455,8 @@ export function TikTokStudio({
       const result = await prepareStudioAssetSocialMedia({
         projectId,
         assetId: asset.id,
-      });
-      if (!result.ok) {
+      }).catch(() => null);
+      if (!result?.ok) {
         toast.error(t("postFailed"));
         return;
       }
