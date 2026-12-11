@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next-intl", () => ({
@@ -6,6 +6,14 @@ vi.mock("next-intl", () => ({
 }));
 
 const openConsentPreferencesMock = vi.fn();
+const toastSuccessMock = vi.fn();
+
+vi.mock("sonner", () => ({
+  toast: {
+    success: (...args: unknown[]) => toastSuccessMock(...args),
+    error: vi.fn(),
+  },
+}));
 
 vi.mock("@/components/analytics/cookie-banner", () => ({
   openConsentPreferences: (...args: unknown[]) =>
@@ -70,6 +78,32 @@ describe("You submenu stacked screens", () => {
     );
 
     openSpy.mockRestore();
+  });
+
+  it("shows the support address, so it is readable when no mail app opens", () => {
+    render(<YouHelpStackClient />);
+
+    expect(screen.getByTestId("you-help-support")).toHaveTextContent(
+      "info@sokosumi.com",
+    );
+    expect(screen.getByTestId("you-help-documentation")).toHaveTextContent(
+      /^documentation$/,
+    );
+  });
+
+  it("copies the support address from its own button", async () => {
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue(undefined);
+
+    render(<YouHelpStackClient />);
+    fireEvent.click(screen.getByRole("button", { name: "copySupportAddress" }));
+
+    await waitFor(() =>
+      expect(toastSuccessMock).toHaveBeenCalledWith("supportAddressCopied"),
+    );
+    expect(writeText).toHaveBeenCalledWith("info@sokosumi.com");
+    writeText.mockRestore();
   });
 
   it("lists legal links and cookie consent on the Legal stack", () => {

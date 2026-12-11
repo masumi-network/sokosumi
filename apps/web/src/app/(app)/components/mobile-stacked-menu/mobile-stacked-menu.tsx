@@ -5,6 +5,8 @@ import Link from "next/link";
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 
+import { MOBILE_STACKED_MENU_GROUP_CLASS } from "./mobile-stacked-menu-classes";
+
 /**
  * Grouped list primitives matching You’s section language.
  * First consumer: You root + You submenu stacks; reusable for other App Shell menus.
@@ -14,11 +16,7 @@ export function MobileStackedMenuGroup({
 }: {
   children: ReactNode;
 }): ReactElement {
-  return (
-    <div className="border-border bg-card-background divide-border divide-y overflow-hidden rounded-lg border">
-      {children}
-    </div>
-  );
+  return <div className={MOBILE_STACKED_MENU_GROUP_CLASS}>{children}</div>;
 }
 
 export function MobileStackedMenuLink({
@@ -57,12 +55,15 @@ export function MobileStackedMenuAction({
   testId,
   onClick,
   chevron = true,
+  detail,
 }: {
   icon: ReactElement;
   label: string;
   testId: string;
   onClick: () => void;
   chevron?: boolean;
+  /** Value shown at the row's end, such as the address a mail row writes to. */
+  detail?: string;
 }): ReactElement {
   return (
     <Button
@@ -77,6 +78,9 @@ export function MobileStackedMenuAction({
         {icon}
         <span className="truncate">{label}</span>
       </span>
+      {detail ? (
+        <span className="min-w-0 truncate text-xs select-text">{detail}</span>
+      ) : null}
       {chevron ? (
         <ChevronRight className="size-4 shrink-0 opacity-60" aria-hidden />
       ) : null}

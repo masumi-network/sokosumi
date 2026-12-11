@@ -27,7 +27,7 @@ export default async function YouDeveloperPage() {
   await connection();
 
   return (
-    <Suspense fallback={<MobileStackedMenuSkeleton />}>
+    <Suspense fallback={<MobileStackedMenuSkeleton rows={6} />}>
       <YouDeveloperContent />
     </Suspense>
   );
