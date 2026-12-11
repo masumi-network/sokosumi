@@ -1,5 +1,9 @@
 "use client";
 
+import type {
+  LoadCommentsOptions,
+  LoadCommentsResult,
+} from "../../app/cmo-actions";
 import type { SeoActions } from "./seo-page";
 import "../onboarding/onboarding.css";
 
@@ -115,6 +119,8 @@ export interface CmoAppActions
     messages?: CusoMessage[];
     work?: ChatWork[];
   }>;
+  /** Paginated handled comments across all connected channels. */
+  loadComments?: (options?: LoadCommentsOptions) => Promise<LoadCommentsResult>;
   /** The full words of a file Cuso wrote or of work he handed on. */
   loadChatWorkText: (id: string) => Promise<string | null>;
   /** All the rows of a table Cuso made or filled. */
@@ -909,6 +915,7 @@ export function CmoApp({
                       open={go}
                       openEntry={openOnCalendar}
                       loadText={actions.loadPieceText}
+                      loadComments={actions.loadComments}
                       onConnectChannel={async (channel) => {
                         const key = channel.toLowerCase();
                         if (isSocialProvider(key)) {

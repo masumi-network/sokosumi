@@ -15,6 +15,7 @@ import {
   type CmoAdsFinalized,
   type CmoBrandMedia,
   type CmoCalendar,
+  type CmoComments,
   type CmoCompetitors,
   type CmoCusoList,
   type CmoKeywordSearch,
@@ -56,6 +57,7 @@ import {
   getCmoChatWorkForProject,
   getCmoChatWorkTableForProject,
   getCmoChatWorkTextForProject,
+  getCmoCommentsForProject,
   getCmoCompetitorsForProject,
   getCmoNewsletterForProject,
   getCmoOverviewForProject,
@@ -841,6 +843,43 @@ export async function loadBrandMedia(
     path: { projectId },
   });
   return data?.data.brandMedia ?? null;
+}
+
+export interface LoadCommentsOptions {
+  limit?: number;
+  cursor?: string;
+  network?: string;
+  status?: "replied" | "owner";
+}
+
+export interface LoadCommentsResult {
+  data: CmoComments | null;
+  error: string | null;
+}
+
+/** Paginated handled social comments across all connected channels. */
+export async function loadComments(
+  projectId: string,
+  options: LoadCommentsOptions = {},
+): Promise<LoadCommentsResult> {
+  const core = await requireCore();
+  const { data, error } = await getCmoCommentsForProject({
+    ...core,
+    path: { projectId },
+    query: {
+      ...(options.limit !== undefined ? { limit: options.limit } : {}),
+      ...(options.cursor ? { cursor: options.cursor } : {}),
+      ...(options.network ? { network: options.network } : {}),
+      ...(options.status ? { status: options.status } : {}),
+    },
+  });
+  if (error || !data) {
+    return {
+      data: null,
+      error: errorText(error, "Could not load comments. Try again."),
+    };
+  }
+  return { data: data.data, error: null };
 }
 
 export interface LoadAppOptions {

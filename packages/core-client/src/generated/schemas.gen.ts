@@ -74793,81 +74793,14 @@ export const CmoOverviewSchema = {
         comments: {
             type: 'array',
             items: {
-                type: 'object',
-                properties: {
-                    id: {
-                        type: 'string'
-                    },
-                    network: {
-                        type: 'string'
-                    },
-                    status: {
-                        type: 'string',
-                        enum: [
-                            'replied',
-                            'owner'
-                        ]
-                    },
-                    author: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    },
-                    text: {
-                        type: 'string'
-                    },
-                    reply: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    },
-                    note: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    },
-                    handledAt: {
-                        type: 'string'
-                    },
-                    postUrl: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    }
-                },
-                required: [
-                    'id',
-                    'network',
-                    'status',
-                    'author',
-                    'text',
-                    'reply',
-                    'note',
-                    'handledAt',
-                    'postUrl'
-                ]
+                $ref: '#/components/schemas/CmoComment'
             },
             description: 'Comments on the brand\'s posts that Cuso answered (replied) or left for the owner (owner) in the last three days, newest first, at most 10.'
+        },
+        commentsTotal: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Total handled comments (replied or left for the owner) across all time on this Cuso\'s Project.'
         },
         billing: {
             type: 'object',
@@ -76304,6 +76237,82 @@ export const CmoProductionSchema = {
     description: 'After approval Cuso makes the whole month at once: how many of its pieces are made.'
 } as const;
 
+export const CmoCommentSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        network: {
+            type: 'string'
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'replied',
+                'owner'
+            ]
+        },
+        author: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        text: {
+            type: 'string'
+        },
+        reply: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        note: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        handledAt: {
+            type: 'string'
+        },
+        postUrl: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'id',
+        'network',
+        'status',
+        'author',
+        'text',
+        'reply',
+        'note',
+        'handledAt',
+        'postUrl'
+    ]
+} as const;
+
 export const CmoCreditUsageSchema = {
     type: 'object',
     properties: {
@@ -77041,81 +77050,14 @@ export const CmoOverviewShellSchema = {
         comments: {
             type: 'array',
             items: {
-                type: 'object',
-                properties: {
-                    id: {
-                        type: 'string'
-                    },
-                    network: {
-                        type: 'string'
-                    },
-                    status: {
-                        type: 'string',
-                        enum: [
-                            'replied',
-                            'owner'
-                        ]
-                    },
-                    author: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    },
-                    text: {
-                        type: 'string'
-                    },
-                    reply: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    },
-                    note: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    },
-                    handledAt: {
-                        type: 'string'
-                    },
-                    postUrl: {
-                        anyOf: [
-                            {
-                                type: 'string'
-                            },
-                            {
-                                type: 'null'
-                            }
-                        ]
-                    }
-                },
-                required: [
-                    'id',
-                    'network',
-                    'status',
-                    'author',
-                    'text',
-                    'reply',
-                    'note',
-                    'handledAt',
-                    'postUrl'
-                ]
+                $ref: '#/components/schemas/CmoComment'
             },
             description: 'Comments on the brand\'s posts that Cuso answered (replied) or left for the owner (owner) in the last three days, newest first, at most 10.'
+        },
+        commentsTotal: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Total handled comments (replied or left for the owner) across all time on this Cuso\'s Project.'
         },
         billing: {
             type: 'object',
@@ -77433,6 +77375,50 @@ export const CmoCalendarSchema = {
         'production',
         'upNext',
         'calendarRevision'
+    ]
+} as const;
+
+export const CmoCommentsSchema = {
+    type: 'object',
+    properties: {
+        comments: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoComment'
+            }
+        },
+        total: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Total handled comments matching the active filters.'
+        },
+        hasMore: {
+            type: 'boolean'
+        },
+        nextCursor: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        networks: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Distinct networks with handled comments on this Project, independent of the network filter.'
+        }
+    },
+    required: [
+        'comments',
+        'total',
+        'hasMore',
+        'nextCursor',
+        'networks'
     ]
 } as const;
 
