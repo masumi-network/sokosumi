@@ -5,16 +5,11 @@ import { useState } from "react";
 import { useSession } from "@/lib/auth/auth.client";
 import { SeoConnectionButton } from "./seo-connection-button";
 import { SeoGoogleAccounts } from "./seo-google-accounts";
-import {
-  type SeoConnectionProvider,
-  useSeoConnectionStatus,
-} from "./use-seo-connection";
+import { useSeoConnectionStatus } from "./use-seo-connection";
 
 type GoogleConnectionProps = {
   /** The view's one primary action passes "primary"; it goes to the Search Console button. */
   variant?: "primary" | "outline";
-  /** Runs after an approval, with the source that was approved. */
-  onConnected?: (provider: SeoConnectionProvider) => void;
   /**
    * The control is the one action of a row: only the Search Console button,
    * unless a Google Analytics account waits for a repair. The second account
@@ -53,7 +48,6 @@ export function SeoGoogleConnection(props: GoogleConnectionProps) {
 
 function GoogleConnectionStep({
   variant = "outline",
-  onConnected,
   inRow,
   onError,
   onSettings,
@@ -81,16 +75,10 @@ function GoogleConnectionStep({
       connectLabel={
         analyticsStarted ? undefined : t("connections.connectGoogle")
       }
-      onConnected={() => onConnected?.("search_console")}
       onError={onError}
     />
   );
-  const analyticsButton = (
-    <SeoConnectionButton
-      provider="ga4"
-      onConnected={() => onConnected?.("ga4")}
-    />
-  );
+  const analyticsButton = <SeoConnectionButton provider="ga4" />;
   // Once one source is connected, both sources are one card: one account, one check per source,
   // one menu. Only "connected" switches: a pending first approval keeps the control that runs it.
   if (!inRow && (cardNow || card))

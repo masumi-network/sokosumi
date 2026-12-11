@@ -400,7 +400,7 @@ describe("SeoRunBatchSummary", () => {
         now={new Date("2026-12-05T14:45:00Z")}
       >
         <SeoResultMessagesProvider messages={en.App.Seo}>
-          <SeoRuns model={model} shown versions={[]} />
+          <SeoRuns model={model} shown startCompact={false} />
         </SeoResultMessagesProvider>
       </NextIntlClientProvider>,
     );

@@ -20,7 +20,6 @@ import {
   intersectScheduleRouteCapabilities,
   isCapabilityWebTaintSensitive,
   isOwnerAuthorityRevoked,
-  isReadOnlyToolCall,
   isScheduleRowRevoked,
   isToolCallAllowedByAuthority,
   loadRevokedAuthoritySources,
@@ -751,25 +750,6 @@ describe("intersectOwnerAuthority", () => {
   });
 
   it("excludes investor_warm_paths from read-only grants and blocks paid research mode outside clean owner_writes", () => {
-    // Input-aware read-only helper reuses Core's external-effect check for research: true.
-    expect(
-      isReadOnlyToolCall("investor_warm_paths", {
-        contactId: CONTACT_ID,
-        research: true,
-      }),
-    ).toBe(false);
-    expect(
-      isReadOnlyToolCall("investor_warm_paths", {
-        contactId: CONTACT_ID,
-        research: false,
-      }),
-    ).toBe(true);
-    expect(
-      isReadOnlyToolCall("investor_warm_paths", { contactId: CONTACT_ID }),
-    ).toBe(true);
-    expect(isReadOnlyToolCall("investor_warm_paths", {})).toBe(false);
-    expect(isReadOnlyToolCall("investor_warm_paths", undefined)).toBe(false);
-
     // System / read-only grants never receive investor_warm_paths unconditionally.
     const systemAuth = mintTurnOwnerAuthority({
       turn: {

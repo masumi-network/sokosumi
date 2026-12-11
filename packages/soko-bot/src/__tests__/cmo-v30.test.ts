@@ -7,7 +7,6 @@ import { splitDeferredCapabilities } from "../versions/deferred-tools.js";
 import {
   applyVersionCapabilities,
   BUILD_ON_RESULT_RULE,
-  CMO_SOKO_BOT_VERSION_ID,
   CMO_SOKO_BOT_VERSION_IDS,
   composeSystemPrompt,
   composeTurnPreamble,
@@ -24,9 +23,8 @@ describe("cmo-v30", () => {
   const cmoV29 = getSokoBotVersion("cmo-v29");
   const cmoV30 = getSokoBotVersion("cmo-v30");
 
-  it("promotes cmo-v30 as the live CMO hire default alongside DEFAULT_SOKO_BOT_VERSION_ID on v42", () => {
+  it("keeps cmo-v30 intact and frozen after cmo-v31 becomes the live CMO hire default", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v30");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v30");
     expect(cmoV30.id).toBe("cmo-v30");
     expect(cmoV30.profile).toBe("cmo");

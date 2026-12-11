@@ -396,13 +396,11 @@ function StatusApp({
             clientSecret: selectedConfig.clientSecret,
           }),
       }),
-    // `env` deliberately omitted: callers pass a session-stable object
-    // (process.env or once-built AuthEnvironment). Listing it recreates the
-    // client whenever identity changes without content change.
     [
       activeManager,
       config.apiUrl,
       coreClientOverride,
+      env,
       selectedConfig.apiUrl,
       selectedConfig.authBaseUrl,
       selectedConfig.clientId,

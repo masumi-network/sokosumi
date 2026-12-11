@@ -44,11 +44,11 @@ import {
   CommandInput,
   CommandItem,
 } from "@/components/ui/command";
-import { copyTextWithToast } from "@/hooks/effects/use-clipboard";
+import { copyTextWithToast } from "@/hooks/use-clipboard";
 import {
   matchesMediaQuery,
   subscribeMediaQuery,
-} from "@/hooks/effects/use-media-query";
+} from "@/hooks/use-media-query";
 import { useLocalizedDateTime } from "@/lib/utils/datetime.client";
 import { escapeMarkdownDisplayText } from "@/lib/utils/mention-parser";
 

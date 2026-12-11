@@ -4,7 +4,9 @@ import type {
 } from "@sokosumi/core-client";
 import { expect, it } from "vitest";
 import {
+  seoPlanCleanText,
   seoPlanExcerpt,
+  seoPlanIsMechanicalFallback,
   seoPlanLead,
   seoPlanMessage,
   seoPlanReasoning,
@@ -602,24 +604,35 @@ it("orders active levers before held levers, counts active steps per lever, and 
           ? "minor"
           : null,
   );
-  expect(message?.levers).toEqual([
+  expect(
+    message?.levers.map(({ lever, status, why, stepCount, steps }) => ({
+      lever,
+      status,
+      why,
+      stepCount,
+      stepCountMatches: steps.length === stepCount,
+    })),
+  ).toEqual([
     {
       lever: "foundations",
       status: "in_plan",
       why: "Fix offer first.",
       stepCount: 2,
+      stepCountMatches: true,
     },
     {
       lever: "content",
       status: "in_plan",
       why: "Upgrade cycle guide.",
       stepCount: 1,
+      stepCountMatches: true,
     },
     {
       lever: "internal_links",
       status: "not_now",
       why: "Already clean.",
       stepCount: 0,
+      stepCountMatches: true,
     },
   ]);
   expect(message?.doneStepCount).toBe(1);
@@ -631,4 +644,33 @@ it("orders active levers before held levers, counts active steps per lever, and 
     { severity: "critical", count: 1 },
     { severity: "minor", count: 1 },
   ]);
+});
+
+it("strips internal strategy-row telemetry and identifies mechanical fallback openings", () => {
+  expect(
+    seoPlanCleanText(
+      "Follow these 7 steps in order. The audit found matching monthly search history for 14 of 45 strategy rows.",
+    ),
+  ).toBe("Follow these 7 steps in order.");
+  expect(
+    seoPlanIsMechanicalFallback(
+      "The audit checked 10 pages.",
+      "Follow these 7 steps in order. The audit found matching monthly search history for 14 of 45 strategy rows.",
+      undefined,
+    ),
+  ).toBe(true);
+  expect(
+    seoPlanIsMechanicalFallback(
+      "The audit checked 10 pages.",
+      "Follow these 7 steps in order.",
+      "Fix the download button above the fold first.",
+    ),
+  ).toBe(false);
+  expect(
+    seoPlanIsMechanicalFallback(
+      "The audit found two prices on the page.",
+      "Follow these 2 steps in order.",
+      undefined,
+    ),
+  ).toBe(false);
 });

@@ -1,3 +1,5 @@
+import { AGENTS_COMMAND_CATALOG } from "./agents-catalog.js";
+import { RUNTIME_COMMAND_CATALOG } from "./runtime-catalog.js";
 import { SEO_COMMAND_CATALOG } from "./seo-catalog.js";
 
 export type CoreMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -45,38 +47,7 @@ export const CLI_COMMAND_CATALOG = [
   { command: "evals show", usage: "RUN_ID [--markdown]" },
   { command: "evals list", usage: "[--limit N]" },
   { command: "evals cases", usage: "" },
-  { command: "agents list", usage: "" },
-  {
-    command: "agents input-schema",
-    usage: "AGENT_ID",
-    operation: "GET /agents/{id}/input-schema",
-  },
-  {
-    command: "agents hire",
-    usage:
-      "AGENT_ID --input-json JSON|--input-file FILE [--max-credits N] [--name NAME]",
-  },
-  { command: "agents get", usage: "AGENT_ID", operation: "GET /agents/{id}" },
-  {
-    command: "agents jobs",
-    usage: "AGENT_ID [--query scope=workspace]",
-    operation: "GET /agents/{id}/jobs",
-  },
-  {
-    command: "agents reviews",
-    usage: "AGENT_ID [--query limit=N]",
-    operation: "GET /agents/{id}/reviews",
-  },
-  {
-    command: "agents my-review",
-    usage: "AGENT_ID",
-    operation: "GET /agents/{id}/reviews/me",
-  },
-  {
-    command: "agents rating-eligibility",
-    usage: "AGENT_ID",
-    operation: "GET /agents/{id}/ratings/eligibility",
-  },
+  ...AGENTS_COMMAND_CATALOG,
   {
     command: "coworkers list",
     usage:
@@ -236,17 +207,7 @@ export const CLI_COMMAND_CATALOG = [
   },
   { command: "workspaces list", usage: "[--personal]" },
   { command: "workspaces check", usage: "ORGANIZATION_ID" },
-  { command: "runtime key-import", usage: "[options]" },
-  { command: "runtime start", usage: "TASK_ID [options]" },
-  { command: "runtime complete", usage: "TASK_ID [options]" },
-  { command: "runtime run", usage: "TASK_ID [options]" },
-  { command: "runtime receipt", usage: "TASK_ID [options]" },
-  { command: "runtime me", usage: "--coworker-id ID" },
-  { command: "runtime events", usage: "--coworker-id ID" },
-  {
-    command: "runtime report-usage",
-    usage: "--coworker-id ID --input-json JSON",
-  },
+  ...RUNTIME_COMMAND_CATALOG,
   { command: "tasks list", usage: "[options]" },
   {
     command: "tasks create",

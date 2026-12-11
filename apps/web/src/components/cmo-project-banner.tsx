@@ -1,9 +1,13 @@
+"use client";
+
 import { ExternalLink, Lock } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { getEnvPublicConfig } from "@/config/env.public";
+import { useCoreNetwork } from "@/contexts/core-network-context";
+import { PREPROD } from "@/lib/network/network-choice";
 import { cn } from "@/lib/utils";
 
 /** Where Open in CMO lands: CMO opens that Project's Cuso (ADR 0065). */
@@ -27,6 +31,7 @@ export function CmoProjectBanner({
   className?: string;
 }) {
   const t = useTranslations("Components.CmoProject");
+  const isPreprod = useCoreNetwork() === PREPROD;
   return (
     <Alert
       // A standing note, not an event: `alert` would be announced on load.
@@ -50,7 +55,7 @@ export function CmoProjectBanner({
           target="_blank"
           rel="noopener noreferrer"
         >
-          {t("open")}
+          {isPreprod ? t("openOnMainnet") : t("open")}
           <ExternalLink aria-hidden className="size-4" />
           <span className="sr-only">{t("newTab")}</span>
         </a>

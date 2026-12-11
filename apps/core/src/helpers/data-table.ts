@@ -4,14 +4,17 @@ import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   createDataTableSchema,
+  createDataTableWithDefaultsSchema,
   tableBatchSchema,
-  tableColumnInputSchema,
+  tableColumnWithDefaultInputSchema,
   tableEvidenceSchema,
   tableInsertRowSchema,
   tableMutationSchema,
+  tableMutationWithDefaultsSchema,
   tableQuerySchema,
   tableValuesSchema,
   tableViewDefinitionSchema,
+  withColumnDefaults,
 } from "@sokosumi/utils";
 import { z } from "zod";
 import {
@@ -26,7 +29,7 @@ import {
   unprocessableEntity,
 } from "@/helpers/error";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
-import { jsonInput } from "@/helpers/prisma-json";
+import { jsonInput, nullableJsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { AuthenticationContext } from "@/middleware/auth";
@@ -36,6 +39,7 @@ import {
   tableColumnSchema,
   tableRowSchema,
 } from "@/schemas/data-table.schema";
+import { requireNotCmoProject } from "@/services/cmo-cuso.service";
 
 export interface TableActor {
   workspaceId: string;
@@ -137,6 +141,24 @@ function tableOperationRequestHash(actor: TableActor, request: unknown) {
     .digest("hex");
 }
 
+/**
+ * A stored receipt as callers read it today. Receipts written before column
+ * defaults existed have columns without `defaultValue`; they read as no default.
+ */
+function storedResult(result: unknown): unknown {
+  if (!result || typeof result !== "object" || !("columns" in result))
+    return result;
+  const { columns } = result;
+  if (!Array.isArray(columns)) return result;
+  return {
+    ...result,
+    columns: columns.map((column: object) => ({
+      defaultValue: null,
+      ...column,
+    })),
+  };
+}
+
 /** Read-only replay: never recreates an operation whose ledger was removed. */
 export async function readTableOperation(
   actor: TableActor,
@@ -156,7 +178,7 @@ export async function readTableOperation(
   if (previous.requestHash !== tableOperationRequestHash(actor, request))
     throw conflict("Retry key was already used for different input");
   await requireDataTable(actor, previous.tableId);
-  return { tableId: previous.tableId, result: previous.result };
+  return { tableId: previous.tableId, result: storedResult(previous.result) };
 }
 
 export type TableOperationCompletion = (
@@ -198,10 +220,10 @@ async function operation<T>(
         await requireDataTable(actor, previous.tableId, tx);
         await complete?.(tx, {
           tableId: previous.tableId,
-          result: previous.result,
+          result: storedResult(previous.result),
           replayed: true,
         });
-        return previous.result as T;
+        return storedResult(previous.result) as T;
       }
       const batchId = randomUUID();
       const { tableId, result } = await run(tx, batchId);
@@ -241,13 +263,13 @@ async function operation<T>(
             await requireDataTable(actor, previous.tableId, tx);
             await complete(tx, {
               tableId: previous.tableId,
-              result: previous.result,
+              result: storedResult(previous.result),
               replayed: true,
             });
-            return previous.result as T;
+            return storedResult(previous.result) as T;
           }, "Table receipt recovery changed concurrently. Retry.");
         }
-        return previous.result as T;
+        return storedResult(previous.result) as T;
       }
       throw conflict("Table identifier already exists");
     }
@@ -321,14 +343,34 @@ function columnData({
   id,
   width,
   wrap,
+  defaultValue,
   ...column
-}: z.output<typeof tableColumnInputSchema>) {
+}: z.output<typeof tableColumnWithDefaultInputSchema>) {
   return {
     ...column,
     id: id ?? randomUUID(),
     ...(width !== undefined && { width }),
     ...(wrap !== undefined && { wrap }),
+    ...(defaultValue !== undefined && {
+      defaultValue: nullableJsonInput(defaultValue),
+    }),
   };
+}
+/** A default must be a value its column would accept in a cell. */
+function assertDefaultFits(
+  column: z.output<typeof tableColumnWithDefaultInputSchema> & { id: string },
+  defaultValue: unknown,
+) {
+  if (defaultValue == null) return;
+  const parsed = tableValuesSchema.safeParse({ [column.id]: defaultValue });
+  try {
+    if (!parsed.success) throw new Error();
+    validateTableValues([column], parsed.data, {});
+  } catch {
+    throw unprocessableEntity(
+      `${column.name}: the default value does not fit this column`,
+    );
+  }
 }
 
 function rowData({
@@ -363,24 +405,29 @@ function assertFilterable(
 }
 
 /** Rows one table creation may carry when Core itself fills it (an export). */
-export const MAX_CREATED_TABLE_ROWS = 1_000;
+const MAX_CREATED_TABLE_ROWS = 1_000;
 
 export async function createDataTable(
   actor: TableActor,
-  input: z.infer<typeof createDataTableSchema>,
+  input: z.infer<typeof createDataTableWithDefaultsSchema>,
   complete?: TableOperationCompletion,
   /** Core-built tables (an export) may carry up to MAX_CREATED_TABLE_ROWS. */
   options: { manyRows?: boolean } = {},
 ) {
-  const body = (
+  // A Soko Bot's writes never set or clear a column default: its schema drops it.
+  const schema =
+    actor.actorKind === "sokoBot"
+      ? createDataTableSchema
+      : createDataTableWithDefaultsSchema;
+  const body: z.output<typeof createDataTableWithDefaultsSchema> = (
     options.manyRows
-      ? createDataTableSchema.extend({
+      ? schema.extend({
           rows: z
             .array(tableInsertRowSchema)
             .max(MAX_CREATED_TABLE_ROWS)
             .default([]),
         })
-      : createDataTableSchema
+      : schema
   ).parse(input);
   if (actor.actorKind !== "user" && !actor.ownerChat && !actor.taskId)
     throw forbidden("Creating a table requires an assigned task context");
@@ -436,13 +483,23 @@ export async function createDataTable(
         },
         include: tableInclude,
       });
-      for (const row of body.rows)
-        validateTableValues(columns, row.values, row.evidence);
+      const parsedColumns = body.columns.map((column, index) => ({
+        ...column,
+        id: columns[index]!.id,
+      }));
+      for (const column of parsedColumns)
+        assertDefaultFits(column, column.defaultValue);
+      const rows = body.rows.map((row) => ({
+        ...row,
+        values: withColumnDefaults(parsedColumns, row.values),
+      }));
+      for (const row of rows)
+        validateTableValues(parsedColumns, row.values, row.evidence);
       // Bounded bulk inserts: a Core-built table of a thousand rows stays a
       // handful of statements inside the one transaction.
-      for (let start = 0; start < body.rows.length; start += 200) {
+      for (let start = 0; start < rows.length; start += 200) {
         const created = await tx.tableRow.createManyAndReturn({
-          data: body.rows
+          data: rows
             .slice(start, start + 200)
             .map((row) => ({ ...rowData(row), tableId: table.id })),
         });
@@ -473,14 +530,28 @@ export async function listDataTables(
 export async function mutateDataTable(
   actor: TableActor,
   id: string,
-  input: z.infer<typeof tableMutationSchema> & {
+  input: z.infer<typeof tableMutationWithDefaultsSchema> & {
     /** Columns to delete, with their values; named, so a column left out of `columns` by mistake is never lost. */
     removeColumnIds?: string[];
+    /** Puts the table on an open Project of its workspace; null takes it off. A person only, never a bot tool. */
+    projectId?: string | null;
   },
   complete?: TableOperationCompletion,
 ) {
-  const body = tableMutationSchema.parse(input);
+  const body: z.output<typeof tableMutationWithDefaultsSchema> & {
+    projectId?: string | null;
+  } = {
+    ...(actor.actorKind === "sokoBot"
+      ? tableMutationSchema
+      : tableMutationWithDefaultsSchema
+    ).parse(input),
+    ...(input.projectId !== undefined && { projectId: input.projectId }),
+  };
   const removed = new Set(input.removeColumnIds ?? []);
+  // Only a person picks a table's Project; the PATCH route checks the
+  // credential, this keeps any other caller to the same rule.
+  if (body.projectId !== undefined && actor.actorKind !== "user")
+    throw forbidden("Only a person can change a table's Project");
   if (await scopeForTask(actor, id, prisma))
     throw forbidden("Selected-row tasks cannot change table metadata");
   if (
@@ -528,6 +599,13 @@ export async function mutateDataTable(
           );
         for (const [position, column] of columns.entries()) {
           const previous = table.columns.find((item) => item.id === column.id);
+          const input = body.columns[position]!;
+          assertDefaultFits(
+            { ...input, id: column.id },
+            input.defaultValue === undefined
+              ? previous?.defaultValue
+              : input.defaultValue,
+          );
           if (
             previous &&
             (previous.type !== column.type ||
@@ -569,6 +647,24 @@ export async function mutateDataTable(
         }
       }
       if (removed.size) await removeColumns(tx, table, [...removed]);
+      // CMO Projects are read-only (ADR 0066): a table moves neither onto
+      // nor off one. Checked in the write's transaction, on the table as
+      // loaded here, so a Cuso that starts meanwhile cannot be missed.
+      if (body.projectId !== undefined)
+        for (const projectId of [body.projectId, table.projectId])
+          if (projectId)
+            await requireNotCmoProject(projectId, actor.workspaceId, tx);
+      if (
+        body.projectId &&
+        !(await tx.project.findFirst({
+          where: {
+            id: body.projectId,
+            workspaceId: actor.workspaceId,
+            closedAt: null,
+          },
+        }))
+      )
+        throw notFound("Project not found");
       const updated = await tx.dataTable.update({
         where: { id },
         data: {
@@ -579,6 +675,7 @@ export async function mutateDataTable(
           ...(body.archived !== undefined && {
             archivedAt: body.archived ? new Date() : null,
           }),
+          ...(body.projectId !== undefined && { projectId: body.projectId }),
           version: { increment: 1 },
         },
         include: tableInclude,
@@ -839,7 +936,11 @@ export async function batchTableRows(
         );
       const rows = [];
       const audit: Prisma.TableChangeCreateManyInput[] = [];
-      for (const row of body.insert) {
+      for (const insert of body.insert) {
+        const row = {
+          ...insert,
+          values: withColumnDefaults(columns, insert.values),
+        };
         validateTableValues(columns, row.values, row.evidence);
         const created = await tx.tableRow.create({
           data: { ...rowData(row), tableId: id },

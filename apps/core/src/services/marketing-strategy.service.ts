@@ -192,6 +192,101 @@ export async function listMarketingStrategies(
   ]);
 }
 
+interface OverviewStrategyRow extends MarketingStrategyVersion {
+  plan: Prisma.JsonValue | null;
+  monthReview: Prisma.JsonValue | null;
+  isNewest: boolean;
+  inPage: boolean;
+}
+
+/**
+ * Single-snapshot read of the CMO overview's strategy data: the newest `take`
+ * version headers plus the full `plan` and `monthReview` for the newest and
+ * approved versions (transferred once when they are the same row).
+ */
+export async function readOverviewMarketingStrategies(
+  projectId: string,
+  take: number,
+  db: Prisma.TransactionClient = prisma,
+): Promise<{
+  approved: MarketingStrategy | null;
+  newest: MarketingStrategy | null;
+  strategyVersions: MarketingStrategyVersion[];
+}> {
+  const rows = await db.$queryRaw<OverviewStrategyRow[]>`
+    WITH versions AS (
+      SELECT
+        "id",
+        "projectId",
+        "createdAt",
+        "updatedAt",
+        "authorSokoBotId",
+        "authorUserId",
+        "authorTurnId",
+        "approvedAt",
+        "approvedByUserId",
+        ROW_NUMBER() OVER (ORDER BY "createdAt" DESC, "id" DESC) AS rn
+      FROM ${sharedTable("marketing_strategy")}
+      WHERE "projectId" = ${projectId}::uuid
+    )
+    SELECT
+      v."id",
+      v."projectId",
+      v."createdAt",
+      v."updatedAt",
+      v."authorSokoBotId",
+      v."authorUserId",
+      v."authorTurnId",
+      v."approvedAt",
+      v."approvedByUserId",
+      CASE WHEN v.rn = 1 OR v."approvedAt" IS NOT NULL THEN ms."plan" ELSE NULL END AS "plan",
+      CASE WHEN v.rn = 1 OR v."approvedAt" IS NOT NULL THEN ms."monthReview" ELSE NULL END AS "monthReview",
+      (v.rn = 1) AS "isNewest",
+      (v.rn <= ${take}) AS "inPage"
+    FROM versions AS v
+    INNER JOIN ${sharedTable("marketing_strategy")} AS ms ON ms."id" = v."id"
+    WHERE v.rn <= ${take} OR v."approvedAt" IS NOT NULL
+    ORDER BY v.rn ASC
+  `;
+  const toStrategy = (row: OverviewStrategyRow): MarketingStrategy => ({
+    id: row.id,
+    projectId: row.projectId,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    authorSokoBotId: row.authorSokoBotId,
+    authorUserId: row.authorUserId,
+    authorTurnId: row.authorTurnId,
+    approvedAt: row.approvedAt,
+    approvedByUserId: row.approvedByUserId,
+    plan: row.plan,
+    monthReview: row.monthReview,
+  });
+  let approved: MarketingStrategy | null = null;
+  let newest: MarketingStrategy | null = null;
+  const strategyVersions: MarketingStrategyVersion[] = [];
+  for (const row of rows) {
+    if (row.inPage) {
+      strategyVersions.push({
+        id: row.id,
+        projectId: row.projectId,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        authorSokoBotId: row.authorSokoBotId,
+        authorUserId: row.authorUserId,
+        authorTurnId: row.authorTurnId,
+        approvedAt: row.approvedAt,
+        approvedByUserId: row.approvedByUserId,
+      });
+    }
+    if (row.isNewest || row.approvedAt !== null) {
+      const full = toStrategy(row);
+      if (row.isNewest) newest = full;
+      if (row.approvedAt !== null) approved = full;
+    }
+  }
+  return { approved, newest, strategyVersions };
+}
+
 /** A member's own version: unapproved until an owner or admin approves it. */
 export function createMarketingStrategy(input: {
   projectId: string;
@@ -337,13 +432,26 @@ export async function approveMarketingStrategy(
       select: { id: true, plan: true },
     });
     const now = new Date();
-    const today = now.toISOString().slice(0, 10);
+    const timeZone = await planTimeZone(input.projectId, tx);
+    const today = toLocalDateKey(now, timeZone);
     const entries = (parseMarketingPlan(version.plan)?.calendar ?? []).filter(
       (entry) =>
         entry.date >= today &&
         entry.status !== "published" &&
         entry.status !== "skipped",
     );
+    const publishedSince = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000);
+    const alreadyPublished = await tx.socialPost.findMany({
+      where: {
+        projectId: input.projectId,
+        status: { in: ["PUBLISHED", "PUBLISHING"] },
+        OR: [
+          { scheduledAt: { gte: publishedSince } },
+          { publishedAt: { gte: publishedSince } },
+        ],
+      },
+      select: { id: true, provider: true, scheduledAt: true, planning: true },
+    });
     if (replaced) {
       await carryOverMadePieces(tx, {
         from: replaced,
@@ -373,6 +481,7 @@ export async function approveMarketingStrategy(
       version,
       workspaceId: input.workspaceId,
       entries,
+      alreadyPublished,
       creator: version.authorSokoBotId
         ? { sokoBotId: version.authorSokoBotId }
         : { userId: input.userId },
@@ -798,6 +907,41 @@ function mergeDerivedAndExplicitCopy(
   };
 }
 
+export interface PublishedPostRef {
+  id: string;
+  provider: string;
+  scheduledAt: Date | null;
+  planning: unknown;
+}
+
+function isAlreadyPublishedDraft(
+  draftPlanning: SocialPostPlanning,
+  provider: string,
+  entryDate: string,
+  timeZone: string,
+  alreadyPublished: readonly PublishedPostRef[],
+): boolean {
+  for (const post of alreadyPublished) {
+    if (post.provider !== provider) continue;
+    const postPlanning = parseSocialPostPlanning(post.planning);
+    if (!postPlanning) continue;
+    const sameSlot =
+      postPlanning.id === draftPlanning.id ||
+      (Boolean(draftPlanning.videoOf) &&
+        postPlanning.videoOf === draftPlanning.videoOf &&
+        postPlanning.format === draftPlanning.format);
+    if (!sameSlot) continue;
+    if (
+      sameTitle(postPlanning.title, draftPlanning.title) ||
+      (post.scheduledAt !== null &&
+        toLocalDateKey(post.scheduledAt, timeZone) === entryDate)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Writes calendar entries on live social networks as the version's Social
  * posts: a new entry (or one whose post was canceled) becomes a draft with
@@ -815,6 +959,12 @@ export async function planMarketingStrategyPosts(
     workspaceId: string;
     entries: CmoCalendarEntry[];
     creator: { sokoBotId: string } | { userId: string };
+    /**
+     * Posts already PUBLISHED or PUBLISHING on this project across prior
+     * strategy versions, so approving a revised plan skips re-drafting them
+     * per post without dropping still-scheduled sibling video copies.
+     */
+    alreadyPublished?: readonly PublishedPostRef[];
     /**
      * Expected post revisions captured when production read the approved month
      * (keyed by post id or calendar entry id). Checked atomically before and
@@ -1630,6 +1780,18 @@ export async function planMarketingStrategyPosts(
         isDerivedCopy && post?.status === "CANCELED"
           ? { ...draftPlanningBase, id: entry.id }
           : draftPlanningBase;
+      if (
+        input.alreadyPublished?.length &&
+        isAlreadyPublishedDraft(
+          draftPlanning,
+          provider,
+          entry.date,
+          timeZone,
+          input.alreadyPublished,
+        )
+      ) {
+        continue;
+      }
       drafts.push({
         projectId: version.projectId,
         workspaceId: input.workspaceId,
@@ -1969,16 +2131,20 @@ export async function listMarketingStrategyPosts(
   // its post too: by its plan id they never found it and were never made.
   // Skip `videoOf` copies so a linked copy sharing a planning id never shadows
   // an independent standalone post, and prefer active rows over canceled ones.
+  const parsedPlannings = posts.map((post) =>
+    parseSocialPostPlanning(post.planning),
+  );
   const postIds = new Map<string, string>();
-  for (const post of posts) {
-    const planning = parseSocialPostPlanning(post.planning);
+  for (let i = 0; i < posts.length; i += 1) {
+    const post = posts[i]!;
+    const planning = parsedPlannings[i];
     if (!planning?.id || planning.videoOf) continue;
     if (!postIds.has(planning.id) || post.status !== "CANCELED") {
       postIds.set(planning.id, post.id);
     }
   }
-  return posts.map((post) => {
-    const planning = parseSocialPostPlanning(post.planning);
+  return posts.map((post, index) => {
+    const planning = parsedPlannings[index];
     const videoOf = planning?.videoOf
       ? (postIds.get(planning.videoOf) ?? planning.videoOf)
       : undefined;

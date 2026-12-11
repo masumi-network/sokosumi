@@ -38,13 +38,16 @@ export function SeoSpeedMark({
   const { icon: Icon, disc } = MARKS[status];
   return (
     <span className="inline-flex items-start gap-1.5">
-      <span
-        className={cn(
-          "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full",
-          disc,
-        )}
-      >
-        <Icon className="size-3" />
+      {/* One line box tall and sized in em: the disc centres on the first line and scales with the text beside it. */}
+      <span className="flex h-lh shrink-0 items-center">
+        <span
+          className={cn(
+            "flex size-[1.15em] items-center justify-center rounded-full",
+            disc,
+          )}
+        >
+          <Icon className="size-[0.8em]" />
+        </span>
       </span>
       {/* The icon shows the severity; a screen reader gets it as text before the verdict. */}
       <span className="min-w-0">
@@ -61,7 +64,8 @@ export function SeoSpeedMark({
   );
 }
 
-/** A verdict in words; one over a limit names the Core Web Vitals that are over it. */
+/** A verdict in words; one over a limit names the Core Web Vitals that are over it. A pass is one word: the
+ * measured value beside it says how fast. */
 export function seoSpeedVerdictText(
   t: ReturnType<typeof useSeoResultTranslations<"App.Seo">>,
   {
@@ -74,12 +78,13 @@ export function seoSpeedVerdictText(
     passOn?: SeoDeviceVerdict["device"][] | null;
   },
 ) {
-  if (verdict === "pass" && passOn)
+  if (verdict === "pass" && passOn) {
     return t("pageSpeed.verdict.passOn", {
       devices: passOn
         .map((device) => t(`breakdown.devices.${device}`).toLowerCase())
         .join(", "),
     });
+  }
   return verdict === "over"
     ? t("pageSpeed.verdict.over", {
         metrics: over

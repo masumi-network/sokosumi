@@ -1,5 +1,6 @@
 /** Minimal Neon API client for Cloud agent and PR preview branches. */
 
+import { createHash } from "node:crypto";
 import { parseNeonDatabaseUrl } from "../../packages/database/src/helpers/migrate-deploy-preflight.ts";
 
 /**
@@ -246,13 +247,7 @@ export async function getBranchConnectionUrls(config, branchId) {
   return { databaseUrl, databaseUrlUnpooled };
 }
 
-/**
- * Verify the URLs against the branch's read-write compute and return its direct host.
- * @param {NeonConfig} config
- * @param {{ id: string, name: string }} branch
- * @param {{ databaseUrl: string, databaseUrlUnpooled: string }} urls
- */
-export async function assertBranchConnectionUrls(config, branch, urls) {
+export async function readWriteEndpointHost(config, branch) {
   const body = await neonFetch(
     config,
     `/projects/${config.projectId}/branches/${branch.id}/endpoints`,
@@ -270,6 +265,58 @@ export async function assertBranchConnectionUrls(config, branch, urls) {
       `Neon branch "${branch.name}" has no read-write endpoint host. Check its compute in Neon and retry provisioning.`,
     );
   }
+  return host;
+}
+
+/** Matches `packages/database/scripts/network-rehearsal/destination.ts`. */
+export function previewParentDigest(host) {
+  const h = typeof host === "string" ? host.trim().toLowerCase() : "";
+  if (!h || /(?:^|[.-])(?:pooler|pgbouncer)(?:[.-]|$)/.test(h))
+    throw new Error("Invalid preview parent endpoint");
+  return createHash("sha256")
+    .update(JSON.stringify([h, "5432"]))
+    .digest("hex");
+}
+
+export async function branchPlaced(directUrl, { fetchImpl = fetch } = {}) {
+  const direct = parseNeonDatabaseUrl(directUrl);
+  if (!direct || direct.error || direct.hostname !== direct.endpointHost)
+    throw new Error("Placement read requires a direct Neon database URL");
+  const res = await fetchImpl(`https://${direct.hostname}/sql`, {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
+    headers: {
+      "Content-Type": "application/json",
+      "Neon-Connection-String": directUrl,
+      "Neon-Raw-Text-Output": "false",
+      "Neon-Array-Mode": "false",
+    },
+    body: JSON.stringify({
+      query:
+        "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace WHERE n.nspname OPERATOR(pg_catalog.=) $1 AND c.relname OPERATOR(pg_catalog.=) $2) AS placed",
+      params: ["public", "sokosumi_network_placement"],
+    }),
+  }).catch(() => null);
+  if (!res) throw new Error("Placement read failed");
+  if (res.status !== 200)
+    throw new Error(`Placement read failed (HTTP ${res.status})`);
+  const rows = (await res.json().catch(() => null))?.rows;
+  const placed =
+    Array.isArray(rows) && rows.length === 1 ? rows[0]?.placed : null;
+  if (typeof placed !== "boolean")
+    throw new Error("Placement read returned an unexpected response");
+  return placed;
+}
+
+/**
+ * Verify the URLs against the branch's read-write compute and return its direct host.
+ * @param {NeonConfig} config
+ * @param {{ id: string, name: string }} branch
+ * @param {{ databaseUrl: string, databaseUrlUnpooled: string }} urls
+ */
+export async function assertBranchConnectionUrls(config, branch, urls) {
+  const host = await readWriteEndpointHost(config, branch);
   const direct = parseNeonDatabaseUrl(urls.databaseUrlUnpooled);
   const pooled = parseNeonDatabaseUrl(urls.databaseUrl);
   const mismatch =

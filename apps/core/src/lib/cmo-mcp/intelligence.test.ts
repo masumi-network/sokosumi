@@ -126,6 +126,14 @@ vi.mock("@/services/competitors.service", async (importOriginal) => {
   };
 });
 
+vi.mock("@/services/cmo-seo-research.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/services/cmo-seo-research.service")
+    >();
+  return { ...actual, searchCmoKeywords: h.searchCmoKeywords };
+});
+
 vi.mock("@/services/cmo-seo.service", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/services/cmo-seo.service")>();
@@ -135,7 +143,6 @@ vi.mock("@/services/cmo-seo.service", async (importOriginal) => {
     requestCmoArticleIdeas: h.requestCmoArticleIdeas,
     requestCmoArticle: h.requestCmoArticle,
     requestCmoArticleDraft: h.requestCmoArticleDraft,
-    searchCmoKeywords: h.searchCmoKeywords,
   };
 });
 

@@ -1,7 +1,7 @@
 /** Real Task authorization and PostgreSQL locking. Only external boundaries are local fixtures. */
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
-import { TaskStatus } from "@sokosumi/database";
-import { sharedTable } from "@sokosumi/database/sql-tables";
+import { type TaskEvent, TaskStatus } from "@sokosumi/database";
+import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { Hono } from "hono";
 import {
@@ -19,7 +19,11 @@ import { errorHandler } from "@/helpers/error-handler";
 import { createTaskEventTransaction } from "@/helpers/task-credits";
 import { requireTaskWorkerContext } from "@/helpers/task-worker-context";
 import { revokeVendorGrantInWorkspace } from "@/helpers/vendor-grants";
-import type { CreateBlobUploadGrantInput } from "@/lib/blob-upload-grant";
+import type {
+  CreateBlobUploadGrantInput,
+  createBlobUploadGrant,
+} from "@/lib/blob-upload-grant";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { type EnvVariables, OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
@@ -35,7 +39,7 @@ const notifyLowBalanceAfterChargeMock = vi.hoisted(() => vi.fn());
 const { headMock, delMock, grantMock, fixtureEnv } = vi.hoisted(() => ({
   headMock: vi.fn(),
   delMock: vi.fn(),
-  grantMock: vi.fn(),
+  grantMock: vi.fn<typeof createBlobUploadGrant>(),
   fixtureEnv: {
     publicKey: "",
     globalCoworkerId: null as string | null,
@@ -103,6 +107,8 @@ vi.mock("@/helpers/task-notifications", () => ({
   notifyTaskParticipantsAdded: vi.fn(),
   notifyTaskStatusEvent: vi.fn(),
 }));
+
+const mainnetDb = createNetworkScope("mainnet").networkDb;
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -202,7 +208,7 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
     expect(await prisma.taskFile.count({ where: { taskId } })).toBe(0);
     expect(await prisma.taskParticipant.count({ where: { taskId } })).toBe(0);
     expect(
-      await prisma.transaction.count({
+      await mainnetDb.transaction.count({
         where: { organizationId, amount: { lt: 0n } },
       }),
     ).toBe(0);
@@ -292,10 +298,10 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
         },
       },
     });
-    const topup = await prisma.transaction.create({
+    const topup = await mainnetDb.transaction.create({
       data: { amount: convertCreditsToCents(10), organizationId },
     });
-    await prisma.creditBucket.create({
+    await mainnetDb.creditBucket.create({
       data: {
         amount: topup.amount,
         organizationId,
@@ -339,14 +345,17 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
       contentType: "application/json",
     });
     delMock.mockResolvedValue(undefined);
-    grantMock.mockImplementation(async (input: CreateBlobUploadGrantInput) => {
+    grantMock.mockImplementation(async (input) => {
       grantInput = input;
       return {
         uploadUrl: "https://blob.example.test/upload",
         pathname: input.pathname,
         access: "public",
         method: "PUT",
-        headers: { "Content-Type": input.contentType },
+        headers: {
+          "Content-Type": input.contentType,
+          "x-content-type": input.contentType,
+        },
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
         maxSizeBytes: input.maxSizeBytes,
         addRandomSuffix: true,
@@ -364,14 +373,14 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
     vi.unstubAllGlobals();
     await prisma.task.deleteMany({ where: { id: taskId } });
     await prisma.vendorGrant.deleteMany({ where: { vendorId, workspaceId } });
-    await prisma.transaction.deleteMany({
+    await mainnetDb.transaction.deleteMany({
       where: { organizationId, amount: { lt: 0n } },
     });
   });
 
   afterAll(async () => {
     await prisma.seoAudit.deleteMany({ where: { workspaceId } });
-    await prisma.transaction.deleteMany({ where: { organizationId } });
+    await mainnetDb.transaction.deleteMany({ where: { organizationId } });
     await prisma.organization.deleteMany({ where: { id: organizationId } });
     await prisma.workspace.deleteMany({ where: { id: personalWorkspaceId } });
     await prisma.coworker.deleteMany({ where: { vendorId } });
@@ -473,10 +482,10 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
       data: { status: "READY" },
     });
     // Personal money must not fund this Organization Task's 150-credit ceiling.
-    const personalTopup = await prisma.transaction.create({
+    const personalTopup = await mainnetDb.transaction.create({
       data: { userId: ownerId, amount: convertCreditsToCents(200) },
     });
-    const personalBucket = await prisma.creditBucket.create({
+    const personalBucket = await mainnetDb.creditBucket.create({
       data: {
         userId: ownerId,
         amount: personalTopup.amount,
@@ -492,8 +501,8 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
       ).toBe("READY");
       await expectNoWrites();
     } finally {
-      await prisma.creditBucket.delete({ where: { id: personalBucket.id } });
-      await prisma.transaction.delete({ where: { id: personalTopup.id } });
+      await mainnetDb.creditBucket.delete({ where: { id: personalBucket.id } });
+      await mainnetDb.transaction.delete({ where: { id: personalTopup.id } });
     }
   });
 
@@ -531,10 +540,10 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
         description: `seo_audit: ${JSON.stringify(request)}`,
       },
     });
-    const topup = await prisma.transaction.create({
+    const topup = await mainnetDb.transaction.create({
       data: { organizationId, amount: convertCreditsToCents(50) },
     });
-    const bucket = await prisma.creditBucket.create({
+    const bucket = await mainnetDb.creditBucket.create({
       data: {
         organizationId,
         amount: topup.amount,
@@ -544,13 +553,13 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
     try {
       expect((await event({ status: "RUNNING" })).status).toBe(201);
       expect(
-        await prisma.transaction.count({
+        await mainnetDb.transaction.count({
           where: { organizationId, amount: { lt: 0n } },
         }),
       ).toBe(0);
     } finally {
-      await prisma.creditBucket.delete({ where: { id: bucket.id } });
-      await prisma.transaction.delete({ where: { id: topup.id } });
+      await mainnetDb.creditBucket.delete({ where: { id: bucket.id } });
+      await mainnetDb.transaction.delete({ where: { id: topup.id } });
     }
   });
 
@@ -669,7 +678,7 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
         await linkFixtureEvents(tx, [[charged.id, transactionId]]);
       });
       await revoking;
-      const charges = await prisma.transaction.findMany({
+      const charges = await mainnetDb.transaction.findMany({
         where: { organizationId, amount: { lt: 0n } },
       });
       expect(charges).toHaveLength(1);
@@ -926,10 +935,15 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
         credits: null,
       });
       expect((await failAdmission()).status).toBe(409);
-      const events = await prisma.taskEvent.findMany({
-        where: { taskId, status: "FAILED" },
-        include: { charge: true },
-      });
+      const events = await prisma.$queryRaw<
+        Array<TaskEvent & { charge: unknown }>
+      >`
+        SELECT e.*, to_jsonb(c) AS charge
+        FROM ${sharedTable("taskEvent")} e
+        LEFT JOIN ${netTable("mainnet", "task_event_charge")} c
+          ON c."taskEventId" = e.id AND c.network = e.network
+        WHERE e."taskId" = ${taskId} AND e.status = 'FAILED'
+      `;
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({
         coworkerId,
@@ -1028,7 +1042,7 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
     expect((await event({ status: "RUNNING" })).status).toBe(201);
     expect((await event({ status: "RUNNING", credits: 1 })).status).toBe(422);
     expect(
-      await prisma.transaction.count({
+      await mainnetDb.transaction.count({
         where: { organizationId, amount: { lt: 0n } },
       }),
     ).toBe(0);
@@ -1036,7 +1050,7 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
 
   it("uses the existing ledger for a valid guarded completion", async () => {
     expect((await event({ status: "COMPLETED", credits: 1 })).status).toBe(201);
-    const charge = await prisma.transaction.findFirstOrThrow({
+    const charge = await mainnetDb.transaction.findFirstOrThrow({
       where: { organizationId, amount: { lt: 0n } },
     });
     expect(charge).toMatchObject({
@@ -1044,13 +1058,16 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
       amount: -convertCreditsToCents(1),
     });
     expect(
-      await prisma.taskEvent.count({
-        where: {
-          taskId,
-          charge: { transactionId: charge.id },
-          network: "mainnet",
-        },
-      }),
+      (
+        await prisma.$queryRaw<Array<{ count: number }>>`
+          SELECT count(*)::int AS count
+          FROM ${sharedTable("taskEvent")} e
+          JOIN ${netTable("mainnet", "task_event_charge")} c
+            ON c."taskEventId" = e.id AND c.network = e.network
+          WHERE e."taskId" = ${taskId} AND e.network = 'mainnet'
+            AND c."transactionId" = ${charge.id}
+        `
+      )[0].count,
     ).toBe(1);
     // Only the charged event names a Network.
     expect((await event({ comment: "No charge" })).status).toBe(201);
@@ -1070,9 +1087,9 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
 
     expect((await event({ status: "COMPLETED", credits: 1 })).status).toBe(500);
 
-    expect(await prisma.transaction.count({ where: debits })).toBe(0);
+    expect(await mainnetDb.transaction.count({ where: debits })).toBe(0);
     expect(
-      await prisma.creditConsumption.count({
+      await mainnetDb.creditConsumption.count({
         where: { bucket: { organizationId } },
       }),
     ).toBe(0);
@@ -1080,13 +1097,24 @@ describe.skipIf(!enabled)("Guarded worker Task writes", () => {
 
     // The same request then lands: one event, linked to its debit.
     expect((await event({ status: "COMPLETED", credits: 1 })).status).toBe(201);
-    const charge = await prisma.transaction.findFirstOrThrow({
+    const debit = await mainnetDb.transaction.findFirstOrThrow({
       where: debits,
       include: {
         creditConsumptions: true,
-        taskEventCharges: { include: { taskEvent: true } },
+        taskEventCharges: true,
       },
     });
+    const charge = {
+      ...debit,
+      taskEventCharges: await Promise.all(
+        debit.taskEventCharges.map(async (link) => ({
+          ...link,
+          taskEvent: await prisma.taskEvent.findUniqueOrThrow({
+            where: { id: link.taskEventId },
+          }),
+        })),
+      ),
+    };
     expect(charge.creditConsumptions).toMatchObject([
       { amount: convertCreditsToCents(1) },
     ]);

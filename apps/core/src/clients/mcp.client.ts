@@ -28,9 +28,9 @@ export interface McpToolResult {
   text: string;
 }
 
-export const MCP_TOOLS_PER_SERVER = 200;
+const MCP_TOOLS_PER_SERVER = 200;
 export const MCP_TOOL_DESCRIPTION_MAX_CHARS = 1_000;
-export const MCP_TOOL_SCHEMA_MAX_CHARS = 8_000;
+const MCP_TOOL_SCHEMA_MAX_CHARS = 8_000;
 export const MCP_RESULT_MAX_CHARS = 30_000;
 /** A call the model is waiting on, as for Composio. */
 export const MCP_TIMEOUT_MS = 45_000;

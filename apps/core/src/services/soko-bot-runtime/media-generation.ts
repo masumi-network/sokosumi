@@ -16,11 +16,13 @@ import { findCusoForBot } from "@/services/cmo-cuso.service";
 import {
   cmoLayoutPrompt,
   cmoRetryFeedback,
+  finishCmoChatMeme,
   finishCmoChatPicture,
   loadStyleBrand,
   REFERENCE_STYLE_MODELS,
   withStyleRetryFeedback,
 } from "@/services/cmo-media-maker.service";
+import { buildMemeScenePrompt } from "@/services/cmo-meme-composer";
 import {
   cmoPictureStyle,
   referenceComposition,
@@ -138,13 +140,18 @@ export async function generateImage(
           allowDefaultKind: false,
         }
       : null;
-  const basePrompt = layoutInput
-    ? cmoLayoutPrompt({
-        ...layoutInput,
-        composition: null,
-        pictureStyle: "",
+  const basePrompt = input.meme
+    ? buildMemeScenePrompt({
+        scene: input.prompt,
+        layout: input.meme.layout,
       })
-    : input.prompt;
+    : layoutInput
+      ? cmoLayoutPrompt({
+          ...layoutInput,
+          composition: null,
+          pictureStyle: "",
+        })
+      : input.prompt;
   // Defer billable style/composition analysis until after Studio reserves and
   // claims the job, so admission refusals (429/422) and replays bill nothing.
   const preparePrompt =
@@ -423,6 +430,54 @@ async function styledChatPicture(
   };
 }
 
+/**
+ * Composites meme captions onto a completed text-free `generate_image({ meme })`
+ * job and writes the finished file to the owner's Drive. Returns null for any
+ * non-meme job.
+ */
+async function memeChatPicture(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  job: { id: string; status: string; assetId: string | null },
+) {
+  if (job.status !== "SUCCEEDED" || !job.assetId) return null;
+  const row = await prisma.projectImageJob.findUnique({
+    where: { id: job.id },
+    select: { projectId: true, idempotencyKey: true, prompt: true },
+  });
+  const key = CHAT_JOB_KEY.exec(row?.idempotencyKey ?? "");
+  if (!row || !key) return null;
+  const [, turnId, toolCallId] = key;
+  if (!turnId || !toolCallId) return null;
+  const call = await prisma.sokoBotToolCall.findFirst({
+    where: { turnId, toolCallId },
+    select: { input: true },
+  });
+  const asked = generateImageInputSchema.safeParse(call?.input);
+  if (!asked.success || !asked.data.meme) return null;
+  const drive = await runtime.ownerDrive(authorized);
+  const file = await finishCmoChatMeme({
+    projectId: row.projectId,
+    drive: {
+      projectId: row.projectId,
+      workspaceId: drive.key.workspaceId,
+      organizationId:
+        drive.key.scope === "organization" ? drive.key.ownerId : null,
+      userId: drive.actor.userId,
+    },
+    job: { id: job.id, assetId: job.assetId, prompt: row.prompt },
+    meme: asked.data.meme,
+  });
+  if (!file) return null;
+  return {
+    jobId: job.id,
+    status: job.status,
+    failureReason: null,
+    file,
+    note: "Composed meme graphic with crisp caption overlay. Put this fileId on the post as its media.",
+  };
+}
+
 /** Starts a video in a Project's Content Studio, once checked. */
 export async function generateVideo(
   runtime: RuntimeOperations,
@@ -567,6 +622,8 @@ export async function getStudioJob(
     if (!job) return null;
     const styled = await styledChatPicture(runtime, authorized, job);
     if (styled) return styled;
+    const meme = await memeChatPicture(runtime, authorized, job);
+    if (meme) return meme;
     // A copy that fails leaves the image where it is, in the studio; the
     // bot is told there is no Files copy rather than the call failing.
     const file = job.assetId

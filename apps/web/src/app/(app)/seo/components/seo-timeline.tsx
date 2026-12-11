@@ -199,7 +199,23 @@ export function SeoTimeline({
               {event.kind === "action" && taskStatus.has(event.status) ? (
                 <SeoState>{taskStatus(event.status)}</SeoState>
               ) : flagged && t.has(`timeline.statuses.${status}`) ? (
-                <SeoState>
+                <SeoState
+                  tooltip={
+                    status === "partial"
+                      ? t("tooltips.coveragePartial")
+                      : status === "unavailable"
+                        ? t("tooltips.coverageUnavailable")
+                        : event.kind === "audit" || event.kind === "check"
+                          ? status === "running"
+                            ? t("tooltips.auditRunning")
+                            : status === "requested"
+                              ? t("tooltips.auditWaiting")
+                              : status === "failed"
+                                ? t("tooltips.auditFailed")
+                                : undefined
+                          : undefined
+                  }
+                >
                   <span lang="en">{report(`timeline.statuses.${status}`)}</span>
                 </SeoState>
               ) : null}

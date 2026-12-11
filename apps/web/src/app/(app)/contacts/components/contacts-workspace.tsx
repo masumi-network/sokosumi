@@ -422,7 +422,7 @@ export function ContactsWorkspace({
     !rows.isPending && total === 0 && view === "all" && !filtered;
 
   return (
-    <div className="-m-4 flex h-[calc(100dvh-4rem)] min-w-0 flex-col">
+    <div className="-m-4 flex h-[calc(100dvh-4rem-var(--app-strip-height,0px))] min-w-0 flex-col">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
         <ContactsWorkspaceHeader
           searchField={
@@ -433,8 +433,6 @@ export function ContactsWorkspace({
                 placeholder={t("toolbar.searchPlaceholder")}
                 value={search}
                 maxLength={200}
-                // Side rooms hide the layout toggles; let search fill their room.
-                className={archived || quiet ? "sm:max-w-none" : undefined}
                 onValueChange={(value) => void setSearch(value || null)}
               />
             )

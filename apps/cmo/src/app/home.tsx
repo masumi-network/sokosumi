@@ -22,6 +22,7 @@ import {
 } from "../lib/connect-return";
 import { asSignedInPersonInPage, renderRequestHeaders } from "../lib/core";
 import { LAST_CUSO_COOKIE } from "../lib/last-cuso";
+import { monthRevision } from "../lib/month";
 import { isValidPersonName, personName } from "../lib/person-name";
 import { CMO_SIGN_IN_ERROR } from "../lib/sign-in-errors";
 import { VIEW_PATHS, type View } from "../lib/views";
@@ -29,7 +30,6 @@ import { signOut } from "./actions";
 import {
   addCompetitor,
   addCompetitorMoveToStrategy,
-  addMailingList,
   addNewsletterSubscriber,
   addTrendSource,
   answerBrandQuestion,
@@ -51,13 +51,16 @@ import {
   createNewsletterIssue,
   declineDraft,
   disconnectChannel,
+  discoverTrendWatchlist,
   editDraft,
   finishAccounts,
   fixBrandSection,
+  generateEntry,
   importNewsletterSubscribers,
   launchAd,
   loadAdCampaigns,
   loadApp,
+  loadBrandMedia,
   loadChatWork,
   loadChatWorkTable,
   loadChatWorkText,
@@ -102,6 +105,7 @@ import {
   setPresenter,
   setSeoSuggestionStatus,
   setTimeZone,
+  shareStrategy,
   skipBrandQuestions,
   skippedSteps,
   skipSubscription,
@@ -367,11 +371,13 @@ export async function Home({ searchParams, view }: HomeProps) {
           sendMessage: sendMessage.bind(null, projectId, room),
           retryLearning: retryLearning.bind(null, projectId),
           requestStrategy: requestStrategy.bind(null, projectId),
+          shareStrategy: shareStrategy.bind(null, projectId),
           saveBrandBrain: saveBrandBrain.bind(null, projectId),
           fixBrandSection: fixBrandSection.bind(null, projectId),
           approveStrategy: approveStrategy.bind(null, projectId),
           setAdBudget: setAdBudget.bind(null, projectId),
           approveBrandBrain: approveBrandBrain.bind(null, projectId),
+          loadBrandMedia: loadBrandMedia.bind(null, projectId),
           answerBrandQuestion: answerBrandQuestion.bind(null, projectId),
           answerPlanQuestion: answerPlanQuestion.bind(null, projectId),
           applyPlanAnswers: applyPlanAnswers.bind(null, projectId),
@@ -387,21 +393,32 @@ export async function Home({ searchParams, view }: HomeProps) {
           startTopUp: startTopUp.bind(null, projectId),
           skipSubscription: skipSubscription.bind(null, projectId),
           signOut,
+          competitors: {
+            loadCompetitors: loadCompetitors.bind(null, projectId),
+            addCompetitor: addCompetitor.bind(null, projectId),
+            updateCompetitor: updateCompetitor.bind(null, projectId),
+            removeCompetitor: removeCompetitor.bind(null, projectId),
+          },
         }}
       />
     );
   }
+  const initialView = step === "connect" ? "channels" : view;
+  const needMessages = initialView === "chat" || initialView === "brain";
+  const needWork = initialView === "chat";
   // "Your Cusos" leads somewhere only when there is another Cuso to open.
-  const [messages, work, { manyCusos, mayHire }] = await Promise.all([
-    loadMessages(projectId).catch(() => []),
-    loadChatWork(projectId).catch(() => []),
+  const [messages, work, { manyCusos, mayHire }, revision] = await Promise.all([
+    needMessages ? loadMessages(projectId).catch(() => []) : [],
+    needWork ? loadChatWork(projectId).catch(() => []) : [],
     loadCusos()
       .then(({ cusos, mayHire }) => ({ manyCusos: cusos.length > 1, mayHire }))
       .catch(() => ({ manyCusos: false, mayHire: false })),
+    monthRevision(overview),
   ]);
   return (
     <LazyCmoApp
       overview={overview}
+      monthRevision={revision}
       manyCusos={manyCusos}
       mayHire={mayHire}
       plans={
@@ -414,7 +431,7 @@ export async function Home({ searchParams, view }: HomeProps) {
       name={name}
       email={session.user.email}
       image={session.user.image ?? null}
-      initialView={step === "connect" ? "channels" : view}
+      initialView={initialView}
       connectError={
         step === "connect"
           ? connectReturnError(first(params.connect) ?? null)
@@ -430,6 +447,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         loadPieceText: loadPieceText.bind(null, projectId),
         updatePieceText: updatePieceText.bind(null, projectId),
         regenerateVisual: regenerateVisual.bind(null, projectId),
+        generateEntry: generateEntry.bind(null, projectId),
         loadResults: loadResults.bind(null, projectId),
         loadSeo: loadSeo.bind(null, projectId),
         searchKeywords: searchKeywords.bind(null, projectId),
@@ -438,6 +456,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         askCusoForArticles: askCusoForArticles.bind(null, projectId),
         approveStrategy: approveStrategy.bind(null, projectId),
         requestStrategy: requestStrategy.bind(null, projectId),
+        shareStrategy: shareStrategy.bind(null, projectId),
         setAdBudget: setAdBudget.bind(null, projectId),
         revertUpdate: revertUpdate.bind(null, projectId),
         retryLearning: retryLearning.bind(null, projectId),
@@ -460,6 +479,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         },
         trends: {
           loadWatchlist: loadTrendWatchlist.bind(null, projectId),
+          discoverSources: discoverTrendWatchlist.bind(null, projectId),
           addSource: addTrendSource.bind(null, projectId),
           removeSource: removeTrendSource.bind(null, projectId),
           loadBreakouts: loadTrendBreakouts.bind(null, projectId),
@@ -482,7 +502,6 @@ export async function Home({ searchParams, view }: HomeProps) {
         connectChannel: connectChannel.bind(null, projectId),
         changeChannel: changeChannel.bind(null, projectId),
         disconnectChannel: disconnectChannel.bind(null, projectId),
-        addMailingList: addMailingList.bind(null, projectId),
         connectMeasurement: connectMeasurement.bind(null, projectId),
         connectAds: connectAds.bind(null, projectId),
         launchAd: launchAd.bind(null, projectId),

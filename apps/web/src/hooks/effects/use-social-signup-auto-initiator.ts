@@ -70,7 +70,8 @@ export function useSocialSignupAutoInitiator({
       }
     };
 
-    initiateOAuth();
+    // initiateOAuth shows the sign-up error and restores the retry action.
+    void initiateOAuth();
   }, [provider, effectiveReturnUrl]);
 
   // A page restored from the back/forward cache does not run the effect

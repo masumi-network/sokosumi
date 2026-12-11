@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { useIsMobile } from "./use-mobile";
+import { useIsMobile } from "../use-mobile";
 
 /** Marks a section still streaming in; its stable wrapper already carries the id. */
 const LOADING_SELECTOR = "[data-agents-section-loading]";

@@ -15,8 +15,8 @@ import {
 } from "@/app/drive/components/drive-file-preview";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useClipboard } from "@/hooks/effects/use-clipboard";
 import { useDriveFilePreviewText } from "@/hooks/effects/use-drive-file-preview-text";
+import { useClipboard } from "@/hooks/use-clipboard";
 import {
   DriveTranscriptError,
   type FileStore,

@@ -12,6 +12,7 @@ import prisma from "@/lib/db/prisma";
  * absent meaning no Search Console. It is read by `taskId`, so a Project-owned
  * and an Audit-owned analysis answer the same way, and no owner lookup can
  * miss a Task. Any other value, even one that does not parse, hides.
+ * `request.analyticsAccess` (the GA4 grant) hides the same way when present.
  *
  * A Task with no analysis row (its owner was deleted, which cascades) cannot
  * prove it had no Search Console data. It hides when its description still
@@ -32,5 +33,9 @@ export async function taskHoldsSearchConsoleData(task: {
   const request = analysis.request;
   if (typeof request !== "object" || request === null || Array.isArray(request))
     return true;
-  return (request.searchConsoleAccess ?? null) !== null;
+  // A GA4 grant is private owner data too.
+  return (
+    (request.searchConsoleAccess ?? null) !== null ||
+    (request.analyticsAccess ?? null) !== null
+  );
 }

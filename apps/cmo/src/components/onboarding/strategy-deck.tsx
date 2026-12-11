@@ -7,7 +7,12 @@ import { ArrowLeft, ArrowRight, Users } from "lucide-react";
 import { type KeyboardEvent, useMemo, useState } from "react";
 import { channelLabel } from "../../lib/calendar";
 import { channelKey, formatName } from "../../lib/channels";
-import { stageShares } from "../../lib/strategy";
+import {
+  describeStageMeasure,
+  isUnmeasuredText,
+  stageShares,
+  strategyApproved,
+} from "../../lib/strategy";
 import { ChannelIcon } from "../channel-icon";
 import { Alternatives, stageLabel } from "../strategy-core";
 import { outcomeLine } from "../strategy-reveal";
@@ -305,28 +310,53 @@ export function StrategyDeck({
     () => pickExampleEntries(strategy.calendar ?? []),
     [strategy.calendar],
   );
+  const approved = strategyApproved(overview);
+  const hasShopify = overview.measurement.some(
+    (item) => item.provider === "shopify",
+  );
   const measures = useMemo(() => {
-    const out: { label: string; value: string }[] = [];
+    const out: { label: string; value: string; needsConnection: boolean }[] =
+      [];
     if (strategy.objective?.metric) {
       const targetValue =
         strategy.objective.target ?? strategy.objective.outcome;
-      if (targetValue) {
+      if (targetValue && !isUnmeasuredText(targetValue)) {
         out.push({
           label: strategy.objective.metric,
           value: targetValue,
+          needsConnection: false,
         });
       }
     }
     for (const stage of stages) {
       const label = stage.metric?.trim() || stageLabel(stage.stage);
-      const value =
-        stage.measure?.value?.trim() || stage.measure?.source?.trim();
-      if (value && !out.some((item) => item.label === label)) {
-        out.push({ label, value });
+      const described = describeStageMeasure(stage, {
+        hasShopify,
+        sourceOfTruth: strategy.measurement?.sourceOfTruth,
+        approved,
+      });
+      if (described.value && !out.some((item) => item.label === label)) {
+        out.push({
+          label,
+          value: described.value,
+          needsConnection: described.needsConnection,
+        });
       }
     }
     return out.slice(0, 4);
-  }, [strategy.objective, stages]);
+  }, [
+    strategy.objective,
+    strategy.measurement?.sourceOfTruth,
+    stages,
+    hasShopify,
+    approved,
+  ]);
+  const hasUnmeasured = measures.some((measure) => measure.needsConnection);
+  const cleanObjectiveBaseline =
+    strategy.objective?.baseline &&
+    !isUnmeasuredText(strategy.objective.baseline)
+      ? strategy.objective.baseline
+      : null;
 
   const slides = useMemo<SlideSpec[]>(() => {
     const list: SlideSpec[] = [{ id: "thesis", label: "Thesis" }];
@@ -456,22 +486,24 @@ export function StrategyDeck({
             </div>
 
             {strategy.objective?.metric &&
-            (strategy.objective.target || strategy.objective.baseline) ? (
+            (strategy.objective.target || cleanObjectiveBaseline) ? (
               <div className="ob-deck-outcome">
                 <span className="ob-deck-box-label">Target outcome</span>
                 <div className="ob-deck-outcome-row">
                   <strong>{strategy.objective.metric}</strong>
                   <span className="ob-deck-outcome-values">
-                    {strategy.objective.baseline ? (
+                    {cleanObjectiveBaseline ? (
                       <>
                         <span className="ob-small muted">
-                          {strategy.objective.baseline}
+                          {cleanObjectiveBaseline}
                         </span>
-                        <ArrowRight
-                          size={14}
-                          className="ob-deck-arrow"
-                          aria-hidden="true"
-                        />
+                        {strategy.objective.target ? (
+                          <ArrowRight
+                            size={14}
+                            className="ob-deck-arrow"
+                            aria-hidden="true"
+                          />
+                        ) : null}
                       </>
                     ) : null}
                     {strategy.objective.target ? (
@@ -864,6 +896,13 @@ export function StrategyDeck({
             {measures.length > 0 ? (
               <div className="ob-deck-block">
                 <span className="ob-deck-box-label">What we measure</span>
+                {hasUnmeasured ? (
+                  <p className="ob-small muted">
+                    {approved
+                      ? "Connect these on Channels and Results so Cuso tracks live numbers."
+                      : "You connect these on Launch after you approve your strategy."}
+                  </p>
+                ) : null}
                 <ul className="ob-deck-metrics">
                   {measures.map((measure) => (
                     <li key={measure.label} className="ob-deck-metric">

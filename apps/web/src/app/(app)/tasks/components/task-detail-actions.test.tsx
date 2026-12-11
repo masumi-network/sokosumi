@@ -164,7 +164,7 @@ vi.mock("sonner", () => ({
   },
 }));
 
-vi.mock("@/hooks/effects/use-mobile", () => ({
+vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: isMobileMock,
 }));
 

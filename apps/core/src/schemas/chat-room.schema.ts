@@ -851,7 +851,7 @@ export const createChatRoomMessageRequestSchema = z
       })
       .openapi({
         description:
-          "Message body. May be empty only when `quote` is set: a quote can be the whole message.",
+          "Message body (Markdown). `![alt](https://...)` and bare image/GIF links show as images. May be empty only when `quote` is set: a quote can be the whole message.",
         example: "@coworker:elena Can you summarize this launch risk?",
       }),
     mentionedCoworkerIds: z
@@ -926,6 +926,8 @@ export const updateChatRoomMessageRequestSchema = z
         error: CHAT_ROOM_MESSAGE_CONTENT_TOO_LONG_MESSAGE,
       })
       .openapi({
+        description:
+          "Message body (Markdown). `![alt](https://...)` and bare image/GIF links show as images.",
         example: "Fixed typo in the launch summary",
       }),
   })

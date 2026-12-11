@@ -38,7 +38,6 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useTaskActivityJumpHighlight } from "@/hooks/effects/use-task-activity-jump-highlight";
-import { useTaskActivityRowEnter } from "@/hooks/effects/use-task-activity-row-enter";
 import {
   createTaskComment,
   loadOlderTaskActivityEvents,
@@ -55,7 +54,11 @@ import {
 } from "@/lib/utils/mention-parser";
 import { getInitials } from "@/lib/utils/text";
 import { TaskActivityComposer } from "./task-activity-composer";
-import { TaskResultAction } from "./task-result-action";
+import {
+  AnimatedTaskActivityRow,
+  TaskPendingResultNotice,
+  TaskResultAction,
+} from "./task-result-action";
 import { useTaskResultTableComponents } from "./task-result-table-action";
 import {
   getTaskStatusDotColorClass,
@@ -101,15 +104,19 @@ interface TaskActivityProps {
   mentionableUsers?: readonly MentionableUser[];
   /** Sits in the header beside Jump to latest: follow and participant controls. */
   headerAction?: ReactNode;
-  /** The Task's name and project: tables in the activity offer Save as table to a reader who can comment. */
+  /** The Task's name and project: a reader who can comment gets Save as table on its tables and Save as document on its result. */
   tableSource?: {
     taskId: string;
     workspaceId: string;
+    workspaceOrganizationId: string | null;
     title: string;
+    identifier: string | null;
     projectId: string | null;
   };
   /** Names the files a finished result downloads as. */
   taskName?: string;
+  /** Shown while a completed SEO task is still attaching its final report comment and files. */
+  pendingResultNotice?: string;
   /** A result with its own page: the done comment links to it, where a plain result offers its export. */
   resultLink?: { href: string; label: string };
 }
@@ -124,27 +131,6 @@ const NO_AGENT_LINKS = new Map<string, string>();
 
 function isNewOptimisticEventId(id: string): boolean {
   return id.startsWith("optimistic:");
-}
-
-function AnimatedNewRow({ children }: { children: ReactNode }) {
-  const isEntered = useTaskActivityRowEnter();
-
-  return (
-    <div
-      className={[
-        "overflow-hidden",
-        "transition-[max-height,opacity,transform]",
-        "duration-300",
-        "ease-out",
-        "motion-reduce:transition-none",
-        isEntered
-          ? "max-h-[600px] translate-y-0 opacity-100"
-          : "max-h-0 -translate-y-2 opacity-0",
-      ].join(" ")}
-    >
-      {children}
-    </div>
-  );
 }
 
 export function TaskActivitySection(props: TaskActivityProps) {
@@ -181,6 +167,7 @@ function TaskActivityContent({
   headerAction,
   tableSource,
   taskName = "result",
+  pendingResultNotice,
   resultLink,
 }: TaskActivityProps) {
   const t = useTranslations("App.Tasks.Detail");
@@ -667,6 +654,7 @@ function TaskActivityContent({
                           exportNameById,
                         )}
                         fileName={taskName}
+                        source={canComment ? tableSource : null}
                       />
                     ) : null}
                     {shouldShowBillingPlaceholder ? (
@@ -724,12 +712,18 @@ function TaskActivityContent({
             );
 
             return isNewOptimisticEvent ? (
-              <AnimatedNewRow key={event.id}>{row}</AnimatedNewRow>
+              <AnimatedTaskActivityRow key={event.id}>
+                {row}
+              </AnimatedTaskActivityRow>
             ) : (
               row
             );
           })}
         </div>
+      ) : null}
+
+      {pendingResultNotice ? (
+        <TaskPendingResultNotice message={pendingResultNotice} />
       ) : null}
 
       {canComment ? (

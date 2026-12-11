@@ -48,11 +48,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useArrowChoice } from "@/hooks/use-arrow-choice";
 import {
   matchesMediaQuery,
   REDUCED_MOTION_MEDIA_QUERY,
-} from "@/hooks/effects/use-media-query";
-import { useArrowChoice } from "@/hooks/use-arrow-choice";
+} from "@/hooks/use-media-query";
 import { setSokoBotAvatarCodeAction } from "@/lib/actions/soko-bot/action";
 import { stillSrc } from "@/lib/bot-avatar/load";
 import { cn } from "@/lib/utils";

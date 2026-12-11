@@ -233,6 +233,7 @@ function answerEvery(fail?: (prompt: string) => boolean) {
           why: "Serves its pillar",
           claim: `Claim of ${id}`,
           story: null,
+          sourceIds: [],
         })),
       },
       usage: { inputTokens: 1000, outputTokens: 400 },
@@ -334,7 +335,12 @@ describe.skipIf(!enabled)(
       expect(await posts(hire.versionId)).toBe(STARTER_POSTS);
       const read = await production(hire.cuso);
       expect(read.status.state).not.toBe("planning");
-      expect(read.status.total).toBe(STARTER_POSTS);
+      expect(read.status.horizonDays).toBe(7);
+      expect(read.status.total).toBeGreaterThan(0);
+      expect(read.status.total).toBeLessThan(STARTER_POSTS);
+      expect(read.status.total + read.status.upcomingForHorizon.length).toBe(
+        STARTER_POSTS,
+      );
       expect(read.status.floor).toEqual({ promised: STARTER_POSTS, made: 0 });
       expect(read.status.beyondPlan).toEqual([]);
       expect(kickCmoProduction).toHaveBeenCalledWith(hire.sokoBotId);

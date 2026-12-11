@@ -52,14 +52,6 @@ export function extractThoughtTextFromMessageParts(parts: unknown): string {
   return collectReasoningTexts(parts).join("\n\n");
 }
 
-/** Latest non-empty reasoning part only (live stream beat). */
-export function extractLatestThoughtBeatFromMessageParts(
-  parts: unknown,
-): string {
-  const chunks = collectReasoningTexts(parts);
-  return chunks.length > 0 ? chunks[chunks.length - 1]! : "";
-}
-
 function reasoningStepsFromMetadata(metadata: unknown): unknown[] {
   if (!metadata || typeof metadata !== "object") {
     return [];
@@ -73,14 +65,6 @@ export function extractThoughtTextFromMetadata(metadata: unknown): string {
   return collectReasoningTexts(reasoningStepsFromMetadata(metadata)).join(
     "\n\n",
   );
-}
-
-/** Latest non-empty step from `metadata.reasoning` (live stream beat). */
-export function extractLatestThoughtBeatFromMetadata(
-  metadata: unknown,
-): string {
-  const chunks = collectReasoningTexts(reasoningStepsFromMetadata(metadata));
-  return chunks.length > 0 ? chunks[chunks.length - 1]! : "";
 }
 
 /**
@@ -271,16 +255,12 @@ export function resolveCoworkerThoughtViewModel(input: {
   const thoughtTextFull =
     extractThoughtTextFromMetadata(input.metadata) ||
     extractThoughtTextFromMessageParts(input.parts ?? null);
-  const liveBeatText =
-    extractLatestThoughtBeatFromMetadata(input.metadata) ||
-    extractLatestThoughtBeatFromMessageParts(input.parts ?? null);
   const durationSeconds = extractThoughtDurationSeconds(input.metadata);
 
   if (isLiveThoughtShell(input) && answer.length === 0) {
-    const liveText = thoughtTextFull || liveBeatText;
-    if (liveText.length > 0) {
+    if (thoughtTextFull.length > 0) {
       return {
-        liveBeat: liveText,
+        liveBeat: thoughtTextFull,
         disclosure: null,
         showThinkingFallback: false,
       };

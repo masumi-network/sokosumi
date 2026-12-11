@@ -20,5 +20,10 @@ export function useRoomsClientRoomSurfaceGuard(
       boundaryLoadGenerationRef.current += 1;
       threadLoadGenerationRef.current += 1;
     };
-  }, [selectedRoomId]);
+  }, [
+    selectedRoomId,
+    selectedRoomIdRef,
+    boundaryLoadGenerationRef,
+    threadLoadGenerationRef,
+  ]);
 }

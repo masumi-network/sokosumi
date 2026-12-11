@@ -38,8 +38,8 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useSocialProviderAvailability } from "@/contexts/social-provider-availability-context";
+import { useActiveRef } from "@/hooks/effects/use-active-ref";
 import { useSocialPostStatisticsAutoSync } from "@/hooks/effects/use-social-post-statistics-auto-sync";
-import { useSocialPostStatisticsMountedRef } from "@/hooks/effects/use-social-post-statistics-mounted-ref";
 import {
   recycleProjectSocialAccountPost,
   refreshProjectSocialAccountStatistics,
@@ -355,11 +355,9 @@ export function SocialPostStatistics(
     : [];
   const consistency = query.data?.pages[0]?.consistency;
   const enqueueingRef = useRef(false);
-  const mountedRef = useRef(false);
-  const autoRequestedIdsRef = useRef(new Set<string>());
+  const mountedRef = useActiveRef(false);
   const [enqueueingId, setEnqueueingId] = useState<string | null>(null);
   const [syncErrors, setSyncErrors] = useState<Record<string, string>>({});
-  useSocialPostStatisticsMountedRef(mountedRef);
 
   async function enqueueRefresh(
     targets: Account[],
@@ -404,15 +402,8 @@ export function SocialPostStatistics(
     return enqueueRefresh(targets);
   }
 
-  const autoRequestKey = accounts
-    .filter((account) => account.sync?.mayAutoRequest)
-    .map((account) => account.id)
-    .toSorted()
-    .join(",");
   useSocialPostStatisticsAutoSync({
     accounts,
-    autoRequestKey,
-    autoRequestedIdsRef,
     enqueueRefresh,
     isSuccess: query.isSuccess,
   });

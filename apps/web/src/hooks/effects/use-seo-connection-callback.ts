@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toActionRejectionError } from "@/lib/actions/errors/action-error";
 import { finalizeSeoStatisticsAction } from "@/lib/actions/seo-connections/action";
 import {
@@ -89,9 +89,12 @@ export function useSeoConnectionCallback(
       if (alive.current) setBusy(false);
     }
   }
+  const completeOnMount = useEffectEvent(() => {
+    void complete();
+  });
   useEffect(() => {
     alive.current = true;
-    void complete();
+    completeOnMount();
     return () => {
       alive.current = false;
     };

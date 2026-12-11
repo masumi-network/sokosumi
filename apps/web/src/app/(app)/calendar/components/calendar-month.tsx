@@ -76,7 +76,7 @@ export function CalendarMonth({
       <div className="grid min-h-full grid-cols-7 grid-rows-[auto] auto-rows-fr">
         {weekdays.map((day) => (
           <div
-            className="bg-background border-border text-muted-foreground sticky top-0 z-10 border-b px-2 pt-2 pb-1 text-xs font-medium"
+            className="bg-background border-border text-muted-foreground sticky top-0 z-10 border-b ps-2 pe-3 pt-2 pb-1 text-end text-xs font-medium md:pe-3.5"
             key={day}
           >
             {format.dateTime(new Date(`${day}T12:00:00Z`), {
@@ -100,7 +100,9 @@ export function CalendarMonth({
             <div
               className={cn(
                 "border-border hover:bg-muted flex min-h-16 min-w-0 cursor-pointer flex-col gap-0.5 border-b p-1 md:min-h-24 md:p-1.5",
-                !day.startsWith(month) && "opacity-40",
+                // Fade what the day holds, not the cell: its bottom border
+                // is the grid line, and a faded number failed contrast.
+                !day.startsWith(month) && "*:opacity-60",
               )}
               data-day={day}
               key={day}

@@ -4,7 +4,7 @@ import type { SeoConnectionStatus } from "@sokosumi/core-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
-import { useSeoConnectionAlive } from "@/hooks/effects/use-seo-connection-alive";
+import { useActiveRef } from "@/hooks/effects/use-active-ref";
 import { toActionRejectionError } from "@/lib/actions/errors/action-error";
 import {
   connectSeoStatisticsAction,
@@ -89,7 +89,7 @@ export function useSeoConnection(
   const [replacing, setReplacing] = useState(false);
   // Each connection gets a number: a replaced one must not change the state of the next.
   const runRef = useRef(0);
-  const alive = useSeoConnectionAlive();
+  const alive = useActiveRef();
   const actor = {
     viewerId: session?.user.id ?? "",
     organizationId: session?.session.activeOrganizationId ?? null,

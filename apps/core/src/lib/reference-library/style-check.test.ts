@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { generateText } = vi.hoisted(() => ({ generateText: vi.fn() }));
+const { generateText, aiGateway } = vi.hoisted(() => ({
+  generateText: vi.fn(),
+  aiGateway: vi.fn(() => (model: string) => model),
+}));
 vi.mock("ai", () => ({
-  gateway: (model: string) => model,
   generateText,
   Output: { object: (input: unknown) => input },
+}));
+vi.mock("@/lib/ai-gateway-purpose", () => ({
+  aiGateway,
 }));
 vi.mock("@/lib/soko-bot/gateway-cost", () => ({
   gatewayCallUsage: () => ({ inputTokens: 0, outputTokens: 0 }),
@@ -83,6 +88,7 @@ describe("checkStyledPicture", () => {
       "A token, NFT or coin the scene asks for is asked for",
     );
     expect(call.system).toContain("real currency's or company's symbol");
+    expect(aiGateway).toHaveBeenCalledWith("cmo");
   });
 
   // 20 of 47 rejections (2026-11-20) were "brand colours don't lead" on

@@ -403,19 +403,21 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
           {/* The chart and its two disclosures read as one block. */}
           <div>
             <div className="space-y-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <p className="text-sm font-medium">
-                  {t("overview.perDay", { metric: label(active) })}
-                </p>
-                {/* The tiles are the chart's switch; say so, since they read as plain numbers. */}
-                {visible.length > 1 ? (
-                  <p className="text-muted-foreground text-xs">
-                    {t("overview.pickTile")}
-                  </p>
-                ) : null}
-              </div>
+              <p className="text-sm font-medium">
+                {t("overview.perDay", { metric: label(active) })}
+              </p>
               {seoCoverageIsNews(active) ? (
-                <SeoState>{t(`coverageStatus.${active.coverage}`)}</SeoState>
+                <SeoState
+                  tooltip={
+                    active.coverage === "partial"
+                      ? t("tooltips.coveragePartial")
+                      : active.coverage === "unavailable"
+                        ? t("tooltips.coverageUnavailable")
+                        : undefined
+                  }
+                >
+                  {t(`coverageStatus.${active.coverage}`)}
+                </SeoState>
               ) : null}
               {active.points.some((point) => point.value !== null) ? (
                 <SeoTrendChart

@@ -36,6 +36,7 @@ import {
   voiceDetail,
 } from "../brand-profile";
 import { BusinessMark } from "../business-mark";
+import { CompetitorWatch, type WatchActions } from "../competitor-watch";
 import { MarketingToday } from "../marketing-today";
 import { SubmitButton } from "../submit-button";
 import type { SkipSubscription, StartTopUp } from "../top-up";
@@ -108,7 +109,8 @@ function correctedSection(
 /**
  * Up to six tiles, in the order a founder reads their brand: what they sell,
  * who buys, how they sound, where marketing stands, who they compete with
- * and where they have profiles. Only those Cuso found data for.
+ * and where they have profiles. Only those Cuso found data for, and
+ * Competitors also when the owner can add to the watch list.
  */
 export function brandTiles(
   brain: BrandBrain,
@@ -122,6 +124,8 @@ export function brandTiles(
   visual: BrandVisual | null = null,
   /** The accounts the owner connected for posting: profiles too. */
   connected: CmoOverview["channels"] = [],
+  /** Who Cuso watches, where the owner adds and removes them; without it the tile only shows research. */
+  watch: ReactNode = null,
 ): TileData[] {
   const tiles: TileData[] = [];
   const offers = brain.offers ?? [];
@@ -221,12 +225,16 @@ export function brandTiles(
     });
   }
   const rivals = [...brain.competitors, ...(brain.alternatives ?? [])];
-  if (rivals.length > 0) {
+  if (rivals.length > 0 || watch) {
     tiles.push({
       id: "competitors",
       label: "Competitors",
-      value: `${rivals.length} compared`,
-      detail: short(rivals.map((rival) => rival.name).join(", ")),
+      // Without research the tile names the list, which stays true after an add.
+      value: rivals.length > 0 ? `${rivals.length} compared` : "Who I watch",
+      detail:
+        rivals.length > 0
+          ? short(rivals.map((rival) => rival.name).join(", "))
+          : "Add the ones you know.",
       section: "competition",
       body: (
         <>
@@ -235,7 +243,7 @@ export function brandTiles(
           ) : null}
           {media && media.competitors.length > 0 ? (
             <CompetitorCards brain={brain} media={media} />
-          ) : (
+          ) : rivals.length === 0 ? null : (
             <ul className="ob-list">
               {rivals.map((rival) => (
                 <li key={rival.name}>
@@ -251,6 +259,7 @@ export function brandTiles(
               ))}
             </ul>
           )}
+          {watch}
           <RivalFacts competitors={brain.competitors} />
         </>
       ),
@@ -344,6 +353,8 @@ interface BrandStepProps {
   skip?: SkipSubscription | null;
   /** False in the app, whose page leads itself and shows Cuso in the sidebar. */
   withLead?: boolean;
+  /** The watch list's actions; with them the owner adds competitors on the Competitors tile. */
+  competitors?: WatchActions | null;
 }
 
 /** What Cuso learned, as the founder's brand: a promise, six tiles, a side panel. */
@@ -360,6 +371,7 @@ export function BrandStep({
   subscribe = null,
   skip = null,
   withLead = true,
+  competitors = null,
 }: BrandStepProps) {
   const brain = overview.brandBrain as BrandBrain;
   const profile = brandProfile(brain);
@@ -458,6 +470,7 @@ export function BrandStep({
     overview.brandMedia,
     overview.brandVisual,
     overview.channels,
+    competitors ? <CompetitorWatch actions={competitors} /> : null,
   );
   const claimedFallbackSections = new Set<BrandSectionKey>(
     tiles
@@ -512,6 +525,8 @@ export function BrandStep({
         <div className="ob-lead">
           <CusoScene
             scene="brand"
+            clip={fixing ? "think" : undefined}
+            fallback={fixing ? "thinking" : undefined}
             now={fixing ? "Updating your Brand Brain" : null}
           />
           <h1 className="ob-h1">Here's {site} as I see it.</h1>

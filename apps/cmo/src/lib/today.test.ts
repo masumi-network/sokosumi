@@ -160,6 +160,57 @@ describe("the week", () => {
     );
     expect(waitingLine(cmoOverview({ strategy: null }))).toBeNull();
   });
+
+  it("counts only made posts as written, so it agrees with the month bar", () => {
+    const post = (id: string, format: string) => ({
+      ...cmoStrategy.calendar[0],
+      date: "2026-11-03",
+      id,
+      channel: "youtube",
+      title: id,
+      format,
+      status: "draft" as const,
+      draft: "Words",
+    });
+    const overview = cmoOverview({
+      ...cmoStrategyVersion(new Date("2026-11-02T09:00:00Z")),
+      strategy: {
+        ...cmoStrategy,
+        calendar: [post("made", "short"), post("making", "short")],
+      },
+      media: [
+        { entryId: "made", kind: "video", url: "https://cdn.example/v.mp4" },
+      ],
+      channels: [],
+    });
+    expect(waitingLine(overview)).toBe("1 post waits for YouTube.");
+    expect(
+      monthProgress(monthEntries(overview), new Set(["made"])).written,
+    ).toBe(1);
+  });
+
+  it("leaves a post that didn't go out to its own row, not the waiting count", () => {
+    const post = (id: string, notSent?: string) => ({
+      ...cmoStrategy.calendar[0],
+      date: "2026-11-03",
+      id,
+      channel: "linkedin",
+      title: id,
+      format: "post",
+      status: "draft" as const,
+      draft: "Words",
+      notSent,
+    });
+    const overview = cmoOverview({
+      ...cmoStrategyVersion(new Date("2026-11-02T09:00:00Z")),
+      strategy: {
+        ...cmoStrategy,
+        calendar: [post("waits"), post("failed", "LinkedIn refused it.")],
+      },
+      channels: [],
+    });
+    expect(waitingLine(overview)).toBe("1 post waits for LinkedIn.");
+  });
 });
 
 it("counts the month by where each post stands", () => {
@@ -397,7 +448,7 @@ describe("todayLine", () => {
     );
     expect(line).toMatch(
       new RegExp(
-        `^Something on our side stopped your month at ${made.ready} of ${made.total}\\. We're fixing it, and I try again (tomorrow )?at \\d\\d:\\d\\d\\.$`,
+        `^Your month is delayed at ${made.ready} of ${made.total}\\. Something on our side stopped it; I try again (tomorrow )?at \\d\\d:\\d\\d\\.$`,
       ),
     );
   });
@@ -441,7 +492,7 @@ describe("todayLine", () => {
       "One thing needs you. I'm still planning your month.",
     );
     expect(todayLine(at("stuck"), 2)).toBe(
-      `2 things need you. Your month is paused at ${made.ready} of ${made.total}.`,
+      "2 things need you. Your month continues soon.",
     );
     expect(todayLine(at("blocked"), 1)).toBe(
       "One thing needs you. Your month hasn't started yet.",

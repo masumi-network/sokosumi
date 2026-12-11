@@ -22,3 +22,7 @@ Product code in Web and CMO never calls `useEffect` or `useLayoutEffect` directl
 - **A single total count.** Rejected: an added effect hides behind a removed one elsewhere.
 - **A one-time migration before the rule.** Rejected: 496 call sites block the rule for weeks while new ones keep landing.
 - **Allow effects in any `use-*.ts` file.** Rejected: renaming a file would pass the check.
+
+## Amendment 2026-12-07: Review new effects
+
+The [Effects coding standard](../agents/web-ui.md#effects) asks reviewers to check alternatives and existing primitives before accepting a new effect. Each new effect hook must name its external system in a one-line comment.

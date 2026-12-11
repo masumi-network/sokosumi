@@ -108,11 +108,11 @@ export function SocialAccounts({
             aria-label={t(account ? "disconnect" : "connect", {
               provider: SOCIAL_PROVIDER_NAMES[provider],
             })}
-            onClick={() => {
+            onClick={async () => {
               if (account) {
                 handleDisconnectAccount(account);
               } else {
-                handleConnectAccount(provider);
+                await handleConnectAccount(provider);
               }
             }}
           >
