@@ -107,6 +107,11 @@ vi.mock("@/lib/db/prisma", () => {
       findFirst: async () => scope,
       findMany: async () => [scope],
     },
+    // No sync here has a seo-bot derivation: reads compute it the old way.
+    projectSeoDerivation: {
+      findMany: async () => [],
+      findUnique: async () => null,
+    },
     projectSeoObservation: {
       findUnique: async ({
         where,

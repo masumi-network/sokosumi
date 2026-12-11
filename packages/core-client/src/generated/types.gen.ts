@@ -14863,6 +14863,7 @@ export type ProjectSeoMetric = {
     notes: Array<string>;
     previous?: ProjectSeoPreviousPeriod;
     searchType?: 'web' | 'image' | 'video' | 'news' | 'discover' | 'googleNews';
+    derivedInsight?: SeoDerivedInsight;
 };
 
 export type ProjectSeoPreviousPeriod = {
@@ -14870,6 +14871,24 @@ export type ProjectSeoPreviousPeriod = {
     to: string;
     value: number | null;
 };
+
+export type SeoDerivedInsight = {
+    kind: 'clicks_fell_position_held';
+    previous: {
+        from: string;
+        to: string;
+    };
+    current: {
+        from: string;
+        to: string;
+    };
+    beforeClicks: number;
+    afterClicks: number;
+    beforeImpressions: number;
+    afterImpressions: number;
+    beforePosition: number;
+    afterPosition: number;
+} | null;
 
 export type ProjectSeoSearchQueries = {
     observationId: string;
@@ -16260,6 +16279,80 @@ export type FinalizeSeoConnectionRequest = {
 
 export type DisconnectSeoConnectionResponse = {
     disconnected: true;
+};
+
+export type SeoDerivedClaim = {
+    claimId: string;
+    claimedUntil: Date;
+    input: SeoDerivedSearchConsoleInput;
+};
+
+export type SeoDerivedSearchConsoleInput = {
+    schema: 'sokosumi.seo-derived-input/1';
+    feed: 'search_console';
+    derivationId: string;
+    property: string;
+    from: string;
+    to: string;
+    timeZone: string;
+    searchType?: string;
+    observedAt: string;
+    coverage: 'complete' | 'partial' | 'unavailable';
+    lostData: boolean;
+    rows: Array<{
+        query: string;
+        pageUrl: string;
+        clicks: number;
+        impressions: number;
+        averagePosition: number;
+        [key: string]: unknown;
+    }>;
+    daily?: Array<{
+        date: string;
+        clicks: number | null;
+        impressions: number | null;
+        position: number | null;
+    }>;
+    brandNames?: Array<string>;
+};
+
+export type SeoDerivedClaimRequest = {
+    feeds: Array<string>;
+};
+
+export type SeoDerivedReceipt = {
+    derivationId: string;
+    feed: 'search_console';
+    state: 'derived';
+};
+
+export type SeoDerivedSearchConsoleResult = {
+    schema: 'sokosumi.seo-derived/1';
+    feed: 'search_console';
+    rulesVersion: number;
+    derivationId: string;
+    observedAt: string;
+    minImpressions: number;
+    opportunities: Array<{
+        id: string;
+        aliasIds: Array<string>;
+        kind: 'opportunity';
+        rule: 'snippet_review' | 'striking_distance';
+        pageUrl: string;
+        query: string;
+        position: number;
+        impressions: number;
+        clicks: number;
+        findingIds: Array<string>;
+        title: string;
+        why: string;
+        effort: 'low' | 'medium';
+        expectedEffect: string;
+        edit: null;
+        evidence: Array<string>;
+    }>;
+    insight: SeoDerivedInsight;
+    [key: string]: unknown;
 };
 
 export type SeoImpactClaim = {
@@ -97465,6 +97558,169 @@ export type FinalizeSeoConnectionResponses = {
 };
 
 export type FinalizeSeoConnectionResponse = FinalizeSeoConnectionResponses[keyof FinalizeSeoConnectionResponses];
+
+export type PostSeoDerivedClaimsData = {
+    body: SeoDerivedClaimRequest;
+    path?: never;
+    query?: never;
+    url: '/seo-derived/claims';
+};
+
+export type PostSeoDerivedClaimsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostSeoDerivedClaimsError = PostSeoDerivedClaimsErrors[keyof PostSeoDerivedClaimsErrors];
+
+export type PostSeoDerivedClaimsResponses = {
+    /**
+     * A claim, or null
+     */
+    200: {
+        data: SeoDerivedClaim | null;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostSeoDerivedClaimsResponse = PostSeoDerivedClaimsResponses[keyof PostSeoDerivedClaimsResponses];
+
+export type PostSeoDerivedClaimsByClaimIdResultData = {
+    body: SeoDerivedSearchConsoleResult;
+    path: {
+        claimId: string;
+    };
+    query?: never;
+    url: '/seo-derived/claims/{claimId}/result';
+};
+
+export type PostSeoDerivedClaimsByClaimIdResultErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostSeoDerivedClaimsByClaimIdResultError = PostSeoDerivedClaimsByClaimIdResultErrors[keyof PostSeoDerivedClaimsByClaimIdResultErrors];
+
+export type PostSeoDerivedClaimsByClaimIdResultResponses = {
+    /**
+     * Result saved
+     */
+    200: {
+        data: SeoDerivedReceipt;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostSeoDerivedClaimsByClaimIdResultResponse = PostSeoDerivedClaimsByClaimIdResultResponses[keyof PostSeoDerivedClaimsByClaimIdResultResponses];
 
 export type PostSeoImpactClaimsData = {
     body?: never;

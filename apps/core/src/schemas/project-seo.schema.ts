@@ -73,6 +73,7 @@ import {
   seoCostPlusPriceSchema,
   seoFullAuditLimitsSchema,
 } from "./seo-audit-price.schema";
+import { seoMetricDerivedFields } from "./seo-derived.schema";
 import { seoEditorialKeywordSchema } from "./seo-editorial-keyword.schema";
 import {
   seoContentPlanSchema,
@@ -529,6 +530,7 @@ export const seoMetricSchema = z
     previous: seoPreviousPeriodSchema.optional(),
     /** The Search Console search type. Absent for Google Analytics. */
     searchType: seoSearchTypeSchema.optional(),
+    ...seoMetricDerivedFields,
   })
   .openapi("ProjectSeoMetric");
 export const SEO_KEYWORD_SERIES_ROW_LIMIT = 10_000;
