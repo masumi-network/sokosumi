@@ -59980,6 +59980,55 @@ export const ProjectSeoIndexAssessedPageSchema = {
             },
             maxItems: 20
         },
+        issue: {
+            type: 'object',
+            properties: {
+                code: {
+                    type: 'string',
+                    pattern: '^[a-z][A-Za-z]{1,39}$'
+                },
+                title: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                action: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                severity: {
+                    type: 'string',
+                    enum: [
+                        'critical',
+                        'major',
+                        'minor'
+                    ]
+                },
+                effort: {
+                    type: 'string',
+                    enum: [
+                        'low',
+                        'medium',
+                        'high'
+                    ]
+                },
+                expectedEffect: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 600
+                }
+            },
+            required: [
+                'code',
+                'title',
+                'action',
+                'severity',
+                'effort',
+                'expectedEffect'
+            ],
+            additionalProperties: false
+        },
         taskId: {
             type: 'string'
         },
@@ -85280,6 +85329,55 @@ export const ProjectSeoIndexAssessmentSchema = {
                 maxLength: 2000
             },
             maxItems: 20
+        },
+        issue: {
+            type: 'object',
+            properties: {
+                code: {
+                    type: 'string',
+                    pattern: '^[a-z][A-Za-z]{1,39}$'
+                },
+                title: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                action: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                severity: {
+                    type: 'string',
+                    enum: [
+                        'critical',
+                        'major',
+                        'minor'
+                    ]
+                },
+                effort: {
+                    type: 'string',
+                    enum: [
+                        'low',
+                        'medium',
+                        'high'
+                    ]
+                },
+                expectedEffect: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 600
+                }
+            },
+            required: [
+                'code',
+                'title',
+                'action',
+                'severity',
+                'effort',
+                'expectedEffect'
+            ],
+            additionalProperties: false
         },
         publicEvidenceAvailable: {
             type: 'boolean'

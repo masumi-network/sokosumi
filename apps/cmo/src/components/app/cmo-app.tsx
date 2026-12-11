@@ -59,6 +59,7 @@ import {
 } from "./cards";
 import { MadeInChat } from "./chat-work";
 import type { CompetitorActions } from "./competitors-page";
+import { ConnectAgentDialog } from "./connect-agent-card";
 import { monthSpendSummary } from "./credits-card";
 import type { DraftActions, DraftResult, TikTokSettings } from "./draft-post";
 import { MessageText } from "./message-text";
@@ -713,6 +714,7 @@ export function CmoApp({
   };
 
   const [shareOpen, setShareOpen] = useState(false);
+  const [connectAgentOpen, setConnectAgentOpen] = useState(false);
   const [referral, setReferral] = useState<ReferralInfo | null>(null);
   const [referralLoading, setReferralLoading] = useState(false);
   const [referralError, setReferralError] = useState<string | null>(null);
@@ -760,6 +762,7 @@ export function CmoApp({
           image={image}
           signOut={actions.signOut}
           onShare={openShare}
+          onConnectAgent={() => setConnectAgentOpen(true)}
         />
 
         <main
@@ -1175,6 +1178,12 @@ export function CmoApp({
             error={referralError}
             onRetry={() => void fetchReferral()}
             onClose={() => setShareOpen(false)}
+          />
+        ) : null}
+        {connectAgentOpen ? (
+          <ConnectAgentDialog
+            businessName={overview.businessName}
+            onClose={() => setConnectAgentOpen(false)}
           />
         ) : null}
         {upgrade ? (

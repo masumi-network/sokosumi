@@ -232,8 +232,8 @@ export function liveMonthGeneration(
       title: "Planning your month, topic by topic",
       detail:
         floorTotal > 0
-          ? `Mapping out at least ${floorTotal.toLocaleString("en-US")} posts for your calendar. Posts appear automatically as they are ready.`
-          : "Mapping out your month for your calendar. Posts appear automatically as they are ready.",
+          ? `Mapping out at least ${floorTotal.toLocaleString("en-US")} posts for your calendar. You can close this tab; we'll email you as soon as all your posts are ready.`
+          : "Mapping out your month for your calendar. You can close this tab; we'll email you as soon as all your posts are ready.",
       percent: null,
       countLabel:
         floorTotal > 0
@@ -276,6 +276,10 @@ export function liveMonthGeneration(
       : abandonedPictures > 1
         ? ` · ${abandonedPictures} without pictures`
         : "";
+  const emailDone =
+    upcomingCount > 0
+      ? "and we'll email you once they're done."
+      : "and we'll email you once the whole month is done.";
   const liveSteps =
     pictureTotal > 0
       ? `Words ${writtenCount} of ${total} · Pictures ${production.pictured} of ${pictureTotal}${abandonedNote}`
@@ -291,9 +295,9 @@ export function liveMonthGeneration(
       detail:
         production.state === "starting" && production.written === 0
           ? hasVisuals
-            ? `Starting now: writing every post first, then making visuals and scheduling. Posts appear on Calendar as they are ready.${rollingTail}`
-            : `Starting now: writing every post first, then scheduling them. Posts appear on Calendar as they are ready.${rollingTail}`
-          : `${liveSteps}. Posts appear on Calendar as they are ready.${rollingTail}`,
+            ? `Starting now: writing every post first, then making visuals and scheduling. You can close this tab; we'll email you once all your posts are ready.${rollingTail}`
+            : `Starting now: writing every post first, then scheduling them. You can close this tab; we'll email you once all your posts are ready.${rollingTail}`
+          : `${liveSteps}. Posts appear on Calendar as they are ready, ${emailDone}${rollingTail}`,
       percent: share,
       countLabel,
       ...(parkedNote ? { parkedNote } : {}),
@@ -305,7 +309,7 @@ export function liveMonthGeneration(
     return {
       stage: "media",
       title: "Making visuals and videos",
-      detail: `${liveSteps}. Posts appear on Calendar as each visual finishes.${rollingTail}`,
+      detail: `${liveSteps}. Posts appear on Calendar as each visual finishes, ${emailDone}${rollingTail}`,
       percent: share,
       countLabel,
       ...(parkedNote ? { parkedNote } : {}),
@@ -316,7 +320,7 @@ export function liveMonthGeneration(
   return {
     stage: "scheduling",
     title: "Scheduling your posts",
-    detail: `${readyCount} of ${total} ready${abandonedNote}. Posts are being scheduled on your connected accounts.${rollingTail}`,
+    detail: `${readyCount} of ${total} ready${abandonedNote}. Scheduling on your connected accounts, and we'll email you as soon as everything is ready.${rollingTail}`,
     percent: share,
     countLabel,
     ...(parkedNote ? { parkedNote } : {}),
