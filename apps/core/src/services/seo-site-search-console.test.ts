@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma, ProjectSeoObservation } from "@sokosumi/database";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { withoutApprovedSearchConsole } from "@/helpers/project-seo-public-report";
 import { parsePublicSeoArtifact } from "@/helpers/project-seo-report";
 import type { SeoActor } from "@/schemas/project-seo.schema";
@@ -13,12 +13,18 @@ import {
 } from "@/test-fixtures/project-seo";
 import { indexAuditFindings } from "./project-seo-index-projection";
 import {
+  loadSiteIndexLinkRows,
   readSiteSearchConsole,
   resolveSiteIndexAction,
   SITE_SEARCH_CONSOLE_KIND,
   sameSiteIndexLink,
   siteSearchConsole,
 } from "./seo-site-search-console";
+
+const findMany = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/db/prisma", () => ({
+  default: { projectSeoObservation: { findMany } },
+}));
 
 const PROPERTY = "sc-domain:example.test";
 const LEFT_OUT = "https://example.test/left-out";
@@ -170,10 +176,11 @@ describe("site Search Console sections", () => {
       { propertyId: PROPERTY, connectionVersion: ACCESS.connectionVersion },
       PAGES,
     );
+    // Shares of a query count unapproved pages too, so the section needs both approvals even for seed pages only.
     expect(audited).toEqual({
       indexCoverage: undefined,
       refreshQueue,
-      cannibalization,
+      cannibalization: undefined,
     });
     // Page discovery alone lets the sitemap URL in, but not a property-wide page list.
     const discovery = readSiteSearchConsole(
@@ -188,6 +195,7 @@ describe("site Search Console sections", () => {
     );
     expect(discovery?.indexCoverage).toEqual(indexCoverage);
     expect(discovery?.refreshQueue).toBeUndefined();
+    expect(discovery?.cannibalization).toBeUndefined();
     expect(readSiteSearchConsole(raw, ACCESS, [])).toEqual({
       indexCoverage,
       refreshQueue,
@@ -437,6 +445,49 @@ describe("site index Action Task reuse", () => {
     expect(
       await sameSiteIndexLink(client([]), actor, ACTION_ID, PROPERTY),
     ).toBeNull();
+  });
+});
+
+describe("site index Task link history", () => {
+  const actor = {
+    userId: "user_1",
+    organizationId: null,
+    workspaceId: "ws_1",
+    owner: { kind: "project", id: randomUUID() },
+  } as unknown as SeoActor;
+  it("loads the viewer's read of a linked audit the workspace history left out, and only that", async () => {
+    const shown = audit();
+    const old = audit();
+    const loaded = [privateRow(shown)];
+    const links = [
+      { ...link("t1", "2026-12-01T00:00:00Z"), observationId: shown.id },
+      { ...link("t2", "2026-11-01T00:00:00Z"), observationId: old.id },
+      { ...link("t3", "2026-11-01T00:00:00Z"), actionId: "0:1" },
+    ];
+    findMany.mockReset().mockResolvedValue([]);
+    await loadSiteIndexLinkRows(actor, links as never, loaded, true);
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(findMany.mock.calls[0][0]).toMatchObject({
+      where: {
+        kind: SITE_SEARCH_CONSOLE_KIND,
+        ownerId: "user_1",
+        visibility: "PRIVATE",
+        sourceKey: { in: [`${SITE_SEARCH_CONSOLE_KIND}:${old.id}`] },
+      },
+    });
+    findMany.mockClear();
+    expect(
+      await loadSiteIndexLinkRows(actor, links as never, loaded, false),
+    ).toEqual([]);
+    expect(
+      await loadSiteIndexLinkRows(
+        actor,
+        links.slice(0, 1) as never,
+        loaded,
+        true,
+      ),
+    ).toEqual([]);
+    expect(findMany).not.toHaveBeenCalled();
   });
 });
 

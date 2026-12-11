@@ -6,6 +6,7 @@ import type {
 } from "@sokosumi/database";
 import { jsonInput } from "@/helpers/prisma-json";
 import { reportObject } from "@/helpers/project-seo-public-report";
+import prisma from "@/lib/db/prisma";
 import { gscPropertyCovers } from "@/lib/seo/native-gsc-property";
 import { isAuditPageUrl } from "@/lib/seo/search-console-task-read";
 import type {
@@ -79,8 +80,11 @@ export function readSiteSearchConsole(
     )
       ? parsed.refreshQueue
       : undefined;
+  // A query's total and each page's share count every page of the property, shown or not: both approvals, always.
   const cannibalization =
     parsed.cannibalization &&
+    access.includePageDiscovery === true &&
+    access.includePropertyTotals === true &&
     allowed(
       parsed.cannibalization.queries.flatMap((q) => q.pages.map((p) => p.url)),
       true,
@@ -170,6 +174,43 @@ function samePropertyLink(
   index: { property: string } | undefined,
 ) {
   return linked === undefined || linked === index?.property;
+}
+
+/**
+ * The viewer's own index reads of the audits the site index Action's Tasks came from, when the workspace history did
+ * not load them: without them a Task of another property's audit would read as this property's.
+ */
+export async function loadSiteIndexLinkRows(
+  actor: SeoActor,
+  actionTasks: ProjectSeoActionTask[],
+  loaded: ProjectSeoObservation[],
+  allowed: boolean,
+) {
+  const have = new Set(
+    loaded.flatMap((row) =>
+      row.kind === SITE_SEARCH_CONSOLE_KIND && row.sourceKey
+        ? [row.sourceKey]
+        : [],
+    ),
+  );
+  const missing = [
+    ...new Set(
+      actionTasks
+        .filter((link) => link.actionId.startsWith(SITE_INDEX_ACTION_PREFIX))
+        .map((link) => sourceKey(link.observationId)),
+    ),
+  ].filter((key) => !have.has(key));
+  if (!allowed || !missing.length) return [];
+  return prisma.projectSeoObservation.findMany({
+    where: {
+      ...seoOwnerWhere(actor),
+      kind: SITE_SEARCH_CONSOLE_KIND,
+      source: SOURCE,
+      ownerId: actor.userId,
+      visibility: "PRIVATE",
+      sourceKey: { in: missing },
+    },
+  });
 }
 
 /**
