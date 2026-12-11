@@ -473,6 +473,9 @@ const PLAIN_NOTES = {
   "AC-22": "aiSearchBots",
 } as const;
 type PlainNoteKey = (typeof PLAIN_NOTES)[keyof typeof PLAIN_NOTES];
+/** Every plain-note message key, so a test can check each language has its words. */
+export const PLAIN_NOTE_KEYS: readonly PlainNoteKey[] =
+  Object.values(PLAIN_NOTES);
 /** Notes whose first line counts items ("6 of 23 …"): their heading says that count in words. */
 const SHARE_NOTES = ["cameraFileNames", "brokenLinks"] as const;
 type ShareNoteKey = (typeof SHARE_NOTES)[number];
