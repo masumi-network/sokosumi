@@ -7,7 +7,10 @@ import {
   type SeoIdeaSortKey,
 } from "./seo-keyword-idea-sort";
 import { seoClickGain } from "./seo-keyword-map-model";
-import { MEDIUM_DIFFICULTY_FROM } from "./seo-keyword-recommendations";
+import {
+  MEDIUM_DIFFICULTY_FROM,
+  seoIdeaRecommendation,
+} from "./seo-keyword-recommendations";
 import type { SeoKeywordGroup } from "./seo-keyword-rows-model";
 import { SEO_LIST_PAGE_SIZE } from "./seo-list-model";
 import { normalizeQuery } from "./seo-search-model";
@@ -28,6 +31,7 @@ type Reason =
   | "difficultyUnknown"
   | "competition"
   | "gainUnknown"
+  | "rankUnknown"
   | "noGain"
   | "smallGain";
 export type IdeaAssessment = {
@@ -276,7 +280,22 @@ export function seoIdeaTableView(options: {
   };
 }
 
-/** Recommended: a high chance to convert, low competition, and at least MIN_GAIN_AT_3 more clicks at #3, or active seasonal. */
+// Legacy: reports from before seo-bot recommendation (masumi-network/seo-bot#677). Remove when no shown report predates it.
+function legacyIdeaReason(idea: SeoKeywordGroup, gain3: number | null): Reason {
+  if (!idea.conversion) return "needsAssessment";
+  if (idea.conversion !== "high") return idea.conversion;
+  if (idea.difficulty === null) return "difficultyUnknown";
+  if (idea.difficulty >= MEDIUM_DIFFICULTY_FROM) return "competition";
+  if (gain3 === null) return "gainUnknown";
+  if (gain3 === 0) return "noGain";
+  if (gain3 < MIN_GAIN_AT_3) return "smallGain";
+  return "priority";
+}
+
+/**
+ * The SEO bot's decision on each idea ("recommended" shows as "priority"), or active seasonal. Recommended: a high
+ * chance to convert, low competition, and at least MIN_GAIN_AT_3 more clicks at #3.
+ */
 export function assessKeywordIdeas(
   ideas: SeoKeywordGroup[],
   seasonalKeywords?: ReadonlySet<string>,
@@ -289,17 +308,15 @@ export function assessKeywordIdeas(
     const isSeasonal = Boolean(
       seasonalKeywords?.has(normalizeQuery(idea.lead.keyword)),
     );
-    let reason: Reason = "priority";
-    if (!isSeasonal) {
-      if (!idea.conversion) reason = "needsAssessment";
-      else if (idea.conversion !== "high") reason = idea.conversion;
-      else if (idea.difficulty === null) reason = "difficultyUnknown";
-      else if (idea.difficulty >= MEDIUM_DIFFICULTY_FROM)
-        reason = "competition";
-      else if (gain3 === null) reason = "gainUnknown";
-      else if (gain3 === 0) reason = "noGain";
-      else if (gain3 < MIN_GAIN_AT_3) reason = "smallGain";
-    }
+    const decided = seoIdeaRecommendation(idea);
+    // Active seasonal stays "priority" until the SEO bot sends the seasonal decision.
+    const reason: Reason = isSeasonal
+      ? "priority"
+      : decided
+        ? decided.reason === "recommended"
+          ? "priority"
+          : decided.reason
+        : legacyIdeaReason(idea, gain3);
     assessments.set(idea.lead.id, { reason, extra, gain3, order });
   }
   return assessments;

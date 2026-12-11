@@ -14634,6 +14634,14 @@ export type ProjectSeoKeyword = {
         };
     };
     ideaRank?: number | null;
+    recommendation?: {
+        recommended: boolean;
+        reason: 'recommended' | 'needsAssessment' | 'medium' | 'low' | 'difficultyUnknown' | 'competition' | 'gainUnknown' | 'rankUnknown' | 'noGain' | 'smallGain';
+    };
+    contentPlan?: {
+        gap: boolean;
+        related: Array<string>;
+    };
     difficulty: number | null;
     clicks: {
         now: number;

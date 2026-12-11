@@ -59139,6 +59139,53 @@ export const ProjectSeoKeywordSchema = {
             minimum: 1,
             maximum: 50
         },
+        recommendation: {
+            type: 'object',
+            properties: {
+                recommended: {
+                    type: 'boolean'
+                },
+                reason: {
+                    type: 'string',
+                    enum: [
+                        'recommended',
+                        'needsAssessment',
+                        'medium',
+                        'low',
+                        'difficultyUnknown',
+                        'competition',
+                        'gainUnknown',
+                        'rankUnknown',
+                        'noGain',
+                        'smallGain'
+                    ]
+                }
+            },
+            required: [
+                'recommended',
+                'reason'
+            ]
+        },
+        contentPlan: {
+            type: 'object',
+            properties: {
+                gap: {
+                    type: 'boolean'
+                },
+                related: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 20000
+                    },
+                    maxItems: 2
+                }
+            },
+            required: [
+                'gap',
+                'related'
+            ]
+        },
         difficulty: {
             type: [
                 'number',

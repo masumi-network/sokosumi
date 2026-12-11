@@ -15588,6 +15588,7 @@
           "difficultyUnknown": "Die Schwierigkeit wurde noch nicht gemessen.",
           "competition": "Die Konkurrenz ist für eine Empfehlung zu stark.",
           "gainUnknown": "Für Platz 3 fehlt eine Klickschätzung.",
+          "rankUnknown": "Die aktuelle Position ist nicht bekannt, daher ist auch der Zugewinn auf Platz 3 unbekannt.",
           "noGain": "Platz 3 verspricht keine zusätzlichen Klicks.",
           "smallGain": "Platz 3 brächte weniger als {min, number} zusätzliche Klicks pro Monat.",
           "gainCondition": "Die Schätzung setzt voraus, dass die Seite den angegebenen Platz erreicht.",
