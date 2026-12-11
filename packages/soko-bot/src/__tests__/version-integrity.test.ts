@@ -132,6 +132,7 @@ describe("version integrity", () => {
       "v41",
       "v42",
       "v43",
+      "v44",
       "cmo-v29",
       "cmo-v30",
       "cmo-v31",

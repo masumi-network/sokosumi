@@ -311,6 +311,11 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
     preloadOn: ["mail", "schedule"],
     requiresTools: ["search_inbox", "read_email", "update_emails"],
   },
+  // v44
+  "web-research": {
+    useWhen:
+      "researching a person, company or topic, a page that will not open, or the web leaving a gap: when and how to buy paid x402 data.",
+  },
   "context-on-demand": {
     useWhen:
       "every turn: what your context packet shows, its map, and how to read the rest.",

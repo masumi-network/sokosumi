@@ -731,19 +731,30 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
               },
             },
           });
-          const { x402EnrichNote, withX402ResearchNote } = await import(
-            "./x402-lookup-first"
-          );
+          const { x402EnrichNote, x402FallbackNote, withX402ResearchNote } =
+            await import("./x402-lookup-first");
           await webRead("web-1");
           // Not a research request: no note.
           expect(await x402EnrichNote(turnId)).toBeNull();
+          // A failed read gets the fallback note on any owner turn.
+          expect(
+            await x402FallbackNote(
+              turnId,
+              "The page did not load (status 403).",
+            ),
+          ).toMatch(
+            /^The page did not load \(status 403\)\. You have paid data access/,
+          );
 
           await loaded.prisma.sokoBotTurn.update({
             where: { id: turnId },
             data: { userMessage: "please research andreas osberghaus" },
           });
           const first = await x402EnrichNote(turnId);
-          expect(first).toContain("also make one paid x402 lookup");
+          expect(first).toContain("also make one paid lookup");
+          expect(first).toContain("does not block the paid call");
+          // The skill is named only to a version that carries it.
+          expect(first).not.toContain("web-research");
           expect(first).toContain(bot.agentId);
           expect(first).toContain("/api/people/enrich");
 
@@ -754,6 +765,13 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
           // The seller's description only on a web read, never up front.
           expect(first).toContain("Enrich a person's LinkedIn profile");
           expect(asked).not.toContain("Enrich a person's LinkedIn profile");
+          await loaded.prisma.sokoBotTurn.update({
+            where: { id: turnId },
+            data: { versionId: "v44" },
+          });
+          expect(await withX402ResearchNote(turnId, "asked")).toContain(
+            "Read the skill `web-research`",
+          );
 
           // Only the owner's new words count, not the chat before them.
           await loaded.prisma.sokoBotTurn.update({
@@ -788,6 +806,7 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
             },
           });
           expect(await x402EnrichNote(turnId)).toBeNull();
+          expect(await x402FallbackNote(turnId, "failed")).toBeNull();
 
           // Without call_x402_resource granted, nothing to point to.
           await loaded.prisma.sokoBotToolCall.deleteMany({
@@ -798,6 +817,7 @@ describe.runIf(enabled)("Soko Bot call_x402_resource (PostgreSQL)", () => {
             data: { capabilityNames: ["web_search"] },
           });
           expect(await x402EnrichNote(turnId)).toBeNull();
+          expect(await x402FallbackNote(turnId, "failed")).toBeNull();
         } finally {
           await loaded.prisma.sokoBotToolCall.deleteMany({ where: { turnId } });
           await bot.cleanup();
