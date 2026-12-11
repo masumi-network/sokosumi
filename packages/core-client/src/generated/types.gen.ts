@@ -5856,6 +5856,10 @@ export type CreateDriveFileUploadSessionRequest = {
      * Optional project ID in the active workspace to link this file to on finalize
      */
     projectId?: string;
+    /**
+     * Optional Task in the active workspace this file was saved from, for example a Task result saved as a Document. The caller must be able to read the Task. Stored as the file's `sourceTaskId`.
+     */
+    sourceTaskId?: string;
 };
 
 export type DriveGoogleSheet = {

@@ -1554,6 +1554,227 @@ export const CMO_POST_FORMATS: readonly CmoPostFormatBlueprint[] = [
   },
 ];
 
+export type CmoHookOpenerCategory =
+  | "truths"
+  | "lessons"
+  | "opinions"
+  | "patterns"
+  | "skills"
+  | "reminders";
+
+export interface CmoHookOpener {
+  id: string;
+  category: CmoHookOpenerCategory;
+  opener: string;
+  voices: "all" | readonly CmoVoiceProfile[];
+  channels: readonly CmoPostFormatChannel[];
+}
+
+const HOOK_OPENER_CHANNELS: readonly CmoPostFormatChannel[] = ["x", "linkedin"];
+
+/**
+ * Curated, brand-safe first-words opening hooks for X and LinkedIn feed posts.
+ * Zero fake-age/fake-mentor traps, zero bro-etry spam, and voice-profile gated
+ * so formal brands only draw sober editorial openers.
+ */
+export const CMO_HOOK_OPENERS: readonly CmoHookOpener[] = [
+  // Patterns
+  {
+    id: "hook-001",
+    category: "patterns",
+    opener: "A pattern we've noticed:",
+    voices: "all",
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-002",
+    category: "patterns",
+    opener: "Observation:",
+    voices: "all",
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-003",
+    category: "patterns",
+    opener: "One of the quickest ways to lose a buyer:",
+    voices: "all",
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-004",
+    category: "patterns",
+    opener: "The sharpest teams have this in common:",
+    voices: "all",
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-005",
+    category: "patterns",
+    opener: "What most teams miss:",
+    voices: "all",
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-006",
+    category: "patterns",
+    opener: "Underrated sign of a strong team:",
+    voices: "all",
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  // Truths
+  {
+    id: "hook-007",
+    category: "truths",
+    opener: "Hard truth:",
+    voices: ["bold", "balanced"],
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-008",
+    category: "truths",
+    opener: "Underrated truth:",
+    voices: ["bold", "balanced"],
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-009",
+    category: "truths",
+    opener: "No one tells you this when you start:",
+    voices: ["bold", "balanced"],
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-010",
+    category: "truths",
+    opener: "The uncomfortable truth:",
+    voices: ["bold", "balanced"],
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-011",
+    category: "truths",
+    opener: "Truth most teams learn the hard way:",
+    voices: ["bold", "balanced"],
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  // Lessons
+  {
+    id: "hook-012",
+    category: "lessons",
+    opener: "The expensive way to learn this:",
+    voices: ["bold", "balanced"],
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-013",
+    category: "lessons",
+    opener: "One thing we've learned:",
+    voices: "all",
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-014",
+    category: "lessons",
+    opener: "What actually works:",
+    voices: "all",
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-015",
+    category: "lessons",
+    opener: "A lesson worth learning early:",
+    voices: "all",
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  // Opinions (bold and balanced voices only)
+  {
+    id: "hook-016",
+    category: "opinions",
+    opener: "Hot take:",
+    voices: ["bold", "balanced"],
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-017",
+    category: "opinions",
+    opener: "A hill we'll die on:",
+    voices: ["bold", "balanced"],
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-018",
+    category: "opinions",
+    opener: "Strong opinion:",
+    voices: ["bold", "balanced"],
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-019",
+    category: "opinions",
+    opener: "The future belongs to teams who",
+    voices: ["bold", "balanced"],
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-020",
+    category: "opinions",
+    opener: "Most advice gets this backwards:",
+    voices: ["bold", "balanced"],
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  // Skills
+  {
+    id: "hook-021",
+    category: "skills",
+    opener: "A lost skill:",
+    voices: "all",
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-022",
+    category: "skills",
+    opener: "Underrated skill:",
+    voices: "all",
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-023",
+    category: "skills",
+    opener: "One of the most overlooked skills:",
+    voices: "all",
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-024",
+    category: "skills",
+    opener: "How to actually get ahead:",
+    voices: ["bold", "balanced"],
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  // Reminders
+  {
+    id: "hook-025",
+    category: "reminders",
+    opener: "Reminder:",
+    voices: "all",
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-026",
+    category: "reminders",
+    opener: "Quick reality check:",
+    voices: ["bold", "balanced"],
+    channels: HOOK_OPENER_CHANNELS,
+  },
+  {
+    id: "hook-027",
+    category: "reminders",
+    opener: "Worth remembering:",
+    voices: "all",
+    channels: HOOK_OPENER_CHANNELS,
+  },
+];
+
 function fnv1a32(input: string): number {
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i += 1) {
@@ -1614,10 +1835,31 @@ function normalizeApproach(
 }
 
 function voiceAllowed(
-  blueprint: CmoPostFormatBlueprint,
+  item: { voices: "all" | readonly CmoVoiceProfile[] },
   voiceProfile: CmoVoiceProfile,
 ): boolean {
-  return blueprint.voices === "all" || blueprint.voices.includes(voiceProfile);
+  return item.voices === "all" || item.voices.includes(voiceProfile);
+}
+
+function createSeededRand(seedKey: string): () => number {
+  let state = fnv1a32(seedKey);
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffleWithRand<T>(values: readonly T[], rand: () => number): T[] {
+  const copy = [...values];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    const tmp = copy[i]!;
+    copy[i] = copy[j]!;
+    copy[j] = tmp;
+  }
+  return copy;
 }
 
 /**
@@ -1654,13 +1896,7 @@ export function assignCmoPostFormats<
   if (items.length === 0) return result;
 
   const voiceProfile = options?.voiceProfile ?? "balanced";
-  let state = fnv1a32(options?.seedKey ?? "cmo-post-formats-v1");
-  const rand = () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+  const rand = createSeededRand(options?.seedKey ?? "cmo-post-formats-v1");
 
   const usedByChannel = new Map<string, Set<string>>();
   const usedGlobal = new Set<string>();
@@ -1770,6 +2006,190 @@ export function assignCmoPostFormats<
   return result;
 }
 
+const HOOK_OPENER_TARGET_RATE = 0.25;
+
+const NON_HOOK_OPENER_FORMATS = new Set([
+  "article",
+  "newsletter",
+  "blog",
+  "issue",
+  "video",
+  "wide_video",
+  "feed_video",
+  "reel",
+  "short",
+  "talking_video",
+  "talking-video",
+  "story",
+  "thread",
+]);
+
+const EXCLUDED_HOOK_OPENER_CATEGORIES = new Set<
+  CmoPostFormatBlueprint["category"]
+>(["humor", "qa", "micro"]);
+
+const EXCLUDED_HOOK_OPENER_SHAPES = new Set<CmoPostFormatShape>([
+  "qa",
+  "labeled-pair",
+  "one-liner",
+  "two-line",
+  "question",
+]);
+
+function isHookOpenerEligible(
+  item: {
+    id: string;
+    channel: string;
+    approach?: string | null;
+    angle?: string | null;
+    format?: string | null;
+    videoOf?: string | null;
+  },
+  blueprint: CmoPostFormatBlueprint | undefined,
+): boolean {
+  if (item.videoOf) return false;
+  const channel = normalizeChannel(item.channel);
+  if (channel !== "x" && channel !== "linkedin") return false;
+  const fmt = item.format?.trim().toLowerCase() ?? "";
+  if (NON_HOOK_OPENER_FORMATS.has(fmt)) return false;
+  const rawApproach = item.approach?.trim().toLowerCase() ?? "";
+  const rawAngle = item.angle?.trim().toLowerCase() ?? "";
+  if (
+    rawApproach === "promotional" ||
+    rawApproach === "entertainment" ||
+    rawAngle === "industry_humor"
+  ) {
+    return false;
+  }
+  if (blueprint) {
+    if (blueprint.length === "micro") return false;
+    if (EXCLUDED_HOOK_OPENER_CATEGORIES.has(blueprint.category)) return false;
+    if (EXCLUDED_HOOK_OPENER_SHAPES.has(blueprint.shape)) return false;
+  }
+  return true;
+}
+
+/**
+ * Deterministically assigns curated opening hooks from `CMO_HOOK_OPENERS` to
+ * ~25% of eligible X and LinkedIn feed posts across a month.
+ *
+ * Guarantees:
+ * - Zero duplicate openers across the entire month/batch.
+ * - Never assigns opening hooks to two consecutive posts on the same channel.
+ * - Respects `voiceProfile` so formal brands only draw sober openers.
+ * - Skips promotional hard-sell slots, humor/Q&A/micro/labeled-pair formats,
+ *   and non-feed formats (videos, stories, threads, articles, newsletters).
+ */
+export function assignCmoHookOpeners<
+  T extends {
+    id: string;
+    channel: string;
+    approach?: string | null;
+    angle?: string | null;
+    date: string;
+    time?: string | null;
+    format?: string | null;
+    videoOf?: string | null;
+  },
+>(
+  items: readonly T[],
+  options?: {
+    voiceProfile?: CmoVoiceProfile;
+    seedKey?: string;
+    formatsById?: ReadonlyMap<string, CmoPostFormatBlueprint>;
+  },
+): Map<string, CmoHookOpener> {
+  const result = new Map<string, CmoHookOpener>();
+  if (items.length === 0) return result;
+
+  const voiceProfile = options?.voiceProfile ?? "balanced";
+  const rand = createSeededRand(
+    `${options?.seedKey ?? "cmo-hook-openers-v1"}::hook-openers`,
+  );
+
+  const ordered = [...items].sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      (a.time ?? "").localeCompare(b.time ?? "") ||
+      a.id.localeCompare(b.id),
+  );
+
+  const byChannel = new Map<CmoPostFormatChannel, T[]>();
+  for (const item of ordered) {
+    const channel = normalizeChannel(item.channel);
+    if (channel !== "x" && channel !== "linkedin") continue;
+    const list = byChannel.get(channel) ?? [];
+    list.push(item);
+    byChannel.set(channel, list);
+  }
+
+  // Step 1: pick ~25% of eligible posts per channel with no adjacent channel slots.
+  const selectedIds = new Set<string>();
+  for (const channel of HOOK_OPENER_CHANNELS) {
+    const channelItems = byChannel.get(channel);
+    if (!channelItems || channelItems.length === 0) continue;
+
+    const eligibleIndices: number[] = [];
+    for (let i = 0; i < channelItems.length; i += 1) {
+      const item = channelItems[i]!;
+      const blueprint = options?.formatsById?.get(item.id);
+      if (isHookOpenerEligible(item, blueprint)) {
+        eligibleIndices.push(i);
+      }
+    }
+    if (eligibleIndices.length === 0) continue;
+
+    const target = Math.round(eligibleIndices.length * HOOK_OPENER_TARGET_RATE);
+    if (target <= 0) continue;
+
+    const chosenIndices = new Set<number>();
+    for (const idx of shuffleWithRand(eligibleIndices, rand)) {
+      if (chosenIndices.size >= target) break;
+      if (chosenIndices.has(idx - 1) || chosenIndices.has(idx + 1)) continue;
+      chosenIndices.add(idx);
+    }
+    for (const idx of chosenIndices) {
+      selectedIds.add(channelItems[idx]!.id);
+    }
+  }
+
+  // Step 2: assign unique openers in chronological order across the month.
+  const usedGlobal = new Set<string>();
+  const lastCategoryByChannel = new Map<
+    CmoPostFormatChannel,
+    CmoHookOpenerCategory
+  >();
+
+  for (const item of ordered) {
+    if (!selectedIds.has(item.id)) continue;
+    const channel = normalizeChannel(item.channel);
+    if (channel !== "x" && channel !== "linkedin") continue;
+    const approach = normalizeApproach(item.approach);
+
+    const eligibleOpeners = CMO_HOOK_OPENERS.filter(
+      (opener) =>
+        !usedGlobal.has(opener.id) &&
+        opener.channels.includes(channel) &&
+        voiceAllowed(opener, voiceProfile) &&
+        !(approach === "social-proof" && opener.category === "opinions"),
+    );
+    if (eligibleOpeners.length === 0) continue;
+
+    const lastCat = lastCategoryByChannel.get(channel);
+    const variedCategory = eligibleOpeners.filter(
+      (opener) => opener.category !== lastCat,
+    );
+    const pool = variedCategory.length > 0 ? variedCategory : eligibleOpeners;
+    const picked = pool[Math.floor(rand() * pool.length)]!;
+
+    result.set(item.id, picked);
+    usedGlobal.add(picked.id);
+    lastCategoryByChannel.set(channel, picked.category);
+  }
+
+  return result;
+}
+
 /** Concise one-line format directive for Step 3B calendar planning or Step 5A/5B prompts. */
 export function formatBlueprintDirective(
   blueprint: CmoPostFormatBlueprint,
@@ -1777,6 +2197,7 @@ export function formatBlueprintDirective(
     channel?: string;
     approach?: string | null;
     hasOfferLink?: boolean;
+    hookOpener?: CmoHookOpener;
   },
 ): string {
   const isEducational =
@@ -1787,6 +2208,11 @@ export function formatBlueprintDirective(
     `Topic comes strictly from the piece brief; apply ONLY this structure: ${blueprint.recipe}`,
     `Ending: ${blueprint.ending}`,
   ];
+  if (options?.hookOpener) {
+    parts.push(
+      `Opening hook: Start the post directly with "${options.hookOpener.opener}" (or its natural equivalent in the post's language) and follow immediately with the concrete point. Never repeat or stack another label after it.`,
+    );
+  }
   if (isEducational && !options?.hasOfferLink) {
     parts.push(
       "Educational purity: standalone audience/industry insight with ZERO brand, product, pricing, or waitlist pitch.",

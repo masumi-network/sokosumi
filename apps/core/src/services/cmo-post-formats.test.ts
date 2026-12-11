@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { bannedCopyProblems } from "@/lib/social-post-writing";
 import {
+  assignCmoHookOpeners,
   assignCmoPostFormats,
+  CMO_HOOK_OPENERS,
   CMO_POST_FORMATS,
   formatBlueprintDirective,
 } from "./cmo-post-formats";
@@ -215,5 +218,284 @@ describe("cmo-post-formats", () => {
     });
     expect(formalAssigned.get("humor-x")?.category).not.toBe("humor");
     expect(formalAssigned.get("ent-li")?.category).not.toBe("humor");
+  });
+
+  it("curates brand-safe, non-repetitive opening hooks free of banned traps and em dashes", () => {
+    expect(CMO_HOOK_OPENERS).toHaveLength(27);
+
+    const categories = new Set(CMO_HOOK_OPENERS.map((h) => h.category));
+    expect(categories).toEqual(
+      new Set([
+        "patterns",
+        "truths",
+        "lessons",
+        "opinions",
+        "skills",
+        "reminders",
+      ]),
+    );
+
+    const ids = new Set(CMO_HOOK_OPENERS.map((h) => h.id));
+    const texts = new Set(
+      CMO_HOOK_OPENERS.map((h) => h.opener.trim().toLowerCase()),
+    );
+    expect(ids.size).toBe(CMO_HOOK_OPENERS.length);
+    expect(texts.size).toBe(CMO_HOOK_OPENERS.length);
+
+    const forbiddenRe =
+      /(\bi'm\s+\d+|younger self|mentor once told|said something that hit me|life hack|life cheat code|beat 99%|friendly reminder|don't know who needs to hear this|never forget this|note to self|question of the day|everyone in this space needs to hear this|took (?:way )?too long to|[\u2014\u2013])/i;
+    const brandLeakRe =
+      /\b(cmo\.xyz|cuso|nmkr|sokosumi|brand brain|jev|cardano)\b/i;
+
+    for (const hook of CMO_HOOK_OPENERS) {
+      expect(hook.opener.trim().length).toBeGreaterThan(5);
+      expect(hook.channels.length).toBeGreaterThan(0);
+      expect(forbiddenRe.test(hook.opener)).toBe(false);
+      expect(brandLeakRe.test(hook.opener)).toBe(false);
+      expect(
+        bannedCopyProblems(`${hook.opener} Buyers notice broken checkouts.`),
+      ).toEqual([]);
+      if (hook.category === "opinions") {
+        expect(hook.voices).not.toBe("all");
+        expect(hook.voices.includes("formal")).toBe(false);
+      }
+    }
+  });
+
+  it("assigns opening hooks to ~25% of eligible X/LinkedIn posts with zero repeats and no back-to-back slots", () => {
+    const slots = [
+      ...Array.from({ length: 24 }, (_, i) => ({
+        id: `x-${i + 1}`,
+        channel: "x",
+        approach: i % 3 === 0 ? "product-led" : "educational",
+        date: `2026-12-${String(i + 1).padStart(2, "0")}`,
+        time: "09:00",
+        format: "post",
+      })),
+      ...Array.from({ length: 16 }, (_, i) => ({
+        id: `li-${i + 1}`,
+        channel: "linkedin",
+        approach: i % 2 === 0 ? "educational" : "product-led",
+        date: `2026-12-${String(i + 1).padStart(2, "0")}`,
+        time: "11:00",
+        format: "post",
+      })),
+    ];
+
+    for (const seedKey of ["seed-a", "seed-b", "seed-c"]) {
+      const assigned = assignCmoHookOpeners(slots, {
+        voiceProfile: "balanced",
+        seedKey,
+      });
+
+      // ~25% of 40 eligible slots = 10 openers (6 on X + 4 on LinkedIn).
+      expect(assigned.size).toBeGreaterThanOrEqual(8);
+      expect(assigned.size).toBeLessThanOrEqual(12);
+
+      // Zero duplicate openers across the entire month.
+      const usedIds = [...assigned.values()].map((h) => h.id);
+      expect(new Set(usedIds).size).toBe(usedIds.length);
+
+      // Never back-to-back on the same channel.
+      for (const channel of ["x", "linkedin"]) {
+        const ordered = slots.filter((s) => s.channel === channel);
+        for (let i = 1; i < ordered.length; i += 1) {
+          const prevHas = assigned.has(ordered[i - 1]!.id);
+          const currHas = assigned.has(ordered[i]!.id);
+          expect(prevHas && currHas).toBe(false);
+        }
+      }
+    }
+
+    // Deterministic for the same seedKey.
+    const first = assignCmoHookOpeners(slots, {
+      voiceProfile: "balanced",
+      seedKey: "deterministic-run",
+    });
+    const second = assignCmoHookOpeners(slots, {
+      voiceProfile: "balanced",
+      seedKey: "deterministic-run",
+    });
+    expect([...first.entries()].map(([k, v]) => [k, v.id])).toEqual(
+      [...second.entries()].map(([k, v]) => [k, v.id]),
+    );
+  });
+
+  it("never repeats openers even when a large formal month exceeds the formal pool size", () => {
+    const slots = Array.from({ length: 120 }, (_, i) => ({
+      id: `slot-${i + 1}`,
+      channel: i % 2 === 0 ? "x" : "linkedin",
+      approach: "educational",
+      date: `2026-12-${String((i % 28) + 1).padStart(2, "0")}`,
+      time: `${String(8 + Math.floor(i / 28)).padStart(2, "0")}:00`,
+      format: "post",
+    }));
+
+    const assigned = assignCmoHookOpeners(slots, {
+      voiceProfile: "formal",
+      seedKey: "large-formal-month",
+    });
+
+    const formalPool = CMO_HOOK_OPENERS.filter(
+      (h) => h.voices === "all" || h.voices.includes("formal"),
+    );
+    expect(assigned.size).toBeLessThanOrEqual(formalPool.length);
+
+    const usedIds = [...assigned.values()].map((h) => h.id);
+    expect(new Set(usedIds).size).toBe(usedIds.length);
+
+    for (const opener of assigned.values()) {
+      expect(opener.voices === "all" || opener.voices.includes("formal")).toBe(
+        true,
+      );
+      expect(opener.category).not.toBe("opinions");
+      expect(opener.opener).not.toBe("Hot take:");
+      expect(opener.opener).not.toBe("A hill we'll die on:");
+    }
+  });
+
+  it("skips excluded blueprint categories, shapes, channels, promotional slots, and non-feed formats", () => {
+    const fmt003 = CMO_POST_FORMATS.find((f) => f.id === "fmt-003")!;
+    const fmtHumor = CMO_POST_FORMATS.find((f) => f.category === "humor")!;
+    const fmtQa = CMO_POST_FORMATS.find((f) => f.category === "qa")!;
+    const fmtLabeled = CMO_POST_FORMATS.find(
+      (f) => f.shape === "labeled-pair",
+    )!;
+    const fmtEligible = CMO_POST_FORMATS.find(
+      (f) => f.category === "scene" && f.shape === "prose",
+    )!;
+
+    const ineligibleSlots = [
+      {
+        id: "micro-fmt-003",
+        channel: "x",
+        approach: "educational",
+        date: "2026-12-01",
+        format: "post",
+        bp: fmt003,
+      },
+      {
+        id: "humor-bp",
+        channel: "x",
+        approach: "educational",
+        date: "2026-12-02",
+        format: "post",
+        bp: fmtHumor,
+      },
+      {
+        id: "qa-bp",
+        channel: "linkedin",
+        approach: "product-led",
+        date: "2026-12-03",
+        format: "post",
+        bp: fmtQa,
+      },
+      {
+        id: "labeled-bp",
+        channel: "linkedin",
+        approach: "educational",
+        date: "2026-12-04",
+        format: "post",
+        bp: fmtLabeled,
+      },
+      {
+        id: "promo-slot",
+        channel: "x",
+        approach: "promotional",
+        date: "2026-12-05",
+        format: "post",
+        bp: fmtEligible,
+      },
+      {
+        id: "humor-angle",
+        channel: "x",
+        approach: "educational",
+        angle: "industry_humor",
+        date: "2026-12-06",
+        format: "post",
+        bp: fmtEligible,
+      },
+      {
+        id: "video-slot",
+        channel: "linkedin",
+        approach: "educational",
+        date: "2026-12-07",
+        format: "video",
+        bp: fmtEligible,
+      },
+      {
+        id: "thread-slot",
+        channel: "x",
+        approach: "educational",
+        date: "2026-12-08",
+        format: "thread",
+        bp: fmtEligible,
+      },
+      {
+        id: "story-slot",
+        channel: "x",
+        approach: "educational",
+        date: "2026-12-09",
+        format: "story",
+        bp: fmtEligible,
+      },
+      {
+        id: "ig-slot",
+        channel: "instagram",
+        approach: "educational",
+        date: "2026-12-10",
+        format: "post",
+        bp: fmtEligible,
+      },
+      {
+        id: "fb-slot",
+        channel: "facebook",
+        approach: "educational",
+        date: "2026-12-11",
+        format: "post",
+        bp: fmtEligible,
+      },
+      {
+        id: "video-of-slot",
+        channel: "linkedin",
+        approach: "educational",
+        date: "2026-12-12",
+        format: "post",
+        videoOf: "parent-video-1",
+        bp: fmtEligible,
+      },
+    ];
+
+    const formatsById = new Map(ineligibleSlots.map((s) => [s.id, s.bp]));
+    const assigned = assignCmoHookOpeners(ineligibleSlots, {
+      voiceProfile: "bold",
+      seedKey: "exclusion-check",
+      formatsById,
+    });
+    expect(assigned.size).toBe(0);
+  });
+
+  it("includes opening hook guidance in formatBlueprintDirective without em dashes when provided", () => {
+    const bp = CMO_POST_FORMATS.find((f) => f.category === "scene")!;
+    const hook = CMO_HOOK_OPENERS[0]!;
+
+    const withoutHook = formatBlueprintDirective(bp, {
+      channel: "linkedin",
+      approach: "educational",
+      hasOfferLink: false,
+    });
+    expect(withoutHook).not.toContain("Opening hook:");
+
+    const withHook = formatBlueprintDirective(bp, {
+      channel: "linkedin",
+      approach: "educational",
+      hasOfferLink: false,
+      hookOpener: hook,
+    });
+    expect(withHook).toContain(
+      `Opening hook: Start the post directly with "${hook.opener}"`,
+    );
+    expect(withHook).toContain("Never repeat or stack another label after it.");
+    expect(withHook).not.toMatch(/[\u2014\u2013]/);
   });
 });
