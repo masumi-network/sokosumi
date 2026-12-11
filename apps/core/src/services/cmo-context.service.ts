@@ -679,7 +679,8 @@ export function fitCmoMarketingContext(
   // project over budget, and the whole packet then failed every strategy
   // request (SOKOSUMI-CORE-5Y). The largest part goes until it fits.
   while (Buffer.byteLength(JSON.stringify(fitted)) > budget) {
-    const next = shedLargestPart(fitted);
+    // `organizer` picks the turn's tools; callers add it after, but keep it.
+    const next = shedLargestPart(fitted, ["organizer"]);
     if (!next) break;
     fitted = next.context as MarketingContext;
     lastResortShed = [...lastResortShed, next.shed];

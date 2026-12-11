@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNetworkScope } from "@/lib/db/network-scope";
+import { expectCoreLog } from "@/test/core-log";
 
 const {
   agentCountMock,
@@ -507,6 +508,10 @@ describe("ContextPacketBuilder", () => {
   it("fits Cuso's oversized marketing context instead of failing the turn (SOKOSUMI-CORE-5Y)", async () => {
     // A strategy request for one project failed every time: its marketing
     // context alone was past the packet's hard limit, and nothing shrank it.
+    const shedLogs = expectCoreLog(
+      "warn",
+      "Soko Bot packet shed Cuso's marketing context to fit",
+    );
     loadCmoMarketingContextMock.mockResolvedValue({
       brandBrain: { summary: "A shop", voice: "v".repeat(30_000) },
       strategy: {
@@ -531,6 +536,10 @@ describe("ContextPacketBuilder", () => {
     });
     // Only the largest part had to go: the voice still fits.
     expect(marketing.storedNotShown).toEqual(["strategy.goals"]);
+    expect(shedLogs[0]?.event).toMatchObject({
+      operation: "soko_bot_packet_marketing_shed",
+      shedSections: "strategy.goals",
+    });
     expect(marketing.brandBrain).toEqual({
       summary: "A shop",
       voice: "v".repeat(30_000),

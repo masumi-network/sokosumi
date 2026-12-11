@@ -34,6 +34,7 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { globalCoworkersFor } from "@/lib/evals/eval-guard";
+import { recordCoreWarning } from "@/lib/evlog";
 import { buildSokoBotReaderJobVisibilitySql } from "@/lib/soko-bot/job-visibility";
 import {
   compactBrandBrain,
@@ -971,6 +972,7 @@ function fitPacketToBudget(
   );
   if (map) packetWithoutHash.map = map(packetWithoutHash);
   let serialized = serializePacket(packetWithoutHash);
+  const marketingShed: string[] = [];
 
   while (serialized.byteSize > SOKO_BOT_CONTEXT_PACKET_MAX_BYTES) {
     const trimmed = trimOne(packetWithoutHash);
@@ -984,6 +986,7 @@ function fitPacketToBudget(
     if (trimmed) {
       packetWithoutHash = trimmed;
     } else if (shedMarketing) {
+      marketingShed.push(shedMarketing.shed);
       packetWithoutHash = {
         ...packetWithoutHash,
         workspace: {
@@ -1030,6 +1033,20 @@ function fitPacketToBudget(
     if (map) packetWithoutHash.map = map(packetWithoutHash);
     serialized = serializePacket(packetWithoutHash);
   }
+  if (marketingShed.length > 0)
+    recordCoreWarning(
+      {
+        operation: "soko_bot_packet_marketing_shed",
+        budgetBytes: SOKO_BOT_CONTEXT_PACKET_MAX_BYTES,
+        finalBytes: serialized.byteSize,
+        shedSections: marketingShed.join(","),
+      },
+      {
+        message: "Soko Bot packet shed Cuso's marketing context to fit",
+        why: "Cuso's marketing context and the rest of the packet together exceeded the packet's hard limit after every list was trimmed",
+        fix: "Inspect shedSections and finalBytes to find which marketing field grew; give it a shedding step or a read tool.",
+      },
+    );
 
   return {
     ...serialized,

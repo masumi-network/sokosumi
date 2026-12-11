@@ -1,10 +1,20 @@
 const STORED_KEY = "storedNotShown";
 
-const bytes = (value: unknown) =>
-  Buffer.byteLength(JSON.stringify(value) ?? "", "utf8");
+function bytes(value: unknown): number {
+  return Buffer.byteLength(JSON.stringify(value) ?? "", "utf8");
+}
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A section's or list's own parts, without its stored list. */
+function partsOf(value: unknown): [string | number, unknown][] {
+  if (Array.isArray(value)) return value.map((item, index) => [index, item]);
+  if (isObject(value))
+    return Object.entries(value).filter(([key]) => key !== STORED_KEY);
+  return [];
+}
 
 /**
  * Drops the single largest part of a context, one level deep: a section's
@@ -12,6 +22,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
  * `storedNotShown` so the reader knows to fetch it. Null when nothing is left
  * to drop. The backstop when a priority order runs out and the context still
  * does not fit: a field nobody listed must shrink the context, not fail it.
+ * Equal parts go in key order, so a shed is repeatable.
  */
 export function shedLargestPart(
   // The packet types Cuso's context as `{}`; any plain object will do.
@@ -22,35 +33,27 @@ export function shedLargestPart(
   const context = input as Record<string, unknown>;
   let largest: { key: string; sub?: string | number; size: number } | null =
     null;
-  const consider = (
-    key: string,
-    sub: string | number | undefined,
-    value: unknown,
-  ) => {
-    const size = bytes(value);
-    if (!largest || size > largest.size) largest = { key, sub, size };
-  };
   for (const [key, value] of Object.entries(context)) {
     if (key === STORED_KEY || keep.includes(key)) continue;
-    if (isObject(value) && Object.keys(value).length > 0) {
-      for (const [sub, part] of Object.entries(value))
-        if (sub !== STORED_KEY) consider(key, sub, part);
-    } else if (Array.isArray(value) && value.length > 0) {
-      value.forEach((item, index) => consider(key, index, item));
-    } else {
-      consider(key, undefined, value);
+    const parts = partsOf(value);
+    // A section with nothing left of its own (or a plain value) goes whole.
+    const candidates: [string | number | undefined, unknown][] = parts.length
+      ? parts
+      : [[undefined, value]];
+    for (const [sub, part] of candidates) {
+      const size = bytes(part);
+      if (!largest || size > largest.size) largest = { key, sub, size };
     }
   }
-  const found = largest as { key: string; sub?: string | number } | null;
-  if (!found) return null;
-  const { key, sub } = found;
+  if (!largest) return null;
+  const { key, sub } = largest;
   const value = context[key];
   const shed = sub === undefined ? key : `${key}.${sub}`;
-  const stored = [
-    ...((context[STORED_KEY] as string[] | undefined) ?? []),
-    // A list's items share one entry: "picked" says enough.
-    typeof sub === "number" ? key : shed,
-  ];
+  // An emptied section or list already named every part it lost.
+  const emptied =
+    sub === undefined &&
+    (Array.isArray(value) || isObject(value)) &&
+    Object.keys(value).length === 0;
   const next: Record<string, unknown> = { ...context };
   if (sub === undefined) delete next[key];
   else if (typeof sub === "number")
@@ -59,6 +62,10 @@ export function shedLargestPart(
     const { [sub]: _dropped, ...rest } = value as Record<string, unknown>;
     next[key] = rest;
   }
-  next[STORED_KEY] = [...new Set(stored)];
+  const stored = (context[STORED_KEY] as string[] | undefined) ?? [];
+  // A list's items share one entry: "picked" says enough.
+  const named = typeof sub === "number" ? key : shed;
+  if (!emptied) next[STORED_KEY] = [...new Set([...stored, named])];
+  else if (stored.length === 0) delete next[STORED_KEY];
   return { context: next, shed };
 }
