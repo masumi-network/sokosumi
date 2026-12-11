@@ -44,6 +44,14 @@ CREATE TYPE "ContactSuggestionStatus" AS ENUM ('SUGGESTED', 'ADDED', 'DISMISSED'
 
 CREATE TYPE "CoworkerWorkspaceAccessStatus" AS ENUM ('PENDING', 'GRANTED', 'DENIED', 'REVOKED');
 
+CREATE TYPE "CusoEmailAuthVerdict" AS ENUM ('PASS', 'FAIL');
+
+CREATE TYPE "CusoEmailDirection" AS ENUM ('IN', 'OUT');
+
+CREATE TYPE "CusoEmailMessageStatus" AS ENUM ('RECEIVED', 'AWAITING_CHOICE', 'POSTED', 'REFUSED', 'DROPPED', 'SENT');
+
+CREATE TYPE "CusoEmailThreadState" AS ENUM ('ROUTED', 'NEEDS_CHOICE', 'REFUSED');
+
 CREATE TYPE "DataRoomEventKind" AS ENUM ('ENTER', 'VIEW', 'DOWNLOAD', 'DOWNLOAD_ALL', 'ASK');
 
 CREATE TYPE "DataRoomStorage" AS ENUM ('MOVING_IN', 'PRIVATE', 'MOVING_OUT');
@@ -1001,6 +1009,35 @@ CREATE TABLE "coworker_workspace_access" (
   "requestedByUserId" text,
   "resolvedAt" timestamp(3) without time zone,
   "resolvedById" text
+);
+
+CREATE TABLE "cuso_email_message" (
+  "id" uuid NOT NULL,
+  "threadId" uuid,
+  "direction" "CusoEmailDirection" NOT NULL,
+  "providerEmailId" text NOT NULL,
+  "messageIdHeader" text,
+  "inReplyTo" text,
+  "references" text[] DEFAULT ARRAY[]::text[],
+  "fromAddress" text NOT NULL,
+  "chatMessageId" uuid,
+  "authVerdict" "CusoEmailAuthVerdict",
+  "status" "CusoEmailMessageStatus" NOT NULL,
+  "reason" text,
+  "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+  "updatedAt" timestamp(3) without time zone NOT NULL
+);
+
+CREATE TABLE "cuso_email_thread" (
+  "id" uuid NOT NULL,
+  "userId" text NOT NULL,
+  "sokoBotId" uuid,
+  "roomId" uuid,
+  "rootChatMessageId" uuid,
+  "subject" text NOT NULL,
+  "state" "CusoEmailThreadState" NOT NULL,
+  "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+  "updatedAt" timestamp(3) without time zone NOT NULL
 );
 
 CREATE TABLE "data_room" (
@@ -5898,6 +5935,10 @@ ALTER TABLE "coworker_assignment" ADD CONSTRAINT "coworker_assignment_pkey" PRIM
 
 ALTER TABLE "coworker_workspace_access" ADD CONSTRAINT "coworker_workspace_access_pkey" PRIMARY KEY (id);
 
+ALTER TABLE "cuso_email_message" ADD CONSTRAINT "cuso_email_message_pkey" PRIMARY KEY (id);
+
+ALTER TABLE "cuso_email_thread" ADD CONSTRAINT "cuso_email_thread_pkey" PRIMARY KEY (id);
+
 ALTER TABLE "data_room" ADD CONSTRAINT "data_room_pkey" PRIMARY KEY (id);
 
 ALTER TABLE "data_room_colleague" ADD CONSTRAINT "data_room_colleague_pkey" PRIMARY KEY ("roomId", "userId");
@@ -6723,6 +6764,24 @@ CREATE INDEX "coworker_workspace_access_coworkerId_status_idx" ON coworker_works
 CREATE UNIQUE INDEX "coworker_workspace_access_coworkerId_workspaceId_key" ON coworker_workspace_access USING btree ("coworkerId", "workspaceId");
 
 CREATE INDEX "coworker_workspace_access_workspaceId_status_idx" ON coworker_workspace_access USING btree ("workspaceId", status);
+
+CREATE INDEX "cuso_email_message_chatMessageId_idx" ON cuso_email_message USING btree ("chatMessageId");
+
+CREATE INDEX "cuso_email_message_messageIdHeader_idx" ON cuso_email_message USING btree ("messageIdHeader");
+
+CREATE UNIQUE INDEX "cuso_email_message_providerEmailId_key" ON cuso_email_message USING btree ("providerEmailId");
+
+CREATE INDEX "cuso_email_message_status_createdAt_idx" ON cuso_email_message USING btree (status, "createdAt");
+
+CREATE INDEX "cuso_email_message_threadId_createdAt_idx" ON cuso_email_message USING btree ("threadId", "createdAt");
+
+CREATE INDEX "cuso_email_thread_roomId_idx" ON cuso_email_thread USING btree ("roomId");
+
+CREATE INDEX "cuso_email_thread_rootChatMessageId_idx" ON cuso_email_thread USING btree ("rootChatMessageId");
+
+CREATE INDEX "cuso_email_thread_sokoBotId_idx" ON cuso_email_thread USING btree ("sokoBotId");
+
+CREATE INDEX "cuso_email_thread_userId_createdAt_idx" ON cuso_email_thread USING btree ("userId", "createdAt");
 
 CREATE UNIQUE INDEX "data_room_sourceScope_ownerId_folderPath_key" ON data_room USING btree ("sourceScope", "ownerId", "folderPath");
 
@@ -7991,6 +8050,18 @@ ALTER TABLE "coworker_workspace_access" ADD CONSTRAINT "coworker_workspace_acces
 ALTER TABLE "coworker_workspace_access" ADD CONSTRAINT "coworker_workspace_access_resolvedById_fkey" FOREIGN KEY ("resolvedById") REFERENCES "user"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 ALTER TABLE "coworker_workspace_access" ADD CONSTRAINT "coworker_workspace_access_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES workspace(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+ALTER TABLE "cuso_email_message" ADD CONSTRAINT "cuso_email_message_chatMessageId_fkey" FOREIGN KEY ("chatMessageId") REFERENCES chat_room_message(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+ALTER TABLE "cuso_email_message" ADD CONSTRAINT "cuso_email_message_threadId_fkey" FOREIGN KEY ("threadId") REFERENCES cuso_email_thread(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+ALTER TABLE "cuso_email_thread" ADD CONSTRAINT "cuso_email_thread_roomId_fkey" FOREIGN KEY ("roomId") REFERENCES chat_room(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+ALTER TABLE "cuso_email_thread" ADD CONSTRAINT "cuso_email_thread_rootChatMessageId_fkey" FOREIGN KEY ("rootChatMessageId") REFERENCES chat_room_message(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+ALTER TABLE "cuso_email_thread" ADD CONSTRAINT "cuso_email_thread_sokoBotId_fkey" FOREIGN KEY ("sokoBotId") REFERENCES soko_bot(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+ALTER TABLE "cuso_email_thread" ADD CONSTRAINT "cuso_email_thread_userId_fkey" FOREIGN KEY ("userId") REFERENCES "user"(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 ALTER TABLE "data_room" ADD CONSTRAINT "data_room_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES workspace(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
