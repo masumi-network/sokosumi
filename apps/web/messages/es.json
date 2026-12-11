@@ -11073,6 +11073,7 @@
         "markAllRead": "Marcar todo como leído",
         "markAllReadError": "No se pudo marcar todo como leído.",
         "caughtUp": "Todo al día",
+        "showAll": "Mostrar todo",
         "justRead": "Recién leídos",
         "elsewhereLabel": "Sin leer en otros espacios de trabajo",
         "elsewhereMore": "{count} más en otros espacios de trabajo"

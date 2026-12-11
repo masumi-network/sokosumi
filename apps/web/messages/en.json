@@ -11073,6 +11073,7 @@
         "markAllRead": "Mark all as read",
         "markAllReadError": "Could not mark everything as read.",
         "caughtUp": "All caught up",
+        "showAll": "Show all",
         "justRead": "Read just now",
         "elsewhereLabel": "Unread in other workspaces",
         "elsewhereMore": "{count} more in other workspaces"
