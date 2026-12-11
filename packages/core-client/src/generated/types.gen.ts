@@ -4376,7 +4376,7 @@ export type ChatResultAvailable = {
         changes?: Array<string>;
         awaitsApproval?: boolean;
         revertedAt?: Date | null;
-    } | null;
+    };
 };
 
 export type ChatResultOutput = {

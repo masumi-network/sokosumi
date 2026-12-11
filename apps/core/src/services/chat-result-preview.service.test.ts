@@ -834,6 +834,8 @@ describe("authorized chat results", () => {
     job.mockResolvedValue(jobRow({ status: "completed", result: "Done" }));
     const [live] = await hydrateChatResultSnapshots([snapshot], "owner");
     expect(live).toMatchObject({ status: "completed", summary: "Done" });
+    expect("cmoReport" in snapshot.data).toBe(false);
+    expect("cmoReport" in live).toBe(false);
   });
   it.each(["application/pdf", "text/plain", "audio/mpeg", "video/mp4"])(
     "offers authorized content for %s previews",

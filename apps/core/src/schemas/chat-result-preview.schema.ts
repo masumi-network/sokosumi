@@ -155,7 +155,7 @@ export const chatResultAvailableSchema = z
       .object(sokoBotPendingDecisionSchema.shape)
       .nullable()
       .default(null),
-    cmoReport: cmoReportPreviewSchema.nullable().default(null),
+    cmoReport: cmoReportPreviewSchema.optional(),
   })
   .openapi("ChatResultAvailable");
 

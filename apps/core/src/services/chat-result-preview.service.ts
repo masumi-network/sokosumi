@@ -1403,7 +1403,9 @@ export async function hydrateChatResultSnapshots(
                 status: current.data.status,
                 summary: current.data.summary,
                 details: current.data.details,
-                cmoReport: current.data.cmoReport,
+                ...(current.data.cmoReport
+                  ? { cmoReport: current.data.cmoReport }
+                  : {}),
               }
             : {}),
           // Auto tags, the project and the assignee usually land seconds

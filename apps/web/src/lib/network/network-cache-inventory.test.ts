@@ -1012,6 +1012,11 @@ src/components/billing/get-featured-coworkers.ts#getFeaturedCoworkers|map|Map|1
 src/components/billing/organization-seats-card.tsx#SeatChangeDialogContent|query|useQuery|1
 src/components/chat/chat-list-store.ts#createActiveChatRoomsStore/replaceListedRooms|map|Map|1
 src/components/chat/chat-room-activity-sort.ts#withPinnedOrder|map|Map|1
+src/components/chat/cmo-room-context.tsx#CmoRoomProvider/<callback>|map|Map|1
+src/components/chat/cmo-room-context.tsx#CmoRoomProvider/queryFn|fetch|fetch|1
+src/components/chat/cmo-room-context.tsx#CmoRoomProvider|query|useQuery|1
+src/components/chat/cmo-room-context.tsx#loadCmoChatWorkTable|fetch|fetch|1
+src/components/chat/cmo-room-context.tsx#loadCmoChatWorkText|fetch|fetch|1
 src/components/chat/composer-wysiwyg-editor.tsx#ComposerWysiwygEditor/<callback>|map|Map|1
 src/components/chat/composer-wysiwyg-editor.tsx#ComposerWysiwygEditor/<callback>|map|Map|2
 src/components/chat/earlier-threads-list.tsx#EarlierThreadsList|query|useInfiniteQuery|1

@@ -179,7 +179,7 @@ describe("CmoReportPreviewCard", () => {
         result={makeReportResult({
           title: "Daily check-in",
           status: "Daily",
-          cmoReport: null,
+          cmoReport: undefined,
           details: [
             { label: "Done", value: "Replied to 3 comments" },
             { label: "Up next", value: "Publish tomorrow's post" },

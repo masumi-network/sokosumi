@@ -16496,10 +16496,7 @@ export const ChatResultAvailableSchema = {
             ]
         },
         cmoReport: {
-            type: [
-                'object',
-                'null'
-            ],
+            type: 'object',
             properties: {
                 projectId: {
                     type: 'string',
@@ -16569,7 +16566,6 @@ export const ChatResultAvailableSchema = {
                     example: '2021-01-01T00:00:00.000Z'
                 }
             },
-            default: null,
             required: [
                 'projectId',
                 'kind',
