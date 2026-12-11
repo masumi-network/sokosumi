@@ -16501,6 +16501,8 @@
         "nameHelp": "Standardmäßig die Domain der Seite.",
         "urlPlaceholder": "https://example.com/seite",
         "disclosure": "Beim Erstellen wird eine kostenlose Seitenprüfung angefordert. Kostenpflichtige Prüfungen laufen nur, wenn du sie startest.",
+        "crawler": "Website hinter einem Bot-Schutz? <link>So lässt du unseren Crawler durch</link>",
+        "opensInNewTab": "(öffnet in einem neuen Tab)",
         "onboarding": {
           "title": "Starte dein erstes SEO-Audit",
           "titleProject": "Starte das erste SEO-Audit dieses Projekts",
