@@ -2894,7 +2894,15 @@
           "released": "Scheduled runs so far",
           "endsOn": "On {date}",
           "endsAfter": "After {count, plural, one {# run} other {# runs}}",
-          "endsNever": "Never"
+          "endsNever": "Never",
+          "saveResults": "Save results as a Document",
+          "resultsDocumentTitle": "{name} results {day}",
+          "resultsOpenTask": "Open task",
+          "resultsNone": "No finished run has a result yet.",
+          "resultsFailed": "Couldn't save the results. Try again.",
+          "resultsNotOpened": "Results saved to Files, but the Document couldn't open.",
+          "openFiles": "Go to Files",
+          "resultsPrivate": "Private runs stay out of your organization's shared Files."
         },
         "Page": {
           "title": "Schedules",
