@@ -727,6 +727,7 @@ export async function cmoPraiseOnly(
           ]),
         ),
         timeoutMs: 30_000,
+        purpose: "cmo",
       });
       costUsd = answer.costUsd;
       unread.forEach((point, index) => {

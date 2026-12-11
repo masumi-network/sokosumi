@@ -1,6 +1,7 @@
-import { gateway, generateText, Output } from "ai";
+import { generateText, Output } from "ai";
 import { z } from "zod";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import { aiGateway } from "@/lib/ai-gateway-purpose";
 import { flattenSurfaceColor } from "@/lib/image-studio/brand-overlay";
 import {
   localChatGptPlanEnabled,
@@ -138,7 +139,8 @@ export async function checkStyledPicture(input: {
     telemetry: { functionId: "picture-style-check" },
     // A ChatGPT plan run checks on the plan's model instead of the Gateway.
     model:
-      localChatGptPlanModel(STYLE_CHECK_MODEL) ?? gateway(STYLE_CHECK_MODEL),
+      localChatGptPlanModel(STYLE_CHECK_MODEL) ??
+      aiGateway("cmo")(STYLE_CHECK_MODEL),
     providerOptions: {
       gateway: { zeroDataRetention: true, disallowPromptTraining: true },
     },
@@ -176,7 +178,7 @@ export async function checkStyledPicture(input: {
         ],
       },
     ],
-  }).catch(rethrowAiGatewayFailure);
+  }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
   const usage = gatewayCallUsage(result);
   return {
     verdict: result.output,

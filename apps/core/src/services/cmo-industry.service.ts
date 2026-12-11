@@ -1069,7 +1069,7 @@ export async function researchCmoIndustry(
       output: Output.object({ schema: input.schema }),
       maxOutputTokens: 16_000,
       abortSignal: AbortSignal.timeout(input.timeoutMs),
-    }).catch(rethrowAiGatewayFailure);
+    }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
     const cost = callCostUsd(call);
     costUsd += cost;
     await charge(key, cost);
