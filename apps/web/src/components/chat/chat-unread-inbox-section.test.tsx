@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, StrictMode, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import messages from "@/../messages/en.json";
 import { SidebarGroup, SidebarProvider } from "@/components/ui/sidebar";
@@ -72,6 +72,44 @@ describe("UnreadInboxSection caught-up message", () => {
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
     const chip = screen.getByRole("button", { name: "Unreads" });
     expect(chip).toHaveAttribute("aria-pressed", "true");
-    expect(chip).toHaveFocus();
+    // Handed over a frame after the message has gone.
+    await waitFor(() => expect(chip).toHaveFocus());
+  });
+
+  // Leaving with the whole sidebar is not a handoff: the chip leaves too.
+  it("moves no focus when the whole sidebar unmounts", async () => {
+    const { unmount } = render(<Sidebar unread={false} />);
+    screen.getByRole("button", { name: "Show all" }).focus();
+    const focus = vi.spyOn(
+      screen.getByRole("button", { name: "Unreads" }),
+      "focus",
+    );
+
+    unmount();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  // StrictMode replays refs and effects on mount; Show all stays on screen,
+  // so focus stays on it.
+  it("keeps focus on Show all through StrictMode's mount replay", () => {
+    let focused = false;
+    render(
+      <StrictMode>
+        <Sidebar unread={false} />
+        <span
+          ref={() => {
+            if (focused) {
+              return;
+            }
+            focused = true;
+            screen.getByRole("button", { name: "Show all" }).focus();
+          }}
+        />
+      </StrictMode>,
+    );
+
+    expect(screen.getByRole("button", { name: "Show all" })).toHaveFocus();
   });
 });
