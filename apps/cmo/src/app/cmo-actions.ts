@@ -48,6 +48,7 @@ import {
   finalizeCmoMeasurementForProject,
   finalizeCmoSocialConnectionForProject,
   fixCmoBrandSectionForProject,
+  generateCmoCalendarEntryForProject,
   getChatsRoomsByIdMessages,
   getCmoBrandMediaForProject,
   getCmoCalendarEntryTextForProject,
@@ -708,6 +709,25 @@ export async function regenerateVisual(
     return {
       overview: null,
       error: errorText(error, "Could not regenerate this visual"),
+    };
+  }
+  return { overview: await overviewOf(core, projectId), error: null };
+}
+
+/** Pulls a planned Day 8+ calendar entry into immediate production. */
+export async function generateEntry(
+  projectId: string,
+  entryId: string,
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await generateCmoCalendarEntryForProject({
+    ...core,
+    path: { projectId, id: entryId },
+  });
+  if (error || !data) {
+    return {
+      overview: null,
+      error: errorText(error, "Could not start generating this post"),
     };
   }
   return { overview: await overviewOf(core, projectId), error: null };

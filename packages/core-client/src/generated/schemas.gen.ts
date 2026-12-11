@@ -21677,6 +21677,12 @@ export const CreateDriveFileUploadSessionRequestSchema = {
             format: 'uuid',
             example: '019a0000-0000-7000-8000-000000000000',
             description: 'Optional project ID in the active workspace to link this file to on finalize'
+        },
+        sourceTaskId: {
+            type: 'string',
+            format: 'uuid',
+            example: '019a0000-0000-7000-8000-000000000002',
+            description: 'Optional Task in the active workspace this file was saved from, for example a Task result saved as a Document. The caller must be able to read the Task. Stored as the file\'s `sourceTaskId`.'
         }
     },
     required: [
@@ -23505,6 +23511,31 @@ export const TableColumnSchema = {
                 'null'
             ]
         },
+        defaultValue: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 20000
+                },
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 200
+                    },
+                    maxItems: 100
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         tableId: {
             type: 'string',
             format: 'uuid'
@@ -23522,6 +23553,7 @@ export const TableColumnSchema = {
         'type',
         'width',
         'wrap',
+        'defaultValue',
         'tableId',
         'position',
         'version'
@@ -41039,6 +41071,10 @@ export const MarketingStrategySchema = {
                                 floorAlertAt: {
                                     type: 'string',
                                     maxLength: 40
+                                },
+                                readyEmailSentAt: {
+                                    type: 'string',
+                                    maxLength: 40
                                 }
                             },
                             required: [
@@ -43871,6 +43907,10 @@ export const MarketingStrategyRequestSchema = {
                             minimum: 0
                         },
                         floorAlertAt: {
+                            type: 'string',
+                            maxLength: 40
+                        },
+                        readyEmailSentAt: {
                             type: 'string',
                             maxLength: 40
                         }
@@ -70333,6 +70373,10 @@ export const CmoPlanSchema = {
                 floorAlertAt: {
                     type: 'string',
                     maxLength: 40
+                },
+                readyEmailSentAt: {
+                    type: 'string',
+                    maxLength: 40
                 }
             },
             required: [
@@ -76085,6 +76129,31 @@ export const CmoProductionSchema = {
             default: [],
             description: 'Upcoming social entries parked as placeholders until their network is connected or opted into manual drafts.'
         },
+        upcomingForHorizon: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            default: [],
+            description: 'Planned entries on active channels dated beyond the rolling 7-day generation window. They generate automatically as each day enters the window.'
+        },
+        horizonDays: {
+            type: 'integer',
+            default: 7,
+            description: 'Rolling generation window length in local days.'
+        },
+        horizonUntil: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Inclusive YYYY-MM-DD local date through which pieces generate right away; null when waiting.'
+        },
         withoutPicture: {
             type: 'array',
             items: {
@@ -76572,6 +76641,25 @@ export const CmoAdsFinalizedSchema = {
     },
     required: [
         'state'
+    ]
+} as const;
+
+export const CmoGenerateCalendarEntryResponseSchema = {
+    type: 'object',
+    properties: {
+        queued: {
+            type: 'boolean'
+        },
+        affectedEntryIds: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        }
+    },
+    required: [
+        'queued',
+        'affectedEntryIds'
     ]
 } as const;
 

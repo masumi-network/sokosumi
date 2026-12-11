@@ -14,6 +14,95 @@ export function parkedEntryIds(overview: CmoOverview): ReadonlySet<string> {
   return new Set(overview.production.parkedForChannel ?? []);
 }
 
+/** Ids of planned posts on active channels waiting for the rolling 7-day window. */
+export function upcomingEntryIds(overview: CmoOverview): ReadonlySet<string> {
+  return new Set(overview.production.upcomingForHorizon ?? []);
+}
+
+/** Rolling generation window length in days (defaults to 7). */
+export function rollingHorizonDays(overview: CmoOverview): number {
+  return overview.production.horizonDays ?? 7;
+}
+
+/**
+ * Date (`YYYY-MM-DD`) when a planned future entry rolls into the 7-day
+ * generation window (`entryDate - horizonDays`).
+ */
+export function generatesOnDate(entryDate: string, horizonDays = 7): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(entryDate);
+  if (!match) return entryDate;
+  const date = new Date(
+    Date.UTC(
+      Number(match[1]),
+      Number(match[2]) - 1,
+      Number(match[3]) - horizonDays,
+    ),
+  );
+  return date.toISOString().slice(0, 10);
+}
+
+export interface NextRollingBatch {
+  /** Calendar date the next queued batch of posts is scheduled to go out. */
+  postDate: string;
+  /** Date when Cuso will automatically generate and schedule that batch. */
+  generatesOn: string;
+  /** Number of posts rolling in on `postDate`. */
+  count: number;
+  /** Total upcoming posts waiting beyond the current 7-day window. */
+  totalUpcoming: number;
+}
+
+/**
+ * Earliest future day waiting outside the rolling 7-day generation window,
+ * used on Today's daily autopilot card to show exactly what generates next.
+ */
+export function nextRollingBatch(
+  overview: CmoOverview,
+): NextRollingBatch | null {
+  const strategy = overview.approvedStrategy ?? overview.strategy;
+  const upcomingIds = upcomingEntryIds(overview);
+  if (!strategy || upcomingIds.size === 0) return null;
+  const upcomingEntries = strategy.calendar.filter(
+    (entry) => entry.status !== "skipped" && upcomingIds.has(entry.id),
+  );
+  if (upcomingEntries.length === 0) return null;
+  upcomingEntries.sort((a, b) => a.date.localeCompare(b.date));
+  const postDate = upcomingEntries[0]!.date;
+  const count = upcomingEntries.filter(
+    (entry) => entry.date === postDate,
+  ).length;
+  const horizonDays = rollingHorizonDays(overview);
+  return {
+    postDate,
+    generatesOn: generatesOnDate(postDate, horizonDays),
+    count,
+    totalUpcoming: upcomingEntries.length,
+  };
+}
+
+/**
+ * Plain note explaining the remaining planned posts beyond the 7-day rolling
+ * window, e.g. "164 more planned for this month, generated automatically 7 days ahead".
+ */
+export function upcomingHorizonNote(overview: CmoOverview): string | null {
+  const count = upcomingEntryIds(overview).size;
+  if (count === 0) return null;
+  const days = rollingHorizonDays(overview);
+  return `${count.toLocaleString("en-US")} more planned for this month, generated automatically ${days} days ahead`;
+}
+
+/**
+ * Whether a post was added or swapped in by Cuso's daily news/trend watch
+ * rather than being part of the static evergreen calendar.
+ */
+export function isDailyReactiveEntry(entry: Entry): boolean {
+  if (entry.angle === "trend_adapted") return true;
+  if (!entry.why) return false;
+  return /\b(today'?s news|breaking|reactive|daily news|trend reaction)\b/i.test(
+    entry.why,
+  );
+}
+
 /** Social networks the owner turned off without deleting the strategy. */
 export function dismissedChannelSet(
   overview: CmoOverview,

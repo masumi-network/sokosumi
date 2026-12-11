@@ -1827,7 +1827,13 @@
           "openChat": "Open the chat",
           "failedWork": "{name} couldn't finish what it was working on",
           "openBot": "Open {name}'s page",
-          "welcome": "{name} sent you a welcome"
+          "welcome": "{name} sent you a welcome",
+          "continue": "Pick up where you left off",
+          "continueKind": {
+            "document": "Document",
+            "table": "Table",
+            "file": "File"
+          }
         },
         "SokoBotSetup": {
           "title": "Get your Soko Bot",
@@ -2346,6 +2352,14 @@
           "partial": "Saved {saved} of {total} rows. Press Save as table again to finish.",
           "failed": "Failed to save table. Try again.",
           "tooLarge": "This table is too big to save. A table holds up to 100 columns, column names up to 100 characters, cells up to 20,000 characters and rows up to 1 MB of text. Shorten the longest cells or rows and try again."
+        },
+        "saveDocument": {
+          "save": "Save as document",
+          "open": "Open document",
+          "source": "Saved from the task {link} on {date}.",
+          "saved": "Saved “{name}” to Files.",
+          "exists": "“{name}” is already in Files.",
+          "failed": "Couldn't save the document. Try again."
         },
         "attachingSeoReport": "Finalizing your SEO report and attaching files…"
       },
@@ -13165,6 +13179,8 @@
         "redo": "Redo",
         "pageLimit": "Paste stops at the end of this page. Go to the last page to add rows.",
         "pasteBlocked": "Allow clipboard access to paste from the menu, or press Ctrl+V.",
+        "pasteSkipped": "{count, plural, one {# value didn't fit its column and was left out.} other {# values didn't fit their columns and were left out.}}",
+        "pasteTooBig": "Paste up to {count} rows at a time.",
         "cut": "Cut",
         "copy": "Copy",
         "paste": "Paste",
@@ -13256,6 +13272,11 @@
       "columnName": "Column name",
       "type": "Type",
       "options": "Options (separated by semicolons)",
+      "defaultValue": "Default value",
+      "defaultValueNone": "None",
+      "defaultValueHint": "New rows start with this value. Rows already in the table stay as they are.",
+      "defaultValueInvalid": "This default does not fit the column's type or options. Pick another.",
+      "defaultValueMissing": "{value} (no longer an option)",
       "optionsFor": "Options for {column} (separated by semicolons)",
       "row": "Row",
       "importProgress": "{count, plural, one {# row imported} other {# rows imported}}. Completed batches are preserved if interrupted.",
@@ -13333,7 +13354,7 @@
       "undoBatch": "Undo batch",
       "appendCsv": {
         "title": "Add rows from CSV",
-        "description": "Adds the CSV's rows to the end of this table. Only text columns are filled, from CSV columns with the same name. Other columns stay empty.",
+        "description": "Adds the CSV's rows to the end of this table. Only text columns are filled, from CSV columns with the same name. Other columns stay empty or get their default value.",
         "file": "CSV file",
         "matched": "Fills: {columns}",
         "skipped": "Left out, no text column with this name: {columns}",

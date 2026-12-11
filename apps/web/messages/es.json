@@ -1827,7 +1827,13 @@
           "openChat": "Abrir el chat",
           "failedWork": "{name} no pudo terminar lo que estaba haciendo",
           "openBot": "Abrir la página de {name}",
-          "welcome": "{name} te envió una bienvenida"
+          "welcome": "{name} te envió una bienvenida",
+          "continue": "Retoma donde lo dejaste",
+          "continueKind": {
+            "document": "Documento",
+            "table": "Tabla",
+            "file": "Archivo"
+          }
         },
         "SokoBotSetup": {
           "title": "Consigue tu Soko Bot",
@@ -2346,6 +2352,14 @@
           "partial": "Se guardaron {saved} de {total} filas. Pulsa Guardar como tabla otra vez para terminar.",
           "failed": "No se pudo guardar la tabla. Inténtalo de nuevo.",
           "tooLarge": "Esta tabla es demasiado grande para guardarla. Una tabla admite hasta 100 columnas, nombres de columna de hasta 100 caracteres, celdas de hasta 20.000 caracteres y filas de hasta 1 MB de texto. Acorta las celdas o filas más largas e inténtalo de nuevo."
+        },
+        "saveDocument": {
+          "save": "Guardar como documento",
+          "open": "Abrir documento",
+          "source": "Guardado desde la tarea {link} el {date}.",
+          "saved": "“{name}” guardado en Archivos.",
+          "exists": "“{name}” ya está en Archivos.",
+          "failed": "No se pudo guardar el documento. Inténtalo de nuevo."
         },
         "attachingSeoReport": "Finalizando tu informe SEO y adjuntando archivos…"
       },
@@ -13165,6 +13179,8 @@
         "redo": "Rehacer",
         "pageLimit": "El pegado se detiene al final de esta página. Ve a la última página para añadir filas.",
         "pasteBlocked": "Permite el acceso al portapapeles o pulsa Ctrl+V.",
+        "pasteSkipped": "{count, plural, one {# valor no encajaba en su columna y se omitió.} other {# valores no encajaban en sus columnas y se omitieron.}}",
+        "pasteTooBig": "Pega como máximo {count} filas a la vez.",
         "cut": "Cortar",
         "copy": "Copiar",
         "paste": "Pegar",
@@ -13256,6 +13272,11 @@
       "columnName": "Nombre de columna",
       "type": "Tipo",
       "options": "Opciones (separadas por punto y coma)",
+      "defaultValue": "Valor predeterminado",
+      "defaultValueNone": "Ninguno",
+      "defaultValueHint": "Las filas nuevas empiezan con este valor. Las filas que ya existen no cambian.",
+      "defaultValueInvalid": "Este valor predeterminado no encaja con el tipo o las opciones de la columna. Elige otro.",
+      "defaultValueMissing": "{value} (ya no es una opción)",
       "optionsFor": "Opciones de {column} (separadas por punto y coma)",
       "row": "Fila",
       "importProgress": "{count, plural, one {# fila importada} other {# filas importadas}}. Los lotes completados se conservan si se interrumpe.",
@@ -13333,7 +13354,7 @@
       "undoBatch": "Deshacer lote",
       "appendCsv": {
         "title": "Añadir filas desde CSV",
-        "description": "Añade las filas del CSV al final de esta tabla. Solo se rellenan las columnas de texto, desde columnas del CSV con el mismo nombre. Las demás columnas quedan vacías.",
+        "description": "Añade las filas del CSV al final de esta tabla. Solo se rellenan las columnas de texto, desde columnas del CSV con el mismo nombre. Las demás columnas quedan vacías o toman su valor predeterminado.",
         "file": "Archivo CSV",
         "matched": "Rellena: {columns}",
         "skipped": "Omitidas, no hay columna de texto con este nombre: {columns}",
