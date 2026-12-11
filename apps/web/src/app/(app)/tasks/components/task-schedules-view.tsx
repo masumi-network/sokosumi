@@ -15,6 +15,7 @@ import {
   TASK_SCHEDULE_STATE_PARAM,
 } from "@/app/tasks/utils/task-schedules-filters";
 import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
+import { EmptyState } from "@/components/common/empty-state";
 import { PageSearchActions } from "@/components/page-search-actions";
 import { PageSearchField } from "@/components/page-search-field";
 import { Button } from "@/components/ui/button";
@@ -285,15 +286,19 @@ export function TaskSchedulesView({
             </Button>
           </div>
         ) : rows.length === 0 ? (
-          <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 flex flex-col items-center gap-2 px-4 py-16 text-center duration-200 ease-out">
-            <CalendarSync
-              className="text-muted-foreground size-6"
-              aria-hidden
-            />
-            <p className="text-muted-foreground max-w-sm text-sm text-pretty">
-              {t("empty")}
-            </p>
-          </div>
+          <EmptyState
+            icon={CalendarSync}
+            title={t("emptyTitle")}
+            description={t("empty")}
+            action={
+              canCreate ? (
+                <Button onClick={() => setIsCreateOpen(true)}>
+                  <Plus className="size-4" aria-hidden />
+                  {t("newSchedule")}
+                </Button>
+              ) : null
+            }
+          />
         ) : (
           <ul
             data-view={viewMode}

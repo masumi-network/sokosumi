@@ -2745,7 +2745,8 @@
           "ENDED": "Finalizada"
         },
         "newSchedule": "Nueva programación",
-        "empty": "Todavía no hay programaciones. Una programación crea una tarea nueva en cada ejecución.",
+        "emptyTitle": "Todavía no hay programaciones",
+        "empty": "Una programación crea una tarea nueva en cada ejecución.",
         "zoneTime": "Hora de {zone}",
         "localTime": "{datetime} en tu hora",
         "nextRunWithLocal": "Próxima ejecución {datetime} ({local} en tu hora)",
@@ -2874,7 +2875,8 @@
           "back": "Programaciones",
           "upcomingRuns": "Próximas ejecuciones",
           "noUpcomingRuns": "Todavía no hay ejecuciones planificadas.",
-          "noUpcomingRunsInactive": "No hay ejecuciones planificadas mientras la programación está en pausa o finalizada.",
+          "noUpcomingRunsPaused": "En pausa. Reanuda la programación para volver a planificar sus ejecuciones.",
+          "noUpcomingRunsEnded": "Esta programación ha finalizado y no se volverá a ejecutar.",
           "runSkipped": "Omitida",
           "taskRunNow": "Ejecutar ahora",
           "runMoved": "Movida",
@@ -2882,6 +2884,8 @@
           "dueNowHint": "Su tarea está en camino",
           "createdTasks": "Tareas creadas",
           "noCreatedTasks": "Todavía no se han creado tareas.",
+          "firstTaskArrives": "Todavía no hay tareas. La primera llega el {datetime}.",
+          "loading": "Cargando programación…",
           "properties": "Propiedades",
           "state": "Estado",
           "rule": "Se repite",
@@ -2899,6 +2903,11 @@
         "Page": {
           "title": "Programaciones",
           "description": "Todas las programaciones de tu espacio de trabajo. Cada ejecución crea una tarea nueva."
+        },
+        "NotFound": {
+          "title": "Esta programación no está aquí",
+          "description": "Puede que se haya eliminado, o que pertenezca a otro espacio de trabajo. Las tareas que ya creó siguen en el tablero.",
+          "back": "Volver a las programaciones"
         }
       },
       "Priority": {

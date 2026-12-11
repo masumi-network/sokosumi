@@ -2745,7 +2745,8 @@
           "ENDED": "Beendet"
         },
         "newSchedule": "Neuer Zeitplan",
-        "empty": "Hier gibt es noch keine Zeitpläne. Ein Zeitplan erstellt bei jedem Lauf einen neuen Task.",
+        "emptyTitle": "Noch keine Zeitpläne",
+        "empty": "Ein Zeitplan erstellt bei jedem Lauf einen neuen Task.",
         "zoneTime": "Zeit {zone}",
         "localTime": "{datetime} bei dir",
         "nextRunWithLocal": "Nächster Lauf {datetime} ({local} bei dir)",
@@ -2874,7 +2875,8 @@
           "back": "Zeitpläne",
           "upcomingRuns": "Anstehende Läufe",
           "noUpcomingRuns": "Noch keine Läufe geplant.",
-          "noUpcomingRunsInactive": "Solange der Zeitplan pausiert oder beendet ist, sind keine Läufe geplant.",
+          "noUpcomingRunsPaused": "Pausiert. Setze den Zeitplan fort, um seine Läufe wieder zu planen.",
+          "noUpcomingRunsEnded": "Dieser Zeitplan ist beendet und läuft nicht mehr.",
           "runSkipped": "Übersprungen",
           "taskRunNow": "Jetzt ausführen",
           "runMoved": "Verschoben",
@@ -2882,6 +2884,8 @@
           "dueNowHint": "Der Task ist unterwegs",
           "createdTasks": "Erstellte Tasks",
           "noCreatedTasks": "Noch keine Tasks erstellt.",
+          "firstTaskArrives": "Noch keine Tasks. Der erste kommt am {datetime}.",
+          "loading": "Zeitplan wird geladen…",
           "properties": "Eigenschaften",
           "state": "Status",
           "rule": "Wiederholung",
@@ -2899,6 +2903,11 @@
         "Page": {
           "title": "Zeitpläne",
           "description": "Alle Zeitpläne in deinem Workspace. Jeder Lauf erstellt einen neuen Task."
+        },
+        "NotFound": {
+          "title": "Dieser Zeitplan ist nicht da",
+          "description": "Er wurde vielleicht gelöscht, oder er gehört zu einem anderen Workspace. Tasks, die er schon erstellt hat, bleiben auf dem Board.",
+          "back": "Zurück zu den Zeitplänen"
         }
       },
       "Priority": {

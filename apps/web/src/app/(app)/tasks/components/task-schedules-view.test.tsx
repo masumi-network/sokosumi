@@ -139,11 +139,13 @@ function renderView(
     projectId = null,
     state = null,
     otherStateCounts,
+    canCreate = true,
   }: {
     nextCursor?: string | null;
     projectId?: string | null;
     state?: TaskScheduleState | null;
     otherStateCounts?: { state: TaskScheduleState; count: number }[];
+    canCreate?: boolean;
   } = {},
 ) {
   return render(
@@ -156,7 +158,7 @@ function renderView(
       projectOptions={[]}
       selectedProjectId={projectId}
       selectedState={state}
-      canCreate
+      canCreate={canCreate}
       canCreatePrivate={false}
     />,
     {
@@ -328,12 +330,27 @@ describe("TaskSchedulesView", () => {
     const user = userEvent.setup();
     renderView([]);
 
-    expect(screen.getByText("empty")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "newSchedule" }));
+    const panel = screen.getByRole("tabpanel");
+    expect(
+      within(panel).getByRole("heading", { name: "emptyTitle" }),
+    ).toBeInTheDocument();
+    expect(within(panel).getByText("empty")).toBeInTheDocument();
+    await user.click(
+      within(panel).getByRole("button", { name: "newSchedule" }),
+    );
 
     expect(
       screen.getByRole("dialog", { name: "schedule dialog" }),
     ).toBeInTheDocument();
+  });
+
+  it("offers no create action in the empty state to a viewer who can't create", () => {
+    renderView([], { canCreate: false });
+
+    expect(screen.getByText("empty")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "newSchedule" }),
+    ).not.toBeInTheDocument();
   });
 
   it("says why a state filter is empty and offers every schedule", async () => {
