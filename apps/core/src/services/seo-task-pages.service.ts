@@ -21,6 +21,7 @@ import {
 import type { TaskWorkerContext } from "@/schemas/task-worker-context.schema";
 import { seoOwnerData, sha256 } from "./project-seo-store";
 import { seoAuditInspectionPages } from "./seo-audit-related-pages";
+import { queueSiteEvidenceDerivation } from "./seo-derived-site-evidence";
 import { requireSeoTaskAuditContext } from "./seo-task-audit-context";
 
 const indexingRequest = z.object({
@@ -182,7 +183,7 @@ export function freezeSeoTaskRelatedIndexing(
         targetUrls: publicTargets,
         evidence: input.siteEvidence,
       };
-      await tx.projectSeoObservation.create({
+      const evidence = await tx.projectSeoObservation.create({
         data: {
           ...seoOwnerData(actor),
           sourceKey: `task-site-evidence:${taskId}`,
@@ -198,6 +199,7 @@ export function freezeSeoTaskRelatedIndexing(
           payload,
         },
       });
+      await queueSiteEvidenceDerivation(tx, evidence);
     }
     const preservedMetadata = Object.fromEntries(
       SEO_AUDIT_FREEZE_PRESERVED_METADATA_KEYS.flatMap((key) =>
