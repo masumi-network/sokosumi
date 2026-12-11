@@ -479,6 +479,21 @@ for (const { name, ...viewport } of PROJECTS) {
       for (const [key, left] of Object.entries(lefts)) {
         assert.equal(left, lefts.home, `${key} starts where Home does`);
       }
+      if (viewport.width >= 768) {
+        // A new visitor has no picture, so the account chip shows their
+        // initials. Their circle stands out from the sidebar behind it.
+        const [circle, ground] = await saved
+          .getByRole("button", { name: /^Open account summary/ })
+          .locator('[data-slot="avatar-fallback"]')
+          .evaluate((fallback) => {
+            const fill = (el: Element) => getComputedStyle(el).backgroundColor;
+            let el = fallback.parentElement;
+            while (el && fill(el) === "rgba(0, 0, 0, 0)") el = el.parentElement;
+            return [fill(fallback), el ? fill(el) : ""];
+          });
+        assert.notEqual(circle, "rgba(0, 0, 0, 0)", "the circle is filled");
+        assert.notEqual(circle, ground, "the initials sit on a visible circle");
+      }
       const botRows = await saved
         .locator('[data-sidebar="menu-button"][href$="/personal-assistant"]')
         .filter({ visible: true })

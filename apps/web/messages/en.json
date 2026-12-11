@@ -1140,7 +1140,7 @@
       "kind": {
         "task": "Task",
         "task_schedule": "Task schedule",
-        "bot_schedule": "Bot follow-up",
+        "bot_schedule": "Schedule",
         "social_post": "Social post",
         "studio_job": "Studio generation",
         "job": "Agent result",
@@ -1993,6 +1993,8 @@
           "suggestions": {
             "catchUp": "Catch me up",
             "teamWins": "What did we finish?",
+            "whatCanYouDo": "What can you do for me?",
+            "weeklyReminder": "Set a weekly reminder",
             "planTomorrow": "Plan tomorrow"
           },
           "failedReply": "{name} couldn't finish its last reply",

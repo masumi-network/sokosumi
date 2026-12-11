@@ -120,6 +120,16 @@ describe("SidebarAccountChip", () => {
     expect(name.parentElement).toHaveClass("h-8", "rounded-full");
   });
 
+  it("draws the initials on a circle that stands out from the sidebar", () => {
+    renderChip();
+
+    // bg-muted is the sidebar's own colour, so the circle vanished and the
+    // presence dot sat on the last letter.
+    const initials = screen.getByText("PT");
+    expect(initials).toHaveClass("bg-sidebar-accent");
+    expect(initials).not.toHaveClass("bg-muted");
+  });
+
   it("keeps the exact plan and balance in the chip's accessible name", () => {
     renderChip();
 

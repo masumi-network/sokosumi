@@ -1140,7 +1140,7 @@
       "kind": {
         "task": "Aufgabe",
         "task_schedule": "Aufgabenzeitplan",
-        "bot_schedule": "Bot-Nachverfolgung",
+        "bot_schedule": "Zeitplan",
         "social_post": "Social-Media-Beitrag",
         "studio_job": "Studio-Generierung",
         "job": "Agent-Ergebnis",
@@ -1993,6 +1993,8 @@
           "suggestions": {
             "catchUp": "Bring mich auf den Stand",
             "teamWins": "Was haben wir geschafft?",
+            "whatCanYouDo": "Was kannst du für mich tun?",
+            "weeklyReminder": "Wöchentliche Erinnerung einrichten",
             "planTomorrow": "Morgen planen"
           },
           "failedReply": "{name} konnte die letzte Antwort nicht abschließen",

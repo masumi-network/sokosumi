@@ -206,6 +206,34 @@ describe("SokoBotHome", () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
+  it("offers first steps until something was finished", async () => {
+    const quiet = {
+      ...homeProps().summary!,
+      completed: 0,
+      previous: { completed: 0, createdByOtherHumans: 0, workedMinutes: 0 },
+    };
+    await renderHome({ summary: quiet });
+    const names = () =>
+      screen
+        .getAllByRole("button", { name: /^suggestions\./ })
+        .map((button) => button.textContent);
+    expect(names()).toEqual([
+      "suggestions.whatCanYouDo",
+      "suggestions.weeklyReminder",
+      "suggestions.planTomorrow",
+    ]);
+    cleanup();
+
+    await renderHome({
+      summary: { ...quiet, previous: { ...quiet.previous, completed: 1 } },
+    });
+    expect(names()).toEqual([
+      "suggestions.catchUp",
+      "suggestions.teamWins",
+      "suggestions.planTomorrow",
+    ]);
+  });
+
   it("greets without a name when the account has none", async () => {
     await renderHome({ userName: null });
     expect(

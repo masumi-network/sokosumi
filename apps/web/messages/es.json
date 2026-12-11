@@ -1140,7 +1140,7 @@
       "kind": {
         "task": "Tarea",
         "task_schedule": "Programación de tarea",
-        "bot_schedule": "Seguimiento del bot",
+        "bot_schedule": "Programación",
         "social_post": "Publicación social",
         "studio_job": "Generación en Studio",
         "job": "Resultado del agente",
@@ -1993,6 +1993,8 @@
           "suggestions": {
             "catchUp": "Ponme al día",
             "teamWins": "¿Qué terminamos?",
+            "whatCanYouDo": "¿Qué puedes hacer por mí?",
+            "weeklyReminder": "Crear un recordatorio semanal",
             "planTomorrow": "Planificar mañana"
           },
           "failedReply": "{name} no pudo terminar su última respuesta",
