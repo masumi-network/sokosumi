@@ -2317,8 +2317,12 @@ async function keepCmoSeo(cuso: Cuso, now: Date): Promise<void> {
   if (!getSeoAnalysisExecution().enabled) return;
   try {
     // biome-ignore lint/plugin/no-dynamic-import-in-try: This optional sync logs failures and retries on a later sync.
-    const { keepCmoSeoAudit, verifyCmoSeoChanges } = await import(
+    const { keepCmoSeoAudit } = await import(
       "@/services/cmo-seo-audit.service"
+    );
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: This optional sync logs failures and retries on a later sync.
+    const { verifyCmoSeoChanges } = await import(
+      "@/services/cmo-seo-verify.service"
     );
     await keepCmoSeoAudit(cuso, now);
     await verifyCmoSeoChanges(cuso);

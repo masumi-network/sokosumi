@@ -39,7 +39,6 @@ import {
   cmoSaveAnswer,
   cmoStepChange,
   cmoStepDecision,
-  cmoStrategyChangeBrief,
   cmoStrategyRepairPrompt,
   cmoStrategyStepAnswer,
   cmoStrategyStepPrompt,
@@ -68,6 +67,10 @@ const entry = (id: string, title: string) => ({
   status: "idea" as const,
   title,
 });
+
+const cmoStrategyChangeBrief = (
+  ...args: Parameters<typeof buildCmoStrategyChangeBrief>
+) => buildCmoStrategyChangeBrief(...args).brief;
 
 describe("Core's strategy step", () => {
   it("merges a repair into a fresh strategy by field and by entry", () => {

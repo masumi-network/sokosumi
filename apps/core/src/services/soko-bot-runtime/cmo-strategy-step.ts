@@ -797,15 +797,6 @@ export function buildCmoStrategyChangeBrief(
   };
 }
 
-/** The brief for an owner's change asked in chat, without a strategy turn's. */
-export function cmoStrategyChangeBrief(
-  businessName: string,
-  change: string,
-  calendar: readonly CmoChangeEntry[] = [],
-) {
-  return buildCmoStrategyChangeBrief(businessName, change, calendar).brief;
-}
-
 /** A calendar entry as the owner sees it, under the id a patch changes it by. */
 export interface CmoChangeEntry {
   entry: CmoCalendarEntry;

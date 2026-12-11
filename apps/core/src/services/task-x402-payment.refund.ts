@@ -4,11 +4,8 @@ import {
   TaskX402PaymentStatus,
 } from "@sokosumi/database";
 
-import {
-  COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
-  type RefundedCharge,
-  refund,
-} from "@/lib/credits/refund";
+import { COMPENSATED_SPEND_CONSUMPTIONS_SELECT } from "@/helpers/compensating-refund";
+import { type RefundedCharge, refund } from "@/lib/credits/refund";
 import {
   type MainnetScope,
   type NetworkDb,
