@@ -25,6 +25,10 @@ Optional:
 | `NEON_DATABASE_NAME` | `neondb`       | Database name on the branch           |
 | `NEON_ROLE_NAME`     | `neondb_owner` | Role for connection URIs              |
 
+When `NEON_PARENT_BRANCH` is set, a branch of that name must exist, or
+provision fails with "not found" instead of forking another branch. Only when
+it is unset does provision fall back to the project's default branch.
+
 **Do not** set a static production `DATABASE_URL` in Cursor secrets. Agents must
 never write to the live production parent. Provision always forks a child
 branch named `cloud-agent-<run-id>`.
@@ -108,6 +112,7 @@ and Neon secrets are present, provision:
    Checkouts provisioned before `.agent-db/` keep `.cursor/cloud-agent-db.*`;
    `with-db.mjs`, teardown and `db:status` read those as a fallback, and the
    next provision moves them to `.agent-db/`.
+
 5. Runs `pnpm prisma:migrate:deploy` with the verified URLs set explicitly
 6. Upserts **guarded auth fixtures** (known email/password logins) — agent
    branches only; never against production/`main`
