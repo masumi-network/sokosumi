@@ -20,6 +20,7 @@ export function useSeoFixCheckResults(
   >([]);
   const delivered = useRef(new Set<string>());
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: dismissing Sonner toasts is an external-store side effect that cannot run in render or a user handler (viewer changes and unmounts arrive externally), and keying useSeoWorkspace would remount the workspace on late session hydration; viewer intentionally runs cleanup to dismiss the previous viewer's delivered toasts
   useEffect(() => {
     const shown = delivered.current;
     return () => {

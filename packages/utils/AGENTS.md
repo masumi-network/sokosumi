@@ -25,7 +25,7 @@ import {
 } from "@sokosumi/utils";
 ```
 
-Used by Core, Web, `@sokosumi/database`, and `@sokosumi/ai-provider`.
+Used by Core, Web, and `@sokosumi/database`.
 
 ## Key Conventions
 

@@ -8,7 +8,7 @@ import {
   TaskStatus,
 } from "@sokosumi/database";
 import { CMO_CALENDAR_STATUSES } from "@sokosumi/soko-bot";
-import { isValidTimezone } from "@sokosumi/utils";
+import { CALENDAR_MAX_PAGE_LIMIT, isValidTimezone } from "@sokosumi/utils";
 
 import { LIMITS } from "@/config/constants";
 import { dateTimeSchema } from "@/helpers/datetime";
@@ -19,6 +19,8 @@ import {
   socialPostQuoteSummaryShape,
   socialPostThreadSummaryShape,
 } from "@/schemas/social-post.schema";
+
+export const CALENDAR_CURSOR_LIMIT = 4_096;
 
 export const CALENDAR_TYPES = [
   "tasks",
@@ -123,11 +125,12 @@ const workspaceCalendarQueryObjectSchema = z.object({
       description:
         "Owner or admin only: read connected-calendar meetings as this organization member sees them. Shows less, never more.",
     }),
-  // The cursor carries the last entry's id, and a meeting's id holds the
-  // provider's event id: up to 1024 characters for Google Calendar.
+  // The cursor carries the last entry's id for each unfinished Layer. A
+  // meeting's id holds the provider's event id: up to 1024 characters for
+  // Google Calendar.
   cursor: z
     .string()
-    .max(4096)
+    .max(CALENDAR_CURSOR_LIMIT)
     .optional()
     .openapi({
       param: { name: "cursor", in: "query" },
@@ -137,11 +140,11 @@ const workspaceCalendarQueryObjectSchema = z.object({
     .number()
     .int()
     .min(1)
-    .max(LIMITS.CALENDAR_MAX_PAGE_LIMIT)
+    .max(CALENDAR_MAX_PAGE_LIMIT)
     .default(LIMITS.DEFAULT_PAGINATION_LIMIT)
     .openapi({
       param: { name: "limit", in: "query" },
-      description: `Number of items to return (max ${LIMITS.CALENDAR_MAX_PAGE_LIMIT})`,
+      description: `Number of Calendar entries after folding (max ${CALENDAR_MAX_PAGE_LIMIT}). The response may stop earlier at the byte limit.`,
       example: LIMITS.DEFAULT_PAGINATION_LIMIT,
     }),
 });

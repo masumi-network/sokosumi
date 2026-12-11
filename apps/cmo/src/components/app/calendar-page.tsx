@@ -9,11 +9,12 @@ import { AGENT_NAME } from "../../lib/agent";
 import {
   channelLabel,
   connectedNetworks,
+  excerpt,
   formatDay,
+  isSocialProvider,
   pieceMade,
   planWeeks,
   waitsForNetwork,
-  wholeWords,
 } from "../../lib/calendar";
 import {
   channelTone,
@@ -23,9 +24,13 @@ import {
 } from "../../lib/channels";
 import {
   dismissedChannelSet,
+  generatesOnDate,
+  isDailyReactiveEntry,
   isDismissedIdea,
   parkedByChannel,
   parkedEntryIds,
+  rollingHorizonDays,
+  upcomingEntryIds,
 } from "../../lib/parked";
 import { liveMonthGeneration, planningLine } from "../../lib/production";
 import { monthAdCount } from "../../lib/strategy";
@@ -34,6 +39,7 @@ import { ChannelIcon } from "../channel-icon";
 import { EntrySheet } from "../entry-sheet";
 import { StatusDisc } from "../status";
 import { type DraftActions, DraftPost } from "./draft-post";
+import { XPostThumb } from "./x-post-thumb";
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
 type Entry = Strategy["calendar"][number];
@@ -107,18 +113,6 @@ function samePillar(named: string | undefined, pillar: string): boolean {
   return named?.trim().toLowerCase() === pillar.trim().toLowerCase();
 }
 
-/** The first words of a piece, without Markdown, for its card. */
-function excerpt(entry: Entry): string {
-  const text = entry.draft ?? entry.brief ?? "";
-  return wholeWords(
-    text
-      .replace(/[#*_>`[\]()]/g, "")
-      .replace(/\s+/g, " ")
-      .trim(),
-    320,
-  );
-}
-
 /**
  * The month piece by piece: every post, article, ad and email Cuso makes,
  * as cards by week. A made piece opens in full and the sheet steps to the
@@ -129,6 +123,9 @@ export function CalendarPage({
   drafts,
   onAsk,
   loadText,
+  onEditPieceText,
+  onRegenerateVisual,
+  onGenerateEntry,
   pieceExtra,
   onConnect,
   onConnectChannel,
@@ -151,6 +148,15 @@ export function CalendarPage({
   onAsk: (text: string) => Promise<void>;
   /** The words of a piece kept in the owner's Files. */
   loadText?: (entryId: string) => Promise<string | null>;
+  /** Saves edited words for a non-social piece kept in Files. */
+  onEditPieceText?: (entryId: string, text: string) => Promise<string | null>;
+  /** Queues a fresh picture or video for an unsent piece. */
+  onRegenerateVisual?: (
+    entryId: string,
+    feedback?: string,
+  ) => Promise<string | null>;
+  /** Pulls a planned Day 8+ piece ahead of the rolling 7-day window. */
+  onGenerateEntry?: (entryId: string) => Promise<string | null>;
   /** What the owner can do with a piece beyond reading it (launch an ad). */
   pieceExtra?: (entry: Entry) => ReactNode;
   /** The post to open first, picked on Today. */
@@ -167,12 +173,17 @@ export function CalendarPage({
     null,
   );
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
+  const [queuedIds, setQueuedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   // What the plan bought does not make waits for a bigger plan, off the month.
   const beyond = useMemo(
     () => new Set(overview.production.beyondPlan),
     [overview.production.beyondPlan],
   );
   const parked = useMemo(() => parkedEntryIds(overview), [overview]);
+  const upcoming = useMemo(() => upcomingEntryIds(overview), [overview]);
+  const horizonDays = rollingHorizonDays(overview);
   const dismissed = useMemo(() => dismissedChannelSet(overview), [overview]);
   const connected = useMemo(
     () => connectedNetworks(overview.channels),
@@ -253,6 +264,15 @@ export function CalendarPage({
     overview.media.find((item) => item.entryId === entry.id);
   const made = (entry: Entry) => pieceMade(entry, Boolean(mediaFor(entry)));
   const isParked = (entry: Entry) => parked.has(entry.id) && !made(entry);
+  const isUpcoming = (entry: Entry) =>
+    upcoming.has(entry.id) &&
+    !made(entry) &&
+    !isParked(entry) &&
+    !queuedIds.has(entry.id);
+  const upcomingTotal = live.filter(isUpcoming).length;
+  const firstUpcomingWeekIndex = weeks.findIndex((week) =>
+    shown.some((entry) => week.days.includes(entry.date) && isUpcoming(entry)),
+  );
   const waits = waitingLine(overview);
   const liveProgress = liveMonthGeneration(overview);
   const planning = planningLine(overview.production);
@@ -267,18 +287,35 @@ export function CalendarPage({
       : [
           `${ready} ready${ready < total ? ` · ${total - ready} being made` : ""}`,
         ]),
+    ...(upcomingTotal > 0
+      ? [
+          `${upcomingTotal} planned ahead (generated automatically ${horizonDays} days before going out)`,
+        ]
+      : []),
     ...(parkedTotal > 0
-      ? [`${parkedTotal} waiting to connect (0 credits)`]
+      ? [`${parkedTotal} paused until channels connect (no credits spent yet)`]
       : []),
     ...(ads > 0 ? [ads === 1 ? "1 ad" : `${ads} ads`] : []),
     ...(beyond.size > 0
       ? [`${beyond.size} more with a bigger plan, in Settings`]
       : []),
   ];
-  const openable = shown.filter((entry) => made(entry) || isParked(entry));
+  const openable = shown.filter(
+    (entry) => made(entry) || isParked(entry) || isUpcoming(entry),
+  );
   const index = openable.findIndex((entry) => entry.id === openId);
   const open = index >= 0 ? openable[index] : undefined;
   const openParked = open ? isParked(open) : false;
+  const openUpcoming = open ? isUpcoming(open) : false;
+
+  async function startGenerateNow(entryId: string): Promise<string | null> {
+    if (!onGenerateEntry) return null;
+    const error = await onGenerateEntry(entryId);
+    if (!error) {
+      setQueuedIds((prev) => new Set([...prev, entryId]));
+    }
+    return error;
+  }
 
   async function startConnect(target: string): Promise<string | null> {
     if (onConnectChannel) {
@@ -431,11 +468,18 @@ export function CalendarPage({
                 })}
               </span>
             </h2>
+            {weekIndex === firstUpcomingWeekIndex ? (
+              <p className="note cal-horizon-note">
+                Planned ahead · {AGENT_NAME} writes and renders each day&apos;s
+                posts {horizonDays} days before they go out so they stay fresh.
+              </p>
+            ) : null}
             <ul className="cal-grid">
               {pieces.map((entry) => (
                 <li key={entry.id}>
                   {made(entry) ? (
                     <PieceCard
+                      overview={overview}
                       entry={entry}
                       media={mediaFor(entry)}
                       open={entry.id === openId}
@@ -446,6 +490,14 @@ export function CalendarPage({
                   ) : isParked(entry) ? (
                     <PiecePlaceholder
                       entry={entry}
+                      open={entry.id === openId}
+                      onOpen={() => setOpenId(entry.id)}
+                      today={entry.date === today}
+                    />
+                  ) : isUpcoming(entry) ? (
+                    <PieceUpcoming
+                      entry={entry}
+                      generatesOn={generatesOnDate(entry.date, horizonDays)}
                       open={entry.id === openId}
                       onOpen={() => setOpenId(entry.id)}
                       today={entry.date === today}
@@ -468,7 +520,7 @@ export function CalendarPage({
             media={mediaFor(open)}
             overview={overview}
             state={
-              openParked ? undefined : (
+              openParked || openUpcoming ? undefined : (
                 <PieceState
                   status={open.status}
                   waitsFor={waitsForNetwork(open, connected)}
@@ -494,14 +546,40 @@ export function CalendarPage({
                   }
                 : undefined
             }
+            upcomingActions={
+              openUpcoming
+                ? {
+                    generatesOn: generatesOnDate(open.date, horizonDays),
+                    horizonDays,
+                    onGenerateNow: onGenerateEntry
+                      ? () => startGenerateNow(open.id)
+                      : undefined,
+                  }
+                : undefined
+            }
             onEdit={
-              !openParked && editable(open, overview.postRevisions)
+              !openParked &&
+              !openUpcoming &&
+              editable(open, overview.postRevisions)
                 ? (text) =>
                     drafts.edit(
                       open.socialPostId ?? open.id,
                       overview.postRevisions[open.socialPostId ?? open.id] ?? 0,
                       text,
                     )
+                : !openParked &&
+                    !openUpcoming &&
+                    fileEditable(open) &&
+                    onEditPieceText
+                  ? (text) => onEditPieceText(open.id, text)
+                  : undefined
+            }
+            onRegenerateVisual={
+              !openParked &&
+              !openUpcoming &&
+              onRegenerateVisual &&
+              visualRegenerable(open, mediaFor(open))
+                ? (feedback) => onRegenerateVisual(open.id, feedback)
                 : undefined
             }
             onClose={() => setOpenId(null)}
@@ -538,9 +616,33 @@ function editable(
   );
 }
 
+/** The owner may edit a non-social Markdown file piece (not structured Google Ads). */
+function fileEditable(entry: Entry): boolean {
+  const channel = entry.channel.toLowerCase();
+  return (
+    !isSocialProvider(channel) &&
+    !entry.socialPostId &&
+    !entry.searchAd &&
+    channel !== "google_ads" &&
+    entry.status !== "published" &&
+    Boolean(entry.fileId || entry.draft)
+  );
+}
+
+/** An unsent piece that carries a generated image or video can be remade in one click. */
+function visualRegenerable(entry: Entry, media?: Media): boolean {
+  if (entry.status === "published") return false;
+  return Boolean(
+    media ||
+      formatHasImage(entry.channel, entry.format) ||
+      formatHasVideo(entry.channel, entry.format),
+  );
+}
+
 /**
  * A planned post parked for an unconnected channel: shows the planned topic
- * without generating words or media until the owner connects or opts in.
+ * with quiet skeleton lines instead of raw brief prose so it never reads as
+ * finished post copy; clicking opens the sheet with the full planned brief.
  */
 function PiecePlaceholder({
   entry,
@@ -553,7 +655,6 @@ function PiecePlaceholder({
   onOpen: () => void;
   today: boolean;
 }) {
-  const brief = entry.brief ? wholeWords(entry.brief.trim(), 120) : "";
   return (
     <button
       type="button"
@@ -574,9 +675,69 @@ function PiecePlaceholder({
           <When entry={entry} today={today} />
         </span>
         <span className="cal-title">{entry.title}</span>
-        {brief ? <span className="cal-excerpt">{brief}</span> : null}
+        <span className="cal-placeholder-lines" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
         <span className="cal-placeholder-cue">
           Connect {channelLabel(entry.channel)} to generate
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/**
+ * A planned post waiting outside the rolling 7-day generation window: shows
+ * the planned topic with calm skeleton lines and the exact date it rolls in.
+ * Clicking reveals the full brief and an optional "Generate now" button.
+ */
+function PieceUpcoming({
+  entry,
+  generatesOn,
+  open,
+  onOpen,
+  today,
+}: {
+  entry: Entry;
+  generatesOn: string;
+  open: boolean;
+  onOpen: () => void;
+  today: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={
+        open
+          ? "cal-card cal-placeholder cal-upcoming card-focus"
+          : "cal-card cal-placeholder cal-upcoming"
+      }
+      onClick={onOpen}
+    >
+      <span className="cal-thumb" aria-hidden="true">
+        <ChannelIcon channel={entry.channel} size={26} />
+      </span>
+      <span className="cal-body">
+        <span className="cal-meta">
+          <ChannelIcon channel={entry.channel} size={13} />
+          {formatName(entry.channel, entry.format)}
+          <When entry={entry} today={today} />
+        </span>
+        <span className="cal-title">{entry.title}</span>
+        <span className="cal-placeholder-lines" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
+        <span className="cal-placeholder-cue num">
+          Generates{" "}
+          {formatDay(generatesOn, {
+            weekday: "short",
+            day: "numeric",
+            month: "short",
+          })}
         </span>
       </span>
     </button>
@@ -609,6 +770,7 @@ function PieceInMaking({ entry, today }: { entry: Entry; today: boolean }) {
 }
 
 function PieceCard({
+  overview,
   entry,
   media,
   open,
@@ -616,6 +778,7 @@ function PieceCard({
   waitsFor,
   today,
 }: {
+  overview: CmoOverview;
   entry: Entry;
   media?: Media;
   open: boolean;
@@ -633,13 +796,20 @@ function PieceCard({
     formatHasImage(entry.channel, entry.format) ||
     formatHasVideo(entry.channel, entry.format);
   const words = excerpt(entry);
+  // On X the card shows the post as the timeline will; a video keeps its frame.
+  const asPost =
+    channelTone(entry.channel) === "x" &&
+    Boolean(words) &&
+    media?.kind !== "video";
   return (
     <button
       type="button"
       className={open ? "cal-card card-focus" : "cal-card"}
       onClick={onOpen}
     >
-      {!visual && words ? (
+      {asPost ? (
+        <XPostThumb overview={overview} words={words} picture={picture} />
+      ) : !visual && words ? (
         <span
           className={`cal-thumb cal-words net-${channelTone(entry.channel)}`}
         >
@@ -673,11 +843,15 @@ function PieceCard({
           {formatName(entry.channel, entry.format)}
           <When entry={entry} today={today} />
         </span>
-        {entry.pillar ? (
+        {isDailyReactiveEntry(entry) ? (
+          <span className="cal-daily-tag">Daily news add</span>
+        ) : entry.pillar ? (
           <span className="cal-pillar">{entry.pillar}</span>
         ) : null}
         <span className="cal-title">{entry.title}</span>
-        {visual && words ? <span className="cal-excerpt">{words}</span> : null}
+        {visual && words && !asPost ? (
+          <span className="cal-excerpt">{words}</span>
+        ) : null}
         <PieceState
           status={entry.status}
           waitsFor={waitsFor}

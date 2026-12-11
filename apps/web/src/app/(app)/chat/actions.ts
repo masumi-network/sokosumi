@@ -24,7 +24,6 @@ import { revalidatePath } from "next/cache";
 import { getTranslations } from "next-intl/server";
 import { actionErrorMessage } from "@/app/chat/action-error-message";
 import { loadOrganizationMembers } from "@/app/chat/load-organization-members";
-import { directCreateShapeError } from "@/app/chat/utils/direct-create-shape";
 import { invalidatePrivateSidebarChrome } from "@/app/components/private-sidebar-cache";
 import {
   type ActionResultDto,
@@ -89,10 +88,7 @@ interface UpdateRoomInput {
 
 interface CreateDirectRoomInput {
   memberUserId?: string;
-  coworkerId?: string;
   memberUserIds?: string[];
-  coworkerIds?: string[];
-  sokoBotIds?: string[];
 }
 
 export interface ChatComposeSokoBot {
@@ -311,32 +307,20 @@ export async function createDirectRoomAction(
   input: CreateDirectRoomInput,
 ): Promise<RoomActionResult<ChatRoom>> {
   const cleanMemberUserId = cleanString(input.memberUserId);
-  const cleanCoworkerId = cleanString(input.coworkerId);
   const memberUserIds = cleanIds([
     ...(cleanMemberUserId ? [cleanMemberUserId] : []),
     ...(input.memberUserIds ?? []),
   ]);
-  const coworkerIds = cleanIds([
-    ...(cleanCoworkerId ? [cleanCoworkerId] : []),
-    ...(input.coworkerIds ?? []),
-  ]);
-  const sokoBotIds = cleanIds(input.sokoBotIds);
-
-  const shapeError = directCreateShapeError(
-    memberUserIds,
-    coworkerIds,
-    sokoBotIds,
-  );
-  if (shapeError) {
-    return roomFail(shapeError);
+  if (memberUserIds.length === 0) {
+    return roomFail("Choose a direct message target");
   }
 
   try {
     const { room, created } = await chatRoomService.createRoom({
       kind: "direct",
       memberUserIds,
-      coworkerIds,
-      sokoBotIds,
+      coworkerIds: [],
+      sokoBotIds: [],
     });
     if (created) {
       await invalidateSidebarChatList();

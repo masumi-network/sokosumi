@@ -15,7 +15,6 @@ import {
   cmoGtmChannelTierGuidance,
   cmoGtmChannelTiers,
   cmoGtmStrategyGuidance,
-  cmoGtmWriterGuidance,
   cmoUsesGtmChannelWeighting,
   cmoWritingSkills,
   composeSystemPrompt,
@@ -200,7 +199,12 @@ describe("GTM-model channel weighting (opt-in)", () => {
   it("keeps gtmChannelWeighting off on every frozen version (enabled only on cmo-v30) and leaves cmo-v29 and v40 byte-identical", () => {
     for (const version of ALL_VERSIONS) {
       expect(version.gtmChannelWeighting, version.id).toBe(
-        version.id === "cmo-v30" ? true : undefined,
+        version.id === "cmo-v30" ||
+          version.id === "cmo-v31" ||
+          version.id === "cmo-v32" ||
+          version.id === "cmo-v33"
+          ? true
+          : undefined,
       );
     }
 
@@ -285,14 +289,6 @@ describe("GTM-model channel weighting (opt-in)", () => {
       "Unconnected syndicated channels (instagram, facebook, tiktok)",
     );
 
-    const writerGuidance = cmoGtmWriterGuidance({
-      gtmModel: "devtool",
-      channel: "x",
-      role: "primary",
-    });
-    expect(writerGuidance).toContain("Business model (devtool");
-    expect(writerGuidance).toContain("technical proof");
-    expect(writerGuidance).toContain("Channel x (primary)");
     expect(CMO_GTM_CHANNEL_TIERS.local_service.writerGuidance).toContain(
       "booking",
     );

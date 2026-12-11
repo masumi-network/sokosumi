@@ -8,7 +8,6 @@ import type { AuthVariables } from "./auth";
 import {
   authMiddleware,
   denialAuditActor,
-  forbidAgentActor,
   isPersonalSokoBotAuthContext,
   isSharedSokoBotAuthContext,
   type PersonalSokoBotAuthenticationContext,
@@ -1830,30 +1829,6 @@ describe("requireInteractiveAdminAuthContext", () => {
       ).toThrowError("Interactive admin session required");
     },
   );
-});
-
-describe("forbidAgentActor", () => {
-  it("allows user actors", () => {
-    expect(() =>
-      forbidAgentActor({
-        actor: "user",
-        userId: "user_123",
-        organizationId: null,
-        role: "user",
-      }),
-    ).not.toThrow();
-  });
-
-  it("rejects agent actors", () => {
-    expect(() =>
-      forbidAgentActor({
-        actor: "coworker",
-        coworkerId: "cow_123",
-        vendorId: TEST_VENDOR_ID,
-        context: { userId: "user_123", organizationId: null },
-      }),
-    ).toThrowError("Agent authentication cannot perform this owner action");
-  });
 });
 
 describe("denialAuditActor", () => {

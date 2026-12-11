@@ -2017,6 +2017,7 @@ export async function cmoSideChannelFit(
         ]),
       ),
       timeoutMs: 15_000,
+      purpose: "cmo",
     });
     const problems = sides.flatMap((side) => {
       const answer = answers.get(`fits_${side.channel}`);
@@ -2078,6 +2079,7 @@ export async function cmoCalendarLanguage(
         },
       },
       timeoutMs: 15_000,
+      purpose: "cmo",
     });
     const answer = answers.get("inContentLanguage");
     return {
@@ -2468,7 +2470,9 @@ export async function cmoDraftProblems(
     problems.push(message);
     if (!problemById.has(id)) problemById.set(id, message);
   };
-  const seen = new Map<string, string>();
+  const videoFamily = (entry: { id: string; videoOf?: string }) =>
+    entry.videoOf ?? entry.id;
+  const seen = new Map<string, { id: string; videoOf?: string }>();
   for (const entry of drafted) {
     const draft = entry.draft ?? "";
     if (include(entry.id)) {
@@ -2477,14 +2481,18 @@ export async function cmoDraftProblems(
     }
     const start = opening(draft);
     const first = seen.get(start);
-    if (start.split(" ").length === 4 && first) {
+    if (
+      start.split(" ").length === 4 &&
+      first &&
+      videoFamily(first) !== videoFamily(entry)
+    ) {
       if (include(entry.id))
         recordProblem(
           entry.id,
-          `${entry.id} opens like ${first} ("${start}…"); give it its own first line.`,
+          `${entry.id} opens like ${first.id} ("${start}…"); give it its own first line.`,
         );
-    } else {
-      seen.set(start, entry.id);
+    } else if (!first) {
+      seen.set(start, entry);
     }
   }
   for (const entry of calendar)
@@ -2521,7 +2529,12 @@ export async function cmoDraftProblems(
   repeats.forEach((earlier, index) => {
     const repeated = earlier === null ? undefined : drafted[earlier];
     const current = drafted[index];
-    if (repeated && current && include(current.id))
+    if (
+      repeated &&
+      current &&
+      include(current.id) &&
+      videoFamily(repeated) !== videoFamily(current)
+    )
       recordProblem(
         current.id,
         `${current.id} says nearly what ${repeated.id} says; give it its own message from its pillar.`,
@@ -2693,18 +2706,21 @@ function repeatedPhraseFindings(
   only?: ReadonlySet<string>,
 ): { message: string; ids: string[] }[] {
   const pieces = new Map<string, Set<string>>();
+  const families = new Map<string, Set<string>>();
   for (const entry of entries) {
+    const family = entry.videoOf ?? entry.id;
     const said = words(text(entry));
     for (let index = 0; index + size <= said.length; index += 1) {
       const phrase = said.slice(index, index + size).join(" ");
       pieces.set(phrase, (pieces.get(phrase) ?? new Set()).add(entry.id));
+      families.set(phrase, (families.get(phrase) ?? new Set()).add(family));
     }
   }
   const reported = new Set<string>();
   return [...pieces]
     .filter(
-      ([, ids]) =>
-        ids.size > MAX_PHRASE_PIECES &&
+      ([phrase, ids]) =>
+        (families.get(phrase)?.size ?? ids.size) > MAX_PHRASE_PIECES &&
         (!only || [...ids].some((id) => only.has(id))),
     )
     .sort(([, a], [, b]) => b.size - a.size)
@@ -2912,6 +2928,7 @@ export async function cmoPlanDrift(input: {
         },
       },
       timeoutMs: 15_000,
+      purpose: "cmo",
     });
     const answer = answers.get("sellsMainOffer");
     if (answer?.type !== "boolean")
@@ -2961,6 +2978,7 @@ export async function cmoReplySafety(input: {
         },
       },
       timeoutMs: 15_000,
+      purpose: "cmo",
     });
     const answer = answers.get("safeToPost");
     return {

@@ -85,7 +85,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         result.inline,
       ),
       "x-content-type-options": "nosniff",
-      "content-security-policy": contentSecurityPolicyFor(result.contentType),
+      "content-security-policy": contentSecurityPolicyFor(),
     });
   });
 }

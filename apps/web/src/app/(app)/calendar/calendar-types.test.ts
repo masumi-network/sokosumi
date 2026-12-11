@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  availableCalendarTypes,
-  selectedCalendarTypes,
-} from "./calendar-types";
+import { availableCalendarTypes } from "./calendar-types";
 
 describe("availableCalendarTypes", () => {
   it("offers every layer when Newsletter is on", () => {
@@ -29,18 +26,6 @@ describe("availableCalendarTypes", () => {
       "social",
       "newsletter",
       "marketing",
-    ]);
-  });
-});
-
-describe("selectedCalendarTypes", () => {
-  it("falls back to every offered layer when none chosen is offered", () => {
-    expect(selectedCalendarTypes(["newsletter"], ["tasks", "social"])).toEqual([
-      "tasks",
-      "social",
-    ]);
-    expect(selectedCalendarTypes(["social"], ["tasks", "social"])).toEqual([
-      "social",
     ]);
   });
 });

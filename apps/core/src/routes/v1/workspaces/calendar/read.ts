@@ -1,10 +1,15 @@
 import { z } from "@hono/zod-openapi";
 import { TaskStatus } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
+import { sharedType } from "@sokosumi/database/sql-tables";
+import pLimit from "p-limit";
 
 import { requireCoworkerCapability } from "@/helpers/access-control";
 import { badRequest, notFound } from "@/helpers/error";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
 import {
+  buildCoworkerTaskAccessSql,
+  buildHumanTaskVisibilitySql,
   buildHumanTaskVisibilityWhere,
   buildSokoBotOwnerTaskVisibilityWhere,
 } from "@/helpers/task-visibility";
@@ -19,14 +24,20 @@ import {
   resolveUserContext,
 } from "@/middleware/auth";
 import {
+  CALENDAR_CURSOR_LIMIT,
   CALENDAR_TYPES,
   type CalendarType,
   isCalendarType,
   workspaceCalendarQuerySchema,
 } from "@/schemas/workspace-calendar.schema";
 import { RUN_HORIZON_MS } from "@/services/task-schedule-runs.service";
-
 import { readContacts } from "./read-contacts.js";
+import {
+  type CalendarRangeCursor,
+  calendarQueryFingerprint,
+  decodeCalendarCursor,
+  encodeCalendarCursor,
+} from "./read-cursor.js";
 import { readLeave } from "./read-leave.js";
 import { readMarketing } from "./read-marketing.js";
 import { readMeetings } from "./read-meetings.js";
@@ -36,7 +47,6 @@ import {
   type CalendarCursor,
   type CalendarEntry,
   type CalendarReader,
-  collapseRunsByDay,
   compareEntries,
   type WorkspaceCalendarReadOptions,
   type WorkspaceCalendarReadQuery,
@@ -50,6 +60,21 @@ import {
   scheduledNewsletterIssueWhere,
   scheduledSocialPostWhere,
 } from "./social-post-range.js";
+
+/** Max Calendar layers read at once per request, to keep pool.max=10 uncrowded under concurrent opens. */
+const CALENDAR_LAYER_CONCURRENCY = 4;
+
+/** Longest-pole layers start first so smaller 1-query layers fill freed slots behind them. */
+const LAYER_PRIORITY: Record<CalendarType, number> = {
+  social: 0,
+  marketing: 1,
+  sokoBot: 2,
+  meetings: 3,
+  tasks: 4,
+  newsletter: 5,
+  leave: 6,
+  contacts: 7,
+};
 
 const READERS: Record<CalendarType, CalendarReader> = {
   tasks: readTasks,
@@ -75,18 +100,21 @@ export async function getCalendarAccessWhere(
   }
   // Soko Bots do not work with Task Schedules; they see the Tasks created.
   if (authContext.actor === "sokoBot") {
+    const { userId: ownerId } = requirePersonalSokoBotAuthContext(authContext);
     return {
+      taskSql: PrismaRaw.sql`
+        AND t."workspaceId" = ${workspaceId}::uuid
+        AND t."assigneeSokoBotId" = ${authContext.sokoBotId}::uuid
+        AND t.status != 'DRAFT'::${sharedType("TaskStatus")}
+        ${buildHumanTaskVisibilitySql(ownerId)}
+      `,
       scheduleReader: null,
       task: {
         archivedAt: null,
         workspaceId,
         assigneeSokoBotId: authContext.sokoBotId,
         status: { not: TaskStatus.DRAFT },
-        AND: [
-          buildSokoBotOwnerTaskVisibilityWhere(
-            requirePersonalSokoBotAuthContext(authContext).userId,
-          ),
-        ],
+        AND: [buildSokoBotOwnerTaskVisibilityWhere(ownerId)],
       },
     };
   }
@@ -94,6 +122,7 @@ export async function getCalendarAccessWhere(
   if (authContext.actor !== "coworker") {
     if (authContext.actor === "user") {
       return {
+        taskSql: buildHumanTaskVisibilitySql(authContext.userId),
         scheduleReader: { kind: "user", userId: authContext.userId },
         task: buildHumanTaskVisibilityWhere(authContext.userId),
       };
@@ -110,6 +139,11 @@ export async function getCalendarAccessWhere(
     : false;
 
   return {
+    taskSql: buildCoworkerTaskAccessSql({
+      coworkerId: authContext.coworkerId,
+      vendorId: authContext.vendorId,
+      hasWorkspaceGrant,
+    }),
     // A Coworker reads Task Schedules only with a GRANTED workspace grant.
     scheduleReader:
       hasWorkspaceGrant && authContext.context
@@ -138,6 +172,9 @@ export async function getCalendarAccessWhere(
  */
 export const CALENDAR_PAGE_BYTES = 3_000_000;
 
+// A response can contain both the 4,096-character input and output cursors.
+const CALENDAR_RESPONSE_OVERHEAD = 2 * CALENDAR_CURSOR_LIMIT + 1_024;
+
 /** The first entries, at most `limit` and `bytes` of JSON; never none while one is left. */
 export function takeWithinBytes(
   entries: readonly CalendarEntry[],
@@ -153,35 +190,6 @@ export function takeWithinBytes(
     page.push(entry);
   }
   return page;
-}
-
-function encodeCursor(item: { id: string; scheduledAt: string }): string {
-  return Buffer.from(JSON.stringify(item), "utf8").toString("base64url");
-}
-
-function isCalendarCursor(value: unknown): value is CalendarCursor {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "id" in value &&
-    "scheduledAt" in value &&
-    typeof value.id === "string" &&
-    typeof value.scheduledAt === "string" &&
-    !Number.isNaN(new Date(value.scheduledAt).getTime())
-  );
-}
-
-function decodeCursor(cursor: string): CalendarCursor {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-  } catch {
-    throw badRequest("cursor is invalid");
-  }
-  if (!isCalendarCursor(parsed)) {
-    throw badRequest("cursor is invalid");
-  }
-  return parsed;
 }
 
 function validateRange(from: string, to: string): { from: Date; to: Date } {
@@ -222,7 +230,6 @@ export function parseWorkspaceCalendarQuery(
     assigneeUserId: query.assigneeUserId,
     from,
     to,
-    cursor: query.cursor ? decodeCursor(query.cursor) : null,
     requestedCursor: query.cursor ?? null,
     limit: query.limit,
     scope: query.scope,
@@ -287,7 +294,23 @@ export async function readWorkspaceCalendar(
     // So are the team's connected calendars.
     meetings: !options.projectId && !hasTaskOnlyFilter,
   };
-  const types = requestedTypes(query).filter((type) => applies[type]);
+  const requested = requestedTypes(query);
+  const fingerprint = calendarQueryFingerprint(
+    query,
+    requested,
+    workspaceId,
+    userId,
+    options,
+  );
+  const cursor = query.requestedCursor
+    ? decodeCalendarCursor(query.requestedCursor)
+    : null;
+  if (cursor && cursor.fingerprint !== fingerprint) {
+    throw badRequest(
+      "cursor belongs to a different query. Start over without the cursor.",
+    );
+  }
+  const types = requested.filter((type) => applies[type]);
 
   if (query.to.getTime() > Date.now() + RUN_HORIZON_MS) {
     const [latestPost, latestIssue] = await Promise.all([
@@ -329,30 +352,68 @@ export async function readWorkspaceCalendar(
     throw notFound("Calendar source not found");
   }
 
+  const limitLayer = pLimit(CALENDAR_LAYER_CONCURRENCY);
+  const activeTypes = types
+    .flatMap((type) => {
+      const position = cursor ? cursor.positions[type] : null;
+      return position === undefined ? [] : [{ type, position }];
+    })
+    .sort((a, b) => LAYER_PRIORITY[a.type] - LAYER_PRIORITY[b.type]);
   const results = await Promise.all(
-    types.map((type) => READERS[type]({ workspaceId, userId, query, options })),
+    activeTypes.map(({ type, position }) =>
+      limitLayer(() =>
+        READERS[type]({
+          workspaceId,
+          userId,
+          query: { ...query, cursor: position },
+          options,
+          countTotal: !cursor,
+        }).then((result) => ({ type, position, ...result })),
+      ),
+    ),
   );
-  const merged: CalendarEntry[] = results
-    .flatMap((result) => result.items)
-    .sort(compareEntries);
-  const page = takeWithinBytes(merged, query.limit, CALENDAR_PAGE_BYTES);
-  const hasMore = merged.length > page.length;
-
+  const merged = results
+    .flatMap(({ type, items }) => items.map((item) => ({ type, item })))
+    .sort((a, b) => compareEntries(a.item, b.item));
+  const page = takeWithinBytes(
+    merged.map(({ item }) => item),
+    query.limit,
+    CALENDAR_PAGE_BYTES - CALENDAR_RESPONSE_OVERHEAD,
+  );
+  const consumed = new Map<
+    CalendarType,
+    { count: number; last: CalendarCursor }
+  >();
+  for (const { type, item } of merged.slice(0, page.length)) {
+    consumed.set(type, {
+      count: (consumed.get(type)?.count ?? 0) + 1,
+      last: { id: item.id, scheduledAt: item.scheduledAt },
+    });
+  }
+  const resultsByType = new Map(results.map((result) => [result.type, result]));
+  const positions: CalendarRangeCursor["positions"] = {};
+  for (const type of types) {
+    const result = resultsByType.get(type);
+    if (!result) continue;
+    const read = consumed.get(result.type);
+    if (result.hasMore || result.items.length > (read?.count ?? 0)) {
+      positions[result.type] = read?.last ?? result.position;
+    }
+  }
+  const total =
+    cursor?.total ?? results.reduce((sum, result) => sum + result.total, 0);
   return {
-    // The cursor stays on the raw page; the client stitches a schedule's day
-    // that crosses a page boundary by summing `count`.
-    items:
-      query.collapse === "day"
-        ? collapseRunsByDay(page, query.timeZone ?? "UTC")
-        : page,
+    items: page,
     pagination: {
       cursor: query.requestedCursor,
       limit: query.limit,
-      total: results.reduce((sum, result) => sum + result.total, 0),
-      nextCursor: hasMore
-        ? encodeCursor({
-            id: page[page.length - 1]!.id,
-            scheduledAt: page[page.length - 1]!.scheduledAt,
+      total,
+      nextCursor: Object.keys(positions).length
+        ? encodeCalendarCursor({
+            version: 1,
+            fingerprint,
+            total,
+            positions,
           })
         : null,
     },

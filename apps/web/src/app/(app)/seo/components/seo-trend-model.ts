@@ -25,14 +25,33 @@ export const SEO_MARKER_KINDS = [
   "audit",
   "change",
   "task",
+  "fixed",
   "verified",
 ] as const;
 export type SeoMarkerKind = (typeof SEO_MARKER_KINDS)[number];
+/** Rich details attached to a chart marker so clicking the marker reveals what changed on that check. */
+export interface SeoChartMarkerDetail {
+  /** Check kind or short title (e.g. "Full audit", "Page check"). */
+  summary?: string;
+  /** Titles of issues confirmed fixed compared with the previous check. */
+  fixed?: string[];
+  /** Total count of issues fixed (may exceed `fixed.length` when Core truncates long lists). */
+  fixedTotal?: number;
+  /** Titles of new issues found compared with the previous check. */
+  added?: string[];
+  /** Total count of new issues found. */
+  addedTotal?: number;
+  /** Open issue total before and after this check. */
+  issueDelta?: { from: number | null; to: number };
+  /** Observation id of the check that produced this marker, if applicable. */
+  observationId?: string;
+}
 /** One event on the site that a chart marks on its day. */
 export interface SeoChartMarker {
   date: string;
   kind: SeoMarkerKind;
   label: string;
+  detail?: SeoChartMarkerDetail;
 }
 
 /**
@@ -53,6 +72,48 @@ export function seoChartEvents(
       !(!searchConsole && event.kind === "data anomaly") &&
       !((analytics || series.key === "clicks") && !event.clicks),
   );
+}
+
+export interface SeoPendingMarkerGroup {
+  events: string;
+  kind: SeoMarkerKind;
+  /** Contiguous inclusive [from, to] date runs, so non-consecutive days never collapse into a misleading range. */
+  runs: [string, string][];
+}
+
+/** Splits sorted ISO calendar days (YYYY-MM-DD) into contiguous inclusive [from, to] runs. */
+export function seoDateRuns(dates: readonly string[]): [string, string][] {
+  const runs: [string, string][] = [];
+  for (const date of dates) {
+    const last = runs.at(-1);
+    if (last && dayNumber(date) - dayNumber(last[1]) === 1) last[1] = date;
+    else if (!last || last[1] !== date) runs.push([date, date]);
+  }
+  return runs;
+}
+
+/**
+ * Groups unplotted post-data events (e.g. consecutive recent audits awaiting Google Search Console lag)
+ * by their formatted event label, preserving first-seen order and splitting non-consecutive dates into separate runs.
+ */
+export function seoPendingMarkerGroups<
+  T extends { date: string; kind: SeoMarkerKind },
+>(
+  changes: readonly T[],
+  formatEvents: (date: string) => string,
+): SeoPendingMarkerGroup[] {
+  const groups: { events: string; kind: SeoMarkerKind; dates: string[] }[] = [];
+  for (const change of changes) {
+    const events = formatEvents(change.date);
+    const existing = groups.find((group) => group.events === events);
+    if (existing) existing.dates.push(change.date);
+    else groups.push({ events, kind: change.kind, dates: [change.date] });
+  }
+  return groups.map(({ events, kind, dates }) => ({
+    events,
+    kind,
+    runs: seoDateRuns(dates),
+  }));
 }
 
 /** One marker in the row: an icon for one day (`from === to`), or a count of the days `from` to `to`. In px. */
@@ -272,25 +333,40 @@ export function seoTrendModel(
   // A lasting change (no last day) is a step on its first day.
   const updates = points.length
     ? events.flatMap((event) => {
-        const from = Math.max(dayNumber(event.first), first);
+        const eventFirst = dayNumber(event.first);
+        const eventLast = event.open
+          ? OPEN_UPDATE_LAST_DAY
+          : dayNumber(event.last ?? event.first);
+        const from = Math.max(eventFirst, first);
         // An update still rolling out has no known end: its band runs on, at most to OPEN_UPDATE_LAST_DAY.
-        const to = Math.min(
-          event.open
-            ? OPEN_UPDATE_LAST_DAY
-            : dayNumber(event.last ?? event.first),
-          last,
-        );
+        const to = Math.min(eventLast, last);
         if (from > to) return [];
         const x = clip(edges(from)[0]);
+        const width = clip(edges(to)[1]) - x;
+        const pointX = (day: number) =>
+          clip(
+            bars
+              ? (day - first + 0.5) * band
+              : span > 0
+                ? ((day - first) / span) * 100
+                : 50,
+          );
         return [
           {
             name: event.name,
+            kind: event.kind,
             first: event.first,
             last: event.last,
             // Still rolling out on the as-of day: last is that day, not the real end.
             open: event.open === true,
+            clippedStart: eventFirst < first,
+            clippedEnd: event.open === true || eventLast > last,
             x,
-            width: clip(edges(to)[1]) - x,
+            width,
+            /** Exact plotted x (%) of the update's first visible day (matches the data point / cursor). */
+            startX: pointX(from),
+            /** Exact plotted x (%) of the update's last visible day. */
+            endX: pointX(to),
           },
         ];
       })
@@ -361,6 +437,20 @@ export function seoTrendModel(
         : null,
     lines: runs.filter((run) => run.length > 1),
     dots: runs.filter((run) => run.length === 1).map(([index]) => index),
+    /** Pairs of consecutive measured indices separated by unmeasured gaps, for subtle dashed bridge connectors. */
+    gapBridges: (() => {
+      const measuredIndices = plotted.reduce<number[]>((acc, point, index) => {
+        if (point.y !== null && !point.outside) acc.push(index);
+        return acc;
+      }, []);
+      const bridges: [number, number][] = [];
+      for (let i = 1; i < measuredIndices.length; i += 1) {
+        const prevIdx = measuredIndices[i - 1];
+        const nextIdx = measuredIndices[i];
+        if (nextIdx - prevIdx > 1) bridges.push([prevIdx, nextIdx]);
+      }
+      return bridges;
+    })(),
     ticks: ticks.map((value) => ({ value, y: y(value) })),
     bars,
     band,

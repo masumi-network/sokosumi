@@ -1,9 +1,10 @@
 "use client";
 
-import { ExternalLink, FileText } from "lucide-react";
+import { FileText } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
+import { SeoTooltip } from "./seo-tooltip";
 import { useSeoReportFiles } from "./use-seo-report-files";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -31,15 +32,16 @@ export function SeoPlanPdfLink({
   );
   if (error) {
     return (
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="text-muted-foreground text-sm">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <p className="text-muted-foreground text-xs">
           {t(`reportFiles.${error}`)}
         </p>
         {retry ? (
           <Button
             size="sm"
-            variant="outline"
+            variant="ghost"
             loading={refreshing}
+            className="h-7 px-1.5 text-xs max-sm:h-auto max-sm:min-h-11"
             onClick={() => void retry()}
           >
             {t("retry")}
@@ -50,21 +52,24 @@ export function SeoPlanPdfLink({
   }
   if (!files) {
     return (
-      <Button
-        size="sm"
-        variant="primary"
-        loading
-        className="h-auto min-h-8 max-w-full py-1 whitespace-normal"
-      >
-        <FileText aria-hidden />
-        {t("planMessage.pdf")}
-      </Button>
+      <SeoTooltip content={t("planMessage.pdf")}>
+        <Button
+          size="sm"
+          variant="ghost"
+          loading
+          aria-label={t("planMessage.pdf")}
+          className="text-muted-foreground h-7 max-w-full gap-1 px-1.5 text-xs has-[>svg]:px-1.5 max-sm:h-auto max-sm:min-h-11"
+        >
+          <FileText aria-hidden className="size-3.5" />
+          {t("chat.openPdfShort")}
+        </Button>
+      </SeoTooltip>
     );
   }
   const pdf = files.find((file) => file.format === "pdf");
   if (!pdf) {
     return (
-      <p className="text-muted-foreground text-sm">
+      <p className="text-muted-foreground px-1.5 text-xs">
         {t("planMessage.pdfMissing")}
       </p>
     );
@@ -74,23 +79,25 @@ export function SeoPlanPdfLink({
       <span className="sr-only" id={newTabId}>
         {fileText("openInNewTab")}
       </span>
-      <Button
-        size="sm"
-        variant="primary"
-        asChild
-        className="h-auto min-h-8 max-w-full py-1 whitespace-normal"
-      >
-        <a
-          href={pdf.url}
-          aria-describedby={newTabId}
-          target="_blank"
-          rel="noopener noreferrer"
+      <SeoTooltip content={t("planMessage.pdf")}>
+        <Button
+          size="sm"
+          variant="ghost"
+          asChild
+          className="text-muted-foreground hover:text-foreground h-7 max-w-full gap-1 px-1.5 text-xs has-[>svg]:px-1.5 max-sm:h-auto max-sm:min-h-11"
         >
-          <FileText aria-hidden />
-          {t("planMessage.pdf")}
-          <ExternalLink aria-hidden />
-        </a>
-      </Button>
+          <a
+            href={pdf.url}
+            aria-label={t("planMessage.pdf")}
+            aria-describedby={newTabId}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <FileText aria-hidden className="size-3.5" />
+            {t("chat.openPdfShort")}
+          </a>
+        </Button>
+      </SeoTooltip>
     </>
   );
 }

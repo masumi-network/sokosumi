@@ -21,6 +21,6 @@ export function useProjectScopeRequiredCleanup(
         setScopeCreateOpen(false);
       }
     },
-    [],
+    [cancelRequest],
   );
 }

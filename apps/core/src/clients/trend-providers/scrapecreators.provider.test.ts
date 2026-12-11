@@ -65,7 +65,7 @@ describe("ScrapeCreatorsTrendProvider", () => {
     });
 
     expect(seenHeader).toBe("sc-key-123");
-    expect(seenUrl).toContain("/v1/tiktok/profile/videos?handle=acmelabs");
+    expect(seenUrl).toContain("/v3/tiktok/profile/videos?handle=acmelabs");
     expect(seenUrl).not.toContain("sc-key-123");
     expect(result.account).toEqual({
       canonicalHandle: "acmelabs",
@@ -249,7 +249,8 @@ describe("ScrapeCreatorsTrendProvider", () => {
     });
 
     expect(urls[0]).toContain("/v1/linkedin/company/posts");
-    expect(urls[1]).toContain("/v1/linkedin/profile/posts");
+    expect(urls[1]).toContain("/v1/linkedin/profile?url=");
+    expect(urls[3]).toContain("/v1/youtube/channel-videos");
     expect(liCompany.posts[0]?.format).toBe("carousel");
     expect(liPerson.posts[0]?.likes).toBe(410);
     expect(fb.posts[0]?.externalPostId).toBe("fb-1");
@@ -258,6 +259,116 @@ describe("ScrapeCreatorsTrendProvider", () => {
       format: "short_video",
       views: 15000,
     });
+  });
+
+  it("parses live ScrapeCreators shapes: LinkedIn datePublished + post hydration, YouTube viewCountInt, and page-2 pagination", async () => {
+    const provider = new ScrapeCreatorsTrendProvider({
+      apiKey: "sc-key",
+      fetchImpl: vi.fn(async (input) => {
+        const url = String(input);
+        if (url.includes("/v1/linkedin/company/posts")) {
+          return jsonResponse({
+            posts: [
+              {
+                id: "7534035730143117312",
+                url: "https://www.linkedin.com/posts/stripe_launch-activity-7534035730143117312-CY1a",
+                datePublished: "2026-12-02T23:28:13.680Z",
+                text: "Launch post",
+              },
+            ],
+          });
+        }
+        if (url.includes("/v1/linkedin/post?")) {
+          return jsonResponse({
+            likeCount: 560,
+            commentCount: 31,
+            images: [
+              "https://media.licdn.com/a.jpg",
+              "https://media.licdn.com/b.jpg",
+            ],
+          });
+        }
+        if (url.includes("/v1/youtube/channel-videos")) {
+          return jsonResponse({
+            videos: [
+              {
+                id: "A_5xGnBny0k",
+                url: "https://www.youtube.com/watch?v=A_5xGnBny0k",
+                title: "Deep dive",
+                publishedTime: "2026-12-07T17:02:08.093Z",
+                lengthSeconds: 1200,
+                viewCountInt: 1467737,
+                channel: {
+                  id: "UCHnyfMqiRRG1u-2MsSQLbXA",
+                  title: "Veritasium",
+                },
+              },
+            ],
+          });
+        }
+        if (url.includes("/v2/instagram/user/posts")) {
+          if (url.includes("next_max_id=cursor-2")) {
+            return jsonResponse({
+              items: [
+                {
+                  id: "ig-2",
+                  taken_at: 1796000000,
+                  media_type: 8,
+                  like_count: 500,
+                  comment_count: 25,
+                },
+              ],
+              more_available: false,
+            });
+          }
+          return jsonResponse({
+            items: [
+              {
+                id: "ig-1",
+                taken_at: 1796100000,
+                media_type: 2,
+                play_count: 12000,
+                like_count: 400,
+              },
+            ],
+            more_available: true,
+            next_max_id: "cursor-2",
+          });
+        }
+        return jsonResponse({});
+      }),
+    });
+
+    const li = await provider.fetchAccountPosts({
+      platform: "linkedin",
+      handle: "company/stripe",
+    });
+    expect(li.posts).toHaveLength(1);
+    expect(li.posts[0]).toMatchObject({
+      externalPostId: "7534035730143117312",
+      format: "carousel",
+      likes: 560,
+      comments: 31,
+    });
+    expect(li.providerUnitsUsed).toBe(2);
+
+    const yt = await provider.fetchAccountPosts({
+      platform: "youtube",
+      handle: "veritasium",
+    });
+    expect(yt.account).toMatchObject({
+      externalAccountId: "UCHnyfMqiRRG1u-2MsSQLbXA",
+      displayName: "Veritasium",
+    });
+    expect(yt.posts[0]?.views).toBe(1467737);
+
+    const ig = await provider.fetchAccountPosts({
+      platform: "instagram",
+      handle: "hubspot",
+      limit: 10,
+    });
+    expect(ig.posts).toHaveLength(2);
+    expect(ig.providerUnitsUsed).toBe(2);
   });
 
   it("fetches transcripts for valid platform HTTPS URLs and rejects non-platform/internal URLs", async () => {

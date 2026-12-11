@@ -1,7 +1,9 @@
 import { z } from "@hono/zod-openapi";
 import {
   CMO_BRAND_SECTION_KEYS,
+  CMO_GTM_MODELS,
   cmoReportUpdateInputSchema,
+  cmoVideoSettingsSchema,
   marketingStrategyPlanSchema,
   storedBrandBrainSchema,
 } from "@sokosumi/soko-bot";
@@ -15,6 +17,44 @@ import { tikTokPostSettingsSchema } from "@/schemas/social-post.schema";
 import { CMO_ONBOARDING_STEPS } from "@/services/cmo-overview.service";
 
 /** An IANA time zone this server knows, such as "America/New_York". */
+export const cmoVideoSettingsResponseSchema =
+  cmoVideoSettingsSchema.openapi("CmoVideoSettings");
+
+export const cmoVideoSettingsUpdateSchema = z
+  .object({
+    music: z.boolean().optional(),
+    broll: z.boolean().optional(),
+    defaultPresenter: z.string().trim().min(1).max(40).nullable().optional(),
+    defaultVoice: z.string().trim().min(1).max(40).nullable().optional(),
+  })
+  .openapi("CmoVideoSettingsUpdate");
+
+export const cmoPieceTextUpdateSchema = z
+  .object({
+    text: z.string().trim().min(1).max(50_000),
+  })
+  .openapi("CmoPieceTextUpdate");
+
+export const cmoRegenerateMediaBodySchema = z
+  .object({
+    feedback: z.string().trim().max(400).optional(),
+  })
+  .openapi("CmoRegenerateMediaBody");
+
+export const cmoRegenerateMediaResponseSchema = z
+  .object({
+    regenVersion: z.number().int().min(1),
+    affectedEntryIds: z.array(z.string()),
+  })
+  .openapi("CmoRegenerateMediaResponse");
+
+export const cmoGenerateCalendarEntryResponseSchema = z
+  .object({
+    queued: z.boolean(),
+    affectedEntryIds: z.array(z.string()),
+  })
+  .openapi("CmoGenerateCalendarEntryResponse");
+
 export const cmoTimeZoneSchema = z
   .string()
   .trim()
@@ -172,6 +212,23 @@ export const cmoProductionSchema = z
       .default([])
       .describe(
         "Upcoming social entries parked as placeholders until their network is connected or opted into manual drafts.",
+      ),
+    upcomingForHorizon: z
+      .array(z.string())
+      .default([])
+      .describe(
+        "Planned entries on active channels dated beyond the rolling 7-day generation window. They generate automatically as each day enters the window.",
+      ),
+    horizonDays: z
+      .number()
+      .int()
+      .default(7)
+      .describe("Rolling generation window length in local days."),
+    horizonUntil: z
+      .union([z.string(), z.null()])
+      .default(null)
+      .describe(
+        "Inclusive YYYY-MM-DD local date through which pieces generate right away; null when waiting.",
       ),
     withoutPicture: z
       .array(z.string())
@@ -393,6 +450,29 @@ export const cmoChatTableSchema = z
   })
   .openapi("CmoChatTable");
 
+export const cmoChatSeoSuggestionSchema = cmoSeoSuggestionSchema
+  .partial({
+    source: true,
+    body: true,
+    draft: true,
+    sources: true,
+    evidence: true,
+    status: true,
+    createdAt: true,
+    doneAt: true,
+    verifiedAt: true,
+  })
+  .extend({
+    hasDraft: z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether Cuso has already written a full article draft for this suggestion. Included in the slim projection.",
+      ),
+  })
+  .openapi("CmoChatSeoSuggestion");
+export type CmoChatSeoSuggestion = z.infer<typeof cmoChatSeoSuggestionSchema>;
+
 export const cmoChatWorkItemSchema = z
   .object({
     id: z
@@ -473,10 +553,10 @@ export const cmoChatWorkItemSchema = z
         "A background run's own turn: its report in the room is this card.",
       ),
     suggestions: z
-      .array(cmoSeoSuggestionSchema)
+      .array(cmoChatSeoSuggestionSchema)
       .optional()
       .describe(
-        "seo_saved: what Cuso saved to the SEO page, as the page shows it.",
+        "seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.",
       ),
   })
   .openapi("CmoChatWorkItem");
@@ -796,6 +876,71 @@ export const cmoRoutineSchema = z
   })
   .openapi("CmoRoutine");
 
+export const cmoCreditUsageSchema = z
+  .object({
+    since: dateTimeSchema.describe(
+      "Start of the usage window: the active subscription's current period start, or 30 days ago.",
+    ),
+    period: z
+      .enum(["billing_period", "last_30_days"])
+      .describe(
+        "Whether usage covers the active billing period or the last 30 days.",
+      ),
+    allowanceCredits: z
+      .union([z.number(), z.null()])
+      .describe(
+        "Monthly credits included in the active CMO plan, or null when there is no active plan.",
+      ),
+    usedCredits: z
+      .number()
+      .describe(
+        "Total credits charged on this Cuso's Project during the window.",
+      ),
+    writingCredits: z
+      .number()
+      .describe(
+        "Credits charged for Cuso's turns: strategy, writing, reviews, and chat.",
+      ),
+    picturesCredits: z
+      .number()
+      .describe("Credits charged for generated or edited pictures."),
+    picturesCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Charged pictures made during the window."),
+    shortVideosCredits: z
+      .number()
+      .describe("Credits charged for short videos."),
+    shortVideosCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Charged short videos made during the window."),
+    talkingVideosCredits: z
+      .number()
+      .describe("Credits charged for talking presenter videos."),
+    talkingVideosCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Charged talking videos made during the window."),
+    seoCredits: z
+      .number()
+      .describe("Credits charged for completed SEO audits and search checks."),
+    seoCount: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Charged SEO audits and checks during the window."),
+    otherCredits: z
+      .number()
+      .describe(
+        "Credits charged for other helper tasks or agents on this Project.",
+      ),
+  })
+  .openapi("CmoCreditUsage");
+
 export const cmoOverviewSchema = z
   .object({
     businessName: z.string(),
@@ -833,6 +978,8 @@ export const cmoOverviewSchema = z
     projectLogo: z.union([z.string(), z.null()]),
     /** The owner gave their photo, with consent, to front talking videos. */
     presenterSet: z.boolean(),
+    /** Owner defaults for talking and short videos (music, B-roll, presenter, voice). */
+    videoSettings: cmoVideoSettingsSchema.optional(),
     upgrade: z
       .union([
         z.object({
@@ -993,6 +1140,11 @@ export const cmoOverviewSchema = z
           .describe(
             "The caller has a VIP invite and qualifies for the automatic first-month-free Polar discount on monthly plans.",
           ),
+        usage: cmoCreditUsageSchema
+          .optional()
+          .describe(
+            "Credit spend on this Cuso's Project during the current billing period or last 30 days, split by category.",
+          ),
       })
       .describe(
         "Cuso's CMO plan, read from his Project's CMO subscription that has not ended; the plan fields are null without one.",
@@ -1003,9 +1155,97 @@ export const cmoOverviewSchema = z
       published: z.number(),
       failed: z.number(),
     }),
+    calendarRevision: z
+      .string()
+      .optional()
+      .describe(
+        "Server-computed revision token for strategy, calendar, media, post revisions, and production state.",
+      ),
+    updatesRevision: z
+      .string()
+      .optional()
+      .describe("Server-computed revision token for Cuso's report updates."),
     createdAt: dateTimeSchema,
   })
   .openapi("CmoOverview");
+
+export const cmoOverviewShellSchema = cmoOverviewSchema
+  .omit({
+    strategy: true,
+    approvedStrategy: true,
+    strategyShort: true,
+    strategyCalendarIncomplete: true,
+    media: true,
+    postRevisions: true,
+    strategyVersions: true,
+    updates: true,
+    brandBrain: true,
+    brandMedia: true,
+    upNext: true,
+    production: true,
+  })
+  .extend({
+    calendarRevision: z
+      .string()
+      .describe(
+        "Server-computed revision token for strategy, calendar, media, post revisions, and production state.",
+      ),
+    updatesRevision: z
+      .string()
+      .describe("Server-computed revision token for Cuso's report updates."),
+  })
+  .openapi("CmoOverviewShell");
+
+export const cmoCalendarQuerySchema = z.object({
+  from: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .describe("YYYY-MM-DD inclusive start date for calendar entries."),
+  to: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .describe("YYYY-MM-DD inclusive end date for calendar entries."),
+});
+
+export const cmoCalendarSchema = z
+  .object({
+    strategy: cmoOverviewSchema.shape.strategy,
+    approvedStrategy: cmoOverviewSchema.shape.approvedStrategy,
+    strategyShort: cmoOverviewSchema.shape.strategyShort,
+    strategyCalendarIncomplete:
+      cmoOverviewSchema.shape.strategyCalendarIncomplete,
+    strategyVersion: cmoOverviewSchema.shape.strategyVersion,
+    strategyVersions: cmoOverviewSchema.shape.strategyVersions,
+    media: cmoOverviewSchema.shape.media,
+    postRevisions: cmoOverviewSchema.shape.postRevisions,
+    production: cmoProductionSchema,
+    upNext: z.array(cmoUpNextItemSchema),
+    calendarRevision: z.string(),
+  })
+  .openapi("CmoCalendar");
+
+export const cmoUpdatesQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(60).optional(),
+  before: dateTimeSchema.optional(),
+  beforeId: z.string().uuid().optional(),
+});
+
+export const cmoUpdatesSchema = z
+  .object({
+    updates: z.array(cmoUpdateSchema),
+    nextCursor: z.union([dateTimeSchema, z.null()]),
+    nextCursorId: z.union([z.string().uuid(), z.null()]).optional(),
+    updatesRevision: z.string(),
+  })
+  .openapi("CmoUpdates");
+
+export const cmoBrandMediaResponseSchema = z
+  .object({
+    brandMedia: z.union([cmoBrandMediaSchema, z.null()]),
+  })
+  .openapi("CmoBrandMediaResponse");
 
 export const cmoTurnStartedSchema = z
   .object({ turnId: z.string() })
@@ -1074,3 +1314,81 @@ export const cmoPicturesQuerySchema = z.object({
 export const cmoPictureParamsSchema = cmoProjectParamsSchema.extend({
   jobId: z.string().uuid(),
 });
+
+export const cmoResultsNetworkSchema = z
+  .object({
+    provider: z.string(),
+    publishedPosts: z.number().int().min(0),
+    measuredPosts: z.number().int().min(0),
+    views: z.number().int().min(0),
+    reactions: z.number().int().min(0),
+    clicks: z.union([z.number().int().min(0), z.null()]),
+  })
+  .openapi("CmoResultsNetwork");
+
+export const cmoResultsTopPostSchema = z
+  .object({
+    id: z.string(),
+    provider: z.string(),
+    title: z.string(),
+    publishedAt: dateTimeSchema,
+    views: z.number().int().min(0),
+    reactions: z.number().int().min(0),
+    clicks: z.union([z.number().int().min(0), z.null()]),
+  })
+  .openapi("CmoResultsTopPost");
+
+export const cmoResultsSchema = z
+  .object({
+    windowDays: z.number().int().positive(),
+    social: z.object({
+      publishedPosts: z.number().int().min(0),
+      measuredPosts: z.number().int().min(0),
+      totalViews: z.number().int().min(0),
+      totalReactions: z.number().int().min(0),
+      totalClicks: z.union([z.number().int().min(0), z.null()]),
+      byNetwork: z.array(cmoResultsNetworkSchema),
+      topPosts: z.array(cmoResultsTopPostSchema),
+    }),
+    search: z.union([
+      z.object({
+        from: z.string(),
+        to: z.string(),
+        clicks: z.number().int().min(0),
+        views: z.number().int().min(0),
+        previousClicks: z.union([z.number().int().min(0), z.null()]),
+        previousViews: z.union([z.number().int().min(0), z.null()]),
+        observedAt: dateTimeSchema,
+      }),
+      z.null(),
+    ]),
+  })
+  .openapi("CmoResults");
+export type CmoResults = z.infer<typeof cmoResultsSchema>;
+
+export const cmoStrategyShareSchema = z
+  .object({
+    token: z.string(),
+    shareUrl: z.string().url(),
+  })
+  .openapi("CmoStrategyShare");
+
+export const sharedCmoStrategySchema = z
+  .object({
+    businessName: z.string(),
+    websiteUrl: z.string(),
+    brandSummary: z.union([z.string(), z.null()]),
+    gtmModel: z.union([z.enum(CMO_GTM_MODELS), z.null()]),
+    alternatives: z.array(
+      z.object({
+        name: z.string(),
+        url: z.string().optional(),
+        note: z.string().optional(),
+      }),
+    ),
+    approved: z.boolean(),
+    createdAt: dateTimeSchema,
+    strategy: cmoPlanSchema,
+  })
+  .openapi("SharedCmoStrategy");
+export type SharedCmoStrategy = z.infer<typeof sharedCmoStrategySchema>;

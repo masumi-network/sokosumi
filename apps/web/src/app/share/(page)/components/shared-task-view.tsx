@@ -30,6 +30,7 @@ import {
 import {
   formatTaskEventComment,
   getTaskEventChargePresentation,
+  isInternalTaskActivityEvent,
 } from "@/app/tasks/utils/task-event-charge-presentation";
 import { buildTaskStatusLabels } from "@/app/tasks/utils/task-status-labels";
 import { ExpandableMarkdown } from "@/components/expandable-markdown";
@@ -69,7 +70,11 @@ export async function SharedTaskView({ task }: SharedTaskViewProps) {
   const formatDate = (date: Date) => formatter.dateTime(date, "dateTimeMedium");
   const statusLabels = buildTaskStatusLabels((key) => tStatus(key));
   const visibleEvents = [...task.events]
-    .filter((event) => event.status !== TaskStatus.AUTHENTICATION_REQUIRED)
+    .filter(
+      (event) =>
+        event.status !== TaskStatus.AUTHENTICATION_REQUIRED &&
+        !isInternalTaskActivityEvent(event),
+    )
     .sort(
       (a, b) =>
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),

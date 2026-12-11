@@ -14,6 +14,7 @@ import {
 import { convertCentsToCredits, removeSeoTaskRequest } from "@sokosumi/utils";
 
 import { getAgentName } from "@/helpers/agent";
+import { loadJobSharedRelations } from "@/helpers/job";
 import {
   type TaskCharge,
   withTaskEventTransactions,
@@ -146,7 +147,56 @@ const { share: _share, ...publicTaskJobNetworkInclude } =
 const { charge: _charge, ...publicTaskEventSharedSelect } =
   publicTaskEventsInclude.select;
 
-async function getSplitPublicSharedTask(token: string) {
+async function isSharedJobHiddenByParentTask(
+  taskId: string | null,
+): Promise<boolean> {
+  if (!taskId) return false;
+  const parentTask = await prisma.task.findFirst({
+    where: { id: taskId },
+    select: {
+      id: true,
+      description: true,
+      visibility: true,
+      archivedAt: true,
+    },
+  });
+  return (
+    !parentTask ||
+    parentTask.archivedAt !== null ||
+    parentTask.visibility === TaskVisibility.PRIVATE ||
+    (await taskHoldsSearchConsoleData(parentTask))
+  );
+}
+
+async function getSplitPublicSharedJob<
+  Share extends Prisma.PublicShareGetPayload<object> & { jobId: string },
+>(shareRow: Share) {
+  const mainnet = createNetworkScope("mainnet");
+  const job = await mainnet.networkDb.job.findUnique({
+    where: { id: shareRow.jobId },
+    include: {
+      events: jobInclude.events,
+      transaction: jobInclude.transaction,
+      purchase: jobInclude.purchase,
+      agent: jobInclude.agent,
+      refundedTransaction: jobInclude.refundedTransaction,
+    } satisfies Prisma.JobInclude,
+  });
+  if (!job) {
+    throw new Error(`Public share ${shareRow.id} is missing a target resource`);
+  }
+  if (await isSharedJobHiddenByParentTask(job.taskId)) {
+    return null;
+  }
+  const [withShared] = await loadJobSharedRelations(mainnet.sharedDb, [job]);
+  return {
+    ...shareRow,
+    job: { ...withShared, share: shareRow },
+    task: null,
+  };
+}
+
+async function getSplitPublicSharedResource(token: string) {
   const share = await prisma.publicShare.findUnique({
     where: { token },
     include: {
@@ -162,9 +212,11 @@ async function getSplitPublicSharedTask(token: string) {
     },
   });
   if (!share) return null;
-  // shortcut: a Job token on the split layout reads as on today's layout; ticket 33.
-  if (share.jobId !== null) return "job" as const;
   const { task, ...shareRow } = share;
+  // shortcut: a Job token on the split layout reads Mainnet from shared.jobShare; Preprod Job shares wait for ticket 33.
+  if (shareRow.jobId !== null) {
+    return getSplitPublicSharedJob({ ...shareRow, jobId: shareRow.jobId });
+  }
   if (shareRow.projectId !== null) {
     return getPublicSharedProject({
       ...shareRow,
@@ -323,45 +375,45 @@ function mapPublicTask(
 }
 
 export async function getPublicSharedResourceByToken(token: string) {
-  if (!networkUsesSharedSchema()) {
-    const split = await getSplitPublicSharedTask(token);
-    if (split !== "job") return split;
+  let share:
+    | Awaited<ReturnType<typeof getSplitPublicSharedJob>>
+    | Prisma.PublicShareGetPayload<{
+        include: {
+          job: { include: typeof jobInclude };
+          task: { include: typeof publicTaskInclude };
+        };
+      }>
+    | null;
+  const sharedLayout = networkUsesSharedSchema();
+  if (!sharedLayout) {
+    const split = await getSplitPublicSharedResource(token);
+    if (!split) return null;
+    if ("kind" in split) return split;
+    share = split;
+  } else {
+    share = await prisma.publicShare.findUnique({
+      where: { token },
+      include: {
+        job: {
+          include: jobInclude,
+        },
+        task: {
+          include: publicTaskInclude,
+        },
+      },
+    });
   }
-  const share = await prisma.publicShare.findUnique({
-    where: { token },
-    include: {
-      job: {
-        include: jobInclude,
-      },
-      task: {
-        include: publicTaskInclude,
-      },
-    },
-  });
 
   if (!share) {
     return null;
   }
 
   if (share.job) {
-    if (share.job.taskId) {
-      const parentTask = await prisma.task.findFirst({
-        where: { id: share.job.taskId },
-        select: {
-          id: true,
-          description: true,
-          visibility: true,
-          archivedAt: true,
-        },
-      });
-      if (
-        !parentTask ||
-        parentTask.archivedAt !== null ||
-        parentTask.visibility === TaskVisibility.PRIVATE ||
-        (await taskHoldsSearchConsoleData(parentTask))
-      ) {
-        return null;
-      }
+    if (
+      sharedLayout &&
+      (await isSharedJobHiddenByParentTask(share.job.taskId))
+    ) {
+      return null;
     }
 
     return {

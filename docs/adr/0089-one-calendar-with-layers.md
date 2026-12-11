@@ -52,3 +52,7 @@ Patrick asked whether the Calendar needs a connected Google or Outlook calendar.
 - **Guests are stored, not invited.** Nothing is sent out of Sokosumi.
 - **No sync out for now.** A native event is not written to Google or Outlook. Recurrence is not built either; it can be added to the table when asked for.
 - **Creating.** The calendar picker in the new-event form defaults to the last calendar used, else a connected one, else the Sokosumi calendar. With nothing connected the Calendar is complete; "Connect Google or Outlook calendar" is one quiet optional row, not a gate or a banner.
+
+## Range read (amends the decisions above)
+
+Core reads a Calendar range in one module: each layer continues from its own place in the cursor, and a layer that is done is not read again. A page still ends at 3 MB. With `collapse=day`, `limit` counts folded days and a folded day always carries its whole count, so no client stitches pages; this replaces "Web only stitches a day across a page boundary". Web asks for the range and follows the cursor; it no longer knows Core's page sizes. `/workspaces/calendar` and `/projects/{id}/calendar` run the same checks.

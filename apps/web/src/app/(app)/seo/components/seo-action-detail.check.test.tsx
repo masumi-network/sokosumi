@@ -176,13 +176,13 @@ describe("SEO action detail check", () => {
       name: "a rejected report",
       status: "failed" as const,
       taskId: "check-task",
-      note: "The last report was rejected. Its Task is still open: wait for it to finish, or cancel it.",
+      note: "The latest report could not be saved. Its task is still open: wait for it to finish, or cancel it.",
     },
     {
       name: "a rejected report of a hidden Task",
       status: "failed" as const,
       taskId: null,
-      note: "The last report was rejected. Its Task is still open.",
+      note: "The latest report could not be saved. Its task is still open.",
     },
   ])(
     "says that the last check waits for $name, links its Task when the reader sees it, and still starts a check",

@@ -5,6 +5,10 @@ import { cacheLife } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 
+import {
+  loadSokoBotsManagement,
+  type SokoBotsManagement,
+} from "@/app/soko-bots/managed-bots";
 import { getAllCoreAgents } from "@/lib/agents/core-loaders";
 import { PREFETCHED_CONTENT_STALE_SECONDS } from "@/lib/navigation/prefetched-content-stale-time";
 import { PREPROD } from "@/lib/network/network-choice";
@@ -96,6 +100,35 @@ export function loadAgentsBotDirectory() {
     return loadBotDirectory().catch((cause: unknown) => {
       unstable_rethrow(cause);
       return null;
+    });
+  });
+}
+
+const EMPTY_BOT_MANAGEMENT: SokoBotsManagement = {
+  team: null,
+  bots: [],
+  projects: null,
+};
+
+async function readPrivateCachedBotManagement() {
+  "use cache: private";
+  cacheLife({ stale: PREFETCHED_CONTENT_STALE_SECONDS });
+  return loadSokoBotsManagement();
+}
+
+/**
+ * The viewer's manageable Soko Bots, cached for the browser only alongside
+ * `loadAgentsBotDirectory`. Keeps runtime prefetches of `/agents` inside
+ * `"use cache: private"` instead of invoking uncached Core reads while
+ * prerendering.
+ */
+export function loadAgentsBotManagement() {
+  return readPrivateCachedBotManagement().catch(async (error: unknown) => {
+    unstable_rethrow(error);
+    await connection();
+    return loadSokoBotsManagement().catch((cause: unknown) => {
+      unstable_rethrow(cause);
+      return EMPTY_BOT_MANAGEMENT;
     });
   });
 }

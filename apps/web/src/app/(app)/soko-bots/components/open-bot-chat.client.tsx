@@ -30,7 +30,6 @@ export function ChatWithBotButton({
   ariaLabel,
   errorLabel,
   size,
-  className,
 }: {
   sokoBotId: string;
   label: string;
@@ -38,7 +37,6 @@ export function ChatWithBotButton({
   ariaLabel?: string;
   errorLabel: string;
   size?: "default" | "sm";
-  className?: string;
 }) {
   const { open, isPending } = useOpenBotChat(sokoBotId, errorLabel);
   return (
@@ -48,7 +46,6 @@ export function ChatWithBotButton({
       aria-label={ariaLabel}
       disabled={isPending}
       onClick={open}
-      className={className}
     >
       <MessageSquare aria-hidden className="size-4" />
       {label}

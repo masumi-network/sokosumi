@@ -23,6 +23,9 @@ function LineHeightProbe({
   const wiredNodeRef = useRef<HTMLDivElement | null>(null);
   // Registered BEFORE the hook so a passive-effect substitution would fire
   // after this effect, whereas useLayoutEffect always measures first.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(expanded): Compare commits when the body expands or collapses.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(bodyText): Compare commits when the text changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(working): Compare commits when the working state changes.
   useEffect(() => {
     events.push("passive");
   }, [expanded, bodyText, working, events]);
@@ -55,7 +58,7 @@ function LineHeightProbe({
 }
 
 describe("useCoworkerThoughtLineHeight", () => {
-  it("measures offsetHeight in the layout phase before passive effects run and updates when deps change", () => {
+  it("measures before passive effects on text, expansion, and working changes", () => {
     const events: string[] = [];
     const { rerender, unmount } = render(
       <LineHeightProbe
@@ -72,6 +75,18 @@ describe("useCoworkerThoughtLineHeight", () => {
     events.length = 0;
     rerender(
       <LineHeightProbe
+        expanded
+        bodyText="step 1"
+        working
+        offsetHeight={60}
+        events={events}
+      />,
+    );
+    expect(events).toEqual([]);
+    expect(screen.getByTestId("height")).toHaveTextContent("48");
+
+    rerender(
+      <LineHeightProbe
         expanded={true}
         bodyText="step 1\n\nstep 2"
         working={true}
@@ -81,6 +96,30 @@ describe("useCoworkerThoughtLineHeight", () => {
     );
     expect(screen.getByTestId("height")).toHaveTextContent("96");
     expect(events).toEqual(["measure:96", "passive"]);
+
+    events.length = 0;
+    rerender(
+      <LineHeightProbe
+        expanded={false}
+        bodyText={"step 1\n\nstep 2"}
+        working
+        offsetHeight={24}
+        events={events}
+      />,
+    );
+    expect(events).toEqual(["measure:24", "passive"]);
+
+    events.length = 0;
+    rerender(
+      <LineHeightProbe
+        expanded={false}
+        bodyText={"step 1\n\nstep 2"}
+        working={false}
+        offsetHeight={16}
+        events={events}
+      />,
+    );
+    expect(events).toEqual(["measure:16", "passive"]);
 
     unmount();
   });

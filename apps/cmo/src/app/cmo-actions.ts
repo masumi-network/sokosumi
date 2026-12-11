@@ -4,6 +4,7 @@ import {
   type AvailableAdAccount,
   addCmoCompetitorForProject,
   addCmoCompetitorMoveToStrategyForProject,
+  addCmoNewsletterSubscriberForProject,
   addCmoTrendSourceForProject,
   answerCmoBrandBrainQuestionForProject,
   answerCmoMarketingStrategyQuestionForProject,
@@ -12,15 +13,23 @@ import {
   approveCmoMarketingStrategyForProject,
   type CmoAdCampaigns,
   type CmoAdsFinalized,
+  type CmoBrandMedia,
+  type CmoCalendar,
   type CmoCompetitors,
   type CmoCusoList,
   type CmoKeywordSearch,
   type CmoMeasurement,
+  type CmoNewsletterState,
   type CmoOverview,
   type CmoPictures,
+  type CmoResults,
   type CmoSeo,
   type CmoSubscriptionPlan,
   type CmoTikTokCreator,
+  type CmoUpdates,
+  type CreateCmoMetaCampaignForProjectData,
+  type CreateCmoNewsletterIssueRequest,
+  cancelCmoNewsletterIssueForProject,
   changeCmoPlanForProject,
   chooseCmoAdAccountForProject,
   clearCmoPresenterForProject,
@@ -28,26 +37,37 @@ import {
   confirmCmoBrandBrainForProject,
   connectCmoAdsForProject,
   connectCmoMeasurementForProject,
+  createCmoMetaCampaignForProject,
+  createCmoNewsletterIssueForProject,
+  createCmoStrategyShareForProject,
   declineCmoDraftForProject,
   disconnectCmoSocialConnectionForProject,
+  discoverCmoTrendWatchlistForProject,
   editCmoDraftForProject,
   finalizeCmoAdsForProject,
   finalizeCmoMeasurementForProject,
   finalizeCmoSocialConnectionForProject,
   fixCmoBrandSectionForProject,
+  generateCmoCalendarEntryForProject,
   getChatsRoomsByIdMessages,
+  getCmoBrandMediaForProject,
   getCmoCalendarEntryTextForProject,
+  getCmoCalendarForProject,
   getCmoChatWorkForProject,
   getCmoChatWorkTableForProject,
   getCmoChatWorkTextForProject,
   getCmoCompetitorsForProject,
+  getCmoNewsletterForProject,
   getCmoOverviewForProject,
+  getCmoOverviewShellForProject,
   getCmoPicturesForProject,
   getCmoReferral,
+  getCmoResultsForProject,
   getCmoSeoForProject,
   getCmoTrendPostForProject,
   getCmoTrendWatchlistForProject,
-  getContactLists,
+  getCmoUpdatesForProject,
+  importCmoNewsletterSubscribersForProject,
   initiateCmoSocialConnectionForProject,
   launchCmoSearchAdForProject,
   listCmoAdCampaignsForProject,
@@ -60,13 +80,15 @@ import {
   openCmoCustomerPortalForProject,
   type ProjectCompetitorCreate,
   type ProjectTrendSourceCreate,
+  type PutCmoNewsletterRequest,
   pauseCmoCalendarEntryForProject,
   postChatsRoomsByIdMessages,
   postComposioCallbackComplete,
-  postContactLists,
-  postContactListsByIdImport,
+  putCmoNewsletterForProject,
+  putCmoNewsletterSendingDomainForProject,
   readCmoTikTokCreatorForDraft,
   refreshCmoTrendsForProject,
+  regenerateCmoCalendarEntryVisualForProject,
   removeCmoCompetitorForProject,
   removeCmoTrendSourceForProject,
   requestCmoArticleDraftForProject,
@@ -74,22 +96,30 @@ import {
   requestCmoStrategyForProject,
   retryCmoOnboardingForProject,
   revertCmoUpdateForProject,
+  type SendCmoNewsletterIssueRequest,
   type SocialAccountChoice,
   searchCmoKeywordsForProject,
+  sendCmoNewsletterIssueForProject,
+  sendCmoNewsletterIssueTestForProject,
   setCmoAdBudgetForProject,
   setCmoAdCampaignStatusForProject,
   setCmoChannelProductionModeForProject,
   setCmoPresenterForProject,
   setCmoSeoSuggestionStatusForProject,
   setCmoTimeZoneForProject,
+  setCmoVideoSettingsForProject,
   skipCmoSubscriptionForProject,
   startCmoOnboarding,
   startCmoOverForProject,
   startCmoPlanCheckoutForProject,
   startCmoTopUpForProject,
   type TikTokPostSettings,
+  type UpdateCmoNewsletterIssueRequest,
   updateCmoBrandBrainForProject,
+  updateCmoCalendarEntryTextForProject,
   updateCmoCompetitorForProject,
+  updateCmoNewsletterIssueForProject,
+  verifyCmoNewsletterSendingDomainForProject,
 } from "@sokosumi/core-client";
 import {
   CORE_API_ERROR_KINDS,
@@ -121,6 +151,7 @@ import {
 import { coreForCurrentUser } from "../lib/core";
 import { INVITE_ONLY_NOTE, INVITE_ONLY_TITLE } from "../lib/invite-only";
 import { lastCusoCookie } from "../lib/last-cuso";
+import { type PolledOverview, withoutHeldMonth } from "../lib/month";
 import {
   readSkippedSteps,
   SKIPPED_STEPS_MAX_AGE,
@@ -133,12 +164,14 @@ import {
   type TrendAddSourceResult,
   type TrendBreakoutFilters,
   type TrendBreakoutsResult,
+  type TrendDiscoverOptions,
+  type TrendDiscoverResult,
   type TrendPostDetailResult,
   type TrendRefreshResult,
   type TrendRemoveSourceResult,
   type TrendWatchlistResult,
 } from "../lib/trends";
-import { VIEW_PATHS } from "../lib/views";
+import { VIEW_PATHS, type View } from "../lib/views";
 
 async function requireCore() {
   const core = await coreForCurrentUser();
@@ -157,7 +190,9 @@ export async function skippedSteps(projectId: string): Promise<SkippedStep[]> {
  * shows goes through here: the poll once showed Accounts again after the
  * person had moved on.
  */
-async function withSkipped(overview: CmoOverview): Promise<CmoOverview> {
+async function withSkipped<
+  T extends Pick<CmoOverview, "projectId" | "onboardingStep">,
+>(overview: T): Promise<T> {
   return withSkippedSteps(overview, await skippedSteps(overview.projectId));
 }
 
@@ -604,7 +639,7 @@ function chatHeaders(
 
 async function messagesFor(
   core: Core,
-  overview: CmoOverview,
+  overview: Pick<CmoOverview, "organizationSlug" | "roomId">,
 ): Promise<CusoMessage[]> {
   const { data } = await getChatsRoomsByIdMessages({
     client: core.client,
@@ -636,6 +671,68 @@ export async function loadPieceText(
   return data?.data.text ?? null;
 }
 
+/** Saves the owner's edits to a non-social piece kept in Files. */
+export async function updatePieceText(
+  projectId: string,
+  entryId: string,
+  text: string,
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await updateCmoCalendarEntryTextForProject({
+    ...core,
+    path: { projectId, id: entryId },
+    body: { text },
+  });
+  if (error || !data) {
+    return {
+      overview: null,
+      error: errorText(error, "Could not save this piece"),
+    };
+  }
+  return { overview: await overviewOf(core, projectId), error: null };
+}
+
+/** Queues a fresh picture or video for one unsent calendar piece. */
+export async function regenerateVisual(
+  projectId: string,
+  entryId: string,
+  feedback?: string,
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const trimmed = feedback?.trim();
+  const { data, error } = await regenerateCmoCalendarEntryVisualForProject({
+    ...core,
+    path: { projectId, id: entryId },
+    ...(trimmed ? { body: { feedback: trimmed } } : {}),
+  });
+  if (error || !data) {
+    return {
+      overview: null,
+      error: errorText(error, "Could not regenerate this visual"),
+    };
+  }
+  return { overview: await overviewOf(core, projectId), error: null };
+}
+
+/** Pulls a planned Day 8+ calendar entry into immediate production. */
+export async function generateEntry(
+  projectId: string,
+  entryId: string,
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await generateCmoCalendarEntryForProject({
+    ...core,
+    path: { projectId, id: entryId },
+  });
+  if (error || !data) {
+    return {
+      overview: null,
+      error: errorText(error, "Could not start generating this post"),
+    };
+  }
+  return { overview: await overviewOf(core, projectId), error: null };
+}
+
 /**
  * The pictures, videos and voice-overs Cuso started in chat, each as it
  * stands now. Empty when Core cannot say, so the chat still shows.
@@ -645,6 +742,7 @@ export async function loadChatWork(projectId: string): Promise<ChatWork[]> {
   const { data } = await getCmoChatWorkForProject({
     ...core,
     path: { projectId },
+    query: { projection: "slim" },
   });
   return data?.data.items ?? [];
 }
@@ -688,23 +786,213 @@ export async function loadState(projectId: string): Promise<{
   return { overview, messages: await messagesFor(core, overview) };
 }
 
-/**
- * Overview, messages and chat work in one action, for the app's polling. The
- * app's server actions run one at a time, so one call a poll (its reads in
- * parallel here) keeps the queue short enough that a send never waits long.
- */
-export async function loadApp(projectId: string): Promise<{
-  overview: CmoOverview | null;
-  messages: CusoMessage[];
-  work: ChatWork[];
-}> {
+/** Windowed calendar, strategy, media, post revisions and production state. */
+export async function loadCalendar(
+  projectId: string,
+  range?: { from?: string; to?: string },
+): Promise<CmoCalendar | null> {
   const core = await requireCore();
-  const [overview, work] = await Promise.all([
-    loadOverview(projectId),
-    loadChatWork(projectId).catch(() => []),
+  const { data, response } = await getCmoCalendarForProject({
+    ...core,
+    path: { projectId },
+    query: range,
+  });
+  if (response?.status === 404) return null;
+  return data?.data ?? null;
+}
+
+/** Paginated report cards for chat and results views. */
+export async function loadUpdates(
+  projectId: string,
+  options?: { limit?: number; before?: Date | string; beforeId?: string },
+): Promise<CmoUpdates | null> {
+  const core = await requireCore();
+  const { data, response } = await getCmoUpdatesForProject({
+    ...core,
+    path: { projectId },
+    query: options
+      ? {
+          ...(options.limit !== undefined ? { limit: options.limit } : {}),
+          ...(options.before !== undefined
+            ? {
+                before:
+                  options.before instanceof Date
+                    ? options.before
+                    : new Date(options.before),
+              }
+            : {}),
+          ...(options.beforeId !== undefined
+            ? { beforeId: options.beforeId }
+            : {}),
+        }
+      : undefined,
+  });
+  if (response?.status === 404) return null;
+  return data?.data ?? null;
+}
+
+/** On-demand onboarding brand research media. */
+export async function loadBrandMedia(
+  projectId: string,
+): Promise<CmoBrandMedia | null> {
+  const core = await requireCore();
+  const { data } = await getCmoBrandMediaForProject({
+    ...core,
+    path: { projectId },
+  });
+  return data?.data.brandMedia ?? null;
+}
+
+export interface LoadAppOptions {
+  /** Active view in the app; chat-work and messages are skipped off chat/brain. */
+  view?: View;
+  /** Last held calendarRevision; `/calendar` is skipped when unchanged. */
+  calendarRevision?: string;
+  /** Last held updatesRevision; `/updates` is skipped when unchanged. */
+  updatesRevision?: string;
+  /** Last held brandBrainUpdatedAt ISO timestamp; refetched only when changed. */
+  brandBrainUpdatedAt?: string | null;
+}
+
+/**
+ * Lightweight shell poll + conditional slice fetches. Polls `/shell` (~10 KB)
+ * instead of the monolithic overview, skips `chat-work` and `messages` when
+ * not on chat (unless Cuso is actively running), and only calls `/calendar` or
+ * `/updates` when Core's server-computed revision token changes.
+ */
+export async function loadApp(
+  projectId: string,
+  options?: string | LoadAppOptions,
+): Promise<{
+  overview: PolledOverview | null;
+  messages?: CusoMessage[];
+  work?: ChatWork[];
+}> {
+  const opts: LoadAppOptions =
+    typeof options === "string"
+      ? { calendarRevision: options, view: "chat" }
+      : (options ?? { view: "chat" });
+  const view = opts.view ?? "chat";
+  const wantChat = view === "chat";
+  const wantMessages = view === "chat" || view === "brain";
+  const core = await requireCore();
+  const [shellRes, work] = await Promise.all([
+    getCmoOverviewShellForProject({ ...core, path: { projectId } }),
+    wantChat
+      ? loadChatWork(projectId).catch(() => [])
+      : Promise.resolve(undefined),
   ]);
-  if (!overview) return { overview: null, messages: [], work };
-  return { overview, messages: await messagesFor(core, overview), work };
+  if (shellRes.response?.status === 404) {
+    // Mixed-version deploy compatibility: old Core does not serve `/shell` yet,
+    // so fall back to the legacy monolithic overview endpoint instead of
+    // dropping the poll.
+    const legacy = await overviewOf(core, projectId);
+    if (!legacy) return { overview: null, messages: [], work: [] };
+    const [polled, messages] = await Promise.all([
+      withoutHeldMonth(legacy, opts.calendarRevision),
+      wantMessages || legacy.botStatus === "RUNNING"
+        ? messagesFor(core, legacy)
+        : Promise.resolve(undefined),
+    ]);
+    return {
+      overview: polled,
+      ...(messages !== undefined ? { messages } : {}),
+      ...(work !== undefined ? { work } : {}),
+    };
+  }
+  if (!shellRes.data) throw new Error("Could not load CMO");
+  const shell = await withSkipped(shellRes.data.data);
+
+  const calendarChanged =
+    !opts.calendarRevision || shell.calendarRevision !== opts.calendarRevision;
+  const updatesChanged =
+    (view === "chat" || view === "results") &&
+    (!opts.updatesRevision || shell.updatesRevision !== opts.updatesRevision);
+  const shellBrainAt = shell.brandBrainUpdatedAt
+    ? new Date(shell.brandBrainUpdatedAt).toISOString()
+    : null;
+  const brainChanged =
+    opts.brandBrainUpdatedAt !== undefined &&
+    shellBrainAt !== opts.brandBrainUpdatedAt;
+  const fetchMessages = wantMessages || shell.botStatus === "RUNNING";
+
+  const [calendarRes, updatesRes, messages, fullForBrain] = await Promise.all([
+    calendarChanged
+      ? getCmoCalendarForProject({ ...core, path: { projectId } }).catch(
+          () => null,
+        )
+      : null,
+    updatesChanged
+      ? getCmoUpdatesForProject({
+          ...core,
+          path: { projectId },
+          query: { limit: 60 },
+        }).catch(() => null)
+      : null,
+    fetchMessages ? messagesFor(core, shell) : Promise.resolve(undefined),
+    brainChanged ? overviewOf(core, projectId).catch(() => null) : null,
+  ]);
+
+  const calendar = calendarRes?.data?.data;
+  const updates = updatesRes?.data?.data;
+  // Advance each revision ONLY when its slice was actually fetched and
+  // delivered; never mark skipped off-tab slices or failed reads as current.
+  const deliveredCalendarRevision = calendar
+    ? calendar.calendarRevision
+    : opts.calendarRevision;
+  const deliveredUpdatesRevision = updates
+    ? updates.updatesRevision
+    : opts.updatesRevision;
+  const {
+    calendarRevision: _shellCalendarRevision,
+    updatesRevision: _shellUpdatesRevision,
+    ...shellRest
+  } = shell;
+  const polled: PolledOverview = {
+    ...shellRest,
+    ...(deliveredCalendarRevision !== undefined
+      ? {
+          calendarRevision: deliveredCalendarRevision,
+          monthRevision: deliveredCalendarRevision,
+        }
+      : {}),
+    ...(deliveredUpdatesRevision !== undefined
+      ? { updatesRevision: deliveredUpdatesRevision }
+      : {}),
+    ...(calendar
+      ? {
+          strategy: calendar.strategy,
+          approvedStrategy: calendar.approvedStrategy,
+          strategyShort: calendar.strategyShort,
+          ...(calendar.strategyCalendarIncomplete !== undefined
+            ? {
+                strategyCalendarIncomplete: calendar.strategyCalendarIncomplete,
+              }
+            : {}),
+          strategyVersion: calendar.strategyVersion,
+          strategyVersions: calendar.strategyVersions,
+          media: calendar.media,
+          postRevisions: calendar.postRevisions,
+          production: calendar.production,
+          upNext: calendar.upNext,
+        }
+      : {}),
+    ...(updates ? { updates: updates.updates } : {}),
+    ...(fullForBrain
+      ? { brandBrain: fullForBrain.brandBrain }
+      : brainChanged
+        ? {
+            brandBrainUpdatedAt: opts.brandBrainUpdatedAt
+              ? new Date(opts.brandBrainUpdatedAt)
+              : null,
+          }
+        : {}),
+  };
+  return {
+    overview: polled,
+    ...(messages !== undefined ? { messages } : {}),
+    ...(work !== undefined ? { work } : {}),
+  };
 }
 
 /**
@@ -868,53 +1156,6 @@ function knownTimeZone(value: FormDataEntryValue | null): string | undefined {
 export async function loadPlans(): Promise<CmoSubscriptionPlan[]> {
   const { data } = await listCmoPlans(await requireCore());
   return data?.data ?? [];
-}
-
-/** The contact list Cuso writes the newsletter for; Core counts it by this name. */
-const NEWSLETTER_LIST = "Newsletter";
-
-/** The workspace's Newsletter list, created the first time. */
-async function newsletterListId(
-  options: Awaited<ReturnType<typeof inCusoWorkspace>>,
-): Promise<string | null> {
-  const { data } = await getContactLists(options);
-  const existing = data?.data.find(
-    (list) =>
-      list.kind === "manual" &&
-      list.name.toLowerCase() === NEWSLETTER_LIST.toLowerCase(),
-  );
-  if (existing) return existing.id;
-  const { data: created } = await postContactLists({
-    ...options,
-    body: { name: NEWSLETTER_LIST, color: "blue" },
-  });
-  return created?.data.id ?? null;
-}
-
-/** Adds the founder's mailing list for the newsletter Cuso writes. */
-export async function addMailingList(
-  projectId: string,
-  text: string,
-): Promise<{ overview: CmoOverview | null; error: string | null }> {
-  const overview = await loadOverview(projectId);
-  if (!overview) {
-    return { overview: null, error: `${AGENT_NAME} is not hired yet` };
-  }
-  const options = await inCusoWorkspace(overview);
-  const listId = await newsletterListId(options);
-  if (!listId) return { overview: null, error: "Could not add the list" };
-  const { error } = await postContactListsByIdImport({
-    ...options,
-    path: { id: listId },
-    body: { text },
-  });
-  if (error) {
-    return {
-      overview: null,
-      error: errorText(error, "Could not add the list"),
-    };
-  }
-  return { overview: await loadOverview(projectId), error: null };
 }
 
 /**
@@ -1287,6 +1528,27 @@ export async function launchAd(
   return { overview: await withSkipped(data.data), error: null };
 }
 
+/** Creates a paused Meta Ads campaign shell; a refusal comes back as text. */
+export async function createMetaCampaign(
+  projectId: string,
+  input: CreateCmoMetaCampaignForProjectData["body"],
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await createCmoMetaCampaignForProject({
+    ...core,
+    path: { projectId },
+    body: input,
+  });
+  if (!data) {
+    return {
+      overview: null,
+      error: errorText(error, "Could not create the Meta campaign"),
+    };
+  }
+  revalidatePath("/");
+  return { overview: await withSkipped(data.data), error: null };
+}
+
 /** Pauses or starts a campaign; a refusal comes back as text. */
 export async function setAdCampaignStatus(
   projectId: string,
@@ -1538,6 +1800,38 @@ export async function clearPresenter(
   };
 }
 
+/** Updates Project talking/short video settings (music, B-roll, defaults). */
+export async function updateVideoSettings(
+  projectId: string,
+  settings: Partial<NonNullable<CmoOverview["videoSettings"]>>,
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await setCmoVideoSettingsForProject({
+    ...core,
+    path: { projectId },
+    body: settings,
+  });
+  if (error || !data) {
+    return {
+      overview: null,
+      error: errorText(error, "Could not save your video settings"),
+    };
+  }
+  return { overview: await overviewOf(core, projectId), error: null };
+}
+
+/** The 28-day Results ROI rollup (social stats + cached Search Console). */
+export async function loadResults(
+  projectId: string,
+): Promise<CmoResults | null> {
+  const core = await requireCore();
+  const { data } = await getCmoResultsForProject({
+    ...core,
+    path: { projectId },
+  });
+  return data?.data ?? null;
+}
+
 /** The SEO tab: the weekly audit, Search Console, suggestions and keyword searches. */
 export async function loadSeo(projectId: string): Promise<CmoSeo | null> {
   const core = await requireCore();
@@ -1758,6 +2052,33 @@ export async function loadTrendWatchlist(
   }
 }
 
+/** Auto-discovers relevant market and competitor accounts for Trend Radar. */
+export async function discoverTrendWatchlist(
+  projectId: string,
+  options: TrendDiscoverOptions = {},
+): Promise<TrendDiscoverResult> {
+  try {
+    const core = await requireCore();
+    const { data, error, response } = await discoverCmoTrendWatchlistForProject(
+      {
+        ...core,
+        path: { projectId },
+        body: options.onlyIfNeverSeeded ? { onlyIfNeverSeeded: true } : {},
+      },
+    );
+    if (data) return { result: data.data, error: null };
+    return {
+      result: null,
+      error: describeTrendApiError("discover", response?.status, error),
+    };
+  } catch {
+    return {
+      result: null,
+      error: describeTrendApiError("discover", undefined, null),
+    };
+  }
+}
+
 /** Adds an account to this Project's Trend Radar watchlist. */
 export async function addTrendSource(
   projectId: string,
@@ -1825,6 +2146,9 @@ export async function loadTrendBreakouts(
       query: {
         ...(filters.platform ? { platform: filters.platform } : {}),
         ...(filters.windowDays ? { windowDays: filters.windowDays } : {}),
+        ...(filters.scope && filters.scope !== "all"
+          ? { scope: filters.scope }
+          : {}),
         limit: 30,
         includeNichePeers: "true",
       },
@@ -1889,6 +2213,32 @@ export async function refreshTrends(
   }
 }
 
+/** Creates or returns a public read-only link for this Cuso's strategy. */
+export async function shareStrategy(
+  projectId: string,
+): Promise<{ shareUrl: string | null; error: string | null }> {
+  try {
+    const core = await requireCore();
+    const { data, response } = await createCmoStrategyShareForProject({
+      ...core,
+      path: { projectId },
+    });
+    if (data) return { shareUrl: data.data.shareUrl, error: null };
+    if (response?.status === 404) {
+      return { shareUrl: null, error: "There is no strategy to share yet." };
+    }
+    return {
+      shareUrl: null,
+      error: "Could not create a share link right now. Try again.",
+    };
+  } catch {
+    return {
+      shareUrl: null,
+      error: "Could not create a share link right now. Try again.",
+    };
+  }
+}
+
 /** Loads (or creates) the signed-in user's personal CMO share link and referral counts. */
 export async function loadReferral() {
   try {
@@ -1905,4 +2255,223 @@ export async function loadReferral() {
       error: "Could not load your share link right now. Try again.",
     };
   }
+}
+
+/** Loads this CMO Project's newsletter settings, list, sending domain, issues, and analytics. */
+export async function loadNewsletter(
+  projectId: string,
+): Promise<CmoNewsletterState | null> {
+  try {
+    const core = await requireCore();
+    const { data } = await getCmoNewsletterForProject({
+      ...core,
+      path: { projectId },
+    });
+    return data?.data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Saves newsletter name, sender name, and reply-to settings. */
+export async function saveNewsletterSettings(
+  projectId: string,
+  input: PutCmoNewsletterRequest,
+) {
+  const core = await requireCore();
+  const { data, error } = await putCmoNewsletterForProject({
+    ...core,
+    path: { projectId },
+    body: input,
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not save newsletter settings."),
+    };
+  }
+  return { state: data.data, error: null };
+}
+
+/** Adds one subscriber with an explicit consent choice. */
+export async function addNewsletterSubscriber(
+  projectId: string,
+  input: {
+    email: string;
+    name?: string | null;
+    consent: "ASK" | "CONFIRMED";
+  },
+) {
+  const core = await requireCore();
+  const { data, error } = await addCmoNewsletterSubscriberForProject({
+    ...core,
+    path: { projectId },
+    body: input,
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not add that subscriber."),
+    };
+  }
+  return { state: data.data, error: null };
+}
+
+/** Imports subscribers from CSV with an explicit consent choice. */
+export async function importNewsletterSubscribers(
+  projectId: string,
+  input: { csv: string; consent: "ASK" | "CONFIRMED" },
+) {
+  const core = await requireCore();
+  const { data, error } = await importCmoNewsletterSubscribersForProject({
+    ...core,
+    path: { projectId },
+    body: input,
+  });
+  if (error || !data) {
+    return {
+      result: null,
+      state: null,
+      error: errorText(error, "Could not import subscribers."),
+    };
+  }
+  return { result: data.data.result, state: data.data.state, error: null };
+}
+
+/** Creates a draft newsletter issue from text or a drafted calendar piece. */
+export async function createNewsletterIssue(
+  projectId: string,
+  input: CreateCmoNewsletterIssueRequest,
+) {
+  const core = await requireCore();
+  const { data, error } = await createCmoNewsletterIssueForProject({
+    ...core,
+    path: { projectId },
+    body: input,
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not create that newsletter issue."),
+    };
+  }
+  return { state: data.data, error: null };
+}
+
+/** Updates a draft or needs-approval newsletter issue. */
+export async function updateNewsletterIssue(
+  projectId: string,
+  issueId: string,
+  input: UpdateCmoNewsletterIssueRequest,
+) {
+  const core = await requireCore();
+  const { data, error } = await updateCmoNewsletterIssueForProject({
+    ...core,
+    path: { projectId, issueId },
+    body: input,
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not save edits to that issue."),
+    };
+  }
+  return { state: data.data, error: null };
+}
+
+/** Approves and sends (or schedules) a newsletter issue directly from CMO. */
+export async function sendNewsletterIssue(
+  projectId: string,
+  issueId: string,
+  input: SendCmoNewsletterIssueRequest,
+) {
+  const core = await requireCore();
+  const { data, error } = await sendCmoNewsletterIssueForProject({
+    ...core,
+    path: { projectId, issueId },
+    body: input,
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not send that newsletter issue."),
+    };
+  }
+  return { state: data.data, error: null };
+}
+
+/** Sends a test preview of one newsletter issue to the signed-in owner's email. */
+export async function sendNewsletterTestEmail(
+  projectId: string,
+  issueId: string,
+) {
+  const core = await requireCore();
+  const { data, error } = await sendCmoNewsletterIssueTestForProject({
+    ...core,
+    path: { projectId, issueId },
+  });
+  if (error || !data) {
+    return {
+      sentTo: null,
+      error: errorText(error, "Could not send a test email."),
+    };
+  }
+  return { sentTo: data.data.sentTo, error: null };
+}
+
+/** Cancels a scheduled newsletter issue back to draft. */
+export async function cancelNewsletterIssue(
+  projectId: string,
+  issueId: string,
+  revision: number,
+) {
+  const core = await requireCore();
+  const { data, error } = await cancelCmoNewsletterIssueForProject({
+    ...core,
+    path: { projectId, issueId },
+    body: { revision },
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not cancel that scheduled send."),
+    };
+  }
+  return { state: data.data, error: null };
+}
+
+/** Sets a custom newsletter sending address on the project's domain. */
+export async function setNewsletterSendingDomain(
+  projectId: string,
+  fromAddress: string,
+) {
+  const core = await requireCore();
+  const { data, error } = await putCmoNewsletterSendingDomainForProject({
+    ...core,
+    path: { projectId },
+    body: { fromAddress },
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not save that sending address."),
+    };
+  }
+  return { state: data.data, error: null };
+}
+
+/** Verifies DNS records for the project's custom newsletter sending domain. */
+export async function verifyNewsletterDomain(projectId: string) {
+  const core = await requireCore();
+  const { data, error } = await verifyCmoNewsletterSendingDomainForProject({
+    ...core,
+    path: { projectId },
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not check DNS records right now."),
+    };
+  }
+  return { state: data.data, error: null };
 }

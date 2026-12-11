@@ -293,14 +293,25 @@ export function keywordSummary(groups: SeoKeywordGroup[]) {
 /**
  * The position lines of one keyword: one line where every device reads the same, else one per device.
  * A null position means the page is not in the results the check read.
+ * Desktop comes before mobile on every row, so the eye reads one device down the column.
  */
 export function keywordPositions(reads: Keyword[]) {
-  const lines = reads.map((row) => ({
-    device: row.device,
-    position: row.positionStatus === "ranked" ? row.position : null,
-  }));
+  const lines = reads
+    .map((row) => ({
+      device: row.device,
+      position: row.positionStatus === "ranked" ? row.position : null,
+      checkedResults: row.checkedResults,
+    }))
+    .toSorted(
+      (left, right) =>
+        Number(left.device === "mobile") - Number(right.device === "mobile"),
+    );
+  const sameDepth = lines.every(
+    (item) => item.checkedResults === lines[0]?.checkedResults,
+  );
   return lines.length > 1 &&
-    (reads.every((row) => row.positionStatus === "not_in_range") ||
+    ((reads.every((row) => row.positionStatus === "not_in_range") &&
+      sameDepth) ||
       lines.every(
         (item) => item.position !== null && item.position === lines[0].position,
       ))

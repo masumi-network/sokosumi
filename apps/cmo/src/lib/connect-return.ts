@@ -13,7 +13,7 @@ export function connectReturnError(code: string | null): string | null {
     case "no_page":
       return "That Facebook login manages no Page. Connect again with the login that manages your Page.";
     case "no_channel":
-      return "That Google sign-in has no YouTube channel. Connect again and pick the channel's account on Google's screen.";
+      return "That Google sign-in has no single YouTube channel. Connect again and pick the channel's Brand Account on Google's screen.";
     default:
       return "That connection didn't finish. Try again.";
   }

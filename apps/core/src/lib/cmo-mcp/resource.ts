@@ -10,7 +10,7 @@ import {
  * Kept free of `@/lib/auth` so the provider config can import it.
  */
 
-export const CMO_MCP_HOST = "mcp.cmo.xyz";
+const CMO_MCP_HOST = "mcp.cmo.xyz";
 export const CMO_MCP_PUBLIC_ORIGIN = `https://${CMO_MCP_HOST}`;
 export const CMO_MCP_RESOURCE_NAME = "CMO.xyz (Cuso) MCP";
 

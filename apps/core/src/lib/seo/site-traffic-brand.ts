@@ -1,4 +1,5 @@
 import { seoBrandMatcher } from "@sokosumi/utils";
+import { SEO_DETECTED_BRAND_TERM_LIMIT } from "@/schemas/project-seo-strategy.schema";
 import type { SiteTrafficReport } from "@/schemas/seo-site-traffic.schema";
 import { withinPeriod } from "./native-statistics";
 
@@ -14,6 +15,38 @@ interface BrandQueryRow {
   impressions: number;
 }
 type BrandSplit = NonNullable<SiteTrafficReport["brand"]>;
+
+/** The same term written twice, in another case or form, is one term. First spelling wins. */
+export function uniqueSeoBrandTerms(terms: string[]): string[] {
+  const seen = new Set<string>();
+  return terms.filter((term) => {
+    const key = term.normalize("NFKC").toLocaleLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+const BRAND_TERM_MAX_LENGTH = 100;
+
+/**
+ * The brand terms a site audit found, as a saved term would be: trimmed, with a letter or
+ * digit, unique. A malformed entry drops that entry only. No term gives undefined.
+ */
+export function detectedSeoBrandTerms(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const terms = uniqueSeoBrandTerms(
+    raw.flatMap((term) => {
+      if (typeof term !== "string") return [];
+      const trimmed = term.trim();
+      return trimmed.length <= BRAND_TERM_MAX_LENGTH &&
+        /[\p{L}\p{N}]/u.test(trimmed)
+        ? [trimmed]
+        : [];
+    }),
+  ).slice(0, SEO_DETECTED_BRAND_TERM_LIMIT);
+  return terms.length ? terms : undefined;
+}
 
 /**
  * Splits the date and query rows of one period by the owner's brand terms. Search

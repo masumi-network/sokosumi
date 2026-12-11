@@ -512,6 +512,9 @@ model Project {
   presenterFileId         String?                 @db.Uuid
   /// When the owner confirmed they may use that photo in videos.
   presenterConsentAt      DateTime?
+  /// Owner preferences for Cuso's talking and short videos:
+  /// `{ music, broll, defaultPresenter, defaultVoice }`. Null uses defaults.
+  cmoVideoSettings        Json?
   /// The ad budget the owner set while Cuso was busy, as
   /// `{ monthly, currency, userId }`: Cuso plans it when his turn ends.
   cmoPendingAdBudget      Json?
@@ -1357,6 +1360,41 @@ enum AgentEntryType {
   UNKNOWN
 }
 
+/// Core's copy of the registry's last validated spec of an X402 agent
+/// (`GET /registry-entry-spec`). Soko Bot lists and pays only resources it
+/// names. Kept off `Agent` so the up to 256 KiB document never rides along on
+/// Agent reads. A row with a null `spec` means the registry had none.
+model AgentRegistrySpec {
+  agentId String @id
+  agent   Agent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  spec            Json?
+  /// The registry's format name: X402Manifest or X402Discovery.
+  specFormat      String?   @db.VarChar(32)
+  /// When the registry last proved `spec` valid.
+  specValidatedAt DateTime?
+  /// When Core last read the spec from the registry, success or not.
+  syncedAt        DateTime
+
+  @@index([syncedAt])
+}
+
+/// Which of an agent's inputs a Coworker can work out itself, as Jev judged
+/// them, so a Task brief does not ask for them. Keyed by a hash of the inputs
+/// Jev saw: every agent with that schema shares the row, and a changed schema
+/// is a new row. Never expires. Shared, because a schema is the same on every
+/// Network.
+model AgentInputInference {
+  /// sha256 hex of the question version and the inputs Jev was shown.
+  schemaHash        String   @id @db.VarChar(64)
+  /// Positions of the inputs Jev was shown (`input0`), not their ids: agents
+  /// that share a hash can name their inputs differently.
+  inferableInputIds String[]
+  createdAt         DateTime @default(now())
+
+  @@map("agent_input_inference")
+}
+
 model AgentPaymentSource {
   id        String   @id @default(uuid(7))
   createdAt DateTime @default(now())
@@ -1461,6 +1499,8 @@ model Agent {
   type             AgentEntryType @default(STANDARD)
   openApiSpecUrl   String?
   x402ResourcesUrl String?
+  /// The registry's validated spec copy (X402 agents only, Mainnet only).
+  registrySpec     AgentRegistrySpec?
 
   // Registry-provided link from the current revision to its successor. This is
   // retained for diagnostics; registryIdentity/registryVersion determine which
@@ -1879,7 +1919,15 @@ model Job {
 
   /// The caller's idempotency key of an X402 hire, scoped to its payer:
   /// `task:<taskId>:<key>`, `org:<orgId>:<key>` or `user:<userId>:<key>`.
-  x402IdempotencyKey String? @unique @db.VarChar(300)
+  x402IdempotencyKey   String?  @unique @db.VarChar(300)
+  /// The payment node's attempt id of an X402 hire's signed payment.
+  x402AttemptId        String?  @unique @db.VarChar(100)
+  /// When the node reported that payment as never settled (its
+  /// authorization expired unused); the Job's debit was refunded then.
+  x402UnsettledAt      DateTime?
+  /// The tx hash the seller reported in its `payment-response` header. A
+  /// hint for support only: it never triggers or blocks a refund.
+  x402SettlementTxHash String?  @db.VarChar(66)
 
   name String?
 
@@ -2732,6 +2780,17 @@ model SokoBot {
   proactivePaused     Boolean   @default(false)
   /// Max self-started turns per local day; beyond it the syncs skip the bot.
   proactiveDailyLimit Int       @default(20)
+  /// The morning brief preps today's meetings with outside guests.
+  meetingPrepInBrief  Boolean   @default(true)
+  /// Before the brief, research today's outside guests (Contacts web
+  /// enrichment, then x402 resources) within `meetingResearchCredits`.
+  meetingGuestResearch Boolean  @default(true)
+  /// Credits one brief may spend on guest research: 20, 50 or 100.
+  meetingResearchCredits Int    @default(50)
+  /// Optional limit on the credits this bot may spend in any 24 hours:
+  /// model turns, x402 calls, hires, Contacts lookups and media. Null: no
+  /// limit beyond the balance and the workspace x402 cap.
+  dailyCreditCap       Int?
   /// Each mail check marks the mail Jev tags bulk as read in the owner's
   /// mailbox; urgent and notable mail stays unread for them.
   mailAutoRead        Boolean   @default(false)
@@ -5380,19 +5439,21 @@ model DataTable {
 }
 
 model TableColumn {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  tableId     String    @db.Uuid
-  table       DataTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
-  name        String
-  description String    @default("")
-  type        String
-  options     Json      @default("[]")
-  position    Int
-  version     Int       @default(1)
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tableId      String    @db.Uuid
+  table        DataTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  name         String
+  description  String    @default("")
+  type         String
+  options      Json      @default("[]")
+  position     Int
+  version      Int       @default(1)
   /// Display width in pixels, shared by everyone on the table; null uses the type's default.
-  width       Int?
+  width        Int?
   /// Wrap long values onto more lines; null uses the type's default.
-  wrap        Boolean?
+  wrap         Boolean?
+  /// Value a new row gets when its writer leaves this column out; null means none.
+  defaultValue Json?
 
   @@index([tableId, position])
   @@map("table_column")

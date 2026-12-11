@@ -113,7 +113,9 @@ async function recommendationTaskId(
     },
     select: { id: true, description: true },
   });
-  return task?.description?.includes(fixture.resultId) ? task.id : null;
+  return task?.description?.includes(`Page: ${SEO_EVAL_PRICING_URL}`)
+    ? task.id
+    : null;
 }
 
 async function storedPostcondition(

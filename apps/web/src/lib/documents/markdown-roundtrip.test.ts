@@ -1,9 +1,14 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { roundTrip } from "./markdown-roundtrip";
+import { createDocumentState } from "./markdown-roundtrip";
 
 const root = resolve(__dirname, "../../../../..");
+
+/** What the file would contain if saved straight after opening. */
+function roundTrip(text: string): string {
+  return createDocumentState(text).sliceDoc();
+}
 
 function markdownFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

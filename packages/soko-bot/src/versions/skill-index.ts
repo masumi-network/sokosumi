@@ -96,6 +96,17 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
       "report_update",
     ],
   },
+  "cmo-daily-watch-v32": {
+    useWhen:
+      "the daily run, or keeping the made month current with comments, pre-fetched daily industry news, Trend Radar breakouts, holidays, and owner changes.",
+    preloadOn: ["daily"],
+    requiresTools: [
+      "list_social_comments",
+      "handle_social_comment",
+      "save_strategy",
+      "report_update",
+    ],
+  },
   "cmo-measurement": {
     useWhen:
       "measuring what was published and how it did, the weekly review, or answering how the marketing is performing.",
@@ -111,6 +122,16 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
     useWhen:
       "search ads on competitor searches (alternatives, comparisons, prices), or the owner asks about advertising against a competitor.",
     preloadOn: ["competitors"],
+  },
+  "cmo-meta-ads": {
+    useWhen:
+      "planning, drafting, or saving Facebook or Instagram paid ads (Meta Ads) for the owner to create paused campaign shells from CMO.",
+    requiresTools: ["save_strategy"],
+  },
+  "cmo-trend-watchlist": {
+    useWhen:
+      "listing, adding, or removing creator, competitor, or ad accounts on the brand's Trend Radar watchlist when the owner asks in chat.",
+    requiresTools: ["manage_trend_watchlist"],
   },
   "cmo-launch-video": {
     useWhen:
@@ -275,6 +296,13 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
     useWhen:
       "reading, triaging, drafting or sending mail or X direct messages, the morning briefing, or anything on the calendar.",
     preloadOn: ["mail", "schedule"],
+  },
+  // v43
+  "slack-messages": {
+    useWhen:
+      "the owner's Slack messages: what is new, what needs them, or marking Slack read.",
+    preloadOn: ["mail", "schedule"],
+    requiresTools: ["search_inbox", "read_email", "update_emails"],
   },
   "context-on-demand": {
     useWhen:

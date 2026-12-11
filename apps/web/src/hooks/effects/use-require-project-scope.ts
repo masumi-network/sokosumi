@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 import {
   openProjectScope,
@@ -14,5 +14,8 @@ import {
 export function useRequireProjectScope(
   request: Omit<ProjectScopeRequest, "required">,
 ): void {
-  useEffect(() => openProjectScope({ ...request, required: true }), []);
+  const openOnMount = useEffectEvent(() =>
+    openProjectScope({ ...request, required: true }),
+  );
+  useEffect(() => openOnMount(), []);
 }

@@ -11,8 +11,6 @@ export const JOB_STATUS = [
   "failed",
 ] as const;
 
-export type JobStatus = (typeof JOB_STATUS)[number];
-
 export const jobStatusResponseSchema = z
   .object({
     status: z.enum(JOB_STATUS),

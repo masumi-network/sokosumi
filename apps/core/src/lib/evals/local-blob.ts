@@ -35,6 +35,10 @@ export class BlobError extends Error {
   }
 }
 
+export class BlobServiceNotAvailable extends BlobError {}
+export class BlobUnknownError extends BlobError {}
+export class BlobPreconditionFailedError extends BlobError {}
+
 export class BlobNotFoundError extends BlobError {
   constructor() {
     super("The requested blob does not exist");

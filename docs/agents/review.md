@@ -24,6 +24,7 @@ Only introduced Critical and Important findings block a merge. Record each pre-e
 ## Always check
 
 - **Effect baseline never grows** ([ADR-0075](../adr/0075-effects-live-only-in-named-hooks.md)): flag as Critical any edit to `apps/web/effect-baseline.json` or `apps/cmo/effect-baseline.json` that adds a file or raises a file's count, and any `biome-ignore` suppressing the effect rule.
+- **Convention baselines never grow**: flag as Important any edit that adds an exemption line or raises a count in `scripts/ci/convention-baseline.json`. CI compares the file with the base ref on PRs and merge groups; `Test CLI` checks equality only.
 - **No general-callback hook in `src/hooks/effects/`**: flag as Critical any hook in `apps/web/src/hooks/effects/` or `apps/cmo/src/hooks/effects/` that accepts a general effect callback (such as reintroducing the deleted `useMountEffect` wrapper); hooks in `effects/` must own one specific external synchronization job (callbacks for that job, like an event handler or interval tick, are fine).
 - **`useEffectEvent` only in effect-scoped code**: flag as Important a `useEffectEvent` function called anywhere except inside an Effect or a callback that Effect registers (e.g. during render, from a JSX event handler, or passed to a child or library).
 

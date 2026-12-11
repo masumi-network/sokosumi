@@ -10,7 +10,10 @@ import {
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
 import { requireProjectAccess } from "@/lib/image-studio/access";
-import { requireStudioReferenceFiles } from "@/lib/image-studio/reference-files";
+import {
+  requireStudioReferenceFiles,
+  validateBrandImageBytes,
+} from "@/lib/image-studio/reference-files";
 import {
   prepareStudioWebsiteDraft,
   readStudioBrandKit,
@@ -231,11 +234,26 @@ export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">) {
     );
     const { id: projectId } = c.req.valid("param");
     const change = c.req.valid("json");
+    const projectScope = { projectId, workspaceId, userId: user.userId };
+    const reference = {
+      workspaceId,
+      actor: resolveFileActor(
+        { source: "session", ...user },
+        { organizationId },
+      ),
+      resourceIds: "add" in change ? [change.add.id] : [],
+      brandImage: true,
+    };
+    let verifiedPath: string | undefined;
+    if ("add" in change) {
+      await requireProjectAccess(projectScope);
+      [verifiedPath] = await requireStudioReferenceFiles(reference);
+      if (!verifiedPath)
+        throw unprocessableEntity("Choose an available image.");
+      await validateBrandImageBytes(verifiedPath);
+    }
     const assets = await serializableTransaction(async (tx) => {
-      await requireProjectAccess(
-        { projectId, workspaceId, userId: user.userId },
-        tx,
-      );
+      await requireProjectAccess(projectScope, tx);
       const project = await tx.project.findUniqueOrThrow({
         where: { id: projectId, workspaceId },
         select: { studioBrandAssets: true },
@@ -245,17 +263,9 @@ export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">) {
       );
       let next;
       if ("add" in change) {
-        await requireStudioReferenceFiles(
-          {
-            workspaceId,
-            actor: resolveFileActor(
-              { source: "session", ...user },
-              { organizationId },
-            ),
-            resourceIds: [change.add.id],
-          },
-          tx,
-        );
+        const [currentPath] = await requireStudioReferenceFiles(reference, tx);
+        if (currentPath !== verifiedPath)
+          throw unprocessableEntity("The image moved. Choose it again.");
         if (current.some(({ id }) => id === change.add.id)) return current;
         next = [...current, change.add];
         if (!studioBrandAssetsSchema.safeParse(next).success)

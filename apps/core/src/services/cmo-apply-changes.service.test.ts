@@ -26,7 +26,6 @@ const {
   cmoPatchProductionEntryIds,
   extractCurrencyTotals,
   formatStrategyChangesSummary,
-  hasNewOrIncreasedPaidAds,
   hasSourceResultTruncation,
   isCmoExternalSourceTool,
   loadPreviousChatExchange,
@@ -1982,7 +1981,6 @@ describe("patch safety helpers and verifier prompts", () => {
         }),
       ],
     });
-    expect(hasNewOrIncreasedPaidAds(basePlan, organicEdit)).toBe(false);
     expect(paidAdApprovalReason(basePlan, organicEdit)).toBeNull();
 
     // Lowering ads.monthly and budget lines is NOT an increase.
@@ -1995,7 +1993,7 @@ describe("patch safety helpers and verifier prompts", () => {
       },
       campaigns: [{ ...basePlan.campaigns[0]!, budget: "$300 USD" }],
     });
-    expect(hasNewOrIncreasedPaidAds(basePlan, loweredSpend)).toBe(false);
+    expect(paidAdApprovalReason(basePlan, loweredSpend)).toBeNull();
 
     // Same "$500" reformatted as "$500 USD" is NOT double-counted as an increase.
     const reformattedSpend = marketingStrategyPlanSchema.parse({
@@ -2006,7 +2004,7 @@ describe("patch safety helpers and verifier prompts", () => {
       },
       campaigns: [{ ...basePlan.campaigns[0]!, budget: "$500 USD" }],
     });
-    expect(hasNewOrIncreasedPaidAds(basePlan, reformattedSpend)).toBe(false);
+    expect(paidAdApprovalReason(basePlan, reformattedSpend)).toBeNull();
 
     // 1. Increasing ads.monthly requires explicit approval.
     expect(

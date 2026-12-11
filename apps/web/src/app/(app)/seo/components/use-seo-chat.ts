@@ -141,7 +141,7 @@ export function useSeoChat(
     };
     const scope = Object.fromEntries(
       Object.entries(model.filters).filter(
-        ([name, value]) => name !== "tab" && value !== null,
+        ([name, value]) => name !== "tab" && name !== "focus" && value !== null,
       ),
     );
     const draft = prompt === undefined ? model.chatDraft : null;

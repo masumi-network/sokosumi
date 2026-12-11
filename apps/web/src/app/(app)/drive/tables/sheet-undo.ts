@@ -32,6 +32,8 @@ export function createUndoStack() {
       if (step) undo.push(step);
       return step;
     },
+    /** The step Undo would reverse next. */
+    last: () => undo.at(-1),
     canUndo: () => undo.length > 0,
     canRedo: () => redo.length > 0,
   };

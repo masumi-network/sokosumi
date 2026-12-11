@@ -7,6 +7,7 @@ import {
   Brain,
   ChevronDown,
   type LucideIcon,
+  Mail,
   Search,
   Share2,
   Target,
@@ -26,6 +27,7 @@ export const BRAND_PAGES = [
   ["competitors", "Competitors", Binoculars],
   ["trends", "Trends", TrendingUp],
   ["seo", "SEO", Search],
+  ["newsletter", "Newsletter", Mail],
   ["channels", "Channels", Share2],
 ] as const satisfies readonly (readonly [View, string, LucideIcon])[];
 

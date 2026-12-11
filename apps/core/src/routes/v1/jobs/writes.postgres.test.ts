@@ -1853,9 +1853,10 @@ describe.runIf(enabled && !onSplitLayout)(
         );
         expect(new Set(first.map(({ connection }) => connection)).size).toBe(1);
         // Raw driver texts from the paid refund on origin/main at 0247623d60,
-        // plus the x402IdempotencyKey column in each whole-Job read.
+        // plus the x402IdempotencyKey, x402AttemptId, x402UnsettledAt and
+        // x402SettlementTxHash columns in each whole-Job read.
         expect(sha256(JSON.stringify(first.map(({ text }) => text)))).toBe(
-          "8f9d77e3059b59a7d0eb5e2e7cc98de9d2d9babb121a27bb2855bd8a0d006fe2",
+          "f65040384a820b6ef2af31d584dab9d5dc3e9ade6259a47190104548dff9d3d4",
         );
         expect(await mainnet.jobPurchase.findUnique({ where: { id } })).toEqual(
           {
@@ -5119,12 +5120,20 @@ function renameTransaction(log: ObservedLog, newName: string) {
  * lock, whichever comes first, and returns which.
  */
 async function waitsOrSettles(observer: Client, writing: Promise<unknown>) {
-  let settled: { value: unknown } | undefined;
-  writing.then((value) => {
-    settled = { value };
-  });
+  let settled: { value: unknown } | { error: unknown } | undefined;
+  writing.then(
+    (value) => {
+      settled = { value };
+    },
+    (error: unknown) => {
+      settled = { error };
+    },
+  );
   for (let attempt = 0; attempt < 400; attempt += 1) {
-    if (settled) return { settled: settled.value };
+    if (settled) {
+      if ("error" in settled) throw settled.error;
+      return { settled: settled.value };
+    }
     const { rows } = await observer.query<{ pid: number; blockers: number[] }>(
       `SELECT pid, pg_blocking_pids(pid) AS blockers
        FROM pg_stat_activity

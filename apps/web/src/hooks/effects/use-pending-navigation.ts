@@ -24,7 +24,7 @@ export function usePendingNavigation(): PendingNavigation | null {
       listenForNavigationStart((pathname, onScreen) =>
         setPending({ pathname, onScreen }),
       ),
-    [],
+    [setPending],
   );
 
   return pending;

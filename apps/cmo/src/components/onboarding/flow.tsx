@@ -2,17 +2,24 @@
 
 import "./onboarding.css";
 
-import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
+import type {
+  CmoBrandMedia,
+  CmoOverview,
+  CmoSubscriptionPlan,
+} from "@sokosumi/core-client";
 import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useAnalytics } from "../../hooks/effects/use-analytics";
-import { useOnboardingPoll } from "../../hooks/effects/use-onboarding-poll";
+import { useAutoRequestStrategy } from "../../hooks/effects/use-auto-request-strategy";
+import { useEventListener } from "../../hooks/effects/use-event-listener";
+import { useInterval } from "../../hooks/effects/use-interval";
 import { useOnboardingReturnNotice } from "../../hooks/effects/use-onboarding-return-notice";
 import { useOnboardingStepScroll } from "../../hooks/effects/use-onboarding-step-scroll";
 import { commonEvents, withEvents } from "../../lib/analytics";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
 import type { SkippedStep } from "../../lib/skipped-steps";
+import { cusoPath } from "../../lib/views";
 import { AccountMenu } from "../account-menu";
 import { preloadCmoApp } from "../app/cmo-app-entry";
 import { subscribeOffer } from "../app/paused";
@@ -78,10 +85,25 @@ export function OnboardingFlow({
   const [confirming, setConfirming] = useState(returnedFromCheckout);
   // A finished step opened again from the markers.
   const [viewing, setViewing] = useState<OnboardingStep | null>(null);
+  // Brand gallery loaded on demand when revisiting Brand after confirmation
+  // (once confirmed, Core omits brandMedia from routine overview reads).
+  const [loadedBrandMedia, setLoadedBrandMedia] =
+    useState<CmoBrandMedia | null>(initialOverview.brandMedia);
+  const brandMediaLoading = useRef(false);
+  if (overview.brandMedia && overview.brandMedia !== loadedBrandMedia) {
+    setLoadedBrandMedia(overview.brandMedia);
+  }
+  const brandOverview =
+    overview.brandMedia || !loadedBrandMedia
+      ? overview
+      : { ...overview, brandMedia: loadedBrandMedia };
   // Launch celebration screen: hides the onboarding footer and destructive reset.
   const [launchCelebrating, setLaunchCelebrating] = useState(false);
   // Why a connection came back without an account, read before the query goes.
-  const returnNotice = useOnboardingReturnNotice(returnedFromCheckout);
+  const returnNotice = useOnboardingReturnNotice(
+    returnedFromCheckout,
+    overview.projectId,
+  );
 
   const refresh = useCallback(async () => {
     const state = await actions.loadState().catch(() => null);
@@ -90,23 +112,37 @@ export function OnboardingFlow({
       // Paid with an account already connected (the old order): hiring is
       // over, so the page loads again as the app, on the chat.
       if (state.overview.onboardingStep === "done") {
-        window.location.assign(
-          `/?project=${encodeURIComponent(state.overview.projectId)}`,
-        );
+        window.location.assign(cusoPath("today", state.overview.projectId));
         return;
       }
       // Paid: on to the accounts and Launch, without Polar's return address.
       setConfirming(false);
-      window.history.replaceState(null, "", "/");
+      window.history.replaceState(
+        null,
+        "",
+        cusoPath("today", state.overview.projectId),
+      );
     }
     setOverview(state.overview);
     setMessages(state.messages);
   }, [actions, confirming]);
 
-  useOnboardingPoll(refresh, {
-    pollMs: POLL_MS,
-    hiddenPollMs: HIDDEN_POLL_MS,
+  const lastPollAt = useRef(0);
+  /** Poll onboarding progress at a slower cadence while hidden and catch up on return. */
+  function poll() {
+    const now = Date.now();
+    const visible = document.visibilityState === "visible";
+    if (!visible && now - lastPollAt.current < HIDDEN_POLL_MS) return;
+    lastPollAt.current = now;
+    void refresh();
+  }
+  useInterval(poll, POLL_MS, {
+    onStart: () => {
+      lastPollAt.current = Date.now();
+    },
+    resetKey: refresh,
   });
+  useEventListener("document", "visibilitychange", poll);
 
   const position = onboardingStep(overview, skipped, {
     returnedFromCheckout: confirming,
@@ -153,10 +189,15 @@ export function OnboardingFlow({
   // Asked for the plan this session: it is being written, even before Core
   // reports the work, so the button is not offered a second time.
   const [planRequested, setPlanRequested] = useState(false);
+  const [autoPlanRefusal, setAutoPlanRefusal] = useState<string | null>(null);
+  const autoStrategyAttemptedRef = useRef<string | null>(null);
   const strategyStarted =
     overview.work?.kind === "strategy" || Boolean(overview.strategy);
   if (planRequested && strategyStarted) {
     setPlanRequested(false);
+  }
+  if (autoPlanRefusal && strategyStarted) {
+    setAutoPlanRefusal(null);
   }
   const starting =
     planRequested &&
@@ -180,6 +221,7 @@ export function OnboardingFlow({
   };
   const request = async (note?: string) => {
     setPlanRequested(true);
+    setAutoPlanRefusal(null);
     try {
       const refused = settle(await actions.requestStrategy(note));
       if (refused) setPlanRequested(false);
@@ -189,6 +231,26 @@ export function OnboardingFlow({
       throw error;
     }
   };
+  const shouldAutoRequestStrategy =
+    step === "plan" &&
+    position.step === "plan" &&
+    position.phase === "writing-needed" &&
+    !planRequested &&
+    !strategyStarted;
+  useAutoRequestStrategy(
+    shouldAutoRequestStrategy,
+    overview.projectId,
+    autoStrategyAttemptedRef,
+    () => {
+      void request()
+        .then((refused) => {
+          if (refused) setAutoPlanRefusal(refused);
+        })
+        .catch(() => {
+          setAutoPlanRefusal("That didn't go through. Try again in a moment.");
+        });
+    },
+  );
   const answerBrand = async (input: AnswerInput) => {
     setOverview(await actions.answerBrandQuestion(input));
   };
@@ -242,9 +304,10 @@ export function OnboardingFlow({
           />
         ) : step === "brand" ? (
           <BrandStep
-            overview={overview}
+            overview={brandOverview}
             messages={messages}
             ahead={ahead}
+            competitors={actions.competitors}
             onCorrect={async (text) => {
               await actions.sendMessage(text);
               await refresh();
@@ -261,11 +324,13 @@ export function OnboardingFlow({
               answerBrand({ questionId, answer, note })
             }
             onApprove={async () => {
+              autoStrategyAttemptedRef.current = overview.projectId;
               setOverview(await actions.approveBrandBrain());
               // Cuso starts the plan when the research ends, so it is often
               // written or under way: asking again hands back the one he is
               // writing. A no is already Core's to fix on its section.
               const refused = overview.strategy ? null : await request();
+              if (refused) setAutoPlanRefusal(refused);
               if (!refused) setViewing(null);
               return refused;
             }}
@@ -278,6 +343,7 @@ export function OnboardingFlow({
             overview={overview}
             phase={planPhase}
             starting={starting}
+            initialRefusal={autoPlanRefusal}
             ahead={ahead}
             onRequest={request}
             onSetAds={async (monthly, currency) =>
@@ -294,6 +360,7 @@ export function OnboardingFlow({
               // Approving opens Subscribe, or Launch with Tester credits.
               setViewing(null);
             }}
+            onShare={actions.shareStrategy}
             topUp={topUp}
             subscribe={subscribe}
             skip={skip}
@@ -308,7 +375,11 @@ export function OnboardingFlow({
             vipFreeMonth={overview.billing.vipFreeMonth === true}
             onShowPlans={() => {
               setConfirming(false);
-              window.history.replaceState(null, "", "/");
+              window.history.replaceState(
+                null,
+                "",
+                cusoPath("today", overview.projectId),
+              );
             }}
           />
         ) : (
@@ -348,7 +419,27 @@ export function OnboardingFlow({
                 };
               }
               return index < reached && canRevisit(target.id, overview)
-                ? () => setViewing(target.id)
+                ? () => {
+                    setViewing(target.id);
+                    if (
+                      target.id === "brand" &&
+                      !overview.brandMedia &&
+                      !loadedBrandMedia &&
+                      !brandMediaLoading.current &&
+                      actions.loadBrandMedia
+                    ) {
+                      brandMediaLoading.current = true;
+                      void actions
+                        .loadBrandMedia()
+                        .then((media) => {
+                          if (media) setLoadedBrandMedia(media);
+                        })
+                        .catch(() => undefined)
+                        .finally(() => {
+                          brandMediaLoading.current = false;
+                        });
+                    }
+                  }
                 : null;
             }}
           />

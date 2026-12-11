@@ -7,18 +7,28 @@ import type {
   WorkspaceCalendarEntry,
   WorkspaceCalendarSource,
 } from "@sokosumi/core-client";
-import { isValidTimezone, type Session } from "@sokosumi/utils";
+import {
+  CALENDAR_MAX_PAGE_LIMIT,
+  isValidTimezone,
+  type Session,
+} from "@sokosumi/utils";
 import { cacheLife } from "next/cache";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 import { getTimeZone } from "next-intl/server";
 import { Temporal } from "temporal-polyfill";
-import { listTaskAssigneeOptions } from "@/app/tasks/utils/task-assignee-options";
+import { awayByUser } from "@/app/tasks/utils/assignee-away";
+import { getUserOptions } from "@/app/tasks/utils/coworker-options";
+import {
+  ASSIGNEE_LEAVE_LIMIT,
+  listAwayOn,
+  listTaskAssigneeOptions,
+  readerToday,
+} from "@/app/tasks/utils/task-assignee-options";
 import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
 import { getSession, getSessionResult } from "@/lib/auth/auth.server";
 import { CoreAuthUnavailableError } from "@/lib/auth/errors";
 import { coreClient } from "@/lib/clients/core.client";
-import { CoreApiRequestError } from "@/lib/clients/core.request";
 import { getProjectFilterOptions } from "@/lib/helpers/project-filter-options";
 import { PREFETCHED_CONTENT_STALE_SECONDS } from "@/lib/navigation/prefetched-content-stale-time";
 import { isNewsletterEnabled } from "@/lib/newsletter-access.server";
@@ -27,13 +37,7 @@ import { projectService } from "@/lib/services/project.service";
 import { taskService } from "@/lib/services/task.service";
 import type { CoworkerOption } from "@/lib/types/coworker";
 import { collectCursorPages } from "@/lib/utils/collect-cursor-pages";
-import {
-  AGENDA_DAYS,
-  addDays,
-  dayKeyOf,
-  stitchCollapsed,
-  weekStartOf,
-} from "./calendar-model";
+import { AGENDA_DAYS, addDays, dayKeyOf, weekStartOf } from "./calendar-model";
 import {
   availableCalendarTypes,
   CALENDAR_VIEWS,
@@ -42,22 +46,6 @@ import {
   calendarTypesQuery,
 } from "./calendar-types";
 
-/** Core's calendar maximum: each page re-reads every layer, so most views take one. */
-const CALENDAR_PAGE_SIZE = 1000;
-/**
- * The maximum of a Core from before `CALENDAR_PAGE_SIZE`, which Web and Core
- * may meet during a deploy or a rollback; it refuses a larger page with 422.
- */
-const LEGACY_CALENDAR_PAGE_SIZE = 100;
-
-/** Whether Core refused the page size, as a Core with the old maximum does. */
-function refusesPageSize(error: unknown): boolean {
-  return (
-    error instanceof CoreApiRequestError &&
-    error.status === 422 &&
-    /\blimit\b/.test(error.message)
-  );
-}
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Core refuses a range further out than this; the month arrows stop there. */
 const HORIZON_DAYS = 90;
@@ -154,16 +142,6 @@ function isDayKey(value: string | undefined): value is string {
   return Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
 }
 
-export async function loadCalendarPageContext(
-  activeOrganizationId: string | null,
-) {
-  const [catalog, coworkerOptions] = await Promise.all([
-    taskService.getWorkspaceCalendarSources({ includeSocialPosts: "true" }),
-    listTaskAssigneeOptions(activeOrganizationId),
-  ]);
-  return { ...catalog, coworkerOptions };
-}
-
 function projectOptionFromProject(project: Project): ProjectFilterOption {
   return {
     id: project.id,
@@ -226,7 +204,9 @@ export async function readWorkspaceCalendarPage(
       : ("day" as const);
   // Started once the range is known, so a bad date throws before any read is
   // left without a handler.
-  const catalogRead = loadCalendarPageContext(activeOrganizationId);
+  const catalogRead = taskService.getWorkspaceCalendarSources({
+    includeSocialPosts: "true",
+  });
   const projectRead = routeProjectId
     ? projectService.getProjectById(routeProjectId)
     : Promise.resolve(null);
@@ -251,11 +231,11 @@ export async function readWorkspaceCalendarPage(
       types: typesQuery,
       timeZone: calendarTimezone,
       collapse,
+      limit: CALENDAR_MAX_PAGE_LIMIT,
       viewAs: canViewAs && requested.viewAs ? requested.viewAs : undefined,
     };
-    let limit = CALENDAR_PAGE_SIZE;
     const read = (cursor?: string) => {
-      const query = { ...calendarQuery, limit, ...(cursor && { cursor }) };
+      const query = { ...calendarQuery, ...(cursor && { cursor }) };
       return project
         ? projectService.getProjectCalendar(project.id, query)
         : taskService.getWorkspaceCalendar({
@@ -263,23 +243,12 @@ export async function readWorkspaceCalendarPage(
             projectId: requested.projectId,
           });
     };
-    const load = async (cursor?: string) => {
-      try {
-        return await read(cursor);
-      } catch (error) {
-        if (limit === LEGACY_CALENDAR_PAGE_SIZE || !refusesPageSize(error)) {
-          throw error;
-        }
-        limit = LEGACY_CALENDAR_PAGE_SIZE;
-        return read(cursor);
-      }
-    };
-    const firstPage = await load();
-    const everyItem = await collectCursorPages(
+    const firstPage = await read();
+    const items = await collectCursorPages(
       firstPage.items,
       firstPage.pagination?.nextCursor,
       async (cursor) => {
-        const page = await load(cursor);
+        const page = await read(cursor);
         return { items: page.items, nextCursor: page.pagination?.nextCursor };
       },
     );
@@ -288,29 +257,67 @@ export async function readWorkspaceCalendarPage(
       selectedTypes,
       typesQuery,
       viewAs: calendarQuery.viewAs,
-      items: collapse
-        ? stitchCollapsed(everyItem, calendarTimezone)
-        : everyItem,
+      items,
     };
   });
-  const [catalog, project, connections, entries, allProjectOptions] =
-    await Promise.all([
-      catalogRead,
-      projectRead,
-      types
-        ? Promise.resolve([] as CalendarConnection[])
-        : coreClient
-            .getWorkspaceCalendarConnections()
-            .then((result) => result.data)
-            .catch((error: unknown) => {
-              unstable_rethrow(error);
-              return [] as CalendarConnection[];
-            }),
-      entriesRead,
-      routeProjectId ? [] : getProjectFilterOptions(requested.projectId),
-    ]);
+  const coworkerOptionsRead = listTaskAssigneeOptions(activeOrganizationId, {
+    // The catalog also has Company people without accounts, who cannot be assignees.
+    members: catalogRead.then(({ people }) => {
+      const members = people.filter((person) => person.email !== null);
+      return getUserOptions(
+        members.length
+          ? members.map((user) => ({ user }))
+          : [{ user: session?.user }],
+      );
+    }),
+    // The picker marks today's leave in the reader's time zone, even on a
+    // calendar for a different date or Project.
+    away:
+      activeOrganizationId &&
+      !routeProjectId &&
+      !requested.projectId &&
+      (!types || types.includes("leave"))
+        ? readerToday().then(async (day) => {
+            if (day < range.fromDay || day >= range.toDay) {
+              return listAwayOn(day);
+            }
+            const entries = await entriesRead;
+            return awayByUser(
+              entries?.items
+                .filter(
+                  (entry) =>
+                    entry.kind === "companyLeave" && entry.date === day,
+                )
+                .slice(0, ASSIGNEE_LEAVE_LIMIT) ?? [],
+            );
+          })
+        : undefined,
+  });
+  const [
+    catalog,
+    project,
+    connections,
+    entries,
+    allProjectOptions,
+    coworkerOptions,
+  ] = await Promise.all([
+    catalogRead,
+    projectRead,
+    types
+      ? Promise.resolve([] as CalendarConnection[])
+      : coreClient
+          .getWorkspaceCalendarConnections()
+          .then((result) => result.data)
+          .catch((error: unknown) => {
+            unstable_rethrow(error);
+            return [] as CalendarConnection[];
+          }),
+    entriesRead,
+    routeProjectId ? [] : getProjectFilterOptions(requested.projectId),
+    coworkerOptionsRead,
+  ]);
   if (!entries) return null;
-  const { sources, people, canViewAs, coworkerOptions } = catalog;
+  const { sources, people, canViewAs } = catalog;
   const { newsletterEnabled, selectedTypes, typesQuery, items } = entries;
   const horizonDay = dayKeyOf(horizon, calendarTimezone);
   const freeTimeRange =

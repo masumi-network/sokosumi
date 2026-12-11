@@ -38,6 +38,7 @@ export function CreateApiKeyDialog({
   onOpenChange,
   onSuccess,
   createApiKey,
+  targetNetwork,
 }: CreateApiKeyDialogProps) {
   const t = useTranslations("App.Account.ApiKeys");
   const [createdKey, setCreatedKey] = useState<string | null>(null);
@@ -135,6 +136,16 @@ export function CreateApiKeyDialog({
               <DialogDescription>
                 {t("CreateDialog.description")}
               </DialogDescription>
+              {targetNetwork ? (
+                <p
+                  className="text-muted-foreground text-sm"
+                  data-testid="create-api-key-network-hint"
+                >
+                  {t("CreateDialog.networkHint", {
+                    network: t(`Network.${targetNetwork}`),
+                  })}
+                </p>
+              ) : null}
             </DialogHeader>
 
             <Form {...form}>

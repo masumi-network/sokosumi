@@ -379,6 +379,30 @@ export async function deleteOverride(scope: NetworkScope, id: string) {
   return requireAgentDetail(scope, id);
 }
 
+/**
+ * Shows or hides an Agent in the catalog. Sync leaves the choice alone until
+ * the Agent's endpoint or discovery identity moves (`evaluateRevisionExposureGuard`).
+ * Returns the Agent as the admin detail reads it.
+ */
+export async function setAgentShown(
+  scope: NetworkScope,
+  id: string,
+  isShown: boolean,
+) {
+  try {
+    return await scope.networkDb.agent.update({
+      where: { id },
+      data: { isShown },
+      include: adminAgentDetailInclude,
+    });
+  } catch (error) {
+    if (isPrismaRecordNotFoundError(error)) {
+      throw notFound("Agent not found");
+    }
+    throw error;
+  }
+}
+
 /** Every rate, or none: an empty table is an answer here, not an error. */
 export function listRates(scope: NetworkScope) {
   return readRates(scope.networkDb.creditCost);

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ChevronRight,
   type LucideIcon,
   MousePointerClick,
   Search,
@@ -36,6 +37,7 @@ function Figure({
   icon: Icon,
   iconClass,
   onOpen,
+  title,
   testId,
   children,
 }: {
@@ -43,6 +45,7 @@ function Figure({
   icon: LucideIcon;
   iconClass: string;
   onOpen: () => void;
+  title?: string;
   testId?: string;
   children: ReactNode;
 }) {
@@ -51,15 +54,20 @@ function Figure({
       <button
         type="button"
         data-testid={testId}
+        title={title}
         className={cn(
           // A figure is about 28px high: the wrap gap keeps two rows of figures apart, with no hit area over the next.
-          "focus-visible:ring-ring press inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium tabular-nums outline-none hover:brightness-95 focus-visible:ring-2 forced-colors:border",
+          "focus-visible:ring-ring press inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium tabular-nums outline-none hover:brightness-95 focus-visible:ring-2 forced-colors:border",
           tint,
         )}
         onClick={onOpen}
       >
         <Icon aria-hidden className={cn("size-3.5 shrink-0", iconClass)} />
         {children}
+        <ChevronRight
+          aria-hidden
+          className="text-muted-foreground size-3 shrink-0"
+        />
       </button>
     </li>
   );
@@ -89,10 +97,33 @@ export function SeoAgentFigures({
   const { keywords, searches } = seoSummary(model.data);
   if (!keywords && !searches && !traffic) return null;
   // A figure counts every keyword, so the tab it opens drops a search left from a keyword of the picture.
-  const open = (tab: SeoTab) => () => {
-    model.setKeywordSearch("");
-    void model.setFilters({ tab });
-  };
+  const open =
+    (
+      next:
+        | { tab: Exclude<SeoTab, "keywords"> }
+        | {
+            tab: "keywords";
+            keywords: "tracked";
+            keywordStatus?: "ranked" | "all";
+          },
+    ) =>
+    () => {
+      model.setKeywordSearch("");
+      void model.setFilters(next);
+    };
+  const rankingsDepth = keywords?.depth
+    ? keywords.depth.min === keywords.depth.max
+      ? "same"
+      : "range"
+    : "none";
+  const rankingsTitle =
+    keywords && keywords.found > 0 && rankingsDepth !== "none"
+      ? report("agent.figures.rankingsDepth", {
+          depth: rankingsDepth,
+          min: keywords.depth?.min ?? 0,
+          max: keywords.depth?.max ?? 0,
+        })
+      : undefined;
   return (
     <ul
       lang="en"
@@ -108,22 +139,30 @@ export function SeoAgentFigures({
           icon={SEO_FIGURE_ICON.rankings}
           // Persimmon (--chart-2) is 2.7:1 on its own tint in light mode; a graphic needs 3:1, so the icon stays neutral.
           iconClass="text-muted-foreground"
-          onOpen={open("rankings")}
+          title={rankingsTitle}
+          onOpen={open({
+            tab: "keywords",
+            keywords: "tracked",
+            keywordStatus: keywords.found > 0 ? "ranked" : "all",
+          })}
+          testId="seo-agent-rankings"
         >
           {/* "0 of 8" is no "not in Google": the count holds for the results the check read, so it names them. */}
-          {report("agent.figures.rankings", {
-            found: reportFormat.number(keywords.found),
-            read: reportFormat.number(keywords.read),
-            // The plural reads the number itself: "1.000" in German would count as one.
-            count: keywords.read,
-            depth: keywords.depth
-              ? keywords.depth.min === keywords.depth.max
-                ? "same"
-                : "range"
-              : "none",
-            min: keywords.depth?.min ?? 0,
-            max: keywords.depth?.max ?? 0,
-          })}
+          {/* The same pair as the Keywords tab title, which it opens. */}
+          {keywords.found > 0
+            ? report("keywords.summary", {
+                found: keywords.tracked.found,
+                read: keywords.tracked.of,
+              })
+            : report("agent.figures.rankings", {
+                found: reportFormat.number(keywords.found),
+                read: reportFormat.number(keywords.read),
+                // The plural reads the number itself: "1.000" in German would count as one.
+                count: keywords.read,
+                depth: rankingsDepth,
+                min: keywords.depth?.min ?? 0,
+                max: keywords.depth?.max ?? 0,
+              })}
         </Figure>
       ) : null}
       {searches ? (
@@ -132,7 +171,11 @@ export function SeoAgentFigures({
           icon={SEO_FIGURE_ICON.searches}
           // Sand is 1.7:1 on its own tint in light mode; a graphic needs 3:1, so the icon stays neutral.
           iconClass="text-muted-foreground"
-          onOpen={open("rankings")}
+          onOpen={open({
+            tab: "keywords",
+            keywords: "tracked",
+            keywordStatus: "all",
+          })}
         >
           {report("agent.figures.searches", {
             // The message formats the numbers itself, so its plural reads the number.
@@ -149,7 +192,7 @@ export function SeoAgentFigures({
           tint="bg-chart-5-quinary"
           icon={SEO_FIGURE_ICON.clicks}
           iconClass="text-chart-5"
-          onOpen={open("traffic")}
+          onOpen={open({ tab: "traffic" })}
           testId="seo-agent-traffic"
         >
           {trafficLead

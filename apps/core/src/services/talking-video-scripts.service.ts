@@ -16,7 +16,7 @@ import { posesAsCustomerTestimonial } from "@/lib/image-studio/talking-video";
 import { TALKING_VIDEO_HOOK_MAX_LENGTH } from "@/lib/image-studio/talking-video-edit";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 
-const SCRIPT_MODEL = "anthropic/claude-haiku-4.5";
+const SCRIPT_MODEL = "deepseek/deepseek-v4.1-flash";
 /** Short enough to hold attention: about 15 to 30 seconds spoken. */
 const SCRIPT_TARGET_MAX_LENGTH = 420;
 
@@ -93,7 +93,7 @@ export async function writeTalkingVideoScripts(options: {
       brand: brand || null,
     }),
     output: Output.object({ schema: scriptsSchema }),
-    maxOutputTokens: 2_000,
+    maxOutputTokens: 3_500,
     abortSignal: AbortSignal.timeout(60_000),
   }).catch(rethrowAiGatewayFailure);
   return scriptsSchema
@@ -154,8 +154,8 @@ export async function writeTalkingVideoBrollPrompt(
       system: BROLL_SYSTEM,
       prompt: JSON.stringify({ script }),
       output: Output.object({ schema: brollSchema }),
-      maxOutputTokens: 400,
-      abortSignal: AbortSignal.timeout(20_000),
+      maxOutputTokens: 1_200,
+      abortSignal: AbortSignal.timeout(30_000),
     }).catch(rethrowAiGatewayFailure);
     const prompt = brollSchema.parse(output).prompt.replace(/\s+/g, " ").trim();
     return prompt.length >= 20 ? prompt.slice(0, 600) : null;
@@ -184,8 +184,8 @@ export async function writeTalkingVideoHookLine(options: {
         script: options.script,
       }),
       output: Output.object({ schema: hookLineSchema }),
-      maxOutputTokens: 200,
-      abortSignal: AbortSignal.timeout(20_000),
+      maxOutputTokens: 1_000,
+      abortSignal: AbortSignal.timeout(30_000),
     }).catch(rethrowAiGatewayFailure);
     const line = hookLineSchema
       .parse(output)

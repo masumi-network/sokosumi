@@ -24,6 +24,12 @@ const seo = lazyChunk(
   dynamic(() => import("./seo-page").then((module) => module.SeoPage)),
   () => import("./seo-page").then((module) => module.SeoPage),
 );
+const newsletter = lazyChunk(
+  dynamic(() =>
+    import("./newsletter-page").then((module) => module.NewsletterPage),
+  ),
+  () => import("./newsletter-page").then((module) => module.NewsletterPage),
+);
 const pictures = lazyChunk(
   dynamic(() =>
     import("./pictures-page").then((module) => module.PicturesPage),
@@ -65,6 +71,7 @@ const settings = lazyChunk(
 export const CalendarPage = calendar.Component;
 export const StrategyPage = strategy.Component;
 export const SeoPage = seo.Component;
+export const NewsletterPage = newsletter.Component;
 export const PicturesPage = pictures.Component;
 export const CompetitorsPage = competitors.Component;
 export const TrendsPage = trends.Component;
@@ -87,6 +94,7 @@ export const VIEW_CHUNKS = {
   calendar: [calendar],
   strategy: [strategy],
   seo: [seo],
+  newsletter: [newsletter],
   results: [results, resultsLead],
   pictures: [pictures],
   competitors: [competitors],
@@ -128,6 +136,7 @@ const IDLE_ORDER: readonly View[] = [
   "results",
   "strategy",
   "seo",
+  "newsletter",
   "brain",
   "channels",
   "settings",

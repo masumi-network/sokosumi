@@ -312,6 +312,53 @@ describe("RoomsClient pending reactions", () => {
     expect(reactionsShown()).toBe("");
   });
 
+  it("keeps rapid taps across a live update and an older completion", async () => {
+    const requests = deferReactionRequests();
+    await mountRoom([message("m1", [BOB_THUMBS])]);
+
+    const button = screen.getByRole("button", { name: "React m1" });
+    await act(async () => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+    expect(reactionsShown()).toBe("👍 1 - Bob");
+    expect(requests.calls()).toEqual([
+      { messageId: "m1", emoji: "👍", reacted: true },
+    ]);
+
+    const event = chatRoomMessageEventDataSchema.parse({
+      eventType: "reaction",
+      messageId: "m1",
+      roomId: "room-channel",
+      parentMessageId: null,
+      patch: { reactions: [BOB_THUMBS, { ...BOB_THUMBS, emoji: "❤️" }] },
+    });
+    const onMessage = useChatRoomRealtimeMock.mock.calls.at(-1)?.[0].onMessage;
+    expect(onMessage).toBeDefined();
+    await act(async () => onMessage?.(event));
+    expect(reactionsShown()).toBe("👍 1 - Bob|❤️ 1 - Bob");
+
+    await requests.settle(
+      0,
+      confirmed([
+        {
+          ...BOB_THUMBS,
+          count: 2,
+          reactedByCurrentUser: true,
+          reactors: [...BOB_THUMBS.reactors, { id: "user-1", name: "Ada" }],
+        },
+      ]),
+    );
+    expect(requests.calls()).toEqual([
+      { messageId: "m1", emoji: "👍", reacted: true },
+      { messageId: "m1", emoji: "👍", reacted: false },
+    ]);
+    expect(reactionsShown()).toBe("👍 1 - Bob|❤️ 1 - Bob");
+
+    await requests.settle(1, confirmed([BOB_THUMBS]));
+    expect(reactionsShown()).toBe("👍 1 - Bob|❤️ 1 - Bob");
+  });
+
   it("keeps the pending reaction on top of a live update", async () => {
     const requests = deferReactionRequests();
     await mountRoom();

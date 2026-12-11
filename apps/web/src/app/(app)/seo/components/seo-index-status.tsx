@@ -127,7 +127,17 @@ export function SeoIndexStatus({
                 {shared &&
                 noteStates[0] !== "unavailable" &&
                 !(state === "unknown" && noteStates[0] === "unknown") ? (
-                  <SeoState>
+                  <SeoState
+                    tooltip={
+                      noteStates[0] === "review"
+                        ? t("tooltips.indexReview")
+                        : noteStates[0] === "expected_exclusion"
+                          ? t("tooltips.indexExpectedExclusion")
+                          : noteStates[0] === "unknown"
+                            ? t("tooltips.indexUnknown")
+                            : undefined
+                    }
+                  >
                     {noteStates[0] === "unknown"
                       ? result("index.state.unknown")
                       : result(`indexReview.state.${noteStates[0]}`)}

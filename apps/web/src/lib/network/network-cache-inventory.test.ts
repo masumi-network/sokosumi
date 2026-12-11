@@ -362,6 +362,9 @@ src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|qu
 src/app/(app)/components/project-scope/use-scope-projects.ts#useSelectedProjectQuery|query-client|getQueryData|1
 src/app/(app)/components/use-history-search-corpus.ts#useHistorySearchCorpus|query|useQuery|1
 src/app/(app)/components/use-tag-search-group.ts#useTagSearchGroup|query|useQuery|1
+src/app/(app)/tasks/components/agent-brief.tsx#AgentBrief|query|useQuery|1
+src/app/(app)/tasks/components/agent-brief.tsx#AgentBrief|query|useQuery|2
+src/app/(app)/tasks/components/agent-brief.tsx#AgentBrief|query|useQuery|3
 src/app/(app)/tasks/components/similar-tasks-hint.tsx#SimilarTasksHint|query|useQuery|1
 src/components/jobs/job-details/download-button.tsx#exportMarkdownFile|fetch|fetch|1
 src/components/jobs/job-details/download-button.tsx#fetchSvgAsPngDataUrl|fetch|fetch|1
@@ -409,7 +412,6 @@ src/app/(app)/agents/page.tsx#SokoBotsSection|map|Map|1
 src/app/(app)/calendar/calendar-model.ts#foldCounts|map|Map|1
 src/app/(app)/calendar/calendar-model.ts#majorityMonth|map|Map|1
 src/app/(app)/calendar/calendar-model.ts#recurringMeetingIds|map|Map|1
-src/app/(app)/calendar/calendar-model.ts#stitchCollapsed|map|Map|1
 src/app/(app)/calendar/components/calendar-month.tsx#CalendarMonth|map|Map|1
 src/app/(app)/calendar/components/calendar-week.tsx#CalendarWeek|map|Map|1
 src/app/(app)/calendar/components/use-run-changes.ts#useRunChanges|map|Map|1
@@ -458,11 +460,6 @@ src/app/(app)/chat/components/rooms-client.tsx#RoomView/<callback>|map|Map|3
 src/app/(app)/chat/components/rooms-client.tsx#RoomView/<callback>|map|Map|4
 src/app/(app)/chat/components/rooms-client.tsx#RoomView/<callback>|map|Map|5
 src/app/(app)/chat/components/rooms-client.tsx#RoomView/<callback>|map|Map|6
-src/app/(app)/chat/components/rooms-client.tsx#RoomView/handleToggleReaction/<callback>/<callback>|map|Map|1
-src/app/(app)/chat/components/rooms-client.tsx#RoomView/handleToggleReaction/<callback>|map|Map|1
-src/app/(app)/chat/components/rooms-client.tsx#RoomView|map|Map|1
-src/app/(app)/chat/components/rooms-client.tsx#RoomView|map|Map|2
-src/app/(app)/chat/components/rooms-client.tsx#RoomView|map|Map|3
 src/app/(app)/chat/components/rooms-client.tsx#RoomView|query|useQuery|1
 src/app/(app)/chat/components/soko-bot-connect-prompt.client.tsx#SokoBotConnectPrompt/dismiss|storage|setItem|1
 src/app/(app)/chat/components/soko-bot-connect-prompt.client.tsx#SokoBotConnectPrompt|query|useQuery|1
@@ -480,8 +477,12 @@ src/app/(app)/chat/hooks/use-coworker-direct-room-stream.ts#readStoredStreamPare
 src/app/(app)/chat/hooks/use-coworker-direct-room-stream.ts#useCoworkerDirectRoomStream|map|Map|1
 src/app/(app)/chat/hooks/use-coworker-direct-room-stream.ts#writeStoredStreamParentMessageId|storage|removeItem|1
 src/app/(app)/chat/hooks/use-coworker-direct-room-stream.ts#writeStoredStreamParentMessageId|storage|setItem|1
+src/app/(app)/chat/hooks/use-room-classic-outbound.ts#createQueueRefs|map|Map|1
 src/app/(app)/chat/hooks/use-room-message-mutations.ts#useRoomMessageMutations/<callback>|map|Map|1
 src/app/(app)/chat/hooks/use-room-message-mutations.ts#useRoomMessageMutations/<callback>|map|Map|2
+src/app/(app)/chat/hooks/use-room-message-reactions.ts#useRoomMessageReactions/<callback>|map|Map|1
+src/app/(app)/chat/hooks/use-room-message-reactions.ts#useRoomMessageReactions/handleToggleReaction/<callback>|map|Map|1
+src/app/(app)/chat/hooks/use-room-message-reactions.ts#useRoomMessageReactions/handleToggleReaction|map|Map|1
 src/app/(app)/chat/hooks/use-room-notification-deep-link.ts#useRoomNotificationDeepLink|map|Map|1
 src/app/(app)/chat/hooks/use-room-read-receipts.ts#useRoomReadReceipts/<callback>/<callback>|map|Map|1
 src/app/(app)/chat/hooks/use-room-read-receipts.ts#useRoomReadReceipts/<callback>|map|Map|1
@@ -642,6 +643,7 @@ src/app/(app)/drive/components/drive-folder-readme.tsx#DriveFolderReadme|query-w
 src/app/(app)/drive/components/drive-make-transcript.tsx#DriveMakeTranscript|query-wrapper|useScopedQuery|1
 src/app/(app)/drive/components/drive-recents-list.utils.ts#buildDriveRecentsDayGroups|map|Map|1
 src/app/(app)/drive/components/drive-recents-panel.tsx#DriveRecentsPanel|query-wrapper|useScopedInfiniteQuery|1
+src/app/(app)/(welcome)/components/home-continue.client.tsx#HomeContinue|query-wrapper|useScopedQuery|1
 src/app/(app)/drive/components/drive-recents-tag-filter.tsx#DriveRecentsTagFilter|query-wrapper|useWorkspaceTags|1
 src/app/(app)/drive/components/drive-tasks-filters.tsx#DriveTasksFilters|query-wrapper|useScopedInfiniteQuery|1
 src/app/(app)/drive/components/drive-tasks-filters.tsx#DriveTasksFilters|query-wrapper|useScopedInfiniteQuery|2
@@ -710,6 +712,7 @@ src/app/(app)/newsletter/use-domain-connect.ts#useDomainConnect|query|useQuery|1
 src/app/(app)/personal-assistant/components/chat/message-row.tsx#collapseDelegations|map|Map|1
 src/app/(app)/personal-assistant/components/chat/turn-explain.tsx#TurnExplain/queryFn|fetch|fetch|1
 src/app/(app)/personal-assistant/components/chat/turn-explain.tsx#TurnExplain|query|useQuery|1
+src/app/(app)/personal-assistant/components/chat/use-soko-bot-state.ts#useSokoBotState/<callback>|fetch|fetch|1
 src/app/(app)/personal-assistant/components/console/tool-connectors.client.tsx#ToolConnectors|map|Map|1
 src/app/(app)/personal-assistant/components/console/tool-connectors.client.tsx#ToolConnectors|query-wrapper|useCatalog|1
 src/app/(app)/personal-assistant/components/console/tool-connectors.client.tsx#useCatalog|query|useQuery|1
@@ -732,6 +735,9 @@ src/app/(app)/projects/components/image-studio/studio-gallery.tsx#StudioGallery|
 src/app/(app)/projects/components/image-studio/studio-image.tsx#StudioImage/classify|fetch|fetch|1
 src/app/(app)/projects/components/image-studio/studio-model-scoreboard.tsx#ModelScores|query|useQuery|1
 src/app/(app)/projects/components/image-studio/studio-wall-layout.ts#orderColumnCards|map|Map|1
+src/app/(app)/projects/components/image-studio/use-studio-chat-intent.ts#readIntent|storage|getItem|1
+src/app/(app)/projects/components/image-studio/use-studio-chat-intent.ts#useStudioChatIntent/<callback>|storage|removeItem|1
+src/app/(app)/projects/components/image-studio/use-studio-chat-intent.ts#useStudioChatIntent/<callback>|storage|setItem|1
 src/app/(app)/projects/components/image-studio/use-studio-state.ts#useStudioState/<callback>|fetch|fetch|1
 src/app/(app)/projects/components/image-studio/use-studio-state.ts#useStudioState/<callback>|fetch|fetch|2
 src/app/(app)/projects/components/project-detail-pin-button.tsx#ProjectDetailPinButton|query-wrapper|usePinnedProjects|1
@@ -773,6 +779,9 @@ src/app/(app)/seo/components/seo-article-dates-model.ts#seoArticleHistory|map|Ma
 src/app/(app)/seo/components/seo-article-dates-model.ts#seoArticleHistory|map|Map|2
 src/app/(app)/seo/components/seo-brand-model.ts#seoSiteBrandSplit|map|Map|1
 src/app/(app)/seo/components/seo-brand-model.ts#seoSiteBrandSplit|map|Map|2
+src/app/(app)/seo/components/seo-competitors-model.ts#competitorKeywordOptions|map|Map|1
+src/app/(app)/seo/components/seo-competitors-model.ts#competitorPageOptions|map|Map|1
+src/app/(app)/seo/components/seo-competitors-model.ts#mergeSiteKeywords|map|Map|1
 src/app/(app)/seo/components/seo-focus-pages-model.ts#seoPagesByHost|map|Map|1
 src/app/(app)/seo/components/seo-focus-pages.tsx#SeoFocusPages|map|Map|1
 src/app/(app)/seo/components/seo-google-connection.tsx#GoogleConnectionStep|query-wrapper|useSeoConnectionStatus|1
@@ -782,6 +791,7 @@ src/app/(app)/seo/components/seo-index-triage-model.ts#seoIndexAssessments|map|M
 src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups/<callback>|map|Map|1
 src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups|map|Map|1
 src/app/(app)/seo/components/seo-keyword-rows-model.ts#keywordGroups|map|Map|2
+src/app/(app)/seo/components/seo-keyword-shortlist.ts#activeSeasonalStatusByKeyword|map|Map|1
 src/app/(app)/seo/components/seo-keyword-shortlist.ts#assessKeywordIdeas|map|Map|1
 src/app/(app)/seo/components/seo-markets-model.ts#seoMarketEvidence|map|Map|1
 src/app/(app)/seo/components/seo-measurements.tsx#SeoMeasurements|query-wrapper|useSeoConnectionStatus|1
@@ -792,11 +802,16 @@ src/app/(app)/seo/components/seo-overview-model.ts#pageDetailItems|map|Map|1
 src/app/(app)/seo/components/seo-overview-model.ts#pageDetailReferences|map|Map|1
 src/app/(app)/seo/components/seo-overview-model.ts#seoOverviewModel|map|Map|1
 src/app/(app)/seo/components/seo-overview-model.ts#seoOverviewModel|map|Map|2
-src/app/(app)/seo/components/seo-overview-model.ts#seoPageSummaries|map|Map|1
 src/app/(app)/seo/components/seo-performance-model.ts#seoPeriodChange|map|Map|1
 src/app/(app)/seo/components/seo-performance-model.ts#seoWeekOverWeek/weighted|map|Map|1
 src/app/(app)/seo/components/seo-performance-model.ts#seoWeekOverWeek|map|Map|1
+src/app/(app)/seo/components/seo-plan-handoff.tsx#SeoPlanHandoff|map|Map|1
+src/app/(app)/seo/components/seo-plan-message-model.ts#seoComparePlanSteps|map|Map|1
 src/app/(app)/seo/components/seo-plan-message-model.ts#seoPlanMessage|map|Map|1
+src/app/(app)/seo/components/seo-plan-message-model.ts#seoStepLeverMap|map|Map|1
+src/app/(app)/seo/components/seo-product-competitors.tsx#SeoProductCompetitors|map|Map|1
+src/app/(app)/seo/components/seo-promotion-places-model.ts#seoCommonEase|map|Map|1
+src/app/(app)/seo/components/seo-promotion-places-model.ts#seoPromotionGroups|map|Map|1
 src/app/(app)/seo/components/seo-rank-history-model.ts#seoRankHistory|map|Map|1
 src/app/(app)/seo/components/seo-rank-history-model.ts#seoRankHistory|map|Map|2
 src/app/(app)/seo/components/seo-report-files-model.ts#seoReportVersions|map|Map|1
@@ -840,6 +855,7 @@ src/app/(app)/seo/components/seo-trend-model.ts#seoTrendModel|map|Map|1
 src/app/(app)/seo/components/use-archive-seo-audit.ts#<module>|map|Map|1
 src/app/(app)/seo/components/use-create-seo-audit.ts#useCreateSeoAudit|map|Map|1
 src/app/(app)/seo/components/use-seo-analytics-line.ts#useSeoAnalyticsLine|query-wrapper|useSeoConnectionStatus|1
+src/app/(app)/seo/components/use-seo-analytics-line.ts#useSeoAnalyticsLine|query-wrapper|useSeoConnectionStatus|2
 src/app/(app)/seo/components/use-seo-audit-list.ts#useSeoAuditList/queryFn|map|Map|1
 src/app/(app)/seo/components/use-seo-audit-list.ts#useSeoAuditList/read|fetch|fetch|1
 src/app/(app)/seo/components/use-seo-audit-list.ts#useSeoAuditList|query|useQuery|1
@@ -949,6 +965,7 @@ src/app/(app)/tasks/utils/agent-names.ts#buildAgentNameById|map|Map|1
 src/app/(app)/tasks/utils/assignee-away.ts#awayByUser|map|Map|1
 src/app/(app)/tasks/utils/mentioned-agents.ts#resolveMentionedAgentsById|map|Map|1
 src/app/(app)/tasks/utils/merge-tasks-on-server-refresh.ts#mergeTasksOnServerRefresh|map|Map|1
+src/app/(app)/tasks/utils/merge-tasks-on-server-refresh.ts#mergeTasksOnServerRefresh|map|Map|2
 src/app/(app)/tasks/utils/task-activity-feed.ts#mergeTaskActivityEvents|map|Map|1
 src/app/(app)/tasks/utils/task-assignee-options.ts#<callback>|map|Map|1
 src/app/(app)/tasks/utils/task-assignee-options.ts#listAwayToday|map|Map|1
@@ -1099,14 +1116,10 @@ src/hooks/effects/use-room-questions.ts#useRoomQuestions/<callback>|fetch|fetch|
 src/hooks/effects/use-room-route-bootstrap.ts#useRoomRouteBootstrap/<callback>|query-client|setQueryData|1
 src/hooks/effects/use-scheduled-timeout.ts#useScheduledTimeoutMap|map|Map|1
 src/hooks/effects/use-soko-bot-activity-probe.ts#useSokoBotActivityProbe/<callback>/probe|fetch|fetch|1
-src/hooks/effects/use-soko-bot-state-sync.ts#useSokoBotStateSync/<callback>|fetch|fetch|1
 src/hooks/effects/use-spreadsheet-file.ts#useSpreadsheetFile/<callback>|fetch|fetch|1
 src/hooks/effects/use-studio-chat-draft.ts#useStudioChatDraft/<callback>|storage|getItem|1
 src/hooks/effects/use-studio-chat-draft.ts#useStudioChatDraft/handleDraftChange|storage|setItem|1
 src/hooks/effects/use-studio-chat-draft.ts#useStudioChatDraft/restoreFailedMessage|storage|setItem|1
-src/hooks/effects/use-studio-chat-intent.ts#readIntent|storage|getItem|1
-src/hooks/effects/use-studio-chat-intent.ts#useStudioChatIntent/<callback>|storage|removeItem|1
-src/hooks/effects/use-studio-chat-intent.ts#useStudioChatIntent/<callback>|storage|setItem|1
 src/hooks/effects/use-talking-video-history-cancel.ts#useTalkingVideoHistoryCancel/<callback>|query-client|cancelQueries|1
 src/hooks/effects/use-task-follow-after-setup.ts#rememberFollowAfterSetup|storage|setItem|1
 src/hooks/effects/use-task-follow-after-setup.ts#takeFollowAfterSetup|storage|getItem|1
@@ -1132,8 +1145,8 @@ src/hooks/effects/use-unread-thread-reply-counts.ts#useUnreadThreadReplyCounts/<
 src/hooks/use-frequently-used-emojis.ts#readRaw|storage|getItem|1
 src/hooks/use-frequently-used-emojis.ts#recordEmojiUse|storage|setItem|1
 src/hooks/use-pinned-projects.ts#usePinnedProjects|query|useQuery|1
-src/hooks/use-recent-projects.ts#readRaw|storage|getItem|1
-src/hooks/use-recent-projects.ts#recordProjectVisit|storage|setItem|1
+src/hooks/visit-log.ts#createVisitLog/readRaw|storage|getItem|1
+src/hooks/visit-log.ts#createVisitLog/record|storage|setItem|1
 src/hooks/use-remembered-image-size.ts#<module>|map|Map|1
 src/lib/ably/ably-client-instance-id.ts#getOrCreateAblyClientInstanceId|storage|getItem|1
 src/lib/ably/ably-client-instance-id.ts#getOrCreateAblyClientInstanceId|storage|setItem|1
@@ -1184,7 +1197,9 @@ src/lib/auth/social-providers-cache.ts#getCachedCoreSocialProviders|use cache: r
 src/lib/bot-avatar/load.ts#<module>|map|Map|1
 src/lib/clients/utils/proxy-core-file-content.ts#proxyCoreFileContent|fetch|fetch|1
 src/lib/composio/oauth-popup-protocol.ts#rememberComposioBotId|storage|removeItem|1
+src/lib/composio/oauth-popup-protocol.ts#rememberComposioBotId|storage|removeItem|2
 src/lib/composio/oauth-popup-protocol.ts#rememberComposioBotId|storage|setItem|1
+src/lib/composio/use-composio-oauth-popup.ts#useComposioOAuthPopup/<callback>|storage|removeItem|1
 src/lib/composio/use-composio-oauth-popup.ts#useComposioOAuthPopup/<callback>|storage|setItem|1
 src/lib/files-archive.ts#createFilesArchive|fetch|fetch|1
 src/lib/project-scope-list.client.ts#fetchScopeList|fetch|fetch|1
@@ -1225,6 +1240,8 @@ src/queries/push-devices.ts#refreshPushDevices|query-client|invalidateQueries|1
 src/queries/scoped-queries.ts#useScopedInfiniteQuery|query|useInfiniteQuery|1
 src/queries/scoped-queries.ts#useScopedQuery|query|useQuery|1
 src/queries/workspace-tags.ts#useWorkspaceTags|query-wrapper|useScopedQuery|1
+src/app/(app)/drive/components/use-drive-tasks-filter-coworkers.ts#useDriveTasksFilterCoworkers|query-wrapper|useScopedQuery|1
+src/components/drive/use-drive-organization-name.ts#useDriveOrganizationName|query-wrapper|useScopedQuery|1
 `,
   request: `
 src/app/(app)/documents/[id]/_lib/private-cached-document.ts#getPrivateCachedDocument|use cache: private|use cache: private|1
@@ -1236,6 +1253,7 @@ src/app/(app)/agents/[agentId]/jobs/_lib/get-cached-my-jobs.ts#<module>|request-
 src/app/(app)/agents/[agentId]/jobs/_lib/get-cached-my-jobs.ts#<module>|request-cache|cache|2
 src/app/(app)/agents/[agentId]/jobs/_lib/load-job-details.ts#<module>|request-cache|cache|1
 src/app/(app)/agents/agents-page-data.ts#readPrivateCachedBotDirectory|use cache: private|use cache: private|1
+src/app/(app)/agents/agents-page-data.ts#readPrivateCachedBotManagement|use cache: private|use cache: private|1
 src/app/(app)/agents/agents-page-data.ts#readPrivateCachedCatalog|use cache: private|use cache: private|1
 src/app/(app)/agents/agents-page-data.ts#readPrivateCachedCoworkers|use cache: private|use cache: private|1
 src/app/(app)/calendar/load-calendar-page.ts#readPrivateCachedWorkspaceCalendarPage|use cache: private|use cache: private|1
@@ -1252,6 +1270,7 @@ src/app/(app)/social/social-page-data.ts#readPrivateCachedSocialPageData|use cac
 src/app/(app)/studio/studio-page-data.ts#readPrivateCachedStudioPageData|use cache: private|use cache: private|1
 src/app/(app)/tasks/archived/[taskId]/page.tsx#<module>|request-cache|cache|1
 src/app/(app)/tasks/utils/private-task-detail-cache.ts#getPrivateCachedAssignedSeat|use cache: private|use cache: private|1
+src/app/(app)/tasks/utils/private-task-detail-cache.ts#getPrivateCachedAvailableAgents|use cache: private|use cache: private|1
 src/app/(app)/tasks/utils/private-task-detail-cache.ts#getPrivateCachedMentionableMembers|use cache: private|use cache: private|1
 src/app/(app)/tasks/utils/private-task-detail-cache.ts#getPrivateCachedProject|use cache: private|use cache: private|1
 src/app/(app)/tasks/utils/private-task-detail-cache.ts#getPrivateCachedViewerPlan|use cache: private|use cache: private|1
@@ -1268,6 +1287,7 @@ src/lib/auth/auth.server.ts#readPrivateCachedSession|use cache: private|use cach
 src/lib/auth/auth.server.ts#readRenderSession|use cache: private|use cache: private|1
 src/lib/auth/organization-product-layout.tsx#isPrivateCachedProductLocked|use cache: private|use cache: private|1
 src/lib/network/request-network.server.ts#<module>|request-cache|cache|1
+src/lib/network/request-network.server.ts#<module>|request-cache|cache|2
 src/lib/newsletter-access.server.ts#<module>|request-cache|cache|1
 src/lib/services/chat-room.service.ts#<callback>|request-cache|cache|1
 src/lib/services/chat-room.service.ts#<callback>|request-cache|cache|10

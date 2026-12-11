@@ -30,7 +30,7 @@
             "values": ["<id 1>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -58,6 +58,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -209,7 +212,7 @@
           ]
         },
         {
-          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $30 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $33 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -236,6 +239,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -427,7 +433,7 @@
             "values": ["<id 1>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -455,6 +461,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -519,7 +528,7 @@
           "values": ["<the subscription>", "1", "0"]
         },
         {
-          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $30 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $33 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -546,6 +555,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -756,7 +768,7 @@
             "values": ["<id 1>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -784,6 +796,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -899,7 +914,7 @@
             "values": ["<id 1>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -927,6 +942,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -1023,7 +1041,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $30 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+            "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $33 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
             "values": [
               "cmo-v1",
               "cmo-v2",
@@ -1050,6 +1068,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -1092,7 +1113,7 @@
             "values": ["<the subscription>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $30 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+            "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $33 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
             "values": [
               "cmo-v1",
               "cmo-v2",
@@ -1119,6 +1140,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -1342,7 +1366,7 @@
             "values": ["<id 1>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -1370,6 +1394,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -1526,7 +1553,7 @@
           ]
         },
         {
-          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $30 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $33 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -1553,6 +1580,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -1779,7 +1809,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -1807,6 +1837,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -1921,7 +1954,7 @@
           "values": ["<the subscription>", "1", "0"]
         },
         {
-          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $30 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $33 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -1948,6 +1981,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -2129,7 +2165,7 @@
             "values": ["<topping up subscriber's Cuso's Project>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -2157,6 +2193,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -2448,7 +2487,7 @@
             "values": ["<doubly topping up subscriber's Cuso's Project>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -2476,6 +2515,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -2584,7 +2626,7 @@
             "values": ["<doubly topping up subscriber's Cuso's Project>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -2612,6 +2654,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -3101,7 +3146,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -3129,6 +3174,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -3512,7 +3560,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -3540,6 +3588,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -3644,7 +3695,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -3672,6 +3723,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -3739,7 +3793,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -3767,6 +3821,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -4471,7 +4528,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -4499,6 +4556,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -4931,7 +4991,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -4959,6 +5019,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -5582,7 +5645,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -5610,6 +5673,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -5714,7 +5780,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -5742,6 +5808,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -5809,7 +5878,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -5837,6 +5906,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -5893,7 +5965,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"createdAt\", \"public\".\"soko_bot\".\"status\"::text, \"public\".\"soko_bot\".\"sharedRoomId\", \"public\".\"soko_bot\".\"ingestTimezone\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"workspaceId\", \"public\".\"soko_bot\".\"projectId\" FROM \"public\".\"soko_bot\" LEFT JOIN \"public\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"soko_bot\".\"projectId\") LEFT JOIN \"public\".\"workspace\" AS \"j1\" ON (\"j1\".\"id\") = (\"j0\".\"workspaceId\") LEFT JOIN \"public\".\"organization\" AS \"j2\" ON (\"j2\".\"id\") = (\"j1\".\"organizationId\") WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $30 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL AND (\"j1\".\"userId\" IS NULL AND (EXISTS(SELECT \"t3\".\"organizationId\" FROM \"public\".\"member\" AS \"t3\" WHERE (\"t3\".\"userId\" = $31 AND (\"j2\".\"id\") = (\"t3\".\"organizationId\") AND \"t3\".\"organizationId\" IS NOT NULL)) AND (\"j2\".\"id\" IS NOT NULL)) AND (\"j1\".\"id\" IS NOT NULL) AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $32 OFFSET $33",
+          "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"createdAt\", \"public\".\"soko_bot\".\"status\"::text, \"public\".\"soko_bot\".\"sharedRoomId\", \"public\".\"soko_bot\".\"ingestTimezone\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"workspaceId\", \"public\".\"soko_bot\".\"projectId\" FROM \"public\".\"soko_bot\" LEFT JOIN \"public\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"soko_bot\".\"projectId\") LEFT JOIN \"public\".\"workspace\" AS \"j1\" ON (\"j1\".\"id\") = (\"j0\".\"workspaceId\") LEFT JOIN \"public\".\"organization\" AS \"j2\" ON (\"j2\".\"id\") = (\"j1\".\"organizationId\") WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $33 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL AND (\"j1\".\"userId\" IS NULL AND (EXISTS(SELECT \"t3\".\"organizationId\" FROM \"public\".\"member\" AS \"t3\" WHERE (\"t3\".\"userId\" = $34 AND (\"j2\".\"id\") = (\"t3\".\"organizationId\") AND \"t3\".\"organizationId\" IS NOT NULL)) AND (\"j2\".\"id\" IS NOT NULL)) AND (\"j1\".\"id\" IS NOT NULL) AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $35 OFFSET $36",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -5920,6 +5992,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -5931,7 +6006,7 @@
           ]
         },
         {
-          "sql": "SELECT \"public\".\"project\".\"id\", \"public\".\"project\".\"workspaceId\", \"public\".\"project\".\"websiteUrl\", \"public\".\"project\".\"cmoPendingAdBudget\", \"public\".\"project\".\"name\", \"public\".\"project\".\"logo\", \"public\".\"project\".\"designMdUrl\", \"public\".\"project\".\"sitePlatform\", \"public\".\"project\".\"presenterFileId\", \"public\".\"project\".\"presenterConsentAt\" FROM \"public\".\"project\" WHERE \"public\".\"project\".\"id\" IN ($1) OFFSET $2",
+          "sql": "SELECT \"public\".\"project\".\"id\", \"public\".\"project\".\"workspaceId\", \"public\".\"project\".\"websiteUrl\", \"public\".\"project\".\"cmoPendingAdBudget\", \"public\".\"project\".\"name\", \"public\".\"project\".\"logo\", \"public\".\"project\".\"designMdUrl\", \"public\".\"project\".\"sitePlatform\", \"public\".\"project\".\"presenterFileId\", \"public\".\"project\".\"presenterConsentAt\", \"public\".\"project\".\"cmoVideoSettings\" FROM \"public\".\"project\" WHERE \"public\".\"project\".\"id\" IN ($1) OFFSET $2",
           "values": ["<upgrading yearly subscriber's Cuso's Project>", "0"]
         },
         {
@@ -5991,7 +6066,7 @@
           "values": ["<the subscription>", "1", "0"]
         },
         {
-          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $30 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $33 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -6018,6 +6093,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -6338,7 +6416,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -6366,6 +6444,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -6420,7 +6501,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -6448,6 +6529,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -6502,7 +6586,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -6530,6 +6614,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -6573,7 +6660,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"createdAt\", \"public\".\"soko_bot\".\"status\"::text, \"public\".\"soko_bot\".\"sharedRoomId\", \"public\".\"soko_bot\".\"ingestTimezone\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"workspaceId\", \"public\".\"soko_bot\".\"projectId\" FROM \"public\".\"soko_bot\" LEFT JOIN \"public\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"soko_bot\".\"projectId\") LEFT JOIN \"public\".\"workspace\" AS \"j1\" ON (\"j1\".\"id\") = (\"j0\".\"workspaceId\") LEFT JOIN \"public\".\"organization\" AS \"j2\" ON (\"j2\".\"id\") = (\"j1\".\"organizationId\") WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $30 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL AND (\"j1\".\"userId\" IS NULL AND (EXISTS(SELECT \"t3\".\"organizationId\" FROM \"public\".\"member\" AS \"t3\" WHERE (\"t3\".\"userId\" = $31 AND (\"j2\".\"id\") = (\"t3\".\"organizationId\") AND \"t3\".\"organizationId\" IS NOT NULL)) AND (\"j2\".\"id\" IS NOT NULL)) AND (\"j1\".\"id\" IS NOT NULL) AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $32 OFFSET $33",
+          "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"createdAt\", \"public\".\"soko_bot\".\"status\"::text, \"public\".\"soko_bot\".\"sharedRoomId\", \"public\".\"soko_bot\".\"ingestTimezone\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"workspaceId\", \"public\".\"soko_bot\".\"projectId\" FROM \"public\".\"soko_bot\" LEFT JOIN \"public\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"soko_bot\".\"projectId\") LEFT JOIN \"public\".\"workspace\" AS \"j1\" ON (\"j1\".\"id\") = (\"j0\".\"workspaceId\") LEFT JOIN \"public\".\"organization\" AS \"j2\" ON (\"j2\".\"id\") = (\"j1\".\"organizationId\") WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $33 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL AND (\"j1\".\"userId\" IS NULL AND (EXISTS(SELECT \"t3\".\"organizationId\" FROM \"public\".\"member\" AS \"t3\" WHERE (\"t3\".\"userId\" = $34 AND (\"j2\".\"id\") = (\"t3\".\"organizationId\") AND \"t3\".\"organizationId\" IS NOT NULL)) AND (\"j2\".\"id\" IS NOT NULL)) AND (\"j1\".\"id\" IS NOT NULL) AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $35 OFFSET $36",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -6600,6 +6687,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -6611,7 +6701,7 @@
           ]
         },
         {
-          "sql": "SELECT \"public\".\"project\".\"id\", \"public\".\"project\".\"workspaceId\", \"public\".\"project\".\"websiteUrl\", \"public\".\"project\".\"cmoPendingAdBudget\", \"public\".\"project\".\"name\", \"public\".\"project\".\"logo\", \"public\".\"project\".\"designMdUrl\", \"public\".\"project\".\"sitePlatform\", \"public\".\"project\".\"presenterFileId\", \"public\".\"project\".\"presenterConsentAt\" FROM \"public\".\"project\" WHERE \"public\".\"project\".\"id\" IN ($1) OFFSET $2",
+          "sql": "SELECT \"public\".\"project\".\"id\", \"public\".\"project\".\"workspaceId\", \"public\".\"project\".\"websiteUrl\", \"public\".\"project\".\"cmoPendingAdBudget\", \"public\".\"project\".\"name\", \"public\".\"project\".\"logo\", \"public\".\"project\".\"designMdUrl\", \"public\".\"project\".\"sitePlatform\", \"public\".\"project\".\"presenterFileId\", \"public\".\"project\".\"presenterConsentAt\", \"public\".\"project\".\"cmoVideoSettings\" FROM \"public\".\"project\" WHERE \"public\".\"project\".\"id\" IN ($1) OFFSET $2",
           "values": ["<upgrading renewed subscriber's Cuso's Project>", "0"]
         },
         {
@@ -6675,7 +6765,7 @@
           "values": ["<the subscription>", "1", "0"]
         },
         {
-          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $30 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $33 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -6702,6 +6792,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -7014,7 +7107,7 @@
             "values": ["<the order>", "<time>"]
           },
           {
-            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) OFFSET $4",
+            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) ORDER BY \"public\".\"credit_bucket\".\"id\" ASC OFFSET $4",
             "values": [
               "<the order>:",
               "POLAR_SUBSCRIPTION_MONTH",
@@ -7650,7 +7743,7 @@
             "values": ["<the order>", "<time>"]
           },
           {
-            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) OFFSET $4",
+            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) ORDER BY \"public\".\"credit_bucket\".\"id\" ASC OFFSET $4",
             "values": [
               "<the order>:",
               "POLAR_SUBSCRIPTION_MONTH",
@@ -8190,7 +8283,7 @@
             "values": ["<the order>", "<time>"]
           },
           {
-            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) OFFSET $4",
+            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) ORDER BY \"public\".\"credit_bucket\".\"id\" ASC OFFSET $4",
             "values": [
               "<the order>:",
               "POLAR_SUBSCRIPTION_MONTH",
@@ -8345,7 +8438,7 @@
             "values": ["<the order>", "<time>"]
           },
           {
-            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) OFFSET $4",
+            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) ORDER BY \"public\".\"credit_bucket\".\"id\" ASC OFFSET $4",
             "values": [
               "<the order>:",
               "POLAR_SUBSCRIPTION_MONTH",
@@ -8961,7 +9054,7 @@
           ]
         },
         {
-          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $30 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $33 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -8988,6 +9081,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -9164,7 +9260,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -9192,6 +9288,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -9261,7 +9360,7 @@
             "values": ["<the renewal's order>", "<time>"]
           },
           {
-            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) OFFSET $4",
+            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) ORDER BY \"public\".\"credit_bucket\".\"id\" ASC OFFSET $4",
             "values": [
               "<the renewal's order>:",
               "POLAR_SUBSCRIPTION_MONTH",
@@ -9302,7 +9401,7 @@
           "values": ["<the subscription>", "1", "0"]
         },
         {
-          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $30 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $33 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -9329,6 +9428,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -9475,7 +9577,7 @@
             "values": ["", "<time>"]
           },
           {
-            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) OFFSET $4",
+            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) ORDER BY \"public\".\"credit_bucket\".\"id\" ASC OFFSET $4",
             "values": [":", "POLAR_SUBSCRIPTION_MONTH", "PROJECT_TOP_UP", "0"]
           },
           {
@@ -9580,7 +9682,7 @@
             "values": ["<the order>", "<time>"]
           },
           {
-            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) OFFSET $4",
+            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) ORDER BY \"public\".\"credit_bucket\".\"id\" ASC OFFSET $4",
             "values": [
               "<the order>:",
               "POLAR_SUBSCRIPTION_MONTH",
@@ -9889,7 +9991,7 @@
             "values": ["<id 1>"]
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -9917,6 +10019,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -10013,7 +10118,7 @@
             "values": ["<the order>", "<time>"]
           },
           {
-            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) OFFSET $4",
+            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) ORDER BY \"public\".\"credit_bucket\".\"id\" ASC OFFSET $4",
             "values": [
               "<the order>:",
               "POLAR_SUBSCRIPTION_MONTH",
@@ -10084,7 +10189,7 @@
             "values": ["<the subscription>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $30 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+            "sql": "SELECT \"public\".\"soko_bot\".\"id\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $33 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
             "values": [
               "cmo-v1",
               "cmo-v2",
@@ -10111,6 +10216,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -10381,11 +10489,11 @@
             "values": ["<closing subscriber's owner>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<closing subscriber's Workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<closing subscriber's Cuso's Project>",
               "<closing subscriber's Workspace>"
@@ -10462,7 +10570,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"projectId\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"id\" = $1 AND \"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" IS NOT NULL AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+            "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"projectId\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"id\" = $1 AND \"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" IS NOT NULL AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
             "values": [
               "<closing subscriber's Cuso>",
               "cmo-v1",
@@ -10490,6 +10598,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -10657,7 +10768,7 @@
           ]
         },
         {
-          "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"polarSubscriptionId\" FROM \"public\".\"polar_subscription\" LEFT JOIN \"public\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"polar_subscription\".\"projectId\") WHERE (\"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"projectId\" = $1 AND (NOT EXISTS(SELECT \"t1\".\"projectId\" FROM \"public\".\"soko_bot\" AS \"t1\" WHERE (\"t1\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"t1\".\"userId\" IS NULL AND \"t1\".\"projectId\" IS NOT NULL AND \"t1\".\"deletedAt\" IS NULL AND \"t1\".\"archivedAt\" IS NULL AND (\"j0\".\"id\") = (\"t1\".\"projectId\") AND \"t1\".\"projectId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $31",
+          "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"polarSubscriptionId\" FROM \"public\".\"polar_subscription\" LEFT JOIN \"public\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"polar_subscription\".\"projectId\") WHERE (\"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"projectId\" = $1 AND (NOT EXISTS(SELECT \"t1\".\"projectId\" FROM \"public\".\"soko_bot\" AS \"t1\" WHERE (\"t1\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"t1\".\"userId\" IS NULL AND \"t1\".\"projectId\" IS NOT NULL AND \"t1\".\"deletedAt\" IS NULL AND \"t1\".\"archivedAt\" IS NULL AND (\"j0\".\"id\") = (\"t1\".\"projectId\") AND \"t1\".\"projectId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $34",
           "values": [
             "<closing subscriber's Cuso's Project>",
             "cmo-v1",
@@ -10685,6 +10796,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -11031,7 +11145,7 @@
             "values": ["<the order>", "<time>"]
           },
           {
-            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) OFFSET $4",
+            "sql": "SELECT \"public\".\"credit_bucket\".\"id\" FROM \"public\".\"credit_bucket\" WHERE (\"public\".\"credit_bucket\".\"referenceId\"::text LIKE ($1 || '%') AND \"public\".\"credit_bucket\".\"referenceType\" IN (CAST($2::text AS \"public\".\"CreditBucketReferenceType\"),CAST($3::text AS \"public\".\"CreditBucketReferenceType\"))) ORDER BY \"public\".\"credit_bucket\".\"id\" ASC OFFSET $4",
             "values": [
               "<the order>:",
               "POLAR_SUBSCRIPTION_MONTH",
@@ -11091,11 +11205,11 @@
             "values": ["<racing close's owner>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<racing close's Workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<racing close's Cuso's Project>",
               "<racing close's Workspace>"
@@ -11167,7 +11281,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"projectId\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"id\" = $1 AND \"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" IS NOT NULL AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+            "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"projectId\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"id\" = $1 AND \"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" IS NOT NULL AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
             "values": [
               "<racing close's Cuso>",
               "cmo-v1",
@@ -11195,6 +11309,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -11339,7 +11456,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"polarSubscriptionId\" FROM \"public\".\"polar_subscription\" LEFT JOIN \"public\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"polar_subscription\".\"projectId\") WHERE (\"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"projectId\" = $1 AND (NOT EXISTS(SELECT \"t1\".\"projectId\" FROM \"public\".\"soko_bot\" AS \"t1\" WHERE (\"t1\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"t1\".\"userId\" IS NULL AND \"t1\".\"projectId\" IS NOT NULL AND \"t1\".\"deletedAt\" IS NULL AND \"t1\".\"archivedAt\" IS NULL AND (\"j0\".\"id\") = (\"t1\".\"projectId\") AND \"t1\".\"projectId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $31",
+            "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"polarSubscriptionId\" FROM \"public\".\"polar_subscription\" LEFT JOIN \"public\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"polar_subscription\".\"projectId\") WHERE (\"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"projectId\" = $1 AND (NOT EXISTS(SELECT \"t1\".\"projectId\" FROM \"public\".\"soko_bot\" AS \"t1\" WHERE (\"t1\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"t1\".\"userId\" IS NULL AND \"t1\".\"projectId\" IS NOT NULL AND \"t1\".\"deletedAt\" IS NULL AND \"t1\".\"archivedAt\" IS NULL AND (\"j0\".\"id\") = (\"t1\".\"projectId\") AND \"t1\".\"projectId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $34",
             "values": [
               "<racing close's Cuso's Project>",
               "cmo-v1",
@@ -11367,6 +11484,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -11741,11 +11861,11 @@
             "values": ["<paying while closing's owner>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<paying while closing's Workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"public\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<paying while closing's Cuso's Project>",
               "<paying while closing's Workspace>"
@@ -11822,7 +11942,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"projectId\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"id\" = $1 AND \"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" IS NOT NULL AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+            "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"projectId\" FROM \"public\".\"soko_bot\" WHERE (\"public\".\"soko_bot\".\"id\" = $1 AND \"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" IS NOT NULL AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
             "values": [
               "<paying while closing's Cuso>",
               "cmo-v1",
@@ -11850,6 +11970,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -12036,7 +12159,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"polarSubscriptionId\" FROM \"public\".\"polar_subscription\" LEFT JOIN \"public\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"polar_subscription\".\"projectId\") WHERE (\"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"projectId\" = $1 AND (NOT EXISTS(SELECT \"t1\".\"projectId\" FROM \"public\".\"soko_bot\" AS \"t1\" WHERE (\"t1\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"t1\".\"userId\" IS NULL AND \"t1\".\"projectId\" IS NOT NULL AND \"t1\".\"deletedAt\" IS NULL AND \"t1\".\"archivedAt\" IS NULL AND (\"j0\".\"id\") = (\"t1\".\"projectId\") AND \"t1\".\"projectId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $31",
+            "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"polarSubscriptionId\" FROM \"public\".\"polar_subscription\" LEFT JOIN \"public\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"polar_subscription\".\"projectId\") WHERE (\"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"projectId\" = $1 AND (NOT EXISTS(SELECT \"t1\".\"projectId\" FROM \"public\".\"soko_bot\" AS \"t1\" WHERE (\"t1\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"t1\".\"userId\" IS NULL AND \"t1\".\"projectId\" IS NOT NULL AND \"t1\".\"deletedAt\" IS NULL AND \"t1\".\"archivedAt\" IS NULL AND (\"j0\".\"id\") = (\"t1\".\"projectId\") AND \"t1\".\"projectId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $34",
             "values": [
               "<paying while closing's Cuso's Project>",
               "cmo-v1",
@@ -12064,6 +12187,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -12492,7 +12618,7 @@
             "values": []
           },
           {
-            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $31 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"public\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"public\".\"soko_bot\".\"userId\" IS NULL AND \"public\".\"soko_bot\".\"projectId\" = $34 AND \"public\".\"soko_bot\".\"deletedAt\" IS NULL AND \"public\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -12520,6 +12646,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -12615,7 +12744,7 @@
             "values": ["<id 1>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -12643,6 +12772,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -12791,7 +12923,7 @@
           ]
         },
         {
-          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $30 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $33 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -12818,6 +12950,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -13008,7 +13143,7 @@
             "values": ["<id 1>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -13036,6 +13171,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -13101,7 +13239,7 @@
           "values": ["<the subscription>", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $30 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $33 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -13128,6 +13266,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -13337,7 +13478,7 @@
             "values": ["<id 1>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -13365,6 +13506,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -13477,7 +13621,7 @@
             "values": ["<id 1>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -13505,6 +13649,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -13602,7 +13749,7 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $30 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+            "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $33 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
             "values": [
               "cmo-v1",
               "cmo-v2",
@@ -13629,6 +13776,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -13671,7 +13821,7 @@
             "values": ["<the subscription>", "1", "0"]
           },
           {
-            "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $30 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+            "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $33 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
             "values": [
               "cmo-v1",
               "cmo-v2",
@@ -13698,6 +13848,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -13919,7 +14072,7 @@
             "values": ["<id 1>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -13947,6 +14100,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -14100,7 +14256,7 @@
           ]
         },
         {
-          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $30 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $33 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -14127,6 +14283,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -14352,7 +14511,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -14380,6 +14539,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -14491,7 +14653,7 @@
           "values": ["<the subscription>", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $30 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $33 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -14518,6 +14680,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -14698,7 +14863,7 @@
             "values": ["<topping up subscriber's Cuso's Project>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -14726,6 +14891,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -15013,7 +15181,7 @@
             "values": ["<doubly topping up subscriber's Cuso's Project>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -15041,6 +15209,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -15146,7 +15317,7 @@
             "values": ["<doubly topping up subscriber's Cuso's Project>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -15174,6 +15345,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -15662,7 +15836,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -15690,6 +15864,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -16069,7 +16246,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -16097,6 +16274,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -16198,7 +16378,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -16226,6 +16406,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -16290,7 +16473,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -16318,6 +16501,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -17016,7 +17202,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -17044,6 +17230,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -17472,7 +17661,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -17500,6 +17689,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -18119,7 +18311,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -18147,6 +18339,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -18248,7 +18443,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -18276,6 +18471,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -18340,7 +18538,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -18368,6 +18566,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -18421,7 +18622,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"createdAt\", \"shared\".\"soko_bot\".\"status\"::text, \"shared\".\"soko_bot\".\"sharedRoomId\", \"shared\".\"soko_bot\".\"ingestTimezone\", \"shared\".\"soko_bot\".\"versionId\", \"shared\".\"soko_bot\".\"workspaceId\", \"shared\".\"soko_bot\".\"projectId\" FROM \"shared\".\"soko_bot\" LEFT JOIN \"shared\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"soko_bot\".\"projectId\") LEFT JOIN \"shared\".\"workspace\" AS \"j1\" ON (\"j1\".\"id\") = (\"j0\".\"workspaceId\") LEFT JOIN \"shared\".\"organization\" AS \"j2\" ON (\"j2\".\"id\") = (\"j1\".\"organizationId\") WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $30 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL AND (\"j1\".\"userId\" IS NULL AND (EXISTS(SELECT \"t3\".\"organizationId\" FROM \"shared\".\"member\" AS \"t3\" WHERE (\"t3\".\"userId\" = $31 AND (\"j2\".\"id\") = (\"t3\".\"organizationId\") AND \"t3\".\"organizationId\" IS NOT NULL)) AND (\"j2\".\"id\" IS NOT NULL)) AND (\"j1\".\"id\" IS NOT NULL) AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $32 OFFSET $33",
+          "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"createdAt\", \"shared\".\"soko_bot\".\"status\"::text, \"shared\".\"soko_bot\".\"sharedRoomId\", \"shared\".\"soko_bot\".\"ingestTimezone\", \"shared\".\"soko_bot\".\"versionId\", \"shared\".\"soko_bot\".\"workspaceId\", \"shared\".\"soko_bot\".\"projectId\" FROM \"shared\".\"soko_bot\" LEFT JOIN \"shared\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"soko_bot\".\"projectId\") LEFT JOIN \"shared\".\"workspace\" AS \"j1\" ON (\"j1\".\"id\") = (\"j0\".\"workspaceId\") LEFT JOIN \"shared\".\"organization\" AS \"j2\" ON (\"j2\".\"id\") = (\"j1\".\"organizationId\") WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $33 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL AND (\"j1\".\"userId\" IS NULL AND (EXISTS(SELECT \"t3\".\"organizationId\" FROM \"shared\".\"member\" AS \"t3\" WHERE (\"t3\".\"userId\" = $34 AND (\"j2\".\"id\") = (\"t3\".\"organizationId\") AND \"t3\".\"organizationId\" IS NOT NULL)) AND (\"j2\".\"id\" IS NOT NULL)) AND (\"j1\".\"id\" IS NOT NULL) AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $35 OFFSET $36",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -18448,6 +18649,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -18459,7 +18663,7 @@
           ]
         },
         {
-          "sql": "SELECT \"shared\".\"project\".\"id\", \"shared\".\"project\".\"workspaceId\", \"shared\".\"project\".\"websiteUrl\", \"shared\".\"project\".\"cmoPendingAdBudget\", \"shared\".\"project\".\"name\", \"shared\".\"project\".\"logo\", \"shared\".\"project\".\"designMdUrl\", \"shared\".\"project\".\"sitePlatform\", \"shared\".\"project\".\"presenterFileId\", \"shared\".\"project\".\"presenterConsentAt\" FROM \"shared\".\"project\" WHERE \"shared\".\"project\".\"id\" IN ($1) OFFSET $2",
+          "sql": "SELECT \"shared\".\"project\".\"id\", \"shared\".\"project\".\"workspaceId\", \"shared\".\"project\".\"websiteUrl\", \"shared\".\"project\".\"cmoPendingAdBudget\", \"shared\".\"project\".\"name\", \"shared\".\"project\".\"logo\", \"shared\".\"project\".\"designMdUrl\", \"shared\".\"project\".\"sitePlatform\", \"shared\".\"project\".\"presenterFileId\", \"shared\".\"project\".\"presenterConsentAt\", \"shared\".\"project\".\"cmoVideoSettings\" FROM \"shared\".\"project\" WHERE \"shared\".\"project\".\"id\" IN ($1) OFFSET $2",
           "values": ["<upgrading yearly subscriber's Cuso's Project>", "0"]
         },
         {
@@ -18519,7 +18723,7 @@
           "values": ["<the subscription>", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $30 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $33 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -18546,6 +18750,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -18863,7 +19070,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -18891,6 +19098,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -18946,7 +19156,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -18974,6 +19184,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -19029,7 +19242,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -19057,6 +19270,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -19101,7 +19317,7 @@
       ],
       "outsideTransactions": [
         {
-          "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"createdAt\", \"shared\".\"soko_bot\".\"status\"::text, \"shared\".\"soko_bot\".\"sharedRoomId\", \"shared\".\"soko_bot\".\"ingestTimezone\", \"shared\".\"soko_bot\".\"versionId\", \"shared\".\"soko_bot\".\"workspaceId\", \"shared\".\"soko_bot\".\"projectId\" FROM \"shared\".\"soko_bot\" LEFT JOIN \"shared\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"soko_bot\".\"projectId\") LEFT JOIN \"shared\".\"workspace\" AS \"j1\" ON (\"j1\".\"id\") = (\"j0\".\"workspaceId\") LEFT JOIN \"shared\".\"organization\" AS \"j2\" ON (\"j2\".\"id\") = (\"j1\".\"organizationId\") WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $30 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL AND (\"j1\".\"userId\" IS NULL AND (EXISTS(SELECT \"t3\".\"organizationId\" FROM \"shared\".\"member\" AS \"t3\" WHERE (\"t3\".\"userId\" = $31 AND (\"j2\".\"id\") = (\"t3\".\"organizationId\") AND \"t3\".\"organizationId\" IS NOT NULL)) AND (\"j2\".\"id\" IS NOT NULL)) AND (\"j1\".\"id\" IS NOT NULL) AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $32 OFFSET $33",
+          "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"createdAt\", \"shared\".\"soko_bot\".\"status\"::text, \"shared\".\"soko_bot\".\"sharedRoomId\", \"shared\".\"soko_bot\".\"ingestTimezone\", \"shared\".\"soko_bot\".\"versionId\", \"shared\".\"soko_bot\".\"workspaceId\", \"shared\".\"soko_bot\".\"projectId\" FROM \"shared\".\"soko_bot\" LEFT JOIN \"shared\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"soko_bot\".\"projectId\") LEFT JOIN \"shared\".\"workspace\" AS \"j1\" ON (\"j1\".\"id\") = (\"j0\".\"workspaceId\") LEFT JOIN \"shared\".\"organization\" AS \"j2\" ON (\"j2\".\"id\") = (\"j1\".\"organizationId\") WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $33 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL AND (\"j1\".\"userId\" IS NULL AND (EXISTS(SELECT \"t3\".\"organizationId\" FROM \"shared\".\"member\" AS \"t3\" WHERE (\"t3\".\"userId\" = $34 AND (\"j2\".\"id\") = (\"t3\".\"organizationId\") AND \"t3\".\"organizationId\" IS NOT NULL)) AND (\"j2\".\"id\" IS NOT NULL)) AND (\"j1\".\"id\" IS NOT NULL) AND (\"j0\".\"id\" IS NOT NULL))) LIMIT $35 OFFSET $36",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -19128,6 +19344,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -19139,7 +19358,7 @@
           ]
         },
         {
-          "sql": "SELECT \"shared\".\"project\".\"id\", \"shared\".\"project\".\"workspaceId\", \"shared\".\"project\".\"websiteUrl\", \"shared\".\"project\".\"cmoPendingAdBudget\", \"shared\".\"project\".\"name\", \"shared\".\"project\".\"logo\", \"shared\".\"project\".\"designMdUrl\", \"shared\".\"project\".\"sitePlatform\", \"shared\".\"project\".\"presenterFileId\", \"shared\".\"project\".\"presenterConsentAt\" FROM \"shared\".\"project\" WHERE \"shared\".\"project\".\"id\" IN ($1) OFFSET $2",
+          "sql": "SELECT \"shared\".\"project\".\"id\", \"shared\".\"project\".\"workspaceId\", \"shared\".\"project\".\"websiteUrl\", \"shared\".\"project\".\"cmoPendingAdBudget\", \"shared\".\"project\".\"name\", \"shared\".\"project\".\"logo\", \"shared\".\"project\".\"designMdUrl\", \"shared\".\"project\".\"sitePlatform\", \"shared\".\"project\".\"presenterFileId\", \"shared\".\"project\".\"presenterConsentAt\", \"shared\".\"project\".\"cmoVideoSettings\" FROM \"shared\".\"project\" WHERE \"shared\".\"project\".\"id\" IN ($1) OFFSET $2",
           "values": ["<upgrading renewed subscriber's Cuso's Project>", "0"]
         },
         {
@@ -19203,7 +19422,7 @@
           "values": ["<the subscription>", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $30 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $33 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -19230,6 +19449,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -19539,7 +19761,7 @@
             "values": ["<the order>", "<time>"]
           },
           {
-            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[]))",
+            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[])) ORDER BY id ASC",
             "values": [
               "<the order>:",
               ["POLAR_SUBSCRIPTION_MONTH", "PROJECT_TOP_UP"]
@@ -20157,7 +20379,7 @@
             "values": ["<the order>", "<time>"]
           },
           {
-            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[]))",
+            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[])) ORDER BY id ASC",
             "values": [
               "<the order>:",
               ["POLAR_SUBSCRIPTION_MONTH", "PROJECT_TOP_UP"]
@@ -20695,7 +20917,7 @@
             "values": ["<the order>", "<time>"]
           },
           {
-            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[]))",
+            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[])) ORDER BY id ASC",
             "values": [
               "<the order>:",
               ["POLAR_SUBSCRIPTION_MONTH", "PROJECT_TOP_UP"]
@@ -20832,7 +21054,7 @@
             "values": ["<the order>", "<time>"]
           },
           {
-            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[]))",
+            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[])) ORDER BY id ASC",
             "values": [
               "<the order>:",
               ["POLAR_SUBSCRIPTION_MONTH", "PROJECT_TOP_UP"]
@@ -21446,7 +21668,7 @@
           ]
         },
         {
-          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $30 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $33 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -21473,6 +21695,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -21649,7 +21874,7 @@
             "values": ["<the subscription's row>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -21677,6 +21902,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -21743,7 +21971,7 @@
             "values": ["<the renewal's order>", "<time>"]
           },
           {
-            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[]))",
+            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[])) ORDER BY id ASC",
             "values": [
               "<the renewal's order>:",
               ["POLAR_SUBSCRIPTION_MONTH", "PROJECT_TOP_UP"]
@@ -21782,7 +22010,7 @@
           "values": ["<the subscription>", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $30 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+          "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $33 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
           "values": [
             "cmo-v1",
             "cmo-v2",
@@ -21809,6 +22037,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -21954,7 +22185,7 @@
             "values": ["", "<time>"]
           },
           {
-            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[]))",
+            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[])) ORDER BY id ASC",
             "values": [":", ["POLAR_SUBSCRIPTION_MONTH", "PROJECT_TOP_UP"]]
           },
           {
@@ -22059,7 +22290,7 @@
             "values": ["<the order>", "<time>"]
           },
           {
-            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[]))",
+            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[])) ORDER BY id ASC",
             "values": [
               "<the order>:",
               ["POLAR_SUBSCRIPTION_MONTH", "PROJECT_TOP_UP"]
@@ -22358,7 +22589,7 @@
             "values": ["<id 1>"]
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -22386,6 +22617,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -22479,7 +22713,7 @@
             "values": ["<the order>", "<time>"]
           },
           {
-            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[]))",
+            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[])) ORDER BY id ASC",
             "values": [
               "<the order>:",
               ["POLAR_SUBSCRIPTION_MONTH", "PROJECT_TOP_UP"]
@@ -22544,7 +22778,7 @@
             "values": ["<the subscription>", "1", "0"]
           },
           {
-            "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $30 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+            "sql": "SELECT \"shared\".\"soko_bot\".\"id\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $33 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
             "values": [
               "cmo-v1",
               "cmo-v2",
@@ -22571,6 +22805,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -22837,11 +23074,11 @@
             "values": ["<closing subscriber's owner>"]
           },
           {
-            "sql": "SELECT id FROM \"shared\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"shared\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<closing subscriber's Workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<closing subscriber's Cuso's Project>",
               "<closing subscriber's Workspace>"
@@ -22918,7 +23155,7 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"projectId\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"id\" = $1 AND \"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" IS NOT NULL AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+            "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"projectId\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"id\" = $1 AND \"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" IS NOT NULL AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
             "values": [
               "<closing subscriber's Cuso>",
               "cmo-v1",
@@ -22946,6 +23183,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -23105,7 +23345,7 @@
           ]
         },
         {
-          "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"polarSubscriptionId\" FROM \"shared\".\"polar_subscription\" LEFT JOIN \"shared\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"polar_subscription\".\"projectId\") WHERE (\"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"projectId\" = $1 AND (NOT EXISTS(SELECT \"t1\".\"projectId\" FROM \"shared\".\"soko_bot\" AS \"t1\" WHERE (\"t1\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"t1\".\"userId\" IS NULL AND \"t1\".\"projectId\" IS NOT NULL AND \"t1\".\"deletedAt\" IS NULL AND \"t1\".\"archivedAt\" IS NULL AND (\"j0\".\"id\") = (\"t1\".\"projectId\") AND \"t1\".\"projectId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $31",
+          "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"polarSubscriptionId\" FROM \"shared\".\"polar_subscription\" LEFT JOIN \"shared\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"polar_subscription\".\"projectId\") WHERE (\"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"projectId\" = $1 AND (NOT EXISTS(SELECT \"t1\".\"projectId\" FROM \"shared\".\"soko_bot\" AS \"t1\" WHERE (\"t1\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"t1\".\"userId\" IS NULL AND \"t1\".\"projectId\" IS NOT NULL AND \"t1\".\"deletedAt\" IS NULL AND \"t1\".\"archivedAt\" IS NULL AND (\"j0\".\"id\") = (\"t1\".\"projectId\") AND \"t1\".\"projectId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $34",
           "values": [
             "<closing subscriber's Cuso's Project>",
             "cmo-v1",
@@ -23133,6 +23373,9 @@
             "cmo-v28-apply",
             "cmo-v29",
             "cmo-v30",
+            "cmo-v31",
+            "cmo-v32",
+            "cmo-v33",
             "cmo-v1-qwen37-flash",
             "cmo-v1-gpt-oss-20b",
             "cmo-v1-deepseek-v4-flash",
@@ -23479,7 +23722,7 @@
             "values": ["<the order>", "<time>"]
           },
           {
-            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[]))",
+            "sql": "SELECT id FROM \"mainnet\".\"credit_bucket\" WHERE starts_with(\"referenceId\", $1) AND \"referenceType\" = ANY(CAST($2::text[] AS \"mainnet\".\"CreditBucketReferenceType\"[])) ORDER BY id ASC",
             "values": [
               "<the order>:",
               ["POLAR_SUBSCRIPTION_MONTH", "PROJECT_TOP_UP"]
@@ -23533,11 +23776,11 @@
             "values": ["<racing close's owner>"]
           },
           {
-            "sql": "SELECT id FROM \"shared\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"shared\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<racing close's Workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<racing close's Cuso's Project>",
               "<racing close's Workspace>"
@@ -23609,7 +23852,7 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"projectId\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"id\" = $1 AND \"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" IS NOT NULL AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+            "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"projectId\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"id\" = $1 AND \"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" IS NOT NULL AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
             "values": [
               "<racing close's Cuso>",
               "cmo-v1",
@@ -23637,6 +23880,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -23777,7 +24023,7 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"polarSubscriptionId\" FROM \"shared\".\"polar_subscription\" LEFT JOIN \"shared\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"polar_subscription\".\"projectId\") WHERE (\"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"projectId\" = $1 AND (NOT EXISTS(SELECT \"t1\".\"projectId\" FROM \"shared\".\"soko_bot\" AS \"t1\" WHERE (\"t1\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"t1\".\"userId\" IS NULL AND \"t1\".\"projectId\" IS NOT NULL AND \"t1\".\"deletedAt\" IS NULL AND \"t1\".\"archivedAt\" IS NULL AND (\"j0\".\"id\") = (\"t1\".\"projectId\") AND \"t1\".\"projectId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $31",
+            "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"polarSubscriptionId\" FROM \"shared\".\"polar_subscription\" LEFT JOIN \"shared\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"polar_subscription\".\"projectId\") WHERE (\"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"projectId\" = $1 AND (NOT EXISTS(SELECT \"t1\".\"projectId\" FROM \"shared\".\"soko_bot\" AS \"t1\" WHERE (\"t1\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"t1\".\"userId\" IS NULL AND \"t1\".\"projectId\" IS NOT NULL AND \"t1\".\"deletedAt\" IS NULL AND \"t1\".\"archivedAt\" IS NULL AND (\"j0\".\"id\") = (\"t1\".\"projectId\") AND \"t1\".\"projectId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $34",
             "values": [
               "<racing close's Cuso's Project>",
               "cmo-v1",
@@ -23805,6 +24051,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -24179,11 +24428,11 @@
             "values": ["<paying while closing's owner>"]
           },
           {
-            "sql": "SELECT id FROM \"shared\".\"workspace\" WHERE id = $1::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"shared\".\"workspace\" WHERE id = $1::uuid FOR NO KEY UPDATE",
             "values": ["<paying while closing's Workspace>"]
           },
           {
-            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR UPDATE",
+            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = $1::uuid AND \"workspaceId\" = $2::uuid FOR NO KEY UPDATE",
             "values": [
               "<paying while closing's Cuso's Project>",
               "<paying while closing's Workspace>"
@@ -24260,7 +24509,7 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"projectId\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"id\" = $1 AND \"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" IS NOT NULL AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $31 OFFSET $32",
+            "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"projectId\" FROM \"shared\".\"soko_bot\" WHERE (\"shared\".\"soko_bot\".\"id\" = $1 AND \"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" IS NOT NULL AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL) LIMIT $34 OFFSET $35",
             "values": [
               "<paying while closing's Cuso>",
               "cmo-v1",
@@ -24288,6 +24537,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -24466,7 +24718,7 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"polarSubscriptionId\" FROM \"shared\".\"polar_subscription\" LEFT JOIN \"shared\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"polar_subscription\".\"projectId\") WHERE (\"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"projectId\" = $1 AND (NOT EXISTS(SELECT \"t1\".\"projectId\" FROM \"shared\".\"soko_bot\" AS \"t1\" WHERE (\"t1\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"t1\".\"userId\" IS NULL AND \"t1\".\"projectId\" IS NOT NULL AND \"t1\".\"deletedAt\" IS NULL AND \"t1\".\"archivedAt\" IS NULL AND (\"j0\".\"id\") = (\"t1\".\"projectId\") AND \"t1\".\"projectId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $31",
+            "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"polarSubscriptionId\" FROM \"shared\".\"polar_subscription\" LEFT JOIN \"shared\".\"project\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"polar_subscription\".\"projectId\") WHERE (\"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"projectId\" = $1 AND (NOT EXISTS(SELECT \"t1\".\"projectId\" FROM \"shared\".\"soko_bot\" AS \"t1\" WHERE (\"t1\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"t1\".\"userId\" IS NULL AND \"t1\".\"projectId\" IS NOT NULL AND \"t1\".\"deletedAt\" IS NULL AND \"t1\".\"archivedAt\" IS NULL AND (\"j0\".\"id\") = (\"t1\".\"projectId\") AND \"t1\".\"projectId\" IS NOT NULL)) AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $34",
             "values": [
               "<paying while closing's Cuso's Project>",
               "cmo-v1",
@@ -24494,6 +24746,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",
@@ -24922,7 +25177,7 @@
             "values": []
           },
           {
-            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $31 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"updatedAt\" = $1 WHERE (\"shared\".\"soko_bot\".\"versionId\" IN ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33) AND \"shared\".\"soko_bot\".\"userId\" IS NULL AND \"shared\".\"soko_bot\".\"projectId\" = $34 AND \"shared\".\"soko_bot\".\"deletedAt\" IS NULL AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
             "values": [
               "<time>",
               "cmo-v1",
@@ -24950,6 +25205,9 @@
               "cmo-v28-apply",
               "cmo-v29",
               "cmo-v30",
+              "cmo-v31",
+              "cmo-v32",
+              "cmo-v33",
               "cmo-v1-qwen37-flash",
               "cmo-v1-gpt-oss-20b",
               "cmo-v1-deepseek-v4-flash",

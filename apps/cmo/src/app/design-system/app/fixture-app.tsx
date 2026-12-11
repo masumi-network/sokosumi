@@ -14,6 +14,7 @@ import {
   quietOverview,
   seo,
 } from "./fixtures";
+import { newsletterFixture } from "./newsletter-fixture";
 import {
   emptyTrendBreakouts,
   emptyTrendWatchlist,
@@ -55,6 +56,57 @@ export const fixtureActions: CmoAppActions = {
   skipSubscription: async () => ({ error: null }),
   loadPieceText: async (id) =>
     overview.strategy?.calendar.find((entry) => entry.id === id)?.draft ?? null,
+  updatePieceText: async () => ({ overview, error: null }),
+  regenerateVisual: async () => ({ overview, error: null }),
+  generateEntry: async () => ({ overview, error: null }),
+  loadResults: async () => ({
+    windowDays: 28,
+    social: {
+      publishedPosts: 14,
+      measuredPosts: 12,
+      totalViews: 18420,
+      totalReactions: 642,
+      totalClicks: 215,
+      byNetwork: [
+        {
+          provider: "linkedin",
+          publishedPosts: 8,
+          measuredPosts: 7,
+          views: 11200,
+          reactions: 390,
+          clicks: 165,
+        },
+        {
+          provider: "x",
+          publishedPosts: 6,
+          measuredPosts: 5,
+          views: 7220,
+          reactions: 252,
+          clicks: 50,
+        },
+      ],
+      topPosts: [
+        {
+          id: "p1",
+          provider: "linkedin",
+          title: "How we cut onboarding time in half",
+          publishedAt: new Date("2026-10-18T09:00:00Z"),
+          views: 4200,
+          reactions: 148,
+          clicks: 62,
+        },
+      ],
+    },
+    search: {
+      from: "2026-09-23",
+      to: "2026-10-21",
+      clicks: 412,
+      views: 9850,
+      previousClicks: 310,
+      previousViews: 7400,
+      observedAt: new Date("2026-10-21T06:00:00Z"),
+    },
+  }),
   approveStrategy: async () => overview,
   requestStrategy: async () => ({ overview, error: null }),
   setAdBudget: async () => ({ overview, error: null }),
@@ -128,6 +180,15 @@ export const fixtureActions: CmoAppActions = {
   },
   trends: {
     loadWatchlist: async () => ({ watchlist: trendWatchlist, error: null }),
+    discoverSources: async () => ({
+      result: {
+        added: 0,
+        sources: trendWatchlist.sources,
+        maxSources: trendWatchlist.maxSources,
+        remainingSlots: trendWatchlist.remainingSlots,
+      },
+      error: null,
+    }),
     addSource: async () => ({
       source: trendWatchlist.sources[0] ?? null,
       error: null,
@@ -151,11 +212,38 @@ export const fixtureActions: CmoAppActions = {
     loadPost: async () => ({ post: trendPostDetail, error: null }),
     refresh: async () => ({ summary: trendRefreshSummary, error: null }),
   },
+  newsletter: {
+    loadNewsletter: async () => newsletterFixture,
+    saveSettings: async () => ({ state: newsletterFixture, error: null }),
+    addSubscriber: async () => ({ state: newsletterFixture, error: null }),
+    importSubscribers: async () => ({
+      result: {
+        imported: 12,
+        pendingConfirmation: 0,
+        skippedExisting: 2,
+        skippedUnsubscribed: 0,
+        skippedBounced: 0,
+        invalid: [],
+      },
+      state: newsletterFixture,
+      error: null,
+    }),
+    createIssue: async () => ({ state: newsletterFixture, error: null }),
+    updateIssue: async () => ({ state: newsletterFixture, error: null }),
+    sendIssue: async () => ({ state: newsletterFixture, error: null }),
+    sendTestIssue: async () => ({ sentTo: "francis@acme.io", error: null }),
+    cancelIssue: async () => ({ state: newsletterFixture, error: null }),
+    setSendingDomain: async () => ({ state: newsletterFixture, error: null }),
+    verifySendingDomain: async () => ({
+      state: newsletterFixture,
+      error: null,
+    }),
+  },
   connectChannel: async () => ({ url: null, error: null }),
-  addMailingList: async () => ({ overview, error: null }),
   connectMeasurement: async () => ({ url: null, error: null }),
   connectAds: async () => ({ url: null, error: null }),
   launchAd: async () => ({ overview, error: null }),
+  createMetaCampaign: async () => ({ overview, error: null }),
   setAdCampaignStatus: async () => ({ overview, error: null }),
   loadAdCampaigns: async () => [
     {
@@ -186,6 +274,9 @@ export const fixtureActions: CmoAppActions = {
   // Both would leave the preview.
   startOver: async () => null,
   setTimeZone: async () => null,
+  setPresenter: async () => ({ error: null }),
+  clearPresenter: async () => ({ error: null }),
+  updateVideoSettings: async () => ({ overview, error: null }),
   markUpgradeSeen: async () => undefined,
   startTopUp: async () => ({ url: null, error: null }),
   subscribe: async () => ({ url: null, error: null }),
@@ -234,6 +325,9 @@ interface FixtureAppProps {
     | "upgraded"
     | "planning";
 }
+
+const loadCompetitorsForever = () => new Promise<null>(() => {});
+const loadNoCompetitors = async () => noCompetitors;
 
 export function FixtureApp({ view, state }: FixtureAppProps) {
   const shown =
@@ -332,10 +426,13 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
               : channel,
           ),
         };
+  // One function per state, so the watch list loads once, not on every render.
   const loadCompetitors =
     state === "loading"
-      ? () => new Promise<null>(() => {})
-      : async () => (state === "empty" ? noCompetitors : competitors);
+      ? loadCompetitorsForever
+      : state === "empty"
+        ? loadNoCompetitors
+        : fixtureActions.competitors.loadCompetitors;
   const loadTrendWatchlist =
     state === "loading"
       ? () => new Promise<never>(() => {})

@@ -5,6 +5,7 @@ import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
 import { verifyNewsletterConfirmToken } from "@/lib/newsletter/confirm-token";
 import {
+  matchesNewsletterBetaScope,
   NEWSLETTER,
   NEWSLETTER_ID,
   NEWSLETTER_NOW,
@@ -517,9 +518,7 @@ describe("public newsletter signup", () => {
 
   it("does not sign up readers outside the project's beta organization", async () => {
     m.newsletter.mockImplementation(async ({ where }) =>
-      where.project?.workspace?.organization?.slug === "utxo"
-        ? null
-        : NEWSLETTER,
+      matchesNewsletterBetaScope(where.project, "other") ? NEWSLETTER : null,
     );
     const response = await app().request(URL, {
       method: "POST",

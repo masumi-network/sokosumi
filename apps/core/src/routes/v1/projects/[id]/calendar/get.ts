@@ -1,24 +1,14 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
-import { notFound } from "@/helpers/error";
 import {
   jsonErrorResponse,
   jsonPaginatedSuccessResponse,
 } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
-import prisma from "@/lib/db/prisma";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
-import { requireUserAuthContext } from "@/middleware/auth";
-import { requireWorkspaceContext } from "@/middleware/workspace";
-import {
-  getCalendarAccessWhere,
-  parseWorkspaceCalendarQuery,
-  readWorkspaceCalendar,
-  requestsFeatures,
-} from "@/routes/v1/workspaces/calendar/read";
+import { readCalendarRequest } from "@/routes/v1/workspaces/calendar/read-request";
 import {
   projectCalendarQuerySchema,
   workspaceCalendarEntrySchema,
@@ -61,32 +51,10 @@ const route = withCoworkerContextHeaderParameters(
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
-    const { authContext } = c.var;
-    const userContext = await requireAuthorizedUserContext(authContext);
-    if (requestsFeatures(c.req.valid("query"))) {
-      requireUserAuthContext(c.var.authContext);
-    }
-
-    const workspace = requireWorkspaceContext(c.var.workspaceContext);
-    const { id: projectId } = c.req.valid("param");
-    const project = await prisma.project.findFirst({
-      where: { id: projectId, workspaceId: workspace.workspaceId },
-      select: { id: true },
-    });
-    if (!project) {
-      throw notFound("Project not found");
-    }
-
-    const access = await getCalendarAccessWhere(
-      authContext,
-      workspace.workspaceId,
-    );
-
-    const { items, pagination } = await readWorkspaceCalendar(
-      workspace.workspaceId,
-      userContext.userId,
-      parseWorkspaceCalendarQuery(c.req.valid("query")),
-      { projectId: project.id, access },
+    const { items, pagination } = await readCalendarRequest(
+      c.var,
+      c.req.valid("query"),
+      c.req.valid("param").id,
     );
 
     return ok(c, items, pagination);

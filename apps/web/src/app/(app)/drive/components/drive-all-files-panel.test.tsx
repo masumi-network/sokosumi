@@ -52,7 +52,7 @@ vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => useSessionMock(),
 }));
 
-vi.mock("@/hooks/effects/use-drive-organization-name", () => ({
+vi.mock("@/components/drive/use-drive-organization-name", () => ({
   useDriveOrganizationName: () => "Org A",
 }));
 

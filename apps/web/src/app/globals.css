@@ -108,6 +108,7 @@
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-hover: var(--sidebar-hover);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
@@ -402,6 +403,12 @@
   --sidebar-primary-foreground: #0c0c0c; /* Neutral 950 */
   --sidebar-accent: #e5e5e5; /* Neutral 200 */
   --sidebar-accent-foreground: #171717; /* Neutral 900 */
+  /* Pointer hover stays quieter than the selected row's `--sidebar-accent`. */
+  --sidebar-hover: color-mix(
+    in srgb,
+    var(--sidebar-accent) 45%,
+    var(--sidebar)
+  );
   --sidebar-border: #e5e5e5; /* Neutral 200 */
   --sidebar-ring: #0c0c0c; /* Neutral 950 */
 
@@ -518,6 +525,11 @@
   --sidebar-primary-foreground: #0c0c0c; /* Neutral 950 */
   --sidebar-accent: #262626; /* Neutral 800 */
   --sidebar-accent-foreground: #fafafa; /* Neutral 50 */
+  --sidebar-hover: color-mix(
+    in srgb,
+    var(--sidebar-accent) 45%,
+    var(--sidebar)
+  );
   --sidebar-border: #262626; /* Neutral 800 */
   --sidebar-ring: #fafafa; /* Neutral 50 */
 

@@ -169,6 +169,10 @@
       "schedule": "30 * * * *"
     },
     {
+      "path": "/sync/x402-job-settlements",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/sync/expired-verifications-purge",
       "schedule": "45 * * * *"
     },
