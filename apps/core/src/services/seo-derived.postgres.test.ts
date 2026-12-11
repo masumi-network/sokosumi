@@ -2,7 +2,8 @@
  * The Search Console derivation queue against PostgreSQL: Core queues a stored
  * sync, the global SEO worker claims it and posts seo-bot's result, and reads
  * show the stored result. The fixture is seo-bot's
- * test/fixtures/derived-search-console.json (masumi-network/seo-bot#679).
+ * test/fixtures/derived-search-console.json (masumi-network/seo-bot#679); the
+ * audit one is test/fixtures/derived-audit-discovery.json (masumi-network/seo-bot#681).
  *
  *   RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… \
  *     pnpm --filter core test src/services/seo-derived.postgres.test.ts
@@ -24,10 +25,16 @@ import prisma from "@/lib/db/prisma";
 import type { NativeSeoMetrics } from "@/schemas/project-seo-native-metrics.schema";
 import {
   type SeoDerivedSearchConsoleResult,
+  seoDerivedResultSchema,
   seoDerivedSearchConsoleResultSchema,
 } from "@/schemas/seo-derived.schema";
+import {
+  type SeoPageDiscovery,
+  seoPageDiscoverySchema,
+} from "@/schemas/seo-page-discovery.schema";
+import audit from "@/test-fixtures/seo-derived-audit-discovery.json";
 import fixture from "@/test-fixtures/seo-derived-search-console.json";
-
+import { queueAuditDiscoveryDerivation } from "./seo-derived-audit-discovery";
 import {
   claimSeoDerived,
   queueSearchConsoleDerivation,
@@ -140,6 +147,51 @@ async function derive(observationId: string) {
   return id;
 }
 
+const discovery = seoPageDiscoverySchema.parse(audit.result.discovery);
+
+/** One audit's stored sync, its page discovery queued as Core queues it after the write. */
+async function auditSync(auditPageDiscovery?: SeoPageDiscovery) {
+  const row = await prisma.projectSeoObservation.create({
+    data: {
+      projectId,
+      kind: "metrics",
+      source: "search_console",
+      sourceKey: `audit-search-console:${randomUUID()}`,
+      artifactHash: randomUUID(),
+      payload: {
+        ...payload(),
+        ...(auditPageDiscovery && { auditPageDiscovery }),
+      },
+      observedAt: NOW,
+    },
+  });
+  created.push(row.id);
+  const { schema, feed, derivationId, brandNames, ...read } = audit.input;
+  await queueAuditDiscoveryDerivation(prisma, row.id, read, brandNames);
+  return row;
+}
+
+/** Claims the one queued audit discovery and posts seo-bot's result. */
+async function discover(observationId: string, result = discovery) {
+  const claim = await claimSeoDerived(["audit_discovery"], NOW);
+  if (!claim) throw new Error("No claim");
+  const { id } = await derivationOf(observationId);
+  const receipt = await recordSeoDerivedResult(
+    claim.claimId,
+    seoDerivedResultSchema.parse({
+      ...audit.result,
+      derivationId: id,
+      discovery: result,
+    }),
+    NOW,
+  );
+  const { payload, artifactHash } =
+    await prisma.projectSeoObservation.findUniqueOrThrow({
+      where: { id: observationId },
+    });
+  return { id, receipt, payload: payload as NativeSeoMetrics, artifactHash };
+}
+
 describe.skipIf(!enabled)("SEO derivation queue against PostgreSQL", () => {
   beforeAll(async () => {
     await prisma.user.create({
@@ -240,17 +292,17 @@ describe.skipIf(!enabled)("SEO derivation queue against PostgreSQL", () => {
     const row = await sync();
     const claim = await claimSeoDerived(FEEDS, NOW);
     const { id } = await derivationOf(row.id);
-    const delegate = prisma.projectSeoDerivation;
+    const transaction = prisma.$transaction.bind(prisma);
     // The later claim lands between the post's read and its write.
-    const spy = vi
-      .spyOn(delegate, "updateMany")
-      .mockImplementationOnce((async () => {
-        await delegate.update({
-          where: { id },
-          data: { claimId: randomUUID() },
-        });
-        return { count: 0 };
-      }) as never);
+    const spy = vi.spyOn(prisma, "$transaction").mockImplementationOnce((async (
+      ...args: unknown[]
+    ) => {
+      await prisma.projectSeoDerivation.update({
+        where: { id },
+        data: { claimId: randomUUID() },
+      });
+      return (transaction as (...args: unknown[]) => unknown)(...args);
+    }) as never);
     try {
       await expect(
         recordSeoDerivedResult(claim!.claimId, resultFor(id), NOW),
@@ -386,5 +438,70 @@ describe.skipIf(!enabled)("SEO derivation queue against PostgreSQL", () => {
     expect(
       await findDerivedOpportunity(prisma, randomUUID(), kettle.id),
     ).toBeNull();
+  });
+
+  it("serves the audit fixture input only to a worker that names its feed", async () => {
+    const row = await auditSync();
+    const { id } = await derivationOf(row.id);
+
+    expect(await claimSeoDerived(["page_speed"], NOW)).toBeNull();
+    expect(await claimSeoDerived(FEEDS, NOW)).toBeNull();
+    expect(
+      await claimSeoDerived(
+        ["page_speed", "search_console", "audit_discovery"],
+        NOW,
+      ),
+    ).toEqual({
+      claimId: expect.any(String),
+      claimedUntil: new Date(
+        NOW.getTime() + SEO_DERIVED_CLAIM_MS,
+      ).toISOString(),
+      input: { ...audit.input, derivationId: id },
+    });
+  });
+
+  it("stores seo-bot's discovery in the audit's sync", async () => {
+    const row = await auditSync();
+    const { id, receipt, payload, artifactHash } = await discover(row.id);
+
+    expect(receipt).toEqual({
+      derivationId: id,
+      feed: "audit_discovery",
+      state: "derived",
+    });
+    expect(payload.auditPageDiscovery).toEqual(discovery);
+    expect(artifactHash).not.toBe(row.artifactHash);
+  });
+
+  it("keeps a complete stored discovery over an incomplete result", async () => {
+    const complete = { ...discovery, pages: discovery.pages.slice(0, 1) };
+    const row = await auditSync(complete);
+    const { receipt, payload, artifactHash } = await discover(row.id, {
+      ...discovery,
+      comparisonIncomplete: true,
+    });
+
+    expect(receipt.state).toBe("derived");
+    expect(payload.auditPageDiscovery).toEqual(complete);
+    expect(artifactHash).toBe(row.artifactHash);
+  });
+
+  it("refuses a discovery for other windows with 422", async () => {
+    const row = await auditSync();
+    const claim = await claimSeoDerived(["audit_discovery"], NOW);
+    const { id } = await derivationOf(row.id);
+    const result = seoDerivedResultSchema.parse({
+      ...audit.result,
+      derivationId: id,
+      discovery: {
+        ...discovery,
+        recent: { from: "2026-11-01", to: "2026-11-28" },
+      },
+    });
+
+    await expect(
+      recordSeoDerivedResult(claim!.claimId, result, NOW),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(await derivationOf(row.id)).toMatchObject({ state: "pending" });
   });
 });

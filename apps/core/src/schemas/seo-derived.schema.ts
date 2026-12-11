@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
 
 import { seoUrlSchema } from "./seo-page.schema";
+import { seoPageDiscoverySchema } from "./seo-page-discovery.schema";
 
 /**
  * The derived-observation contract with the global SEO worker (masumi-network/seo-bot#679,
@@ -12,14 +13,23 @@ import { seoUrlSchema } from "./seo-page.schema";
 export const SEO_DERIVED_INPUT_SCHEMA = "sokosumi.seo-derived-input/1";
 export const SEO_DERIVED_RESULT_SCHEMA = "sokosumi.seo-derived/1";
 export const SEARCH_CONSOLE_FEED = "search_console";
+/** An audit's page discovery (masumi-network/seo-bot#681, seo-bot agent/lib/derived-audit-discovery.ts). */
+export const AUDIT_DISCOVERY_FEED = "audit_discovery";
 /** The feeds Core queues. A claim names the feeds its worker answers; Core serves only these of them. */
-export const SEO_DERIVED_FEEDS = [SEARCH_CONSOLE_FEED] as const;
+export const SEO_DERIVED_FEEDS = [
+  SEARCH_CONSOLE_FEED,
+  AUDIT_DISCOVERY_FEED,
+] as const;
 
 /** The worker's limits (seo-bot MAX_QUERY_ROWS, MAX_DAILY_ROWS, MAX_BRAND_NAMES, MAX_BRAND_NAME_CHARS). */
 export const SEO_DERIVED_MAX_QUERY_ROWS = 250;
 export const SEO_DERIVED_MAX_DAILY_ROWS = 400;
 export const SEO_DERIVED_MAX_BRAND_NAMES = 20;
 export const SEO_DERIVED_MAX_BRAND_NAME_CHARS = 200;
+/** seo-bot MAX_DISCOVERY_ROWS: rows of one page list or of the query/page list, each one Search Console read. */
+export const SEO_DERIVED_MAX_DISCOVERY_ROWS = 5_000;
+/** seo-bot DERIVED_INPUT_MAX_BYTES: the most of a claim reply, envelope included, the worker reads. */
+export const SEO_DERIVED_INPUT_MAX_BYTES = 9_352_384;
 /** seo-bot MAX_SYNC_OPPORTUNITIES: the list the workspace shows. */
 const MAX_OPPORTUNITIES = 10;
 
@@ -96,6 +106,91 @@ export type SeoDerivedSearchConsoleInput = z.infer<
   typeof seoDerivedSearchConsoleInputSchema
 >;
 
+const discoveryCount = z
+  .number()
+  .int()
+  .nonnegative()
+  .max(Number.MAX_SAFE_INTEGER);
+/** One Search Console page list. `truncated`: the read was full, so a page missing from it is unknown, not zero. */
+const pageList = z
+  .strictObject({
+    rows: z
+      .array(
+        z
+          .strictObject({
+            pageUrl: seoUrlSchema,
+            clicks: discoveryCount,
+            impressions: discoveryCount,
+          })
+          .refine(
+            (row) => row.clicks <= row.impressions,
+            "Clicks exceed impressions",
+          ),
+      )
+      .max(SEO_DERIVED_MAX_DISCOVERY_ROWS),
+    truncated: z.boolean(),
+  })
+  .refine(
+    (list) =>
+      new Set(list.rows.map((row) => row.pageUrl)).size === list.rows.length,
+    "A page twice in one list",
+  );
+const period = z
+  .strictObject({ from: day, to: day })
+  .refine((p) => p.from <= p.to, "The period ends before it starts");
+export type SeoDerivedPageList = z.infer<typeof pageList>;
+
+/** The raw Search Console lists of one audit; seo-bot screens the pages and picks each page's evidence query. */
+export const seoDerivedAuditDiscoveryInputSchema = z
+  .strictObject({
+    schema: z.literal(SEO_DERIVED_INPUT_SCHEMA),
+    feed: z.literal(AUDIT_DISCOVERY_FEED),
+    derivationId: z.uuid(),
+    property: z.string().min(1).max(500),
+    /** When Core read Google for this discovery. The result echoes it. */
+    observedAt: instant,
+    /** The audit's period. */
+    period,
+    /** The 28 days ending with the audit period. */
+    recent: period,
+    /** The 28 days before `recent`. */
+    previous: period,
+    pages: z.strictObject({
+      period: pageList,
+      /** null: Core's read of this window failed. */
+      recent: pageList.nullable(),
+      previous: pageList.nullable(),
+    }),
+    /** The recent window grouped by query and page, in Google's order. null: Core's read failed. */
+    queries: z
+      .strictObject({
+        rows: z.array(queryRow).max(SEO_DERIVED_MAX_DISCOVERY_ROWS),
+        truncated: z.boolean(),
+      })
+      .nullable(),
+    brandNames: z
+      .array(z.string().min(1).max(SEO_DERIVED_MAX_BRAND_NAME_CHARS))
+      .max(SEO_DERIVED_MAX_BRAND_NAMES)
+      .optional(),
+  })
+  .refine(
+    (input) =>
+      input.previous.to < input.recent.from &&
+      input.period.from <= input.previous.from &&
+      input.recent.to <= input.period.to,
+    "The windows overlap or leave the audit period",
+  )
+  .openapi("SeoDerivedAuditDiscoveryInput");
+export type SeoDerivedAuditDiscoveryInput = z.infer<
+  typeof seoDerivedAuditDiscoveryInputSchema
+>;
+
+/** The input of any feed: Core serves it as stored, and checks it again before it does. */
+export const seoDerivedInputSchema = z.discriminatedUnion("feed", [
+  seoDerivedSearchConsoleInputSchema,
+  seoDerivedAuditDiscoveryInputSchema,
+]);
+
 const OPPORTUNITY_ID = /^gsc:query:[0-9a-f]{16}$/;
 const window = z.object({ from: day, to: day });
 
@@ -157,6 +252,26 @@ export type SeoDerivedSearchConsoleResult = z.infer<
 export type SeoDerivedOpportunity =
   SeoDerivedSearchConsoleResult["opportunities"][number];
 
+export const seoDerivedAuditDiscoveryResultSchema = z
+  .looseObject({
+    schema: z.literal(SEO_DERIVED_RESULT_SCHEMA),
+    feed: z.literal(AUDIT_DISCOVERY_FEED),
+    rulesVersion: z.int().positive(),
+    derivationId: z.uuid(),
+    observedAt: z.string(),
+    /** The impression floor of the suggestions. For display or debugging only. */
+    minImpressions: count,
+    /** Stored as the audit's auditPageDiscovery, as is. */
+    discovery: seoPageDiscoverySchema,
+  })
+  .openapi("SeoDerivedAuditDiscoveryResult");
+
+export const seoDerivedResultSchema = z.discriminatedUnion("feed", [
+  seoDerivedSearchConsoleResultSchema,
+  seoDerivedAuditDiscoveryResultSchema,
+]);
+export type SeoDerivedResult = z.infer<typeof seoDerivedResultSchema>;
+
 export const seoDerivedClaimRequestSchema = z
   .object({
     /** The feeds this worker answers. An unknown feed is left out, so a newer worker still claims the known ones. */
@@ -170,7 +285,7 @@ export const seoDerivedClaimSchema = z.union([
       claimId: z.uuid(),
       /** The claim ends then: another claim can take the derivation after it. */
       claimedUntil: z.iso.datetime(),
-      input: seoDerivedSearchConsoleInputSchema,
+      input: seoDerivedInputSchema,
     })
     .openapi("SeoDerivedClaim"),
   z.null(),
@@ -179,7 +294,7 @@ export const seoDerivedClaimSchema = z.union([
 export const seoDerivedReceiptSchema = z
   .object({
     derivationId: z.uuid(),
-    feed: z.literal(SEARCH_CONSOLE_FEED),
+    feed: z.enum(SEO_DERIVED_FEEDS),
     state: z.literal("derived"),
   })
   .openapi("SeoDerivedReceipt");
