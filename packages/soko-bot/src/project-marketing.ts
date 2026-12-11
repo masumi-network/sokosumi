@@ -1156,6 +1156,8 @@ export const cmoMonthWriterSchema = z.object({
   costUsd: z.number().min(0).optional(),
   /** When Core raised that the made month fell short of the plan's floor. */
   floorAlertAt: z.string().max(40).optional(),
+  /** When Core emailed the owner that this approved month finished generating. */
+  readyEmailSentAt: z.string().max(40).optional(),
 });
 export type CmoMonthWriter = z.infer<typeof cmoMonthWriterSchema>;
 
