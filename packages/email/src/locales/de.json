@@ -324,7 +324,7 @@
     }
   },
   "cusoReply": {
-    "subjectFallback": "Deine Nachricht an Cuso",
+    "title": "Deine Nachricht an Cuso",
     "openInApp": "In {product} öffnen",
     "footer": "Antworte auf diese E-Mail, um mit Cuso weiterzuschreiben. {product} von Sumico, Inc.",
     "failure": {

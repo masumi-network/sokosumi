@@ -1287,15 +1287,13 @@ model ContactLinkedInConnection {
   @@map("contact_linkedin_connection")
 }
 
-// Email threads with Cuso (ADR 0093).
+// Email threads with Cuso (ADR 0093, ADR 0094).
 
 enum CusoEmailThreadState {
   /// The thread has a Cuso; its emails run turns in his shared room.
   ROUTED
   /// The sender has several Cusos and has not yet said which business.
   NEEDS_CHOICE
-  /// The sender got the fixed refusal; no turn runs in this thread.
-  REFUSED
 }
 
 
@@ -1329,22 +1327,30 @@ enum CusoEmailMessageStatus {
 }
 
 
-/// One Email thread: a member's first mail to Cuso and every reply after it.
-/// Its id is the thread token in the signed Reply-To address.
+/// One Email thread: a Resend Inbox thread that reached a member's Cuso, or
+/// waits for their choice of business (ADR 0094). Resend keeps the emails;
+/// this row keeps what Resend cannot hold.
 model CusoEmailThread {
   id                String               @id @default(uuid(7)) @db.Uuid
+  resendInboxId     String
+  /// Null only for an ask nobody has answered yet: Resend's send result has
+  /// no thread, so the member's first reply tells Core.
+  resendThreadId    String?
   userId            String
-  /// Null until the business is chosen (NEEDS_CHOICE) or when refused.
+  /// Null while the thread waits for the business choice.
   sokoBotId         String?              @db.Uuid
   /// Cuso's shared room. Null until routed.
   roomId            String?              @db.Uuid
   /// The top-level room message every later email and answer replies under.
   rootChatMessageId String?              @db.Uuid
-  subject           String
   state             CusoEmailThreadState
   /// Set when Cuso started the thread with a "Needs you" ask (SOKD-706): the
   /// ask it emailed, so each ask goes to a member once.
   askKey            String?
+  /// The ask's sent email, until a reply tells Core its thread.
+  askEmailId        String?              @unique
+  /// The email that named the business. It is never posted.
+  choiceEmailId     String?
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
 
@@ -1354,6 +1360,7 @@ model CusoEmailThread {
   rootChatMessage ChatRoomMessage?   @relation("CusoEmailThreadRoot", fields: [rootChatMessageId], references: [id], onDelete: SetNull)
   messages        CusoEmailMessage[]
 
+  @@unique([resendInboxId, resendThreadId])
   @@unique([userId, askKey])
   @@index([userId, createdAt])
   @@index([sokoBotId])
@@ -1363,8 +1370,8 @@ model CusoEmailThread {
 }
 
 
-/// One email to or from Cuso. Keeps the Message-ID chain for
-/// In-Reply-To/References and makes a repeated webhook a no-op.
+/// One email to or from Cuso (ADR 0093). Core stopped writing it (ADR 0094);
+/// SOKD-736 drops it.
 model CusoEmailMessage {
   id              String                 @id @default(uuid(7)) @db.Uuid
   /// Null until the sender is verified and the thread is known; stays null for

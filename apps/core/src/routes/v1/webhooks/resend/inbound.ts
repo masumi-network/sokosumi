@@ -1,28 +1,37 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { waitUntil } from "@vercel/functions";
 
 import { verifyEmailWebhook } from "@/clients/email.client";
 import { getEnv } from "@/config/env";
-import { unauthorized, unprocessableEntity } from "@/helpers/error";
+import { serviceUnavailable, unauthorized } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
-import { parseAddress } from "@/lib/contacts/capture-provider";
-import { cusoEmailConfig, isForThisDeployment } from "@/lib/cuso-email/config";
-import prisma from "@/lib/db/prisma";
-import { emitCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
+import { cusoEmailConfig } from "@/lib/cuso-email/config";
+import {
+  claimDelivery,
+  finishDelivery,
+  releaseDelivery,
+} from "@/lib/cuso-email/redis";
+import { recordCoreError, recordCoreWarning } from "@/lib/evlog";
 import { defaultValidationHook } from "@/lib/hono";
-import { processCusoInboundEmail } from "@/services/cuso-email-inbound.service";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { handleCusoInboundEmail } from "@/services/cuso-email-inbound.service";
 
 const eventSchema = z.object({
-  type: z.literal("email.received"),
+  type: z.literal("inbox.email.received"),
+  created_at: z.iso.datetime({ offset: true }),
   data: z.object({
+    inbox_id: z.string().min(1),
+    thread_id: z.string().min(1),
     email_id: z.string().min(1),
-    from: z.string().min(1),
-    to: z.array(z.string()),
-    received_for: z.array(z.string()).nullish(),
-    message_id: z.string().nullish(),
+    email: z
+      .object({ direction: z.enum(["inbound", "outbound"]) })
+      .partial()
+      .nullish(),
   }),
 });
+
+/** Resend retries for about 28 hours; an event older than a day is on its last. */
+const LAST_ATTEMPT_AFTER_MS = 24 * 3_600_000;
 
 const route = createRoute({
   method: "post",
@@ -30,41 +39,48 @@ const route = createRoute({
   tags: ["Webhooks"],
   security: [],
   description:
-    "Receive an email sent to Cuso (ADR 0093). Verifies the raw body with RESEND_INBOUND_WEBHOOK_SECRET and the svix-id, svix-timestamp and svix-signature headers, stores the email once, and checks its sender after answering. Ignores other events and mail for another deployment's reply domain. While Cuso email is not configured it stores nothing and answers received: false, so Resend keeps the webhook enabled.",
+    "Receive an email to Cuso's Resend Inbox (ADR 0094). Verifies the raw body with RESEND_INBOUND_WEBHOOK_SECRET and the svix-id, svix-timestamp and svix-signature headers, then handles `inbox.email.received` for CUSO_EMAIL_INBOX_ID before answering; other events and inboxes are ignored. Answers 503 only for a temporary failure, so Resend retries it; every other outcome answers 200. While Cuso email is not configured it answers received: false, so Resend keeps the webhook enabled.",
   responses: {
     200: jsonSuccessResponse(z.object({ received: z.boolean() }), "Received"),
     401: jsonErrorResponse("Invalid webhook signature"),
-    422: jsonErrorResponse("Invalid webhook payload"),
     500: jsonErrorResponse("Internal Server Error"),
+    503: jsonErrorResponse("A temporary failure: Resend retries the event"),
   },
 });
 
 const app = new OpenAPIHono({ defaultHook: defaultValidationHook });
 
+/** 5xx so Resend retries; never a Sentry error (ADR 0094). */
+function retryLater(): never {
+  throw serviceUnavailable("The email will be handled on Resend's retry", {
+    reportToSentry: false,
+  });
+}
+
 app.openapi(route, async (c) => {
   const config = cusoEmailConfig(getEnv());
   if (!config) {
     // Without the secret nothing can be verified, so nothing is trusted or
-    // stored. A failure here would make Resend retry and then disable the
+    // read. A failure here would make Resend retry and then disable the
     // webhook (SOKOSUMI-CORE-63).
-    emitCoreWarning(
+    recordCoreWarning(
       { operation: "cuso_email_inbound" },
       {
         message: "Ignored an inbound Cuso email: Cuso email is off",
-        why: "RESEND_INBOUND_WEBHOOK_SECRET, CUSO_EMAIL_FROM, CUSO_EMAIL_REPLY_DOMAIN or CUSO_EMAIL_REPLY_SECRET is unset",
-        fix: "Set all four to turn Cuso email on (docs/agents/core-environment.md).",
+        why: "RESEND_INBOUND_WEBHOOK_SECRET, CUSO_EMAIL_FROM or CUSO_EMAIL_INBOX_ID is unset",
+        fix: "Set all three to turn Cuso email on (docs/agents/core-environment.md).",
       },
     );
     return ok(c, { received: false });
   }
 
-  const rawBody = await c.req.text();
+  const svixId = c.req.header("svix-id") ?? "";
   let payload: ReturnType<typeof verifyEmailWebhook>;
   try {
     payload = verifyEmailWebhook({
-      payload: rawBody,
+      payload: await c.req.text(),
       headers: {
-        id: c.req.header("svix-id") ?? "",
+        id: svixId,
         timestamp: c.req.header("svix-timestamp") ?? "",
         signature: c.req.header("svix-signature") ?? "",
       },
@@ -74,38 +90,82 @@ app.openapi(route, async (c) => {
     throw unauthorized("Invalid inbound email webhook signature");
   }
 
-  if (payload?.type !== "email.received") return ok(c, { received: true });
+  if (payload?.type !== "inbox.email.received")
+    return ok(c, { received: true });
   const parsed = eventSchema.safeParse(payload);
   if (!parsed.success) {
-    throw unprocessableEntity("Invalid inbound email webhook payload");
-  }
-  const { data } = parsed.data;
-  if (
-    !isForThisDeployment(
-      { receivedFor: data.received_for ?? [], to: data.to },
-      config,
-    )
-  ) {
+    // A retry cannot fix it, so Resend gets its 200.
+    recordCoreError(
+      { operation: "cuso_email_inbound" },
+      {
+        message: "Ignored an inbound Cuso email event that does not parse",
+        why: "Resend sent an inbox.email.received payload Core does not know",
+        fix: "Compare the event in Resend's webhook log with eventSchema in this route.",
+      },
+    );
     return ok(c, { received: true });
   }
+  const { data, created_at: createdAt } = parsed.data;
+  if (data.inbox_id !== config.inboxId || data.email?.direction === "outbound")
+    return ok(c, { received: true });
 
-  const { count } = await prisma.cusoEmailMessage.createMany({
-    data: {
-      direction: "IN",
-      providerEmailId: data.email_id,
-      messageIdHeader: data.message_id ?? null,
-      fromAddress:
-        parseAddress(data.from, "invitation")?.email ?? data.from.toLowerCase(),
-      status: "RECEIVED",
-    },
-    skipDuplicates: true,
-  });
-  // A failed run leaves the row RECEIVED; the cuso-email-inbound cron retries it.
-  if (count === 1) {
-    waitUntil(
-      runAsBackgroundWork(() => processCusoInboundEmail(data.email_id)),
+  const context = {
+    operation: "cuso_email_inbound",
+    cusoEmail: { emailId: data.email_id, resendThreadId: data.thread_id },
+  };
+  const lastAttempt =
+    Date.now() - Date.parse(createdAt) > LAST_ATTEMPT_AFTER_MS;
+  const claim = await claimDelivery(svixId).catch((error: unknown) => {
+    // The last attempt goes on without a claim: it ends labelled gave-up
+    // at worst, never silent (ADR 0094).
+    if (lastAttempt) return "unclaimed" as const;
+    recordCoreWarning(
+      context,
+      {
+        message: "Could not handle an email to Cuso yet",
+        why: "Redis did not answer, so Core cannot tell a retry from a new event",
+        fix: "None needed: Resend retries the webhook for about a day.",
+      },
+      { failure: messageSafeErrorFields(error) },
     );
+    return retryLater();
+  });
+  if (claim === "done") return ok(c, { received: true });
+  if (claim === "running") {
+    // The running delivery settles the email; Resend stops after this one.
+    if (lastAttempt) return ok(c, { received: true });
+    recordCoreWarning(context, {
+      message: "An email to Cuso is still being handled",
+      why: "Resend retried the event while an earlier delivery still runs",
+      fix: "None needed: Resend tries again later.",
+    });
+    retryLater();
   }
+
+  const result = await handleCusoInboundEmail(
+    {
+      inboxId: data.inbox_id,
+      threadId: data.thread_id,
+      emailId: data.email_id,
+      lastAttempt,
+    },
+    config,
+  );
+  // Done for 48 hours; a retry or a give-up lets the event run again.
+  const settle = result === "done" ? finishDelivery : releaseDelivery;
+  if (claim === "claimed")
+    await settle(svixId).catch((error: unknown) =>
+      recordCoreWarning(
+        context,
+        {
+          message: "Could not record how an email to Cuso ended",
+          why: "Redis did not answer",
+          fix: "None needed: the claim expires in minutes, and handling an email again posts and replies once.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      ),
+    );
+  if (result === "retry") retryLater();
   return ok(c, { received: true });
 });
 

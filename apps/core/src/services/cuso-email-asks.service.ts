@@ -1,9 +1,8 @@
-import { sendEmail } from "@/clients/email.client";
+import { startInboxThread } from "@/clients/email.client";
 import { getEnv } from "@/config/env";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { type CusoEmailConfig, cusoEmailConfig } from "@/lib/cuso-email/config";
 import { claimAskEmail } from "@/lib/cuso-email/limits";
-import { replyAddress } from "@/lib/cuso-email/reply-token";
 import prisma from "@/lib/db/prisma";
 import { emitCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
@@ -22,9 +21,10 @@ import {
 /**
  * Cuso's "Needs you" asks by email (SOKD-706, ADR 0093 decision 6). A member
  * who turned them on in CMO's Settings gets each open ask once, as an email
- * that starts an Email thread: the thread is ROUTED to that Cuso, so a reply
- * goes through the inbound path like any email to him. Off by default, and
- * nothing is sent while the email channel is off.
+ * that starts a thread in Cuso's Resend Inbox: its row is ROUTED to that
+ * Cuso, so a reply goes through the inbound path like any email to him, and
+ * tells Core the thread (ADR 0094). Off by default, and nothing is sent while
+ * the email channel is off.
  */
 
 /** What an ask is about, as its email says it. */
@@ -119,10 +119,10 @@ async function mayApprove(userId: string, cuso: CusoListItem) {
 type AskOutcome = "sent" | "already" | "capped";
 
 /**
- * Emails one ask to one member, once. The thread is made only after the day's
- * cap allows it; a thread whose send failed is sent again on later sweeps for
- * a day, with the same Resend idempotency key and without taking another of
- * the day's asks. Throws when Resend refuses.
+ * Emails one ask to one member, once: the unique `(userId, askKey)` row comes
+ * first, made only after the day's cap allows it. A row whose send failed is
+ * sent again on later sweeps for a day, with the same Resend idempotency keys
+ * and without taking another of the day's asks. Throws when Resend refuses.
  */
 async function emailAsk(input: {
   ask: CusoAsk;
@@ -135,15 +135,11 @@ async function emailAsk(input: {
   const { ask, cuso, userId, config } = input;
   const existing = await prisma.cusoEmailThread.findUnique({
     where: { userId_askKey: { userId, askKey: ask.key } },
-    select: {
-      id: true,
-      createdAt: true,
-      messages: { where: { direction: "OUT" }, select: { id: true }, take: 1 },
-    },
+    select: { id: true, createdAt: true, askEmailId: true },
   });
   if (
     existing &&
-    (existing.messages.length > 0 ||
+    (existing.askEmailId !== null ||
       input.now.getTime() - existing.createdAt.getTime() > ASK_RETRY_MS)
   )
     return "already";
@@ -163,9 +159,9 @@ async function emailAsk(input: {
     try {
       ({ id: threadId } = await prisma.cusoEmailThread.create({
         data: {
+          resendInboxId: config.inboxId,
           userId,
           sokoBotId: cuso.sokoBotId,
-          subject: rendered.subject,
           state: "ROUTED",
           askKey: ask.key,
         },
@@ -178,15 +174,9 @@ async function emailAsk(input: {
     }
   }
 
-  const { id } = await sendEmail({
-    // The sender and Reply-To come from env: `cuso@sandbox.cmo.xyz` for
-    // now, `cuso@cmo.xyz` after the move (SOKD-719).
-    from: `Cuso <${config.fromAddress}>`,
+  const { id } = await startInboxThread({
+    inboxId: config.inboxId,
     to: input.to,
-    replyTo: replyAddress(threadId, {
-      domain: config.replyDomain,
-      secret: config.replySecret,
-    }),
     subject: rendered.subject,
     html: rendered.html,
     text: rendered.text,
@@ -194,23 +184,11 @@ async function emailAsk(input: {
       "Auto-Submitted": "auto-generated",
       "X-Auto-Response-Suppress": "OOF, AutoReply",
     },
-    tag: "cuso_email_ask",
     idempotencyKey: `cuso-ask:${threadId}`,
   });
-  await prisma.cusoEmailMessage.upsert({
-    where: { providerEmailId: id },
-    create: {
-      threadId,
-      direction: "OUT",
-      providerEmailId: id,
-      // Resend replaces any Message-ID Core sets with its own, which the send
-      // response does not return. Replies find their thread by the signed
-      // Reply-To.
-      messageIdHeader: null,
-      fromAddress: config.fromAddress,
-      status: "SENT",
-    },
-    update: {},
+  await prisma.cusoEmailThread.update({
+    where: { id: threadId },
+    data: { askEmailId: id },
   });
   return "sent";
 }

@@ -4,6 +4,10 @@ import { shouldSuppressSentryForExternalError } from "@/lib/external-service-err
 import { RECEIVED_EMAIL_ID, receivedEmail } from "@/test/cuso-email";
 
 const {
+  inboxReplyMock,
+  inboxDraftCreateMock,
+  inboxDraftSendMock,
+  inboxThreadEmailsListMock,
   emailsSendMock,
   emailsCancelMock,
   receivingGetMock,
@@ -17,6 +21,10 @@ const {
   receivingAttachmentsListMock: vi.fn(),
   batchSendMock: vi.fn(),
   resendConstructorMock: vi.fn(),
+  inboxReplyMock: vi.fn(),
+  inboxDraftCreateMock: vi.fn(),
+  inboxDraftSendMock: vi.fn(),
+  inboxThreadEmailsListMock: vi.fn(),
 }));
 
 vi.mock("resend", () => ({
@@ -36,6 +44,18 @@ vi.mock("resend", () => ({
       },
       batch: {
         send: (...sendArgs: unknown[]) => batchSendMock(...sendArgs),
+      },
+      inboxes: {
+        threads: {
+          emails: {
+            reply: (...args: unknown[]) => inboxReplyMock(...args),
+            list: (...args: unknown[]) => inboxThreadEmailsListMock(...args),
+          },
+        },
+        drafts: {
+          create: (...args: unknown[]) => inboxDraftCreateMock(...args),
+          send: (...args: unknown[]) => inboxDraftSendMock(...args),
+        },
       },
     };
   },
@@ -491,10 +511,7 @@ describe("getReceivedEmail", () => {
     await expect(getReceivedEmail(RECEIVED_EMAIL_ID)).resolves.toEqual({
       id: RECEIVED_EMAIL_ID,
       from: "Ada Lovelace <ada@acme.com>",
-      to: ["cuso@sokosumi.com"],
-      receivedFor: ["cuso@reply.sokosumi.com"],
       subject: "Next week's posts",
-      messageId: "<CAF=m1@mail.gmail.com>",
       headers: { "mime-version": "1.0" },
       text: "Can you plan next week's posts?\n",
       html: "<p>Can you plan next week's posts?</p>",
@@ -641,5 +658,167 @@ describe("listReceivedEmailAttachments", () => {
     await expect(
       listReceivedEmailAttachments(RECEIVED_EMAIL_ID),
     ).rejects.toMatchObject({ name: "not_found" });
+  });
+});
+
+describe("Cuso's Resend Inbox", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+  });
+
+  const reply = {
+    inboxId: "inbox-1",
+    threadId: "thread-1",
+    emailId: "email-1",
+    html: "<p>Hi</p>",
+    text: "Hi",
+    headers: { "Auto-Submitted": "auto-replied" },
+    idempotencyKey: "delivery-1",
+  };
+
+  it("replies in a thread with the caller's idempotency key", async () => {
+    inboxReplyMock.mockResolvedValue({ data: { id: "out-1" }, error: null });
+    const { replyInInboxThread } = await import("./email.client");
+
+    await expect(replyInInboxThread(reply)).resolves.toEqual({ id: "out-1" });
+    const { idempotencyKey: _key, ...payload } = reply;
+    expect(inboxReplyMock).toHaveBeenCalledWith(payload, {
+      idempotencyKey: "delivery-1",
+    });
+  });
+
+  it("hands no reply to Resend in an eval lane", async () => {
+    const { runInEvalWorld } = await import("@/lib/evals/eval-world-context");
+    const { replyInInboxThread } = await import("./email.client");
+
+    const sent = await runInEvalWorld("ws-eval", () =>
+      replyInInboxThread(reply),
+    );
+
+    expect(sent.id).toMatch(/^eval-email-[0-9a-f]{16}$/);
+    expect(inboxReplyMock).not.toHaveBeenCalled();
+  });
+
+  it("starts a thread with a draft, then sends it, each with its own key", async () => {
+    inboxDraftCreateMock.mockResolvedValue({
+      data: { object: "inbox_draft", id: "draft-1" },
+      error: null,
+    });
+    inboxDraftSendMock.mockResolvedValue({
+      data: { id: "out-1" },
+      error: null,
+    });
+    const { startInboxThread } = await import("./email.client");
+
+    await expect(
+      startInboxThread({
+        inboxId: "inbox-1",
+        to: "ada@acme.com",
+        subject: "Your strategy is ready",
+        html: "<p>Hi</p>",
+        text: "Hi",
+        headers: { "Auto-Submitted": "auto-generated" },
+        idempotencyKey: "cuso-ask:row-1",
+      }),
+    ).resolves.toEqual({ id: "out-1" });
+    expect(inboxDraftCreateMock).toHaveBeenCalledWith(
+      {
+        inboxId: "inbox-1",
+        to: "ada@acme.com",
+        subject: "Your strategy is ready",
+        html: "<p>Hi</p>",
+        text: "Hi",
+      },
+      { idempotencyKey: "cuso-ask:row-1:draft" },
+    );
+    expect(inboxDraftSendMock).toHaveBeenCalledWith(
+      {
+        inboxId: "inbox-1",
+        draftId: "draft-1",
+        headers: { "Auto-Submitted": "auto-generated" },
+      },
+      { idempotencyKey: "cuso-ask:row-1:send" },
+    );
+  });
+
+  it("lists a thread's emails oldest first", async () => {
+    inboxThreadEmailsListMock.mockResolvedValue({
+      data: {
+        object: "list",
+        has_more: false,
+        data: [
+          {
+            id: "b",
+            direction: "inbound",
+            received_at: "2026-12-11T10:05:00Z",
+          },
+          {
+            id: "a",
+            direction: "outbound",
+            received_at: "2026-12-11T10:00:00Z",
+          },
+        ],
+      },
+      error: null,
+    });
+    const { listInboxThreadEmails } = await import("./email.client");
+
+    await expect(listInboxThreadEmails("inbox-1", "thread-1")).resolves.toEqual(
+      [
+        { id: "a", direction: "outbound", receivedAt: "2026-12-11T10:00:00Z" },
+        { id: "b", direction: "inbound", receivedAt: "2026-12-11T10:05:00Z" },
+      ],
+    );
+  });
+});
+
+describe("listInboxThreadEmails pages", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+  });
+
+  it("follows the cursor until Resend has no more", async () => {
+    inboxThreadEmailsListMock
+      .mockResolvedValueOnce({
+        data: {
+          object: "list",
+          has_more: true,
+          data: [
+            {
+              id: "b",
+              direction: "inbound",
+              received_at: "2026-12-11T10:05:00Z",
+            },
+          ],
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          object: "list",
+          has_more: false,
+          data: [
+            {
+              id: "a",
+              direction: "inbound",
+              received_at: "2026-12-11T10:00:00Z",
+            },
+          ],
+        },
+        error: null,
+      });
+    const { listInboxThreadEmails } = await import("./email.client");
+
+    const emails = await listInboxThreadEmails("inbox-1", "thread-1");
+
+    expect(emails.map((email) => email.id)).toEqual(["a", "b"]);
+    expect(inboxThreadEmailsListMock).toHaveBeenLastCalledWith({
+      inboxId: "inbox-1",
+      threadId: "thread-1",
+      limit: 100,
+      after: "b",
+    });
   });
 });

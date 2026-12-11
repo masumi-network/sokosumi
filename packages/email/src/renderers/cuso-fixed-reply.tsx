@@ -4,11 +4,7 @@ import { Link, Section, Text } from "react-email";
 import { CMO_PRODUCT_NAME, EmailShell } from "../components/email-shell.js";
 import { createEmailTranslator } from "../i18n/translate.js";
 import { DARK_CLASS, LIGHT_PALETTE, SPACE, TEXT } from "../theme/index.js";
-import type {
-  CusoFixedReplyEmailProps,
-  RenderedEmailWithText,
-} from "../types.js";
-import { replySubject } from "./cuso-reply.js";
+import type { CusoFixedReplyEmailProps, RenderedReplyBody } from "../types.js";
 
 const SCOPE = "cusoFixedReply";
 
@@ -25,13 +21,9 @@ const BODY_STYLE = {
  */
 export async function renderCusoFixedReplyEmail(
   props: CusoFixedReplyEmailProps,
-): Promise<RenderedEmailWithText> {
+): Promise<RenderedReplyBody> {
   const { locale: lang, t } = createEmailTranslator(props.locale);
   const product = CMO_PRODUCT_NAME;
-  const subject = replySubject(
-    props.threadSubject,
-    t("cusoReply.subjectFallback"),
-  );
   const body = t(`${SCOPE}.${props.kind}.body`, { product });
   const businesses = props.kind === "chooseBusiness" ? props.businesses : [];
   const after =
@@ -44,7 +36,7 @@ export async function renderCusoFixedReplyEmail(
       lang={lang}
       preview={body}
       showTitle={false}
-      title={subject}
+      title={t("cusoReply.title")}
     >
       <Section>
         <Text className={DARK_CLASS.text} style={BODY_STYLE}>
@@ -80,5 +72,5 @@ export async function renderCusoFixedReplyEmail(
     </EmailShell>,
   );
 
-  return { subject, html, text: toPlainText(html) };
+  return { html, text: toPlainText(html) };
 }

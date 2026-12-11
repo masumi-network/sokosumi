@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { replyAddress } from "@/lib/cuso-email/reply-token";
 import { expectCoreLog } from "@/test/core-log";
 
 import {
@@ -9,7 +8,7 @@ import {
   setCusoEmailAsks,
 } from "./cuso-email-asks.service";
 
-const REPLY_SECRET = "r".repeat(32);
+const INBOX_ID = "1d6d290f-2aca-4de9-86ea-e9e83c8e4964";
 const THREAD_ID = "019b0a6e-1d2c-7f00-8000-0000000000a1";
 const NOW = new Date("2026-12-10T12:00:00Z");
 /** Made an hour before the sweep: Cuso is done making them. */
@@ -17,7 +16,8 @@ const SETTLED = new Date("2026-12-10T11:00:00Z");
 
 const m = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
-  resendSend: vi.fn(),
+  draftCreate: vi.fn(),
+  draftSend: vi.fn(),
   optInFindMany: vi.fn(),
   optInFindUnique: vi.fn(),
   optInUpsert: vi.fn(),
@@ -29,7 +29,7 @@ const m = vi.hoisted(() => ({
   mayApproveMarketingStrategy: vi.fn(),
   threadFind: vi.fn(),
   threadCreate: vi.fn(),
-  emailUpsert: vi.fn(),
+  threadUpdate: vi.fn(),
   listCusosForUser: vi.fn(),
   requireCuso: vi.fn(),
   newestMarketingStrategy: vi.fn(),
@@ -39,7 +39,9 @@ const m = vi.hoisted(() => ({
 
 vi.mock("resend", () => ({
   Resend: function Resend() {
-    return { emails: { send: m.resendSend } };
+    return {
+      inboxes: { drafts: { create: m.draftCreate, send: m.draftSend } },
+    };
   },
 }));
 vi.mock("@/config/env", async (importOriginal) => {
@@ -64,8 +66,11 @@ vi.mock("@/lib/db/prisma", () => ({
     sokoBot: { findUnique: m.botFind },
     socialPost: { findMany: m.postFindMany },
     project: { findUnique: m.projectFind },
-    cusoEmailThread: { findUnique: m.threadFind, create: m.threadCreate },
-    cusoEmailMessage: { upsert: m.emailUpsert },
+    cusoEmailThread: {
+      findUnique: m.threadFind,
+      create: m.threadCreate,
+      update: m.threadUpdate,
+    },
   },
 }));
 vi.mock("@/services/cmo-cuso.service", () => ({
@@ -99,8 +104,9 @@ function optIn(userId = "user-ada", verified = true) {
 }
 
 function sent(index = 0) {
-  const [payload, options] = m.resendSend.mock.calls[index] ?? [];
-  return { payload, options };
+  const [payload, options] = m.draftCreate.mock.calls[index] ?? [];
+  const [sendPayload, sendOptions] = m.draftSend.mock.calls[index] ?? [];
+  return { payload, options, sendPayload, sendOptions };
 }
 
 beforeEach(() => {
@@ -110,12 +116,15 @@ beforeEach(() => {
   m.env = {
     RESEND_API_KEY: "re_test_key",
     RESEND_INBOUND_WEBHOOK_SECRET: "whsec_test",
-    CUSO_EMAIL_FROM: "cuso@sokosumi.com",
-    CUSO_EMAIL_REPLY_DOMAIN: "reply.sokosumi.com",
-    CUSO_EMAIL_REPLY_SECRET: REPLY_SECRET,
+    CUSO_EMAIL_FROM: "cuso@sandbox.cmo.xyz",
+    CUSO_EMAIL_INBOX_ID: INBOX_ID,
     CMO_APP_BASE_URL: "https://app.cmo.example",
   };
-  m.resendSend.mockResolvedValue({ data: { id: "re_out_1" }, error: null });
+  m.draftCreate.mockResolvedValue({
+    data: { object: "inbox_draft", id: "draft-1" },
+    error: null,
+  });
+  m.draftSend.mockResolvedValue({ data: { id: "re_out_1" }, error: null });
   m.optInFindMany.mockResolvedValue([optIn()]);
   m.listCusosForUser.mockResolvedValue([harbor]);
   m.botFind.mockResolvedValue({ sharedRoomId: "room-harbor" });
@@ -132,11 +141,11 @@ beforeEach(() => {
   m.mayApproveMarketingStrategy.mockResolvedValue(true);
   m.threadFind.mockResolvedValue(null);
   m.threadCreate.mockResolvedValue({ id: THREAD_ID });
-  m.emailUpsert.mockResolvedValue({});
+  m.threadUpdate.mockResolvedValue({});
 });
 
 describe("sendCusoEmailAsks", () => {
-  it("emails a ready strategy to an owner who opted in, in a new thread", async () => {
+  it("emails a ready strategy to an owner who opted in, as a new inbox thread", async () => {
     await expect(sendCusoEmailAsks({ now: NOW })).resolves.toEqual({
       sent: 1,
       capped: 0,
@@ -152,42 +161,39 @@ describe("sendCusoEmailAsks", () => {
     );
     expect(m.threadCreate).toHaveBeenCalledWith({
       data: {
+        resendInboxId: INBOX_ID,
         userId: "user-ada",
         sokoBotId: "bot-harbor",
-        subject: "Your strategy for Harbor Bikes is ready",
         state: "ROUTED",
         askKey: "strategy:strategy-1",
       },
       select: { id: true },
     });
-    const { payload, options } = sent();
+    const { payload, options, sendPayload, sendOptions } = sent();
     expect(payload).toMatchObject({
-      from: "Cuso <cuso@sokosumi.com>",
+      inboxId: INBOX_ID,
       to: "user-ada@acme.com",
-      replyTo: replyAddress(THREAD_ID, {
-        domain: "reply.sokosumi.com",
-        secret: REPLY_SECRET,
-      }),
       subject: "Your strategy for Harbor Bikes is ready",
-      headers: { "Auto-Submitted": "auto-generated" },
     });
-    // Resend replaces any Message-ID Core sets; the signed Reply-To routes replies.
-    expect(payload.headers).not.toHaveProperty("Message-ID");
     expect(payload.html).toContain(
       'href="https://app.cmo.example/strategy?project=project-harbor"',
     );
-    expect(options).toEqual({ idempotencyKey: `cuso-ask:${THREAD_ID}` });
-    expect(m.emailUpsert).toHaveBeenCalledWith({
-      where: { providerEmailId: "re_out_1" },
-      create: {
-        threadId: THREAD_ID,
-        direction: "OUT",
-        providerEmailId: "re_out_1",
-        messageIdHeader: null,
-        fromAddress: "cuso@sokosumi.com",
-        status: "SENT",
+    expect(options).toEqual({ idempotencyKey: `cuso-ask:${THREAD_ID}:draft` });
+    expect(sendPayload).toEqual({
+      inboxId: INBOX_ID,
+      draftId: "draft-1",
+      headers: {
+        "Auto-Submitted": "auto-generated",
+        "X-Auto-Response-Suppress": "OOF, AutoReply",
       },
-      update: {},
+    });
+    expect(sendOptions).toEqual({
+      idempotencyKey: `cuso-ask:${THREAD_ID}:send`,
+    });
+    // The send result names no thread: the member's reply tells Core.
+    expect(m.threadUpdate).toHaveBeenCalledWith({
+      where: { id: THREAD_ID },
+      data: { askEmailId: "re_out_1" },
     });
   });
 
@@ -197,7 +203,7 @@ describe("sendCusoEmailAsks", () => {
     await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
       sent: 0,
     });
-    expect(m.resendSend).not.toHaveBeenCalled();
+    expect(m.draftSend).not.toHaveBeenCalled();
   });
 
   it("asks only owners and admins to approve a strategy", async () => {
@@ -212,9 +218,11 @@ describe("sendCusoEmailAsks", () => {
     });
     expect(m.threadCreate).toHaveBeenCalledOnce();
     expect(m.threadCreate.mock.calls[0]?.[0].data).toMatchObject({
-      subject: "2 posts for Harbor Bikes wait for your OK",
       askKey: "drafts:post-8",
     });
+    expect(sent().payload.subject).toBe(
+      "2 posts for Harbor Bikes wait for your OK",
+    );
     expect(sent().payload.html).toContain(
       'href="https://app.cmo.example/calendar?project=project-harbor"',
     );
@@ -223,13 +231,14 @@ describe("sendCusoEmailAsks", () => {
   it("sends an ask once", async () => {
     m.threadFind.mockResolvedValue({
       id: THREAD_ID,
-      messages: [{ id: "out-1" }],
+      createdAt: SETTLED,
+      askEmailId: "re_out_0",
     });
 
     await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
       sent: 0,
     });
-    expect(m.resendSend).not.toHaveBeenCalled();
+    expect(m.draftSend).not.toHaveBeenCalled();
     expect(m.claims).toBe(0);
   });
 
@@ -243,27 +252,27 @@ describe("sendCusoEmailAsks", () => {
     await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
       sent: 0,
     });
-    expect(m.resendSend).not.toHaveBeenCalled();
+    expect(m.draftSend).not.toHaveBeenCalled();
   });
 
   it("stops retrying a send that kept failing for a day", async () => {
     m.threadFind.mockResolvedValue({
       id: THREAD_ID,
       createdAt: new Date("2026-12-09T11:00:00Z"),
-      messages: [],
+      askEmailId: null,
     });
 
     await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
       sent: 0,
     });
-    expect(m.resendSend).not.toHaveBeenCalled();
+    expect(m.draftSend).not.toHaveBeenCalled();
   });
 
   it("retries an ask whose send failed without taking another of the day's", async () => {
     m.threadFind.mockResolvedValue({
       id: THREAD_ID,
       createdAt: SETTLED,
-      messages: [],
+      askEmailId: null,
     });
 
     await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
@@ -271,7 +280,9 @@ describe("sendCusoEmailAsks", () => {
     });
     expect(m.threadCreate).not.toHaveBeenCalled();
     expect(m.claims).toBe(0);
-    expect(sent().options).toEqual({ idempotencyKey: `cuso-ask:${THREAD_ID}` });
+    expect(sent().sendOptions).toEqual({
+      idempotencyKey: `cuso-ask:${THREAD_ID}:send`,
+    });
   });
 
   it("stops at the daily cap and when Redis cannot count", async () => {
@@ -285,12 +296,12 @@ describe("sendCusoEmailAsks", () => {
     });
 
     m.redisDown = true;
-    m.resendSend.mockClear();
+    m.draftSend.mockClear();
     await expect(sendCusoEmailAsks({ now: NOW })).resolves.toMatchObject({
       sent: 0,
       capped: 2,
     });
-    expect(m.resendSend).not.toHaveBeenCalled();
+    expect(m.draftSend).not.toHaveBeenCalled();
   });
 
   it("skips a member who left the business or has no confirmed email", async () => {
@@ -304,13 +315,13 @@ describe("sendCusoEmailAsks", () => {
       sent: 0,
     });
     expect(m.listCusosForUser).toHaveBeenCalledOnce();
-    expect(m.resendSend).not.toHaveBeenCalled();
+    expect(m.draftSend).not.toHaveBeenCalled();
   });
 
   it("counts a refused send and goes on to the next member", async () => {
     expectCoreLog("warn", "Could not email one of Cuso's asks");
     m.optInFindMany.mockResolvedValue([optIn("user-ada"), optIn("user-bo")]);
-    m.resendSend
+    m.draftSend
       .mockResolvedValueOnce({ data: null, error: { message: "down" } })
       .mockResolvedValueOnce({ data: { id: "re_out_2" }, error: null });
 
@@ -319,7 +330,7 @@ describe("sendCusoEmailAsks", () => {
       capped: 0,
       failed: 1,
     });
-    expect(m.emailUpsert).toHaveBeenCalledOnce();
+    expect(m.threadUpdate).toHaveBeenCalledOnce();
   });
 
   it("does nothing while the email channel is off", async () => {

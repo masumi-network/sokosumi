@@ -1,41 +1,42 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { replyAddress } from "@/lib/cuso-email/reply-token";
+import { CusoEmailRetryLater } from "@/lib/cuso-email/failure";
 
 import {
-  CUSO_EMAIL_REPLIES_PER_HOUR,
   cusoEmailThreadForTurn,
   sendCusoEmailReply,
 } from "./cuso-email-reply.service";
 
-const REPLY_SECRET = "r".repeat(32);
+const INBOX_ID = "1d6d290f-2aca-4de9-86ea-e9e83c8e4964";
+const RESEND_THREAD_ID = "e0b0cc02-0000-4000-8000-000000000001";
+const EMAIL_ID = "c51fb4e1-e462-40ae-8908-6afe518f2b76";
 const THREAD_ID = "019b0a6e-1d2c-7f00-8000-000000000001";
 const DELIVERY_ID = "019b0a6f-0000-7000-8000-0000000000d1";
 const ANSWER_ID = "019b0a6f-0000-7000-8000-0000000000a1";
-const MENTION_MESSAGE_ID = "019b0a6f-0000-7000-8000-0000000000e1";
 
 const m = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
-  resendSend: vi.fn(),
+  reply: vi.fn(),
   mention: vi.fn(),
   message: vi.fn(),
   sokoBot: vi.fn(),
   evalLane: vi.fn(),
   thread: vi.fn(),
-  emailFind: vi.fn(),
-  emailCount: vi.fn(),
-  emailUpsert: vi.fn(),
+  claimEmailReply: vi.fn(),
 }));
 
 vi.mock("resend", () => ({
   Resend: function Resend() {
-    return { emails: { send: m.resendSend } };
+    return { inboxes: { threads: { emails: { reply: m.reply } } } };
   },
 }));
 vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
   return { ...actual, getEnv: () => ({ ...actual.getEnv(), ...m.env }) };
 });
+vi.mock("@/lib/cuso-email/limits", () => ({
+  claimEmailReply: m.claimEmailReply,
+}));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     chatRoomMention: { findUnique: m.mention },
@@ -43,11 +44,6 @@ vi.mock("@/lib/db/prisma", () => ({
     sokoBot: { findUnique: m.sokoBot },
     evalLane: { findUnique: m.evalLane },
     cusoEmailThread: { findUnique: m.thread },
-    cusoEmailMessage: {
-      findFirst: m.emailFind,
-      count: m.emailCount,
-      upsert: m.emailUpsert,
-    },
   },
 }));
 
@@ -65,17 +61,8 @@ const input = {
   turn,
 };
 
-const inbound = {
-  messageIdHeader: "<CAF=m2@mail.gmail.com>",
-  references: [
-    "<CAF=m1@mail.gmail.com>",
-    "<0102earlier@eu-west-1.amazonses.com>",
-  ],
-  fromAddress: "ada@acme.com",
-};
-
 function sentEmail() {
-  const [payload, options] = m.resendSend.mock.calls[0] ?? [];
+  const [payload, options] = m.reply.mock.calls[0] ?? [];
   return { payload, options };
 }
 
@@ -84,13 +71,20 @@ beforeEach(() => {
   m.env = {
     RESEND_API_KEY: "re_test_key",
     RESEND_INBOUND_WEBHOOK_SECRET: "whsec_test",
-    CUSO_EMAIL_FROM: "cuso@sokosumi.com",
-    CUSO_EMAIL_REPLY_DOMAIN: "reply.sokosumi.com",
-    CUSO_EMAIL_REPLY_SECRET: REPLY_SECRET,
+    CUSO_EMAIL_FROM: "cuso@sandbox.cmo.xyz",
+    CUSO_EMAIL_INBOX_ID: INBOX_ID,
     CMO_APP_BASE_URL: "https://app.cmo.example",
   };
-  m.resendSend.mockResolvedValue({ data: { id: "re_out_1" }, error: null });
-  m.mention.mockResolvedValue({ messageId: MENTION_MESSAGE_ID });
+  m.reply.mockResolvedValue({ data: { id: "re_out_1" }, error: null });
+  m.mention.mockResolvedValue({
+    message: {
+      metadata: {
+        source: "email",
+        email_thread_id: THREAD_ID,
+        resend_email_id: EMAIL_ID,
+      },
+    },
+  });
   m.message.mockResolvedValue({
     content: "Here are next week's posts.",
     metadata: {},
@@ -98,91 +92,33 @@ beforeEach(() => {
   });
   m.sokoBot.mockResolvedValue({ projectId: "project-1" });
   m.evalLane.mockResolvedValue(null);
-  m.thread.mockResolvedValue({ id: THREAD_ID, subject: "Next week's posts" });
-  m.emailFind.mockImplementation(async ({ where }) =>
-    where.direction === "IN" ? inbound : null,
-  );
-  m.emailCount.mockResolvedValue(0);
-  m.emailUpsert.mockResolvedValue({});
+  m.thread.mockResolvedValue({
+    resendInboxId: INBOX_ID,
+    resendThreadId: RESEND_THREAD_ID,
+  });
+  m.claimEmailReply.mockResolvedValue(true);
 });
 
 describe("sendCusoEmailReply", () => {
-  it("sends Cuso's answer from his address as a reply in the member's thread", async () => {
+  it("replies to the member's email in its Resend thread, keyed by the delivery", async () => {
     expect(await sendCusoEmailReply(input)).toEqual({ status: "sent" });
 
     const { payload, options } = sentEmail();
-    expect(payload).toMatchObject({
-      from: "Cuso <cuso@sokosumi.com>",
-      to: "ada@acme.com",
-      replyTo: replyAddress(THREAD_ID, {
-        domain: "reply.sokosumi.com",
-        secret: REPLY_SECRET,
-      }),
-      subject: "Re: Next week's posts",
+    expect(payload).toEqual({
+      inboxId: INBOX_ID,
+      threadId: RESEND_THREAD_ID,
+      emailId: EMAIL_ID,
+      html: expect.stringContaining(
+        'href="https://app.cmo.example/chat?project=project-1"',
+      ),
+      text: expect.stringContaining("Here are next week's posts."),
       headers: {
-        "In-Reply-To": "<CAF=m2@mail.gmail.com>",
-        References:
-          "<CAF=m1@mail.gmail.com> <0102earlier@eu-west-1.amazonses.com> <CAF=m2@mail.gmail.com>",
         "Auto-Submitted": "auto-replied",
         "X-Auto-Response-Suppress": "OOF, AutoReply",
       },
     });
-    // Resend replaces it with its own, so Core never sets one.
-    expect(payload.headers).not.toHaveProperty("Message-ID");
-    expect(payload.text).toContain("Here are next week's posts.");
-    expect(payload.html).toContain(
-      'href="https://app.cmo.example/chat?project=project-1"',
-    );
     expect(options).toEqual({ idempotencyKey: DELIVERY_ID });
-    expect(m.emailFind).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          threadId: THREAD_ID,
-          direction: "IN",
-          chatMessageId: MENTION_MESSAGE_ID,
-        }),
-      }),
-    );
-    expect(m.emailUpsert).toHaveBeenCalledWith({
-      where: { providerEmailId: "re_out_1" },
-      create: {
-        threadId: THREAD_ID,
-        direction: "OUT",
-        providerEmailId: "re_out_1",
-        // Resend replaces any Message-ID Core sets, so none is stored.
-        messageIdHeader: null,
-        inReplyTo: "<CAF=m2@mail.gmail.com>",
-        references: [
-          "<CAF=m1@mail.gmail.com>",
-          "<0102earlier@eu-west-1.amazonses.com>",
-          "<CAF=m2@mail.gmail.com>",
-        ],
-        fromAddress: "cuso@sokosumi.com",
-        chatMessageId: ANSWER_ID,
-        status: "SENT",
-      },
-      update: {},
-    });
-  });
-
-  it("keeps the thread's root when a long References chain is trimmed", async () => {
-    const chain = Array.from({ length: 25 }, (_, i) => `<m${i}@mail.example>`);
-    m.emailFind.mockImplementation(async ({ where }) =>
-      where.direction === "IN"
-        ? {
-            ...inbound,
-            references: chain,
-            messageIdHeader: "<last@mail.example>",
-          }
-        : null,
-    );
-
-    await sendCusoEmailReply(input);
-
-    const references = sentEmail().payload.headers.References.split(" ");
-    expect(references).toHaveLength(20);
-    expect(references[0]).toBe("<m0@mail.example>");
-    expect(references.at(-1)).toBe("<last@mail.example>");
+    expect(m.claimEmailReply).toHaveBeenCalledWith(THREAD_ID, DELIVERY_ID);
   });
 
   it("drops links into Sokosumi and names it nowhere in what it sends", async () => {
@@ -196,38 +132,19 @@ describe("sendCusoEmailReply", () => {
     await sendCusoEmailReply(input);
 
     const { payload } = sentEmail();
-    for (const part of [payload.subject, payload.html, payload.text]) {
+    for (const part of [payload.html, payload.text]) {
       expect(part).not.toMatch(/sokosumi/i);
       expect(part).not.toContain("/social?");
     }
-  });
-
-  it("sends once when the same delivery is retried after its email left", async () => {
-    m.emailFind.mockImplementation(async ({ where }) =>
-      where.direction === "IN"
-        ? inbound
-        : where.direction === "OUT" && where.chatMessageId === ANSWER_ID
-          ? { id: "out-row" }
-          : null,
-    );
-
-    expect(await sendCusoEmailReply(input)).toEqual({ status: "sent" });
-    expect(m.resendSend).not.toHaveBeenCalled();
-    expect(m.emailUpsert).not.toHaveBeenCalled();
   });
 
   it("hands nothing to Resend in an eval lane", async () => {
     m.evalLane.mockResolvedValue({ lane: "cmo-email" });
 
     expect(await sendCusoEmailReply(input)).toEqual({ status: "sent" });
-    expect(m.resendSend).not.toHaveBeenCalled();
+    expect(m.reply).not.toHaveBeenCalled();
     expect(m.evalLane).toHaveBeenCalledWith(
       expect.objectContaining({ where: { workspaceId: "workspace-1" } }),
-    );
-    expect(m.emailUpsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        create: expect.objectContaining({ status: "SENT" }),
-      }),
     );
   });
 
@@ -264,31 +181,66 @@ describe("sendCusoEmailReply", () => {
       status: "suppressed",
       reason: "ANSWER_WITHDRAWN",
     });
-    expect(m.resendSend).not.toHaveBeenCalled();
+    expect(m.reply).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "a mention from before ADR 0094",
+      () =>
+        m.mention.mockResolvedValue({
+          message: {
+            metadata: { source: "email", email_thread_id: THREAD_ID },
+          },
+        }),
+    ],
+    [
+      "an ask nobody answered",
+      () =>
+        m.thread.mockResolvedValue({
+          resendInboxId: INBOX_ID,
+          resendThreadId: null,
+        }),
+    ],
+  ])("sends nothing without an email to reply to: %s", async (_, arrange) => {
+    arrange();
+
+    expect(await sendCusoEmailReply(input)).toEqual({
+      status: "suppressed",
+      reason: "NO_INBOUND_EMAIL",
+    });
+    expect(m.reply).not.toHaveBeenCalled();
   });
 
   it("stops at the hourly reply cap for a thread", async () => {
-    m.emailCount.mockResolvedValue(CUSO_EMAIL_REPLIES_PER_HOUR);
+    m.claimEmailReply.mockResolvedValue(false);
 
     expect(await sendCusoEmailReply(input)).toEqual({
       status: "suppressed",
       reason: "REPLY_CAP",
     });
-    expect(m.resendSend).not.toHaveBeenCalled();
-    expect(m.emailCount.mock.calls[0]?.[0]?.where).toMatchObject({
-      threadId: THREAD_ID,
-      direction: "OUT",
-    });
+    expect(m.reply).not.toHaveBeenCalled();
+  });
+
+  it("leaves the reply to the outbox's next attempt when Redis cannot count", async () => {
+    m.claimEmailReply.mockRejectedValue(
+      new CusoEmailRetryLater("Redis did not answer"),
+    );
+
+    await expect(sendCusoEmailReply(input)).rejects.toBeInstanceOf(
+      CusoEmailRetryLater,
+    );
+    expect(m.reply).not.toHaveBeenCalled();
   });
 
   it("sends nothing while the email channel is off", async () => {
-    m.env.CUSO_EMAIL_FROM = undefined;
+    m.env.CUSO_EMAIL_INBOX_ID = undefined;
 
     expect(await sendCusoEmailReply(input)).toEqual({
       status: "suppressed",
       reason: "CHANNEL_OFF",
     });
-    expect(m.resendSend).not.toHaveBeenCalled();
+    expect(m.reply).not.toHaveBeenCalled();
   });
 });
 
