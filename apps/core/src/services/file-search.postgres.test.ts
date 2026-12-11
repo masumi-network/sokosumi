@@ -9,7 +9,15 @@ import {
   FileSourceKind,
   FileSourceScope,
 } from "@sokosumi/database";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import prisma from "@/lib/db/prisma";
 import type { FileActor } from "@/lib/files/actor";
@@ -622,6 +630,50 @@ describe.skipIf(!enabled)("Files retrieval against PostgreSQL", () => {
       });
       const edited = await reserve("live-result.md");
       expect(edited.sourceTaskId).toBe(taskId);
+    });
+
+    it("keeps the Task when the first upload finalizes while the second reserves", async () => {
+      await reserve("racing-result.md", taskId);
+      // The first upload's finalize commits on its own connection after the
+      // second reservation has read the row as pending but before it writes.
+      const transaction = prisma.$transaction.bind(prisma);
+      const spy = vi.spyOn(prisma, "$transaction").mockImplementationOnce(((
+        fn: (tx: unknown) => Promise<unknown>,
+      ) =>
+        transaction(async (tx) => {
+          const fileResource = new Proxy(tx.fileResource, {
+            get(target, prop, receiver) {
+              if (prop !== "findUnique") {
+                return Reflect.get(target, prop, receiver);
+              }
+              return async (args: Parameters<typeof target.findUnique>[0]) => {
+                const row = await target.findUnique(args);
+                await prisma.fileResource.updateMany({
+                  where: {
+                    workspaceId,
+                    sourceId: `drive/users/${ownerId}/racing-result.md`,
+                  },
+                  data: { lifecycle: FileResourceLifecycle.ACTIVE },
+                });
+                return row;
+              };
+            },
+          });
+          return fn(
+            new Proxy(tx, {
+              get: (target, prop, receiver) =>
+                prop === "fileResource"
+                  ? fileResource
+                  : Reflect.get(target, prop, receiver),
+            }),
+          );
+        })) as typeof prisma.$transaction);
+      try {
+        const edited = await reserve("racing-result.md");
+        expect(edited.sourceTaskId).toBe(taskId);
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 

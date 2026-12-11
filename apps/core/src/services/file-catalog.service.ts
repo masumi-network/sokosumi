@@ -72,7 +72,7 @@ export async function reserveDriveUploadResource(input: {
           sourceId: key.pathname,
         },
       },
-      select: { id: true, contentRevision: true, lifecycle: true },
+      select: { id: true, contentRevision: true },
     });
 
     if (existing) {
@@ -98,13 +98,16 @@ export async function reserveDriveUploadResource(input: {
           normalizedName: normalizeFileResourceName(input.displayName),
           mimeType: input.mimeType,
           sizeBytes: input.sizeBytes,
-          // A reservation whose bytes never landed belongs to whichever
-          // upload claims it next, so it takes that upload's Task. A live
-          // document keeps the Task it was saved from across edits.
-          ...(existing.lifecycle === FileResourceLifecycle.PENDING && {
-            sourceTaskId: input.sourceTaskId ?? null,
-          }),
         },
+      });
+      // A reservation whose bytes never landed belongs to whichever upload
+      // claims it next, so it takes that upload's Task. A live document keeps
+      // the Task it was saved from across edits. The lifecycle check sits on
+      // the write itself, so a finalize that lands after the read above still
+      // wins.
+      await tx.fileResource.updateMany({
+        where: { id: existing.id, lifecycle: FileResourceLifecycle.PENDING },
+        data: { sourceTaskId: input.sourceTaskId ?? null },
       });
       return { resourceId: existing.id, versionId: version.id };
     }
