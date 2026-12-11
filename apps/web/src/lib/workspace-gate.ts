@@ -32,6 +32,36 @@ export function workspaceAccessFrom({
   };
 }
 
+/**
+ * The organization a session must activate before the app can use it: one
+ * with no active organization and no Personal workspace has no workspace in
+ * scope, and every Core read answers 403. A reload before setup's handoff
+ * leaves a session that way. Null when the session has a workspace.
+ */
+export function organizationToActivate(
+  workspaces: readonly {
+    kind: "personal" | "organization";
+    organizationId?: string | null;
+    preferred?: boolean;
+  }[],
+  activeOrganizationId: string | null,
+): string | null {
+  if (
+    activeOrganizationId !== null ||
+    workspaces.some(({ kind }) => kind === "personal")
+  ) {
+    return null;
+  }
+  // Core's preferred organization first, as a new session would open it.
+  const organizations = workspaces.filter(
+    ({ organizationId }) => organizationId,
+  );
+  return (
+    (organizations.find(({ preferred }) => preferred) ?? organizations[0])
+      ?.organizationId ?? null
+  );
+}
+
 /** Authenticated chrome-free route for users who are not workspace-ready. */
 export const WORKSPACE_GATE_PATH = "/setup";
 

@@ -18,7 +18,7 @@ import { getPendingOrganizationJoinToken } from "@/lib/pending-organization-join
 import { firstAndLastNameFormSchema } from "@/lib/schemas/account";
 import { organizationService } from "@/lib/services/organization.service";
 import { userService } from "@/lib/services/user.service";
-import { isWorkspaceReady } from "@/lib/workspace-gate";
+import { isWorkspaceReady, organizationToActivate } from "@/lib/workspace-gate";
 import {
   isJoinLinkDuplicateOfInvitation,
   pendingInvitesDescriptionKey,
@@ -84,6 +84,11 @@ export default async function WorkspaceGatePage({
   // survives the server-action refresh. The form leaves when the wizard
   // is not open.
   const workspaceReady = !workspaceAccessLoadFailed && isWorkspaceReady(gate);
+  const resumeOrganizationId = workspaceReady
+    ? await readResumeOrganizationId(
+        session.session.activeOrganizationId ?? null,
+      )
+    : null;
 
   const queue =
     workspaceAccessLoadFailed || workspaceReady
@@ -163,6 +168,7 @@ export default async function WorkspaceGatePage({
           initialLastName={initialLastName}
           askName={askName}
           workspaceReady={workspaceReady}
+          resumeOrganizationId={resumeOrganizationId}
           returnUrl={returnUrl}
         />
       </div>
@@ -257,4 +263,23 @@ async function loadWorkspaceGateQueueItems(): Promise<{
   }
 
   return { items, invitationsLoadFailed };
+}
+
+/**
+ * The organization to open for a session with no workspace in scope, so the
+ * gate can finish the handoff a reload interrupted. Same request's cached
+ * Workspaces read; a failure leaves the gate as it was.
+ */
+async function readResumeOrganizationId(
+  activeOrganizationId: string | null,
+): Promise<string | null> {
+  try {
+    const workspaces = await userService.getMyWorkspaces();
+    return workspaces
+      ? organizationToActivate(workspaces.workspaces, activeOrganizationId)
+      : null;
+  } catch (error) {
+    console.error("Failed to read workspaces to resume setup", error);
+    return null;
+  }
 }

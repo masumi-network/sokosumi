@@ -18716,7 +18716,8 @@
       "organizationDescription": "Work with your team.",
       "continue": "Continue",
       "nameUpdateError": "We could not update your name.",
-      "organizationActivateError": "We could not switch you into that organization. You can switch workspaces after you enter.",
+      "organizationActivating": "Opening your organization…",
+      "organizationActivateError": "We could not open your organization. Try again.",
       "personalCreateError": "We could not create your personal workspace.",
       "personalActivateError": "Personal workspace created, but we could not switch you to it. Use the workspace switcher."
     },

@@ -112,7 +112,9 @@ const messages = {
       nameUpdateError: "Name update failed",
       personalCreateError: "Create failed",
       organizationActivateError: "Could not switch into that organization",
+      organizationActivating: "Opening your organization",
     },
+    retry: "Try again",
   },
 };
 
@@ -665,7 +667,7 @@ describe("IdentityOnboardingForm", () => {
     expect(toastErrorMock).not.toHaveBeenCalled();
   });
 
-  it("toasts and still leaves the gate when organization activation fails twice", async () => {
+  it("stays on the gate with a retry when organization activation fails twice", async () => {
     expectConsole(
       "error",
       "Identity onboarding organization activation retry failed",
@@ -684,13 +686,18 @@ describe("IdentityOnboardingForm", () => {
     await user.click(screen.getByTestId("workspace-gate-identity-submit"));
     await user.click(await screen.findByTestId("wizard-complete"));
 
-    await waitFor(() => {
-      expect(activateOrganizationWorkspaceMock).toHaveBeenCalledTimes(2);
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        "Could not switch into that organization",
-      );
-      expect(locationReplaceMock).toHaveBeenCalledWith(SETUP_ASSISTANT_PATH);
-    });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Could not switch into that organization",
+    );
+    expect(activateOrganizationWorkspaceMock).toHaveBeenCalledTimes(2);
+    expect(locationReplaceMock).not.toHaveBeenCalled();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+
+    activateOrganizationWorkspaceMock.mockResolvedValue(undefined);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(locationReplaceMock).toHaveBeenCalledWith(SETUP_ASSISTANT_PATH),
+    );
   });
 
   it("does not create when the name update fails", async () => {

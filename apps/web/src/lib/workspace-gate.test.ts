@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   isTaskFollowReturn,
   isWorkspaceReady,
+  organizationToActivate,
   SETUP_ASSISTANT_PATH,
   setupAssistantConnectPath,
   setupAssistantPath,
@@ -14,6 +15,8 @@ import {
 
 const PERSONAL = { kind: "personal" as const };
 const ORGANIZATION = { kind: "organization" as const };
+const ORG_A = { kind: "organization" as const, organizationId: "org-a" };
+const ORG_B = { kind: "organization" as const, organizationId: "org-b" };
 
 describe("workspace-gate", () => {
   it("exposes the dedicated gate path", () => {
@@ -116,6 +119,31 @@ describe("workspace-gate", () => {
     "sends a request for the app root to the bare gate: %j",
     (requestedPath) => {
       expect(workspaceGatePath(requestedPath)).toBe("/setup");
+    },
+  );
+
+  it.each([
+    [
+      "no workspace in scope: the first organization",
+      null,
+      [ORG_A, ORG_B],
+      "org-a",
+    ],
+    [
+      "Core's preferred organization listed second",
+      null,
+      [ORG_A, { ...ORG_B, preferred: true }],
+      "org-b",
+    ],
+    ["an active organization", "org-b", [ORG_A, ORG_B], null],
+    ["a Personal workspace in scope", null, [PERSONAL, ORG_A], null],
+    ["no organization to open", null, [], null],
+  ] as const)(
+    "picks the organization to activate with %s",
+    (_label, activeOrganizationId, workspaces, expected) => {
+      expect(organizationToActivate(workspaces, activeOrganizationId)).toBe(
+        expected,
+      );
     },
   );
 });
