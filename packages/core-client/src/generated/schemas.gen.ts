@@ -28945,6 +28945,402 @@ export const NewsletterAvailabilitySchema = {
     ]
 } as const;
 
+export const OmiOverviewSchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean',
+            enum: [
+                true
+            ]
+        },
+        webhookPath: {
+            type: 'string'
+        },
+        timezone: {
+            type: 'string'
+        },
+        apiSyncConfigured: {
+            type: 'boolean'
+        },
+        webhookConfigured: {
+            type: 'boolean'
+        },
+        selectedDate: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        days: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/OmiDayEntry'
+            }
+        },
+        dailySummary: {
+            $ref: '#/components/schemas/OmiDailySummary'
+        },
+        snippets: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/OmiSnippet'
+            }
+        },
+        stats: {
+            $ref: '#/components/schemas/OmiStats'
+        },
+        lastSyncedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'enabled',
+        'webhookPath',
+        'timezone',
+        'apiSyncConfigured',
+        'webhookConfigured',
+        'selectedDate',
+        'days',
+        'dailySummary',
+        'snippets',
+        'stats',
+        'lastSyncedAt'
+    ]
+} as const;
+
+export const OmiDayEntrySchema = {
+    type: 'object',
+    properties: {
+        date: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        snippetCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        headline: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'date',
+        'snippetCount',
+        'headline'
+    ]
+} as const;
+
+export const OmiDailySummarySchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        id: {
+            type: 'string'
+        },
+        date: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        headline: {
+            type: 'string'
+        },
+        summary: {
+            type: 'string'
+        },
+        highlights: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        actionItems: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        snippetCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        lastSnippetAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        costUsd: {
+            type: 'number',
+            minimum: 0
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'date',
+        'headline',
+        'summary',
+        'highlights',
+        'actionItems',
+        'snippetCount',
+        'lastSnippetAt',
+        'costUsd',
+        'createdAt',
+        'updatedAt'
+    ]
+} as const;
+
+export const OmiSnippetSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        externalId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        sessionId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        source: {
+            $ref: '#/components/schemas/OmiSnippetSource'
+        },
+        recordedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        durationSeconds: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        audioBlobUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        transcript: {
+            type: 'string'
+        },
+        title: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        summary: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        keyPoints: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        actionItems: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        category: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/OmiSnippetStatus'
+        },
+        error: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        costUsd: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'externalId',
+        'sessionId',
+        'source',
+        'recordedAt',
+        'durationSeconds',
+        'audioBlobUrl',
+        'transcript',
+        'title',
+        'summary',
+        'keyPoints',
+        'actionItems',
+        'category',
+        'status',
+        'error',
+        'costUsd',
+        'createdAt',
+        'updatedAt'
+    ]
+} as const;
+
+export const OmiSnippetSourceSchema = {
+    type: 'string',
+    enum: [
+        'audio_webhook',
+        'transcript_webhook',
+        'memory_webhook',
+        'api_sync'
+    ]
+} as const;
+
+export const OmiSnippetStatusSchema = {
+    type: 'string',
+    enum: [
+        'pending',
+        'transcribed',
+        'summarized',
+        'failed'
+    ]
+} as const;
+
+export const OmiStatsSchema = {
+    type: 'object',
+    properties: {
+        totalSnippets: {
+            type: 'integer',
+            minimum: 0
+        },
+        daySnippets: {
+            type: 'integer',
+            minimum: 0
+        },
+        dayDurationSeconds: {
+            type: 'integer',
+            minimum: 0
+        },
+        dayCostUsd: {
+            type: 'number',
+            minimum: 0
+        },
+        totalCostUsd: {
+            type: 'number',
+            minimum: 0
+        }
+    },
+    required: [
+        'totalSnippets',
+        'daySnippets',
+        'dayDurationSeconds',
+        'dayCostUsd',
+        'totalCostUsd'
+    ]
+} as const;
+
+export const OmiSyncResultSchema = {
+    type: 'object',
+    properties: {
+        fetched: {
+            type: 'integer',
+            minimum: 0
+        },
+        imported: {
+            type: 'integer',
+            minimum: 0
+        },
+        summarized: {
+            type: 'integer',
+            minimum: 0
+        },
+        refreshedDates: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+            }
+        },
+        lastSyncedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        warning: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'fetched',
+        'imported',
+        'summarized',
+        'refreshedDates',
+        'lastSyncedAt',
+        'warning'
+    ]
+} as const;
+
+export const OmiDailySummaryRequestSchema = {
+    type: 'object',
+    properties: {
+        date: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        }
+    },
+    required: [
+        'date'
+    ]
+} as const;
+
 export const CreditsResponseExtraSchema = {
     type: 'object',
     properties: {
@@ -40482,6 +40878,7 @@ export const MarketingStrategySchema = {
                                             'founder_pov',
                                             'relatable_hook',
                                             'walkthrough',
+                                            'industry_humor',
                                             'trend_adapted'
                                         ]
                                     },
@@ -41675,6 +42072,7 @@ export const MarketingStrategySchema = {
                                                     'founder_pov',
                                                     'relatable_hook',
                                                     'walkthrough',
+                                                    'industry_humor',
                                                     'trend_adapted'
                                                 ]
                                             },
@@ -43314,6 +43712,7 @@ export const MarketingStrategyRequestSchema = {
                                     'founder_pov',
                                     'relatable_hook',
                                     'walkthrough',
+                                    'industry_humor',
                                     'trend_adapted'
                                 ]
                             },
@@ -44507,6 +44906,7 @@ export const MarketingStrategyRequestSchema = {
                                             'founder_pov',
                                             'relatable_hook',
                                             'walkthrough',
+                                            'industry_humor',
                                             'trend_adapted'
                                         ]
                                     },
@@ -69772,6 +70172,7 @@ export const CmoPlanSchema = {
                             'founder_pov',
                             'relatable_hook',
                             'walkthrough',
+                            'industry_humor',
                             'trend_adapted'
                         ]
                     },
@@ -70965,6 +71366,7 @@ export const CmoPlanSchema = {
                                     'founder_pov',
                                     'relatable_hook',
                                     'walkthrough',
+                                    'industry_humor',
                                     'trend_adapted'
                                 ]
                             },
@@ -88940,6 +89342,35 @@ export const CreateVendorLogoUploadRequestSchema = {
         'filename',
         'contentType',
         'size'
+    ]
+} as const;
+
+export const OmiWebhookResponseSchema = {
+    type: 'object',
+    properties: {
+        received: {
+            type: 'boolean'
+        },
+        kind: {
+            type: 'string',
+            enum: [
+                'audio',
+                'transcript',
+                'memory',
+                'ignored'
+            ]
+        },
+        snippetId: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'received',
+        'kind',
+        'snippetId'
     ]
 } as const;
 

@@ -471,6 +471,7 @@ export {
   OAUTH_SCOPE_OFFLINE_ACCESS,
   OAUTH_SCOPE_OPENID,
 } from "./oauth-scopes.js";
+export { isOmiBetaUserEmail, OMI_BETA_ALLOWED_EMAIL } from "./omi.js";
 export {
   FREE_SUBSCRIPTION_MONTHLY_CREDITS,
   type OrganizationBillingPlanName,
