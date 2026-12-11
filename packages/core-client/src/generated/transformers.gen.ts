@@ -3017,7 +3017,9 @@ const omiSnippetSchemaResponseTransformer = (data: any) => {
 };
 
 const omiOverviewSchemaResponseTransformer = (data: any) => {
-    data.dailySummary = omiDailySummarySchemaResponseTransformer(data.dailySummary);
+    if (data.dailySummary) {
+        data.dailySummary = omiDailySummarySchemaResponseTransformer(data.dailySummary);
+    }
     data.snippets = data.snippets.map((item: any) => omiSnippetSchemaResponseTransformer(item));
     if (data.lastSyncedAt) {
         data.lastSyncedAt = new Date(data.lastSyncedAt);
@@ -3043,7 +3045,9 @@ export const postOmiSyncResponseTransformer = async (data: any): Promise<PostOmi
 };
 
 export const postOmiDailySummaryResponseTransformer = async (data: any): Promise<PostOmiDailySummaryResponse> => {
-    data.data = omiDailySummarySchemaResponseTransformer(data.data);
+    if (data.data) {
+        data.data = omiDailySummarySchemaResponseTransformer(data.data);
+    }
     data.meta.timestamp = new Date(data.meta.timestamp);
     return data;
 };

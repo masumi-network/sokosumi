@@ -7794,7 +7794,7 @@ export type OmiOverview = {
     webhookConfigured: boolean;
     selectedDate: string;
     days: Array<OmiDayEntry>;
-    dailySummary: OmiDailySummary;
+    dailySummary: OmiDailySummary | null;
     snippets: Array<OmiSnippet>;
     stats: OmiStats;
     lastSyncedAt: Date | null;
@@ -7818,7 +7818,7 @@ export type OmiDailySummary = {
     costUsd: number;
     createdAt: Date;
     updatedAt: Date;
-} | null;
+};
 
 export type OmiSnippet = {
     id: string;
@@ -61892,7 +61892,7 @@ export type PostOmiDailySummaryResponses = {
      * Daily summary regenerated
      */
     200: {
-        data: OmiDailySummary;
+        data: OmiDailySummary | null;
         meta: {
             timestamp: Date;
             requestId: string;
