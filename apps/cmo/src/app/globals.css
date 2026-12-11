@@ -71,10 +71,12 @@
   /* A strip: the black band that crosses a page. It inverts in dark. */
   --strip: light-dark(#000000, #ffffff);
   --strip-foreground: light-dark(#ffffff, #000000);
-  /* Cuso's avatar circle stays light in both themes so his outline reads. */
+  /* Cuso's light badge disc where black ink stays on light ground (owner initial, approval badge). */
   --stage: #f5f5f5;
-  /* Animated Cuso sits open on a light canvas and on his light disc in dark mode. */
-  --cuso-stage: light-dark(transparent, #f5f5f5);
+  /* Animated Cuso sits open on every canvas; dark canvases give him a crisp white rim. */
+  --cuso-stage: transparent;
+  --cuso-rim: light-dark(transparent, rgb(255 255 255 / 0.94));
+  --cuso-aura: light-dark(transparent, rgb(255 81 255 / 0.22));
   /* Headings: Dela Gothic One, pulled tight. */
   --tracking-heading: -0.03em;
   /* 6px on buttons, fields and cards; 4px on a checkbox. No pill shapes. */
@@ -850,7 +852,43 @@ a.button {
   border: 0;
 }
 
-/* ── Shared marks: Cuso's avatar and status discs ── */
+/* ── Shared marks: Cuso's picture, avatar, video stage, and status discs ── */
+.cuso-picture {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+}
+
+.cuso-picture img {
+  grid-area: 1 / 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.cuso-picture .cuso-art-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .cuso-picture .cuso-art-light {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .cuso-picture .cuso-art-dark {
+    display: block;
+  }
+}
+
+:root[data-theme="dark"] .cuso-picture .cuso-art-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .cuso-picture .cuso-art-dark {
+  display: block;
+}
+
 .cuso-avatar {
   display: inline-grid;
   flex: none;
@@ -858,7 +896,7 @@ a.button {
   padding: 4px;
   border: var(--line-width) solid var(--line);
   border-radius: 50%;
-  background: var(--stage);
+  background: var(--surface);
 }
 
 /* His profile picture: the face on Iris, round wherever it shows. */
@@ -871,20 +909,19 @@ a.button {
 }
 
 /* Smaller than the circle, so the drawing's corners stay inside it. */
-.cuso-avatar img {
+.cuso-avatar .cuso-picture {
   width: 84%;
   height: 84%;
-  object-fit: contain;
 }
 
-/* Animated transparent Cuso stage: open on light, soft rounded pool in dark mode. */
+/* Animated transparent Cuso stage: open on both light and dark canvases. */
 .cuso-video-stage {
   position: relative;
   display: inline-grid;
   flex: none;
   place-items: center;
-  overflow: hidden;
-  padding: 10px;
+  overflow: visible;
+  padding: 6px;
   border-radius: var(--radius);
   background: var(--cuso-stage);
 }
@@ -896,21 +933,67 @@ a.button {
   background: var(--cuso-stage);
 }
 
-.cuso-video {
+.cuso-video,
+.cuso-video-fallback {
+  grid-area: 1 / 1;
   display: block;
   min-width: 0;
   min-height: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
+  object-position: 50% 100%;
   pointer-events: none;
+  transform-origin: 50% 94%;
+}
+
+.cuso-video {
+  opacity: 0;
+  transition: opacity 140ms ease;
+  filter: drop-shadow(0 0 1.5px var(--cuso-rim))
+    drop-shadow(0 6px 14px var(--cuso-aura));
 }
 
 .cuso-video-fallback {
-  display: none;
-  width: 84%;
-  height: 84%;
-  object-fit: contain;
+  width: 96%;
+  height: 96%;
+  opacity: 1;
+  transition: opacity 140ms ease;
+}
+
+.cuso-video-fallback img {
+  object-position: 50% 100%;
+}
+
+.cuso-video-stage[data-playing] .cuso-video {
+  opacity: 1;
+}
+
+.cuso-video-stage[data-playing] .cuso-video-fallback {
+  opacity: 0;
+}
+
+/* Normalize body proportions across tall-prop clips (idea, correct, think, watch). */
+.cuso-video-stage[data-clip="idea"] .cuso-video,
+.cuso-video-stage[data-clip="idea"] .cuso-video-fallback {
+  transform: scale(1.06);
+}
+
+.cuso-video-stage[data-clip="think"] .cuso-video,
+.cuso-video-stage[data-clip="think"] .cuso-video-fallback,
+.cuso-video-stage[data-clip="confused"] .cuso-video,
+.cuso-video-stage[data-clip="confused"] .cuso-video-fallback {
+  transform: scale(1.04);
+}
+
+.cuso-video-stage[data-clip="watch"] .cuso-video,
+.cuso-video-stage[data-clip="watch"] .cuso-video-fallback {
+  transform: scale(1.1);
+}
+
+.cuso-video-stage[data-clip="correct"] .cuso-video,
+.cuso-video-stage[data-clip="correct"] .cuso-video-fallback {
+  transform: scale(1.08);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -919,7 +1002,8 @@ a.button {
   }
 
   .cuso-video-fallback {
-    display: block;
+    display: inline-grid;
+    opacity: 1;
   }
 }
 
@@ -1492,7 +1576,8 @@ button.cuso-says:focus-visible {
   background: var(--ok);
 }
 
-.cuso-status[data-pose="needs-you"] .cuso-dot {
+.cuso-status[data-pose="needs-you"] .cuso-dot,
+.cuso-status[data-alarm] .cuso-dot {
   background: var(--warn);
 }
 
@@ -1522,134 +1607,119 @@ button.cuso-says:focus-visible {
 }
 
 /*
- * His spotlight: a light pool on the stage's floor, up to 240px wide,
- * centred under the pill, and a soft beam falling on it from the top of the
- * stage. He stands in the pool, the drawing's feet on its middle line. Sizes
- * are percentages of the stage, not a container query: Chrome re-runs a size
- * query on every page change.
+ * Landing-page Cuso on the sidebar's Iris stage. Sizes are percentages of the
+ * stage, never a container query, so page changes do not reset layout queries.
  */
 .cuso-figure {
   position: absolute;
-  bottom: max(10px, calc((100% - 60px - min(240px, 100% - 88px)) / 2));
+  bottom: 6px;
   left: 50%;
-  height: min(240px, calc(100% - 88px));
-  aspect-ratio: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: calc(100% - 20px);
+  max-width: 260px;
+  height: min(260px, calc(100% - 76px));
   pointer-events: none;
   translate: -50% 0;
 }
 
-/*
- * His wall: a flat set behind him, one inline drawing in his figure's box,
- * so it grows, fades and hides with him.
- * Fills are the light `--stage`, lines the constant ink: his black line keeps
- * a light ground in both themes. No line weight but 2, no blur, no gradient.
- */
-.cuso-scenery {
-  position: absolute;
-  bottom: 0;
-  left: -20.83%;
-  width: 141.67%;
-  height: 100%;
-  overflow: visible;
-}
-
-.cuso-scenery :where(path, rect, circle) {
-  fill: none;
-}
-
-.cuso-scenery .ce-ink {
-  stroke: var(--primary-foreground);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.cuso-scenery .ce-paper {
-  fill: var(--stage);
-}
-
-.cuso-scenery .ce-wall {
-  fill: var(--stage);
-  opacity: 0.55;
-}
-
-.cuso-scenery .ce-ok {
-  fill: var(--ok);
-}
-
-.cuso-scenery .ce-warn {
-  fill: var(--warn);
-}
-
-.cuso-scenery .ce-pin {
-  fill: var(--primary-foreground);
-}
-
-/* The pool: his black line needs a light ground in both themes. */
-.cuso-ground {
-  position: absolute;
-  bottom: -6%;
-  left: 8%;
-  width: 84%;
-  height: 18%;
-  border-radius: 50%;
-  background: var(--stage);
-}
-
-/* The beam, behind the pool, from the stage's top (the stage clips it). */
-.cuso-ground::before {
-  position: absolute;
-  z-index: -1;
-  right: 0;
-  bottom: 50%;
-  left: 0;
-  height: 1200%;
-  background: var(--stage);
-  content: "";
-  opacity: 0.32;
-  clip-path: polygon(36% 0, 64% 0, 100% 100%, 0 100%);
-}
-
-.cuso-poses {
-  position: absolute;
-  inset: 0;
-  transform-origin: 50% 97%;
-}
-
-/* The dark spot under his feet; the rig shrinks it as he hops. */
-.cuso-shadow {
-  position: absolute;
-  bottom: 1%;
-  left: 23%;
-  width: 54%;
-  height: 4.4%;
-  border-radius: 50%;
-  background: var(--primary-foreground);
-}
-
-/* His animated drawing (`cuso-rig.ts`): feet at 97% of the box. */
-.cuso-rig {
-  position: absolute;
-  inset: 0;
+.cuso-figure-hop,
+.cuso-figure-stage {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
   width: 100%;
   height: 100%;
-  overflow: visible;
-  transform-origin: 50% 97%;
+  transform-origin: 50% 94%;
 }
 
-/* Until the rig is live, or with motion off: the still of his pose, its own shadow drawn in. */
-.cuso-still {
-  position: absolute;
-  bottom: -4%;
-  left: 50%;
-  width: auto;
-  height: 98%;
-  translate: -50% 0;
+.cuso-stage-video {
+  width: 100%;
+  height: 100%;
+  padding: 0;
 }
 
-.cuso-figure:not([data-live]) .cuso-shadow,
-.cuso-figure[data-live] .cuso-still {
+/* On Iris itself, Cuso's crisp black ink reads directly in both light and dark. */
+.cuso-status .cuso-video {
+  filter: none;
+}
+
+:root[data-theme="dark"] .cuso-status .cuso-picture .cuso-art-dark,
+:root:not([data-theme="light"]) .cuso-status .cuso-picture .cuso-art-dark,
+.cuso-status .cuso-picture .cuso-art-dark {
   display: none;
+}
+
+:root[data-theme="dark"] .cuso-status .cuso-picture .cuso-art-light,
+:root:not([data-theme="light"]) .cuso-status .cuso-picture .cuso-art-light,
+.cuso-status .cuso-picture .cuso-art-light {
+  display: block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cuso-figure-hop[data-hop] {
+    animation: cuso-hero-hop 540ms cubic-bezier(0.34, 1.5, 0.64, 1);
+  }
+
+  .cuso-figure[data-moving] .cuso-figure-stage {
+    animation: cuso-walk-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .cuso-figure:not([data-moving]) .cuso-figure-stage {
+    animation: cuso-pose-settle 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes cuso-walk-in {
+  from {
+    opacity: 0.7;
+    transform: translateX(-20%);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes cuso-pose-settle {
+  0% {
+    opacity: 0.85;
+    transform: translateY(6px) scale(0.96, 1.04);
+  }
+
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.01, 0.99);
+  }
+
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes cuso-hero-hop {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+
+  14% {
+    transform: translateY(3px) scale(1.06, 0.93);
+  }
+
+  46% {
+    transform: translateY(-22px) scale(0.96, 1.05);
+  }
+
+  76% {
+    transform: translateY(2px) scale(1.03, 0.96);
+  }
+
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
 }
 
 /* A short window has no room for him: the pill stays. */
@@ -1685,19 +1755,30 @@ button.cuso-says:focus-visible {
   --column: 880px;
 }
 
-/* Turning the page: the old one is gone before the new one rises in, so two
-   pages never show through each other, and a press still answers at once.
-   Only the main column takes part. */
+/* Turning the page: the old one is nearly gone before the new one rises in,
+   so two pages barely show through each other, and a press still answers at
+   once. Only the main column takes part. */
 .main::view-transition-group(*) {
-  animation-duration: 380ms;
+  animation-duration: 240ms;
 }
 
 .main::view-transition-old(root) {
-  animation: page-out 100ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: page-out 90ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 
 .main::view-transition-new(root) {
-  animation: page-in 280ms cubic-bezier(0.3, 0, 0.2, 1) 100ms both;
+  animation: page-in 220ms cubic-bezier(0.2, 0, 0, 1) 30ms both;
+}
+
+/* A turn pressed while one still plays: the half-faded page leaves at once
+   rather than snapping back to full first, which read as a flicker. */
+.main[data-turn-again]::view-transition-old(root) {
+  animation: none;
+  opacity: 0;
+}
+
+.main[data-turn-again]::view-transition-new(root) {
+  animation-delay: 0ms;
 }
 
 @keyframes page-out {
@@ -1709,7 +1790,7 @@ button.cuso-says:focus-visible {
 @keyframes page-in {
   from {
     opacity: 0;
-    translate: 0 14px;
+    translate: 0 6px;
   }
 }
 
@@ -4568,6 +4649,42 @@ button.cal-card.cal-placeholder:hover {
   opacity: 0.72;
 }
 
+.cal-placeholder-lines {
+  display: grid;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.cal-placeholder-lines span {
+  height: 8px;
+  border-radius: var(--radius-mark);
+  background: var(--border);
+  opacity: 0.7;
+}
+
+.cal-placeholder-lines span:nth-child(2) {
+  width: 86%;
+}
+
+.cal-placeholder-lines span:last-child {
+  width: 58%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cal-placeholder-lines span {
+    animation: cal-placeholder-pulse 2.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes cal-placeholder-pulse {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 0.85;
+  }
+}
+
 .cal-placeholder-cue {
   margin-top: auto;
   padding-top: 4px;
@@ -5290,6 +5407,104 @@ button.cal-card.cal-placeholder:hover {
   font-weight: 600;
 }
 
+.month-upcoming-note {
+  margin: 0;
+}
+
+.today-autopilot {
+  display: grid;
+  gap: 12px;
+  padding: 20px 24px;
+}
+
+.today-autopilot .today-section-head {
+  align-items: flex-start;
+}
+
+.today-autopilot .today-section-head .note {
+  margin: 2px 0 0;
+}
+
+.today-autopilot-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-autopilot-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: none;
+  padding: 12px 0;
+  border-top: var(--line-width) solid var(--border);
+}
+
+.today-autopilot-row:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+
+.today-autopilot-row:last-child {
+  padding-bottom: 0;
+}
+
+.today-autopilot-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.today-autopilot-body {
+  display: grid;
+  flex: 1 1 0;
+  gap: 4px;
+}
+
+.today-autopilot-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.today-autopilot-top b {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.today-autopilot-meta {
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.cal-horizon-note {
+  margin: 0 0 12px;
+}
+
+.cal-daily-tag {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 1px 6px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius-mark);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
 /* A short laptop screen: tighter, so what needs the owner stays in view. */
 @media (min-width: 861px) and (max-height: 820px) {
   .page-today {
@@ -5511,6 +5726,43 @@ button.cal-card.cal-placeholder:hover {
   white-space: nowrap;
 }
 
+.cmts[data-expanded] .cmts-said,
+.cmts[data-expanded] .cmts-reply {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.cmts-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+}
+
+.cmts-time {
+  margin-left: auto;
+}
+
+.cmts-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.cmts-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.cmts-empty {
+  padding: 14px 16px;
+}
+
 .cmts-reply {
   color: var(--muted);
 }
@@ -5520,13 +5772,13 @@ button.cal-card.cal-placeholder:hover {
   font-weight: 600;
 }
 
-.today-cmts .today-section-head .note {
+.today-cmts .today-section-head .note:last-child {
   margin-left: auto;
 }
 
-/* A short laptop screen keeps two, so what needs the owner stays in view. */
+/* A short laptop screen keeps two while collapsed, so what needs the owner stays in view. */
 @media (min-width: 861px) and (max-height: 820px) {
-  .cmts-row:nth-child(n + 3) {
+  .cmts:not([data-expanded]) .cmts-row:nth-child(n + 3) {
     display: none;
   }
 }
@@ -6347,11 +6599,26 @@ button.week-more {
   flex: none;
   width: 48px;
   height: 48px;
-  padding: 4px 3px 0;
+  padding: 5px 4px 2px;
   border: var(--line-width) solid var(--line);
   border-radius: 50%;
   background: var(--stage);
-  object-fit: contain;
+}
+
+/* Inside the bright badge circle, keep Cuso's crisp black ink in both themes. */
+:root[data-theme="dark"] .draft-done-cuso .cuso-art-dark,
+:root:not([data-theme="light"]) .draft-done-cuso .cuso-art-dark,
+.draft-done-cuso .cuso-art-dark {
+  display: none;
+}
+
+:root[data-theme="dark"] .draft-done-cuso .cuso-art-light,
+:root:not([data-theme="light"]) .draft-done-cuso .cuso-art-light,
+.draft-done-cuso .cuso-art-light {
+  display: block;
+}
+
+.draft-done-cuso img {
   object-position: 50% 100%;
 }
 
@@ -6661,11 +6928,97 @@ button.week-more {
   padding-left: 1.1em;
 }
 
-/* In-app referral share button and dialog. */
+/* Sidebar bottom CTAs (Connect your own agent + Referral share). */
+.side-ctas {
+  display: grid;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+.side-mcp-cta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    transform 140ms ease;
+}
+
+.side-mcp-cta:hover {
+  background: var(--surface);
+  transform: translateY(-1px);
+}
+
+.side-mcp-cta-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.side-mcp-cta-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.side-mcp-cta-sub {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+
+.side-mcp-cta-arrow {
+  flex: none;
+  color: var(--muted);
+}
+
 .side-share {
-  margin-top: 12px;
   width: 100%;
   justify-content: center;
+}
+
+.mcp-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 41;
+  display: grid;
+  gap: 14px;
+  width: min(620px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  padding: 24px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  transform: translate(-50%, -50%);
+}
+
+.mcp-dialog-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  line-height: 1.15;
+  font-weight: 400;
+  letter-spacing: var(--tracking-heading);
+}
+
+.mcp-embedded {
+  display: grid;
+  gap: 12px;
 }
 
 .phonebar-share {

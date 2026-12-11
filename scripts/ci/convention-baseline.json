@@ -1,0 +1,151 @@
+{
+  "lint/plugin/no-double-cast": {
+    "apps/cmo/src/components/share/shared-strategy-view.tsx": ["return {"],
+    "apps/core/src/lib/db/network-scope.ts": [
+      "return tx as unknown as NetworkDb;"
+    ],
+    "apps/core/src/lib/evals/ably-stand-in.ts": ["return {"],
+    "apps/core/src/lib/evals/outbound-guard.ts": [
+      "const httpRequest = http.request as unknown as Send;",
+      "const request = module.request as unknown as Send;",
+      "module.get = ((...args: unknown[]) => {",
+      "module.request = wrapped as unknown as typeof module.request;"
+    ],
+    "apps/core/src/lib/files/search-session.ts": [
+      "entries: record.entries as unknown as WindowEntry[],"
+    ],
+    "apps/core/src/lib/image-studio/blob-store.ts": ["return {"],
+    "apps/core/src/lib/image-studio/fal-client.ts": [
+      "body: options.bytes as unknown as BodyInit,"
+    ],
+    "apps/core/src/routes/v1/chats/rooms/[id]/stream/post.ts": [
+      "providerOptions: {"
+    ],
+    "apps/core/src/services/chat-room-coworker-dispatch.service.ts": [
+      "providerOptions: {"
+    ],
+    "apps/core/src/services/contact-bulk.service.ts": [
+      "for (const row of before as unknown as Record<string, unknown>[]) {"
+    ],
+    "apps/core/src/services/image-studio-jobs.service.ts": [
+      "framed as unknown as Buffer,",
+      "page as unknown as Buffer,",
+      "voice.bytes as unknown as Buffer,"
+    ],
+    "apps/core/src/services/job-refund.ts": [
+      "tx: tx as unknown as Prisma.TransactionClient,"
+    ],
+    "apps/core/src/services/project-seo-audit-recheck-run.ts": [
+      "pairs: item.pairs as unknown as RecheckPair[],"
+    ],
+    "apps/core/src/services/soko-bot-runtime/cmo-read-calendar.ts": [
+      "const source = entry as unknown as Record<string, unknown>;",
+      "return entry as unknown as Record<string, unknown>;"
+    ],
+    "apps/core/src/services/soko-bot-runtime/cmo-strategy-step.ts": [
+      "const end = matched.data as unknown as StepEnd;",
+      "return mine ? (mine.data as unknown as StepEnd) : null;"
+    ],
+    "apps/core/src/services/soko-bot-runtime/execution.ts": [
+      "commit(tx as unknown as typeof prisma),"
+    ],
+    "apps/core/src/services/task-payment-claim.service.ts": [
+      "(prisma as unknown as NetworkDb)",
+      "(tx) => work(tx as unknown as Prisma.TransactionClient),",
+      "return work(tx as unknown as Prisma.TransactionClient);"
+    ],
+    "apps/core/src/services/task-x402-payment.refund.ts": [
+      "tx: tx as unknown as Prisma.TransactionClient,"
+    ],
+    "apps/core/src/test-fixtures/task-schedule.ts": [
+      "return next as unknown as TaskSchedule;",
+      "{"
+    ],
+    "apps/web/src/app/(app)/contacts/components/contacts-map.tsx": [
+      "const coarse = countries as unknown as Topology;",
+      "outlineOf(module.default as unknown as Topology),"
+    ],
+    "apps/web/src/app/(app)/documents/[id]/_lib/private-cached-document.ts": [
+      "text: content.data as unknown as string,"
+    ],
+    "apps/web/src/app/(app)/personal-assistant/components/proactive-settings.client.tsx": [
+      "const intl = Intl as unknown as {"
+    ],
+    "apps/web/src/app/(app)/projects/components/image-studio/studio-fixtures.ts": [
+      "export const TEST_LABELS = new Proxy("
+    ],
+    "apps/web/src/app/(app)/projects/components/image-studio/studio-lightbox.tsx": [
+      "<span>{formatDate(asset.createdAt as unknown as string)}</span>"
+    ],
+    "apps/web/src/app/(app)/projects/components/image-studio/use-studio-state.ts": [
+      "before: new Date(cursor.createdAt as unknown as string).toISOString(),",
+      "new Date(startedAt as unknown as string).getTime()"
+    ],
+    "apps/web/src/app/(auth)/components/form/form-fields.tsx": [
+      "name={formDataItem.name as unknown as Path<T>}"
+    ],
+    "apps/web/src/app/api/export/docx/route.ts": [
+      "new ImageRun({",
+      "new ImageRun({",
+      "{"
+    ],
+    "apps/web/src/components/organizations/organization-information/form-fields.tsx": [
+      "name={formDataItem.name as unknown as Path<T>}"
+    ],
+    "apps/web/src/components/organizations/organization-member-invite/form-fields.tsx": [
+      "name={formDataItem.name as unknown as Path<T>}"
+    ],
+    "apps/web/src/lib/services/image-studio.service.ts": [
+      "query as unknown as {"
+    ],
+    "packages/utils/src/test-console.ts": [
+      "const spy = vi.fn((...args: unknown[]) =>",
+      "const state = {",
+      "state.current[method] = spy as unknown as ConsoleFn;",
+      "state.watching.add(spy as unknown as ConsoleFn);",
+      "state.watching.delete(spy as unknown as ConsoleFn);"
+    ]
+  },
+  "lint/style/noEnum": {
+    "apps/web/src/components/members-table/invitation-actions-modal-context.tsx": [
+      "export enum InvitationAction {"
+    ],
+    "apps/web/src/components/members-table/member-actions-modal-context.tsx": [
+      "export enum MemberAction {"
+    ],
+    "apps/web/src/lib/actions/errors/error-codes/auth.ts": [
+      "export enum AuthErrorCode {"
+    ],
+    "apps/web/src/lib/actions/errors/error-codes/common.ts": [
+      "export enum CommonErrorCode {"
+    ],
+    "apps/web/src/lib/actions/errors/error-codes/credits.ts": [
+      "export enum CreditsErrorCode {"
+    ],
+    "apps/web/src/lib/actions/errors/error-codes/job.ts": [
+      "export enum JobErrorCode {"
+    ],
+    "apps/web/src/lib/actions/errors/error-codes/organization.ts": [
+      "export enum OrganizationErrorCode {"
+    ],
+    "apps/web/src/lib/actions/errors/error-codes/workspace-gate.ts": [
+      "export enum WorkspaceGateErrorCode {"
+    ],
+    "apps/web/src/lib/auth/types.ts": ["export enum AccountProvider {"],
+    "apps/web/src/lib/services/organization.service.ts": [
+      "export enum PendingInvitationErrorCode {"
+    ]
+  },
+  "reexports": {
+    "apps/core/src/lib/db/network-scope.ts": 1,
+    "apps/core/src/services/cmo-month-slots.ts": 1,
+    "apps/web/src/app/(app)/tasks/components/task-detail-api-types.ts": 1,
+    "apps/web/src/components/members-table/types.ts": 1,
+    "apps/web/src/lib/ably/chat-membership-revoked-event.ts": 1,
+    "apps/web/src/lib/bot-avatar/load.ts": 1,
+    "apps/web/src/lib/services/admin-matched-channels.service.ts": 7,
+    "apps/web/src/lib/services/enterprise-contract-summary.service.ts": 1,
+    "apps/web/src/lib/services/history.service.ts": 1,
+    "packages/soko-bot/src/versions/cmo-video-shapes-skill.ts": 1
+  }
+}

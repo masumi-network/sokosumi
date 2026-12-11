@@ -1,5 +1,10 @@
 import { convertCentsToCredits, convertCreditsToCents } from "@sokosumi/utils";
-import { x402EnabledFor } from "@/lib/agent-catalog/bot-x402";
+import { getEnv } from "@/config/env";
+import {
+  type BotX402PersonLookup,
+  x402EnabledFor,
+  x402PersonLookups,
+} from "@/lib/agent-catalog/bot-x402";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
@@ -30,6 +35,8 @@ import {
 /** A retried research call within this window does not pay again. */
 const RESEARCH_RETRY_MS = 10 * 60 * 1_000;
 const SUMMARY_CHARS = 1_500;
+/** Person-lookup resources handed to the bot, so it can pay one right away. */
+const LOOKUPS_SHOWN = 3;
 
 export interface PersonResearch {
   profile: {
@@ -55,8 +62,11 @@ export interface PersonResearch {
       }
     | { skipped: string };
   creditsSpent: number;
-  /** The one paid x402 call this research may still make, if any. */
-  x402: { maxCredits: number } | null;
+  /**
+   * The one paid x402 call this research may still make, if any, with the
+   * person-lookup resources it can pay without searching the catalog first.
+   */
+  x402: { maxCredits: number; resources: BotX402PersonLookup[] } | null;
 }
 
 /**
@@ -73,6 +83,8 @@ export async function researchPersonForOwner(
     now?: Date;
     search?: GuestWebSearch;
     deps?: PeopleSearchDeps;
+    /** False when the turn cannot pay: no x402 offer then. */
+    x402?: boolean;
   } = {},
 ): Promise<PersonResearch> {
   const now = options.now ?? new Date();
@@ -158,7 +170,24 @@ export async function researchPersonForOwner(
     }),
   ]);
   const known = familiarity.get(contactId);
-  const left = Math.floor(convertCentsToCredits(budget - spent));
+  // A question turn's x402 call has its own ceiling: never offer more.
+  const left = Math.min(
+    Math.floor(convertCentsToCredits(budget - spent)),
+    getEnv().SOKO_BOT_UNATTENDED_MAX_HIRE_CREDITS,
+  );
+  const x402 =
+    options.x402 !== false &&
+    left > 0 &&
+    priorX402.jobs === 0 &&
+    (await x402EnabledFor(actor.workspaceId))
+      ? {
+          maxCredits: left,
+          resources: await x402PersonLookups(
+            createNetworkScope("mainnet"),
+            LOOKUPS_SHOWN,
+          ),
+        }
+      : null;
   return {
     profile: {
       ...contact,
@@ -173,11 +202,6 @@ export async function researchPersonForOwner(
     enrich,
     web,
     creditsSpent: convertCentsToCredits(spent - prior),
-    x402:
-      left > 0 &&
-      priorX402.jobs === 0 &&
-      (await x402EnabledFor(actor.workspaceId))
-        ? { maxCredits: left }
-        : null,
+    x402,
   };
 }

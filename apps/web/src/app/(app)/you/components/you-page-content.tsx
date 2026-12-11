@@ -1,4 +1,4 @@
-import { hasAdminRole } from "@sokosumi/utils";
+import { hasAdminRole, isOmiBetaUserEmail } from "@sokosumi/utils";
 import { getTranslations } from "next-intl/server";
 import {
   getCachedMyCredits,
@@ -68,6 +68,7 @@ export async function YouPageContent() {
         showDeveloperVendors,
       }}
       newsletterEnabled={newsletterEnabled}
+      omiBetaEnabled={isOmiBetaUserEmail(session.user.email)}
     />
   );
 }

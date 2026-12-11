@@ -57,18 +57,6 @@ export function seoResearchRows(
   );
 }
 
-/** The Pages card shows: a lone primary page is the header's URL, so the card would only repeat it. */
-function seoPagesCardShown(data: ProjectSeoWorkspace) {
-  const [only] = data.pages;
-  return !(
-    data.pages.length === 1 &&
-    data.scope.pageIds[0] === only.id &&
-    only.relationship === "primary" &&
-    (!only.label || only.label === only.url) &&
-    !(data.scope.from || data.scope.to)
-  );
-}
-
 /** The sub tabs of Advanced that have data, and what their sections read. A sub tab without data is left out. */
 export function seoAdvanced(
   data: ProjectSeoWorkspace,
@@ -99,7 +87,6 @@ export function seoAdvanced(
       research.has("console"),
     pages:
       hasBriefPriorities ||
-      seoPagesCardShown(data) ||
       actionablePageDetails(overview.diagnostics).length > 0 ||
       data.observations.some((row) => !onTimeline.has(row.id)) ||
       Boolean(seoSummary(data).tests) ||

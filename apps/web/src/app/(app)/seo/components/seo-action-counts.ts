@@ -22,10 +22,7 @@ import {
   seoPlanStepLever,
   seoStepLeverMap,
 } from "./seo-plan-message-model";
-import {
-  type SeoReviewDismissals,
-  seoReviewDismissals,
-} from "./seo-review-dismissals";
+import { type SeoReviewDismissals } from "./seo-review-dismissals";
 import {
   type SeoEvidenceAction,
   seoWorklistEvidence,
@@ -253,7 +250,7 @@ export function useSeoFixesQueue(
     data: model.data,
     report,
     result,
-    dismissals: model.reviewDismissals ?? seoReviewDismissals(model.data),
+    dismissals: model.reviewDismissals,
     pageScoped: Boolean(model.filters.pageId || model.filters.scopeId),
   };
   const queue = seoFixesQueue({ ...input, focus });

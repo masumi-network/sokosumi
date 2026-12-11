@@ -16,6 +16,7 @@ import { GoogleSheetBar } from "@/app/drive/components/google-sheet-bar";
 import { MarkdownDownloadMenu } from "@/app/drive/components/markdown-download-menu";
 import { TableCreateDialog } from "@/app/drive/tables/table-create-dialog";
 import { CapTableFileView } from "@/components/cap-table/cap-table-view";
+import { RecordOpen } from "@/components/record-open";
 import { SpreadsheetFileView } from "@/components/spreadsheet/spreadsheet-view";
 import { TeamFileView } from "@/components/team/team-view";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,7 @@ import {
 import { DocumentViewer } from "@/components/ui/document-viewer";
 import { FileTypeIcon } from "@/components/ui/file-icon";
 import { ImageViewer } from "@/components/ui/image-viewer";
+import { useSession } from "@/lib/auth/auth.client";
 import { isCapTableFileName } from "@/lib/cap-table-file";
 import { spreadsheetKind } from "@/lib/spreadsheet-file";
 import { isTeamFileName } from "@/lib/team-file";
@@ -59,19 +61,38 @@ export interface DriveFileViewerFile {
   pathname?: string | null;
 }
 
-export function DriveFileViewer({
-  file,
-  store,
-  onClose,
-}: {
+interface DriveFileViewerProps {
   /** The file to show, or null when the viewer is closed. */
   file: DriveFileViewerFile | null;
   store: FileStore;
   onClose: () => void;
-}) {
+}
+
+export function DriveFileViewer({ file, ...props }: DriveFileViewerProps) {
+  const { data: session } = useSession();
+  if (!file) return null;
+  return (
+    <>
+      {/* Files opens most files here, not on their own page, so Home's
+          list of what the reader opened has to hear about them here. */}
+      <RecordOpen
+        kind="file"
+        id={file.id}
+        userId={session?.user.id}
+        organizationId={session?.session.activeOrganizationId ?? null}
+      />
+      <DriveFileViewerContent file={file} {...props} />
+    </>
+  );
+}
+
+function DriveFileViewerContent({
+  file,
+  store,
+  onClose,
+}: DriveFileViewerProps & { file: DriveFileViewerFile }) {
   // A refreshed Google Sheet rewrites the bytes at the same address.
   const [version, setVersion] = useState(0);
-  if (!file) return null;
 
   const url = contentUrl({ resourceId: file.id, store });
   const type = effectiveType(file.mimeType, file.displayName);

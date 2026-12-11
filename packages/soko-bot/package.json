@@ -28,6 +28,7 @@
     "typecheck": "tsc --noEmit",
     "format": "biome format --write .",
     "test": "vitest run",
+    "avatar:strip-corners": "node scripts/strip-avatar-corners.ts",
     "test:quick": "vitest run --since-last-run",
     "test:ci": "vitest run"
   },

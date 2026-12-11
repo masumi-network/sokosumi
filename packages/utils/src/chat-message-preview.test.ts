@@ -155,6 +155,20 @@ describe("buildChatMessagePreview", () => {
     ).toBe("hi @Ada Lovelace");
   });
 
+  it("starts a list reply at its first words, not its list markers", () => {
+    expect(
+      buildChatMessagePreview(
+        "1. **Fresh batch** out of the oven\n2) Behind the counter\n- Our team\n+ Regulars",
+      ),
+    ).toBe("Fresh batch out of the oven Behind the counter Our team Regulars");
+  });
+
+  it("keeps a hyphen or number that is not a list marker", () => {
+    expect(buildChatMessagePreview("-5 degrees, 2.5 hours left")).toBe(
+      "-5 degrees, 2.5 hours left",
+    );
+  });
+
   it("keeps intraword underscores in an env var name", () => {
     expect(
       buildChatMessagePreview(

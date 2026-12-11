@@ -362,6 +362,9 @@ src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|qu
 src/app/(app)/components/project-scope/use-scope-projects.ts#useSelectedProjectQuery|query-client|getQueryData|1
 src/app/(app)/components/use-history-search-corpus.ts#useHistorySearchCorpus|query|useQuery|1
 src/app/(app)/components/use-tag-search-group.ts#useTagSearchGroup|query|useQuery|1
+src/app/(app)/tasks/components/agent-brief.tsx#AgentBrief|query|useQuery|1
+src/app/(app)/tasks/components/agent-brief.tsx#AgentBrief|query|useQuery|2
+src/app/(app)/tasks/components/agent-brief.tsx#AgentBrief|query|useQuery|3
 src/app/(app)/tasks/components/similar-tasks-hint.tsx#SimilarTasksHint|query|useQuery|1
 src/components/jobs/job-details/download-button.tsx#exportMarkdownFile|fetch|fetch|1
 src/components/jobs/job-details/download-button.tsx#fetchSvgAsPngDataUrl|fetch|fetch|1
@@ -640,6 +643,7 @@ src/app/(app)/drive/components/drive-folder-readme.tsx#DriveFolderReadme|query-w
 src/app/(app)/drive/components/drive-make-transcript.tsx#DriveMakeTranscript|query-wrapper|useScopedQuery|1
 src/app/(app)/drive/components/drive-recents-list.utils.ts#buildDriveRecentsDayGroups|map|Map|1
 src/app/(app)/drive/components/drive-recents-panel.tsx#DriveRecentsPanel|query-wrapper|useScopedInfiniteQuery|1
+src/app/(app)/(welcome)/components/home-continue.client.tsx#HomeContinue|query-wrapper|useScopedQuery|1
 src/app/(app)/drive/components/drive-recents-tag-filter.tsx#DriveRecentsTagFilter|query-wrapper|useWorkspaceTags|1
 src/app/(app)/drive/components/drive-tasks-filters.tsx#DriveTasksFilters|query-wrapper|useScopedInfiniteQuery|1
 src/app/(app)/drive/components/drive-tasks-filters.tsx#DriveTasksFilters|query-wrapper|useScopedInfiniteQuery|2
@@ -798,7 +802,6 @@ src/app/(app)/seo/components/seo-overview-model.ts#pageDetailItems|map|Map|1
 src/app/(app)/seo/components/seo-overview-model.ts#pageDetailReferences|map|Map|1
 src/app/(app)/seo/components/seo-overview-model.ts#seoOverviewModel|map|Map|1
 src/app/(app)/seo/components/seo-overview-model.ts#seoOverviewModel|map|Map|2
-src/app/(app)/seo/components/seo-overview-model.ts#seoPageSummaries|map|Map|1
 src/app/(app)/seo/components/seo-performance-model.ts#seoPeriodChange|map|Map|1
 src/app/(app)/seo/components/seo-performance-model.ts#seoWeekOverWeek/weighted|map|Map|1
 src/app/(app)/seo/components/seo-performance-model.ts#seoWeekOverWeek|map|Map|1
@@ -962,6 +965,7 @@ src/app/(app)/tasks/utils/agent-names.ts#buildAgentNameById|map|Map|1
 src/app/(app)/tasks/utils/assignee-away.ts#awayByUser|map|Map|1
 src/app/(app)/tasks/utils/mentioned-agents.ts#resolveMentionedAgentsById|map|Map|1
 src/app/(app)/tasks/utils/merge-tasks-on-server-refresh.ts#mergeTasksOnServerRefresh|map|Map|1
+src/app/(app)/tasks/utils/merge-tasks-on-server-refresh.ts#mergeTasksOnServerRefresh|map|Map|2
 src/app/(app)/tasks/utils/task-activity-feed.ts#mergeTaskActivityEvents|map|Map|1
 src/app/(app)/tasks/utils/task-assignee-options.ts#<callback>|map|Map|1
 src/app/(app)/tasks/utils/task-assignee-options.ts#listAwayToday|map|Map|1
@@ -1009,6 +1013,11 @@ src/components/billing/get-featured-coworkers.ts#getFeaturedCoworkers|map|Map|1
 src/components/billing/organization-seats-card.tsx#SeatChangeDialogContent|query|useQuery|1
 src/components/chat/chat-list-store.ts#createActiveChatRoomsStore/replaceListedRooms|map|Map|1
 src/components/chat/chat-room-activity-sort.ts#withPinnedOrder|map|Map|1
+src/components/chat/cmo-room-context.tsx#CmoRoomProvider/<callback>|map|Map|1
+src/components/chat/cmo-room-context.tsx#CmoRoomProvider/queryFn|fetch|fetch|1
+src/components/chat/cmo-room-context.tsx#CmoRoomProvider|query|useQuery|1
+src/components/chat/cmo-room-context.tsx#loadCmoChatWorkTable|fetch|fetch|1
+src/components/chat/cmo-room-context.tsx#loadCmoChatWorkText|fetch|fetch|1
 src/components/chat/composer-wysiwyg-editor.tsx#ComposerWysiwygEditor/<callback>|map|Map|1
 src/components/chat/composer-wysiwyg-editor.tsx#ComposerWysiwygEditor/<callback>|map|Map|2
 src/components/chat/earlier-threads-list.tsx#EarlierThreadsList|query|useInfiniteQuery|1
@@ -1087,6 +1096,7 @@ src/hooks/effects/use-flash-toast.ts#useFlashToast/<callback>|storage|getItem|1
 src/hooks/effects/use-flash-toast.ts#useFlashToast/<callback>|storage|removeItem|1
 src/hooks/effects/use-invalidate-project-scope-on-navigation.ts#useInvalidateProjectScopeOnNavigation/<callback>|query-client|invalidateQueries|1
 src/hooks/effects/use-live-soko-bot-poll.ts#useLiveSokoBotPoll/<callback>/ask|fetch|fetch|1
+src/hooks/effects/use-omi-auto-sync.ts#useOmiAutoSync/<callback>|fetch|fetch|1
 src/hooks/effects/use-org-presence-map.ts#<module>|map|Map|1
 src/hooks/effects/use-org-presence-map.ts#useOrgPresenceMapSync/<callback>/hydrate|map|Map|1
 src/hooks/effects/use-org-presence-map.ts#useOrgPresenceMapSync/<callback>/tearDownSubscription|map|Map|1
@@ -1141,8 +1151,8 @@ src/hooks/effects/use-unread-thread-reply-counts.ts#useUnreadThreadReplyCounts/<
 src/hooks/use-frequently-used-emojis.ts#readRaw|storage|getItem|1
 src/hooks/use-frequently-used-emojis.ts#recordEmojiUse|storage|setItem|1
 src/hooks/use-pinned-projects.ts#usePinnedProjects|query|useQuery|1
-src/hooks/use-recent-projects.ts#readRaw|storage|getItem|1
-src/hooks/use-recent-projects.ts#recordProjectVisit|storage|setItem|1
+src/hooks/visit-log.ts#createVisitLog/readRaw|storage|getItem|1
+src/hooks/visit-log.ts#createVisitLog/record|storage|setItem|1
 src/hooks/use-remembered-image-size.ts#<module>|map|Map|1
 src/lib/ably/ably-client-instance-id.ts#getOrCreateAblyClientInstanceId|storage|getItem|1
 src/lib/ably/ably-client-instance-id.ts#getOrCreateAblyClientInstanceId|storage|setItem|1

@@ -78,7 +78,7 @@ function SeoPromptChips({
                 type="button"
                 // A quiet pill. On a phone an invisible band widens the hit area to 40px.
                 className={cn(
-                  "bg-card-background border-border hover:bg-accent hover:border-control-border text-foreground focus-visible:ring-ring press relative inline-flex min-h-7 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-start text-xs transition-colors outline-none focus-visible:ring-2 max-sm:min-h-8 max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-1 max-sm:before:content-['']",
+                  "bg-card-background border-border hover:bg-card-background-hover hover:border-control-border text-foreground focus-visible:ring-ring press relative inline-flex min-h-7 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-start text-xs transition-colors outline-none focus-visible:ring-2 max-sm:min-h-8 max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-1 max-sm:before:content-['']",
                   scrollable ? "shrink-0 whitespace-nowrap" : "max-w-full",
                 )}
                 onClick={() => onPick(t(`agent.prompts.${prompt}`))}

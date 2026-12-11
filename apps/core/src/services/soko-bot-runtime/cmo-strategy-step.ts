@@ -797,15 +797,6 @@ export function buildCmoStrategyChangeBrief(
   };
 }
 
-/** The brief for an owner's change asked in chat, without a strategy turn's. */
-export function cmoStrategyChangeBrief(
-  businessName: string,
-  change: string,
-  calendar: readonly CmoChangeEntry[] = [],
-) {
-  return buildCmoStrategyChangeBrief(businessName, change, calendar).brief;
-}
-
 /** A calendar entry as the owner sees it, under the id a patch changes it by. */
 export interface CmoChangeEntry {
   entry: CmoCalendarEntry;
@@ -1096,7 +1087,7 @@ export async function answer(
       maxOutputTokens: 32_000,
       abortSignal: AbortSignal.timeout(Math.max(left, 5_000)),
       telemetry: modelCallTelemetryFor("cmo-strategy-step"),
-    }).catch(rethrowAiGatewayFailure);
+    }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
     await new RuntimeEventLog(context.input.turnId, context.input.sessionId)
       .append(
         runtimeEvent("step.completed", {
@@ -1971,6 +1962,7 @@ async function stepEnd(turnId: string, step: number): Promise<StepEnd | null> {
     select: { data: true },
   });
   const mine = ended.find((event) => stepOf(event.data) === step);
+  // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
   return mine ? (mine.data as unknown as StepEnd) : null;
 }
 
@@ -3182,6 +3174,7 @@ export async function replayWriteStrategyResult(
       return data?.state === "saved" && data.versionId === record.versionId;
     });
     if (!matched) return stored;
+    // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
     const end = matched.data as unknown as StepEnd;
     if (end.state !== "saved") return stored;
     const pending =
