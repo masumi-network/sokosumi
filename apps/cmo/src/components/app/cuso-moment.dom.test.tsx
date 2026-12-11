@@ -5,12 +5,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { View } from "../../lib/views";
-import type { CusoArt } from "../cuso";
+import type { CusoArt, CusoClip } from "../cuso";
 import { MOMENT_MS, useCusoMoment } from "./cuso-status";
 
 let container: HTMLDivElement;
 let root: Root;
-let shown: { art: CusoArt; moving: boolean } | null = null;
+let shown: { art: CusoArt; clip: CusoClip; moving: boolean } | null = null;
 
 function Probe(props: { art: CusoArt; view: View; busy: boolean }) {
   shown = useCusoMoment(props.art, props.view, props.busy);
@@ -51,26 +51,26 @@ const render = (art: CusoArt, view: View, busy = false) =>
 
 it("walks for a moment when the owner opens another page, then settles", async () => {
   await render("pointing", "today");
-  expect(shown).toEqual({ art: "pointing", moving: false });
+  expect(shown).toEqual({ art: "pointing", clip: "point", moving: false });
   await render("pointing", "calendar");
-  expect(shown).toEqual({ art: "walking", moving: true });
+  expect(shown).toEqual({ art: "walking", clip: "walk", moving: true });
   await act(async () => vi.advanceTimersByTime(MOMENT_MS.walking));
-  expect(shown).toEqual({ art: "pointing", moving: false });
+  expect(shown).toEqual({ art: "pointing", clip: "point", moving: false });
 });
 
 it("shows his check mark when his work just finished", async () => {
   await render("thinking", "chat", true);
   await render("correct", "chat", false);
-  expect(shown).toEqual({ art: "correct", moving: true });
+  expect(shown).toEqual({ art: "correct", clip: "correct", moving: true });
   await render("walking", "chat", false);
   expect(shown?.moving).toBe(true);
   await act(async () => vi.advanceTimersByTime(MOMENT_MS.correct));
-  expect(shown).toEqual({ art: "walking", moving: false });
+  expect(shown).toEqual({ art: "walking", clip: "walk", moving: false });
 });
 
 it("keeps the pose of his state when the owner asks for less motion", async () => {
   motion(true);
   await render("pointing", "today");
   await render("pointing", "calendar");
-  expect(shown).toEqual({ art: "pointing", moving: false });
+  expect(shown).toEqual({ art: "pointing", clip: "point", moving: false });
 });

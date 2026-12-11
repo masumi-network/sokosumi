@@ -404,6 +404,91 @@ it
   60_000,
 );
 
+it.skipIf(!enabled)(
+  "keeps tied categories in read order and hides hidden ratings from the aggregate",
+  async () => {
+    state.network = "Mainnet";
+    state.preprodEnabled = false;
+    const { createNetworkScope } = await import("@/lib/db/network-scope");
+    const { listAvailableAgents } = await import("@/lib/agent-catalog/list");
+    const { createPasswordUser } = await import("@/test-fixtures/core-session");
+    const scope = createNetworkScope("mainnet");
+    const hider = await createPasswordUser("Catalog hidden rater");
+    const rater = await createPasswordUser("Catalog public rater");
+    // Inserted z before a: an id tiebreak would put a first. Prisma sorted by
+    // priority and name only, so ties came back in the order Postgres read.
+    const ties = ["catalog-z-tie", "catalog-a-tie"];
+    try {
+      await scope.netTransaction(async (tx) => {
+        await tx.agent.create({
+          data: {
+            id: "catalog-tie",
+            name: "catalog-tie",
+            blockchainIdentifier: "catalog-tie",
+            apiBaseUrl: "https://agent.example.com",
+            createdAt,
+            updatedAt,
+            lastUptimeCheck: createdAt,
+            uptimeCount: 1,
+            uptimeCheckCount: 1,
+            isShown: true,
+            pricing: {
+              create: { id: "catalog-tie-pricing", pricingType: "FREE" },
+            },
+          },
+        });
+        for (const id of ties)
+          await tx.category.create({
+            data: {
+              id,
+              name: "Tie",
+              slug: id,
+              priority: 2,
+              agents: { connect: { id: "catalog-tie" } },
+            },
+          });
+        await tx.userAgentRating.create({
+          data: {
+            agentId: "catalog-tie",
+            userId: hider.id,
+            rating: 1,
+            isHidden: true,
+          },
+        });
+        await tx.userAgentRating.create({
+          data: { agentId: "catalog-tie", userId: rater.id, rating: 4 },
+        });
+      }, "Fixture conflict");
+
+      const { items } = await listAvailableAgents(scope, {
+        kinds: ["cardano"],
+        take: 20,
+      });
+      const agent = items.find((item) => item.id === "catalog-tie");
+      expect(
+        agent && "categories" in agent
+          ? agent.categories.map((category) => category.slug)
+          : undefined,
+      ).toEqual(ties);
+      expect(
+        agent && "metrics" in agent ? agent.metrics.ratings : undefined,
+      ).toEqual({ total: 1, average: 4 });
+    } finally {
+      await scope.netTransaction(async (tx) => {
+        await tx.agent.deleteMany({ where: { id: "catalog-tie" } });
+        await tx.agentPricing.deleteMany({
+          where: { id: "catalog-tie-pricing" },
+        });
+        await tx.category.deleteMany({ where: { id: { in: ties } } });
+      }, "Fixture conflict");
+      await scope.sharedDb.user.deleteMany({
+        where: { id: { in: [hider.id, rater.id] } },
+      });
+    }
+  },
+  60_000,
+);
+
 // Checked by tsc without issuing a query.
 export function _availabilityRequiresScope(
   detail: typeof import("@/lib/agent-catalog/detail").getAvailableAgent,

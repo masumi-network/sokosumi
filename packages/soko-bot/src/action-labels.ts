@@ -101,6 +101,8 @@ const RECEIPT_HEADS = [
   "Completed task",
   "Resumed task",
   "Updated file",
+  "Researched contact",
+  "Checked contact",
   "Already satisfied",
 ];
 

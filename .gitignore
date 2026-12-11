@@ -91,3 +91,4 @@ lint-report.json
 /evidence/recon/
 /evidence/v4/
 /apps/web/e2e/results/
+apps/core/.cmo-workbench-runs/

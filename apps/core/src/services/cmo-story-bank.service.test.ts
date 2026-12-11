@@ -34,11 +34,15 @@ import {
   buildCmoStoryBankPacket,
   buildCompactStrategyBrainJson,
   CMO_STORY_BANK_MAX_INPUT_CHARS,
+  CMO_STORY_BANK_MAX_OUTPUT_TOKENS,
   CMO_STORY_BANK_MAX_SLOTS_PER_SUB_ANGLE,
   CMO_STORY_BANK_MIN_REMAINING_MS,
+  CMO_STORY_BANK_SYSTEM,
   type CmoStoryIdea,
   cmoStoryBankOutputSchema,
   cmoStoryIdeaSchema,
+  filterRejectedCmoIndustryItems,
+  findRejectedCmoIndustryIds,
   formatChunkStoryThemes,
   gatherCmoStoryBankExternalSources,
   persistCmoStoryBank,
@@ -962,5 +966,60 @@ describe("resolveCmoStoryBank", () => {
     expect(trimmed).toMatch(/\.$/);
     expect(trimmed).toContain("from the terminal.");
     expect(trimmed).not.toContain("Third sentence");
+  });
+
+  it("allocates >= 16k output tokens for DeepSeek reasoning headroom and filters off-scope ecosystems", () => {
+    expect(CMO_STORY_BANK_MAX_OUTPUT_TOKENS).toBeGreaterThanOrEqual(16_000);
+    expect(CMO_STORY_BANK_SYSTEM).toContain(
+      "unsupported ecosystem, platform, blockchain, token standard",
+    );
+    expect(CMO_STORY_BANK_SYSTEM).toContain(
+      "narrow foreign/regional regulatory fees or registries",
+    );
+  });
+
+  it("matches and filters rejected industry trivia by explicit id, rare code, or distinctive token overlap without dropping kept sources", () => {
+    const items = [
+      {
+        id: "i1",
+        point: "Seed founders spend under three hours a week on distribution.",
+        sourceTitle: "Founder Survey",
+      },
+      {
+        id: "i3",
+        point: "Capitalized utm_campaign tags split GA4 attribution rows.",
+        sourceTitle: "GA4 Guide",
+      },
+      {
+        id: "i5",
+        point: "South Africa NCC opt-out spam registry charges R2,574.",
+        sourceTitle: "NCC Tariff",
+      },
+      {
+        id: "i8",
+        point: "Keep offline conversion CSV export headers under 64 bytes.",
+        sourceTitle: "Ads Docs",
+      },
+      {
+        id: "i9",
+        point:
+          "Cardano minting fees stay predictable for creators launching collections.",
+        sourceTitle: "Ecosystem Report",
+      },
+    ];
+    const rejected = findRejectedCmoIndustryIds(
+      items,
+      [
+        "GA4 utm_campaign parameter casing hygiene",
+        "South Africa NCC opt-out spam registry fee of R2,574",
+        "Offline CSV export headers (i8)",
+        "Intel Core i9 workstation benchmarks for creators launching minting tools",
+      ],
+      new Set(["i1"]),
+    );
+    expect(rejected.sort()).toEqual(["i3", "i5", "i8"]);
+    expect(
+      filterRejectedCmoIndustryItems(items, rejected).map((i) => i.id),
+    ).toEqual(["i1", "i9"]);
   });
 });

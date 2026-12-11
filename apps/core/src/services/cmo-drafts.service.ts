@@ -126,26 +126,50 @@ const MADE_FILE = z.object({
   file: z.object({ id: z.string() }),
 });
 
-function reportAttachmentCalls(
+/**
+ * Only a fetched file's `result` is read. A post call's `result` is the whole
+ * post (about 3 kB), and a busy Cuso has hundreds: reading them made every
+ * shell poll pull about 2 MB.
+ */
+async function reportAttachmentCalls(
   where: Prisma.SokoBotToolCallWhereInput,
   db: Prisma.TransactionClient = prisma,
 ) {
-  return db.sokoBotToolCall.findMany({
+  const select = {
+    id: true,
+    turnId: true,
+    capability: true,
+    targetId: true,
+    createdAt: true,
+    updatedAt: true,
+  } as const;
+  const read = (capabilities: string[]) => ({
     where: {
       ...where,
-      status: "COMPLETED",
-      capability: { in: [...MADE_POST, ...DROPPED_POST, ...FETCHED_FILE] },
+      status: "COMPLETED" as const,
+      capability: { in: capabilities },
     },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      turnId: true,
-      capability: true,
-      targetId: true,
-      result: true,
-      updatedAt: true,
-    },
+    orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }],
   });
+  const [postCalls, fileCalls] = await Promise.all([
+    db.sokoBotToolCall.findMany({
+      ...read([...MADE_POST, ...DROPPED_POST]),
+      select,
+    }),
+    db.sokoBotToolCall.findMany({
+      ...read(FETCHED_FILE),
+      select: { ...select, result: true },
+    }),
+  ]);
+  // One (createdAt, id) order, as one read gave: the revision hashes it.
+  return [
+    ...postCalls.map((call) => ({ ...call, result: null as unknown })),
+    ...fileCalls,
+  ].sort(
+    (a, b) =>
+      a.createdAt.getTime() - b.createdAt.getTime() ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
 }
 
 function reportFileId(call: { capability: string; result: unknown }) {

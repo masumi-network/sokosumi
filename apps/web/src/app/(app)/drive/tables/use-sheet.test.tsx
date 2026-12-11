@@ -1,5 +1,6 @@
 import type { TableColumn, TableRow } from "@sokosumi/core-client";
 import { act, renderHook } from "@testing-library/react";
+import { toast } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 import { useSheet } from "./use-sheet";
 
@@ -53,10 +54,119 @@ function setup(cols: TableColumn[] = columns, readOnly = false) {
         ...mods,
       } as never),
     );
-  return { hook, send, key, live };
+  return { hook, send, key, live, el };
+}
+
+function pasteText(hook: ReturnType<typeof setup>["hook"], text: string) {
+  const el = document.createElement("div");
+  return act(async () =>
+    hook.result.current.props.onPaste({
+      target: el,
+      currentTarget: el,
+      preventDefault() {},
+      clipboardData: { getData: () => text },
+    } as never),
+  );
 }
 
 describe("useSheet", () => {
+  it("gives the grid focus back after New row, so Ctrl+V pastes into it", async () => {
+    const { hook, el, send } = setup();
+    const focus = vi.spyOn(el, "focus");
+    const button = document.body.appendChild(document.createElement("button"));
+    button.focus();
+    let answer = (_rows: TableRow[]) => {};
+    send.mockImplementationOnce(() => new Promise((done) => (answer = done)));
+    act(() => hook.result.current.actions.insertRow("end"));
+    expect(focus).not.toHaveBeenCalled();
+    await act(async () => answer(rows));
+    await vi.waitFor(() => expect(focus).toHaveBeenCalled());
+    button.remove();
+  });
+  it("leaves focus alone when the person moved on before the row landed", async () => {
+    const { hook, el, send } = setup();
+    const focus = vi.spyOn(el, "focus");
+    const button = document.body.appendChild(document.createElement("button"));
+    const other = document.body.appendChild(document.createElement("input"));
+    button.focus();
+    let answer = (_rows: TableRow[]) => {};
+    send.mockImplementationOnce(() => new Promise((done) => (answer = done)));
+    act(() => hook.result.current.actions.insertRow("end"));
+    other.focus();
+    await act(async () => answer(rows));
+    await vi.waitFor(() => expect(hook.result.current.canUndo).toBe(true));
+    expect(focus).not.toHaveBeenCalled();
+    button.remove();
+    other.remove();
+  });
+  it("pastes rows below like Sheets and leaves out values that don't fit", async () => {
+    const { hook, send, key } = setup();
+    key("ArrowDown");
+    key("ArrowDown");
+    const el = document.createElement("div");
+    await act(async () =>
+      hook.result.current.props.onPaste({
+        target: el,
+        currentTarget: el,
+        preventDefault() {},
+        clipboardData: { getData: () => "Pens\tmany\nInk\t7\n" },
+      } as never),
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    const body = (send.mock.calls[0] as unknown[])[0] as {
+      patch: { id: string; values: object }[];
+      insert: { values: object }[];
+    };
+    // "many" is not a number: the cell keeps its value, nothing is guessed.
+    expect(body.patch).toEqual([
+      expect.objectContaining({ id: "r3", values: { a: "Pens" } }),
+    ]);
+    expect(body.insert.map((row) => row.values)).toEqual([{ a: "Ink", b: 7 }]);
+    // One toast, so the warning isn't stacked behind the one with Undo.
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(
+      "added. pasteSkipped",
+      expect.anything(),
+    );
+    expect(hook.result.current.canUndo).toBe(true);
+  });
+  it("leaves out a value Core would refuse, so the rest still saves", async () => {
+    const { hook, send, key } = setup();
+    key("ArrowDown");
+    key("ArrowDown");
+    await pasteText(hook, `${"x".repeat(2001)}\t5`);
+    const body = (send.mock.calls[0] as unknown[])[0] as {
+      patch: { values: object }[];
+    };
+    expect(body.patch[0].values).toEqual({ b: 5 });
+    expect(toast).toHaveBeenCalledWith(
+      "updated. pasteSkipped",
+      expect.anything(),
+    );
+  });
+  it("still says what was left out when nothing else fits", async () => {
+    const { hook, send, key } = setup();
+    key("ArrowRight");
+    await pasteText(hook, "many");
+    expect(send).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith("pasteSkipped");
+  });
+  it("still says what was left out when the rest is unchanged", async () => {
+    const { hook, send } = setup();
+    // Row 1 already holds "Item 1"; "lots" is not a number.
+    await pasteText(hook, "Item 1\tlots");
+    expect(send).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith("pasteSkipped");
+  });
+  it("refuses a paste over 100 rows, so it saves and undoes in one step", async () => {
+    const { hook, send } = setup();
+    await pasteText(
+      hook,
+      Array.from({ length: 101 }, (_, i) => `Row ${i}`).join("\n"),
+    );
+    expect(send).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith("pasteTooBig");
+  });
   it("moves the cursor and extends a range with shift", () => {
     const { hook, key } = setup();
     key("ArrowDown");

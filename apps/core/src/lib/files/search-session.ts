@@ -241,6 +241,7 @@ export async function loadResultWindow(input: {
   return {
     window: {
       id: record.id,
+      // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
       entries: record.entries as unknown as WindowEntry[],
       truncated: record.truncated,
       bindingDigest: record.bindingDigest,

@@ -124,6 +124,8 @@ model User {
   dataRoomColleagues DataRoomColleague[]
   companyPeople      CompanyPerson[]
   calendarEvents     CalendarEvent[]
+  omiSnippets        OmiSnippet[]
+  omiDailySummaries  OmiDailySummary[]
 
   createdChatRooms                 ChatRoom[]                    @relation("ChatRoomCreator")
   chatRoomMemberships              ChatRoomUserMember[]

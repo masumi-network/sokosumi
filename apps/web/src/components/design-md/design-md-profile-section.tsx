@@ -120,14 +120,16 @@ export function DesignMdProfileSection({
 
   return (
     <Card className={className}>
-      <CardHeader>
+      {/* Phone: the badge drops under the title so the description keeps the full width. */}
+      <CardHeader className="max-sm:has-data-[slot=card-action]:grid-cols-1">
         <CardTitle>{t("title")}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-        <CardAction>
+        {/* Before the description in the DOM, so reading order matches the phone layout. */}
+        <CardAction className="max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-auto max-sm:justify-self-start">
           <Badge variant={hasDesignMd ? "muted" : "outline"}>
             {hasDesignMd ? t("statusReady") : t("statusEmpty")}
           </Badge>
         </CardAction>
+        <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {canManage ? (

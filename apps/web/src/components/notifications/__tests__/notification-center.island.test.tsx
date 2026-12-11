@@ -18,6 +18,7 @@ import { NotificationsPageContent } from "@/app/notifications/page-content";
 import { NotificationProvider } from "@/contexts/notification-provider";
 import { NOTIFICATION_VIEW_STORAGE_KEY } from "@/contexts/notification-view-storage";
 import type { NotificationEventData } from "@/lib/ably/schema";
+import { CoreApiRequestError } from "@/lib/clients/core.request";
 import { TestQueryProvider } from "@/test/query-provider";
 
 /**
@@ -173,6 +174,8 @@ vi.mock("@/app/components/notification-url-target-opener", () => ({
 }));
 
 const observers = new Set<StubIntersectionObserver>();
+/** Which elements stay on screen, for a test that keeps a boundary in view. */
+let keepInView: (element: Element) => boolean = () => false;
 
 /** Lets a test say "this row came into view", which happy-dom cannot. */
 class StubIntersectionObserver implements IntersectionObserver {
@@ -190,6 +193,9 @@ class StubIntersectionObserver implements IntersectionObserver {
   observe(element: Element) {
     this.targets.add(element);
     observers.add(this);
+    // A real observer reports an element already in view as soon as it
+    // starts watching it.
+    if (keepInView(element)) queueMicrotask(() => this.fire(element));
   }
 
   disconnect() {
@@ -280,6 +286,7 @@ const FRAMES = [
 beforeEach(() => {
   vi.stubGlobal("IntersectionObserver", StubIntersectionObserver);
   observers.clear();
+  keepInView = () => false;
   window.localStorage.clear();
   for (const mock of [
     getNotificationsMock,
@@ -1004,14 +1011,170 @@ describe("Notification Center view filter", () => {
         await Promise.resolve();
       });
 
+      // Core refuses a read row as an Unread cursor, and every loaded row is
+      // read, so the next page is the first unread one.
       expect(getNotificationsMock).toHaveBeenLastCalledWith({
         limit: 20,
-        cursor: "first",
         isRead: "false",
       });
       expect(screen.getByText("older")).toBeTruthy();
     },
   );
+
+  describe("with the older-page boundary kept in view", () => {
+    const first = row("first", { isRead: false, readAt: null });
+    const second = row("second", {
+      isRead: false,
+      readAt: null,
+      createdAt: new Date("2026-06-18T08:00:00.000Z"),
+    });
+    const third = row("third", {
+      isRead: false,
+      readAt: null,
+      createdAt: new Date("2026-06-17T08:00:00.000Z"),
+    });
+
+    /**
+     * Core's Unread list over three rows, which refuses a read row as its
+     * cursor. A read lands on the server when it is sent.
+     */
+    function serveUnread(serverRead: Set<string>) {
+      getNotificationsMock.mockImplementation(
+        async ({ cursor }: { cursor?: string }) => {
+          const unread = [first, second, third].filter(
+            (candidate) => !serverRead.has(candidate.id),
+          );
+          const at =
+            cursor === undefined
+              ? -1
+              : unread.findIndex((candidate) => candidate.id === cursor);
+          if (cursor !== undefined && at === -1) {
+            throw new CoreApiRequestError("Invalid pagination cursor", {
+              status: 400,
+            });
+          }
+          return page(unread.slice(at + 1));
+        },
+      );
+    }
+
+    async function openUnread() {
+      getNotificationsMock.mockResolvedValue(page([first, second], "second"));
+      getNotificationsCountsMock.mockResolvedValue({
+        data: { unread: 3, needsAction: 0, mentions: 0 },
+      });
+      await renderPage();
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("tab", { name: /^filterUnread/ }));
+      await settle();
+      return user;
+    }
+
+    async function waitAWhile() {
+      for (let turn = 0; turn < 5; turn++) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+      }
+    }
+
+    it("asks once after every loaded row is read, not while the reads are pending", async () => {
+      const user = await openUnread();
+      const serverRead = new Set<string>();
+      serveUnread(serverRead);
+      const answers: Array<() => void> = [];
+      patchNotificationReadMock.mockImplementation(({ id }: { id: string }) => {
+        serverRead.add(id);
+        return new Promise((resolve) => {
+          answers.push(() =>
+            resolve({
+              data: {
+                ...(id === first.id ? first : second),
+                isRead: true,
+                readAt: new Date(),
+              },
+            }),
+          );
+        });
+      });
+      await user.click(screen.getByRole("button", { name: "markRead: first" }));
+      await user.click(
+        screen.getByRole("button", { name: "markRead: second" }),
+      );
+      await settle();
+      const callsBefore = getNotificationsMock.mock.calls.length;
+
+      keepInView = (element) =>
+        element.getAttribute("data-testid") === "notification-older-boundary";
+      await act(async () => {
+        intersect(screen.getByTestId("notification-older-boundary"));
+      });
+      await waitAWhile();
+      expect(getNotificationsMock.mock.calls.length).toBe(callsBefore);
+
+      for (let write = 0; write < 2; write++) {
+        await act(async () => {
+          answers[write]?.();
+        });
+        await waitAWhile();
+      }
+
+      expect(getNotificationsMock.mock.calls.length).toBe(callsBefore + 1);
+      expect(getNotificationsMock).toHaveBeenLastCalledWith({
+        limit: 20,
+        isRead: "false",
+      });
+      expect(screen.getByText("third")).toBeTruthy();
+    });
+
+    it("asks once more when Core refuses a row read while its page was out", async () => {
+      expectConsole("error", "Failed to load older notifications:");
+      const user = await openUnread();
+      const serverRead = new Set<string>();
+      serveUnread(serverRead);
+      const served = getNotificationsMock.getMockImplementation();
+      const held = Promise.withResolvers<void>();
+      getNotificationsMock.mockImplementationOnce(async (query) => {
+        await held.promise;
+        return served?.(query);
+      });
+      patchNotificationReadMock.mockImplementation(
+        async ({ id }: { id: string }) => {
+          serverRead.add(id);
+          return { data: { ...second, isRead: true, readAt: new Date() } };
+        },
+      );
+      const callsBefore = getNotificationsMock.mock.calls.length;
+
+      keepInView = (element) =>
+        element.getAttribute("data-testid") === "notification-older-boundary";
+      await act(async () => {
+        intersect(screen.getByTestId("notification-older-boundary"));
+      });
+      await waitAWhile();
+      expect(getNotificationsMock).toHaveBeenLastCalledWith({
+        limit: 20,
+        cursor: second.id,
+        isRead: "false",
+      });
+
+      await user.click(
+        screen.getByRole("button", { name: "markRead: second" }),
+      );
+      await act(async () => {
+        held.resolve();
+      });
+      await waitAWhile();
+
+      expect(getNotificationsMock.mock.calls.length).toBe(callsBefore + 2);
+      expect(getNotificationsMock).toHaveBeenLastCalledWith({
+        limit: 20,
+        cursor: first.id,
+        isRead: "false",
+      });
+      expect(screen.getByText("third")).toBeTruthy();
+    });
+  });
 
   it.each(FRAMES)(
     "keeps a row the reader puts back before leaving it in the %s",

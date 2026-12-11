@@ -51,6 +51,16 @@ export interface ParkedSheetActions {
   onTurnOffChannel?: () => Promise<string | null>;
 }
 
+/** Actions available when opening a planned post outside the rolling 7-day window. */
+export interface UpcomingSheetActions {
+  /** YYYY-MM-DD local date when this post rolls into automatic generation. */
+  generatesOn: string;
+  /** Rolling generation window length in days (e.g. 7). */
+  horizonDays: number;
+  /** Pulls this post forward into immediate generation. */
+  onGenerateNow?: () => Promise<string | null>;
+}
+
 /**
  * One planned piece in a side sheet: when and where it goes out, the full
  * text, and why it is in the plan. Wrap it in AnimatePresence.
@@ -71,6 +81,7 @@ export function EntrySheet({
   onEdit,
   onRegenerateVisual,
   parkedActions,
+  upcomingActions,
 }: {
   /** Whose post it is; with it a social post shows as it will on its network. */
   overview?: CmoOverview;
@@ -82,6 +93,8 @@ export function EntrySheet({
   onRegenerateVisual?: (feedback?: string) => Promise<string | null>;
   /** Set when opening a planned placeholder parked for an unconnected channel. */
   parkedActions?: ParkedSheetActions;
+  /** Set when opening a planned post waiting outside the rolling 7-day window. */
+  upcomingActions?: UpcomingSheetActions;
   entry: Entry;
   /** The image or video Cuso made for this piece, once he has. */
   media?: Media;
@@ -120,6 +133,7 @@ export function EntrySheet({
     onRegenerateVisual &&
       entry.status !== "published" &&
       !parkedActions &&
+      !upcomingActions &&
       (media ||
         formatHasImage(entry.channel, entry.format) ||
         formatHasVideo(entry.channel, entry.format)),
@@ -301,6 +315,12 @@ export function EntrySheet({
                 actions={parkedActions}
                 onClose={onClose}
               />
+            ) : upcomingActions ? (
+              <UpcomingPanel
+                entry={entry}
+                actions={upcomingActions}
+                onClose={onClose}
+              />
             ) : (
               <>
                 {entry.hook ? (
@@ -323,7 +343,10 @@ export function EntrySheet({
           </div>
         ) : null}
         {/* A post already out or not generated yet does not ask for edits. */}
-        {onAsk && entry.status !== "published" && !parkedActions ? (
+        {onAsk &&
+        entry.status !== "published" &&
+        !parkedActions &&
+        !upcomingActions ? (
           <ChangePiece entry={entry} onAsk={onAsk} />
         ) : null}
       </motion.aside>
@@ -434,6 +457,80 @@ function ParkedPanel({
                 {busy === "dismiss" ? "Turning off…" : `Turn off ${network}`}
               </button>
             ) : null}
+          </div>
+        ) : null}
+        {error ? (
+          <p className="alert" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+function UpcomingPanel({
+  entry,
+  actions,
+  onClose,
+}: {
+  entry: Entry;
+  actions: UpcomingSheetActions;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const when = formatDay(actions.generatesOn, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+
+  async function handleGenerateNow() {
+    if (busy || !actions.onGenerateNow) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const refusal = await actions.onGenerateNow();
+      if (refusal) {
+        setError(refusal);
+        setBusy(false);
+        return;
+      }
+      setBusy(false);
+      onClose();
+    } catch {
+      setError("Could not start generating this post. Try again.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      {entry.hook ? (
+        <p className="sheet-hook">“{withoutLabel(entry.hook)}”</p>
+      ) : null}
+      {entry.brief ? <p>{stripCmoInternalIds(entry.brief)}</p> : null}
+      <div className="sheet-parked">
+        <p className="sheet-parked-title">Generates {when}</p>
+        <p className="note">
+          {AGENT_NAME} writes and renders posts {actions.horizonDays} days ahead
+          so they stay fresh with your latest news, feedback, and results. No
+          credits have been spent on this post yet.
+        </p>
+        {actions.onGenerateNow ? (
+          <div className="sheet-parked-actions">
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => void handleGenerateNow()}
+            >
+              {busy ? (
+                <Loader2 size={14} className="spin" aria-hidden="true" />
+              ) : null}
+              {busy ? "Starting…" : "Generate now"}
+            </button>
           </div>
         ) : null}
         {error ? (

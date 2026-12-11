@@ -711,9 +711,6 @@ export async function pageCarriesText(
   return !!wanted && pageText(await response.text()).includes(wanted);
 }
 
-// The weekly sync imports the audit and its check of done changes together.
-export { verifyCmoSeoChanges } from "./cmo-seo-verify.service";
-
 /** An audit suggestion's key is `audit:<page>:<rowId,rowId>`. */
 export function auditSuggestionKey(pageUrl: string, rowIds: string[]): string {
   return `audit:${normalizeSeoUrl(pageUrl)}:${[...new Set(rowIds)].sort().join(",")}`;
