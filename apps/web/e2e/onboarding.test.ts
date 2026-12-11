@@ -118,6 +118,20 @@ for (const { name, ...viewport } of PROJECTS) {
       await page.getByRole("link", { name: "Create account" }).click();
       await expectStep(page, /\/signup/, "Create your account");
       const signupLogo = await logoBox(page);
+      // "Already have an account? Log in" reads as one line, like Log in's
+      // "Don't have an account? Register", at every size.
+      const [askBox, logInBox] = await Promise.all([
+        page.getByText("Already have an account?").boundingBox(),
+        page.getByRole("link", { name: "Log in" }).boundingBox(),
+      ]);
+      assert.ok(
+        askBox &&
+          logInBox &&
+          Math.abs(
+            askBox.y + askBox.height / 2 - (logInBox.y + logInBox.height / 2),
+          ) < 4,
+        "Register's log-in prompt and link share a line",
+      );
 
       // The chip is named by the address it shows, then what it does.
       await page
@@ -156,14 +170,14 @@ for (const { name, ...viewport } of PROJECTS) {
       await shot("1-code");
       await page.getByRole("button", { name: "Register" }).click();
 
-      await expectStep(page, /\/setup$/, "How do you want to work?");
+      await expectStep(page, /\/setup(\?|$)/, "How do you want to work?");
       await expectLegalLinks(page);
       // The logo stays put from sign-up to setup.
       assert.deepEqual(await logoBox(page), signupLogo);
       await shot("2-workspace");
       await page.getByRole("button", { name: "Continue" }).click();
 
-      await expectStep(page, /\/setup\/assistant$/, "Name your Soko Bot");
+      await expectStep(page, /\/setup\/assistant(\?|$)/, "Name your Soko Bot");
       // An empty name gets the page's own error, not the browser's bubble.
       await page.getByRole("button", { name: "Continue" }).click();
       await page
@@ -235,6 +249,31 @@ for (const { name, ...viewport } of PROJECTS) {
           (frame?.x ?? 0) + (frame?.width ?? 0),
         );
       assert.equal(sticking, 0, "no studio control sticks out of its frame");
+      // A colour that would clash with the other picks is not shown at all;
+      // every colour left is a full-size swatch you can pick.
+      // All rows together offer 9 backgrounds and 11 + 11 colours.
+      let shown = 0;
+      for (const group of ["Background", "Animal colour", "Second colour"]) {
+        const swatches = await page
+          .getByRole("radiogroup", { name: group })
+          .locator("[role=radio]")
+          .evaluateAll((els) =>
+            els.map((el) => ({
+              disabled: (el as HTMLButtonElement).disabled,
+              width: el.getBoundingClientRect().width,
+            })),
+          );
+        shown += swatches.length;
+        const width = Math.max(...swatches.map((s) => s.width));
+        for (const swatch of swatches) {
+          assert.ok(!swatch.disabled, `${group}: no greyed-out colour`);
+          assert.ok(
+            swatch.width >= width - 0.5,
+            `${group}: every colour is full size`,
+          );
+        }
+      }
+      assert.ok(shown < 9 + 11 + 11, "clashing colours are hidden");
       // The big preview is now above the screen; a small live one beside Back
       // and Create shows each pick, and leaves with the fold.
       const mini = create.locator("xpath=..").locator("img");
@@ -294,7 +333,7 @@ for (const { name, ...viewport } of PROJECTS) {
 
       await expectStep(
         page,
-        /\/setup\/assistant\/connect$/,
+        /\/setup\/assistant\/connect(\?|$)/,
         `Give ${BOT} your inbox and calendar`,
       );
       await page.getByRole("link", { name: "Skip" }).click();
@@ -542,7 +581,7 @@ for (const { name, ...viewport } of PROJECTS) {
         .pressSequentially(await mailbox.nextCode());
       await page.getByRole("button", { name: "Register" }).click();
 
-      await expectStep(page, /\/setup$/, "How do you want to work?");
+      await expectStep(page, /\/setup(\?|$)/, "How do you want to work?");
       await page.getByRole("radio", { name: /Organization/ }).click();
       await page.getByRole("button", { name: "Continue" }).click();
 
@@ -589,14 +628,14 @@ for (const { name, ...viewport } of PROJECTS) {
       await dialog.getByRole("button", { name: "Finish setup" }).click();
       await dialog.getByRole("button", { name: "Go to workspace" }).click();
 
-      await expectStep(page, /\/setup\/assistant$/, "Name your Soko Bot");
+      await expectStep(page, /\/setup\/assistant(\?|$)/, "Name your Soko Bot");
       await page.getByRole("textbox", { name: "Name" }).fill(BOT);
       await page.getByRole("button", { name: "Continue" }).click();
       const create = page.getByRole("button", { name: `Create ${BOT}` });
       await create.and(page.locator(":enabled")).click();
       await expectStep(
         page,
-        /\/setup\/assistant\/connect$/,
+        /\/setup\/assistant\/connect(\?|$)/,
         `Give ${BOT} your inbox and calendar`,
       );
       await page.getByRole("link", { name: "Skip" }).click();

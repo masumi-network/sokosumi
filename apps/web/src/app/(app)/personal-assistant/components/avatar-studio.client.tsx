@@ -78,13 +78,14 @@ function Swatches({
   options,
   value,
   onChange,
-  isDisabled,
+  isHidden,
 }: {
   label: string;
   options: Palette;
   value: AvatarColour;
   onChange: (colour: AvatarColour) => void;
-  isDisabled: (colour: AvatarColour) => boolean;
+  /** Colours hard to see with the other picks; the current pick always shows. */
+  isHidden: (colour: AvatarColour) => boolean;
 }) {
   const t = useTranslations("App.SokoBot.AvatarStudio.colours");
   const arrows = useArrowChoice();
@@ -98,22 +99,23 @@ function Swatches({
         aria-label={label}
         className="flex flex-wrap gap-2"
       >
-        {options.map((colour) => (
-          <RadioGroupPrimitive.Item
-            key={colour}
-            value={colour}
-            aria-label={t(colour)}
-            title={t(colour)}
-            disabled={isDisabled(colour)}
-            {...arrows.itemProps(() => colour !== value && onChange(colour))}
-            style={{ backgroundColor: AVATAR_PALETTE[colour].hex }}
-            className={cn(
-              "border-border focus-visible:ring-ring size-8 rounded-full border outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:scale-[0.4] transition-transform",
-              colour === value &&
-                "ring-foreground ring-2 ring-offset-2 ring-offset-background",
-            )}
-          />
-        ))}
+        {options
+          .filter((colour) => colour === value || !isHidden(colour))
+          .map((colour) => (
+            <RadioGroupPrimitive.Item
+              key={colour}
+              value={colour}
+              aria-label={t(colour)}
+              title={t(colour)}
+              {...arrows.itemProps(() => colour !== value && onChange(colour))}
+              style={{ backgroundColor: AVATAR_PALETTE[colour].hex }}
+              className={cn(
+                "border-border focus-visible:ring-ring size-8 rounded-full border outline-none focus-visible:ring-2",
+                colour === value &&
+                  "ring-foreground ring-2 ring-offset-2 ring-offset-background",
+              )}
+            />
+          ))}
       </RadioGroupPrimitive.Root>
     </Group>
   );
@@ -233,21 +235,21 @@ export function AvatarStudio({
         options={AVATAR_BACKGROUNDS}
         value={look.bg}
         onChange={(bg) => set({ bg: bg as AvatarLook["bg"] })}
-        isDisabled={(c) => !isReadable(c, look.body, look.mark)}
+        isHidden={(c) => !isReadable(c, look.body, look.mark)}
       />
       <Swatches
         label={t("body")}
         options={AVATAR_COLOURS}
         value={look.body}
         onChange={(body) => set({ body })}
-        isDisabled={(c) => !isReadable(look.bg, c, look.mark)}
+        isHidden={(c) => !isReadable(look.bg, c, look.mark)}
       />
       <Swatches
         label={t("mark")}
         options={AVATAR_COLOURS}
         value={look.mark}
         onChange={(mark) => set({ mark })}
-        isDisabled={(c) => !isReadable(look.bg, look.body, c)}
+        isHidden={(c) => !isReadable(look.bg, look.body, c)}
       />
       <Options
         label={t("corner")}
