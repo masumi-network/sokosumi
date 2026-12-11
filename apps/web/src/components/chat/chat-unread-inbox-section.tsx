@@ -78,6 +78,25 @@ const UNREAD_FILTER_ROW_PRESENCE = {
 
 type RoomRowProps = (room: ChatRoom) => ChatRoomSidebarRowProps;
 
+/**
+ * Show all leaves with the caught-up message, after a press or when an unread
+ * arrives. Focused then, it hands focus to the Unreads chip of its sidebar
+ * group rather than letting it fall to the page.
+ */
+function focusChipWhenRemoved(button: HTMLButtonElement | null) {
+  const chip = button
+    ?.closest('[data-slot="sidebar-group"]')
+    ?.querySelector<HTMLElement>('[data-slot="unreads-filter-chip"]');
+  if (!button || !chip) {
+    return;
+  }
+  return () => {
+    if (document.activeElement === button) {
+      chip.focus();
+    }
+  };
+}
+
 export function UnreadInboxSection({
   caughtUp,
   showsReadLabel,
@@ -129,18 +148,9 @@ export function UnreadInboxSection({
                 {t("UnreadNav.caughtUp")}
               </span>
               <button
+                ref={focusChipWhenRemoved}
                 type="button"
-                onClick={(event) => {
-                  // This button leaves with the message, so focus goes to
-                  // the chip that says the filter is off now.
-                  event.currentTarget
-                    .closest('[data-slot="sidebar-group"]')
-                    ?.querySelector<HTMLElement>(
-                      '[data-slot="unreads-filter-chip"]',
-                    )
-                    ?.focus();
-                  onShowAll();
-                }}
+                onClick={onShowAll}
                 className="text-foreground hover:decoration-foreground decoration-muted-foreground flex h-11 shrink-0 items-center rounded-sm text-sm font-medium underline underline-offset-4 md:h-7"
               >
                 {t("UnreadNav.showAll")}

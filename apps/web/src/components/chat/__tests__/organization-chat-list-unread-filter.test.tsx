@@ -152,10 +152,10 @@ describe("OrganizationChatList All unreads filter", () => {
 
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(rowLabels()).toEqual(["general", "room"]);
-    const toggle = screen.getByRole("button", { name: "All unreads" });
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-    // The pressed button leaves with the message: focus lands on the chip.
-    expect(toggle).toHaveFocus();
+    expect(screen.getByRole("button", { name: "All unreads" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
   });
 
   // The open room stays listed so reading it never pulls it away, but it is

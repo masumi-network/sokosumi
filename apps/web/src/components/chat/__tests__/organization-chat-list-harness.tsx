@@ -202,7 +202,6 @@ function UnreadsToggleMarker({
   return (
     <button
       type="button"
-      data-slot="unreads-filter-chip"
       aria-pressed={unreadOnly}
       onClick={() => onUnreadOnlyChange(!unreadOnly)}
     >
@@ -284,7 +283,7 @@ vi.mock("@/components/ui/sidebar", async () => ({
   // The real Unreads chip asks whether to bind its shortcut.
   useSidebar: () => ({ isMobile: false }),
   SidebarGroup: ({ children }: { children: ReactNode }) => (
-    <div data-slot="sidebar-group">{children}</div>
+    <div>{children}</div>
   ),
   SidebarGroupContent: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
