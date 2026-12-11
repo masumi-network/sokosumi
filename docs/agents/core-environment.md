@@ -48,7 +48,7 @@ Buckets use `referenceType: SIGNUP_BONUS` and `referenceId: user:{userId}`. Gran
 - `CUSO_EMAIL_FROM` — the bare address of Cuso's Resend Inbox, which members write to and Cuso replies from: `cuso@sandbox.cmo.xyz` in production (later `cuso@cmo.xyz`, SOKD-719). Its domain must be verified for sending in the Resend account of `RESEND_API_KEY`.
 - `CUSO_EMAIL_INBOX_ID` — the id of that inbox (`GET /inboxes`, or the inbox's page in Resend). The webhook names the inbox by id, and Core handles only events for this one.
 
-[ADR 0094](../adr/0094-cuso-email-threads-live-in-resend-inboxes.md) moves Email threads into Cuso's Resend Inbox. SOKD-735 adds `CUSO_EMAIL_INBOX_ID`, the inbox's Resend id, and SOKD-736 removes `CUSO_EMAIL_REPLY_DOMAIN` and `CUSO_EMAIL_REPLY_SECRET`: Resend threads replies itself, so there is no Reply-To token.
+`CUSO_EMAIL_REPLY_DOMAIN` and `CUSO_EMAIL_REPLY_SECRET` are gone (SOKD-735): Resend threads replies itself, so there is no Reply-To token. Remove them from Vercel where they are still set.
 
 **Operations:**
 
