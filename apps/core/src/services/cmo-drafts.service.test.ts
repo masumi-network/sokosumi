@@ -119,7 +119,14 @@ beforeEach(() => {
 function toolCallsAre<T extends { capability: string }>(calls: T[]) {
   mocks.toolCalls.mockImplementation(
     async ({ where }: { where: { capability: { in: string[] } } }) =>
-      calls.filter((call) => where.capability.in.includes(call.capability)),
+      calls
+        // Listed in the order they were made.
+        .map((call, index) => ({
+          id: `call-${index}`,
+          createdAt: new Date(index),
+          ...call,
+        }))
+        .filter((call) => where.capability.in.includes(call.capability)),
   );
 }
 

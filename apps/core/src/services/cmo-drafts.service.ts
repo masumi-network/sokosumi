@@ -140,6 +140,7 @@ async function reportAttachmentCalls(
     turnId: true,
     capability: true,
     targetId: true,
+    createdAt: true,
     updatedAt: true,
   } as const;
   const read = (capabilities: string[]) => ({
@@ -160,11 +161,15 @@ async function reportAttachmentCalls(
       select: { ...select, result: true },
     }),
   ]);
-  // Callers read posts and files apart, each in its own order.
+  // One (createdAt, id) order, as one read gave: the revision hashes it.
   return [
     ...postCalls.map((call) => ({ ...call, result: null as unknown })),
     ...fileCalls,
-  ];
+  ].sort(
+    (a, b) =>
+      a.createdAt.getTime() - b.createdAt.getTime() ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
 }
 
 function reportFileId(call: { capability: string; result: unknown }) {
