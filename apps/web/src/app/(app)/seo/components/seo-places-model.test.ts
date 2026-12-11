@@ -22,6 +22,58 @@ const target = (
 ) => ({ url, title: url, type, serps, state });
 
 describe("SEO places to get links", () => {
+  it("takes the SEO worker's ease and reads over the reason text", () => {
+    const { places } = seoPlaces([
+      action({
+        title: "Answer a question on stackoverflow.com",
+        place: {
+          name: "stackoverflow.com",
+          url: "https://stackoverflow.com",
+          form: "community",
+        },
+        ease: "medium",
+        easeReason: "self",
+        reads: { seen: 2, total: 9 },
+      }),
+      action({
+        kind: "get listed",
+        title: "List the product in these software directories",
+        targets: [
+          {
+            ...target("https://dir.test/", "directory", 5),
+            ease: "hard",
+            easeReason: "author",
+            reads: { seen: 1, total: 3 },
+          },
+        ],
+      }),
+    ]);
+    expect(
+      places.map(({ name, ease, reason, task, reads }) => ({
+        name,
+        ease,
+        reason,
+        task,
+        reads,
+      })),
+    ).toEqual([
+      {
+        name: "stackoverflow.com",
+        ease: "medium",
+        reason: "self",
+        task: "post",
+        reads: { seen: 2, total: 9 },
+      },
+      {
+        name: "dir.test",
+        ease: "hard",
+        reason: "author",
+        task: "listing",
+        reads: { seen: 1, total: 3 },
+      },
+    ]);
+  });
+
   it("puts the places that the owner gets onto alone first, then the ones more searches show", () => {
     const { places, rest } = seoPlaces([
       action({

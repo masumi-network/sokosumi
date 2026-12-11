@@ -58,7 +58,7 @@ export function seoFixesQueue({
   const onFocus = <T>(rows: T[], lever: (row: T) => SeoPlanLeverKey | null) =>
     focus ? rows.filter((row) => lever(row) === focus) : rows;
   const stepLever = (step: SeoPlanMessageModel["steps"][number]) =>
-    seoPlanStepLever(step.kind);
+    seoPlanStepLever(step);
   const planSteps = planMessage ? onFocus(planMessage.steps, stepLever) : [];
   const planDismissed = planMessage
     ? onFocus(planMessage.dismissedSteps, stepLever)

@@ -76,6 +76,52 @@ describe("public SEO report trust boundary", () => {
     expect(stored.decisionSources ?? []).toEqual([]);
     expect(stored).toStrictEqual(JSON.parse(JSON.stringify(stored)));
   });
+  it("keeps the SEO worker's priority, lever and ease on strategy actions and their targets, and drops unknown ones", () => {
+    const raw = siteStrategyReport();
+    const [first, ...rest] = raw.strategy.actions;
+    const rated = (rating: Record<string, unknown>) =>
+      parsePublicSeoArtifact({
+        ...raw,
+        strategy: {
+          ...raw.strategy,
+          actions: [
+            {
+              ...first,
+              priority: "suggestions",
+              lever: "authority",
+              ...rating,
+              targets: first!.targets.map((target) => ({
+                ...target,
+                ...rating,
+              })),
+            },
+            ...rest,
+          ],
+        },
+      }).strategy?.actions[0];
+    const ease = {
+      ease: "hard",
+      easeReason: "author",
+      reads: { seen: 2, total: 9 },
+    };
+    const kept = rated(ease);
+    expect(kept).toMatchObject({
+      priority: "suggestions",
+      lever: "authority",
+      ...ease,
+    });
+    expect(kept?.targets[0]).toMatchObject(ease);
+    // A value Core does not know is dropped, not the action.
+    const dropped = rated({
+      lever: "luck",
+      ease: "trivial",
+      easeReason: "luck",
+    });
+    expect(dropped?.title).toBe(first!.title);
+    expect(dropped).not.toHaveProperty("lever");
+    expect(dropped).not.toHaveProperty("ease");
+    expect(dropped?.targets[0]).not.toHaveProperty("easeReason");
+  });
   it("keeps the brand terms the audit found, each as a saved term would be", () => {
     const raw = siteStrategyReport();
     const strategy = (brandTerms: unknown) =>

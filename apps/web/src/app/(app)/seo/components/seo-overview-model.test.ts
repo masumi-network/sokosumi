@@ -743,6 +743,18 @@ describe("seoActionBucket", () => {
     expect(seoActionBucket({ kind: "fix" }, "minor")).toBe("low");
     expect(seoActionBucket({ kind: "fix" }, null)).toBe("low");
   });
+
+  it("takes the SEO worker's priority over the finding's impact", () => {
+    expect(seoActionBucket({ kind: "fix", priority: "low" }, "critical")).toBe(
+      "low",
+    );
+    expect(seoActionBucket({ kind: "fix", priority: "high" }, null)).toBe(
+      "high",
+    );
+    expect(
+      seoActionBucket({ kind: "opportunity", priority: "high" }, null),
+    ).toBe("suggestions");
+  });
 });
 
 describe("seoActionWorklist", () => {

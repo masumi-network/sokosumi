@@ -74,6 +74,19 @@ it("chooses a repair before promotion for bookings and a query test for traffic,
   ).toEqual(copy);
 });
 
+it("keeps the SEO worker's plan in its order, lead first, where the old ranking would lead with the repair", () => {
+  const plan = seoReportPlan(
+    data,
+    { ...report, planOrder: "worker", planCandidates: [copy, link] },
+    brief,
+    false,
+    now,
+  );
+  expect(plan).toMatchObject({ lead: copy, runnerUp: { item: link } });
+  expect(plan?.follow).toBeUndefined();
+  expect(plan?.more.map(({ item }) => item)).toEqual([link]);
+});
+
 it("reconsiders a sales edit when channel comparisons change and keeps later personal outcomes out of historical reports", () => {
   const sales = {
     ...brief,

@@ -117,12 +117,26 @@ function pageReads(target: Target, why: string) {
   return seen !== null && total > 0 && seen <= total ? { seen, total } : null;
 }
 
+/** The SEO worker's ease of a place, when it gave one. */
+function workerEase(place: Pick<Target, "ease" | "easeReason" | "reads">) {
+  if (!place.easeReason) return null;
+  return {
+    ease: place.ease ?? REASON_EASE[place.easeReason],
+    reason: place.easeReason,
+    reads: place.reads ?? null,
+  };
+}
+
 function promotePlace(action: Action, index: number): SeoPlace {
-  const reason: SeoPlaceReason = ANSWER_ONLY.test(action.title)
-    ? "answer"
-    : action.draft
-      ? "text"
-      : "self";
+  const rated = workerEase(action);
+  // Legacy: reports from before seo-bot easeReason (masumi-network/seo-bot#675). Remove when no shown report predates it.
+  const reason: SeoPlaceReason =
+    rated?.reason ??
+    (ANSWER_ONLY.test(action.title)
+      ? "answer"
+      : action.draft
+        ? "text"
+        : "self");
   return {
     key: `${index}:${action.place?.url ?? action.title}`,
     index,
@@ -131,20 +145,24 @@ function promotePlace(action: Action, index: number): SeoPlace {
     targetUrl: null,
     task: !action.place ? null : reason === "answer" ? "answer" : "post",
     action,
-    ease: REASON_EASE[reason],
+    ease: rated?.ease ?? REASON_EASE[reason],
     reason,
-    reads: communityReads(action.why),
+    // Legacy: reports from before seo-bot reads (masumi-network/seo-bot#675). Remove when no shown report predates it.
+    reads: rated ? rated.reads : communityReads(action.why),
   };
 }
 
 function listingPlaces(action: Action, index: number): SeoPlace[] {
   return action.targets.flatMap((target) => {
     if (target.state === LINKS) return [];
+    const rated = workerEase(target);
+    // Legacy: reports from before seo-bot easeReason (masumi-network/seo-bot#675). Remove when no shown report predates it.
     const reason: SeoPlaceReason =
-      target.state === MENTIONED
+      rated?.reason ??
+      (target.state === MENTIONED
         ? "mention"
         : // A page of a kind this does not know: who decides is not known, so it does not rank as easy.
-          (PAGE_REASONS[target.type] ?? "author");
+          (PAGE_REASONS[target.type] ?? "author"));
     return [
       {
         key: `${index}:${target.url}`,
@@ -156,9 +174,10 @@ function listingPlaces(action: Action, index: number): SeoPlace[] {
         task: LISTING_TASKS[reason],
         // The reason counts all pages of the kind; one page's row says its own count.
         action: { ...action, why: "", targets: [target] },
-        ease: REASON_EASE[reason],
+        ease: rated?.ease ?? REASON_EASE[reason],
         reason,
-        reads: pageReads(target, action.why),
+        // Legacy: reports from before seo-bot reads (masumi-network/seo-bot#675). Remove when no shown report predates it.
+        reads: rated ? rated.reads : pageReads(target, action.why),
       },
     ];
   });

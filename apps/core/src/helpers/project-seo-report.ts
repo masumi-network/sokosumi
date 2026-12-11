@@ -593,6 +593,8 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       expectedEffect: row.whatToExpect,
       edit: row.edit ? { ...row.edit, before: row.edit.before ?? null } : null,
       ...(row.bodyDraft && { bodyDraft: row.bodyDraft }),
+      ...(row.priority && { priority: row.priority }),
+      ...(row.lever && { lever: row.lever }),
     })),
     coverage: {
       checked: result.checklist.filter(
