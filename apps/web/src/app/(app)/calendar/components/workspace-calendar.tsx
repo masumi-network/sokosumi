@@ -1316,8 +1316,10 @@ function WorkspaceCalendarView({
         : null}
 
       <section className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-13 shrink-0 items-center gap-2 px-3 md:px-4">
-          <h1 className="min-w-0 truncate text-lg font-semibold">
+        {/* Narrower than the full row (tablet, or desktop beside the sidebar):
+            the title takes its own line instead of being cut by the controls. */}
+        <div className="@container/calendar-toolbar flex min-h-13 shrink-0 items-center gap-2 px-3 py-1 md:flex-wrap md:px-4">
+          <h1 className="min-w-0 truncate text-lg font-semibold md:@max-3xl/calendar-toolbar:basis-full">
             {title}
             {titleYear ? (
               <span className="text-muted-foreground ms-1.5 font-normal max-md:hidden">
