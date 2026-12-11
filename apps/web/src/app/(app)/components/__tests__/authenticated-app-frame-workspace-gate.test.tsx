@@ -154,6 +154,9 @@ vi.mock("../notice-dialog-context", () => ({
 vi.mock("../notification-toaster.client", () => ({
   NotificationToaster: () => null,
 }));
+vi.mock("../skip-to-content-link.client", () => ({
+  SkipToContentLink: () => null,
+}));
 vi.mock("../auth-session-hydrator.client", () => ({
   AuthSessionHydrator: () => null,
 }));

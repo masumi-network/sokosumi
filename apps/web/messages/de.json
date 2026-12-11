@@ -6496,6 +6496,7 @@
       }
     },
     "Header": {
+      "skipToContent": "Zum Hauptinhalt springen",
       "Credit": {
         "userBalance": "{credits, plural, =0 {Keine Credits} =1 {1 Credit} other {# Credits}}",
         "organizationBalance": "{credits, plural, =0 {Keine Credits} =1 {1 Credit} other {# Credits}} ({organization})",
