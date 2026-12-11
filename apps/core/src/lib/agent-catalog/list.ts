@@ -87,7 +87,8 @@ interface AgentListRelationRow {
  * Categories are ranked as Prisma's include read them: one join over every
  * fetched agent, sorted by priority and name only. PostgreSQL's sort is not
  * stable, so ties land where that sort of that whole set puts them; an id
- * tiebreak or a per-agent sort reorders them in the public response.
+ * tiebreak or a per-agent sort reorders them in the public response. Rank
+ * once and join by agent: a subquery per agent reruns the window each time.
  */
 async function readAgentListRelations(
   tx: NetworkDb,
@@ -119,6 +120,9 @@ async function readAgentListRelations(
       FROM ${t("Category")} c
       INNER JOIN ${t("_AgentCategory")} ac ON ac."B" = c."id"
       WHERE ac."A" = ANY(${ids}::text[])
+    ), grouped AS (
+      SELECT "agentId", jsonb_agg("category" ORDER BY "rank") AS "categories"
+      FROM ranked GROUP BY "agentId"
     )
     SELECT a."id",
       (SELECT jsonb_build_object('pricingType', p."pricingType",
@@ -129,13 +133,13 @@ async function readAgentListRelations(
         FROM ${t("AgentPricing")} p
         LEFT JOIN ${t("AgentFixedPricing")} fp ON fp."id" = p."agentFixedPricingId"
         WHERE p."id" = a."pricingId") AS "pricing",
-      coalesce((SELECT jsonb_agg(ranked."category" ORDER BY ranked."rank")
-        FROM ranked WHERE ranked."agentId" = a."id"), '[]'::jsonb) AS "categories",
+      coalesce(g."categories", '[]'::jsonb) AS "categories",
       (SELECT to_jsonb(o) - 'createdAt' - 'updatedAt'
         FROM ${t("AgentMetadataOverride")} o WHERE o."agentId" = a."id") AS "metadataOverride",
       ${paymentSources} AS "paymentSources",
       r."total" AS "ratingTotal", r."average" AS "ratingAverage"
     FROM ${t("Agent")} a
+    LEFT JOIN grouped g ON g."agentId" = a."id"
     CROSS JOIN LATERAL (SELECT count(ur."rating")::int AS "total", avg(ur."rating")::float8 AS "average"
       FROM ${t("UserAgentRating")} ur WHERE ur."agentId" = a."id" AND NOT ur."isHidden") r
     WHERE a."id" = ANY(${ids}::text[])
