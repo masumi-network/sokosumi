@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { cmoChatMessage } from "../test-fixtures/cmo";
-import { cusoText, toCusoMessages, withoutIdMentions } from "./chat-messages";
+import {
+  cusoText,
+  emailThreadRoots,
+  toCusoMessages,
+  withoutIdMentions,
+} from "./chat-messages";
 
 describe("toCusoMessages", () => {
   it("says a cancelled reply stopped", () => {
@@ -119,6 +124,83 @@ describe("toCusoMessages", () => {
     ]);
     expect(fromCuso?.week?.moves).toHaveLength(1);
     expect(fromOwner?.week).toBeNull();
+  });
+});
+
+describe("email threads", () => {
+  const ada = {
+    type: "user" as const,
+    user: {
+      id: "ada",
+      name: "Ada",
+      email: "ada@acme.com",
+      image: null,
+      presence: "online" as const,
+    },
+  };
+  const root = cmoChatMessage({
+    id: "e1",
+    content: "Subject: Next week\n\nCan you plan next week's posts?",
+    sender: ada,
+    metadata: { source: "email", email_thread_id: "t1" },
+    threadReplyCount: 3,
+  });
+  const answer = cmoChatMessage({
+    id: "e2",
+    parentMessageId: "e1",
+    content: "Here are three posts.",
+    createdAt: new Date("2026-10-01T09:05:00Z"),
+  });
+  const followUp = cmoChatMessage({
+    id: "e3",
+    parentMessageId: "e1",
+    content: "Make the second one shorter.",
+    createdAt: new Date("2026-10-01T09:10:00Z"),
+    sender: ada,
+    metadata: { source: "email", email_thread_id: "t1" },
+  });
+  const deleted = cmoChatMessage({
+    id: "e4",
+    parentMessageId: "e1",
+    content: "Gone.",
+    createdAt: new Date("2026-10-01T09:11:00Z"),
+    deletedAt: new Date("2026-10-01T09:12:00Z"),
+  });
+
+  it("marks a message that came in by email, and no other", () => {
+    const [emailed, typed] = toCusoMessages([
+      root,
+      cmoChatMessage({
+        id: "c1",
+        content: "Typed in the chat.",
+        createdAt: new Date("2026-10-01T09:04:00Z"),
+        sender: ada,
+        metadata: { source: "mcp" },
+      }),
+    ]);
+    expect(emailed).toMatchObject({ byEmail: true, fromCuso: false });
+    expect(typed?.byEmail).toBe(false);
+  });
+
+  it("folds an email thread's replies under its first email, oldest first", () => {
+    const [shown] = toCusoMessages([root], {
+      e1: [followUp, deleted, answer],
+    });
+    expect(shown?.replies).toMatchObject([
+      { id: "e2", fromCuso: true, content: "Here are three posts." },
+      { id: "e3", byEmail: true, content: "Make the second one shorter." },
+    ]);
+  });
+
+  it("reads replies only for email threads that have them", () => {
+    expect(
+      emailThreadRoots([
+        root,
+        answer,
+        cmoChatMessage({ id: "quiet", metadata: { source: "email" } }),
+        cmoChatMessage({ id: "chat", threadReplyCount: 2 }),
+      ]),
+    ).toEqual(["e1"]);
   });
 });
 

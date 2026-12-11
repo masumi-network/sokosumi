@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 
+import { askPendingBusinessChoices } from "@/services/cuso-email-fixed-reply.service";
 import { retryCusoInboundEmails } from "@/services/cuso-email-inbound.service";
 
 import { handleSyncRequest } from "../handler.js";
@@ -15,7 +16,10 @@ export default function mount(app: Hono) {
         const result = await retryCusoInboundEmails({
           shouldContinue: context.shouldContinue,
         });
-        context.log.set({ result });
+        const questions = await askPendingBusinessChoices({
+          shouldContinue: context.shouldContinue,
+        });
+        context.log.set({ result, questions });
       },
       { errorDetail: "safe-fields" },
     );

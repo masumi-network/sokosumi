@@ -5,8 +5,15 @@ import { incrementRedisRateLimit } from "@/lib/redis-rate-limit";
 const DAY_SECONDS = 86_400;
 const HOUR_SECONDS = 3_600;
 
-/** The fixed replies of ADR 0093 decisions 5 and 7. */
-export type CusoFixedReplyKind = "unknown_sender" | "unverified_mail";
+/**
+ * The capped fixed replies (ADR 0093 decisions 5, 7 and 8): an unknown or
+ * unverified sender, mail that failed aligned DKIM, and a verified person
+ * with no Cuso yet.
+ */
+export type CusoFixedReplyKind =
+  | "unknown_sender"
+  | "unverified_mail"
+  | "no_cuso";
 
 /**
  * Takes the one fixed reply of this kind an address may get today (ADR 0093
