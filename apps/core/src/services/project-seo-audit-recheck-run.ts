@@ -273,6 +273,7 @@ async function recheckPendingAudit(
       // This job wrote both fields.
       {
         status: item.status as RecheckStatus,
+        // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
         pairs: item.pairs as unknown as RecheckPair[],
       } satisfies PriorRecheck,
     ]),

@@ -322,7 +322,7 @@ export function seoPagePath(url: string, site: string) {
 }
 
 /**
- * The name the Pages card gives a page, where it has one of its own. Rows use it too: a path beside that name on
+ * The name a page has of its own, where it has one. Every row names a page by it: a path beside that name on
  * one tab made the reader match two names to one page.
  */
 export function seoPageLabel(workspace: ProjectSeoWorkspace, url: string) {

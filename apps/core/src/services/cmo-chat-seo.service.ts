@@ -30,6 +30,8 @@ export interface CmoChatSeoWork {
   readable: boolean;
   /** seo_saved: compact summary of the page changes and articles saved to the SEO page. */
   suggestions?: CmoChatSeoSuggestion[];
+  /** The turn that created this work item, when tied to a turn in Cuso's room. */
+  sourceTurnId?: string | null;
 }
 
 type Target = Pick<Cuso, "sokoBotId" | "projectId">;
@@ -50,6 +52,7 @@ const searchesSchema = z.object({ keywords: z.array(z.string()).min(1) });
 
 const CALL_SELECT = {
   id: true,
+  turnId: true,
   createdAt: true,
   input: true,
   result: true,
@@ -57,6 +60,7 @@ const CALL_SELECT = {
 
 interface CheckCall {
   id: string;
+  turnId?: string;
   createdAt: Date;
   input: unknown;
   result: unknown;
@@ -158,6 +162,7 @@ export async function listCmoChatSeoWork(
             ? null
             : plainExcerpt(check.outcome, EXCERPT),
         readable: check.state === "done",
+        ...(call.turnId ? { sourceTurnId: call.turnId } : {}),
       };
     }),
   );
@@ -187,7 +192,7 @@ async function savedWork(
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: SHOWN_CHECKS,
-    select: { id: true, createdAt: true, result: true },
+    select: { id: true, turnId: true, createdAt: true, result: true },
   });
   const idsOf = (result: unknown) =>
     savedSchema.safeParse(result).data?.saved.map((item) => item.id) ?? [];
@@ -220,6 +225,7 @@ async function savedWork(
         text: null,
         readable: false,
         suggestions,
+        ...(call.turnId ? { sourceTurnId: call.turnId } : {}),
       },
     ];
   });

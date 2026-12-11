@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import {
+  CMO_HOOK_OPENERS,
+  CMO_POST_FORMATS,
+} from "@/services/cmo-post-formats";
 import { expectCoreLog } from "@/test/core-log";
 import {
   CMO_POST_HUMANIZER_MIN_REMAINING_MS,
@@ -8,7 +12,6 @@ import {
   type HumanizablePiece,
   type HumanizerPieceContext,
   humanizeCmoWrittenPieces,
-  validateHumanizedPiece,
 } from "./cmo-post-humanizer";
 
 interface TestPiece extends HumanizablePiece {
@@ -206,36 +209,51 @@ describe("cmo-post-humanizer", () => {
   });
 
   it("validates talking video script bounds and fails open when the LLM call throws", async () => {
-    expect(
-      validateHumanizedPiece({
-        original: piece({
-          draft: null,
-          script: "A ".repeat(200).trim(),
-        }),
-        rewritten: { draft: null, script: "Too short." },
-        context: ctx({
+    const boundsGenerate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          { id: "talk", selfAudit: "Cut.", draft: null, script: "Too short." },
+          {
+            id: "reel",
+            selfAudit: "Cut.",
+            draft: "Short caption.",
+            script: "Way too short.",
+          },
+        ],
+      },
+    });
+    const boundsOrig = [
+      piece({ id: "talk", draft: null, script: "A ".repeat(200).trim() }),
+      piece({
+        id: "reel",
+        draft: "Short caption.",
+        script: "A ".repeat(100).trim(),
+      }),
+    ];
+    const bounds = await humanizeCmoWrittenPieces({
+      pieces: boundsOrig,
+      contexts: [
+        ctx({
+          id: "talk",
           channel: "tiktok",
           format: "talking_video",
           isTalkingVideo: true,
         }),
-      }),
-    ).toBe("talking_script_length");
-
-    // Short video scripts (isTalkingVideo: false) must also stay within spoken length bounds.
-    expect(
-      validateHumanizedPiece({
-        original: piece({
-          draft: "Short caption.",
-          script: "A ".repeat(100).trim(),
-        }),
-        rewritten: { draft: "Short caption.", script: "Way too short." },
-        context: ctx({
+        // Short video scripts (isTalkingVideo: false) must also stay within spoken length bounds.
+        ctx({
+          id: "reel",
           channel: "instagram",
           format: "reel",
           isTalkingVideo: false,
         }),
-      }),
-    ).toBe("talking_script_length");
+      ],
+      businessName: "CMO.XYZ",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: boundsGenerate as never,
+    });
+    expect(bounds.pieces).toEqual(boundsOrig);
+    expect(bounds.humanizedCount).toBe(0);
 
     expectCoreLog(
       "warn",
@@ -286,5 +304,140 @@ describe("cmo-post-humanizer", () => {
     const prompt = String(generate.mock.calls[0]?.[0]?.prompt ?? "");
     expect(prompt).toContain("product page reference");
     expect(prompt).toContain("/features: Jev checks every draft");
+  });
+
+  it("validates draft and script independently, normalizes en-dashes, and returns skipped: true on error", async () => {
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "p1",
+            selfAudit: "Tightened caption; shortened script too aggressively.",
+            draft: "Ship in 15\u201330 seconds without waiting on support.",
+            script: "Too short.",
+          },
+        ],
+      },
+    });
+    const orig = piece({
+      id: "p1",
+      draft: "Original caption.",
+      script: "A ".repeat(110).trim(),
+    });
+    const result = await humanizeCmoWrittenPieces({
+      pieces: [orig],
+      contexts: [ctx({ id: "p1", channel: "instagram", format: "reel" })],
+      businessName: "Acme",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+    expect(result.humanizedCount).toBe(1);
+    expect(result.pieces[0]?.draft).toBe(
+      "Ship in 15-30 seconds without waiting on support.",
+    );
+    // Original valid spoken script stays intact even while the clean draft applies.
+    expect(result.pieces[0]?.script).toBe(orig.script);
+
+    expectCoreLog(
+      "warn",
+      "Skipped post humanizer pass and kept original writer drafts",
+    );
+    const failed = await humanizeCmoWrittenPieces({
+      pieces: [orig],
+      contexts: [ctx({ id: "p1" })],
+      businessName: "Acme",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: vi.fn().mockRejectedValue(new Error("boom")) as never,
+    });
+    expect(failed.skipped).toBe(true);
+  });
+
+  it("deduplicates identical productContext excerpts shared across multiple pieces in a batch", async () => {
+    const sharedExcerpt =
+      "/: Approve the monthly strategy once and Cuso runs the month automatically.";
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "p1",
+            selfAudit: "Kept sharp.",
+            draft: "Post one.",
+            script: null,
+          },
+          {
+            id: "p2",
+            selfAudit: "Kept sharp.",
+            draft: "Post two.",
+            script: null,
+          },
+        ],
+      },
+    });
+    await humanizeCmoWrittenPieces({
+      pieces: [
+        piece({ id: "p1", draft: "Draft one." }),
+        piece({ id: "p2", draft: "Draft two." }),
+      ],
+      contexts: [
+        ctx({ id: "p1", productContext: sharedExcerpt }),
+        ctx({ id: "p2", productContext: sharedExcerpt }),
+      ],
+      businessName: "CMO.XYZ",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+    const prompt = String(generate.mock.calls[0]?.[0]?.prompt ?? "");
+    expect(prompt).toContain("Shared product page references");
+    expect(prompt).toContain("see [ref-1] above");
+    // Shared excerpt appears only once in the entire prompt instead of twice.
+    expect(prompt.split(sharedExcerpt)).toHaveLength(2);
+  });
+
+  it("includes assigned hookOpener guidance in the humanizer prompt so the Editorial Gate preserves it", async () => {
+    const bp = CMO_POST_FORMATS.find((f) => f.category === "scene")!;
+    const opener = CMO_HOOK_OPENERS[0]!;
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "p1",
+            selfAudit: "Preserved assigned opening hook and tightened prose.",
+            draft: `${opener.opener} teams skip staging checkout until launch morning.`,
+            script: null,
+          },
+        ],
+      },
+    });
+    await humanizeCmoWrittenPieces({
+      pieces: [
+        piece({
+          id: "p1",
+          draft: `${opener.opener} teams skip staging checkout until launch morning.`,
+        }),
+      ],
+      contexts: [
+        ctx({
+          id: "p1",
+          channel: "linkedin",
+          approach: "educational",
+          formatBlueprint: bp,
+          hookOpener: opener,
+        }),
+      ],
+      businessName: "CMO.XYZ",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+
+    const system = String(generate.mock.calls[0]?.[0]?.system ?? "");
+    const prompt = String(generate.mock.calls[0]?.[0]?.prompt ?? "");
+    expect(system).toContain("Opening hook:");
+    expect(prompt).toContain(
+      `Opening hook: Start the post directly with "${opener.opener}"`,
+    );
   });
 });

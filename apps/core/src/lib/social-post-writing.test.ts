@@ -299,23 +299,8 @@ describe("the copy rules code checks", () => {
     expect(bannedCopyProblems("Not just a tool, but a partner.")).toEqual([
       'uses "not just X, but Y"',
     ]);
-    expect(bannedCopyProblems("We tried it. The result? Faster.")).toHaveLength(
-      1,
-    );
-    expect(bannedCopyProblems("Let that sink in.")).toHaveLength(1);
     expect(bannedCopyProblems("Thread: how we price")).toHaveLength(1);
     expect(bannedCopyProblems("1/ How we set prices")).toHaveLength(1);
-    expect(bannedCopyProblems("Here's why most teams overpay.")).toHaveLength(
-      1,
-    );
-    expect(
-      bannedCopyProblems("In a world where every cafe rushes coffee."),
-    ).toHaveLength(1);
-    expect(bannedCopyProblems("Stop doing manual invoices.")).toHaveLength(1);
-    expect(bannedCopyProblems("Stop scrolling and read this.")).toHaveLength(1);
-    expect(
-      bannedCopyProblems("Quick pour-over tip. Wait for the last cut."),
-    ).toHaveLength(1);
     expect(bannedCopyProblems("Hook: Three ways to roast beans")).toHaveLength(
       1,
     );
@@ -333,10 +318,60 @@ describe("the copy rules code checks", () => {
       "We would like to know if you prefer rye.",
       "Share your screen if you want help with setup.",
       "It feels like if you had a barista at home.",
+      "Here's why most teams overpay.",
+      "Stop doing manual invoices.",
+      "We tried it. The result? Faster.",
     ])
       expect(bannedCopyProblems(fine)).toEqual([]);
     expect(bannedCopyProblems("Let's delve into fees.")).toHaveLength(1);
+    expect(
+      bannedCopyProblems("We are excited to announce our v2 launch."),
+    ).toHaveLength(1);
     expect(bannedCopyProblems("We cut our fees to 3%.")).toEqual([]);
+  });
+
+  it("rejects LinkedIn 'first comment' phrasing on X and catches broadened orphan reply pointers", () => {
+    expect(
+      socialPostFormattingError(
+        "x",
+        post("Starter is open. Link in the first comment.", {
+          firstComment: "https://example.org/waitlist",
+        }),
+      ),
+    ).toMatch(/use "in the reply" or "reply below" on X/);
+    expect(
+      socialPostFormattingError(
+        "x",
+        post("Full study breakdown. Source below."),
+      ),
+    ).toMatch(/firstComment holds no link/);
+    expect(
+      socialPostFormattingError(
+        "x",
+        post("Starter early access is open. Reply below for the waitlist."),
+      ),
+    ).toMatch(/firstComment holds no link/);
+    expect(
+      socialPostFormattingError(
+        "x",
+        post("Starter early access is open. Link in the reply.", {
+          firstComment: "https://example.org/waitlist",
+        }),
+      ),
+    ).toBeNull();
+    // Conversational prompts asking readers to share details/pricing must NOT false-positive as missing links.
+    expect(
+      socialPostFormattingError(
+        "linkedin",
+        post("Share your details in the comments so we can compare notes."),
+      ),
+    ).toBeNull();
+    expect(
+      socialPostFormattingError(
+        "x",
+        post("Drop your pricing in the replies if you test annual billing."),
+      ),
+    ).toBeNull();
   });
 
   it("narrows bare details filler so concrete phrases pass while vague CTAs still fail", () => {

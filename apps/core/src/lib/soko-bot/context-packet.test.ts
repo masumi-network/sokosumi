@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNetworkScope } from "@/lib/db/network-scope";
+import { expectCoreLog } from "@/test/core-log";
 
 const {
   agentCountMock,
@@ -100,6 +101,16 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     workspace: { findFirst: workspaceFindFirstMock },
   },
+}));
+
+const { loadCmoMarketingContextMock } = vi.hoisted(() => ({
+  loadCmoMarketingContextMock: vi.fn(),
+}));
+vi.mock("@/services/cmo-context.service", () => ({
+  loadCmoMarketingContext: loadCmoMarketingContextMock,
+}));
+vi.mock("@/services/cmo-strategy.service", () => ({
+  cmoTurnExecutesPlan: () => false,
 }));
 
 vi.mock("@/services/soko-bot-integrations.service", () => ({
@@ -288,6 +299,7 @@ function recentTurn(
 }
 
 beforeEach(() => {
+  loadCmoMarketingContextMock.mockResolvedValue(null);
   sokoBotNudgeFindManyMock.mockResolvedValue([]);
   sokoBotIntegrationFindManyMock.mockResolvedValue([{ provider: "gmail" }]);
   sokoBotScheduleFindUniqueMock.mockResolvedValue(null);
@@ -491,6 +503,47 @@ describe("ContextPacketBuilder", () => {
     // Turns arrive newest first and are shown oldest first; the newest stays.
     const turns = result.packet.recentTurns;
     if (turns.length > 0) expect(turns.at(-1)?.id).toBe("turn-0");
+  });
+
+  it("fits Cuso's oversized marketing context instead of failing the turn (SOKOSUMI-CORE-5Y)", async () => {
+    // A strategy request for one project failed every time: its marketing
+    // context alone was past the packet's hard limit, and nothing shrank it.
+    const shedLogs = expectCoreLog(
+      "warn",
+      "Soko Bot packet shed Cuso's marketing context to fit",
+    );
+    loadCmoMarketingContextMock.mockResolvedValue({
+      brandBrain: { summary: "A shop", voice: "v".repeat(30_000) },
+      strategy: {
+        summary: "Plan",
+        goals: Array.from({ length: 40 }, () => "g".repeat(800)),
+      },
+      organizer: { kind: "strategy", coreBytes: 1, pickedBytes: 1 },
+    });
+    const result = await new ContextPacketBuilder().build(buildInput());
+    expect(result.byteSize).toBeLessThanOrEqual(
+      SOKO_BOT_CONTEXT_PACKET_MAX_BYTES,
+    );
+    const marketing = result.packet.workspace.marketing as Record<
+      string,
+      unknown
+    >;
+    // What steers the turn stays; what went is named for a read tool.
+    expect(marketing.organizer).toEqual({
+      kind: "strategy",
+      coreBytes: 1,
+      pickedBytes: 1,
+    });
+    // Only the largest part had to go: the voice still fits.
+    expect(marketing.storedNotShown).toEqual(["strategy.goals"]);
+    expect(shedLogs[0]?.event).toMatchObject({
+      operation: "soko_bot_packet_marketing_shed",
+      shedSections: "strategy.goals",
+    });
+    expect(marketing.brandBrain).toEqual({
+      summary: "A shop",
+      voice: "v".repeat(30_000),
+    });
   });
 
   it("keeps the last eight turns of the conversation even when Tasks must give way", async () => {

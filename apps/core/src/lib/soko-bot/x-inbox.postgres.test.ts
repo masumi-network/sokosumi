@@ -8,12 +8,8 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import prisma from "@/lib/db/prisma";
 import { readXDm, searchXDms } from "@/services/soko-bot-x-dms.service";
 
-import {
-  keepXDms,
-  markXDmsSeen,
-  type XInboxEntry,
-  xInboxSeenIds,
-} from "./x-inbox";
+import type { KeptInboxEntry } from "./kept-inbox";
+import { keepXDms, X_INBOX } from "./x-inbox";
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -27,7 +23,7 @@ describe.skipIf(!enabled)("X inbox on PostgreSQL", () => {
   let botId: string;
   let integrationId: string;
 
-  const entry = (id: string, at: Date): XInboxEntry => ({
+  const entry = (id: string, at: Date): KeptInboxEntry => ({
     id,
     conversationId: "1-2",
     from: "Ruth Weber (@ruthw)",
@@ -115,9 +111,9 @@ describe.skipIf(!enabled)("X inbox on PostgreSQL", () => {
       [entry("a", new Date(now.getTime() - HOUR_MS))],
       now,
     );
-    await markXDmsSeen(integrationId, ["a"]);
+    await X_INBOX.markSeen(integrationId, ["a"]);
 
-    expect([...xInboxSeenIds(await cursor())]).toEqual(["a"]);
+    expect([...X_INBOX.seenIds(await cursor())]).toEqual(["a"]);
     expect(
       (await searchXDms(botId, { limit: 10 })).map((message) => message.id),
     ).toEqual(["a"]);

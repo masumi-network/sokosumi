@@ -670,6 +670,11 @@ const baseEnvSchema = z.object({
   JOB_FAILURE_WEBHOOK_URL: z.url().optional(),
   PREPROD_JOB_FAILURE_NOTIFICATION_EMAILS: jobFailureNotificationEmailsSchema,
   PREPROD_JOB_FAILURE_WEBHOOK_URL: z.url().optional(),
+
+  // Omi Beta (private voice capture integration)
+  OMI_API_KEY: optionalTrimmedSecretSchema,
+  OMI_MCP_API_KEY: optionalTrimmedSecretSchema,
+  OMI_WEBHOOK_SECRET: optionalTrimmedSecretSchema,
 });
 
 function isDeployedEnvironment(value: z.infer<typeof baseEnvSchema>): boolean {

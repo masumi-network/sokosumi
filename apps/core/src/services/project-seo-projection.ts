@@ -649,6 +649,7 @@ export function projectSeoProjection(
     [...scopedPublicSources.values()],
     selectedUrls,
     query,
+    { actionTasks, taskStatuses },
   );
   const runRows = withSeoRunDiffs(
     withIndexIssueCounts(runs, indexing.counts).map((run) =>
@@ -684,7 +685,7 @@ export function projectSeoProjection(
     competitors,
     findings: [...findings, ...indexing.findings],
     actions: withSeoLastCheckResults(
-      actions,
+      [...actions, ...indexing.actions],
       diffSources.filter((source) =>
         matchesSeoPeriod(source.observedAt, query),
       ),

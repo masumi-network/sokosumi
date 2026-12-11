@@ -71,7 +71,7 @@ function chipClass(active: boolean, disabled = false): string {
     // Selected wins over disabled: a row that is locked by the batch ceiling
     // still has to say which value is in force.
     active
-      ? "border-foreground bg-primary text-primary-foreground"
+      ? "border-foreground text-foreground"
       : "border-border text-muted-foreground hover:text-foreground",
     disabled && "cursor-not-allowed opacity-60",
   );

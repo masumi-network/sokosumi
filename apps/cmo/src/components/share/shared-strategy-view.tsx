@@ -48,6 +48,7 @@ function safeWebsiteUrl(raw: string): string | null {
  * 6-slide Strategy Deck without any private workspace data.
  */
 function toReadOnlyOverview(data: SharedCmoStrategy): CmoOverview {
+  // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
   return {
     projectId: "",
     roomId: "",

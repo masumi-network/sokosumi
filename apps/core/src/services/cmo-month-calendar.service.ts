@@ -71,6 +71,8 @@ import {
 import {
   type AssignedCmoStory,
   assignStoryBankToSlots,
+  filterRejectedCmoIndustryItems,
+  findRejectedCmoIndustryIds,
   formatChunkStoryThemes,
   gatherCmoStoryBankExternalSources,
   type PersistedSlotAssignment,
@@ -415,27 +417,20 @@ export function cmoMonthCalendarSystem(input: {
       `- ${channel.channel}${channel.role === "side" ? ` (side network for ${channel.buyer ?? "another buyer"})` : ""}: ${channel.why ?? ""}`,
   );
   return [
-    `You plan posts of ${input.businessName}'s month of marketing (${input.websiteUrl}), as its marketer Cuso. The strategy below is approved and paid for. Core has already decided each post's day, network, format, content pillar, approach and funnel step; you write what each post says: its title, brief, why, claim and, for a social-proof post, story. Another call writes the other networks and weeks at the same time from this same brief, so give each post its own point from its own material.`,
+    `Plan posts for ${input.businessName}'s approved marketing month (${input.websiteUrl}) as Cuso. Core already assigned each slot's day, channel, format, pillar, approach, and funnel stage; return title, brief, why, claim, sourceIds, and (social-proof only) story. Other chunks plan sibling channels in parallel, so make every slot distinct.`,
     "Rules:",
-    `- Titles, briefs, claims and stories are in ${plan.contentLanguage ?? "the language of the website"}; why is in English, plain words for an owner who is not a marketer.`,
-    '- title: at most eight words, saying the post\'s own point ("The fee calculator in three clicks", never "Fees explained"). No two posts say one thing in other words, in this call or against the titles listed below.',
-    '- brief: one or two plain founder-facing sentences on what the post says and shows, specific to this business (a product, price, customer, real scenario, or verified stat in plain words). NEVER put internal research item ids ("i4", "i62", "i112") or internal slot ids ("tt1209", "m-x-20261209-1") inside title, brief, why, claim, or story.',
-    '- sourceIds: array of the industry research ids (e.g. ["i4"]) this post rests on, or [] when it rests only on the Brand Brain. Put research ids ONLY here, never inside brief.',
-    "- why: one line, which goal or pillar it serves.",
-    "- claim: the one sentence the post argues, a point a reader can agree or disagree with, never a topic or the title again.",
-    "- story: only for a social-proof post, the one real moment it tells from the proof below, with names and numbers; null otherwise. Never invent a customer, a number, a result or a quote.",
+    `- Language: title, brief, claim, and story in ${plan.contentLanguage ?? "the website's language"}; why in plain English for a non-marketer owner.`,
+    '- title: <=8 words stating the post\'s point ("The fee calculator in three clicks", never "Fees explained"). Never repeat an existing title in other words.',
+    '- brief: 1-2 concrete founder-facing sentences (specific product, price, customer, scenario, or verified stat). NEVER put internal research ids ("i4", "i62") or slot ids ("tt1209", "m-x-...") inside title, brief, why, claim, or story.',
+    '- sourceIds: research item ids (e.g. ["i4"]) this post uses, or [] if Brand Brain only. Put ids ONLY here.',
+    "- why: one line naming which goal or pillar it serves. claim: one arguable sentence (never a topic or title repeat). story: social-proof only, one real moment from Proof below with names/numbers (null otherwise; never invent).",
     input.hasStoryThemes
-      ? "- Industry facts (a number, a trend, news, a competitor's move) come only from the research below (cite its id in sourceIds) or verified assigned story theme facts. Product facts (features, prices, plans, customers) come only from the Brand Brain or verified assigned story theme facts and site pages."
-      : "- Industry facts (a number, a trend, news, a competitor's move) come only from the research below (cite its id in sourceIds). Product facts (features, prices, plans, customers) come only from the Brand Brain.",
-    "- The pillar decides what the post is about, the approach how it helps (educational helps buyers with their own work; product-led shows the product doing one job; social-proof tells a customer's result; promotional sends people to the offer's action), the stage what it does for the business (awareness: the right people find out it exists; interest: they look at what it does; desire: they want it from proof; action: they take the offer).",
-    "- Editorial angle (every slot names `angle:`; commit fully to that framing instead of generic 'check X before you launch' advice): contrarian = open with a crisp, unhedged stance against a common bad default (never weak hedging like 'isn't necessarily'); teardown = dissect one concrete pricing math trap, failure mode, or workflow step-by-step with real numbers; myth_buster = name the exact wrong assumption buyers make in line 1 and flip it with grounded reality; receipt = open cold on one raw number, live screen, or side-by-side comparison and let the evidence carry it; founder_pov = first-person operator observation from building/running the product ('Every launch week we see...', never third-person textbook tips); relatable_hook = open on the exact uncomfortable buyer message, Slack ping, or Tuesday-afternoon frustration ('I paid gas. Where is my token?') before naming the fix; walkthrough = show the product doing one real job or offer step cleanly; trend_adapted = apply the slot's named `live trend format` hook, pacing, and visual mechanic to this brand's real facts without copying anyone's phrasing.",
-    '- A post named "Build on" in its line rests on that material.',
-    "- A short video (tiktok video, instagram reel, youtube short) shows something that moves: a product in use, a before and after, a screen changing, one step of a how-to. A talking video is a person explaining one idea to camera.",
-    "- A side network's posts are for its buyer.",
-    "- When a slot names a campaign id, align its title, brief and claim with that campaign's message, audience and offer; respect any quiet holiday dates in start. Treat weekly focus themes and upcoming-month framing (such as 'for January' or 'for Q1') as quiet background direction, never as a repeated prefix: only name the upcoming month or season in a post when it belongs to an explicit seasonal campaign or timely deadline (never stamp a month name onto evergreen product or educational posts).",
-    "- Prefer high-signal buyer decisions, economics, architecture or vendor tradeoffs, and concrete customer outcomes over hyper-narrow setup or QA micro-chores (never pad the calendar with obscure edge-case test drills).",
-    "- Keep every post aligned with the platforms, networks, and technologies the Brand Brain confirms the business supports; never tie our product to an unsupported platform cited in an industry item.",
-    "- No em dashes, no hashtags, no emoji, no hype words.",
+      ? "- Grounding: industry facts come only from Research below (cite in sourceIds) or assigned story theme facts; product facts come only from Brand Brain, assigned story themes, or site pages."
+      : "- Grounding: industry facts come only from Research below (cite in sourceIds); product facts come only from Brand Brain.",
+    "- Approach & stage: educational = pure standalone insight/teardown/opinion with ZERO product, brand, pricing, or waitlist pitch; product-led = product doing one job; social-proof = customer result; promotional = offer action. Funnel: awareness (discover), interest (inspect), desire (trust from proof), action (take offer).",
+    "- Variety: cap any survey stat or headline number at 2-3 posts per month; never invent derived arithmetic; give every promotional slot a distinct angle.",
+    "- Editorial angle (commit fully to each slot's `angle:`): contrarian (unhedged stance against a bad default), teardown (dissect one math trap or failure mode), myth_buster (flip a buyer assumption in line 1), receipt (open cold on a raw number or comparison), founder_pov (first-person operator observation), relatable_hook (open on a real buyer friction moment), walkthrough (product doing one job), industry_humor (dry, witty insider joke, satirical contrast, or meme-style post mocking a universal industry absurdity -- punch at broken defaults/bureaucracy, never at customers, zero product pitch), trend_adapted (apply the named live trend format to brand facts without copying phrasing).",
+    '- Formats & scope: a slot marked "Build on" rests on that material. Short videos (tiktok/reel/short) show movement; talking videos are one person explaining one idea. Side networks target their listed buyer. Align campaign slots with the campaign and respect quiet dates; never stamp upcoming month names onto evergreen posts. Prefer high-signal buyer decisions/economics over obscure QA micro-chores. Skip any research tied to unsupported platforms, ecosystems, or narrow foreign regulatory fees. No em dashes, hashtags, emoji, or hype words.',
     "Strategy:",
     JSON.stringify({
       idea: plan.idea,
@@ -452,7 +447,6 @@ export function cmoMonthCalendarSystem(input: {
       funnel: plan.funnel.map((stage) => ({
         stage: stage.stage,
         goal: stage.goal,
-        cusoDoes: stage.cusoDoes,
       })),
     }),
     "Networks:",
@@ -534,16 +528,16 @@ export function cmoSlotEntry(
   written: Written | undefined,
   assignedStory?: AssignedCmoStory,
 ): CmoCalendarEntry | null {
-  const hasTheme = Boolean(assignedStory);
-  const title = clean(stripStoryIds(written?.title ?? "", hasTheme), 120);
+  // Always strip internal theme-N labels even on fallback slots inside mixed chunks.
+  const title = clean(stripStoryIds(written?.title ?? "", true), 120);
   const rawBrief = written?.brief ?? "";
-  const brief = clean(stripStoryIds(rawBrief, hasTheme), 1_200);
+  const brief = clean(stripStoryIds(rawBrief, true), 1_200);
   if (!title || !brief) return null;
-  const why = clean(stripStoryIds(written?.why ?? "", hasTheme), 300);
-  const claim = clean(stripStoryIds(written?.claim ?? "", hasTheme), 300);
+  const why = clean(stripStoryIds(written?.why ?? "", true), 300);
+  const claim = clean(stripStoryIds(written?.claim ?? "", true), 300);
   const story =
     slot.approach === "social-proof"
-      ? clean(stripStoryIds(written?.story ?? "", hasTheme), 300)
+      ? clean(stripStoryIds(written?.story ?? "", true), 300)
       : "";
   const sourceIdSet = new Set<string>();
   const addId = (candidate: string | null | undefined) => {
@@ -820,7 +814,7 @@ async function writeSlots(
           output: Output.object({ schema: writtenSchema }),
           maxOutputTokens: 24_000,
           abortSignal: AbortSignal.timeout(timeoutMs),
-        }).catch(rethrowAiGatewayFailure);
+        }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
         const usage = gatewayCallUsage(call as never);
         const cost =
           gatewayCostUsd(call.providerMetadata) ||
@@ -967,21 +961,53 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       : Promise.resolve({ bank: null, costUsd: 0 }),
   ]);
 
+  const storyBankResult = storyBankOutcome.bank;
+  const keptStorySourceIds = new Set<string>(
+    (storyBankResult?.bigIdeas ?? []).flatMap((idea) => idea.sourceIds),
+  );
+  const rejectedIndustryIds = [
+    ...new Set([
+      ...(storyBankResult?.rejectedSourceIds ?? []),
+      ...(industry && storyBankResult?.rejectedTrivia.length
+        ? findRejectedCmoIndustryIds(
+            industry.items,
+            storyBankResult.rejectedTrivia,
+            keptStorySourceIds,
+          )
+        : []),
+    ]),
+  ];
+  const filteredIndustry =
+    industry && rejectedIndustryIds.length > 0
+      ? {
+          ...industry,
+          items: filterRejectedCmoIndustryItems(
+            industry.items,
+            rejectedIndustryIds,
+          ),
+        }
+      : industry;
+  const filteredIndustryPool =
+    rejectedIndustryIds.length > 0
+      ? cmoIndustrySeedPool(plan, filteredIndustry)
+      : industryPool;
+
   const slots =
-    praise.points.length > 0
+    praise.points.length > 0 || rejectedIndustryIds.length > 0
       ? cmoPlanMonthSlots({
           plan,
           level: context.level,
           start: context.start,
-          seeds: cmoPillarSeeds(plan, industry),
-          ...(industryPool.length > 0 ? { industryPool } : {}),
-          proof: praise.points,
+          seeds: cmoPillarSeeds(plan, filteredIndustry),
+          ...(filteredIndustryPool.length > 0
+            ? { industryPool: filteredIndustryPool }
+            : {}),
+          ...(praise.points.length > 0 ? { proof: praise.points } : {}),
           voice: brain?.voice,
           ...(trendFormats.length > 0 ? { trendFormats } : {}),
         })
       : preSlots;
 
-  const storyBankResult = storyBankOutcome.bank;
   const storyAssignments = storyBankResult
     ? assignStoryBankToSlots(
         slots,
@@ -1013,6 +1039,9 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       createdAt: storyBankResult.createdAt,
       bigIdeas: storyBankResult.bigIdeas,
       slotAssignments: mergedSlotAssignments,
+      ...(rejectedIndustryIds.length > 0
+        ? { rejectedSourceIds: rejectedIndustryIds }
+        : {}),
     });
   }
 
@@ -1022,7 +1051,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     plan,
     brain,
     proof: praise.points,
-    industry: industry?.items.map(cmoIndustryLine) ?? [],
+    industry: filteredIndustry?.items.map(cmoIndustryLine) ?? [],
     hasStoryThemes: (storyAssignments?.size ?? 0) > 0,
   });
   const examples = plan.calendar.filter((entry) => entry.status !== "skipped");
@@ -1060,8 +1089,12 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     if (rawAgain.length === 0 || Date.now() >= deadlineAtMs) break;
     const kept = month.filter((entry) => !found.ids.has(entry.id));
     const repairDistributor =
-      industryPool.length > 0
-        ? createCmoIndustrySeedDistributor(industryPool, context.start, kept)
+      filteredIndustryPool.length > 0
+        ? createCmoIndustrySeedDistributor(
+            filteredIndustryPool,
+            context.start,
+            kept,
+          )
         : null;
     const again = rawAgain.map((slot) => {
       if (!repairDistributor || !CMO_INDUSTRY_APPROACHES.has(slot.approach)) {
@@ -1088,6 +1121,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       {
         gtmModel: brain?.gtmModel,
         deadlineAtMs,
+        storyAssignments,
         repair: (chunk) => {
           const pillars = new Set(chunk.map((slot) => slot.pillar));
           return {
@@ -1106,7 +1140,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     const month = [...examples, ...order(written.values())];
     const spreadFacts = [
       ...cmoPointFacts(brain, praise.points),
-      ...(industry?.items.map(cmoIndustryLine) ?? []),
+      ...(filteredIndustry?.items.map(cmoIndustryLine) ?? []),
     ];
     if (spreadFacts.length > 0) {
       const spreadFn = context.spreadPoints ?? cmoSpreadPoints;

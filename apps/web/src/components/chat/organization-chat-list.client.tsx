@@ -1,10 +1,6 @@
 "use client";
 
-import {
-  type ChatRoom,
-  type ChatRoomInvitation,
-  type StarredChatRoomOrder,
-} from "@sokosumi/core-client";
+import type { ChatRoom, ChatRoomInvitation } from "@sokosumi/core-client";
 import { Users } from "lucide-react";
 import { MotionConfig, useReducedMotion } from "motion/react";
 import Link from "next/link";
@@ -164,6 +160,7 @@ export function OrganizationChatList({
     replaceRoom,
     replaceAllRooms,
     applyPinnedOrder,
+    settlePinnedOrder,
   } = useOrganizationChatRooms({
     rooms,
     archivedRooms,
@@ -368,11 +365,6 @@ export function OrganizationChatList({
       : undefined;
   }
 
-  function applyOrderToBothStores(order: StarredChatRoomOrder[]) {
-    applyPinnedOrder(order);
-    applyOtherWorkspacePinnedOrder(order);
-  }
-
   function handleReorderPinned(roomIds: string[]) {
     const request = ++reorderRequestRef.current;
     // Local sort keys for now; Core writes its own, which its answer brings.
@@ -382,7 +374,9 @@ export function OrganizationChatList({
       roomId,
       starredAt: new Date(base + index),
     }));
-    applyOrderToBothStores(localOrder);
+    // Pending: the list holds back a read again until Core answers.
+    applyPinnedOrder(localOrder, true);
+    applyOtherWorkspacePinnedOrder(localOrder);
 
     async function reloadAfterFailure() {
       // A newer reorder owns the list now.
@@ -392,10 +386,16 @@ export function OrganizationChatList({
       // have landed, so no local snapshot is safe to put back.
       readOtherWorkspaceRoomsAgain();
       const requestRevision = beginRoomAttentionRefresh();
-      const roomsResult = await listOrganizationChatRoomsAction();
-      if (roomsResult.ok && request === reorderRequestRef.current) {
-        replaceAllRooms(roomsResult.value.rooms, requestRevision);
-      }
+      const roomsResult = await listOrganizationChatRoomsAction().catch(
+        () => null,
+      );
+      // A newer reorder holds reads back until its own answer.
+      if (request !== reorderRequestRef.current) return;
+      // Ends the hold even when this read failed; a read it held reads again.
+      settlePinnedOrder(
+        !!roomsResult?.ok &&
+          replaceAllRooms(roomsResult.value.rooms, requestRevision),
+      );
     }
 
     void reorderPinnedOrganizationChatRoomsAction(roomIds).then((result) => {
@@ -404,7 +404,8 @@ export function OrganizationChatList({
       // Core's keys in both stores: the next read of one sorts against the
       // other, which still holds these. That read also brings what a dropped
       // read held, and the other workspaces' copies are stale now.
-      applyOrderToBothStores(result.value);
+      applyPinnedOrder(result.value);
+      applyOtherWorkspacePinnedOrder(result.value);
       readOtherWorkspaceRoomsAgain();
     }, reloadAfterFailure);
   }
@@ -572,6 +573,7 @@ export function OrganizationChatList({
             needsYou={needsYouInboxRooms}
             other={otherInboxRooms}
             roomRowProps={inboxRoomRowProps}
+            onShowAll={() => handleUnreadOnlyChange(false)}
           />
         ) : null}
         {!unreadOnly && pinned.length > 0 ? (
