@@ -5407,6 +5407,104 @@ button.cal-card.cal-placeholder:hover {
   font-weight: 600;
 }
 
+.month-upcoming-note {
+  margin: 0;
+}
+
+.today-autopilot {
+  display: grid;
+  gap: 12px;
+  padding: 20px 24px;
+}
+
+.today-autopilot .today-section-head {
+  align-items: flex-start;
+}
+
+.today-autopilot .today-section-head .note {
+  margin: 2px 0 0;
+}
+
+.today-autopilot-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-autopilot-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: none;
+  padding: 12px 0;
+  border-top: var(--line-width) solid var(--border);
+}
+
+.today-autopilot-row:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+
+.today-autopilot-row:last-child {
+  padding-bottom: 0;
+}
+
+.today-autopilot-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.today-autopilot-body {
+  display: grid;
+  flex: 1 1 0;
+  gap: 4px;
+}
+
+.today-autopilot-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.today-autopilot-top b {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.today-autopilot-meta {
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.cal-horizon-note {
+  margin: 0 0 12px;
+}
+
+.cal-daily-tag {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 1px 6px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius-mark);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
 /* A short laptop screen: tighter, so what needs the owner stays in view. */
 @media (min-width: 861px) and (max-height: 820px) {
   .page-today {

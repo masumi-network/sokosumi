@@ -58,6 +58,7 @@ export const fixtureActions: CmoAppActions = {
     overview.strategy?.calendar.find((entry) => entry.id === id)?.draft ?? null,
   updatePieceText: async () => ({ overview, error: null }),
   regenerateVisual: async () => ({ overview, error: null }),
+  generateEntry: async () => ({ overview, error: null }),
   loadResults: async () => ({
     windowDays: 28,
     social: {

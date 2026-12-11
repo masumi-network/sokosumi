@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { describe, test } from "vitest";
 
 // Conventions that used to live only as prose in docs/agents and .cursor/rules.
-// Each case names the rule it replaces; docs/agents/audit-2026-12.md lists them.
+// Each case names the rule it replaces.
 // CI runs this file in the required Biome job (and Test CLI) with
 // EFFECT_BASELINE_BASE_REF set, so convention-baseline.json can only shrink.
 

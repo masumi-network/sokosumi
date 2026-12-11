@@ -12,7 +12,6 @@ import {
   type HumanizablePiece,
   type HumanizerPieceContext,
   humanizeCmoWrittenPieces,
-  validateHumanizedPiece,
 } from "./cmo-post-humanizer";
 
 interface TestPiece extends HumanizablePiece {
@@ -210,36 +209,51 @@ describe("cmo-post-humanizer", () => {
   });
 
   it("validates talking video script bounds and fails open when the LLM call throws", async () => {
-    expect(
-      validateHumanizedPiece({
-        original: piece({
-          draft: null,
-          script: "A ".repeat(200).trim(),
-        }),
-        rewritten: { draft: null, script: "Too short." },
-        context: ctx({
+    const boundsGenerate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          { id: "talk", selfAudit: "Cut.", draft: null, script: "Too short." },
+          {
+            id: "reel",
+            selfAudit: "Cut.",
+            draft: "Short caption.",
+            script: "Way too short.",
+          },
+        ],
+      },
+    });
+    const boundsOrig = [
+      piece({ id: "talk", draft: null, script: "A ".repeat(200).trim() }),
+      piece({
+        id: "reel",
+        draft: "Short caption.",
+        script: "A ".repeat(100).trim(),
+      }),
+    ];
+    const bounds = await humanizeCmoWrittenPieces({
+      pieces: boundsOrig,
+      contexts: [
+        ctx({
+          id: "talk",
           channel: "tiktok",
           format: "talking_video",
           isTalkingVideo: true,
         }),
-      }),
-    ).toBe("talking_script_length");
-
-    // Short video scripts (isTalkingVideo: false) must also stay within spoken length bounds.
-    expect(
-      validateHumanizedPiece({
-        original: piece({
-          draft: "Short caption.",
-          script: "A ".repeat(100).trim(),
-        }),
-        rewritten: { draft: "Short caption.", script: "Way too short." },
-        context: ctx({
+        // Short video scripts (isTalkingVideo: false) must also stay within spoken length bounds.
+        ctx({
+          id: "reel",
           channel: "instagram",
           format: "reel",
           isTalkingVideo: false,
         }),
-      }),
-    ).toBe("talking_script_length");
+      ],
+      businessName: "CMO.XYZ",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: boundsGenerate as never,
+    });
+    expect(bounds.pieces).toEqual(boundsOrig);
+    expect(bounds.humanizedCount).toBe(0);
 
     expectCoreLog(
       "warn",

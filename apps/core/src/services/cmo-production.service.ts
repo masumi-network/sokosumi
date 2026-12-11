@@ -301,19 +301,43 @@ export function cmoProductionPieces(
 }
 
 /**
- * Splits upcoming pieces into active (written & media-made now) vs. parked
- * placeholders (unconnected social networks waiting for OAuth or manual opt-in).
+ * Rolling generation window in local calendar days (today through today + 7).
+ * Pieces further ahead stay planned at 0 credits until they enter this window,
+ * keeping posts fresh with recent news, feedback, and performance.
+ */
+export const CMO_PRODUCTION_HORIZON_DAYS = 7;
+
+/** Adds `days` calendar days to an ISO local date key (`YYYY-MM-DD`). */
+export function addCmoLocalDays(isoDate: string, days: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) return isoDate;
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days),
+  );
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Splits upcoming pieces into:
+ * - `active`: written, rendered, and scheduled now (within the rolling 7-day
+ *   horizon on connected/manual channels, plus already-started or explicitly
+ *   requested pieces).
+ * - `upcoming`: planned pieces on connected/manual channels (or non-social
+ *   file pieces) beyond `horizonUntil` that wait to generate automatically as
+ *   each new day enters the rolling window.
+ * - `parked`: unconnected social networks waiting for OAuth or manual opt-in.
  *
- * - Non-social file pieces (SEO, ads, newsletter) are always active.
- * - Connected channels and owner-opted `manualChannels` are active.
+ * - Connected channels and owner-opted `manualChannels` are active inside the
+ *   rolling window and `upcoming` beyond it.
  * - Shared videos (`alsoOn` / `videoOf`) activate their parent video as soon
- *   as any target network is active, while unconnected sibling copies stay parked.
+ *   as any target network is active in-window, while unconnected sibling copies
+ *   stay parked.
  * - Already-written or media-attached pieces stay active so existing work is
  *   never hidden on disconnect or rollout.
  * - When zero social networks are connected or manual, up to
  *   `CMO_ZERO_CONNECTED_SAMPLES` earliest upcoming non-dismissed social posts
  *   stay active so founders who skip Launch still see real output immediately.
- * - Unconnected `dismissedChannels` are excluded from both active and parked.
+ * - Unconnected `dismissedChannels` are excluded from active, upcoming, and parked.
  */
 export function cmoPartitionProductionPieces(
   allPieces: readonly CmoPiece[],
@@ -322,10 +346,12 @@ export function cmoPartitionProductionPieces(
     manualChannels?: readonly string[];
     dismissedChannels?: readonly string[];
     planChannels?: ReadonlyArray<{ channel: string }>;
-    /** Explicitly scoped entry/post ids (owner chat patch) always stay active. */
+    /** Explicitly scoped entry/post ids (owner chat patch or "Generate now") always stay active. */
     forceActiveIds?: ReadonlySet<string>;
+    /** Inclusive YYYY-MM-DD horizon cutoff; pieces dated after this move to `upcoming`. */
+    horizonUntil?: string;
   } = {},
-): { active: CmoPiece[]; parked: CmoPiece[] } {
+): { active: CmoPiece[]; parked: CmoPiece[]; upcoming: CmoPiece[] } {
   const connectedLower = new Set(
     [...connected].map((channel) => channel.toLowerCase()),
   );
@@ -338,14 +364,35 @@ export function cmoPartitionProductionPieces(
       .filter((channel) => !connectedLower.has(channel)),
   );
   const activeChannels = new Set([...connectedLower, ...manualLower]);
+  const horizonUntil = options.horizonUntil;
+
+  const alreadyStarted = (piece: CmoPiece): boolean =>
+    Boolean(
+      piece.draft?.trim() ||
+        piece.fileId ||
+        piece.media.length > 0 ||
+        piece.status === "scheduled",
+    );
+
+  const withinHorizon = (piece: CmoPiece): boolean =>
+    !horizonUntil || piece.date <= horizonUntil;
 
   // Parent videos whose videoOf sibling sits on an active channel must also
-  // run so the shared video file gets created once.
+  // run so the shared video file gets created once. Track both overall active
+  // parents (connected channel) and in-window active parents (needed now).
   const activeParentIds = new Set<string>();
+  const activeWindowParentIds = new Set<string>();
   for (const piece of allPieces) {
     const ch = piece.channel.toLowerCase();
     if (piece.videoOf && activeChannels.has(ch)) {
       activeParentIds.add(piece.videoOf);
+      if (
+        withinHorizon(piece) ||
+        alreadyStarted(piece) ||
+        options.forceActiveIds?.has(piece.id)
+      ) {
+        activeWindowParentIds.add(piece.videoOf);
+      }
     }
   }
 
@@ -362,14 +409,6 @@ export function cmoPartitionProductionPieces(
     }
     return false;
   };
-
-  const alreadyStarted = (piece: CmoPiece): boolean =>
-    Boolean(
-      piece.draft?.trim() ||
-        piece.fileId ||
-        piece.media.length > 0 ||
-        piece.status === "scheduled",
-    );
 
   // Zero-connected sample guardrail: pick up to 2 earliest upcoming social
   // pieces when no social channel is active and nothing has started yet.
@@ -412,24 +451,34 @@ export function cmoPartitionProductionPieces(
 
   const active: CmoPiece[] = [];
   const parked: CmoPiece[] = [];
+  const upcoming: CmoPiece[] = [];
   for (const piece of allPieces) {
-    if (isMarketingFilePiece(piece)) {
+    if (alreadyStarted(piece) || options.forceActiveIds?.has(piece.id)) {
       active.push(piece);
       continue;
     }
+    if (isMarketingFilePiece(piece)) {
+      if (withinHorizon(piece)) {
+        active.push(piece);
+      } else {
+        upcoming.push(piece);
+      }
+      continue;
+    }
     const ch = piece.channel.toLowerCase();
-    if (
-      alreadyStarted(piece) ||
-      pieceHasActiveTarget(piece) ||
-      sampleIds.has(piece.id) ||
-      options.forceActiveIds?.has(piece.id)
-    ) {
+    if (sampleIds.has(piece.id)) {
       active.push(piece);
+    } else if (pieceHasActiveTarget(piece)) {
+      if (withinHorizon(piece) || activeWindowParentIds.has(piece.id)) {
+        active.push(piece);
+      } else {
+        upcoming.push(piece);
+      }
     } else if (!dismissedLower.has(ch)) {
       parked.push(piece);
     }
   }
-  return { active, parked };
+  return { active, parked, upcoming };
 }
 
 export interface CmoProductionStatus {
@@ -470,6 +519,16 @@ export interface CmoProductionStatus {
    * connected (or opted into manual drafts). Saves credits and wall-clock time.
    */
   parkedForChannel: string[];
+  /**
+   * Planned entries on active channels dated beyond the rolling horizon
+   * (`horizonUntil`). They stay queued at 0 credits until they roll into the
+   * 7-day window (or the owner clicks "Generate now").
+   */
+  upcomingForHorizon: string[];
+  /** Rolling generation window length in days (e.g. 7). */
+  horizonDays: number;
+  /** Inclusive YYYY-MM-DD local date through which pieces generate right away; null when waiting. */
+  horizonUntil: string | null;
   /**
    * Written pieces whose picture failed on every visual Cuso wrote: they stay
    * drafts without one and no longer hold the month back.
@@ -671,6 +730,7 @@ export async function cmoPraiseOnly(
           ]),
         ),
         timeoutMs: 30_000,
+        purpose: "cmo",
       });
       costUsd = answer.costUsd;
       unread.forEach((point, index) => {
@@ -1223,6 +1283,9 @@ export async function readCmoProduction(
         level: "all_in",
         beyondPlan: [],
         parkedForChannel: [],
+        upcomingForHorizon: [],
+        horizonDays: CMO_PRODUCTION_HORIZON_DAYS,
+        horizonUntil: null,
         withoutPicture: [],
         retryAt: null,
         writerFailed: false,
@@ -1375,17 +1438,21 @@ export async function readCmoProduction(
           .map((piece) => piece.id),
       )
     : undefined;
-  const { active: pieces, parked } = cmoPartitionProductionPieces(
-    allInPlanPieces,
-    connected,
-    {
-      manualChannels: plan.manualChannels,
-      dismissedChannels: plan.dismissedChannels,
-      planChannels: strategy.channels,
-      forceActiveIds,
-    },
-  );
+  const today = toLocalDateKey(now, timeZone);
+  const horizonUntil = addCmoLocalDays(today, CMO_PRODUCTION_HORIZON_DAYS);
+  const {
+    active: pieces,
+    parked,
+    upcoming,
+  } = cmoPartitionProductionPieces(allInPlanPieces, connected, {
+    manualChannels: plan.manualChannels,
+    dismissedChannels: plan.dismissedChannels,
+    planChannels: strategy.channels,
+    forceActiveIds,
+    horizonUntil,
+  });
   const parkedForChannel = parked.map((piece) => piece.id);
+  const upcomingForHorizon = upcoming.map((piece) => piece.id);
   const ready = cmoReadyPieceIds(pieces, connected);
   const unready = pieces.filter((piece) => !ready.has(piece.id));
   const media = new Map(
@@ -1483,6 +1550,9 @@ export async function readCmoProduction(
       level,
       beyondPlan,
       parkedForChannel,
+      upcomingForHorizon,
+      horizonDays: CMO_PRODUCTION_HORIZON_DAYS,
+      horizonUntil,
       withoutPicture: withoutPicture.map((piece) => piece.id),
       retryAt,
       writerFailed,
@@ -1860,7 +1930,12 @@ async function alertCmoMonthBelowFloor(
   status: CmoProductionStatus,
   now: Date,
 ): Promise<void> {
-  if (!status.floor || status.floor.made >= status.floor.promised) return;
+  if (
+    !status.floor ||
+    status.upcomingForHorizon.length > 0 ||
+    status.floor.made >= status.floor.promised
+  )
+    return;
   const alerted = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT 1 FROM ${sharedTable("marketing_strategy")} WHERE id = ${versionId}::uuid FOR UPDATE`;
     const version = await tx.marketingStrategy.findUnique({
@@ -2242,8 +2317,12 @@ async function keepCmoSeo(cuso: Cuso, now: Date): Promise<void> {
   if (!getSeoAnalysisExecution().enabled) return;
   try {
     // biome-ignore lint/plugin/no-dynamic-import-in-try: This optional sync logs failures and retries on a later sync.
-    const { keepCmoSeoAudit, verifyCmoSeoChanges } = await import(
+    const { keepCmoSeoAudit } = await import(
       "@/services/cmo-seo-audit.service"
+    );
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: This optional sync logs failures and retries on a later sync.
+    const { verifyCmoSeoChanges } = await import(
+      "@/services/cmo-seo-verify.service"
     );
     await keepCmoSeoAudit(cuso, now);
     await verifyCmoSeoChanges(cuso);

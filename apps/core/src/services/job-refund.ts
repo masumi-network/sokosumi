@@ -1,9 +1,7 @@
 import type { Prisma } from "@sokosumi/database";
+import { COMPENSATED_SPEND_CONSUMPTIONS_SELECT } from "@/helpers/compensating-refund";
 import { chargesCredits } from "@/lib/credits/policy";
-import {
-  COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
-  refund,
-} from "@/lib/credits/refund";
+import { refund } from "@/lib/credits/refund";
 import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 
 /**

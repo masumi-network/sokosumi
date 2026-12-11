@@ -60,4 +60,19 @@ describe("CmoProjectBanner", () => {
       screen.getByRole("link", { name: /openOnMainnet/ }),
     ).toBeInTheDocument();
   });
+
+  it("builds view-specific CMO URLs for calendar, strategy, and brand-brain", async () => {
+    vi.stubEnv("NEXT_PUBLIC_CMO_APP_URL", "https://app.cmo.xyz");
+    vi.resetModules();
+    const { cmoProjectUrl } = await import("./cmo-project-banner");
+    expect(cmoProjectUrl("project-1", "calendar")).toBe(
+      "https://app.cmo.xyz/calendar?project=project-1",
+    );
+    expect(cmoProjectUrl("project-1", "strategy")).toBe(
+      "https://app.cmo.xyz/strategy?project=project-1",
+    );
+    expect(cmoProjectUrl("project-1", "brain")).toBe(
+      "https://app.cmo.xyz/brand-brain?project=project-1",
+    );
+  });
 });

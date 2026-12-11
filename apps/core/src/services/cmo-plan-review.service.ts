@@ -2017,6 +2017,7 @@ export async function cmoSideChannelFit(
         ]),
       ),
       timeoutMs: 15_000,
+      purpose: "cmo",
     });
     const problems = sides.flatMap((side) => {
       const answer = answers.get(`fits_${side.channel}`);
@@ -2078,6 +2079,7 @@ export async function cmoCalendarLanguage(
         },
       },
       timeoutMs: 15_000,
+      purpose: "cmo",
     });
     const answer = answers.get("inContentLanguage");
     return {
@@ -2926,6 +2928,7 @@ export async function cmoPlanDrift(input: {
         },
       },
       timeoutMs: 15_000,
+      purpose: "cmo",
     });
     const answer = answers.get("sellsMainOffer");
     if (answer?.type !== "boolean")
@@ -2975,6 +2978,7 @@ export async function cmoReplySafety(input: {
         },
       },
       timeoutMs: 15_000,
+      purpose: "cmo",
     });
     const answer = answers.get("safeToPost");
     return {

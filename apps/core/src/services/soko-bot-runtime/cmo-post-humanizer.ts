@@ -192,25 +192,6 @@ function validateHumanizedScript(input: {
   return null;
 }
 
-export function validateHumanizedPiece(input: {
-  original: HumanizablePiece;
-  rewritten: { draft: string | null; script: string | null };
-  context: HumanizerPieceContext;
-}): string | null {
-  return (
-    validateHumanizedDraft({
-      original: input.original,
-      draft: input.rewritten.draft,
-      context: input.context,
-    }) ??
-    validateHumanizedScript({
-      original: input.original,
-      script: input.rewritten.script,
-      context: input.context,
-    })
-  );
-}
-
 export interface HumanizeCmoWrittenPiecesOptions<T extends HumanizablePiece> {
   pieces: readonly T[];
   contexts: readonly HumanizerPieceContext[];
@@ -365,7 +346,7 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
       output: Output.object({ schema: cmoHumanizedBatchSchema }),
       maxOutputTokens: 12_000,
       abortSignal: AbortSignal.timeout(timeoutMs),
-    }).catch(rethrowAiGatewayFailure);
+    }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
 
     if (options.onCall) {
       await options.onCall(call);

@@ -18,6 +18,7 @@ const PROPER_PHRASES = [
   // Sokosumi products and features.
   "Soko Bot",
   "Soko Bots",
+  "Brand Brain",
   "Content Studio",
   "TikTok Studio",
   "Sokosumi Projects",
@@ -108,6 +109,7 @@ const PROPER_WORDS = new Set([
   "X",
   "LinkedIn",
   "Claude",
+  "Cuso",
   "Eve",
   "YouTube",
   "TikTok",
@@ -128,6 +130,8 @@ const PROPER_WORDS = new Set([
   "Social",
   // The rank data provider, named in the rank source line.
   "DataForSEO",
+  // Omi wearable voice capture beta.
+  "Omi",
   // Task status, quoted as the board column's name ("Reopen to Ready").
   "Ready",
   // Sokosumi networks.

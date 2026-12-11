@@ -120,6 +120,8 @@ export type SharedTableName =
   | "oauthConsent"
   | "oauthRefreshToken"
   | "oauthResource"
+  | "omi_daily_summary"
+  | "omi_snippet"
   | "organization"
   | "organizationInviteLink"
   | "passkey"

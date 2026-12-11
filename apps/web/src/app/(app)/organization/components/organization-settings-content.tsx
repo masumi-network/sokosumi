@@ -122,7 +122,14 @@ export async function OrganizationSettingsContent({
         generalMessage={tBilling("Errors.general")}
         unauthorizedMessage={tBilling("Errors.unauthorized")}
       />
-      <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
+      {/* Phones: the panel already insets the cards, so the cards take 16px
+          instead of 24px and the copy keeps a readable column. */}
+      <div
+        className={cn(
+          HOLDER_CLASS,
+          "space-y-6 p-3 max-sm:[&_[data-slot=card-content]]:px-4 max-sm:[&_[data-slot=card-footer]]:px-4 max-sm:[&_[data-slot=card-header]]:px-4",
+        )}
+      >
         <div className="flex items-center gap-3 px-1">
           <Avatar className="bg-muted size-10 items-center justify-center rounded-xl">
             <OrganizationLogo organization={organization} size={20} />

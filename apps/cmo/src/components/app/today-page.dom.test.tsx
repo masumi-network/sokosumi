@@ -75,6 +75,7 @@ it("opens on Today: the greeting, the month, the week, what needs the owner befo
     "This month",
     "This week",
     "Needs you",
+    "Every day on autopilot",
     "More channels planned",
     "Comments",
   ]);
@@ -416,4 +417,93 @@ it("shows the full live creation card inside This month and updates empty upcomi
       "Generating…",
     ]);
   }
+});
+
+it("shows Next 7 days and Every day on autopilot details when future posts wait outside the rolling horizon", async () => {
+  const now = new Date("2026-11-10T10:00:00Z");
+  const open = vi.fn();
+  const inWindow = {
+    ...cmoStrategy.calendar[0]!,
+    id: "in-window",
+    date: "2026-11-12",
+    status: "scheduled" as const,
+  };
+  const futureA = {
+    ...cmoStrategy.calendar[0]!,
+    id: "future-a",
+    date: "2026-11-20",
+    status: "idea" as const,
+    draft: undefined,
+  };
+  const futureB = {
+    ...cmoStrategy.calendar[0]!,
+    id: "future-b",
+    date: "2026-11-20",
+    status: "idea" as const,
+    draft: undefined,
+  };
+  const rollingOverview = cmoOverview({
+    hiredAt: new Date("2026-11-01T08:00:00Z"),
+    channels: [
+      {
+        id: "ch-x",
+        provider: "x",
+        status: "ACTIVE",
+        handle: "@acme",
+        displayName: "Acme",
+        personalProfile: false,
+      },
+    ],
+    strategy: { ...cmoStrategy, calendar: [inWindow, futureA, futureB] },
+    approvedStrategy: {
+      ...cmoStrategy,
+      calendar: [inWindow, futureA, futureB],
+    },
+    production: {
+      ...cmoOverview().production,
+      state: "ready",
+      ready: 1,
+      total: 1,
+      written: 1,
+      upcomingForHorizon: ["future-a", "future-b"],
+      horizonDays: 7,
+      horizonUntil: "2026-11-17",
+    },
+  });
+
+  await act(async () =>
+    root.render(
+      <TodayPage
+        overview={rollingOverview}
+        firstName="Patrick"
+        open={open}
+        openEntry={() => {}}
+        now={now}
+      />,
+    ),
+  );
+
+  expect(container.querySelector("#today-month")?.textContent).toBe(
+    "Next 7 days",
+  );
+  expect(container.querySelector(".month-upcoming-note")?.textContent).toBe(
+    "2 more planned for this month, generated automatically 7 days ahead",
+  );
+  const autopilot = container.querySelector(".today-autopilot");
+  expect(autopilot?.textContent).toContain("Every day on autopilot");
+  expect(autopilot?.textContent).toContain("Rolling 7-day posts");
+  expect(autopilot?.textContent).toContain("Timely news, trend & humor posts");
+  expect(autopilot?.textContent).toContain("Comment replies");
+  expect(autopilot?.textContent).toContain("Weekly review & tune-up");
+  expect(autopilot?.textContent).toContain("Next batch generates Fri 13 Nov");
+  expect(autopilot?.textContent).toContain("2 posts for 20 Nov");
+
+  const routinesBtn = [...(autopilot?.querySelectorAll("button") ?? [])].find(
+    (btn) => btn.textContent === "All routines",
+  );
+  expect(routinesBtn).toBeTruthy();
+  await act(async () => {
+    routinesBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(open).toHaveBeenCalledWith("settings");
 });

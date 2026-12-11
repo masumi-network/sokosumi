@@ -49,6 +49,16 @@ import { isEditableKeyboardTarget } from "@/lib/utils/is-editable-keyboard-targe
 const UNREADS_CHIP_CLASS =
   "text-muted-foreground border-sidebar-border hover:bg-sidebar-hover hover:text-sidebar-accent-foreground relative flex h-7 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap transition-colors before:absolute before:-inset-2 before:content-[''] md:h-6 md:before:-inset-0.5";
 
+/**
+ * The chip's on fill: inverted neutral, so on reads as on in both themes,
+ * and not Iris, which the row's counts wear. A check would sit beside Mark
+ * all as read's double check and push Catch up out of a 224px sidebar.
+ */
+const UNREADS_CHIP_ON_CLASS =
+  "bg-foreground text-background border-foreground hover:bg-foreground hover:text-background active:bg-foreground";
+const UNREADS_CHIP_BOOT_ON_CLASS =
+  "chat-unreads-boot:bg-foreground chat-unreads-boot:text-background chat-unreads-boot:border-foreground";
+
 interface ChatUnreadsFilterChipProps {
   /** The All unreads filter: the list below shows only rooms with unread. */
   unreadOnly: boolean;
@@ -97,12 +107,13 @@ export function ChatUnreadsFilterChip({
     toggleUnreadOnly();
   });
 
-  // A mode, not a place: on, it takes the primary tint the app uses for what
-  // is on. Before React reads the remembered filter, the boot script's mark
-  // tints it the same way.
+  // A mode, not a place: on, it fills, so it never reads as a label.
+  // Before React reads the remembered filter, the boot script's mark fills
+  // it the same way.
   return (
     <button
       type="button"
+      data-slot="unreads-filter-chip"
       aria-pressed={unreadOnly}
       aria-keyshortcuts={showsShortcut ? shortcutKeys : undefined}
       title={showsShortcut ? shortcutHint : t("allUnreads")}
@@ -110,9 +121,7 @@ export function ChatUnreadsFilterChip({
       onClick={toggleUnreadOnly}
       className={cn(
         UNREADS_CHIP_CLASS,
-        unreadOnly
-          ? "bg-quinary text-foreground hover:bg-quinary active:bg-quinary"
-          : "chat-unreads-boot:bg-quinary chat-unreads-boot:text-foreground",
+        unreadOnly ? UNREADS_CHIP_ON_CLASS : UNREADS_CHIP_BOOT_ON_CLASS,
       )}
     >
       {t("allUnreads")}

@@ -3,6 +3,10 @@ import {
   findStudioWebsiteLogo as coreFindStudioWebsiteLogo,
   getChatRoomMessageResults as coreGetChatRoomMessageResults,
   getChatRoomMessageResultsBatch as coreGetChatRoomMessageResultsBatch,
+  getCmoChatWorkForProject as coreGetCmoChatWorkForProject,
+  getCmoChatWorkTableForProject as coreGetCmoChatWorkTableForProject,
+  getCmoChatWorkTextForProject as coreGetCmoChatWorkTextForProject,
+  getCmoOverviewForProject as coreGetCmoOverviewForProject,
   getStudioBrandKit as coreGetStudioBrandKit,
   getStudioComparePair as coreGetStudioComparePair,
   getStudioModelScoreboard as coreGetStudioModelScoreboard,
@@ -635,6 +639,7 @@ import {
   NoticeKind,
 } from "@sokosumi/core-client";
 import { createAdminAgentsClient } from "./core.admin-agents";
+import { createOmiClient } from "./core.omi";
 import {
   CoreApiRequestError,
   executeCoreOperation,
@@ -2076,6 +2081,58 @@ export function createCoreClient(getClient: GetCoreClient) {
           cache: "no-store",
         }),
       "Failed to fetch message results",
+    );
+  }
+  async function getCmoOverviewForProject(projectId: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetCmoOverviewForProject({
+          client,
+          path: { projectId },
+          cache: "no-store",
+        }),
+      "Failed to fetch CMO overview",
+    );
+  }
+  async function getCmoChatWorkForProject(
+    projectId: string,
+    projection?: "slim",
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetCmoChatWorkForProject({
+          client,
+          path: { projectId },
+          query: projection ? { projection } : undefined,
+          cache: "no-store",
+        }),
+      "Failed to fetch CMO chat work",
+    );
+  }
+  async function getCmoChatWorkTextForProject(projectId: string, id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetCmoChatWorkTextForProject({
+          client,
+          path: { projectId, id },
+          cache: "no-store",
+        }),
+      "Failed to fetch CMO chat work text",
+    );
+  }
+  async function getCmoChatWorkTableForProject(projectId: string, id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetCmoChatWorkTableForProject({
+          client,
+          path: { projectId, id },
+          cache: "no-store",
+        }),
+      "Failed to fetch CMO chat work table",
     );
   }
   async function getChatRoomMessage(id: string, messageId: string) {
@@ -7399,6 +7456,10 @@ export function createCoreClient(getClient: GetCoreClient) {
     getChatRoomMessage,
     getChatRoomMessageResults,
     getChatRoomMessageResultsBatch,
+    getCmoOverviewForProject,
+    getCmoChatWorkForProject,
+    getCmoChatWorkTextForProject,
+    getCmoChatWorkTableForProject,
     getChatRoomThread,
     getChatRoomThreadMessages,
     getChatRoomThreads,
@@ -7754,6 +7815,7 @@ export function createCoreClient(getClient: GetCoreClient) {
     getOrganizationSubscriptionSeatsPreview,
     updateOrganizationSubscriptionSeats,
     ...createAdminAgentsClient(getClient),
+    ...createOmiClient(getClient),
     ...createSokoBotAvatarClient(getClient),
     ...createSokoBotClient(getClient),
     ...createStudioHistoryClient(getClient),
