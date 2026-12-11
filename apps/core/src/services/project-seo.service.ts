@@ -68,6 +68,7 @@ import { seoDispatchInputs } from "./seo-crawl-next.service";
 import { loadPrivateRecommendationReviews } from "./seo-private-recommendation-reviews";
 import { privateTopicQueries } from "./seo-private-topic-queries";
 import { loadSeoReviewHistory } from "./seo-recommendation-history";
+import { loadSiteIndexLinkRows } from "./seo-site-search-console";
 import { loadSeoWorkspaceObservations } from "./seo-workspace-observations";
 
 export async function addProjectSeoPage(
@@ -501,6 +502,12 @@ export async function getProjectSeoWorkspace(
     loadSeoRankSources(actor, scope.pageIds, query),
     loadSeoBrandTerms(actor),
   ]);
+  const siteIndexRows = await loadSiteIndexLinkRows(
+    actor,
+    actionTasks,
+    observations,
+    privateMetricsAllowed && options.includePrivateIndexing !== false,
+  );
   // One snapshot for the active check, the checks and their Tasks and batches: they never disagree.
   const {
     slots,
@@ -583,7 +590,7 @@ export async function getProjectSeoWorkspace(
     scope,
     pages,
     scopes,
-    observations,
+    observations: [...observations, ...siteIndexRows],
     historyLimited,
     evidenceLimited,
     diffBaselines,

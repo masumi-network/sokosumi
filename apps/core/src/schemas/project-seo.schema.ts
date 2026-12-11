@@ -96,6 +96,7 @@ import {
   seoUrlSchema,
 } from "./seo-page.schema";
 import { workspaceSiteEvidenceFields } from "./seo-site-evidence.schema";
+import { workspaceSiteSearchConsoleFields } from "./seo-site-search-console.schema";
 import { workspaceSiteSpeedFields } from "./seo-site-speed.schema";
 
 export {
@@ -618,6 +619,19 @@ export const seoIndexAssessmentSchema = z
         expectedEffect: z.string().min(1).max(600),
       })
       .optional(),
+    /** The Google read the SEO bot judged, as fields. Older assessments have none: Web then reads the evidence lines. */
+    inspection: seoIndexedPageSchema
+      .omit({ pageUrl: true })
+      .extend({
+        indexingState: z.string().max(100).nullable(),
+        pageFetchState: z.string().max(100).nullable(),
+      })
+      .strict()
+      .optional(),
+    /** The SEO bot's call that Google's verdict needs no fix. Older assessments have none. */
+    fine: z.boolean().optional(),
+    /** The evidence lines the SEO bot says are worth showing. Older assessments have none. */
+    details: z.array(z.string().max(2000)).max(20).optional(),
   })
   .strict()
   .refine((value) => value.report === (value.status === "issue"))
@@ -717,6 +731,7 @@ export const projectSeoWorkspaceSchema = z
     /** The newest site audit's strategy results in the period: verdict, keyword groups, actions off the site. */
     strategy: z.union([seoStrategySchema, z.null()]).optional(),
     ...workspaceSiteSpeedFields,
+    ...workspaceSiteSearchConsoleFields,
     landingEngagementChange: seoLandingEngagementChange.optional(),
     articleDates: z.array(seoArticleDates).optional(),
     topicLaunches: z.array(seoTopicLaunch).optional(),

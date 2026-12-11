@@ -81,6 +81,7 @@ import {
   type DecisionObservation,
   projectSeoReviewHistory,
 } from "./seo-recommendation-history";
+import { PRIVATE_AUDIT_KINDS } from "./seo-site-search-console";
 
 interface ProjectionInput extends SeoRunDiffInput {
   sharing?: "organization" | "personal";
@@ -207,10 +208,7 @@ export function projectSeoProjection(
   };
   for (const row of input.observations) {
     if (!overlaps(row.pageIds)) continue;
-    if (
-      ["index_triage", "index_inspection", "site_evidence"].includes(row.kind)
-    )
-      continue;
+    if (PRIVATE_AUDIT_KINDS.has(row.kind)) continue;
     if (row.kind === "page_change") {
       if (!matchesSeoPeriod(row.observedAt, query)) continue;
       const event = seoPageChangePayloadSchema.parse(row.payload);
@@ -702,6 +700,7 @@ export function projectSeoProjection(
     ),
     indexStatus: newestIndexStatus(indexSources, selectedUrls),
     indexTriage: indexing.triage,
+    siteSearchConsole: indexing.siteSearchConsole,
     ...(input.privateMetricsAllowed
       ? projectSiteEvidence(input.observations, selectedUrls, query)
       : { siteEvidence: null, auditSiteEvidence: [] }),

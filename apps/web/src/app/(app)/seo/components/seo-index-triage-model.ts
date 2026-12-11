@@ -1,6 +1,9 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import {
   newerSeoAuditVerdict,
+  type SeoInspectionSource,
+  seoAssessmentCrawlTime,
+  seoAssessmentInspection,
   seoIndexReviewState,
   seoInspectionCrawlTime,
   seoInspectionEvidence,
@@ -95,6 +98,25 @@ export function seoIndexStatusView(
   return { inView, pages, notes, alone, unanswered };
 }
 
+/**
+ * Google's reason and last crawl of an assessment, and the evidence lines the SEO bot says are worth showing. An older
+ * assessment without the bot's fields reads them from its evidence lines.
+ */
+export function seoIndexEvidence(
+  assessment: SeoInspectionSource & {
+    evidence: readonly string[];
+    details?: readonly string[];
+  },
+) {
+  if (!assessment.inspection) return legacyIndexEvidence(assessment.evidence);
+  return {
+    reason: seoAssessmentInspection(assessment)?.coverageState ?? null,
+    crawledAt: seoAssessmentCrawlTime(assessment),
+    more: [...(assessment.details ?? [])],
+  };
+}
+
+// Legacy: reports from before seo-bot inspection and details (https://github.com/masumi-network/seo-bot/pull/674). Remove when no shown report predates it.
 // The lines the SEO coworker writes for a page (seo-bot agent/lib/indexing-triage.ts).
 const GOOGLE_STATE = /^(indexingState|robotsTxtState|pageFetchState): (.+)$/;
 /** States that say nothing is wrong: they are noise next to the reason. */
@@ -106,7 +128,7 @@ const RECORD_ONLY = /^Public page evidence was captured at /;
  * Google's reason and last crawl from an assessment's evidence, and the lines left that say something more: a state
  * that is not fine, a verdict without a reason, a missing crawl time, a robots.txt line. The lines stay stored as they are; this picks what the card shows.
  */
-export function seoIndexEvidence(evidence: readonly string[]) {
+function legacyIndexEvidence(evidence: readonly string[]) {
   let reason: string | null = null;
   let crawledAt: Date | null = null;
   const more: string[] = [];

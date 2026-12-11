@@ -13908,6 +13908,7 @@ export type ProjectSeoWorkspace = {
     auditSiteEvidence?: Array<ProjectSeoSiteEvidence>;
     strategy?: ProjectSeoStrategy | null;
     siteSpeed?: ProjectSeoSiteSpeed | null;
+    siteSearchConsole?: ProjectSeoSiteSearchConsole | null;
     landingEngagementChange?: {
         propertyId: string;
         timeZone: string;
@@ -14682,6 +14683,7 @@ export type ProjectSeoAction = {
         after: string;
     } | null;
     bodyDraft?: ProjectSeoBodyDraft;
+    siteRank?: number;
     decision?: {
         kind: 'content_opportunity' | 'internal_link_opportunity' | 'offer_availability' | 'open_strategy_opportunity';
         alternative: string;
@@ -14907,6 +14909,18 @@ export type ProjectSeoIndexAssessedPage = {
         effort: 'low' | 'medium' | 'high';
         expectedEffect: string;
     };
+    inspection?: {
+        verdict: 'PASS' | 'PARTIAL' | 'FAIL' | 'NEUTRAL' | 'VERDICT_UNSPECIFIED';
+        coverageState: string | null;
+        robotsTxtState: string | null;
+        lastCrawlTime: Date | null;
+        googleCanonical: string | null;
+        userCanonical: string | null;
+        indexingState: string | null;
+        pageFetchState: string | null;
+    };
+    fine?: boolean;
+    details?: Array<string>;
     taskId: string;
     checkedAt: Date;
     googleReturnedUnknown?: true;
@@ -15193,6 +15207,108 @@ export type ProjectSeoSiteSpeed = {
     };
     observationId: string;
     observedAt: Date;
+};
+
+export type ProjectSeoSiteSearchConsole = {
+    observationId: string;
+    observedAt: Date;
+    indexCoverage?: {
+        property: string;
+        batch: number;
+        batches: number;
+        total: number;
+        counts: {
+            [key: string]: number;
+        };
+        rows: Array<{
+            url: string;
+            verdict: string | null;
+            coverageState: string | null;
+            lastCrawlTime: string | null;
+            googleCanonical: string | null;
+            userCanonical: string | null;
+            indexingState?: string | null;
+            robotsTxtState?: string | null;
+            pageFetchState?: string | null;
+            status?: 'indexed' | 'issue' | 'review' | 'expected_exclusion' | 'unavailable';
+        }>;
+        coverage: Array<string>;
+        action?: {
+            id: string;
+            scope: 'site';
+            code: string;
+            title: string;
+            action: string;
+            severity: 'critical' | 'major' | 'minor';
+            effort: 'low' | 'medium' | 'high';
+            expectedEffect: string;
+            why: string;
+            steps: Array<string>;
+            urls: Array<{
+                url: string;
+                coverageState: string | null;
+                lastCrawlTime: string | null;
+            }>;
+            taskId: string | null;
+            status: 'recommended' | 'task_created' | 'implemented';
+        };
+    };
+    refreshQueue?: {
+        before: {
+            first: Date;
+            last: Date;
+        };
+        after: {
+            first: Date;
+            last: Date;
+        };
+        yearBefore: {
+            first: Date;
+            last: Date;
+        };
+        yearAfter: {
+            first: Date;
+            last: Date;
+        };
+        rows: Array<{
+            url: string;
+            clicks: {
+                before: number;
+                after: number;
+                yearBefore: number;
+                yearAfter: number;
+            };
+            impressions: {
+                before: number;
+                after: number;
+            };
+            position: {
+                before: number | null;
+                after: number | null;
+            };
+            cause: 'fewer impressions' | 'lower position' | 'fewer clicks per impression';
+            explanations: Array<string>;
+            step: string;
+        }>;
+        coverage: Array<string>;
+    };
+    cannibalization?: {
+        period: {
+            first: Date;
+            last: Date;
+        };
+        queries: Array<{
+            query: string;
+            impressions: number;
+            pages: Array<{
+                url: string;
+                clicks: number;
+                impressions: number;
+                share: number;
+            }>;
+        }>;
+        coverage: Array<string>;
+    };
 };
 
 export type ProjectSeoSerpSeries = {
@@ -20713,6 +20829,18 @@ export type ProjectSeoIndexAssessment = {
         effort: 'low' | 'medium' | 'high';
         expectedEffect: string;
     };
+    inspection?: {
+        verdict: 'PASS' | 'PARTIAL' | 'FAIL' | 'NEUTRAL' | 'VERDICT_UNSPECIFIED';
+        coverageState: string | null;
+        robotsTxtState: string | null;
+        lastCrawlTime: Date | null;
+        googleCanonical: string | null;
+        userCanonical: string | null;
+        indexingState: string | null;
+        pageFetchState: string | null;
+    };
+    fine?: boolean;
+    details?: Array<string>;
     publicEvidenceAvailable?: boolean;
 };
 

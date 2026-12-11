@@ -18,6 +18,7 @@ import {
 } from "@/schemas/seo-task-indexing.schema";
 import { SEO_ISSUE_SEVERITIES } from "./project-seo-check-identity";
 import { matchesSeoPeriod, normalizeSeoUrl } from "./project-seo-store";
+import { siteSearchConsole } from "./seo-site-search-console";
 
 const INDEXING_ROW_ID = "AC-20";
 /** Older assessments carry no rating of their own. */
@@ -327,6 +328,11 @@ export function indexAuditFindings(
       selectedUrls,
       latestPage,
       auditedPagesForTask,
+    ),
+    siteSearchConsole: siteSearchConsole(
+      privateRows,
+      auditRows.filter((audit) => matchesSeoPeriod(audit.observedAt, query)),
+      links,
     ),
   };
 }

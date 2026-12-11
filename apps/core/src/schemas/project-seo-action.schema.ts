@@ -255,6 +255,8 @@ export const seoActionSchema = z
       z.null(),
     ]),
     bodyDraft: seoBodyDraftSchema.optional(),
+    /** The SEO bot's site-wide rank, 1 to 5, of this page Action in its site audit's top actions. Older audits have none. */
+    siteRank: z.number().int().min(1).max(5).optional(),
     decision: decisionDetail.optional(),
     followUpReview: seoFollowUpReview.optional(),
     dismissed: z.boolean().optional(),
