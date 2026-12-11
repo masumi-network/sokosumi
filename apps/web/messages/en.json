@@ -2353,6 +2353,14 @@
           "failed": "Failed to save table. Try again.",
           "tooLarge": "This table is too big to save. A table holds up to 100 columns, column names up to 100 characters, cells up to 20,000 characters and rows up to 1 MB of text. Shorten the longest cells or rows and try again."
         },
+        "saveDocument": {
+          "save": "Save as document",
+          "open": "Open document",
+          "source": "Saved from the task {link} on {date}.",
+          "saved": "Saved “{name}” to Files.",
+          "exists": "“{name}” is already in Files.",
+          "failed": "Couldn't save the document. Try again."
+        },
         "attachingSeoReport": "Finalizing your SEO report and attaching files…"
       },
       "NewTask": {

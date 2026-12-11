@@ -2353,6 +2353,14 @@
           "failed": "Die Tabelle konnte nicht gespeichert werden. Versuch es noch einmal.",
           "tooLarge": "Diese Tabelle ist zu groß zum Speichern. Eine Tabelle fasst bis zu 100 Spalten, Spaltennamen mit bis zu 100 Zeichen, Zellen mit bis zu 20.000 Zeichen und Zeilen mit bis zu 1 MB Text. Kürze die längsten Zellen oder Zeilen und versuch es noch einmal."
         },
+        "saveDocument": {
+          "save": "Als Dokument speichern",
+          "open": "Dokument öffnen",
+          "source": "Aus der Aufgabe {link} gespeichert am {date}.",
+          "saved": "„{name}“ in Dateien gespeichert.",
+          "exists": "„{name}“ ist bereits in Dateien.",
+          "failed": "Das Dokument konnte nicht gespeichert werden. Versuche es erneut."
+        },
         "attachingSeoReport": "Dein SEO-Bericht wird fertiggestellt und Dateien werden angehängt…"
       },
       "NewTask": {
