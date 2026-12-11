@@ -322,5 +322,15 @@
       "linkInstructions": "O copia y pega esta URL en tu navegador:",
       "footer": "Recibes este aviso una vez por persona. Puedes desactivarlo en los ajustes de la sala."
     }
+  },
+  "cusoReply": {
+    "subjectFallback": "Tu mensaje a Cuso",
+    "openInApp": "Abrir en {product}",
+    "footer": "Responde a este correo para seguir hablando con Cuso. {product} de Sumico, Inc.",
+    "failure": {
+      "cancelled": "La respuesta se detuvo antes de terminar.",
+      "usageLimit": "Tu asistente alcanzó su límite de uso. Podrá responder de nuevo cuando se amplíe o se restablezca el límite.",
+      "failed": "Algo salió mal por nuestra parte. Inténtalo de nuevo. Si sigue pasando, contacta con soporte."
+    }
   }
 }

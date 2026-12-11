@@ -322,5 +322,15 @@
       "linkInstructions": "Or copy and paste this URL into your browser:",
       "footer": "You get this once per person. Turn it off in the room's settings."
     }
+  },
+  "cusoReply": {
+    "subjectFallback": "Your message to Cuso",
+    "openInApp": "Open in {product}",
+    "footer": "Reply to this email to keep talking with Cuso. {product} by Sumico, Inc.",
+    "failure": {
+      "cancelled": "The reply stopped before it finished.",
+      "usageLimit": "Your assistant has reached its usage limit. It can respond again when the limit is raised or resets.",
+      "failed": "Something went wrong on our side. Try again. If it keeps happening, contact support."
+    }
   }
 }

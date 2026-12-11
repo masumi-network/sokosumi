@@ -31,6 +31,11 @@ export interface EmailShellProps {
   lang: string;
   maxWidth?: 560 | 600;
   preview: string;
+  /**
+   * False keeps the title in the document head only: a reply in a mail
+   * thread reads as a message, not a notice with a headline.
+   */
+  showTitle?: boolean;
   title: string;
 }
 
@@ -56,6 +61,7 @@ export function EmailShell({
   lang,
   maxWidth = 560,
   preview,
+  showTitle = true,
   title,
 }: EmailShellProps) {
   return (
@@ -158,18 +164,20 @@ export function EmailShell({
                       className="sk-pad"
                       style={{ padding: `${SPACE.xl} ${SPACE.lg}` }}
                     >
-                      <Heading
-                        className={DARK_CLASS.heading}
-                        style={{
-                          ...TEXT.heading,
-                          color: LIGHT_PALETTE.textPrimary,
-                          margin: `0 0 ${SPACE.md} 0`,
-                          padding: 0,
-                          textAlign: "left",
-                        }}
-                      >
-                        {title}
-                      </Heading>
+                      {showTitle ? (
+                        <Heading
+                          className={DARK_CLASS.heading}
+                          style={{
+                            ...TEXT.heading,
+                            color: LIGHT_PALETTE.textPrimary,
+                            margin: `0 0 ${SPACE.md} 0`,
+                            padding: 0,
+                            textAlign: "left",
+                          }}
+                        >
+                          {title}
+                        </Heading>
+                      ) : null}
                       {children}
                     </Section>
                     <Section
