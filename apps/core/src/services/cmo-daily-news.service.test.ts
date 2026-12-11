@@ -125,6 +125,11 @@ describe("cmo-daily-news.service", () => {
     expect(markdown).toContain("[dn1]");
     expect(markdown).toContain("https://techcrunch.com/2026/12/08/stripe-usdc");
     expect(markdown).toContain("firstComment");
+    expect(markdown).toContain("Assume readers have NOT seen the story yet");
+    expect(markdown).toContain("NEWS:");
+    expect(markdown).toContain("BREAKING:");
+    expect(markdown).toContain('"news_share"');
+    expect(markdown).toContain('"breaking_news"');
     expect(markdown.length).toBeLessThanOrEqual(1_800);
     expect(markdown).not.toMatch(/[—–]/);
   });

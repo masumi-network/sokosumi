@@ -40996,7 +40996,9 @@ export const MarketingStrategySchema = {
                                             'relatable_hook',
                                             'walkthrough',
                                             'industry_humor',
-                                            'trend_adapted'
+                                            'trend_adapted',
+                                            'news_share',
+                                            'breaking_news'
                                         ]
                                     },
                                     trendFormat: {
@@ -42194,7 +42196,9 @@ export const MarketingStrategySchema = {
                                                     'relatable_hook',
                                                     'walkthrough',
                                                     'industry_humor',
-                                                    'trend_adapted'
+                                                    'trend_adapted',
+                                                    'news_share',
+                                                    'breaking_news'
                                                 ]
                                             },
                                             trendFormat: {
@@ -43834,7 +43838,9 @@ export const MarketingStrategyRequestSchema = {
                                     'relatable_hook',
                                     'walkthrough',
                                     'industry_humor',
-                                    'trend_adapted'
+                                    'trend_adapted',
+                                    'news_share',
+                                    'breaking_news'
                                 ]
                             },
                             trendFormat: {
@@ -45032,7 +45038,9 @@ export const MarketingStrategyRequestSchema = {
                                             'relatable_hook',
                                             'walkthrough',
                                             'industry_humor',
-                                            'trend_adapted'
+                                            'trend_adapted',
+                                            'news_share',
+                                            'breaking_news'
                                         ]
                                     },
                                     trendFormat: {
@@ -51682,6 +51690,27 @@ export const SocialPostSchema = {
                         'research-led',
                         'promotional'
                     ]
+                },
+                angle: {
+                    type: 'string',
+                    enum: [
+                        'contrarian',
+                        'teardown',
+                        'myth_buster',
+                        'receipt',
+                        'founder_pov',
+                        'relatable_hook',
+                        'walkthrough',
+                        'industry_humor',
+                        'trend_adapted',
+                        'news_share',
+                        'breaking_news'
+                    ]
+                },
+                trendFormat: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 160
                 },
                 pillar: {
                     type: 'string',
@@ -71083,7 +71112,9 @@ export const CmoPlanSchema = {
                             'relatable_hook',
                             'walkthrough',
                             'industry_humor',
-                            'trend_adapted'
+                            'trend_adapted',
+                            'news_share',
+                            'breaking_news'
                         ]
                     },
                     trendFormat: {
@@ -72281,7 +72312,9 @@ export const CmoPlanSchema = {
                                     'relatable_hook',
                                     'walkthrough',
                                     'industry_humor',
-                                    'trend_adapted'
+                                    'trend_adapted',
+                                    'news_share',
+                                    'breaking_news'
                                 ]
                             },
                             trendFormat: {
