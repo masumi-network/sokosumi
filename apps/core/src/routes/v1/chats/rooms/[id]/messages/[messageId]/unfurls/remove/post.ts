@@ -2,7 +2,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { waitUntil } from "@vercel/functions";
-
+import { afterResponse } from "@/helpers/after-response";
 import {
   deleteChatRoomMessageMetadataKeys,
   mergeChatRoomMessageMetadataKeys,
@@ -192,7 +192,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           ),
         ),
       );
-      await publishChatRoomMessageRealtime(message, "unfurl");
+      afterResponse(() => publishChatRoomMessageRealtime(message, "unfurl"));
     }
 
     return ok(

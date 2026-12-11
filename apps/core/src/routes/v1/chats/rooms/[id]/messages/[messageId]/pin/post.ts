@@ -105,6 +105,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
 
     if (result.published) {
+      // awaited-publish: A pin then unpin in quick succession must reach clients in that order;
+      // awaited-publish: a detached pin that lands after the unpin shows a stale pinned count.
       await publishChatRoomPinnedMessageRealtime({
         action: "pin",
         roomId: id,
