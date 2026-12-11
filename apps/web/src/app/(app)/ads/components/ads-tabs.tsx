@@ -105,8 +105,16 @@ export function AdsTabs({
                   </Button>
                 )
               }
-              description={t("campaigns.emptyBody")}
-              title={t("campaigns.emptyTitle")}
+              description={t(
+                readOnly
+                  ? "campaigns.emptyReadOnlyBody"
+                  : "campaigns.emptyBody",
+              )}
+              title={t(
+                readOnly
+                  ? "campaigns.emptyReadOnlyTitle"
+                  : "campaigns.emptyTitle",
+              )}
             />
           ) : (
             (campaigns ?? <AdsCampaignRowsSkeleton />)
