@@ -1,10 +1,10 @@
 # Cuso's email threads live in Resend Inboxes
 
 - Status: Accepted
-- Date: 2026-12-11
+- Date: 2026-12-11 (address moved to `cuso@cmo.xyz` the same day)
 - Supersedes: parts of [ADR 0093](0093-cuso-answers-email-through-his-chat-room.md): its mail setup (decision 1), inbound storage (decision 11), the signed plus-address Reply-To and `Message-ID` threading.
 
-Cuso's address, `cuso@sandbox.cmo.xyz`, is a Resend Inbox. Resend already keeps every email to and from it in threads, and threads replies by their real headers. So Core stops copying email into its own tables. The Resend thread is the Email thread. Core keeps one slim row per thread for what Resend cannot hold: which member, which Cuso, which room. The webhook handles each email itself, with no work queue, and leans on Resend's webhook retries. Each outcome becomes a label on the Resend thread and a structured log.
+Cuso's address, `cuso@cmo.xyz`, is a Resend Inbox. Resend already keeps every email to and from it in threads, and threads replies by their real headers. So Core stops copying email into its own tables. The Resend thread is the Email thread. Core keeps one slim row per thread for what Resend cannot hold: which member, which Cuso, which room. The webhook handles each email itself, with no work queue, and leans on Resend's webhook retries. Each outcome becomes a label on the Resend thread and a structured log.
 
 Production email is still off (`CUSO_EMAIL_FROM` unset), so `cuso_email_thread` and `cuso_email_message` are empty and change without a data migration.
 
@@ -25,7 +25,7 @@ Production email is still off (`CUSO_EMAIL_FROM` unset), so `cuso_email_thread` 
 1. **No work queue.** The webhook processes each email before it answers, and Resend's retries replace Core's retry cron. A temporary failure returns 5xx and logs a `warn`, never a Sentry error. A permanent outcome returns 200. Resend disables an endpoint that keeps failing, so only the temporary failures listed below may return 5xx.
 2. **Outcomes are Resend labels** on the thread, plus structured logs. The label set is below; it stays far under Resend's 100 labels per inbox.
 3. **`inbox.email.received` only.** The Cuso webhook drops `email.received`. The reasons are under "The webhook event".
-4. **Cuso's mail shows as `Cuso <cuso@sandbox.cmo.xyz>`.** The inbox's `from_name` is set to `Cuso` (2026-12-11). It is set once on the inbox, not per email.
+4. **Cuso's mail shows as `Cuso <cuso@cmo.xyz>`.** The inbox's `from_name` is set to `Cuso` (2026-12-11). It is set once on the inbox, not per email.
 
 ## Design
 
@@ -199,7 +199,7 @@ It also showed why 0093's threading had to go: Resend replaces the `Message-ID` 
 - An email that fails for the whole 28 hours is lost to Core. It keeps its `gave-up` label, the error log, and the failed delivery in Resend, which can be replayed.
 - Resend's thread grouping is not documented. The spike confirmed it live, and a change there would split or merge Email threads.
 - `inbox.email.received` events have no guaranteed order. Creating a thread row and picking its root message stay race-safe, as they are today.
-- Moving to `cmo.xyz` (SOKD-719) means a second inbox. Replies to older threads land in the old inbox, so Core must accept both inbox ids during the move.
+- Moving to `cmo.xyz` (SOKD-719) took only the env switch. Production turned email on directly with the `cuso@cmo.xyz` inbox on 2026-12-11, so no production thread lives in the `sandbox.cmo.xyz` inbox and Core accepts one inbox id. A later address move would need Core to accept both inbox ids for a while.
 
 ## Open point
 
