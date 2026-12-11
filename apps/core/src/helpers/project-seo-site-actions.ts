@@ -42,7 +42,9 @@ export function siteActionRanks(raw: unknown, pages: PublicSeoPayload[]) {
     const page = URL.canParse(url ?? "")
       ? index.get(auditedSeoPageKey(url!))
       : undefined;
-    if (action.pageAction === undefined || page === undefined) continue;
+    // The public rank holds the top five only: a larger rank is dropped, never the report.
+    if (action.pageAction === undefined || page === undefined || action.n > 5)
+      continue;
     const id = `${page}:${action.pageAction}`;
     if (
       !ranks.has(id) &&

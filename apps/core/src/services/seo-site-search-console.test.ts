@@ -16,11 +16,19 @@ import {
   readSiteSearchConsole,
   resolveSiteIndexAction,
   SITE_SEARCH_CONSOLE_KIND,
+  sameSiteIndexLink,
   siteSearchConsole,
 } from "./seo-site-search-console";
 
 const PROPERTY = "sc-domain:example.test";
 const LEFT_OUT = "https://example.test/left-out";
+const ACCESS = {
+  propertyId: PROPERTY,
+  connectionVersion: "a".repeat(64),
+  includePropertyTotals: true as const,
+  includePageDiscovery: true as const,
+};
+const PAGES = [SEO_TEST_PAGE, SEO_TEST_SECOND_PAGE];
 const ACTION_ID = "index-coverage:sitemapNotIndexed";
 const indexCoverage = {
   property: PROPERTY,
@@ -109,19 +117,22 @@ describe("site Search Console sections", () => {
     const payload = parsePublicSeoArtifact(withoutApprovedSearchConsole(raw));
     expect(JSON.stringify(payload)).not.toContain(LEFT_OUT);
     expect(JSON.stringify(payload)).not.toContain("fewer impressions");
-    expect(readSiteSearchConsole(raw, PROPERTY)).toEqual({
+    expect(readSiteSearchConsole(raw, ACCESS, PAGES)).toEqual({
       indexCoverage,
       refreshQueue,
       cannibalization,
     });
-    expect(readSiteSearchConsole(raw, undefined)).toBeUndefined();
-    expect(readSiteSearchConsole(legacyReport(), PROPERTY)).toBeUndefined();
+    expect(readSiteSearchConsole(raw, undefined, PAGES)).toBeUndefined();
+    expect(
+      readSiteSearchConsole(legacyReport(), ACCESS, PAGES),
+    ).toBeUndefined();
     // Another property, or a URL the property does not cover, drops only that section.
     const other = readSiteSearchConsole(
       siteReport({
         indexCoverage: { ...indexCoverage, property: "sc-domain:other.test" },
       }),
-      PROPERTY,
+      ACCESS,
+      PAGES,
     );
     expect(other?.indexCoverage).toBeUndefined();
     expect(other?.refreshQueue).toEqual(refreshQueue);
@@ -132,7 +143,8 @@ describe("site Search Console sections", () => {
           rows: [{ ...refreshQueue.rows[0], url: "https://other.test/x" }],
         },
       }),
-      PROPERTY,
+      ACCESS,
+      PAGES,
     );
     expect(outside?.refreshQueue).toBeUndefined();
     expect(outside?.indexCoverage).toEqual(indexCoverage);
@@ -141,11 +153,45 @@ describe("site Search Console sections", () => {
       siteReport({
         indexCoverage: { ...indexCoverage, action: { id: "x", scope: "page" } },
       }),
-      PROPERTY,
+      ACCESS,
+      PAGES,
     );
     expect(broken?.indexCoverage).toEqual({
       ...indexCoverage,
       action: undefined,
+    });
+  });
+
+  it("keeps a section naming pages outside the audit only when the owner approved them", () => {
+    const raw = siteReport();
+    // Audited pages only: the sitemap URL is not one, the refresh and query pages are.
+    const audited = readSiteSearchConsole(
+      raw,
+      { propertyId: PROPERTY, connectionVersion: ACCESS.connectionVersion },
+      PAGES,
+    );
+    expect(audited).toEqual({
+      indexCoverage: undefined,
+      refreshQueue,
+      cannibalization,
+    });
+    // Page discovery alone lets the sitemap URL in, but not a property-wide page list.
+    const discovery = readSiteSearchConsole(
+      siteReport({
+        refreshQueue: {
+          ...refreshQueue,
+          rows: [{ ...refreshQueue.rows[0], url: LEFT_OUT }],
+        },
+      }),
+      { ...ACCESS, includePropertyTotals: undefined },
+      PAGES,
+    );
+    expect(discovery?.indexCoverage).toEqual(indexCoverage);
+    expect(discovery?.refreshQueue).toBeUndefined();
+    expect(readSiteSearchConsole(raw, ACCESS, [])).toEqual({
+      indexCoverage,
+      refreshQueue,
+      cannibalization,
     });
   });
 });
@@ -226,6 +272,21 @@ describe("site Search Console projection", () => {
       taskId: "task_new",
       status: "implemented",
     });
+    // A Task of an audit that read another property is that property's work.
+    const otherAudit = audit();
+    const otherLink = {
+      ...link("task_other", "2026-12-02T00:00:00Z"),
+      observationId: otherAudit.id,
+    };
+    const otherRow = privateRow(otherAudit, {
+      indexCoverage: { ...indexCoverage, property: "sc-domain:other.test" },
+    });
+    expect(
+      siteSearchConsole([...rows, otherRow], [newer, older], {
+        actionTasks: [otherLink] as never,
+        taskStatuses: new Map([["task_other", "COMPLETED"]]),
+      })?.indexCoverage?.action,
+    ).toMatchObject({ taskId: null, status: "recommended" });
     // Another viewer's row, or a row of another audit, is not this audit's.
     expect(
       siteSearchConsole(
@@ -333,6 +394,52 @@ describe("site index Action Task", () => {
   });
 });
 
+describe("site index Action Task reuse", () => {
+  const actor = {
+    userId: "user_1",
+    organizationId: null,
+    workspaceId: "ws_1",
+    owner: { kind: "project", id: randomUUID() },
+  } as unknown as SeoActor;
+  it("reuses the newest Task of this property only", async () => {
+    const mine = audit();
+    const other = audit();
+    const links = [
+      {
+        ...link("task_other", "2026-12-02T00:00:00Z"),
+        observationId: other.id,
+      },
+      { ...link("task_mine", "2026-12-01T00:00:00Z"), observationId: mine.id },
+    ];
+    const rows = [
+      privateRow(mine),
+      privateRow(other, {
+        indexCoverage: { ...indexCoverage, property: "sc-domain:other.test" },
+      }),
+    ];
+    const client = (linkRows: unknown[]) =>
+      ({
+        projectSeoActionTask: { findMany: async () => linkRows },
+        projectSeoObservation: { findMany: async () => rows },
+      }) as unknown as Prisma.TransactionClient;
+    expect(
+      (await sameSiteIndexLink(client(links), actor, ACTION_ID, PROPERTY))
+        ?.taskId,
+    ).toBe("task_mine");
+    expect(
+      await sameSiteIndexLink(
+        client(links.slice(0, 1)),
+        actor,
+        ACTION_ID,
+        PROPERTY,
+      ),
+    ).toBeNull();
+    expect(
+      await sameSiteIndexLink(client([]), actor, ACTION_ID, PROPERTY),
+    ).toBeNull();
+  });
+});
+
 describe("site top actions", () => {
   const second = {
     ...legacyReport(),
@@ -362,6 +469,8 @@ describe("site top actions", () => {
         top(2, 1, { strategy: true }),
         top(3, 1, {}),
         top(4, 1, { pageAction: 99 }),
+        // Past the top five: no rank, and the report still parses.
+        top(6, 1, { pageAction: 1 }),
       ]),
     );
     expect(parsed.actions.map((a) => [a.id, a.siteRank])).toEqual([

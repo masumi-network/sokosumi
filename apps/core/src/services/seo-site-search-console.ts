@@ -1,3 +1,4 @@
+import { z } from "@hono/zod-openapi";
 import type {
   Prisma,
   ProjectSeoActionTask,
@@ -6,6 +7,7 @@ import type {
 import { jsonInput } from "@/helpers/prisma-json";
 import { reportObject } from "@/helpers/project-seo-public-report";
 import { gscPropertyCovers } from "@/lib/seo/native-gsc-property";
+import { isAuditPageUrl } from "@/lib/seo/search-console-task-read";
 import type {
   ProjectSeoWorkspace,
   SeoActor,
@@ -15,6 +17,7 @@ import {
   type StoredSiteSearchConsole,
   storedSiteSearchConsoleSchema,
 } from "@/schemas/seo-site-search-console.schema";
+import type { seoAuditSearchConsoleAccessSchema } from "@/schemas/seo-task-indexing.schema";
 import { canReadPrivateSeoMetrics, seoOwnerWhere } from "./project-seo-store";
 
 export const SITE_SEARCH_CONSOLE_KIND = "site_search_console";
@@ -28,38 +31,59 @@ export const PRIVATE_AUDIT_KINDS: ReadonlySet<string> = new Set([
 const SOURCE = "search_console";
 const sourceKey = (id: string) => `${SITE_SEARCH_CONSOLE_KIND}:${id}`;
 
+const approvedRequest = z.object({ pageUrls: z.array(z.string()) });
+/** The audit's frozen seed pages from its approved request, or none. */
+export function approvedAuditPageUrls(request: unknown): readonly string[] {
+  return approvedRequest.safeParse(request).data?.pageUrls ?? [];
+}
+
 /**
  * The Search Console sections of a site report approved with Search Console, before the public parse drops them. A
- * section about another property, or naming a URL the property does not cover, is left out.
+ * section about another property, naming a URL the property does not cover, or naming a page outside what the owner
+ * approved for the audit is left out: the same scope as the audit's live reads.
  */
 export function readSiteSearchConsole(
   raw: unknown,
-  property: string | undefined,
+  access: z.infer<typeof seoAuditSearchConsoleAccessSchema> | undefined,
+  pageUrls: readonly string[],
 ): StoredSiteSearchConsole | undefined {
   const site = reportObject(raw);
-  if (!property || site?.kind !== "site") return;
+  const property = access?.propertyId;
+  if (!access || !property || site?.kind !== "site") return;
   const parsed = storedSiteSearchConsoleSchema.parse(site);
-  const covered = (urls: string[]) =>
-    !urls.length || gscPropertyCovers(property, urls);
+  // A URL outside the audited pages needs page discovery; a page list from property-wide queries also needs totals.
+  const allowed = (urls: string[], propertyWide: boolean) =>
+    !urls.length ||
+    (gscPropertyCovers(property, urls) &&
+      (urls.every((url) => isAuditPageUrl(url, pageUrls)) ||
+        (access.includePageDiscovery === true &&
+          (!propertyWide || access.includePropertyTotals === true))));
   const index = parsed.indexCoverage;
   const indexCoverage =
     index &&
     index.property === property &&
-    covered([
-      ...index.rows.map((row) => row.url),
-      ...(index.action?.urls.map((row) => row.url) ?? []),
-    ])
+    allowed(
+      [
+        ...index.rows.map((row) => row.url),
+        ...(index.action?.urls.map((row) => row.url) ?? []),
+      ],
+      false,
+    )
       ? index
       : undefined;
   const refreshQueue =
     parsed.refreshQueue &&
-    covered(parsed.refreshQueue.rows.map((row) => row.url))
+    allowed(
+      parsed.refreshQueue.rows.map((row) => row.url),
+      true,
+    )
       ? parsed.refreshQueue
       : undefined;
   const cannibalization =
     parsed.cannibalization &&
-    covered(
+    allowed(
       parsed.cannibalization.queries.flatMap((q) => q.pages.map((p) => p.url)),
+      true,
     )
       ? parsed.cannibalization
       : undefined;
@@ -120,6 +144,66 @@ function auditSections(
   return parsed?.success ? parsed.data : null;
 }
 
+/** The property of each audit's own stored index read, by the audit's observation id. */
+function linkedProperties(rows: ProjectSeoObservation[]) {
+  const properties = new Map<string, string>();
+  for (const row of rows) {
+    if (row.kind !== SITE_SEARCH_CONSOLE_KIND || row.source !== SOURCE)
+      continue;
+    const property = storedSiteSearchConsoleSchema.safeParse(row.payload).data
+      ?.indexCoverage?.property;
+    if (property && row.sourceKey?.startsWith(`${SITE_SEARCH_CONSOLE_KIND}:`))
+      properties.set(
+        row.sourceKey.slice(SITE_SEARCH_CONSOLE_KIND.length + 1),
+        property,
+      );
+  }
+  return properties;
+}
+
+/**
+ * The site index Action's id names no property, so a Task of an audit that read another property is another
+ * Action's work. A link whose audit read is not known here, such as a teammate's private read, stays.
+ */
+function samePropertyLink(
+  linked: string | undefined,
+  index: { property: string } | undefined,
+) {
+  return linked === undefined || linked === index?.property;
+}
+
+/**
+ * The newest Task link of a site index Action for this property, newest first, for a Task that already covers it.
+ */
+export async function sameSiteIndexLink(
+  tx: Prisma.TransactionClient,
+  actor: SeoActor,
+  actionId: string,
+  property: string,
+) {
+  const links = await tx.projectSeoActionTask.findMany({
+    where: { ...seoOwnerWhere(actor), actionId },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!links.length) return null;
+  const rows = await tx.projectSeoObservation.findMany({
+    where: {
+      ...seoOwnerWhere(actor),
+      kind: SITE_SEARCH_CONSOLE_KIND,
+      source: SOURCE,
+      ownerId: actor.userId,
+      visibility: "PRIVATE",
+      sourceKey: { in: links.map((link) => sourceKey(link.observationId)) },
+    },
+  });
+  const linked = linkedProperties(rows);
+  return (
+    links.find((link) =>
+      samePropertyLink(linked.get(link.observationId), { property }),
+    ) ?? null
+  );
+}
+
 /**
  * The newest site audit's private sections in the period, from audits newest first. The site index Action takes the
  * newest Task linked to its id from any audit, as the Google index fixes do.
@@ -138,9 +222,14 @@ export function siteSearchConsole(
     if (!sections) continue;
     const { indexCoverage, refreshQueue, cannibalization } = sections;
     const action = indexCoverage?.action;
+    const linked = linkedProperties(privateRows);
     const link = action
       ? links.actionTasks
-          .filter((row) => row.actionId === action.id)
+          .filter(
+            (row) =>
+              row.actionId === action.id &&
+              samePropertyLink(linked.get(row.observationId), indexCoverage),
+          )
           .sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime())[0]
       : undefined;
     return {

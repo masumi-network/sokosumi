@@ -64,6 +64,7 @@ import {
   sha256,
 } from "./project-seo-store";
 import {
+  approvedAuditPageUrls,
   readSiteSearchConsole,
   saveSiteSearchConsole,
 } from "./seo-site-search-console";
@@ -281,7 +282,9 @@ export async function importProjectSeoAudit(
   const taskPlan = readTaskSearchPlan(taskReport, payload, access?.propertyId);
   const siteSearchConsole = readSiteSearchConsole(
     taskReport,
-    access?.propertyId,
+    access ?? undefined,
+    // The audit's frozen seed pages, as its live Search Console reads use: not the pages the report names.
+    approvedAuditPageUrls(analysis?.request),
   );
   // The worker's plan binds to the audit's own pages and actions. A plan that is not readable is left out.
   const plan = readAuditPlan(raw, payload);

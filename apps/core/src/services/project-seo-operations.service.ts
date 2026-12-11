@@ -76,7 +76,10 @@ import {
   assertAuditSearchConsoleCurrent,
   checkAuditSearchConsole,
 } from "./seo-audit-search-console";
-import { resolveSiteIndexAction } from "./seo-site-search-console";
+import {
+  resolveSiteIndexAction,
+  sameSiteIndexLink,
+} from "./seo-site-search-console";
 import { createTaskForActor } from "./task-domain.service";
 
 async function requireSeoTaskProject(
@@ -601,11 +604,13 @@ export async function createProjectSeoActionTask(
       siteIndex,
     } = await resolveSeoActionSource(tx, actor, input);
     // Stable opportunity IDs refer to the same work across later audits and Search Console syncs.
-    const sameOpportunity = evidence.length
-      ? await tx.projectSeoActionTask.findFirst({
-          where: { ...seoOwnerWhere(actor), actionId: action.id },
-        })
-      : null;
+    const sameOpportunity = siteIndex
+      ? await sameSiteIndexLink(tx, actor, action.id, siteIndex)
+      : evidence.length
+        ? await tx.projectSeoActionTask.findFirst({
+            where: { ...seoOwnerWhere(actor), actionId: action.id },
+          })
+        : null;
     if (sameOpportunity) return existingTask(sameOpportunity);
     if (rankMarket && "pageUrl" in action) {
       const target = await tx.projectSeoPage.findFirst({
