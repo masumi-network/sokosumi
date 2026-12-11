@@ -49,9 +49,15 @@ export function HistoryExportMenu({ filters }: { filters: HistoryFilters }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm">
+        {/* On a phone it is an icon, like Filters beside it, so the search
+            keeps room for its placeholder; both are 40px tap targets there. */}
+        <Button
+          variant="outline"
+          size="sm"
+          className="max-sm:h-10 max-sm:min-w-10"
+        >
           <Download className="size-4" aria-hidden />
-          {t("button")}
+          <span className="max-sm:sr-only">{t("button")}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent
