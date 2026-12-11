@@ -236,6 +236,32 @@ for (const { name, ...viewport } of PROJECTS) {
           (frame?.x ?? 0) + (frame?.width ?? 0),
         );
       assert.equal(sticking, 0, "no studio control sticks out of its frame");
+      // Choice rows are one even set (choice-grid): equal cells, and rows
+      // that differ by at most one, so five Eyes never read 4 + 1.
+      const eyes = await page
+        .locator("[role=radiogroup][aria-label='Eyes'] [role=radio]")
+        .evaluateAll((els) =>
+          els.map((el) => {
+            const box = el.getBoundingClientRect();
+            return { top: Math.round(box.top), width: box.width };
+          }),
+        );
+      const widths = eyes.map((cell) => cell.width);
+      assert.ok(
+        Math.max(...widths) - Math.min(...widths) <= 1,
+        `Eyes cells are equal: ${widths.join(", ")}`,
+      );
+      const eyeRows = [...new Set(eyes.map((cell) => cell.top))].map(
+        (top) => eyes.filter((cell) => cell.top === top).length,
+      );
+      assert.ok(
+        eyeRows.length > 1 && eyeRows.length < eyes.length,
+        `Eyes sit several to a row on more than one row: ${eyeRows.join(" + ")}`,
+      );
+      assert.ok(
+        Math.max(...eyeRows) - Math.min(...eyeRows) <= 1,
+        `Eyes rows are balanced: ${eyeRows.join(" + ")}`,
+      );
       // The big preview is now above the screen; a small live one beside Back
       // and Create shows each pick, and leaves with the fold.
       const mini = create.locator("xpath=..").locator("img");

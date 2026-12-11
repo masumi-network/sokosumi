@@ -775,6 +775,51 @@ body:has(vercel-live-feedback) main[data-app-main]::after {
   }
 }
 
+/* Choice grid: a segmented control whose choices may not fit one row.
+   Cells are equal and wide enough for the longest label (`--longest-choice`
+   characters at text-sm measure about 0.45rem each; 0.4rem plus the item
+   padding, which absorbs a wide word). Every choice sits on one row when
+   they fit (`--choices`); otherwise about half per row (`--half-choices`), so
+   five read 3 + 2 rather than 4 + 1; narrower still, as many as fit. The 100000x
+   clamp is a step: 0 when one row fits, the half-row width when it does not.
+   The 1px keeps rounding from dropping a column. */
+@utility choice-grid {
+  --choice-gap: --spacing(1);
+  --choice-min: calc(var(--longest-choice) * 0.4rem + 1.5rem);
+  --choice-one-row: calc(
+    (100% + var(--choice-gap)) /
+    var(--choices) -
+    var(--choice-gap) -
+    1px
+  );
+  --choice-half-row: calc(
+    (100% + var(--choice-gap)) /
+    var(--half-choices) -
+    var(--choice-gap) -
+    1px
+  );
+  display: grid;
+  gap: var(--choice-gap);
+  grid-template-columns: repeat(
+      auto-fit,
+      minmax(
+        min(
+          100%,
+          max(
+            var(--choice-one-row),
+            clamp(
+              0px,
+              (var(--choice-min) - var(--choice-one-row)) *
+              100000,
+              max(var(--choice-half-row), var(--choice-min))
+            )
+          )
+        ),
+        1fr
+      )
+    );
+}
+
 @keyframes content-in {
   from {
     opacity: 0;
