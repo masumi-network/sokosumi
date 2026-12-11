@@ -42,19 +42,18 @@ Buckets use `referenceType: SIGNUP_BONUS` and `referenceId: user:{userId}`. Gran
 
 - Schema for free credits (`FREE` reference type, `credit_bucket.referenceNote`) is applied automatically by Core’s Vercel build (`pnpm vercel-build` → `prisma migrate deploy` after a successful app build). Ensure pending migrations are committed before deploying Core.
 
-**Cuso email** ([ADR 0093](../adr/0093-cuso-answers-email-through-his-chat-room.md)). All optional. The email channel needs all four; leave them unset to keep it off.
+**Cuso email** ([ADR 0093](../adr/0093-cuso-answers-email-through-his-chat-room.md), [ADR 0094](../adr/0094-cuso-email-threads-live-in-resend-inboxes.md)). All optional. The email channel needs all three; leave them unset to keep it off.
 
-- `RESEND_INBOUND_WEBHOOK_SECRET` — signing secret (`whsec_…`) of the Resend `email.received` webhook. Separate from `RESEND_NEWSLETTER_WEBHOOK_SECRET`.
-- `CUSO_EMAIL_FROM` — the bare address Cuso sends from and receives at: `cuso@sandbox.cmo.xyz` in production (later `cuso@cmo.xyz`, SOKD-719). Its domain must be verified for sending in the Resend account of `RESEND_API_KEY`.
-- `CUSO_EMAIL_REPLY_DOMAIN` — the Resend receiving domain for replies: `sandbox.cmo.xyz` in production, the same domain Cuso sends from. Outbound mail sets `Reply-To: cuso+<threadId>.<hmac>@<this domain>`.
-- `CUSO_EMAIL_REPLY_SECRET` — HMAC key for that Reply-To token, at least 32 characters (`openssl rand -hex 32`).
+- `RESEND_INBOUND_WEBHOOK_SECRET` — signing secret (`whsec_…`) of the Resend webhook that sends `inbox.email.received` to `POST /v1/webhooks/resend/inbound`. Separate from `RESEND_NEWSLETTER_WEBHOOK_SECRET`.
+- `CUSO_EMAIL_FROM` — the bare address of Cuso's Resend Inbox, which members write to and Cuso replies from: `cuso@sandbox.cmo.xyz` in production (later `cuso@cmo.xyz`, SOKD-719). Its domain must be verified for sending in the Resend account of `RESEND_API_KEY`.
+- `CUSO_EMAIL_INBOX_ID` — the id of that inbox (`GET /inboxes`, or the inbox's page in Resend). The webhook names the inbox by id, and Core handles only events for this one.
 
 [ADR 0094](../adr/0094-cuso-email-threads-live-in-resend-inboxes.md) moves Email threads into Cuso's Resend Inbox. SOKD-735 adds `CUSO_EMAIL_INBOX_ID`, the inbox's Resend id, and SOKD-736 removes `CUSO_EMAIL_REPLY_DOMAIN` and `CUSO_EMAIL_REPLY_SECRET`: Resend threads replies itself, so there is no Reply-To token.
 
 **Operations:**
 
-- Production: `sandbox.cmo.xyz` is a Resend domain verified for sending, with receiving on (Resend's MX). Mail to `cuso@` or any `cuso+…@` there fires `email.received`; there is no forward. Outbound mail passes DMARC through Resend's DKIM on that domain.
-- Previews have no receiving domain of their own for now, so leave the four unset there: Cuso email is off on previews. Local Core never uses production's webhook secret or reply secret. A Resend webhook receives every inbound mail of its Resend team, so Core ignores mail not addressed to its own `CUSO_EMAIL_REPLY_DOMAIN` or `CUSO_EMAIL_FROM`.
+- Production: `sandbox.cmo.xyz` is a Resend domain verified for sending, with receiving on (Resend's MX). `cuso@` there is a Resend Inbox with `from_name` "Cuso"; its built-in agent stays off. Resend keeps every email and threads replies itself; Core keeps one row per thread and marks outcomes as labels on the thread (ADR 0094).
+- Previews have no inbox of their own for now, so leave the three unset there: Cuso email is off on previews. Local Core never uses production's webhook secret. A Resend webhook receives the events of every inbox of its Resend team, so Core ignores events for any inbox other than `CUSO_EMAIL_INBOX_ID`.
 
 ## App-Specific Commands
 

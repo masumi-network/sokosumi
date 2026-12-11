@@ -239,8 +239,6 @@ export type CusoReplyFailure = "cancelled" | "failed" | "usageLimit";
 export type CusoReplyEmailProps = LocalizedEmailProps & {
   /** Where "Open in CMO.XYZ" leads: the Cuso's chat in the CMO app. */
   appUrl: string;
-  /** The thread's subject, as the member wrote it. */
-  threadSubject: string;
 } & (
     | {
         /** Cuso's answer as Markdown, already without links into Sokosumi. */
@@ -264,8 +262,6 @@ export type CusoFixedReplyKind =
 export type CusoFixedReplyEmailProps = LocalizedEmailProps & {
   /** The CMO app, the reply's one link. */
   appUrl: string;
-  /** The subject of the email it answers. */
-  threadSubject: string;
 } & (
     | {
         kind: "chooseBusiness";
@@ -288,5 +284,11 @@ export type CusoAskEmailProps = LocalizedEmailProps & {
 
 /** An email has a text part beside its HTML. */
 export interface RenderedEmailWithText extends RenderedEmail {
+  text: string;
+}
+
+/** A reply's body: Resend writes its subject from the thread (ADR 0094). */
+export interface RenderedReplyBody {
+  html: string;
   text: string;
 }

@@ -33,14 +33,11 @@ function isEvalEmail(): boolean {
 }
 
 /** A simulated receipt. An explicit idempotency key identifies retries. */
-function evalEmailId(input: SendEmailInput): { id: string } {
+function evalEmailId(idempotencyKey: string | undefined): { id: string } {
   const receipt =
-    input.idempotencyKey === undefined
+    idempotencyKey === undefined
       ? randomBytes(8)
-      : createHash("sha256")
-          .update(input.idempotencyKey)
-          .digest()
-          .subarray(0, 8);
+      : createHash("sha256").update(idempotencyKey).digest().subarray(0, 8);
   return { id: `eval-email-${receipt.toString("hex")}` };
 }
 
@@ -106,7 +103,7 @@ function throwResendError(error: {
 export async function sendEmail(
   input: SendEmailInput,
 ): Promise<{ id: string }> {
-  if (isEvalEmail()) return evalEmailId(input);
+  if (isEvalEmail()) return evalEmailId(input.idempotencyKey);
   const payload = toResendPayload(input);
   const { data, error } =
     input.idempotencyKey === undefined
@@ -149,7 +146,8 @@ export async function sendEmails(
   if (inputs.length === 0) {
     return [];
   }
-  if (isEvalEmail()) return inputs.map((input) => evalEmailId(input));
+  if (isEvalEmail())
+    return inputs.map((input) => evalEmailId(input.idempotencyKey));
 
   const ids: { id: string }[] = [];
 
@@ -220,10 +218,7 @@ const authVerdictSchema = z.string().nullish();
 const receivedEmailSchema = z.object({
   id: z.string().min(1),
   from: z.string(),
-  to: z.array(z.string()),
-  received_for: z.array(z.string()).nullish(),
   subject: z.string().nullish(),
-  message_id: z.string().nullish(),
   headers: z.record(z.string(), z.string()).nullish(),
   text: z.string().nullish(),
   html: z.string().nullish(),
@@ -242,11 +237,7 @@ const receivedEmailSchema = z.object({
 export interface ReceivedEmail {
   id: string;
   from: string;
-  to: string[];
-  /** The envelope recipients, which keep a plus-address the To header may not. */
-  receivedFor: string[];
   subject: string;
-  messageId: string | null;
   /** One value per header name: repeated headers collapse, so never verify from it. */
   headers: Record<string, string>;
   text: string;
@@ -269,10 +260,7 @@ export async function getReceivedEmail(id: string): Promise<ReceivedEmail> {
   return {
     id: email.id,
     from: email.from,
-    to: email.to,
-    receivedFor: email.received_for ?? [],
     subject: email.subject ?? "",
-    messageId: email.message_id ?? null,
     headers: email.headers ?? {},
     text: email.text ?? "",
     html: email.html ?? "",
@@ -339,4 +327,147 @@ export async function downloadReceivedEmailFile(
     });
   }
   return Buffer.from(await response.arrayBuffer());
+}
+
+/**
+ * A reply in a Resend Inbox thread (ADR 0094). Resend sets `In-Reply-To`,
+ * `References` and the `Re:` subject, and sends it from the inbox's address
+ * and `from_name`. Its idempotency key makes a retried reply return the first
+ * one's id for a day instead of sending again.
+ */
+export async function replyInInboxThread(input: {
+  inboxId: string;
+  threadId: string;
+  /** The email it answers. */
+  emailId: string;
+  html: string;
+  text: string;
+  headers: Record<string, string>;
+  idempotencyKey: string;
+}): Promise<{ id: string }> {
+  if (isEvalEmail()) return evalEmailId(input.idempotencyKey);
+  const { idempotencyKey, ...payload } = input;
+  const { data, error } = await resend().inboxes.threads.emails.reply(payload, {
+    idempotencyKey,
+  });
+  if (error) throwResendError(error);
+  if (!data?.id) throw new Error("Resend inbox reply returned no id");
+  return { id: data.id };
+}
+
+/**
+ * Starts a Resend Inbox thread: a draft, then its send, each with its own
+ * idempotency key so a retry sends it once. Returns the sent email's id; the
+ * send result names no thread (ADR 0094).
+ */
+export async function startInboxThread(input: {
+  inboxId: string;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  headers: Record<string, string>;
+  /** Derived per call: `<key>:draft` and `<key>:send`. */
+  idempotencyKey: string;
+}): Promise<{ id: string }> {
+  if (isEvalEmail()) return evalEmailId(input.idempotencyKey);
+  const { inboxId, headers, idempotencyKey } = input;
+  const draft = await resend().inboxes.drafts.create(
+    {
+      inboxId,
+      to: input.to,
+      subject: input.subject,
+      html: input.html,
+      text: input.text,
+    },
+    { idempotencyKey: `${idempotencyKey}:draft` },
+  );
+  if (draft.error) throwResendError(draft.error);
+  if (!draft.data?.id) throw new Error("Resend inbox draft returned no id");
+  const sent = await resend().inboxes.drafts.send(
+    { inboxId, draftId: draft.data.id, headers },
+    { idempotencyKey: `${idempotencyKey}:send` },
+  );
+  if (sent.error) throwResendError(sent.error);
+  if (!sent.data?.id) throw new Error("Resend inbox draft send returned no id");
+  return { id: sent.data.id };
+}
+
+export interface InboxThreadEmail {
+  id: string;
+  direction: "inbound" | "outbound";
+  receivedAt: string;
+}
+
+/** Far more emails than a thread of Cuso's holds. */
+const INBOX_THREAD_PAGE = 100;
+
+/** A Resend Inbox thread's emails, oldest first. */
+export async function listInboxThreadEmails(
+  inboxId: string,
+  threadId: string,
+): Promise<InboxThreadEmail[]> {
+  const { data, error } = await resend().inboxes.threads.emails.list({
+    inboxId,
+    threadId,
+    limit: INBOX_THREAD_PAGE,
+  });
+  if (error) throwResendError(error);
+  return (data?.data ?? [])
+    .map((email) => ({
+      id: email.id,
+      direction: email.direction,
+      receivedAt: email.received_at,
+    }))
+    .toSorted(
+      (a, b) =>
+        a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id),
+    );
+}
+
+/** The labels of a Resend Inbox, by name. */
+export async function listInboxLabels(
+  inboxId: string,
+): Promise<Record<string, string>> {
+  const { data, error } = await resend().inboxes.labels.list({ inboxId });
+  if (error) throwResendError(error);
+  return Object.fromEntries(
+    (data?.data ?? []).map((label) => [label.name, label.id]),
+  );
+}
+
+export async function createInboxLabel(
+  inboxId: string,
+  name: string,
+): Promise<string> {
+  const { data, error } = await resend().inboxes.labels.create({
+    inboxId,
+    name,
+  });
+  if (error) throwResendError(error);
+  if (!data?.id) throw new Error("Resend inbox label create returned no id");
+  return data.id;
+}
+
+/** Adds labels to a thread; the thread keeps its other labels. */
+export async function addInboxThreadLabels(input: {
+  inboxId: string;
+  threadId: string;
+  labelIds: string[];
+}): Promise<void> {
+  const { error } = await resend().inboxes.threads.labels.add({
+    inboxId: input.inboxId,
+    threadId: input.threadId,
+    labels: input.labelIds,
+  });
+  if (error) throwResendError(error);
+}
+
+export async function removeInboxThreadLabel(input: {
+  inboxId: string;
+  threadId: string;
+  labelId: string;
+}): Promise<void> {
+  const { error } = await resend().inboxes.threads.labels.remove(input);
+  if (error) throwResendError(error);
 }

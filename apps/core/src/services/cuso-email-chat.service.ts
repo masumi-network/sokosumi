@@ -21,39 +21,26 @@ import {
  * Posts a verified, routed email into its Cuso's shared room as the sender's
  * own member message (`source: "email"`), which runs Cuso's turn through the
  * chat mention dispatch (ADR 0093). The thread's first email is a top-level
- * message and becomes the thread's root; later emails reply under it. The
- * email is then POSTED with its chat message. Returns null when the email is
- * not a RECEIVED one in a ROUTED thread. A repeated call posts nothing new:
- * the message's client id is `email:<providerEmailId>`.
+ * message and becomes the thread's root; later emails reply under it. Returns
+ * null when the thread is not ROUTED. A repeated call posts nothing new: the
+ * message's client id is `email:<email id>` (ADR 0094).
  */
 export async function postCusoInboundEmail(
-  messageId: string,
+  threadId: string,
   email: ReceivedEmail,
-): Promise<{ threadId: string; chatMessageId: string } | null> {
-  const row = await prisma.cusoEmailMessage.findUnique({
-    where: { id: messageId },
+): Promise<{ chatMessageId: string } | null> {
+  const thread = await prisma.cusoEmailThread.findUnique({
+    where: { id: threadId },
     select: {
-      providerEmailId: true,
-      status: true,
-      thread: {
-        select: {
-          id: true,
-          userId: true,
-          sokoBotId: true,
-          state: true,
-          roomId: true,
-          rootChatMessageId: true,
-        },
-      },
+      id: true,
+      userId: true,
+      sokoBotId: true,
+      state: true,
+      roomId: true,
+      rootChatMessageId: true,
     },
   });
-  const thread = row?.thread;
-  if (
-    row?.status !== "RECEIVED" ||
-    thread?.state !== "ROUTED" ||
-    !thread.sokoBotId
-  )
-    return null;
+  if (thread?.state !== "ROUTED" || !thread.sokoBotId) return null;
 
   const roomId = await cusoSharedRoomId(thread.sokoBotId);
   const parentMessageId =
@@ -80,29 +67,23 @@ export async function postCusoInboundEmail(
     userId: thread.userId,
     content,
     source: "email",
-    clientMessageId: `email:${row.providerEmailId}`,
-    metadata: { email_thread_id: thread.id },
+    clientMessageId: `email:${email.id}`,
+    metadata: { email_thread_id: thread.id, resend_email_id: email.id },
     parentMessageId,
   });
 
-  await prisma.$transaction(async (tx) => {
-    if (parentMessageId === null) {
-      // Only while no other email of the thread became its root first.
-      await tx.cusoEmailThread.updateMany({
-        where: {
-          id: thread.id,
-          roomId: thread.roomId,
-          rootChatMessageId: thread.rootChatMessageId,
-        },
-        data: { roomId, rootChatMessageId: posted.messageId },
-      });
-    }
-    await tx.cusoEmailMessage.updateMany({
-      where: { id: messageId, status: "RECEIVED" },
-      data: { status: "POSTED", chatMessageId: posted.messageId },
+  if (parentMessageId === null) {
+    // Only while no other email of the thread became its root first.
+    await prisma.cusoEmailThread.updateMany({
+      where: {
+        id: thread.id,
+        roomId: thread.roomId,
+        rootChatMessageId: thread.rootChatMessageId,
+      },
+      data: { roomId, rootChatMessageId: posted.messageId },
     });
-  });
-  return { threadId: thread.id, chatMessageId: posted.messageId };
+  }
+  return { chatMessageId: posted.messageId };
 }
 
 /**

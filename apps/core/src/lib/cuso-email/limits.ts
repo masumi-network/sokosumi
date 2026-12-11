@@ -1,5 +1,5 @@
-import { checkCmoMcpRateLimit } from "@/lib/cmo-mcp/rate-limit";
 import { companyDomain } from "@/lib/contacts/capture-filters";
+import { countOnce } from "@/lib/cuso-email/redis";
 import { incrementRedisRateLimit } from "@/lib/redis-rate-limit";
 
 const DAY_SECONDS = 86_400;
@@ -17,18 +17,53 @@ export type CusoFixedReplyKind =
 
 /**
  * Takes the one fixed reply of this kind an address may get today (ADR 0093
- * decisions 5 and 8). False when it was taken, or when Redis cannot count:
- * silence is the safe side of a reply cap.
+ * decisions 5 and 8). A retry of the email that took it gets it again, and
+ * the reply's idempotency key stops a second send (ADR 0094). Throws
+ * `CusoEmailRetryLater` when Redis cannot count.
  */
 export async function claimFixedReply(
   kind: CusoFixedReplyKind,
   address: string,
+  emailId: string,
 ): Promise<boolean> {
-  const count = await incrementRedisRateLimit(
-    `cuso-email-fixed-reply:${kind}:${address.trim().toLowerCase()}`,
-    DAY_SECONDS,
-  );
+  const count = await countOnce({
+    key: `cuso-email-fixed-reply:${kind}:${address.trim().toLowerCase()}`,
+    windowSeconds: DAY_SECONDS,
+    once: emailId,
+  });
   return count === 1;
+}
+
+/** A thread asks which business at most this often, so a stuck answer stops. */
+export const CUSO_EMAIL_CHOICE_QUESTIONS = 3;
+
+/** Takes one of a thread's business questions for this email. */
+export async function claimChoiceQuestion(
+  threadId: string,
+  emailId: string,
+): Promise<boolean> {
+  const count = await countOnce({
+    key: `cuso-email-choice:${threadId}`,
+    windowSeconds: 30 * DAY_SECONDS,
+    once: emailId,
+  });
+  return count <= CUSO_EMAIL_CHOICE_QUESTIONS;
+}
+
+/** A thread gets at most this many replies an hour, so no loop runs away. */
+export const CUSO_EMAIL_REPLIES_PER_HOUR = 10;
+
+/** Takes one of the thread's replies this hour for this delivery. */
+export async function claimEmailReply(
+  threadId: string,
+  deliveryId: string,
+): Promise<boolean> {
+  const count = await countOnce({
+    key: `cuso-email-replies:${threadId}`,
+    windowSeconds: HOUR_SECONDS,
+    once: deliveryId,
+  });
+  return count <= CUSO_EMAIL_REPLIES_PER_HOUR;
 }
 
 /** A member gets at most this many of Cuso's asks by email a day (SOKD-706). */
@@ -52,33 +87,33 @@ const INBOUND_LIMITS = {
   cuso: 100,
 } as const;
 
-export type InboundRateLimitScope = keyof typeof INBOUND_LIMITS | "unavailable";
+export type InboundRateLimitScope = keyof typeof INBOUND_LIMITS;
 
 /**
  * The first hourly budget this email exceeds: its sender, the sender's
  * company domain (freemail has none), or the Cuso it goes to. Null when
- * every budget has room.
+ * every budget has room. Each email counts once per budget, so a retry gets
+ * its first answer. Throws `CusoEmailRetryLater` when Redis cannot count:
+ * the limiter fails closed.
  */
 export async function inboundRateLimitScope(input: {
   sender: string;
   sokoBotId: string | null;
+  emailId: string;
 }): Promise<InboundRateLimitScope | null> {
-  const domain = companyDomain(input.sender);
-  const budgets: [keyof typeof INBOUND_LIMITS, string | null][] = [
+  const budgets: [InboundRateLimitScope, string | null][] = [
     ["sender", input.sender.toLowerCase()],
-    ["domain", domain],
+    ["domain", companyDomain(input.sender)],
     ["cuso", input.sokoBotId],
   ];
   for (const [scope, id] of budgets) {
     if (!id) continue;
-    const result = await checkCmoMcpRateLimit({
+    const count = await countOnce({
       key: `cuso-email-inbound:${scope}:${id}`,
-      max: INBOUND_LIMITS[scope],
       windowSeconds: HOUR_SECONDS,
-      failClosedWhenUnavailable: true,
+      once: input.emailId,
     });
-    if (result.unavailable) return "unavailable";
-    if (!result.allowed) return scope;
+    if (count > INBOUND_LIMITS[scope]) return scope;
   }
   return null;
 }

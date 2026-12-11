@@ -435,8 +435,8 @@ async function deliverEmailReply(
         throw error;
       })
     : ({ status: "suppressed", reason: "ANSWER_WITHDRAWN" } as const);
-  // A lapsed lease leaves the row to the next claim, which finds the reply
-  // already recorded and publishes it without sending again.
+  // A lapsed lease leaves the row to the next claim, whose send carries the
+  // same idempotency key: Resend answers it without sending again.
   const ended = await prisma.sokoBotDelivery.updateMany({
     where: { id, leaseToken, leaseUntil: { gt: new Date() } },
     data: {

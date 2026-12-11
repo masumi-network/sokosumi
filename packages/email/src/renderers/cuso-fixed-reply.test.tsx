@@ -11,29 +11,25 @@ const APP_URL = "https://app.cmo.example/";
 const NAMES_SOKOSUMI = /sokosumi/i;
 
 const EVERY_REPLY: CusoFixedReplyEmailProps[] = [
-  { kind: "unknownSender", appUrl: APP_URL, threadSubject: "Hello" },
-  { kind: "unverifiedMail", appUrl: APP_URL, threadSubject: "Hello" },
-  { kind: "noCuso", appUrl: APP_URL, threadSubject: "Hello" },
-  { kind: "inviteOnly", appUrl: APP_URL, threadSubject: "Hello" },
+  { kind: "unknownSender", appUrl: APP_URL },
+  { kind: "unverifiedMail", appUrl: APP_URL },
+  { kind: "noCuso", appUrl: APP_URL },
+  { kind: "inviteOnly", appUrl: APP_URL },
   {
     kind: "chooseBusiness",
     appUrl: APP_URL,
-    threadSubject: "Hello",
     businesses: ["Harbor Bikes (harborbikes.com)", "Acme (acme.com)"],
   },
 ];
 
 describe("renderCusoFixedReplyEmail", () => {
-  it("asks which business with a numbered list, in the thread", async () => {
+  it("asks which business with a numbered list", async () => {
     const rendered = await renderCusoFixedReplyEmail({
       kind: "chooseBusiness",
       appUrl: APP_URL,
       locale: "en",
-      threadSubject: "Next week's posts",
       businesses: ["Harbor Bikes (harborbikes.com)", "Acme (acme.com)"],
     });
-
-    expect(rendered.subject).toBe("Re: Next week's posts");
     expect(rendered.text).toContain("Which business is this about?");
     expect(rendered.text).toContain("1. Harbor Bikes (harborbikes.com)");
     expect(rendered.text).toContain("2. Acme (acme.com)");
@@ -44,22 +40,18 @@ describe("renderCusoFixedReplyEmail", () => {
     const unknown = await renderCusoFixedReplyEmail({
       kind: "unknownSender",
       appUrl: APP_URL,
-      threadSubject: "Hi",
     });
     const unverified = await renderCusoFixedReplyEmail({
       kind: "unverifiedMail",
       appUrl: APP_URL,
-      threadSubject: "Hi",
     });
     const noCuso = await renderCusoFixedReplyEmail({
       kind: "noCuso",
       appUrl: APP_URL,
-      threadSubject: "Hi",
     });
     const inviteOnly = await renderCusoFixedReplyEmail({
       kind: "inviteOnly",
       appUrl: APP_URL,
-      threadSubject: "Hi",
     });
 
     expect(unknown.text).toContain("Sign in to CMO.XYZ with this address");
@@ -75,21 +67,10 @@ describe("renderCusoFixedReplyEmail", () => {
     }
   });
 
-  it("gives an empty subject a name", async () => {
-    const rendered = await renderCusoFixedReplyEmail({
-      kind: "unknownSender",
-      appUrl: APP_URL,
-      threadSubject: " ",
-    });
-
-    expect(rendered.subject).toBe("Re: Your message to Cuso");
-  });
-
   it("names nothing of Sokosumi in any reply or language", async () => {
     for (const reply of EVERY_REPLY) {
       for (const locale of ["en", "de", "es"]) {
         const rendered = await renderCusoFixedReplyEmail({ ...reply, locale });
-        expect(rendered.subject).not.toMatch(NAMES_SOKOSUMI);
         expect(rendered.html).not.toMatch(NAMES_SOKOSUMI);
         expect(rendered.text).not.toMatch(NAMES_SOKOSUMI);
         expect(rendered.html).toContain("CMO.XYZ");
@@ -101,7 +82,6 @@ describe("renderCusoFixedReplyEmail", () => {
     const rendered = await renderCusoFixedReplyEmail({
       kind: "chooseBusiness",
       appUrl: APP_URL,
-      threadSubject: "Hi",
       businesses: ['<img src="https://evil.example/x.png"> Shop'],
     });
 

@@ -1,28 +1,32 @@
 /**
- * Resend's inbound shapes for Cuso email tests, from the `email.received`
- * webhook and `GET /emails/receiving/{id}` docs. Not yet checked against live
- * mail (SOKD-699): `authentication` is documented but not typed by
- * resend@6.40.1.
+ * Resend's inbound shapes for Cuso email tests: the `inbox.email.received`
+ * webhook (ADR 0094) and `GET /emails/receiving/{id}`, as the 2026-12-11
+ * spike on `cuso@sandbox.cmo.xyz` saw them. An inbox email's id is its
+ * receiving email's id.
  */
 export const RECEIVED_EMAIL_ID = "4ef9a417-02e9-4d39-ad75-9611e0fcc33c";
+export const CUSO_INBOX_ID = "1d6d290f-2aca-4de9-86ea-e9e83c8e4964";
+export const RESEND_THREAD_ID = "e0b0cc02-6c1e-4a8e-9d2b-0e1f2a3b4c5d";
 
-export function receivedEmailEvent(
+export function inboxEmailReceivedEvent(
   data: Partial<Record<string, unknown>> = {},
+  createdAt = new Date().toISOString(),
 ) {
   return {
-    type: "email.received",
-    created_at: "2026-12-09T10:00:01.000Z",
+    type: "inbox.email.received",
+    created_at: createdAt,
     data: {
+      source: "system",
+      inbox_id: CUSO_INBOX_ID,
+      thread_id: RESEND_THREAD_ID,
       email_id: RECEIVED_EMAIL_ID,
-      created_at: "2026-12-09T10:00:00.000Z",
-      from: "Ada Lovelace <ada@acme.com>",
-      to: ["cuso@reply.sokosumi.com"],
-      bcc: [],
-      cc: [],
-      received_for: ["cuso@reply.sokosumi.com"],
-      message_id: "<CAF=m1@mail.gmail.com>",
-      subject: "Next week's posts",
-      attachments: [],
+      email: {
+        id: RECEIVED_EMAIL_ID,
+        direction: "inbound",
+        from: "Ada Lovelace <ada@acme.com>",
+        to: ["cuso@sandbox.cmo.xyz"],
+        subject: "Next week's posts",
+      },
       ...data,
     },
   };
