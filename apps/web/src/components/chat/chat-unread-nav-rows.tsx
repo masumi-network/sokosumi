@@ -47,7 +47,7 @@ import { isEditableKeyboardTarget } from "@/lib/utils/is-editable-keyboard-targe
  * icon buttons beside it do.
  */
 const UNREADS_CHIP_CLASS =
-  "text-muted-foreground border-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-accent-foreground relative flex h-7 items-center gap-1 rounded-full border px-2 text-xs font-medium whitespace-nowrap transition-colors before:absolute before:-inset-2 before:content-[''] md:h-6 md:before:-inset-0.5";
+  "text-muted-foreground border-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-accent-foreground relative flex h-7 items-center gap-0.5 rounded-full border px-2 text-xs font-medium whitespace-nowrap transition-colors before:absolute before:-inset-2 before:content-[''] md:h-6 md:before:-inset-0.5";
 
 /** The chip's on fill: inverted neutral, so on reads as on in both themes. */
 const UNREADS_CHIP_ON_CLASS =
@@ -69,10 +69,10 @@ function UnreadsChipContent({
   return (
     <>
       {unreadOnly ? (
-        <Check className="-ms-0.5 size-3 stroke-[2.5]" aria-hidden />
+        <Check className="-ms-1 size-3 stroke-[2.5]" aria-hidden />
       ) : (
         <Check
-          className="-ms-0.5 hidden size-3 stroke-[2.5] chat-unreads-boot:block"
+          className="-ms-1 hidden size-3 stroke-[2.5] chat-unreads-boot:block"
           aria-hidden
         />
       )}
@@ -136,6 +136,7 @@ export function ChatUnreadsFilterChip({
   return (
     <button
       type="button"
+      data-slot="unreads-filter-chip"
       aria-pressed={unreadOnly}
       aria-keyshortcuts={showsShortcut ? shortcutKeys : undefined}
       title={showsShortcut ? shortcutHint : t("allUnreads")}

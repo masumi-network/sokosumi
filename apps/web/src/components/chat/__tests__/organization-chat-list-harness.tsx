@@ -203,6 +203,7 @@ function UnreadsToggleMarker({
   return (
     <button
       type="button"
+      data-slot="unreads-filter-chip"
       aria-pressed={unreadOnly}
       onClick={() => onUnreadOnlyChange(!unreadOnly)}
     >
@@ -293,7 +294,7 @@ vi.mock("@/components/ui/sidebar", async () => ({
     "@/components/ui/sidebar",
   )),
   SidebarGroup: ({ children }: { children: ReactNode }) => (
-    <div>{children}</div>
+    <div data-slot="sidebar-group">{children}</div>
   ),
   SidebarGroupContent: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>

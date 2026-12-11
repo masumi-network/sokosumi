@@ -130,7 +130,17 @@ export function UnreadInboxSection({
               </span>
               <button
                 type="button"
-                onClick={onShowAll}
+                onClick={(event) => {
+                  // This button leaves with the message, so focus goes to
+                  // the chip that says the filter is off now.
+                  event.currentTarget
+                    .closest('[data-slot="sidebar-group"]')
+                    ?.querySelector<HTMLElement>(
+                      '[data-slot="unreads-filter-chip"]',
+                    )
+                    ?.focus();
+                  onShowAll();
+                }}
                 className="text-foreground hover:decoration-foreground decoration-muted-foreground relative shrink-0 rounded-sm text-sm font-medium underline underline-offset-4 before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] md:before:-inset-y-1"
               >
                 {t("UnreadNav.showAll")}
