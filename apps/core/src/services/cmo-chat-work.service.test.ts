@@ -32,7 +32,21 @@ const {
   recordTable: vi.fn(),
 }));
 vi.mock("@/lib/db/prisma", () => ({ default: db }));
-vi.mock("@/lib/drive-blob", () => ({ publicDriveUrl: publicUrl }));
+vi.mock("@/lib/drive-blob", () => ({
+  publicDriveUrl: publicUrl,
+  isInDataRoom: (pathname: string) => shared.dataRoom(pathname),
+}));
+const shared = vi.hoisted(() => ({
+  store: new Map<string, string>(),
+  client: null as unknown,
+  dataRoom: vi.fn(async (_pathname: string) => false),
+  log: { set: vi.fn() },
+}));
+vi.mock("@/lib/redis", () => ({ getRedisClient: () => shared.client }));
+vi.mock("@/lib/evlog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/evlog")>()),
+  tryUseLiveLogger: () => shared.log,
+}));
 vi.mock("@/services/cmo-cuso.service", () => ({
   requireCuso: cuso,
   CmoNotFoundError: class CmoNotFoundError extends Error {},
@@ -217,7 +231,14 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  shared.client = null;
+  shared.store.clear();
+  shared.dataRoom.mockReset();
+  shared.dataRoom.mockResolvedValue(false);
+  shared.log.set.mockReset();
+});
 
 describe("listCmoChatWork", () => {
   it("reads only this Cuso's finished tool calls", async () => {
@@ -532,6 +553,168 @@ describe("listCmoChatWork", () => {
         readable: true,
       },
     ]);
+  });
+
+  describe("addresses", () => {
+    const HOUR = 60 * 60 * 1000;
+    const key = (name: string) => `cmo:chat-work:url:drive/${name}.md`;
+    const entry = (url: string, expiresAt = now.getTime() + HOUR) =>
+      JSON.stringify({ url, expiresAt });
+    const redis = {
+      get: vi.fn(async (k: string) => shared.store.get(k) ?? null),
+      set: vi.fn(async (k: string, value: string) => {
+        shared.store.set(k, value);
+        return "OK";
+      }),
+    };
+    /** One file Cuso wrote, at a pathname no other test caches. */
+    function oneFile(name: string) {
+      db.sokoBotToolCall.findMany.mockResolvedValue([
+        call(name, "upload_file", { targetId: `file-${name}` }),
+      ]);
+      liveResources.mockResolvedValue([
+        {
+          id: `file-${name}`,
+          displayName: `${name}.md`,
+          sourceId: `drive/${name}.md`,
+        },
+      ]);
+    }
+    const urlsOf = async () =>
+      (await listCmoChatWork(target)).map(({ url, state }) => ({
+        url,
+        state,
+      }));
+
+    beforeEach(() => {
+      redis.get.mockClear();
+      redis.set.mockClear();
+      shared.client = redis;
+    });
+
+    it("takes an address another instance looked up, and keeps it here", async () => {
+      shared.store.set(key("known"), entry("https://blob/known-elsewhere"));
+      oneFile("known");
+
+      await expect(urlsOf()).resolves.toEqual([
+        { url: "https://blob/known-elsewhere", state: "ready" },
+      ]);
+      await urlsOf();
+
+      expect(publicUrl).not.toHaveBeenCalled();
+      expect(redis.get).toHaveBeenCalledTimes(1);
+      expect(shared.log.set).toHaveBeenLastCalledWith({
+        cmoChatWork: {
+          calls: 1,
+          urls: { process: 1, shared: 0, blob: 0, missing: 0 },
+        },
+      });
+    });
+
+    it("looks a new address up once and shares it for an hour", async () => {
+      oneFile("fresh");
+
+      await expect(urlsOf()).resolves.toEqual([
+        { url: "https://blob/drive/fresh.md", state: "ready" },
+      ]);
+
+      expect(publicUrl).toHaveBeenCalledWith("drive/fresh.md");
+      expect(redis.set).toHaveBeenCalledWith(
+        key("fresh"),
+        entry("https://blob/drive/fresh.md"),
+        "PX",
+        HOUR,
+      );
+      expect(shared.log.set).toHaveBeenCalledWith({
+        cmoChatWork: {
+          calls: 1,
+          urls: { process: 0, shared: 0, blob: 1, missing: 0 },
+        },
+      });
+    });
+
+    it("looks an address up again once its hour is over, in either copy", async () => {
+      shared.store.set(
+        key("aging"),
+        entry("https://blob/old", now.getTime() + 1_000),
+      );
+      oneFile("aging");
+      await expect(urlsOf()).resolves.toEqual([
+        { url: "https://blob/old", state: "ready" },
+      ]);
+
+      vi.setSystemTime(now.getTime() + 1_001);
+      await expect(urlsOf()).resolves.toEqual([
+        { url: "https://blob/drive/aging.md", state: "ready" },
+      ]);
+      expect(publicUrl).toHaveBeenCalledTimes(1);
+    });
+
+    it("never shows a file moved into a Data Room at its cached address", async () => {
+      shared.store.set(key("room"), entry("https://blob/room-public"));
+      oneFile("room");
+      await urlsOf();
+
+      shared.dataRoom.mockResolvedValue(true);
+      await expect(urlsOf()).resolves.toEqual([{ url: null, state: "failed" }]);
+      expect(shared.dataRoom).toHaveBeenCalledWith("drive/room.md");
+      expect(shared.log.set).toHaveBeenLastCalledWith({
+        cmoChatWork: {
+          calls: 1,
+          urls: { process: 0, shared: 0, blob: 0, missing: 1 },
+        },
+      });
+    });
+
+    it("shares nothing for a file whose address cannot be found", async () => {
+      oneFile("lost");
+      publicUrl.mockResolvedValue(null);
+
+      await expect(urlsOf()).resolves.toEqual([{ url: null, state: "failed" }]);
+      expect(redis.set).not.toHaveBeenCalled();
+    });
+
+    it("works without Redis when it fails, and does not wait on it twice", async () => {
+      redis.get.mockRejectedValueOnce(new Error("down"));
+      oneFile("down");
+
+      await expect(urlsOf()).resolves.toEqual([
+        { url: "https://blob/drive/down.md", state: "ready" },
+      ]);
+      expect(redis.set).not.toHaveBeenCalled();
+
+      redis.set.mockRejectedValueOnce(new Error("down"));
+      oneFile("down-on-write");
+      await expect(urlsOf()).resolves.toEqual([
+        { url: "https://blob/drive/down-on-write.md", state: "ready" },
+      ]);
+    });
+
+    it("waits at most 250 ms for Redis", async () => {
+      redis.get.mockReturnValueOnce(new Promise(() => {}));
+      oneFile("hung");
+
+      const items = urlsOf();
+      await vi.advanceTimersByTimeAsync(249);
+      expect(publicUrl).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+
+      await expect(items).resolves.toEqual([
+        { url: "https://blob/drive/hung.md", state: "ready" },
+      ]);
+      expect(redis.set).not.toHaveBeenCalled();
+    });
+
+    it("says on the wide event when there was nothing to look up", async () => {
+      await listCmoChatWork(target);
+
+      expect(shared.log.set).toHaveBeenCalledWith({
+        cmoChatWork: {
+          calls: 0,
+          urls: { process: 0, shared: 0, blob: 0, missing: 0 },
+        },
+      });
+    });
   });
 
   it("runs tool calls, chat records, and SEO work subsystems in parallel", async () => {
