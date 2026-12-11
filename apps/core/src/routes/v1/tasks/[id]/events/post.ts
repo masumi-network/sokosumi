@@ -7,6 +7,7 @@ import {
   requireTaskCommentAccess,
   requireTaskStatusWriteAccess,
 } from "@/helpers/access-control";
+import { afterResponse } from "@/helpers/after-response";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
 import {
@@ -690,27 +691,29 @@ function mountTaskEventRoute(
     // Live updates go to the Owner; work without one has nobody to tell.
     const taskIdsToPublish = userId ? [{ userId, taskId }] : [];
 
-    await Promise.all(
-      taskIdsToPublish.map(
-        async ({ userId: publishUserId, taskId: publishTaskId }) => {
-          try {
-            await publishTaskEventData({
-              userId: publishUserId,
-              taskId: publishTaskId,
-              eventType: "task_event",
-            });
-          } catch (error) {
-            Sentry.captureException(error, {
-              tags: {
-                error_type: "publish_task_event",
-              },
-              extra: {
-                taskId: publishTaskId,
+    afterResponse(() =>
+      Promise.all(
+        taskIdsToPublish.map(
+          async ({ userId: publishUserId, taskId: publishTaskId }) => {
+            try {
+              await publishTaskEventData({
                 userId: publishUserId,
-              },
-            });
-          }
-        },
+                taskId: publishTaskId,
+                eventType: "task_event",
+              });
+            } catch (error) {
+              Sentry.captureException(error, {
+                tags: {
+                  error_type: "publish_task_event",
+                },
+                extra: {
+                  taskId: publishTaskId,
+                  userId: publishUserId,
+                },
+              });
+            }
+          },
+        ),
       ),
     );
 

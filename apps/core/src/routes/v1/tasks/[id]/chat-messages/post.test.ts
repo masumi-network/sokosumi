@@ -238,6 +238,22 @@ describe("POST /tasks/{id}/chat-messages", () => {
     expect(publishMock).toHaveBeenCalledTimes(1);
   });
 
+  it("answers 201 while the Ably publish is stalled (SOKOSUMI-CORE-60)", async () => {
+    // Held open: a route that awaits it never answers.
+    let release: () => void = () => {};
+    publishMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+
+    const response = await send({ note: "Can you take this?" });
+
+    expect(response.status).toBe(201);
+    expect(publishMock).toHaveBeenCalledWith(expect.anything(), "create");
+    release();
+  });
+
   it("refuses a Task made private after the dialog loaded", async () => {
     requireTaskReadMock.mockResolvedValue(task({ visibility: "PRIVATE" }));
 

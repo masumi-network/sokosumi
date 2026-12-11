@@ -327,6 +327,46 @@ const RULE_CATEGORY = {
   "lint/style/noEnum": "lint/style/noEnum",
 };
 
+// An Ably publish in a Core route handler runs after the response
+// (SOKOSUMI-CORE-60). A call is fine inside `afterResponse(`, `waitUntil(` or
+// `runAsBackgroundWork(`, or under an `awaited-publish: <reason>` comment.
+const PUBLISH_CALL =
+  /\bpublish(?:Chat|Task|Job|Notification|Calendar|Channel|Organization|Mention)\w*\(/g;
+const DETACHING = /\b(?:afterResponse|waitUntil|runAsBackgroundWork)\(/g;
+
+function awaitedPublishes(text) {
+  const detached = [];
+  for (const match of text.matchAll(DETACHING)) {
+    let depth = 0;
+    let end = match.index + match[0].length - 1;
+    for (; end < text.length; end++) {
+      if (text[end] === "(") depth++;
+      if (text[end] === ")" && --depth === 0) break;
+    }
+    detached.push([match.index, end]);
+  }
+  const lines = text.split("\n");
+  const found = [];
+  let offset = 0;
+  lines.forEach((line, index) => {
+    for (const match of line.matchAll(PUBLISH_CALL)) {
+      const at = offset + match.index;
+      if (/^\s*(?:\/\/|\*)|\b(?:import|function)\b/.test(line)) continue;
+      if (detached.some(([from, to]) => at > from && at < to)) continue;
+      // The marker covers its paragraph: up to the previous blank line.
+      let above = index;
+      while (above >= 0 && lines[above].trim() !== "") {
+        if (lines[above].includes("awaited-publish:")) break;
+        above--;
+      }
+      if (above >= 0 && lines[above].includes("awaited-publish:")) continue;
+      found.push(index + 1);
+    }
+    offset += line.length + 1;
+  });
+  return found;
+}
+
 describe("repo conventions", () => {
   test("registry dependencies are pinned to an exact version", () => {
     const manifests = tracked("package.json", "*/package.json");
@@ -466,6 +506,42 @@ describe("repo conventions", () => {
       wrong,
       [],
       'Every Biome-covered workspace has a biome.json with "root": false and "extends": "//" and no noEnum switch; excluded workspaces have none; @biomejs/biome is a root devDependency only.',
+    );
+  });
+
+  test("Core routes do not await an Ably publish in front of the response", () => {
+    assert.deepEqual(
+      awaitedPublishes(
+        [
+          "await publishChatRoomsChanged({});",
+          "afterResponse(() => publishChatRoomsChanged({}));",
+          "waitUntil(runAsBackgroundWork(async () => {",
+          "  await publishChatRoomMessageRealtime(m, 'update');",
+          "}));",
+          "// awaited-publish: ordered",
+          "await publishChatMembershipRevoked({});",
+          "",
+          "await publishTaskEventData({});",
+        ].join("\n"),
+      ),
+      [1, 9],
+      "the checker flags an unmarked, undetached publish",
+    );
+    const routes = tracked("apps/core/src/routes/**/*.ts").filter(
+      // channel-membership.ts is the helper the handlers call, not a handler.
+      (file) => !/\.test\.ts$|\/channel-membership\.ts$/.test(file),
+    );
+    assert.ok(routes.length > 100, "core routes not found");
+    const offenders = routes.flatMap((file) => {
+      const text = read(file);
+      return text === null
+        ? []
+        : awaitedPublishes(text).map((line) => `${file}:${line}`);
+    });
+    assert.deepEqual(
+      offenders,
+      [],
+      "Run the publish after the response: afterResponse(() => publish...(...)) from @/helpers/after-response. If clients need it in request order (a full message event, a revocation), keep it awaited under an `// awaited-publish: <reason>` comment. See docs/agents/coding-conventions.md.",
     );
   });
 

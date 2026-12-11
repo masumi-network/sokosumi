@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { afterResponse } from "@/helpers/after-response";
 import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
 import { badRequest, notFound } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
@@ -91,7 +92,7 @@ export async function setChatRoomMessageReaction(params: {
   });
 
   if (changed) {
-    await publishChatRoomMessageRealtime(message, "reaction");
+    afterResponse(() => publishChatRoomMessageRealtime(message, "reaction"));
   }
 
   return chatRoomMessageSchema.parse(

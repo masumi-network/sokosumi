@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { waitUntil } from "@vercel/functions";
+import { publishCreateAfterResponse } from "@/helpers/after-response";
 import {
   emitChatDirectMessageNotifications,
   shouldEmitChatDirectMessageNotifications,
@@ -11,7 +12,6 @@ import {
 } from "@/helpers/chat-human-mentions";
 import { emitChatMentionNotifications } from "@/helpers/chat-mention-notifications";
 import { emitChatRoomMessageCreatedEffects } from "@/helpers/chat-room-message-created-effects";
-import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
 import { conflict } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { networkStamp } from "@/helpers/preprod-control";
@@ -99,21 +99,6 @@ const route = withOrganizationSlugHeaderParameter(
     },
   }),
 );
-
-/**
- * The saved row is the source of truth; the Ably event is best-effort and open
- * clients recover through their poll. Never hold the send for Ably
- * (SOKOSUMI-CORE-60).
- */
-function publishCreateAfterResponse(
-  message: Parameters<typeof publishChatRoomMessageRealtime>[0],
-): void {
-  waitUntil(
-    runAsBackgroundWork(() =>
-      publishChatRoomMessageRealtime(message, "create"),
-    ),
-  );
-}
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {

@@ -9,13 +9,13 @@ import {
   splitSeoTaskRequest,
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
-
 import { LIMITS } from "@/config/constants";
 import {
   requireMutableTaskWriteAccess,
   requireTaskAssignableCoworker,
   requireTaskAssignableUser,
 } from "@/helpers/access-control";
+import { afterResponse } from "@/helpers/after-response";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
 import { lockCalendarScope, lockTaskRows } from "@/helpers/calendar-locks";
 import { dateTimeSchema } from "@/helpers/datetime";
@@ -591,21 +591,23 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // A Run at time move stays Queued, so it does not publish.
     const ownerId = result.task.ownerId;
     if ((result.statusChanged || editsTags) && ownerId) {
-      try {
-        await publishTaskEventData({
-          userId: ownerId,
-          taskId: result.task.id,
-          eventType: "task_event",
-        });
-      } catch (error) {
-        Sentry.captureException(error, {
-          tags: { error_type: "publish_task_event" },
-          extra: {
-            taskId: result.task.id,
+      afterResponse(async () => {
+        try {
+          await publishTaskEventData({
             userId: ownerId,
-          },
-        });
-      }
+            taskId: result.task.id,
+            eventType: "task_event",
+          });
+        } catch (error) {
+          Sentry.captureException(error, {
+            tags: { error_type: "publish_task_event" },
+            extra: {
+              taskId: result.task.id,
+              userId: ownerId,
+            },
+          });
+        }
+      });
     }
 
     const parkedEventId = result.parkedEventId;

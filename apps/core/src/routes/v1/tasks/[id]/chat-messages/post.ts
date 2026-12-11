@@ -8,7 +8,7 @@ import {
 } from "@sokosumi/utils";
 
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
-import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
+import { publishCreateAfterResponse } from "@/helpers/after-response";
 import { forbidden } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
@@ -175,7 +175,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         mentionedUserIds: [],
       });
     }
-    await publishChatRoomMessageRealtime(message, "create");
+    publishCreateAfterResponse(message);
 
     return created(
       c,

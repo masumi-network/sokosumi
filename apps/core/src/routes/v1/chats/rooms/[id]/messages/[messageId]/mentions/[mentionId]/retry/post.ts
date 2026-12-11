@@ -1,6 +1,7 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { waitUntil } from "@vercel/functions";
 
+import { afterResponse } from "@/helpers/after-response";
 import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
 import { badRequest, conflict, forbidden, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -138,7 +139,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
     });
 
-    await publishChatRoomMessageRealtime(message, "mention_status");
+    afterResponse(() =>
+      publishChatRoomMessageRealtime(message, "mention_status"),
+    );
     // Background work: its events never land on this request's event.
     waitUntil(runAsBackgroundWork(() => dispatchChatRoomMention(mentionId)));
 

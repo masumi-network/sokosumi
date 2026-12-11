@@ -1,6 +1,7 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import { afterResponse } from "@/helpers/after-response";
 
 import { joinExternalChannelAsGuest } from "@/helpers/chat-room-guest-membership";
 import {
@@ -272,15 +273,17 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       },
     );
 
-    await publishChatRoomMembershipStatusMessagesBestEffort(statusMessages, {
-      logContext: "chat invitation acceptance",
-      separatelyNotifiedUserIds: [userContext.userId],
-    });
-    // The acceptor's other tabs gain the room and lose the pending row.
-    await publishChatRoomsChanged({
-      userIds: [userContext.userId],
-      collections: ["active", "invitations"],
-      roomId: invitation.roomId,
+    afterResponse(async () => {
+      await publishChatRoomMembershipStatusMessagesBestEffort(statusMessages, {
+        logContext: "chat invitation acceptance",
+        separatelyNotifiedUserIds: [userContext.userId],
+      });
+      // The acceptor's other tabs gain the room and lose the pending row.
+      await publishChatRoomsChanged({
+        userIds: [userContext.userId],
+        collections: ["active", "invitations"],
+        roomId: invitation.roomId,
+      });
     });
 
     return ok(c, invitation);
