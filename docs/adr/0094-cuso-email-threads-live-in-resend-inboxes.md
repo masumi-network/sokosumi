@@ -1,6 +1,6 @@
 # Cuso's email threads live in Resend Inboxes
 
-- Status: Proposed. Accepted once Francis confirms the open points at the end.
+- Status: Accepted
 - Date: 2026-12-11
 - Supersedes: parts of [ADR 0093](0093-cuso-answers-email-through-his-chat-room.md): its mail setup (decision 1), inbound storage (decision 11), the signed plus-address Reply-To and `Message-ID` threading.
 
@@ -24,6 +24,8 @@ Production email is still off (`CUSO_EMAIL_FROM` unset), so `cuso_email_thread` 
 
 1. **No work queue.** The webhook processes each email before it answers, and Resend's retries replace Core's retry cron. A temporary failure returns 5xx and logs a `warn`, never a Sentry error. A permanent outcome returns 200. Resend disables an endpoint that keeps failing, so only the temporary failures listed below may return 5xx.
 2. **Outcomes are Resend labels** on the thread, plus structured logs. The label set is below; it stays far under Resend's 100 labels per inbox.
+3. **`inbox.email.received` only.** The Cuso webhook drops `email.received`. The reasons are under "The webhook event".
+4. **Cuso's mail shows as `Cuso <cuso@sandbox.cmo.xyz>`.** The inbox's `from_name` is set to `Cuso` (2026-12-11). It is set once on the inbox, not per email.
 
 ## Design
 
@@ -134,7 +136,7 @@ Core creates a missing label on first use and caches the name-to-id map in Redis
 - **Asks** use a draft, then send. Core creates the row first: the unique `(userId, askKey)` makes sure each ask goes out once. It creates the draft and sends it with keys derived from the row id, then stores the sent email id as `askEmailId`.
 - **Trap: the send result has no thread.** It returns only the email id. The draft keeps `thread_id: null`, and `GET /emails/{id}` does not name the thread either (checked 2026-12-11). Core learns the thread when the member replies, as described above.
 - **Trap: an unanswered thread sits in the `sent` folder.** `GET /threads` lists only `inbox` by default. Read with `folders=inbox,sent` (plural; `folder=` is ignored).
-- **Display name.** Resend documents `from_name` on the inbox as the name recipients see, so "Cuso <cuso@…>" is set once on the inbox, not per email. Not tested yet (see Open points).
+- **Display name.** The inbox's `from_name` is `Cuso` (decision 4). The next real reply confirms how it shows.
 - The inbox's built-in agent stays off. Cuso answers through Core only.
 
 ### Chat metadata
@@ -199,10 +201,6 @@ It also showed why 0093's threading had to go: Resend replaces the `Message-ID` 
 - `inbox.email.received` events have no guaranteed order. Creating a thread row and picking its root message stay race-safe, as they are today.
 - Moving to `cmo.xyz` (SOKD-719) means a second inbox. Replies to older threads land in the old inbox, so Core must accept both inbox ids during the move.
 
-## Open points
+## Open point
 
-Francis confirms these before SOKD-735 ships:
-
-- **The webhook event.** `inbox.email.received` only, with `email.received` dropped from the Cuso endpoint.
-- **`Auto-Submitted` on Cuso's replies.** The API does not show outbound headers. Check "Show original" on "Re: entry strategy" in Francis's mailbox. If Resend strips it, other mail systems' auto-replies may answer Cuso, and only the inbound loop guards stop a loop.
-- **The display name "Cuso".** The inbox has `from_name: null` today, and the API documents `from_name` on `PATCH /inboxes/{id}`. Setting it was not tested: it changes the production inbox. Set it to `Cuso` and check the From on the next reply.
+- **`Auto-Submitted` on Cuso's replies: set by Core; delivery unconfirmed.** The API does not show outbound headers, and the docs allow custom headers. "Show original" on "Re: entry strategy" will confirm it. If Resend strips it, other mail systems' auto-replies may answer Cuso, and only the inbound loop guards stop a loop. This does not block SOKD-735.
