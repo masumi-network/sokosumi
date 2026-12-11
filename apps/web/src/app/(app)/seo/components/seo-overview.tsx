@@ -30,14 +30,12 @@ import {
   SeoDate,
   SeoFoldSummary,
   SeoPageLink,
-  SeoSection,
   SeoSeverity,
   SeoSource,
   seoPageLabel,
   seoPageName,
   seoSiteUrl,
 } from "./seo-shared";
-import { SeoSiteSpeed } from "./seo-site-speed";
 import { seoIssueScope } from "./seo-summary-model";
 import { useSeoTileDay } from "./seo-summary-tiles";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -414,48 +412,5 @@ export function SeoDismissedFindings({
         ))}
       </ul>
     </details>
-  );
-}
-
-/** Site health: what the checks found, page by page and over time. */
-export function SeoHealth({ model }: { model: SeoWorkspaceModel }) {
-  const t = useTranslations("App.Seo");
-  const result = useSeoResultTranslations("App.Seo");
-  const { data } = model;
-  const overview = seoOverviewModel(data);
-  const { unplanned, earlierShown, dismissedRows, hasFailedChecks } =
-    seoHealthFindings(data, overview);
-  return (
-    <div className="space-y-5">
-      {unplanned.length ? (
-        <SeoSection title={t("overview.findings")}>
-          {/* One list, one row per issue that no action fixes: the row opens its evidence. */}
-          <SeoFindingList model={model} findings={unplanned} />
-        </SeoSection>
-      ) : null}
-      {earlierShown.length ? (
-        <SeoSection
-          lang="en"
-          title={result("overview.earlierFindings", {
-            count: earlierShown.length,
-          })}
-        >
-          <SeoFindingList model={model} findings={earlierShown} />
-        </SeoSection>
-      ) : null}
-      <SeoDismissedFindings model={model} dismissedRows={dismissedRows} />
-      {/* The empty Actions list above says it already: only there, with no action and no strategy step. */}
-      {hasFailedChecks &&
-      !(
-        overview.emptyState === "incomplete" &&
-        !overview.actions.length &&
-        !data.strategy?.actions.length
-      ) ? (
-        <p className="text-muted-foreground px-2 text-sm">
-          {result("actions.checksIncompleteBody")}
-        </p>
-      ) : null}
-      <SeoSiteSpeed workspace={data} />
-    </div>
   );
 }

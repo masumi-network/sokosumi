@@ -36,7 +36,6 @@ import {
 import {
   type SeoReviewDismissals,
   type SeoReviewTarget,
-  seoReviewDismissals,
 } from "./seo-review-dismissals";
 import {
   SEO_ROW_ARROW_CLASS,
@@ -90,7 +89,7 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
   const [filter, setFilter] = useState<PromotionFilter>("all");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const strategy = model.data.strategy;
-  const dismissals = model.reviewDismissals ?? seoReviewDismissals(model.data);
+  const dismissals = model.reviewDismissals;
   const { active, dismissed } = partitionPromotionPlaces(strategy, dismissals);
   const communities = active.filter(({ place }) => place.targetUrl === null);
   const listings = active.filter(({ place }) => place.targetUrl !== null);

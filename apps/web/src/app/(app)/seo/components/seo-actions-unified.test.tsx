@@ -536,6 +536,76 @@ describe("SeoActionsUnified", () => {
     ).toBeInTheDocument();
   });
 
+  it("identifies the comparison months when a full preceding baseline is unavailable", async () => {
+    const user = userEvent.setup();
+    const workspace = buildWorkspace();
+    const [idea] = workspace.seasonalIdeas!;
+    workspace.seasonalIdeas = [
+      {
+        ...idea!,
+        windows: [
+          {
+            ...idea!.windows[0]!,
+            referenceMonths: [
+              "2026-03",
+              "2026-04",
+              "2026-05",
+              "2026-06",
+              "2026-07",
+              "2026-08",
+            ],
+          },
+        ],
+      },
+    ];
+    renderUnified(workspace, { initialCategory: "content" });
+    for (const summary of screen
+      .getByRole("list", { name: "Actions" })
+      .querySelectorAll("summary")) {
+      await user.click(summary);
+    }
+    expect(
+      screen.getByText(
+        /The median was 30 across the other observed months \(March 2026.*August 2026\)/,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/earlier three-month median/)).toBeNull();
+  });
+
+  it("shows a measured zero and omits unmeasured months when history cannot support a seasonal comparison", async () => {
+    const user = userEvent.setup();
+    const workspace = buildWorkspace();
+    const [idea] = workspace.seasonalIdeas!;
+    workspace.seasonalIdeas = [
+      {
+        ...idea!,
+        windows: [],
+        event: {
+          name: "Diwali",
+          scope: "Uttarakhand government offices",
+          date: new Date("2026-12-01T00:00:00Z"),
+        },
+        limitations: ["demand_unverified"],
+        comparison: {
+          leadMonth: { period: "2025-09", volume: null },
+          eventMonth: { period: "2025-10", volume: 0 },
+          baselineMedian: null,
+          status: "insufficient",
+        },
+      },
+    ];
+    renderUnified(workspace, { initialCategory: "content" });
+    for (const summary of screen
+      .getByRole("list", { name: "Actions" })
+      .querySelectorAll("summary")) {
+      await user.click(summary);
+    }
+    expect(
+      screen.getByText(/October 2025: 0.*too little data to compare demand/),
+    ).toBeVisible();
+    expect(screen.queryByText(/September 2025/)).toBeNull();
+  });
+
   it("keeps a seasonal page due now in view above the closed fold under First wave", () => {
     const workspace = buildWorkspace();
     const [idea] = workspace.seasonalIdeas!;
