@@ -757,12 +757,14 @@ describe("Cuso on every page", () => {
     expect(css).toMatch(/--cuso-rim:\s*light-dark\(/);
   });
 
-  it("centers his landing-style figure inside the sidebar stage without a container query", () => {
+  it("centers his landing-style figure inside the compact sidebar stage without a container query", () => {
+    expect(rule(".cuso-status")).toContain("max-height: 216px");
     expect(rule(".cuso-figure")).toMatch(
       /\n\s*left: 50%;[\s\S]*translate: -50% 0;/,
     );
     expect(rule(".cuso-status")).not.toMatch(/container/);
     expect(css).not.toMatch(/@container stage/);
+    expect(css).not.toContain("cuso-walk-in");
   });
 
   it("draws the person's avatar flat: a menu button with hover and focus, no shadow", () => {
