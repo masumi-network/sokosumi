@@ -57,7 +57,7 @@ export function KanbanBoard({
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-1 flex-col gap-2",
+        "relative flex min-w-0 flex-1 flex-col",
         TASKS_BOARD_MIN_HEIGHT_CLASS,
       )}
     >
