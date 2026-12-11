@@ -11687,7 +11687,7 @@
       "copyMarkdown": "Copiar como Markdown",
       "copied": "Copiado",
       "words": "{count, plural, one {# palabra} other {# palabras}}",
-      "hint": "Escribe / para comandos. Selecciona texto para dar formato.",
+      "hint": "Escribe / para comandos. Selecciona texto para dar formato. Pega celdas de una hoja de cálculo para crear una tabla.",
       "conflict": "Cambiado en otro lugar.",
       "reload": "Recargar",
       "keepMine": "Conservar el mío",

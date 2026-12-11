@@ -11687,7 +11687,7 @@
       "copyMarkdown": "Als Markdown kopieren",
       "copied": "Kopiert",
       "words": "{count, plural, one {# Wort} other {# Wörter}}",
-      "hint": "Tippe / für Befehle. Markiere Text zum Formatieren.",
+      "hint": "Tippe / für Befehle. Markiere Text zum Formatieren. Füge Tabellenzellen ein, um eine Tabelle zu erhalten.",
       "conflict": "Anderswo geändert.",
       "reload": "Neu laden",
       "keepMine": "Meine behalten",
