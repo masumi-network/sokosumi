@@ -1163,12 +1163,13 @@ export function ImageStudio({
    * header's project selector. Closing it leaves the brief untouched.
    */
   function handleGenerate(requests: GenerationRequest[]) {
-    setTemplateUndo(null);
     if (referenceProjectIds.size > 1) {
       setActionError(t("referencesAcrossProjects"));
       return;
     }
+    // A refused brief is still the template's, so its undo stays offered.
     if (refuseUnfilledSlots(requests.map((request) => request.prompt))) return;
+    setTemplateUndo(null);
     if (generationProjectId) {
       const headlines = requests.flatMap(({ exportHeadline }) =>
         exportHeadline ? [exportHeadline] : [],
