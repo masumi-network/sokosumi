@@ -56,7 +56,9 @@ vi.mock("@/app/components/project-scope/project-scope-menu", () => ({
   ),
 }));
 vi.mock("@/lib/auth/auth.client", () => ({
-  useSession: () => ({ data: { session: { activeOrganizationId: "org" } } }),
+  useSession: () => ({
+    data: { session: { activeOrganizationId: "org" }, user: { id: "user" } },
+  }),
 }));
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
