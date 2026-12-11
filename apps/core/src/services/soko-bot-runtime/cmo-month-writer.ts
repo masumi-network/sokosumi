@@ -99,7 +99,9 @@ import {
 import { classifyCmoVoiceProfile } from "@/services/cmo-month-slots";
 import { cmoDraftProblems } from "@/services/cmo-plan-review.service";
 import {
+  assignCmoHookOpeners,
   assignCmoPostFormats,
+  type CmoHookOpener,
   type CmoPostFormatBlueprint,
   formatBlueprintDirective,
 } from "@/services/cmo-post-formats";
@@ -1522,14 +1524,23 @@ export async function writeCmoMonthPieces(
       ...selectedIndustryItems.map(cmoIndustryLine),
       ...dailyNewsLines,
     ];
+    const activeCalendarEntries = editorialCraft
+      ? strategy.calendar.filter((entry) => entry.status !== "skipped")
+      : [];
+    const voiceProfile = classifyCmoVoiceProfile(brain?.voice);
+    const seedKey = version?.id ?? cuso.projectId;
     const formatByEntryId: Map<string, CmoPostFormatBlueprint> = editorialCraft
-      ? assignCmoPostFormats(
-          strategy.calendar.filter((entry) => entry.status !== "skipped"),
-          {
-            voiceProfile: classifyCmoVoiceProfile(brain?.voice),
-            seedKey: version?.id ?? cuso.projectId,
-          },
-        )
+      ? assignCmoPostFormats(activeCalendarEntries, {
+          voiceProfile,
+          seedKey,
+        })
+      : new Map();
+    const hookOpenerByEntryId: Map<string, CmoHookOpener> = editorialCraft
+      ? assignCmoHookOpeners(activeCalendarEntries, {
+          voiceProfile,
+          seedKey,
+          formatsById: formatByEntryId,
+        })
       : new Map();
     const formatForPiece = (
       piece: CmoPiece,
@@ -1537,6 +1548,10 @@ export async function writeCmoMonthPieces(
       formatByEntryId.get(
         readResult.pieceEntryIds?.get(piece.id) ?? piece.id,
       ) ?? formatByEntryId.get(piece.id);
+    const hookOpenerForPiece = (piece: CmoPiece): CmoHookOpener | undefined =>
+      hookOpenerByEntryId.get(
+        readResult.pieceEntryIds?.get(piece.id) ?? piece.id,
+      ) ?? hookOpenerByEntryId.get(piece.id);
     const formatDirectivesOf = (
       chunk: readonly CmoPiece[],
     ): string[] | undefined => {
@@ -1552,6 +1567,7 @@ export async function writeCmoMonthPieces(
               channel: piece.channel,
               approach: piece.approach,
               hasOfferLink: offers.has(piece.id),
+              hookOpener: hookOpenerForPiece(piece),
             },
           )}`,
         ];
@@ -2385,6 +2401,7 @@ export async function writeCmoMonthPieces(
               productContext,
             ),
             formatBlueprint: formatForPiece(piece),
+            hookOpener: hookOpenerForPiece(piece),
             winningHook,
             angle: piece.angle,
             isOffer: offers.has(piece.id),

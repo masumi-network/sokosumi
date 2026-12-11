@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import {
+  CMO_HOOK_OPENERS,
+  CMO_POST_FORMATS,
+} from "@/services/cmo-post-formats";
 import { expectCoreLog } from "@/test/core-log";
 import {
   CMO_POST_HUMANIZER_MIN_REMAINING_MS,
@@ -376,5 +380,50 @@ describe("cmo-post-humanizer", () => {
     expect(prompt).toContain("see [ref-1] above");
     // Shared excerpt appears only once in the entire prompt instead of twice.
     expect(prompt.split(sharedExcerpt)).toHaveLength(2);
+  });
+
+  it("includes assigned hookOpener guidance in the humanizer prompt so the Editorial Gate preserves it", async () => {
+    const bp = CMO_POST_FORMATS.find((f) => f.category === "scene")!;
+    const opener = CMO_HOOK_OPENERS[0]!;
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "p1",
+            selfAudit: "Preserved assigned opening hook and tightened prose.",
+            draft: `${opener.opener} teams skip staging checkout until launch morning.`,
+            script: null,
+          },
+        ],
+      },
+    });
+    await humanizeCmoWrittenPieces({
+      pieces: [
+        piece({
+          id: "p1",
+          draft: `${opener.opener} teams skip staging checkout until launch morning.`,
+        }),
+      ],
+      contexts: [
+        ctx({
+          id: "p1",
+          channel: "linkedin",
+          approach: "educational",
+          formatBlueprint: bp,
+          hookOpener: opener,
+        }),
+      ],
+      businessName: "CMO.XYZ",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+
+    const system = String(generate.mock.calls[0]?.[0]?.system ?? "");
+    const prompt = String(generate.mock.calls[0]?.[0]?.prompt ?? "");
+    expect(system).toContain("Opening hook:");
+    expect(prompt).toContain(
+      `Opening hook: Start the post directly with "${opener.opener}"`,
+    );
   });
 });
