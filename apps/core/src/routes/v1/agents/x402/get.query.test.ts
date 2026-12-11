@@ -2,6 +2,7 @@
 // modules loaded through the route's import graph (Stripe client via
 // lib/auth) read other env keys at module load.
 import "@/test-fixtures/preprod-env";
+import { configureSqlTables } from "@sokosumi/database/sql-tables";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BASE_SEPOLIA,
@@ -9,7 +10,9 @@ import {
   createApp,
   createCreditCostRow,
   createReadinessRow,
+  createRelationRows,
   PAY_TO,
+  relationSql,
   USDC_ADDRESS,
 } from "./__tests__/fixtures/get.fixtures";
 
@@ -24,12 +27,14 @@ const {
   agentFindManyMock,
   creditCostFindManyMock,
   prismaTransactionMock,
+  queryRawMock,
   syncMetadataFindUniqueMock,
 } = vi.hoisted(() => ({
   agentCountMock: vi.fn(),
   agentFindManyMock: vi.fn(),
   creditCostFindManyMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
+  queryRawMock: vi.fn(),
   syncMetadataFindUniqueMock: vi.fn(),
 }));
 
@@ -40,7 +45,9 @@ vi.mock("@/lib/db/prisma", () => {
     // A spy, not a bare passthrough: the snapshot's ISOLATION LEVEL is the
     // second argument, and a mock that discarded it left the option free to
     // delete with every test still green.
-    $transaction: prismaTransactionMock,
+    $queryRaw: queryRawMock,
+    $transaction: (...args: unknown[]) =>
+      prismaTransactionMock(...args, network),
   };
   // The shared side holds no Network model: the list reads those through
   // its scope's Network client.
@@ -51,14 +58,31 @@ vi.mock("@/lib/db/prisma", () => {
 });
 
 describe("GET /agents?kind=x402 catalog query", () => {
+  // The relation statement names Preprod's tables, which the mocked client
+  // module leaves unconfigured. The returned restore runs after each test.
+  beforeEach(() =>
+    configureSqlTables({
+      shared: "shared",
+      mainnet: "mainnet",
+      preprod: "preprod",
+      preprodOn: true,
+    }),
+  );
+
   beforeEach(() => {
     vi.clearAllMocks();
 
-    // Batch form: Prisma resolves the array of operations together, which is
-    // what gives the page and its count one snapshot. The mock mirrors that
-    // while recording the options argument.
-    prismaTransactionMock.mockImplementation(async (operations: unknown) =>
-      Array.isArray(operations) ? await Promise.all(operations) : operations,
+    // Interactive form: the callback runs against the transaction client,
+    // whose relation statement answers for the page findMany returned.
+    prismaTransactionMock.mockImplementation(
+      async (
+        callback: (tx: unknown) => Promise<unknown>,
+        _options: unknown,
+        tx: unknown,
+      ) => callback(tx),
+    );
+    queryRawMock.mockImplementation(async () =>
+      createRelationRows(await agentFindManyMock.mock.results.at(-1)?.value),
     );
     syncMetadataFindUniqueMock.mockResolvedValue(
       createReadinessRow([
@@ -108,10 +132,9 @@ describe("GET /agents?kind=x402 catalog query", () => {
         },
       }),
     );
-    const query = agentFindManyMock.mock.calls[0]?.[0];
-    expect(query.include.paymentSources).toMatchObject({
-      where: { scheme: { not: null } },
-    });
+    expect(relationSql(queryRawMock.mock.calls[0])).toContain(
+      `s."scheme" IS NOT NULL`,
+    );
   });
 
   it("requires curated agents in the Mainnet catalog query", async () => {
@@ -120,7 +143,10 @@ describe("GET /agents?kind=x402 catalog query", () => {
     agentCountMock.mockResolvedValue(0);
     const app = createApp({ network: "mainnet" });
 
-    const response = await app.request("http://localhost/?kind=x402");
+    // A later page: the first page that holds every match is its own count.
+    const response = await app.request(
+      "http://localhost/?kind=x402&cursor=agent_x402_0",
+    );
 
     expect(response.status).toBe(200);
     expect(agentFindManyMock).toHaveBeenCalledWith(
@@ -247,38 +273,37 @@ describe("GET /agents?kind=x402 catalog query", () => {
     const response = await app.request("http://localhost/?kind=x402");
 
     expect(response.status).toBe(200);
-    const query = agentFindManyMock.mock.calls[0]?.[0];
-    expect(query.include.paymentSources.select.amounts.orderBy).toEqual([
-      { unit: "asc" },
-      { id: "asc" },
-    ]);
-    expect(query.include.paymentSources.where).toEqual({
-      scheme: { not: null },
-    });
-    expect(query.include.paymentSources.orderBy).toEqual({
-      sourceIndex: "asc",
-    });
+    const sql = relationSql(queryRawMock.mock.calls[0]);
+    expect(sql).toContain(`ORDER BY m."unit", m."id"`);
+    expect(sql).toContain(`ORDER BY s."sourceIndex"`);
+    expect(sql).toContain(`s."scheme" IS NOT NULL`);
   });
 
-  it("reads the page and its count in one repeatable-read snapshot", async () => {
-    // Prisma loads each selected relation as a SEPARATE statement. At READ
-    // COMMITTED a registry replay committing between them returns a FIXED
-    // payment source whose amount rows are already gone, so the listing
-    // advertises a price whose row no longer exists — listed but unpayable,
-    // the one invariant this route exists to hold. The BATCH form gets a
-    // shared snapshot without holding a pool connection across app code.
+  it("reads the page, its count and its relations in one repeatable-read snapshot", async () => {
+    // Page, count and relations are separate statements. At READ COMMITTED a
+    // registry replay committing between them returns a FIXED payment source
+    // whose amount rows are already gone, so the listing advertises a price
+    // whose row no longer exists — listed but unpayable, the one invariant
+    // this route exists to hold. Only the page's ids are worked out between
+    // the statements, so the connection waits on no other application code.
     const app = createApp();
 
-    const response = await app.request("http://localhost/?kind=x402");
+    const response = await app.request(
+      "http://localhost/?kind=x402&cursor=agent_x402_0",
+    );
 
     expect(response.status).toBe(200);
     // The real AGENT_PRICING_READ_TRANSACTION_OPTIONS — this file does not
     // mock @/helpers/agent — so the literal pins the shipped value.
-    expect(prismaTransactionMock).toHaveBeenCalledWith(expect.any(Array), {
-      isolationLevel: "RepeatableRead",
-    });
-    expect(agentFindManyMock).toHaveBeenCalled();
-    expect(agentCountMock).toHaveBeenCalled();
+    expect(prismaTransactionMock).toHaveBeenCalledTimes(1);
+    expect(prismaTransactionMock).toHaveBeenCalledWith(
+      expect.any(Function),
+      { isolationLevel: "RepeatableRead" },
+      expect.anything(),
+    );
+    expect(agentFindManyMock).toHaveBeenCalledTimes(1);
+    expect(agentCountMock).toHaveBeenCalledTimes(1);
+    expect(queryRawMock).toHaveBeenCalledTimes(1);
   });
 
   it("breaks the non-unique catalog order with a unique id tiebreak", async () => {
@@ -305,7 +330,8 @@ describe("GET /agents?kind=x402 catalog query", () => {
     const response = await app.request("http://localhost/?kind=x402");
 
     expect(response.status).toBe(200);
-    const query = agentFindManyMock.mock.calls[0]?.[0];
-    expect(query.include.metadataOverride).toBe(true);
+    expect(relationSql(queryRawMock.mock.calls[0])).toContain(
+      "AgentMetadataOverride",
+    );
   });
 });

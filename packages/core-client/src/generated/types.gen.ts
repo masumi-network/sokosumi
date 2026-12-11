@@ -17700,17 +17700,11 @@ export type CmoOverview = {
     /**
      * Comments on the brand's posts that Cuso answered (replied) or left for the owner (owner) in the last three days, newest first, at most 10.
      */
-    comments: Array<{
-        id: string;
-        network: string;
-        status: 'replied' | 'owner';
-        author: string | null;
-        text: string;
-        reply: string | null;
-        note: string | null;
-        handledAt: string;
-        postUrl: string | null;
-    }>;
+    comments: Array<CmoComment>;
+    /**
+     * Total handled comments (replied or left for the owner) across all time on this Cuso's Project.
+     */
+    commentsTotal?: number;
     /**
      * Cuso's CMO plan, read from his Project's CMO subscription that has not ended; the plan fields are null without one.
      */
@@ -18081,6 +18075,18 @@ export type CmoProduction = {
     } | null;
 };
 
+export type CmoComment = {
+    id: string;
+    network: string;
+    status: 'replied' | 'owner';
+    author: string | null;
+    text: string;
+    reply: string | null;
+    note: string | null;
+    handledAt: string;
+    postUrl: string | null;
+};
+
 /**
  * Credit spend on this Cuso's Project during the current billing period or last 30 days, split by category.
  */
@@ -18345,17 +18351,11 @@ export type CmoOverviewShell = {
     /**
      * Comments on the brand's posts that Cuso answered (replied) or left for the owner (owner) in the last three days, newest first, at most 10.
      */
-    comments: Array<{
-        id: string;
-        network: string;
-        status: 'replied' | 'owner';
-        author: string | null;
-        text: string;
-        reply: string | null;
-        note: string | null;
-        handledAt: string;
-        postUrl: string | null;
-    }>;
+    comments: Array<CmoComment>;
+    /**
+     * Total handled comments (replied or left for the owner) across all time on this Cuso's Project.
+     */
+    commentsTotal?: number;
     /**
      * Cuso's CMO plan, read from his Project's CMO subscription that has not ended; the plan fields are null without one.
      */
@@ -18460,6 +18460,20 @@ export type CmoCalendar = {
     production: CmoProduction;
     upNext: Array<CmoUpNextItem>;
     calendarRevision: string;
+};
+
+export type CmoComments = {
+    comments: Array<CmoComment>;
+    /**
+     * Total handled comments matching the active filters.
+     */
+    total: number;
+    hasMore: boolean;
+    nextCursor: string | null;
+    /**
+     * Distinct networks with handled comments on this Project, independent of the network filter.
+     */
+    networks: Array<string>;
 };
 
 export type CmoUpdates = {
@@ -103691,6 +103705,95 @@ export type GetCmoCalendarForProjectResponses = {
 
 export type GetCmoCalendarForProjectResponse = GetCmoCalendarForProjectResponses[keyof GetCmoCalendarForProjectResponses];
 
+export type GetCmoCommentsForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: {
+        limit?: number;
+        /**
+         * Opaque pagination cursor returned as nextCursor by the previous page.
+         */
+        cursor?: string;
+        /**
+         * Filter by social network key (e.g. x, linkedin, instagram).
+         */
+        network?: string;
+        /**
+         * Filter by outcome: replied (answered by Cuso) or owner (left for the owner).
+         */
+        status?: 'replied' | 'owner';
+    };
+    url: '/cmo/projects/{projectId}/comments';
+};
+
+export type GetCmoCommentsForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCmoCommentsForProjectError = GetCmoCommentsForProjectErrors[keyof GetCmoCommentsForProjectErrors];
+
+export type GetCmoCommentsForProjectResponses = {
+    /**
+     * Paginated handled social comments for the Project's Cuso
+     */
+    200: {
+        data: CmoComments;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCmoCommentsForProjectResponse = GetCmoCommentsForProjectResponses[keyof GetCmoCommentsForProjectResponses];
+
 export type GetCmoUpdatesForProjectData = {
     body?: never;
     path: {
@@ -130508,6 +130611,96 @@ export type PostWebhooksResendNewsletterResponses = {
 };
 
 export type PostWebhooksResendNewsletterResponse = PostWebhooksResendNewsletterResponses[keyof PostWebhooksResendNewsletterResponses];
+
+export type PostWebhooksResendInboundData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/webhooks/resend/inbound';
+};
+
+export type PostWebhooksResendInboundErrors = {
+    /**
+     * Invalid webhook signature
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid webhook payload
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Internal Server Error
+     */
+    500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso email is not configured
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostWebhooksResendInboundError = PostWebhooksResendInboundErrors[keyof PostWebhooksResendInboundErrors];
+
+export type PostWebhooksResendInboundResponses = {
+    /**
+     * Received
+     */
+    200: {
+        data: {
+            received: boolean;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostWebhooksResendInboundResponse = PostWebhooksResendInboundResponses[keyof PostWebhooksResendInboundResponses];
 
 export type PostWebhooksOmiData = {
     body?: never;

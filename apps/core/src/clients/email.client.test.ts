@@ -1,15 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { shouldSuppressSentryForExternalError } from "@/lib/external-service-errors";
+import { RECEIVED_EMAIL_ID, receivedEmail } from "@/test/cuso-email";
 
 const {
   emailsSendMock,
   emailsCancelMock,
+  receivingGetMock,
+  receivingAttachmentsListMock,
   batchSendMock,
   resendConstructorMock,
 } = vi.hoisted(() => ({
   emailsSendMock: vi.fn(),
   emailsCancelMock: vi.fn(),
+  receivingGetMock: vi.fn(),
+  receivingAttachmentsListMock: vi.fn(),
   batchSendMock: vi.fn(),
   resendConstructorMock: vi.fn(),
 }));
@@ -21,6 +26,13 @@ vi.mock("resend", () => ({
       emails: {
         send: (...sendArgs: unknown[]) => emailsSendMock(...sendArgs),
         cancel: (...cancelArgs: unknown[]) => emailsCancelMock(...cancelArgs),
+        receiving: {
+          get: (...getArgs: unknown[]) => receivingGetMock(...getArgs),
+          attachments: {
+            list: (...listArgs: unknown[]) =>
+              receivingAttachmentsListMock(...listArgs),
+          },
+        },
       },
       batch: {
         send: (...sendArgs: unknown[]) => batchSendMock(...sendArgs),
@@ -462,5 +474,172 @@ describe("sendEmails", () => {
         },
       ]),
     ).rejects.toThrow("Resend batch send returned no id");
+  });
+});
+
+describe("getReceivedEmail", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+  });
+
+  it("reads a received email with Resend's authentication verdicts", async () => {
+    receivingGetMock.mockResolvedValue({ data: receivedEmail(), error: null });
+
+    const { getReceivedEmail } = await import("./email.client");
+
+    await expect(getReceivedEmail(RECEIVED_EMAIL_ID)).resolves.toEqual({
+      id: RECEIVED_EMAIL_ID,
+      from: "Ada Lovelace <ada@acme.com>",
+      to: ["cuso@sokosumi.com"],
+      receivedFor: ["cuso@reply.sokosumi.com"],
+      subject: "Next week's posts",
+      messageId: "<CAF=m1@mail.gmail.com>",
+      headers: { "mime-version": "1.0" },
+      text: "Can you plan next week's posts?\n",
+      html: "<p>Can you plan next week's posts?</p>",
+      rawDownloadUrl: "https://inbound.resend.example/raw/4ef9a417?signature=x",
+      authentication: { spf: "pass", dkim: "pass", dmarc: "pass" },
+      attachmentCount: 0,
+    });
+    expect(receivingGetMock).toHaveBeenCalledWith(RECEIVED_EMAIL_ID);
+  });
+
+  it("keeps the email when raw MIME and verdicts are missing or malformed", async () => {
+    receivingGetMock.mockResolvedValue({
+      data: receivedEmail({
+        raw: null,
+        authentication: "pass",
+        headers: null,
+        text: null,
+        html: null,
+      }),
+      error: null,
+    });
+
+    const { getReceivedEmail } = await import("./email.client");
+
+    await expect(getReceivedEmail(RECEIVED_EMAIL_ID)).resolves.toMatchObject({
+      rawDownloadUrl: null,
+      authentication: null,
+      headers: {},
+      text: "",
+      html: "",
+    });
+  });
+
+  it("throws Resend's error", async () => {
+    receivingGetMock.mockResolvedValue({
+      data: null,
+      error: { message: "Not found", name: "not_found", statusCode: 404 },
+    });
+
+    const { getReceivedEmail } = await import("./email.client");
+
+    await expect(getReceivedEmail(RECEIVED_EMAIL_ID)).rejects.toMatchObject({
+      name: "not_found",
+      statusCode: 404,
+    });
+  });
+
+  it("counts the email's attachments", async () => {
+    receivingGetMock.mockResolvedValue({
+      data: receivedEmail({
+        attachments: [
+          {
+            id: "att-1",
+            filename: "brief.pdf",
+            size: 1000,
+            content_type: "application/pdf",
+            content_id: null,
+            content_disposition: "attachment",
+          },
+        ],
+      }),
+      error: null,
+    });
+
+    const { getReceivedEmail } = await import("./email.client");
+
+    await expect(getReceivedEmail(RECEIVED_EMAIL_ID)).resolves.toMatchObject({
+      attachmentCount: 1,
+    });
+  });
+});
+
+describe("listReceivedEmailAttachments", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+  });
+
+  it("lists each attachment with its signed download URL", async () => {
+    receivingAttachmentsListMock.mockResolvedValue({
+      data: {
+        object: "list",
+        has_more: false,
+        data: [
+          {
+            id: "att-1",
+            filename: "brief.pdf",
+            size: 1000,
+            content_type: "application/pdf",
+            content_disposition: "attachment",
+            download_url: "https://inbound.resend.example/att-1",
+            expires_at: "2026-12-10T11:00:00.000Z",
+          },
+          {
+            id: "att-2",
+            size: 200,
+            content_type: "image/png",
+            content_disposition: "inline",
+            content_id: "logo",
+            download_url: "https://inbound.resend.example/att-2",
+            expires_at: "2026-12-10T11:00:00.000Z",
+          },
+        ],
+      },
+      error: null,
+    });
+
+    const { listReceivedEmailAttachments } = await import("./email.client");
+
+    await expect(
+      listReceivedEmailAttachments(RECEIVED_EMAIL_ID),
+    ).resolves.toEqual([
+      {
+        id: "att-1",
+        filename: "brief.pdf",
+        size: 1000,
+        contentType: "application/pdf",
+        inline: false,
+        downloadUrl: "https://inbound.resend.example/att-1",
+      },
+      {
+        id: "att-2",
+        filename: null,
+        size: 200,
+        contentType: "image/png",
+        inline: true,
+        downloadUrl: "https://inbound.resend.example/att-2",
+      },
+    ]);
+    expect(receivingAttachmentsListMock).toHaveBeenCalledWith({
+      emailId: RECEIVED_EMAIL_ID,
+      limit: 100,
+    });
+  });
+
+  it("throws Resend's error", async () => {
+    receivingAttachmentsListMock.mockResolvedValue({
+      data: null,
+      error: { message: "Not found", name: "not_found", statusCode: 404 },
+    });
+
+    const { listReceivedEmailAttachments } = await import("./email.client");
+
+    await expect(
+      listReceivedEmailAttachments(RECEIVED_EMAIL_ID),
+    ).rejects.toMatchObject({ name: "not_found" });
   });
 });

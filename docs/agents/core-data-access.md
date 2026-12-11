@@ -31,6 +31,8 @@ When a burst writes under one advisory lock, check `pg_locks` for waiters and di
 
 Keep interactive transactions when the path needs a shared snapshot across writes, multi-step mutations, or true read-your-writes isolation. Access check + display read on a GET almost never do.
 
+A GET may keep one when a later read needs an earlier read's result and both must see one snapshot, as `listAvailableAgents` (`apps/core/src/lib/agent-catalog/list.ts`) does: the page, then its relations in one SQL statement, at REPEATABLE READ. Do no work between the statements beyond deriving the next statement's input, so the connection waits on nothing else.
+
 **Never `Promise.all` Prisma queries inside an interactive transaction** — Prisma does not support concurrent queries on the same interactive tx client (see #2559). Use sequential awaits inside the tx, or drop the interactive tx and parallelize on the default client / use batch `$transaction([...])`.
 
 ```typescript
@@ -72,7 +74,7 @@ Mainnet and Preprod get one schema each beside `shared`; a Network model is one 
 
   Inside a callback use `tx`, not `scope.networkDb` or `scope.sharedDb`: those run outside the transaction and take a second connection from the one pool while the first is held, which under load leaves every request waiting (`P2028`).
 
-  Independent reads that need one snapshot, as on a read-only GET, use `scope.netBatch((db) => [query, …], isolationLevel?)`: Prisma's batch form on the Network's client, no callback, no retry (`GET /v1/agents`).
+  Independent reads that need one snapshot, as on a read-only GET, use `scope.netBatch((db) => [query, …], isolationLevel?)`: Prisma's batch form on the Network's client, no callback, no retry (`GET /v1/admin/agents`). A later read that needs an earlier one's result takes an interactive transaction instead (`GET /v1/agents`, above).
 - **A helper takes `NetworkDb` or `SharedDb` whole**, not a `Pick` of it: the Network side is branded in its type, and a `Pick` lets the default client in again.
 - **Raw SQL in scoped code** names Network tables with `scope.networkTable("Job")` and shared ones with `sharedTable(…)`.
 - **Unit tests** pass a plain object with the members the code uses, cast once to `NetworkScope`, `NetworkDb` or `SharedDb`; no module mock. `scope.networkDb` throws under a `@/lib/db/prisma` mock that has only a default export.

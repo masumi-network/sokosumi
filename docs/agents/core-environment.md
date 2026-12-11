@@ -42,6 +42,18 @@ Buckets use `referenceType: SIGNUP_BONUS` and `referenceId: user:{userId}`. Gran
 
 - Schema for free credits (`FREE` reference type, `credit_bucket.referenceNote`) is applied automatically by Core’s Vercel build (`pnpm vercel-build` → the guarded deploy `prisma:deploy:network` after a successful app build). Ensure pending migrations are committed before deploying Core.
 
+**Cuso email** ([ADR 0093](../adr/0093-cuso-answers-email-through-his-chat-room.md)). All optional. The email channel needs all four; leave them unset to keep it off.
+
+- `RESEND_INBOUND_WEBHOOK_SECRET` — signing secret (`whsec_…`) of the Resend `email.received` webhook. Separate from `RESEND_NEWSLETTER_WEBHOOK_SECRET`.
+- `CUSO_EMAIL_FROM` — the bare address Cuso sends from: `cuso@sokosumi.com` in production (later `cuso@cmo.xyz`, SOKD-719). Its domain must be verified for sending in the Resend account of `RESEND_API_KEY`.
+- `CUSO_EMAIL_REPLY_DOMAIN` — the Resend receiving domain for replies: `reply.sokosumi.com` in production. Outbound mail sets `Reply-To: cuso+<threadId>.<hmac>@<this domain>`.
+- `CUSO_EMAIL_REPLY_SECRET` — HMAC key for that Reply-To token, at least 32 characters (`openssl rand -hex 32`).
+
+**Operations:**
+
+- Production DNS (Vercel DNS, team `masumi`): Google Workspace stays the MX of `sokosumi.com`; `reply.sokosumi.com` has Resend's MX, and a Workspace routing rule forwards `cuso@sokosumi.com` to `cuso@reply.sokosumi.com`. Outbound mail passes DMARC through Resend's DKIM on `sokosumi.com` (`resend._domainkey.sokosumi.com`).
+- Previews and local Core never use production's reply domain, webhook secret or reply secret. Give them their own (for example `reply-preview.sokosumi.com` and its own webhook), or leave the four unset. A Resend webhook receives every inbound mail of its Resend team, so Core must ignore mail not addressed to its own `CUSO_EMAIL_REPLY_DOMAIN`.
+
 ## App-Specific Commands
 
 | Command                                                 | Purpose                                                                                                                                                                      |

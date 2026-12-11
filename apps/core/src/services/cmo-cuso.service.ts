@@ -299,6 +299,7 @@ function cusoView({ id, createdAt, project }: CusoRow): Cuso | null {
 
 /** One Cuso a person can work with, as the Cuso picker shows him. */
 export interface CusoListItem {
+  sokoBotId: string;
   projectId: string;
   businessName: string;
   websiteUrl: string;
@@ -345,12 +346,13 @@ export async function listCusosForUser(
     },
     orderBy: { createdAt: "desc" },
   });
-  return bots.flatMap(({ createdAt, project }) => {
+  return bots.flatMap(({ id, createdAt, project }) => {
     const organization = project?.workspace.organization;
     if (!project || !organization) return [];
     const websiteUrl = project.websiteUrl ?? "";
     return [
       {
+        sokoBotId: id,
         projectId: project.id,
         businessName: cmoBusinessNameFromUrl(websiteUrl),
         websiteUrl,

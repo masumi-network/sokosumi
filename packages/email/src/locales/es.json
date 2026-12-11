@@ -322,5 +322,39 @@
       "linkInstructions": "O copia y pega esta URL en tu navegador:",
       "footer": "Recibes este aviso una vez por persona. Puedes desactivarlo en los ajustes de la sala."
     }
+  },
+  "cusoReply": {
+    "subjectFallback": "Tu mensaje a Cuso",
+    "openInApp": "Abrir en {product}",
+    "footer": "Responde a este correo para seguir hablando con Cuso. {product} de Sumico, Inc.",
+    "failure": {
+      "cancelled": "La respuesta se detuvo antes de terminar.",
+      "usageLimit": "Tu asistente alcanzó su límite de uso. Podrá responder de nuevo cuando se amplíe o se restablezca el límite.",
+      "failed": "Algo salió mal por nuestra parte. Inténtalo de nuevo. Si sigue pasando, contacta con soporte."
+    }
+  },
+  "cusoFixedReply": {
+    "footer": "{product} de Sumico, Inc.",
+    "chooseBusiness": {
+      "body": "Trabajas conmigo para más de un negocio. ¿De qué negocio se trata?",
+      "after": "Responde con su número o su nombre y contestaré tu mensaje.",
+      "link": "Abrir {product}"
+    },
+    "unknownSender": {
+      "body": "No encontré una cuenta de {product} con un correo confirmado para esta dirección, así que todavía no puedo ayudarte por correo. Inicia sesión en {product} con esta dirección y vuelve a escribirme.",
+      "link": "Abrir {product}"
+    },
+    "unverifiedMail": {
+      "body": "No pude verificar que este correo viniera de ti, así que no hice nada. Escríbeme en {product}, por favor.",
+      "link": "Abrir {product}"
+    },
+    "noCuso": {
+      "body": "Todavía no me has contratado para ningún negocio. Contrátame en {product} y también responderé tus correos.",
+      "link": "Contratar a Cuso en {product}"
+    },
+    "inviteOnly": {
+      "body": "Por ahora {product} solo funciona con invitación. Cuando te inviten, contrátame en {product} y también responderé tus correos.",
+      "link": "Abrir {product}"
+    }
   }
 }

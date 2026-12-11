@@ -1,4 +1,5 @@
 import { MemberRole } from "@sokosumi/database";
+import { chatMessageSource } from "@/helpers/chat-message-source";
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
 import { publishChatRoomMessageRealtimeById } from "@/helpers/chat-room-message-realtime";
 import { isPersonalSokoBot } from "@/helpers/soko-bot-kind";
@@ -202,13 +203,13 @@ export async function acceptOnceIdle<T>(
  * teammate who needs someone else's say.
  */
 async function askerQualifier(input: {
-  delegatedByMcp: boolean;
+  source: string | null;
   personalBot: boolean;
   askedByBot: boolean;
   userId: string;
   workspaceId: string;
 }): Promise<string> {
-  if (input.delegatedByMcp)
+  if (input.source === "mcp")
     return "via an external MCP agent, not directly from the owner";
   if (input.personalBot) return "a teammate, not your owner";
   const role = input.askedByBot
@@ -218,9 +219,13 @@ async function askerQualifier(input: {
         input.workspaceId,
         prisma,
       );
-  if (role === MemberRole.OWNER) return "an owner of the organization";
-  if (role === MemberRole.ADMIN) return "an admin of the organization";
-  return "a member of the team";
+  const asker =
+    role === MemberRole.OWNER
+      ? "an owner of the organization"
+      : role === MemberRole.ADMIN
+        ? "an admin of the organization"
+        : "a member of the team";
+  return input.source === "email" ? `${asker}, by email` : asker;
 }
 
 /**
@@ -281,11 +286,9 @@ export async function runSokoBotMentionDispatch(params: {
   // included; the turn runs as the owner (their bot, their credits, their
   // tools), and the console shows who asked. Personal rooms stay owner-only.
   // A shared bot has no owner: its turn runs as the member who asked.
-  const delegatedByMcp =
-    typeof mention.message.metadata === "object" &&
-    mention.message.metadata !== null &&
-    !Array.isArray(mention.message.metadata) &&
-    (mention.message.metadata as Record<string, unknown>).source === "mcp";
+  // An email is its verified sender's own message, not delegated (ADR 0093).
+  const source = chatMessageSource(mention.message.metadata);
+  const delegatedByMcp = source === "mcp";
   const isOwner =
     isPersonalSokoBot(bot) && bot.userId === userId && !askedByBot;
   const isOwnerViaMcp =
@@ -463,7 +466,7 @@ export async function runSokoBotMentionDispatch(params: {
           });
 
     const senderQualifier = await askerQualifier({
-      delegatedByMcp,
+      source,
       personalBot: isPersonalSokoBot(bot),
       askedByBot,
       userId,

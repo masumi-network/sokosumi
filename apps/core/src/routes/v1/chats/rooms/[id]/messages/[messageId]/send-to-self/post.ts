@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 
+import { afterResponse } from "@/helpers/after-response";
 import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
 import { badRequest, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -128,14 +129,19 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       return createdMessage;
     });
 
+    // awaited-publish: a create that lands after a later edit or delete of this
+    // message would overwrite it on the client (incoming wins), and a detached
+    // publish cannot be ordered behind that later request.
     await publishChatRoomMessageRealtime(message, "create");
     // The Self Direct is a one-member room, so the caller's own other tabs are
     // the whole audience: they list a new room and reorder an existing one.
-    await publishChatRoomsChanged({
-      userIds: [userContext.userId],
-      collections: ["active"],
-      roomId: selfDirectId,
-    });
+    afterResponse(() =>
+      publishChatRoomsChanged({
+        userIds: [userContext.userId],
+        collections: ["active"],
+        roomId: selfDirectId,
+      }),
+    );
 
     return created(
       c,

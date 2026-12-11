@@ -15,6 +15,7 @@ import {
   type CmoAdsFinalized,
   type CmoBrandMedia,
   type CmoCalendar,
+  type CmoComments,
   type CmoCompetitors,
   type CmoCusoList,
   type CmoKeywordSearch,
@@ -50,12 +51,14 @@ import {
   fixCmoBrandSectionForProject,
   generateCmoCalendarEntryForProject,
   getChatsRoomsByIdMessages,
+  getChatsRoomsByIdThreadsByParentMessageIdMessages,
   getCmoBrandMediaForProject,
   getCmoCalendarEntryTextForProject,
   getCmoCalendarForProject,
   getCmoChatWorkForProject,
   getCmoChatWorkTableForProject,
   getCmoChatWorkTextForProject,
+  getCmoCommentsForProject,
   getCmoCompetitorsForProject,
   getCmoNewsletterForProject,
   getCmoOverviewForProject,
@@ -141,6 +144,7 @@ import type { BrandSectionKey } from "../lib/brand-sections";
 import {
   type CusoMessage,
   type CusoRoom,
+  emailThreadRoots,
   toCusoMessages,
 } from "../lib/chat-messages";
 import type { ChatTable, ChatWork } from "../lib/chat-work";
@@ -641,13 +645,28 @@ async function messagesFor(
   core: Core,
   overview: Pick<CmoOverview, "organizationSlug" | "roomId">,
 ): Promise<CusoMessage[]> {
+  const headers = chatHeaders(core, overview);
   const { data } = await getChatsRoomsByIdMessages({
     client: core.client,
-    headers: chatHeaders(core, overview),
+    headers,
     path: { id: overview.roomId },
     query: { limit: 50 },
   });
-  return toCusoMessages(data?.data ?? []);
+  const messages = data?.data ?? [];
+  // An email thread shows folded under its first email (ADR 0093).
+  const threads = await Promise.all(
+    emailThreadRoots(messages).map(async (parentMessageId) => {
+      const { data: thread } =
+        await getChatsRoomsByIdThreadsByParentMessageIdMessages({
+          client: core.client,
+          headers,
+          path: { id: overview.roomId, parentMessageId },
+          query: { limit: 50 },
+        });
+      return [parentMessageId, thread?.data ?? []] as const;
+    }),
+  );
+  return toCusoMessages(messages, Object.fromEntries(threads));
 }
 
 /** The latest messages with Cuso, oldest first. */
@@ -841,6 +860,43 @@ export async function loadBrandMedia(
     path: { projectId },
   });
   return data?.data.brandMedia ?? null;
+}
+
+export interface LoadCommentsOptions {
+  limit?: number;
+  cursor?: string;
+  network?: string;
+  status?: "replied" | "owner";
+}
+
+export interface LoadCommentsResult {
+  data: CmoComments | null;
+  error: string | null;
+}
+
+/** Paginated handled social comments across all connected channels. */
+export async function loadComments(
+  projectId: string,
+  options: LoadCommentsOptions = {},
+): Promise<LoadCommentsResult> {
+  const core = await requireCore();
+  const { data, error } = await getCmoCommentsForProject({
+    ...core,
+    path: { projectId },
+    query: {
+      ...(options.limit !== undefined ? { limit: options.limit } : {}),
+      ...(options.cursor ? { cursor: options.cursor } : {}),
+      ...(options.network ? { network: options.network } : {}),
+      ...(options.status ? { status: options.status } : {}),
+    },
+  });
+  if (error || !data) {
+    return {
+      data: null,
+      error: errorText(error, "Could not load comments. Try again."),
+    };
+  }
+  return { data: data.data, error: null };
 }
 
 export interface LoadAppOptions {

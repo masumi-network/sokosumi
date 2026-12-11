@@ -12,6 +12,7 @@ import {
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
 import { cmoShapedVideoTarget } from "@sokosumi/utils";
+import { chatMessageSource } from "@/helpers/chat-message-source";
 import { conflict } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
@@ -3890,13 +3891,13 @@ function isRefusal(error: unknown): boolean {
   return status === 409 || status === 422;
 }
 
-function isMcpDelegatedMessage(metadata: unknown): boolean {
-  return (
-    typeof metadata === "object" &&
-    metadata !== null &&
-    !Array.isArray(metadata) &&
-    (metadata as Record<string, unknown>).source === "mcp"
-  );
+/**
+ * A message that never stands for the owner's own chat: an MCP agent acts for
+ * them (ADR 0077), and an email is weaker proof than a signed-in chat (ADR 0093).
+ */
+function isNeverOwnerChat(metadata: unknown): boolean {
+  const source = chatMessageSource(metadata);
+  return source === "mcp" || source === "email";
 }
 
 /**
@@ -3942,13 +3943,10 @@ export async function ownerChatApproves(turn: {
     },
   });
   const workspace = row?.sokoBot.project?.workspace;
-  const delegatedByMcp = isMcpDelegatedMessage(
-    row?.chatMention?.message?.metadata,
-  );
   if (
     !row ||
     !workspace ||
-    delegatedByMcp ||
+    isNeverOwnerChat(row.chatMention?.message?.metadata) ||
     row.source !== "CHAT" ||
     row.parentTurnId !== null ||
     row.chainDepth !== 0 ||
@@ -4557,7 +4555,7 @@ export async function loadPreviousChatExchange(
     (previous.askedByUserId === null ||
       previous.askedByUserId === current.requestedByUserId) &&
     previous.chainDepth === 0 &&
-    !isMcpDelegatedMessage(previous.chatMention?.message?.metadata) &&
+    !isNeverOwnerChat(previous.chatMention?.message?.metadata) &&
     !cmoStrategyStepTurn(previous.clientTurnId) &&
     !previous.clientTurnId.startsWith(BACKGROUND_RUN_CLIENT_TURN_PREFIX);
   const rawOwnerMessage =

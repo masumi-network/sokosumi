@@ -232,6 +232,17 @@ const baseEnvSchema = z.object({
   // Project newsletters use a separate sending domain from transactional email.
   NEWSLETTER_FROM_DOMAIN: z.hostname().optional(),
   RESEND_NEWSLETTER_WEBHOOK_SECRET: z.string().min(1).optional(),
+
+  // Cuso answers email (ADR 0093). Mail to `cuso@sokosumi.com` is forwarded to
+  // Resend on the reply domain, which signs the `email.received` webhook.
+  // The channel needs all four; unset, Cuso does not read or send email.
+  RESEND_INBOUND_WEBHOOK_SECRET: z.string().min(1).optional(),
+  // The address Cuso sends from, without a display name.
+  CUSO_EMAIL_FROM: z.email().optional(),
+  // Receiving domain for the signed plus-address Reply-To, e.g. `reply.sokosumi.com`.
+  CUSO_EMAIL_REPLY_DOMAIN: z.hostname().optional(),
+  // HMAC key that signs the Reply-To thread token.
+  CUSO_EMAIL_REPLY_SECRET: z.string().min(32).optional(),
   /**
    * RSA private key (PEM) that signs Domain Connect apply URLs for the
    * `sokosumi.com`/`newsletter` template. Its public half is published at

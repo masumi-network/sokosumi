@@ -175,6 +175,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         mentionedUserIds: [],
       });
     }
+    // awaited-publish: a create that lands after a later edit or delete of this
+    // message would overwrite it on the client (incoming wins), and a detached
+    // publish cannot be ordered behind that later request.
     await publishChatRoomMessageRealtime(message, "create");
 
     return created(

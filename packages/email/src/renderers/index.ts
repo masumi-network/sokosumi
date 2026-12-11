@@ -10,6 +10,8 @@ export {
   renderCusoLowCreditsEmail,
   renderLowBalanceEmail,
 } from "./billing.js";
+export { renderCusoFixedReplyEmail } from "./cuso-fixed-reply.js";
+export { renderCusoReplyEmail } from "./cuso-reply.js";
 export {
   renderDataRoomCodeEmail,
   renderDataRoomFirstVisitEmail,

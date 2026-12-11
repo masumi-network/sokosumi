@@ -161,6 +161,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/sync/cuso-email-inbound",
+      "schedule": "*/10 * * * *"
+    },
+    {
       "path": "/sync/task-x402-payment-headers-purge",
       "schedule": "30 * * * *"
     },

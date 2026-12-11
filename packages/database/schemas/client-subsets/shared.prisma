@@ -1287,6 +1287,115 @@ model ContactLinkedInConnection {
   @@map("contact_linkedin_connection")
 }
 
+// Email threads with Cuso (ADR 0093).
+
+enum CusoEmailThreadState {
+  /// The thread has a Cuso; its emails run turns in his shared room.
+  ROUTED
+  /// The sender has several Cusos and has not yet said which business.
+  NEEDS_CHOICE
+  /// The sender got the fixed refusal; no turn runs in this thread.
+  REFUSED
+}
+
+
+enum CusoEmailDirection {
+  IN
+  OUT
+}
+
+
+/// Core's own aligned-DKIM check on the raw MIME. Resend's verdict is only logged.
+enum CusoEmailAuthVerdict {
+  PASS
+  FAIL
+}
+
+
+enum CusoEmailMessageStatus {
+  /// Inbound, stored before any check and not yet handled. The retry job picks these up.
+  RECEIVED
+  /// Inbound, held while the sender says which business; posted once they do.
+  AWAITING_CHOICE
+  /// Inbound, posted to the room as the sender's member message.
+  POSTED
+  /// Inbound, answered with a fixed reply and no turn (unknown sender, failed DKIM). See reason.
+  REFUSED
+  /// Inbound, ignored without a reply (loop guard, bulk mail, daily reply cap). See reason.
+  DROPPED
+  /// Outbound, accepted by Resend. A refused send writes no row; its
+  /// SokoBotDelivery keeps the attempts.
+  SENT
+}
+
+
+/// One Email thread: a member's first mail to Cuso and every reply after it.
+/// Its id is the thread token in the signed Reply-To address.
+model CusoEmailThread {
+  id                String               @id @default(uuid(7)) @db.Uuid
+  userId            String
+  /// Null until the business is chosen (NEEDS_CHOICE) or when refused.
+  sokoBotId         String?              @db.Uuid
+  /// Cuso's shared room. Null until routed.
+  roomId            String?              @db.Uuid
+  /// The top-level room message every later email and answer replies under.
+  rootChatMessageId String?              @db.Uuid
+  subject           String
+  state             CusoEmailThreadState
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sokoBot         SokoBot?           @relation(fields: [sokoBotId], references: [id], onDelete: SetNull)
+  room            ChatRoom?          @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  rootChatMessage ChatRoomMessage?   @relation("CusoEmailThreadRoot", fields: [rootChatMessageId], references: [id], onDelete: SetNull)
+  messages        CusoEmailMessage[]
+
+  @@index([userId, createdAt])
+  @@index([sokoBotId])
+  @@index([roomId])
+  @@index([rootChatMessageId])
+  @@map("cuso_email_thread")
+}
+
+
+/// One email to or from Cuso. Keeps the Message-ID chain for
+/// In-Reply-To/References and makes a repeated webhook a no-op.
+model CusoEmailMessage {
+  id              String                 @id @default(uuid(7)) @db.Uuid
+  /// Null until the sender is verified and the thread is known; stays null for
+  /// mail that never reaches a thread (unknown sender, dropped before routing).
+  threadId        String?                @db.Uuid
+  direction       CusoEmailDirection
+  /// Resend's id: the received email (IN) or the sent email (OUT).
+  providerEmailId String                 @unique
+  /// The Message-ID header, angle brackets included. Null if an IN mail had none,
+  /// and on OUT rows: Resend replaces any Message-ID Core sets with its own.
+  messageIdHeader String?
+  inReplyTo       String?
+  /// The References header, oldest first.
+  references      String[]               @default([])
+  fromAddress     String
+  /// The member message (IN) or Cuso's answer (OUT) in the room.
+  chatMessageId   String?                @db.Uuid
+  /// IN only.
+  authVerdict     CusoEmailAuthVerdict?
+  status          CusoEmailMessageStatus
+  /// Why it was REFUSED or DROPPED.
+  reason          String?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  thread      CusoEmailThread? @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  chatMessage ChatRoomMessage? @relation("CusoEmailMessageChat", fields: [chatMessageId], references: [id], onDelete: SetNull)
+
+  @@index([threadId, createdAt])
+  @@index([messageIdHeader])
+  @@index([chatMessageId])
+  @@index([status, createdAt])
+  @@map("cuso_email_message")
+}
+
 /// Where a data room's bytes are. Moving runs in batches from a cron, so a
 /// room spends a while in a moving state and readers look in both stores.
 enum DataRoomStorage {
@@ -4354,6 +4463,7 @@ model SokoBot {
   eventInbox           SokoBotEventInbox[]      @relation("EventInboxBot")
   designatedEventInbox SokoBotEventInbox[]      @relation("EventInboxHandler")
   taskActionClaims     SokoBotTaskActionClaim[]
+  cusoEmailThreads     CusoEmailThread[]
   id                   String                   @id @default(uuid(7)) @db.Uuid
   createdAt            DateTime                 @default(now())
   updatedAt            DateTime                 @updatedAt
@@ -5844,6 +5954,7 @@ model ChatRoom {
   sharedSokoBot    SokoBot?                  @relation("SokoBotSharedRoom")
   messageSignals   ChatMessageSignal[]
   teamStandups     TeamStandup[]
+  cusoEmailThreads CusoEmailThread[]
 
   // The Channel/Direct slug and directKey CHECKs live in SQL migrations only:
   // Prisma cannot express CHECK constraints.
@@ -6022,6 +6133,8 @@ model ChatRoomMessage {
   saves                ChatRoomSavedMessage[]
   threadReadStates     ChatRoomThreadReadState[]
   attachedSkills       ChatRoomMessageSkill[]
+  cusoEmailThreadRoots CusoEmailThread[]         @relation("CusoEmailThreadRoot")
+  cusoEmailMessages    CusoEmailMessage[]        @relation("CusoEmailMessageChat")
   signal               ChatMessageSignal?
 
   // DB uniqueness is the safety net for concurrent stream POSTs (Redis lock is
@@ -9020,6 +9133,7 @@ model User {
   pushOptIn          Boolean @default(false) // Whether the user wants OS banners while Sokosumi is closed
 
   pushDeviceConsents      PushDeviceConsent[]
+  cusoEmailThreads        CusoEmailThread[]
   notificationPreferences NotificationPreference[]
   notifications           Notification[]
 
