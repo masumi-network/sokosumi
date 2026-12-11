@@ -1,13 +1,13 @@
 # Cuso answers email through his chat room
 
 - Status: Partially superseded by [ADR 0094](0094-cuso-email-threads-live-in-resend-inboxes.md): Email threads live in Resend Inboxes.
-- Date: 2026-12-09 (address changed 2026-12-11)
+- Date: 2026-12-09 (address changed 2026-12-11, then moved to `cuso@cmo.xyz` the same day)
 
-A member of a business can email Cuso and get his answer as a reply in the same Email thread. His address is `cuso@sandbox.cmo.xyz` for now and moves to `cuso@cmo.xyz` later (SOKD-719). Email is not a second pipeline. Core turns each email into an ordinary member message in Cuso's shared room, and Cuso answers through the mention dispatch that chat already uses. One more delivery row sends the answer back by email. Email is weaker proof than a signed-in chat. So an email runs a turn only for a verified member whose mail passes aligned DKIM, and it never counts as approval.
+A member of a business can email Cuso and get his answer as a reply in the same Email thread. His address is `cuso@cmo.xyz`. Email is not a second pipeline. Core turns each email into an ordinary member message in Cuso's shared room, and Cuso answers through the mention dispatch that chat already uses. One more delivery row sends the answer back by email. Email is weaker proof than a signed-in chat. So an email runs a turn only for a verified member whose mail passes aligned DKIM, and it never counts as approval.
 
 ## Decisions (confirmed by Francis, 2026-12-09)
 
-1. **Mail setup** (changed 2026-12-11). Cuso's address is `cuso@sandbox.cmo.xyz` for now, for sending and receiving. `sandbox.cmo.xyz` is a Resend domain verified for sending, with receiving on, so Resend's MX takes mail to any address there, plus-addresses included. There is no forward and no separate reply domain. The address moves to `cuso@cmo.xyz` later by an env switch (SOKD-719). Earlier versions used `reply.cmo.xyz`, then `cuso@sokosumi.com` with a Google forward to `reply.sokosumi.com`; those Resend domains are deleted.
+1. **Mail setup** (changed 2026-12-11). Cuso's address is `cuso@cmo.xyz`, for sending and receiving. `cmo.xyz` is a Resend domain verified for sending, with receiving on, so Resend's MX takes mail to any address there, plus-addresses included. There is no forward and no separate reply domain. Before launch it was `cuso@sandbox.cmo.xyz`; the move to `cmo.xyz` was an env switch (SOKD-719). Earlier versions used `reply.cmo.xyz`, then `cuso@sokosumi.com` with a Google forward to `reply.sokosumi.com`; those Resend domains are deleted.
 2. **What an email may do.** Anything a member's chat message can do, except count as approval. Strategy changes wait in the app; nothing publishes or spends from email alone.
 3. **Visibility.** Email threads live in the business's shared Cuso room, visible to its members, marked "by email", with replies folded under the first message.
 4. **Several Cusos.** Ask "Which business is this about?" once per new thread, unless the person has only one Cuso. Never guess. Never remember a choice from an earlier thread.
@@ -19,12 +19,12 @@ Francis confirmed these later, while this ADR was in review:
 
 8. **Decision 7's reply is capped like decision 5's** (2026-12-09). At most once per address per day. Without the cap, mail that spoofs a member's address would make Cuso send that member repeated refusals.
 9. **An email never stands in as the owner's earlier message** in the apply-changes context check (2026-12-09).
-10. **A temporary exception to the CMO rule "Nothing opens or names Sokosumi"** (2026-12-10, ended 2026-12-11). The sender and Reply-To addresses contained `sokosumi.com`. On `sandbox.cmo.xyz` nothing names Sokosumi, so the exception has ended.
+10. **A temporary exception to the CMO rule "Nothing opens or names Sokosumi"** (2026-12-10, ended 2026-12-11). The sender and Reply-To addresses contained `sokosumi.com`. On `cmo.xyz` nothing names Sokosumi, so the exception has ended.
 11. **Every inbound email is stored on receipt** (2026-12-10). See "Inbound storage" below.
 
 ## How it works
 
-- **Inbound.** Mail to `cuso@sandbox.cmo.xyz`, or to a `cuso+…` plus-address there, lands at Resend's MX, which sends the signed `email.received` webhook. Its `received_for` keeps the plus-address (checked live 2026-12-11). Core handles that webhook in its own route, separate from `webhooks/resend/newsletter.ts`. The addresses come from env: `CUSO_EMAIL_FROM`, and `CUSO_EMAIL_REPLY_DOMAIN` for the Reply-To, which is the same domain for now.
+- **Inbound.** Mail to `cuso@cmo.xyz`, or to a `cuso+…` plus-address there, lands at Resend's MX, which sends the signed `email.received` webhook. Its `received_for` keeps the plus-address (checked live on `sandbox.cmo.xyz`, 2026-12-11). Core handles that webhook in its own route, separate from `webhooks/resend/newsletter.ts`. The addresses come from env: `CUSO_EMAIL_FROM`, and `CUSO_EMAIL_REPLY_DOMAIN` for the Reply-To, which is the same domain for now.
 - **Inbound storage.** The webhook stores a `CusoEmailMessage` row for every inbound email, keyed by a unique `providerEmailId`, and answers 200. `threadId` is nullable, because an email from an unknown sender, or one waiting for the business choice, belongs to no thread yet. Processing runs in the background. A cron retries unfinished rows for 24 hours. Every outcome is recorded on the row with a reason, unknown senders and dropped mail included. A duplicate webhook finds the same row and creates no second message and no second reply. The schema is SOKD-700.
 - **Reading the email.** Processing reads the email with `emails.receiving.get` and downloads the raw MIME. Nothing else happens until the sender is verified. If there is no raw MIME, the cron retries; if there is still none after 24 hours, the email is unverified and decision 7 applies.
 - **Aligned DKIM is the proof.** Core runs `mailauth` on the raw MIME. A message passes when at least one DKIM signature verifies and its `d=` domain aligns, in the relaxed sense, with the `From` domain: both share the same organizational domain. SPF is not used, because any forward breaks its alignment. Resend's DMARC verdict is not used either: it can pass on SPF alone, and it does not pass for a sender domain with no DMARC record. The repo has no DKIM verifier today, and Resend's verdict cannot express alignment (see Spike result). That is why `mailauth` is added. Core logs Resend's `authentication` verdicts beside its own.
@@ -42,7 +42,7 @@ Francis confirmed these later, while this ADR was in review:
   - the first room message;
   - the `Message-ID` chain that outbound threading needs.
 - **Signed plus-address Reply-To.** Each outbound email sets `Reply-To: cuso+<threadId>.<hmac>@<reply domain>`. The HMAC is computed with a Core secret. The token only routes a reply to its thread; it proves nothing about the sender. Each email must still pass the `From`, aligned DKIM and membership checks, and its sender must be the thread's user. Mail with no token or a bad one starts a new thread. A forged token gains nothing, because identity is checked anyway. If plus-addresses turn out not to arrive, Core routes by matching `In-Reply-To` and `References` against the thread's stored `Message-ID` chain instead.
-- **Outbound is a second `SokoBotDelivery` row.** When the turn's `CHAT_ROOM` delivery publishes, the same transaction adds a row with `destinationKind: "EMAIL"` and the thread id as `destinationId`. `deliverSokoBotDelivery` gains a switch on `destinationKind`. Today it handles chat-room rows only, and it suppresses a row with no room as `DESTINATION_REVOKED`. The email row reads the published room message and sends it from `Cuso <cuso@sandbox.cmo.xyz>`. It sets `In-Reply-To`, `References`, the signed Reply-To and `Auto-Submitted: auto-replied`, and uses the delivery id as Resend's idempotency key. `sandbox.cmo.xyz` is verified for sending in Resend, so outbound mail passes DMARC through Resend's aligned DKIM signature. No outbound email names or links Sokosumi.
+- **Outbound is a second `SokoBotDelivery` row.** When the turn's `CHAT_ROOM` delivery publishes, the same transaction adds a row with `destinationKind: "EMAIL"` and the thread id as `destinationId`. `deliverSokoBotDelivery` gains a switch on `destinationKind`. Today it handles chat-room rows only, and it suppresses a row with no room as `DESTINATION_REVOKED`. The email row reads the published room message and sends it from `Cuso <cuso@cmo.xyz>`. It sets `In-Reply-To`, `References`, the signed Reply-To and `Auto-Submitted: auto-replied`, and uses the delivery id as Resend's idempotency key. `cmo.xyz` is verified for sending in Resend, so outbound mail passes DMARC through Resend's aligned DKIM signature. No outbound email names or links Sokosumi.
 - **Loop and abuse guards.** Core drops some mail without a reply:
   - mail carrying `Auto-Submitted` other than `no`, `Precedence: bulk|list|junk`, or `List-Id`;
   - mail from a mailer-daemon, a no-reply address, or Cuso's own address.
@@ -51,12 +51,7 @@ Francis confirmed these later, while this ADR was in review:
 
 ## Moving to cmo.xyz (SOKD-719)
 
-The move needs no code change:
-
-- verify the new domain in Resend for sending and receiving, as `sandbox.cmo.xyz` is;
-- set `CUSO_EMAIL_FROM` and `CUSO_EMAIL_REPLY_DOMAIN` to the `cmo.xyz` values.
-
-Replies to older threads still go to their Reply-To on `sandbox.cmo.xyz`, so keep it receiving. Their tokens would still route, because a token names a thread, not a domain. But Core accepts only mail for its configured reply domain or `CUSO_EMAIL_FROM` today, so it would drop those replies: SOKD-719 must accept the old domain too.
+Done 2026-12-11, with no code change. `cmo.xyz` is verified in Resend for sending and receiving, `cuso@cmo.xyz` is a Resend Inbox (ADR 0094), and production's `CUSO_EMAIL_FROM` and `CUSO_EMAIL_INBOX_ID` point at it. Production turned email on with this address, so no production thread was ever on `sandbox.cmo.xyz` and the old domain needs no handling.
 
 ## Spike result (2026-12-09)
 
@@ -73,7 +68,7 @@ Outcome: verify aligned DKIM from the raw MIME with `mailauth`. Do not trust Res
 
 ## Considered options
 
-- **Wait for `cmo.xyz` itself before shipping.** Rejected for now: `sandbox.cmo.xyz` is ready in Resend today, and the env switch keeps the move cheap (SOKD-719).
+- **Wait for `cmo.xyz` itself before shipping.** Rejected at the time: `sandbox.cmo.xyz` was ready in Resend first, and the env switch kept the move cheap (SOKD-719). `cmo.xyz` was ready before production turned email on.
 - **Move the root domain's MX to Resend.** Rejected: Google Workspace serves the team's mailboxes on the root domain.
 - **Trust Resend's `dkim`/`dmarc` verdict.** Rejected for the reasons in the spike result. It stays in the logs as a cross-check.
 - **Store an inbound email only once it matches a thread.** Rejected: unknown senders and emails waiting for the business choice would leave no record, and a crash between the webhook and the match would lose the email. Storing every email on receipt (decision 11) makes the webhook idempotent and gives the cron something to retry.
@@ -83,6 +78,5 @@ Outcome: verify aligned DKIM from the raw MIME with `mailauth`. Do not trust Res
 
 ## Consequences
 
-- `sandbox.cmo.xyz` is verified in Resend for sending and receiving. Mail to `cuso@` and `cuso+test@` there both fired `email.received` on 2026-12-11, with the plus-address in `received_for`. The `reply.sokosumi.com`, `reply-preview.sokosumi.com` and `reply.cmo.xyz` Resend domains are deleted.
+- `cmo.xyz` is verified in Resend for sending and receiving, and production uses `cuso@cmo.xyz` (live-tested 2026-12-11). `sandbox.cmo.xyz` is verified too. Mail to `cuso@` and `cuso+test@` there both fired `email.received` on 2026-12-11, with the plus-address in `received_for`. The `reply.sokosumi.com`, `reply-preview.sokosumi.com` and `reply.cmo.xyz` Resend domains are deleted.
 - Previews have no receiving domain of their own yet, so Cuso email stays off on them.
-- Moving to `cmo.xyz` must keep replies to `sandbox.cmo.xyz` threads working (see above).
