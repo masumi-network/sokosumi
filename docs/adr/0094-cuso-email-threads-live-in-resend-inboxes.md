@@ -1,7 +1,8 @@
 # Cuso's email threads live in Resend Inboxes
 
-- Status: Accepted (2026-12-11). Supersedes parts of [ADR 0093](0093-cuso-answers-email-through-his-chat-room.md): its mail setup (decision 1), inbound storage (decision 11), signed plus-address Reply-To and `Message-ID` threading.
+- Status: Proposed. Accepted once Francis confirms the open points at the end.
 - Date: 2026-12-11
+- Supersedes: parts of [ADR 0093](0093-cuso-answers-email-through-his-chat-room.md): its mail setup (decision 1), inbound storage (decision 11), the signed plus-address Reply-To and `Message-ID` threading.
 
 Cuso's address, `cuso@sandbox.cmo.xyz`, is a Resend Inbox. Resend already keeps every email to and from it in threads, and threads replies by their real headers. So Core stops copying email into its own tables. The Resend thread is the Email thread. Core keeps one slim row per thread for what Resend cannot hold: which member, which Cuso, which room. The webhook handles each email itself, with no work queue, and leans on Resend's webhook retries. Each outcome becomes a label on the Resend thread and a structured log.
 
@@ -11,9 +12,9 @@ Production email is still off (`CUSO_EMAIL_FROM` unset), so `cuso_email_thread` 
 
 - Identity: the `From` must be a user with a verified email, and that user must be a member of the Cuso's business.
 - Aligned DKIM from the raw MIME with `mailauth`. Resend's verdict is only logged.
-- What an email may do, and that it never counts as approval (decisions 2, 8 and 9, and the authority rules).
+- What an email may do, and that it never counts as approval (decisions 2 and 9, and the authority rules).
 - Visibility: Email threads live in the shared Cuso room, marked "by email" (decision 3).
-- Several Cusos ask "Which business is this about?" (decision 4).
+- Several Cusos ask "Which business is this about?" (decision 4). As today, the question goes again when an answer is unclear, at most three times a thread.
 - Unknown senders, failed DKIM and the fixed replies, with their daily caps (decisions 5, 7 and 8).
 - Asks by email, opt-in (decision 6), and `cuso_email_ask_opt_in`.
 - Loop guards and the inbound rate limits.
@@ -33,7 +34,7 @@ Production email is still off (`CUSO_EMAIL_FROM` unset), so `cuso_email_thread` 
 | Column              | What it holds                                                                         |
 | ------------------- | ------------------------------------------------------------------------------------- |
 | `id`                | Core's id. The `EMAIL` delivery row's `destinationId`, and `email_thread_id` in chat. |
-| `inboxId`           | Resend's inbox id.                                                                    |
+| `resendInboxId`     | Resend's inbox id.                                                                    |
 | `resendThreadId`    | Resend's thread id. Null only for an ask nobody has answered yet.                     |
 | `userId`            | The member.                                                                           |
 | `sokoBotId`         | The Cuso. Null while the thread waits for the business choice.                        |
@@ -42,8 +43,9 @@ Production email is still off (`CUSO_EMAIL_FROM` unset), so `cuso_email_thread` 
 | `state`             | `ROUTED` or `NEEDS_CHOICE`.                                                           |
 | `askKey`            | Set when Cuso started the thread with an ask. Unique with `userId`.                   |
 | `askEmailId`        | The ask's sent email id, until a reply tells Core its thread.                         |
+| `choiceEmailId`     | The email that named the business. It is never posted.                                |
 
-`(inboxId, resendThreadId)` is unique and is how the webhook finds a thread. `REFUSED` goes: a refused email gets a label, not a row. Mail from an unknown sender leaves no row at all. `subject` goes: Resend has it.
+`(resendInboxId, resendThreadId)` is unique and is how the webhook finds a thread. `REFUSED` goes: a refused email gets a label, not a row. Mail from an unknown sender leaves no row at all. `subject` goes: Resend has it.
 
 `cuso_email_message` is dropped. Its direction, `Message-ID` chain, `From`, status and reason now come from the Resend thread, its emails and its labels.
 
@@ -56,7 +58,7 @@ The Cuso webhook listens to **`inbox.email.received`** only, and stops listening
 - Core keeps an event only when its `inbox_id` is Cuso's inbox. That replaces the envelope-recipient check (`isForThisDeployment`), and keeps previews and other inboxes of the team out. The inbox id comes from a new env var, `CUSO_EMAIL_INBOX_ID`, because the event names the inbox by id, not by address.
 - The route, `/v1/webhooks/resend/inbound`, and its signing secret stay. Only the endpoint's event list changes in Resend, in the same release as SOKD-735.
 
-`email_id` in the event is the receiving email id (spike, check 1). So Core still reads the email with `emails.receiving.get`, downloads the raw MIME and checks aligned DKIM, as before.
+`email_id` in the event is the email's id, and the spike showed an inbox email's id is its receiving email id (check 1). So Core still reads the email with `emails.receiving.get`, downloads the raw MIME and checks aligned DKIM, as before.
 
 ### Handling one email
 
@@ -67,9 +69,9 @@ The Cuso webhook listens to **`inbox.email.received`** only, and stops listening
 5. Record the outcome: a post to the room, a held email, or a label. Send a fixed reply when one is earned.
 6. Return 200.
 
-A thread already in the table routes by its row. A thread new to Core with an `In-Reply-To` header may answer one of Cuso's asks: Core lists the thread's emails and looks for one whose id is an `askEmailId`. If it finds one, it fills in that row's `resendThreadId`.
+A thread already in the table routes by its row, but only for the row's own user, as today. Mail from anyone else in that thread, such as a colleague's reply-all, gets the label `other-sender` and no reply: only the sender who started the thread gets answers. A thread new to Core with an `In-Reply-To` header may answer one of Cuso's asks: Core lists the thread's emails and looks for one whose id is an `askEmailId`. If it finds one, it fills in that row's `resendThreadId`.
 
-**The business choice.** While a thread is `NEEDS_CHOICE`, Core holds the member's emails in Resend and asks the question as a reply. The answer that names a business routes the thread. Core then lists the thread's emails and checks each earlier inbound email again, without labels or replies. It posts those that pass, oldest first. This replaces the `AWAITING_CHOICE` status. The question goes at most three times a thread, so there are few emails to re-check.
+**The business choice.** While a thread is `NEEDS_CHOICE`, Core holds the member's emails in Resend and asks the question as a reply. The answer that names a business routes the thread and is stored as `choiceEmailId`. Core then lists the thread's emails and checks every other inbound email again, without labels or replies. It posts those that pass, oldest first. Posting is idempotent, so a retry of the choosing email runs the same list again, and a retry never posts the choice itself. A held email checks the thread once more before it answers 200: if the thread was routed meanwhile, it posts itself. This replaces the `AWAITING_CHOICE` status. The question goes at most three times a thread, so there are few emails to re-check.
 
 ### Temporary and permanent failures
 
@@ -81,6 +83,8 @@ A thread already in the table routes by its row. A thread new to Core with an `I
 - Postgres cannot answer, or a transaction fails.
 - Posting the member message to the room fails.
 - The business question cannot be sent.
+- Another delivery of the same event is still running (see Dedup).
+- Resend answers 409 because a request with the same idempotency key is still running.
 
 **Permanent: return 200.**
 
@@ -88,13 +92,16 @@ A thread already in the table routes by its row. A thread new to Core with an `I
 - The email or thread no longer exists in Resend (404). Logged as `warn`.
 - A payload that does not parse. Logged as an error: a retry cannot fix it.
 - A refusal Resend will not send. Logged as `warn`. Silence is the safe side of a refusal, as in ADR 0093.
-- The last attempt. Resend retries for about 28 hours: immediately, then after 5 seconds, 5 minutes, 30 minutes, 2, 5, 10 and 10 hours. An event older than 24 hours is on its last attempt. If it still fails, Core labels the thread `gave-up`, logs an error, and returns 200. Missing raw MIME on the last attempt makes the mail unverified, as in ADR 0093.
+- The last attempt. Resend retries for about 28 hours: immediately, then after 5 seconds, 5 minutes, 30 minutes, 2, 5, 10 and 10 hours. An event whose payload `created_at` is more than 24 hours old is on its last attempt (`svix-timestamp` is per attempt, so it cannot tell). If it still fails, Core labels the thread `gave-up`, logs an error, and returns 200. Missing raw MIME on the last attempt makes the mail unverified, as in ADR 0093.
+- **Anything else.** Any other error, including a 4xx from Resend's API (a bad key, a rejected request), is a bug or a setup fault that a retry will not fix. Core labels the thread `gave-up`, logs an error, and returns 200. Retrying it would only push Resend toward disabling the endpoint for every email.
 
-A failed event stays visible in Resend's webhook log and can be replayed from the dashboard.
+A `gave-up` email stays visible in the logs and in Resend. Its `svix-id` is released (see Dedup), so once the cause is fixed, ops can replay the event from Resend's dashboard.
+
+**Time.** Resend does not document its delivery timeout. Core does the whole check inline: reading the email, DKIM, at most five attachments of 10 MB each, posting and labels. A slow run that Resend gives up on still finishes on Core's side. Resend's next attempt then finds the `svix-id` running or done (see Dedup).
 
 ### Labels
 
-Each label says that at least one email in the thread had that outcome. The log has the detail per email.
+Each label says that at least one email in the thread had that outcome. The log has the detail per email. A `dropped-` label means no reply at all. The others may come with a fixed reply.
 
 | Label                      | When                                                            |
 | -------------------------- | --------------------------------------------------------------- |
@@ -104,21 +111,22 @@ Each label says that at least one email in the thread had that outcome. The log 
 | `dropped-own-address`      | Mail from Cuso's own address.                                   |
 | `dropped-empty`            | No new text.                                                    |
 | `unknown-sender`           | No user with this email.                                        |
-| `unverified-sender`        | A user whose email is not verified.                             |
-| `dropped-dkim-fail`        | A member's mail failed aligned DKIM.                            |
-| `not-member`               | A verified user with no Cuso.                                   |
+| `email-not-verified`       | A user whose email address is not verified.                     |
+| `dkim-fail`                | A member's mail failed aligned DKIM.                            |
+| `no-cuso`                  | A verified user with no Cuso.                                   |
+| `other-sender`             | Mail from someone other than the thread's member.               |
 | `rate-limited`             | Over an hourly inbound budget. The log names the budget.        |
 | `reply-capped`             | It earned a fixed reply, but today's was already sent.          |
 | `needs-choice`             | Waiting for "Which business?". Removed once the member answers. |
 | `gave-up`                  | The last retry failed.                                          |
 
-Core creates a missing label on first use and caches the name-to-id map in Redis for an hour. A posted email gets no label: the chat shows it, and Cuso's reply shows in the thread.
+Core creates a missing label on first use and caches the name-to-id map in Redis for an hour. When two first uses race, the loser's create fails as a duplicate, and it reads the list again. A posted email gets no label: the chat shows it, and Cuso's reply shows in the thread.
 
 ### Dedup
 
-- **`svix-id`.** Resend sends the same `svix-id` on each retry of an event. Core claims it in Redis with `SET NX` for the length of a request. Once the email reaches a permanent outcome, the key is kept for 48 hours, longer than Resend's retries. A retry that finds the key done returns 200 and does nothing. One that finds it still running returns 5xx, and Resend tries again later.
-- **The chat `clientMessageId`.** The member message is still posted with `clientMessageId: email:<email id>`, unique per room. So a retry after a crash between posting and the 200 never posts twice, even without Redis.
-- Fixed replies use an idempotency key per email and kind, and their daily cap stays a Redis claim. A retry finds the claim taken and sends nothing.
+- **`svix-id`.** Resend sends the same `svix-id` on each retry of an event. Core claims it in Redis with `SET NX`, marked running, for a few minutes. A temporary failure deletes the key. A permanent outcome marks it done for 48 hours, longer than Resend's retries; `gave-up` deletes it instead, so a manual replay runs again. A retry that finds the key done returns 200 and does nothing. One that finds it still running returns 5xx, and Resend tries again later.
+- **The chat `clientMessageId`.** The member message is still posted with `clientMessageId: email:<email id>`, unique per room. So a retry after a crash between posting and the 200 never posts twice, even when the `svix-id` key was lost.
+- **Caps count an email once.** A retry runs every check again, so each cap claim records the email id. The inbound rate limits, the fixed-reply daily cap and the business-question cap skip an email they already counted, and a retry of the email that took today's fixed reply may still send it. The reply's idempotency key, one per email as today, stops a second send.
 
 ### Sending
 
@@ -126,7 +134,7 @@ Core creates a missing label on first use and caches the name-to-id map in Redis
 - **Asks** use a draft, then send. Core creates the row first: the unique `(userId, askKey)` makes sure each ask goes out once. It creates the draft and sends it with keys derived from the row id, then stores the sent email id as `askEmailId`.
 - **Trap: the send result has no thread.** It returns only the email id. The draft keeps `thread_id: null`, and `GET /emails/{id}` does not name the thread either (checked 2026-12-11). Core learns the thread when the member replies, as described above.
 - **Trap: an unanswered thread sits in the `sent` folder.** `GET /threads` lists only `inbox` by default. Read with `folders=inbox,sent` (plural; `folder=` is ignored).
-- **Display name.** The inbox's `from_name` gives the From its display name, "Cuso". It is set on the inbox, not per email.
+- **Display name.** Resend documents `from_name` on the inbox as the name recipients see, so "Cuso <cuso@…>" is set once on the inbox, not per email. Not tested yet (see Open points).
 - The inbox's built-in agent stays off. Cuso answers through Core only.
 
 ### Chat metadata
@@ -149,13 +157,15 @@ Like the other caps, they fail closed: when Redis cannot count, the reply waits 
 
 Resend allows 10 requests a second for the whole team, shared with all Sokosumi mail. Core keeps the calls per email low:
 
-| Flow                     | Calls                                                                     |
-| ------------------------ | ------------------------------------------------------------------------- |
-| An email that is posted  | `emails.receiving.get` and the raw download (2), Cuso's reply later (1)   |
-| An email that is dropped | the read and raw download (2), one label (1), a fixed reply if earned (1) |
-| A business choice        | listing the thread (1), plus the read and raw download per held email (2) |
-| An ask                   | the draft (1) and the send (1)                                            |
-| A first reply to an ask  | listing the thread (1)                                                    |
+| Flow                     | Calls                                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------- |
+| An email that is posted  | `emails.receiving.get` and the raw download (2), Cuso's reply later (1)                           |
+| An email that is dropped | the read and raw download (2), one label (1), a fixed reply if earned (1)                         |
+| Attachments              | one list call, plus one download per kept file (at most 5)                                        |
+| A business question      | the reply (1), adding `needs-choice` the first time (1)                                           |
+| A business choice        | listing the thread (1), removing `needs-choice` (1), the read and raw download per held email (2) |
+| An ask                   | the draft (1) and the send (1)                                                                    |
+| A first reply to an ask  | listing the thread (1)                                                                            |
 
 Labels cost one list call an hour. A 429 is a temporary failure, so a burst slows down instead of losing mail.
 
@@ -194,5 +204,5 @@ It also showed why 0093's threading had to go: Resend replaces the `Message-ID` 
 Francis confirms these before SOKD-735 ships:
 
 - **The webhook event.** `inbox.email.received` only, with `email.received` dropped from the Cuso endpoint.
-- **`Auto-Submitted` on Cuso's replies.** The API does not show outbound headers. Check "Show original" on "Re: entry strategy" in the `nmkr.io` mailbox. If Resend strips it, other mail systems' auto-replies may answer Cuso, and only the inbound loop guards stop a loop.
+- **`Auto-Submitted` on Cuso's replies.** The API does not show outbound headers. Check "Show original" on "Re: entry strategy" in Francis's mailbox. If Resend strips it, other mail systems' auto-replies may answer Cuso, and only the inbound loop guards stop a loop.
 - **The display name "Cuso".** The inbox has `from_name: null` today, and the API documents `from_name` on `PATCH /inboxes/{id}`. Setting it was not tested: it changes the production inbox. Set it to `Cuso` and check the From on the next reply.
