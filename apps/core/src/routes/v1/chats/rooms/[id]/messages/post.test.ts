@@ -643,6 +643,34 @@ describe("POST /chats/rooms/{id}/messages", () => {
     expect(publishChatRoomMessageRealtime).toHaveBeenCalled();
   });
 
+  it("answers 201 while the Ably publish is stalled (SOKOSUMI-CORE-60)", async () => {
+    roomFindFirstMock.mockResolvedValue(roomWithMembers());
+    messageCreateMock.mockResolvedValue(
+      createdMessage({ senderUserId: USER_ID }),
+    );
+    let release: () => void = () => {};
+    publishChatRoomMessageRealtimeMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const response = await createApp(userAuthContext).request(
+      `/${ROOM_ID}/messages`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: "Hello" }),
+      },
+    );
+    // Reached only if the route did not await the stalled publish.
+    expect(response.status).toBe(201);
+    expect(publishChatRoomMessageRealtime).toHaveBeenCalledWith(
+      expect.anything(),
+      "create",
+    );
+    release();
+  });
+
   it.each([undefined, "11111111-1111-4111-8111-111111111111"])(
     "refuses a room or thread message to a Direct whose peer has left (parent %s)",
     async (parentMessageId) => {
@@ -730,7 +758,7 @@ describe("POST /chats/rooms/{id}/messages", () => {
       // Jev reads people, not coworkers.
       expect(enqueueChatMessageSignalMock).not.toHaveBeenCalled();
       // The unfurl, and the room message the subscribed members asked for.
-      expect(waitUntilMock).toHaveBeenCalledTimes(2);
+      expect(waitUntilMock).toHaveBeenCalledTimes(3);
 
       // Membership is enforced in the room lookup itself.
       expect(roomFindFirstMock).toHaveBeenCalledWith(
@@ -796,7 +824,7 @@ describe("POST /chats/rooms/{id}/messages", () => {
         }),
       );
       expect(membershipFindManyMock).toHaveBeenCalledTimes(1);
-      expect(waitUntilMock).toHaveBeenCalledTimes(3);
+      expect(waitUntilMock).toHaveBeenCalledTimes(4);
     });
 
     it("sends a named human a mention and the other human the direct row", async () => {
@@ -945,7 +973,7 @@ describe("POST /chats/rooms/{id}/messages", () => {
         memberUserIds: undefined,
         mentionedUserIds: [],
       });
-      expect(waitUntilMock).toHaveBeenCalledTimes(2);
+      expect(waitUntilMock).toHaveBeenCalledTimes(3);
     });
 
     it("rejects a coworker that is not a room member", async () => {
@@ -1079,7 +1107,7 @@ describe("POST /chats/rooms/{id}/messages", () => {
       expect(enqueueChatMessageSignalMock).toHaveBeenCalledWith(MESSAGE_ID);
       // The unfurl, the room message the subscribed members asked for, and
       // Jev's read of it, none of them in front of the answer.
-      expect(waitUntilMock).toHaveBeenCalledTimes(3);
+      expect(waitUntilMock).toHaveBeenCalledTimes(4);
     });
   });
 

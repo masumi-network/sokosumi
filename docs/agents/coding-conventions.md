@@ -75,6 +75,8 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 - **Fix the caller that causes it.** When a fix would guard an error that is already guarded once, find the caller that produces it and fix it there. Choose the narrowest place that removes the cause; central logic stays as it is, and every other caller keeps its current behaviour.
 
+- **Best-effort fan-out never holds a request.** A saved row is the source of truth; an Ably event, push or other fan-out about it runs in `waitUntil(runAsBackgroundWork(...))`, never `await`ed in front of the response, and its failure is a standalone event, not a 500 on the request's wide event. Open clients recover through their poll (ADR 0014). Every Ably REST client carries `ABLY_REST_TIMEOUTS` (`apps/core/src/lib/ably/client.ts`), because Ably's defaults hold a stalled publish for 15 s. Test with a publish double that never resolves and assert the 201 (SOKOSUMI-CORE-60; the same class as CORE-46 and CORE-47). Routes that still await a publish (task events, reactions, patch, delete, send-to-self) are bounded by those timeouts only.
+
 ## Read performance
 
 - **Preserve access when cutting round trips.** Keep live authorization, rate limits and single-use guarantees when joining reads or reusing matching request context. Test the applicable denial, revocation or concurrent-use case to catch weakened checks.
