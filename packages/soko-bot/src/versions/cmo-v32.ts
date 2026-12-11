@@ -23,6 +23,7 @@ export const cmoV32: SokoBotVersion = {
   releaseNote:
     "I now write sharper, less formulaic posts with cleaner endings and varied editorial angles, and my daily check-in automatically tracks fresh industry news so I can queue timely reactive posts with verified sources.",
   editorialCraft: true,
+  postWriterModel: "deepseek/deepseek-v4.1-flash",
   skills: cmoV31.skills.map((id) =>
     id === "cmo-daily-watch" ? CMO_DAILY_WATCH_V32_SKILL : id,
   ),

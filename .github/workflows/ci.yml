@@ -139,9 +139,9 @@ jobs:
       # CMO rides this leg: a small Next.js app, too small for a job of
       # its own. So does @sokosumi/mcp-ui: its token test compares its
       # fallback tokens with apps/web/src/app/globals.css, and the
-      # `packages` filter skips Web-only changes.
+      # `packages` filter skips Web-only changes. The CMO CLI rides it too.
       - name: Run Tests
-        run: pnpm exec turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi/mcp-ui --filter=cmo-website
+        run: pnpm exec turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi/mcp-ui --filter=cmo-website --filter=@cmo-xyz/cli
 
   # Core's PostgreSQL suites in a job of their own, beside the unit suite in
   # `Test Core` instead of after it: the unit suite no longer waits ~100s on
@@ -451,9 +451,13 @@ jobs:
         run: |
           test -f packages/database/scripts/network-deploy/child.postgres.test.ts
           test -f packages/database/scripts/network-deploy/legacy.postgres.test.ts
+          test -f packages/database/scripts/migrate-deploy.postgres.test.ts
           test -f packages/database/scripts/network-deploy/ledger.postgres.test.ts
           test -f packages/database/scripts/network-deploy/supervisor.postgres.test.ts
-          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/child.postgres.test.ts scripts/network-deploy/legacy.postgres.test.ts scripts/network-deploy/ledger.postgres.test.ts scripts/network-deploy/supervisor.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/recovery.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/bootstrap.postgres.test.ts
+          test -f packages/database/scripts/network-deploy/resolve-move.postgres.test.ts
+          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/child.postgres.test.ts scripts/network-deploy/legacy.postgres.test.ts scripts/migrate-deploy.postgres.test.ts scripts/network-deploy/ledger.postgres.test.ts scripts/network-deploy/supervisor.postgres.test.ts scripts/network-deploy/recovery.postgres.test.ts scripts/network-deploy/bootstrap.postgres.test.ts scripts/network-deploy/resolve-move.postgres.test.ts
 
       # Migration PRs fail this proof when they add a schema feature the baselines cannot reproduce.
       - name: Test Network baselines against PostgreSQL
@@ -505,6 +509,10 @@ jobs:
 
       - name: Lint the CLI
         run: pnpm exec biome check apps/cli
+
+      # CLI-only PRs skip the Biome job, which runs these otherwise.
+      - name: Check repo conventions
+        run: pnpm exec vitest run scripts/ci/__tests__/repo-conventions.test.mjs
 
       # Build and launch the compiled binary: the Build job never runs it, and
       # skips it outright on a CLI-only PR, while the CLI test suite exercises
@@ -661,7 +669,9 @@ jobs:
       - name: Check for sparkle icons
         run: pnpm exec vitest run scripts/ci/__tests__/no-sparkles.test.mjs
 
-      - name: Check direct effect baseline
+      # repo-conventions.test.mjs compares scripts/ci/convention-baseline.json
+      # with the same base ref, so cast, enum and re-export debt only shrinks.
+      - name: Check direct effect and convention baselines
         env:
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
@@ -671,6 +681,7 @@ jobs:
               exit 1
             fi
             export EFFECT_BASELINE_BASE_REF="HEAD^1"
+            export CONVENTION_BASELINE_REQUIRE_BASE=1
           elif [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             if [ -z "$MERGE_GROUP_BASE_SHA" ]; then
               echo "::error::MERGE_GROUP_BASE_SHA is empty on merge_group."
@@ -678,8 +689,9 @@ jobs:
             fi
             git fetch --no-tags --depth=1 origin "$MERGE_GROUP_BASE_SHA"
             export EFFECT_BASELINE_BASE_REF="$MERGE_GROUP_BASE_SHA"
+            export CONVENTION_BASELINE_REQUIRE_BASE=1
           fi
-          pnpm exec vitest run scripts/ci/__tests__/no-direct-effects.test.mjs
+          pnpm exec vitest run scripts/ci/__tests__/no-direct-effects.test.mjs scripts/ci/__tests__/repo-conventions.test.mjs
 
   typecheck:
     name: Typecheck

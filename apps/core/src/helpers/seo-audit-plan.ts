@@ -20,6 +20,19 @@ import { auditedSeoPageKey } from "./project-seo-site-findings";
 const words = (max: number) => z.string().trim().min(1).max(max);
 const part = <T extends z.ZodType>(schema: T) =>
   schema.optional().catch(undefined);
+// A phrase that is not readable is left out on its own: the rest of the list stays.
+const phrases = (max: number) =>
+  part(
+    z
+      .array(z.unknown())
+      .transform((items) =>
+        items.flatMap((item) => {
+          const phrase = words(limits.phrase).safeParse(item);
+          return phrase.success ? [phrase.data] : [];
+        }),
+      )
+      .pipe(z.array(z.string()).min(1).max(max)),
+  );
 const MAX_LINKS = 3;
 const workerStep = z.object({
   pageUrl: part(seoUrlSchema),
@@ -29,8 +42,9 @@ const workerStep = z.object({
   why: words(limits.why),
   nextCheck: words(limits.nextCheck),
   order: part(words(limits.order)),
-  queries: part(z.array(words(limits.phrase)).max(limits.queries)),
-  ideas: part(z.array(words(limits.phrase)).max(limits.ideas)),
+  queries: phrases(limits.queries),
+  keywords: phrases(limits.keywords),
+  ideas: phrases(limits.ideas),
   wording: part(words(limits.wording)),
   window: part(seoAuditPlanMonth),
   scope: part(seoAuditPlanScopeSchema),

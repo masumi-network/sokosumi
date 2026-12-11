@@ -10,19 +10,34 @@ import {
 } from "./seo-strategy-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-export function SeoStrategicPlanning({ model }: { model: SeoWorkspaceModel }) {
+/** The brief's ranked pages in the audit's scope and page filter. A date range reads past checks: the brief is today's. */
+export function seoBriefPriorities(model: SeoWorkspaceModel) {
+  if (model.filters.from || model.filters.to) return [];
+  return (
+    model.brief?.data?.priorities?.filter(
+      (p) =>
+        model.data.scope.pageIds.includes(p.pageId) &&
+        (!model.filters.pageId || p.pageId === model.filters.pageId),
+    ) ?? []
+  );
+}
+
+export function SeoStrategicPlanning({
+  model,
+  hidePlaceNotes = false,
+  prioritiesOnly = false,
+}: {
+  model: SeoWorkspaceModel;
+  /** Suppresses the placesNotes fold when Promotion owns it on Actions. */
+  hidePlaceNotes?: boolean;
+  /** Renders only brief priorities without strategy verdict or strategy actions. */
+  prioritiesOnly?: boolean;
+}) {
   const t = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
   const locale = useLocale();
-  const strategy = model.data.strategy;
-  const priorities =
-    model.filters.from || model.filters.to
-      ? []
-      : (model.brief?.data?.priorities?.filter(
-          (p) =>
-            model.data.scope.pageIds.includes(p.pageId) &&
-            (!model.filters.pageId || p.pageId === model.filters.pageId),
-        ) ?? []);
+  const strategy = prioritiesOnly ? null : model.data.strategy;
+  const priorities = seoBriefPriorities(model);
   const verdict =
     strategy && seoStrategyKey(SEO_STRATEGY_VERDICTS, strategy.verdict);
   const lead = strategy && seoStrategyReason(strategy).lead;
@@ -105,7 +120,7 @@ export function SeoStrategicPlanning({ model }: { model: SeoWorkspaceModel }) {
             </div>
           )
         )}
-        {!!strategy?.placesNotes?.length && (
+        {!hidePlaceNotes && !!strategy?.placesNotes?.length && (
           <details>
             <SeoFoldSummary className="min-h-9 text-sm">
               {t("strategy.places.title")}

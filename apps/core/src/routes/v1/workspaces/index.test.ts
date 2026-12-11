@@ -13,6 +13,7 @@ const {
   coworkerFindFirstMock,
   memberFindFirstMock,
   projectFindFirstMock,
+  queryRawMock,
   taskFindManyMock,
   taskFindFirstMock,
   taskScheduleOccurrenceCountMock,
@@ -23,6 +24,7 @@ const {
   coworkerFindFirstMock: vi.fn(),
   memberFindFirstMock: vi.fn(),
   projectFindFirstMock: vi.fn(),
+  queryRawMock: vi.fn(),
   taskFindManyMock: vi.fn(),
   taskFindFirstMock: vi.fn(),
   taskScheduleOccurrenceCountMock: vi.fn(),
@@ -127,6 +129,7 @@ vi.mock("@/middleware/workspace", () => ({
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    $queryRaw: queryRawMock,
     coworker: { findFirst: coworkerFindFirstMock },
     member: { findFirst: memberFindFirstMock },
     project: { findFirst: projectFindFirstMock },
@@ -164,6 +167,7 @@ describe("GET /workspaces/calendar", () => {
     projectFindFirstMock.mockResolvedValue({
       id: "22222222-2222-7222-8222-222222222222",
     });
+    queryRawMock.mockResolvedValue([]);
     taskFindManyMock.mockResolvedValue([]);
     taskScheduleOccurrenceCountMock.mockResolvedValue(0);
     taskScheduleOccurrenceFindManyMock.mockResolvedValue([]);

@@ -282,32 +282,34 @@ export class RoomTranscriptCache {
   ) {
     this.update(roomId, lifetime, (entry) => {
       const transcript = update(entry.transcript);
-      return {
-        ...entry,
-        transcript: {
-          ...transcript,
-          messages: transcript.messages.filter(
-            (message) =>
-              !isOutboundLocalMessage(message) &&
-              isTopLevelChatRoomMessage(message),
-          ),
-        },
-      };
+      const messages = transcript.messages.filter(
+        (message) =>
+          !isOutboundLocalMessage(message) &&
+          isTopLevelChatRoomMessage(message),
+      );
+      // A write that leaves every row in place keeps the revision, so reads in
+      // flight do not retry for it.
+      if (
+        transcript.rangeEdges === entry.transcript.rangeEdges &&
+        transcript.oldestHasMore === entry.transcript.oldestHasMore &&
+        messages.length === entry.transcript.messages.length &&
+        messages.every((message, i) => message === entry.transcript.messages[i])
+      )
+        return entry;
+      return { ...entry, transcript: { ...transcript, messages } };
     });
   }
 
-  readThenMerge<T>(
-    roomId: string,
-    lifetime: object,
-    request: TranscriptRead<T>,
-  ) {
-    return readThenMerge(
-      {
-        ...request,
-        isCurrent: () => request.isCurrent() && this.current(roomId, lifetime),
-      },
-      () => this.get(roomId)?.revision,
-    );
+  /**
+   * Advance the revision without a write: a realtime change to a row the
+   * transcript has not loaded changes nothing here, but a read in flight may
+   * carry that row's old state.
+   */
+  invalidateReads(roomId: string, lifetime: object) {
+    this.update(roomId, lifetime, (entry) => ({
+      ...entry,
+      revision: entry.revision + 1,
+    }));
   }
 
   markDirty(roomId: string) {

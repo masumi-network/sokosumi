@@ -749,46 +749,18 @@ describe("Cuso on every page", () => {
     expect(rule(".cuso-figure")).toContain("pointer-events: none");
   });
 
-  it("stands in his light pool in both themes, so his black line reads", () => {
-    expect(rule(".cuso-ground")).toContain("background: var(--stage)");
-    expect(rule(".cuso-ground")).toContain("border-radius: 50%");
+  it("keeps animated Cuso stages transparent with a dark-mode rim instead of a bright cutout", () => {
+    expect(css).toContain("--cuso-stage: transparent;");
+    expect(rule(".cuso-video-stage")).toContain(
+      "background: var(--cuso-stage)",
+    );
+    expect(css).toMatch(/--cuso-rim:\s*light-dark\(/);
   });
 
-  it("keeps every pose inside the sidebar, where the stage clips him", () => {
-    const px = (name: string) =>
-      Number(css.match(new RegExp(`${name}: (\\d+)px;`))?.[1]);
-    // The figure is a square centred on the sidebar; each pose's box fills it.
+  it("centers his landing-style figure inside the sidebar stage without a container query", () => {
     expect(rule(".cuso-figure")).toMatch(
       /\n\s*left: 50%;[\s\S]*translate: -50% 0;/,
     );
-    const largest = Number(
-      rule(".cuso-figure").match(/\n\s*height: min\((\d+)px/)?.[1],
-    );
-    const svg = readFileSync(
-      path.join(SRC_ROOT, "../public/cuso/poses.svg"),
-      "utf8",
-    );
-    const poses = svg.split('<svg data-pose="').slice(1);
-    expect(poses.length).toBeGreaterThan(5);
-    for (const pose of poses) {
-      const [x, , size] = (pose.match(/viewBox="([^"]+)"/)?.[1] ?? "")
-        .split(" ")
-        .map(Number);
-      // The rightmost point any of its paths reaches, in the pose's units.
-      const right = Math.max(
-        ...[...pose.matchAll(/ d="([^"]*)"/g)].flatMap((d) =>
-          [...d[1].matchAll(/(-?[\d.]+)[ ,]-?[\d.]+/g)].map((m) =>
-            Number(m[1]),
-          ),
-        ),
-      );
-      const past =
-        (largest * (right - x)) / size - largest / 2 - px("--side-width") / 2;
-      expect(past, pose.slice(0, pose.indexOf('"'))).toBeLessThanOrEqual(0);
-    }
-  });
-
-  it("sizes his stage without a container query, which restarts his motion on every page", () => {
     expect(rule(".cuso-status")).not.toMatch(/container/);
     expect(css).not.toMatch(/@container stage/);
   });
@@ -810,14 +782,27 @@ describe("Cuso on every page", () => {
     expect(css).toMatch(/a\.cuso-says:focus-visible \{[^}]*outline: 2px solid/);
   });
 
-  it("moves only through his rig, which reduced motion never starts", () => {
-    // A CSS animation on him would run under reduced motion and fight the rig.
-    expect(css).not.toMatch(/\.cuso-(poses|rig|figure)[^{]*\{[^}]*animation/);
+  it("keeps Cuso's stage transitions and hop inside no-reduced-motion", () => {
+    const start = css.indexOf(
+      "@media (prefers-reduced-motion: no-preference) {\n  .cuso-figure-hop[data-hop]",
+    );
+    expect(start).toBeGreaterThan(-1);
+    const reducedVideoStart = css.indexOf(
+      "@media (prefers-reduced-motion: reduce) {\n  .cuso-video",
+    );
+    expect(reducedVideoStart).toBeGreaterThan(-1);
+    const reducedBlock = css.slice(
+      reducedVideoStart,
+      css.indexOf("\n}", reducedVideoStart) + 2,
+    );
+    expect(reducedBlock).toContain(".cuso-video");
+    expect(reducedBlock).toContain(".cuso-video-fallback");
   });
 
-  it("steps back while a sheet or dialog is open", () => {
-    expect(css).toMatch(
-      /\.app:has\(\.sheet-scrim, \[role="dialog"\]\) \.cuso-figure \{[^}]*opacity: 0/,
+  it("stays on his stage while a sheet or dialog is open", () => {
+    // The sheet opens on the far side; hiding him only read as a glitch.
+    expect(css).not.toMatch(
+      /:has\([^)]*\)[^{]*\.cuso-figure \{[^}]*opacity: 0/,
     );
   });
 });

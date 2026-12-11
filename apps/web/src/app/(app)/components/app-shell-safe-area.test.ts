@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  APP_CONTENT_MD_PT_CLASS,
   APP_HEADER_SAFE_AREA_PADDING_CLASS,
   APP_HEADER_SAFE_AREA_UNDERLAY_CLASS,
   APP_MAIN_MOBILE_PT_CLASS,
   APP_MAIN_MOBILE_SCROLL_MT_CLASS,
+  APP_PREPROD_STRIP_STYLE,
   APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
   APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
   APP_SHELL_BELOW_HEADER_MIN_HEIGHT_CLASS,
@@ -33,31 +35,38 @@ describe("app-shell-safe-area", () => {
     expect(APP_HEADER_SAFE_AREA_UNDERLAY_CLASS).toContain("md:hidden");
   });
 
-  it("extends former pt-20 main offset by top safe-area", () => {
+  it("extends former pt-20 main offset by optional strip height and top safe-area", () => {
     expect(APP_MAIN_MOBILE_PT_CLASS).toBe(
-      "pt-[calc(5rem+env(safe-area-inset-top))]",
+      "pt-[calc(5rem+var(--app-strip-height,0px)+env(safe-area-inset-top))]",
     );
   });
 
   it("lands a block scrolled into view below the fixed mobile header", () => {
     // Same clearance as the main's mobile top padding, inset included.
     expect(APP_MAIN_MOBILE_SCROLL_MT_CLASS).toBe(
-      "max-md:scroll-mt-[calc(5rem+env(safe-area-inset-top))]",
+      "max-md:scroll-mt-[calc(5rem+var(--app-strip-height,0px)+env(safe-area-inset-top))]",
     );
   });
 
-  it("subtracts header row + top inset from dvh shells", () => {
+  it("subtracts header row + optional strip + top inset from dvh shells", () => {
     expect(APP_SHELL_BELOW_HEADER_MIN_HEIGHT_CLASS).toBe(
-      "min-h-[calc(100dvh-4rem-env(safe-area-inset-top))]",
+      "min-h-[calc(100dvh-4rem-var(--app-strip-height,0px)-env(safe-area-inset-top))]",
     );
   });
 
   it("uses the same below-header calc for sticky md main heights", () => {
     expect(APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS).toBe(
-      "md:min-h-[calc(100dvh-4rem-env(safe-area-inset-top))]",
+      "md:min-h-[calc(100dvh-4rem-var(--app-strip-height,0px)-env(safe-area-inset-top))]",
     );
     expect(APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS).toBe(
-      "md:max-h-[calc(100dvh-4rem-env(safe-area-inset-top))]",
+      "md:max-h-[calc(100dvh-4rem-var(--app-strip-height,0px)-env(safe-area-inset-top))]",
+    );
+  });
+
+  it("exposes a single Preprod strip height custom property and desktop clearance", () => {
+    expect(APP_PREPROD_STRIP_STYLE).toEqual({ "--app-strip-height": "2.5rem" });
+    expect(APP_CONTENT_MD_PT_CLASS).toBe(
+      "md:pt-[calc(4rem+var(--app-strip-height,0px))]",
     );
   });
 

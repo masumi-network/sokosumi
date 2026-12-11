@@ -26,6 +26,7 @@ const {
   mockPathname,
   mockReplace,
   mockStreamMessages,
+  mockIsStreaming,
   readStoredStreamParentMessageIdMock,
   sendStreamMessage,
   useChatRoomRealtimeMock,
@@ -58,6 +59,7 @@ const {
     mockPathname: vi.fn(() => "/chat/rooms/room-channel"),
     mockReplace: vi.fn(),
     mockStreamMessages: vi.fn((): ChatRoomMessage[] => []),
+    mockIsStreaming: vi.fn((): boolean => false),
     readStoredStreamParentMessageIdMock: vi.fn(
       (_roomId: string): string | null => null,
     ),
@@ -117,6 +119,7 @@ export {
   markThreadReadAction,
   mockHeaderRoomSlotHost,
   mockIsMobileMedia,
+  mockIsStreaming,
   mockPathname,
   mockReplace,
   mockSearch,
@@ -215,7 +218,7 @@ vi.mock("@/app/chat/hooks/use-coworker-direct-room-stream", () => ({
     useCoworkerDirectRoomStreamMock(...args);
     return {
       streamOverlayMessages: mockStreamMessages(),
-      isStreaming: false,
+      isStreaming: mockIsStreaming(),
       activeStreamParentMessageId: null,
       sendStreamMessage,
     };
@@ -407,6 +410,8 @@ export function resetRoomsClientMocks() {
   mockReplace.mockReset();
   mockStreamMessages.mockReset();
   mockStreamMessages.mockReturnValue([]);
+  mockIsStreaming.mockReset();
+  mockIsStreaming.mockReturnValue(false);
   readStoredStreamParentMessageIdMock.mockReset();
   readStoredStreamParentMessageIdMock.mockReturnValue(null);
   sendStreamMessage.mockReset();

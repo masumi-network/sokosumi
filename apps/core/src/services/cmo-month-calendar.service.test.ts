@@ -6,8 +6,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const generateText = vi.hoisted(() => vi.fn());
 const findRepeats = vi.hoisted(() => vi.fn());
+const findUniqueBot = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/db/prisma", () => ({ default: {} }));
+vi.mock("@/lib/db/prisma", () => ({
+  default: { sokoBot: { findUnique: findUniqueBot } },
+}));
 vi.mock("ai", async (actual) => ({
   ...(await actual<typeof import("ai")>()),
   generateText,
@@ -49,13 +52,16 @@ vi.mock("@/services/soko-bot-billing.service", () => ({
   recordSokoBotCheckUsage: vi.fn(async () => ({})),
 }));
 
+import { expectCoreLog } from "@/test/core-log";
 import {
   CMO_MONTH_CALENDAR_ATTEMPTS,
   CMO_MONTH_CALENDAR_MAX_ATTEMPTS,
   CMO_MONTH_CALENDAR_MODEL,
   CMO_MONTH_CALENDAR_RETRY_MS,
   CMO_MONTH_CALENDAR_STALE_MS,
+  CMO_MONTH_CALENDAR_SUPPORTING_MODEL,
   cmoIndustrySeedPool,
+  cmoMonthCalendarChunkModel,
   cmoMonthCalendarDue,
   cmoMonthCalendarOutOfTries,
   cmoMonthCalendarProblems,
@@ -175,6 +181,8 @@ const context = (overrides: Partial<MarketingStrategyPlan> = {}) => ({
 beforeEach(() => {
   generateText.mockReset();
   findRepeats.mockReset();
+  findUniqueBot.mockReset();
+  findUniqueBot.mockResolvedValue(null);
   findRepeats.mockImplementation(async (texts: string[]) => ({
     repeats: texts.map(() => null),
     costUsd: 0,
@@ -194,7 +202,7 @@ describe("writeCmoMonthCalendar", () => {
     expect(
       generateText.mock.calls.every(
         ([call]) =>
-          JSON.stringify(call.model).includes("gpt-6.2-sol") ||
+          JSON.stringify(call.model).includes(CMO_MONTH_CALENDAR_MODEL) ||
           call.model === CMO_MONTH_CALENDAR_MODEL,
       ),
     ).toBe(true);
@@ -735,9 +743,9 @@ describe("the brief", () => {
       proof: [],
       industry: [],
     });
-    expect(system).toContain("NEVER put internal research item ids");
-    expect(system).toContain("contrarian =");
-    expect(system).toContain("trend_adapted =");
+    expect(system).toContain("NEVER put internal research ids");
+    expect(system).toContain("contrarian (");
+    expect(system).toContain("trend_adapted (");
 
     const angledSlot = slot("m-x-20261209-1", {
       angle: "trend_adapted",
@@ -781,5 +789,229 @@ describe("the brief", () => {
         `writtenSchema.posts[].${key} must not be optional (OpenAI strict JSON Schema requires every key in required[])`,
       ).toBe(false);
     }
+  });
+
+  it("routes primary channel chunks to gpt-6.2-sol and supporting/syndicated chunks to gpt-6-luna", async () => {
+    const multiPlan = plan({
+      channels: [
+        {
+          channel: "linkedin",
+          cadence: "Daily",
+          why: "Primary",
+          role: "primary",
+        },
+        {
+          channel: "youtube",
+          cadence: "Daily",
+          why: "Supporting",
+          role: "supporting",
+        },
+        {
+          channel: "facebook",
+          cadence: "Daily",
+          why: "Syndicated",
+          role: "syndicated",
+        },
+      ],
+    });
+    expect(
+      cmoMonthCalendarChunkModel(multiPlan, [{ channel: "linkedin" }]),
+    ).toBe(CMO_MONTH_CALENDAR_MODEL);
+    expect(
+      cmoMonthCalendarChunkModel(multiPlan, [{ channel: "YouTube" }]),
+    ).toBe(CMO_MONTH_CALENDAR_SUPPORTING_MODEL);
+    expect(
+      cmoMonthCalendarChunkModel(multiPlan, [{ channel: "facebook" }]),
+    ).toBe(CMO_MONTH_CALENDAR_SUPPORTING_MODEL);
+
+    answerEvery();
+    await writeCmoMonthCalendar({
+      ...context(),
+      plan: multiPlan,
+    });
+    const modelsUsed = new Set(
+      generateText.mock.calls.map(([call]) =>
+        typeof call.model === "string"
+          ? call.model
+          : JSON.stringify(call.model),
+      ),
+    );
+    expect(
+      [...modelsUsed].some((m) => m.includes(CMO_MONTH_CALENDAR_MODEL)),
+    ).toBe(true);
+    expect(
+      [...modelsUsed].some((m) =>
+        m.includes(CMO_MONTH_CALENDAR_SUPPORTING_MODEL),
+      ),
+    ).toBe(true);
+  });
+
+  it("skips optional repair and spread rounds when wall-clock deadline is reached so written entries persist", async () => {
+    answerEvery();
+    findRepeats.mockResolvedValue({
+      repeats: [null, 0],
+      costUsd: 0,
+    });
+    const spreadPoints = vi.fn();
+    const result = await writeCmoMonthCalendar({
+      ...context(),
+      deadlineMs: -1,
+      spreadPoints,
+    });
+    expect(result.entries).toHaveLength(5 * 4 - 1);
+    expect(result.missing).toBe(0);
+    expect(findRepeats).not.toHaveBeenCalled();
+    expect(spreadPoints).not.toHaveBeenCalled();
+  });
+
+  it("wires Story Bank themes deduplicated into Pass B chunk prompts, strips leaked theme-N ids without eating S3, keeps legacy system prompt unchanged, and gates by version", async () => {
+    // Legacy system prompt stays byte-for-byte unchanged when no themes are assigned.
+    const legacySystem = cmoMonthCalendarSystem({
+      businessName: "NMKR",
+      websiteUrl: "https://nmkr.io",
+      plan: plan(),
+      brain: null,
+      proof: [],
+      industry: [],
+    });
+    expect(legacySystem).toContain("product facts come only from Brand Brain.");
+    expect(legacySystem).not.toContain("assigned story theme");
+
+    answerEvery();
+    const storyBank = vi.fn(async () => ({
+      bank: {
+        createdAt: "2026-12-01T00:00:00.000Z",
+        rejectedTrivia: ["UTM casing"],
+        bigIdeas: [
+          {
+            id: "theme-1",
+            pillar: "Launch planning",
+            approach: "educational" as const,
+            week1Only: false,
+            headline: "Mint-day congestion kills unprepared launches",
+            coreStance: "Simulate queue traffic before opening public mint",
+            groundedFacts: ["Allowlists cut bot traffic on drop day"],
+            sitePaths: ["/features"],
+            sourceIds: ["i3"],
+            subAngles: [
+              "Why public queues break first",
+              "Allowlist sizing math",
+              "Drop-day checklist teardown",
+            ],
+          },
+          {
+            id: "theme-2",
+            pillar: "Fees and costs",
+            approach: "promotional" as const,
+            week1Only: false,
+            headline: "Start free on NMKR Studio before paying mint fees",
+            coreStance: "Test your full mint pipeline free before launch day",
+            groundedFacts: [
+              "NMKR Studio offers a free account to test launches",
+            ],
+            sitePaths: ["/pricing"],
+            sourceIds: [],
+            subAngles: [
+              "Walk through free sandbox launch",
+              "Compare upfront SaaS vs pay-per-mint",
+            ],
+          },
+        ],
+        slotAssignments: {},
+        costUsd: 0.015,
+        cached: false,
+      },
+      costUsd: 0.015,
+    }));
+
+    const result = await writeCmoMonthCalendar({
+      ...context(),
+      storyBank,
+    });
+
+    expect(storyBank).toHaveBeenCalledTimes(1);
+    expect(result.storyBank).toMatchObject({
+      ideas: 2,
+      week1Only: 0,
+      cached: false,
+    });
+    expect(result.storyBank?.assigned).toBeGreaterThan(0);
+    expect(result.costUsd).toBeGreaterThan(0.015);
+    const prompts = generateText.mock.calls.map(([call]) =>
+      String(call.prompt),
+    );
+    expect(
+      prompts.some((prompt) =>
+        prompt.includes("Assigned story themes for this chunk"),
+      ),
+    ).toBe(true);
+    expect(
+      prompts.some((prompt) => prompt.includes("· Theme theme-1 (sub-angle:")),
+    ).toBe(true);
+    // System prompt stays identical across every chunk (no Pass B system bloat).
+    expect(
+      new Set(generateText.mock.calls.map(([call]) => call.system)).size,
+    ).toBe(1);
+    expect(String(generateText.mock.calls[0]?.[0]?.system)).toContain(
+      "assigned story themes, or site pages",
+    );
+    expect(
+      result.entries.some((entry) => entry.sourceIds?.includes("i3")),
+    ).toBe(true);
+
+    // Leaked theme-N IDs are stripped cleanly while real product names like AWS S3 stay intact!
+    const cleaned = cmoSlotEntry(
+      slot("m-1"),
+      {
+        id: "m-1",
+        title: "Theme theme-1: Move NFT metadata off AWS S3 (theme-1)",
+        brief: "Based on theme-1, pin artwork off AWS S3 before mint.",
+        why: "Serves Launch planning (theme-1)",
+        claim: "theme-1 proves AWS S3 buckets break permanent drops.",
+        story: null,
+        sourceIds: [],
+      },
+      {
+        idea: {
+          id: "theme-1",
+          pillar: "Launch planning",
+          approach: "educational",
+          week1Only: false,
+          headline: "Mint-day congestion",
+          coreStance: "Simulate queue traffic",
+          groundedFacts: [],
+          sitePaths: [],
+          sourceIds: ["i3"],
+          subAngles: ["Why public queues break first"],
+        },
+        subAngleIndex: 0,
+        subAngle: "Why public queues break first",
+      },
+    );
+    expect(cleaned?.title).not.toMatch(/theme-1/i);
+    expect(cleaned?.brief).not.toMatch(/theme-1/i);
+    expect(cleaned?.why).not.toMatch(/theme-1/i);
+    expect(cleaned?.claim).not.toMatch(/theme-1/i);
+    expect(cleaned?.title).toContain("AWS S3");
+    expect(cleaned?.brief).toContain("AWS S3");
+    expect(cleaned?.sourceIds).toEqual(["i3"]);
+
+    // Version gating: cmo-v31 skips Pass A (only 4 chunk calls), cmo-v32 attempts Pass A (+2 track calls).
+    generateText.mockReset();
+    answerEvery();
+    findUniqueBot.mockResolvedValue({ versionId: "cmo-v31" });
+    await writeCmoMonthCalendar(context());
+    expect(generateText).toHaveBeenCalledTimes(4);
+
+    generateText.mockReset();
+    answerEvery();
+    findUniqueBot.mockResolvedValue({ versionId: "cmo-v32" });
+    expectCoreLog(
+      "warn",
+      "Story bank synthesis failed; falling back to direct calendar planning",
+    );
+    await writeCmoMonthCalendar(context());
+    // 2 Pass A tracks (fail-open because answerEvery returns { posts: [] }) + 4 Pass B chunks.
+    expect(generateText).toHaveBeenCalledTimes(6);
   });
 });

@@ -45,6 +45,7 @@
     "soko-bot:tool-smoke": "tsx --env-file=.env scripts/soko-bot-tool-smoke.mts",
     "soko-bot:trace": "tsx --env-file=.env scripts/soko-bot-trace.mts",
     "cmo:lab": "tsx --env-file=.env scripts/cmo-lab.mts",
+    "cmo:workbench": "tsx --env-file=.env scripts/cmo-workbench.mts",
     "reference-library": "tsx --env-file=.env scripts/reference-library.mts",
     "seo:backfill-rank-points": "tsx --env-file=.env scripts/backfill-seo-rank-points.mts",
     "test:record-baseline": "tsx scripts/record-parity-baseline.mts"
@@ -104,7 +105,7 @@
     "puppeteer-core": "25.19.0",
     "resend": "6.40.1",
     "resumable-stream": "2.2.13",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "slugify": "1.6.9",
     "stripe": "23.2.0",
     "uuid": "14.0.3",

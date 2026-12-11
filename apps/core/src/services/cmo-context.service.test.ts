@@ -115,6 +115,7 @@ vi.mock("@/config/env", async (importOriginal) =>
 import {
   CMO_CONTEXT_BUDGET_BYTES,
   fitCmoMarketingContext,
+  fullCmoMarketingContext,
   loadCmoMarketingContext,
 } from "./cmo-context.service";
 
@@ -881,5 +882,150 @@ describe("fitCmoMarketingContext", () => {
     expect(fitted.brandBrain.questions).toBeUndefined();
     expect(fitted.brandBrain.marketingToday).toBeDefined();
     expect(fitted.brandBrain.profile.buyers).toEqual({ headline: "Teams" });
+  });
+
+  it("omits Core-only applyLog and monthWriter in fullCmoMarketingContext so large undo logs never blow the packet budget", () => {
+    const built = fullCmoMarketingContext(
+      {
+        cuso: {
+          sokoBotId: "bot-1",
+          projectId: "project-1",
+          workspaceId: "ws-1",
+          businessName: "NMKR",
+          websiteUrl: "https://nmkr.io",
+          brandBrain: null,
+          brandBrainUpdatedAt: null,
+          brandBrainConfirmedAt: null,
+          createdAt: now,
+        },
+        versionId: null,
+        strategyVersion: null,
+        strategy: {
+          month: "2026-12",
+          summary: "Main strategy",
+          goals: ["Grow signups"],
+          pillars: [],
+          channels: [],
+          calendar: [],
+          previews: [],
+          changes: [],
+          patched: [],
+          alternatives: [],
+          beforeAfter: [],
+          improvements: [],
+          mix: [],
+          campaigns: [],
+          funnel: [],
+          questions: [],
+          leftOut: [],
+          proposals: [],
+          journey: [],
+          weeks: [],
+          openQuestions: [],
+          monthWriter: { state: "written", attempts: 2, costUsd: 1.5 },
+          applyLog: {
+            baseVersionId: "v-1",
+            baseUpdatedAt: "2026-12-09T00:00:00Z",
+            state: "applied",
+            startedAt: "2026-12-09T00:00:00Z",
+            updatedAt: "2026-12-09T00:05:00Z",
+            ops: Array.from({ length: 50 }, (_, i) => ({
+              opId: `op-${i}`,
+              entryId: `entry-${i}`,
+              kind: "cancel" as const,
+              state: "done" as const,
+              postId: `post-${i}`,
+              prior: {
+                status: "SCHEDULED",
+                scheduledAt: "2026-12-10T07:00:00Z",
+                text: "x".repeat(4_000),
+                planning: null,
+                socialConnectionId: "conn-1",
+                revision: 1,
+              },
+            })),
+          },
+        },
+        brandBrain: null,
+        project: null,
+        designMd: null,
+        brandPictures: [],
+        reports: [],
+        competitorMoves: [],
+        channels: [],
+        existingAccounts: [],
+        subscriptionActive: true,
+        sitePages: null,
+        industry: null,
+      },
+      now,
+    ) as { strategy: Record<string, unknown> };
+
+    expect(built.strategy.applyLog).toBeUndefined();
+    expect(built.strategy.monthWriter).toBeUndefined();
+    expect(Buffer.byteLength(JSON.stringify(built))).toBeLessThan(10_000);
+  });
+
+  it("strips applyLog and monthWriter before other fields when passed directly to fitCmoMarketingContext", () => {
+    const raw = {
+      brandBrain: { summary: "A shop", profile: {} },
+      strategy: {
+        summary: "Plan",
+        monthWriter: { state: "written", attempts: 1 },
+        applyLog: { ops: Array.from({ length: 10 }, () => "x".repeat(5_000)) },
+        calendar: [entry("soon", "2026-11-02")],
+      },
+    };
+    const fitted = fitCmoMarketingContext(raw, now, 3_000) as {
+      strategy: {
+        applyLog?: unknown;
+        monthWriter?: unknown;
+        calendar?: unknown[];
+        storedNotShown?: string[];
+      };
+    };
+    expect(fitted.strategy.applyLog).toBeUndefined();
+    expect(fitted.strategy.monthWriter).toBeUndefined();
+    expect(fitted.strategy.calendar).toHaveLength(1);
+    expect(fitted.strategy.storedNotShown).toBeUndefined();
+    expect(Buffer.byteLength(JSON.stringify(fitted))).toBeLessThanOrEqual(
+      3_000,
+    );
+  });
+
+  it("sheds secondary top-level sections as last resort when a context still exceeds budget without calendar", () => {
+    expectCoreLog(
+      "warn",
+      "CMO marketing context required last-resort shedding to fit",
+    );
+    const oversized = {
+      brandBrain: { summary: "A shop", profile: {} },
+      brandPictures: Array.from({ length: 200 }, (_, i) => ({
+        fileId: `file-${i}`,
+        alt: "a".repeat(80),
+      })),
+      recentUpdates: [{ text: "u".repeat(10_000) }],
+      sitePages: {
+        complete: true,
+        pages: Array.from({ length: 10 }, () => "p".repeat(1_000)),
+      },
+      strategy: {
+        summary: "Plan",
+        calendar: [entry("soon", "2026-11-02")],
+      },
+    };
+    const fitted = fitCmoMarketingContext(oversized, now, 1_000) as Record<
+      string,
+      unknown
+    >;
+    expect(Buffer.byteLength(JSON.stringify(fitted))).toBeLessThanOrEqual(
+      1_000,
+    );
+    expect(fitted.brandPictures).toBeUndefined();
+    expect(fitted.recentUpdates).toBeUndefined();
+    expect(fitted.sitePages).toBeUndefined();
+    expect(fitted.storedNotShown).toEqual(
+      expect.arrayContaining(["brandPictures", "recentUpdates", "sitePages"]),
+    );
   });
 });

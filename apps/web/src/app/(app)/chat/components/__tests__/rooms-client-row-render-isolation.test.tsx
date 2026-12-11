@@ -4,6 +4,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { type ReactNode, type Ref, useImperativeHandle } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoomComposerHandle } from "@/app/chat/components/room-composer";
+import type { ThreadPanel } from "@/app/chat/components/thread-panel";
 import { clearMembershipVisibleRoomsSnapshot } from "@/components/chat/membership-visible-rooms-store";
 import { clearRoomReadOverlays } from "@/components/chat/room-read-overlay";
 import { chatRoomMessageEventDataSchema } from "@/lib/ably/schema";
@@ -11,6 +12,7 @@ import { RoomsClient } from "../rooms-client";
 import {
   deleteRoomMessageAction,
   editRoomMessageAction,
+  listThreadMessagesAction,
   pinRoomMessageAction,
   removeRoomMessageUnfurlAction,
   renderWithQueryClient,
@@ -152,17 +154,31 @@ vi.mock("../room-message-row", async () => {
 vi.mock("../thread-panel", () => ({
   ThreadPanel: ({
     parentMessage,
+    replies,
     editSession,
     onStartEdit,
-  }: {
-    parentMessage: ChatRoomMessage;
-    editSession?: { messageId: string } | null;
-    onStartEdit?: (message: ChatRoomMessage) => void;
-  }) => (
+    onSaveEdit,
+  }: React.ComponentProps<typeof ThreadPanel>) => (
     <div data-testid="thread-panel" data-editing={editSession?.messageId ?? ""}>
       <button type="button" onClick={() => onStartEdit?.(parentMessage)}>
         Edit thread parent
       </button>
+      {replies.map((reply) => (
+        <div key={reply.id}>
+          {reply.content}
+          <button type="button" onClick={() => onStartEdit?.(reply)}>
+            Edit reply
+          </button>
+          {editSession?.messageId === reply.id ? (
+            <button
+              type="button"
+              onClick={() => onSaveEdit?.("New reply text")}
+            >
+              Save reply
+            </button>
+          ) : null}
+        </div>
+      ))}
     </div>
   ),
 }));
@@ -390,6 +406,43 @@ describe("RoomsClient transcript row render isolation", () => {
     });
     expect(row()?.getAttribute("data-editing")).toBe("false");
     expect(thread().getAttribute("data-editing")).toBe("m2");
+  });
+
+  it("restores a reply in the open thread when its edit is refused", async () => {
+    listThreadMessagesAction.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        messages: [{ ...message("reply", 4), parentMessageId: "m2" }],
+        nextCursor: null,
+      },
+    });
+    const edit =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof editRoomMessageAction>>
+      >();
+    editRoomMessageAction.mockReturnValueOnce(edit.promise);
+    await mountRoom();
+
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Thread m2" })),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Edit reply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save reply" }));
+    expect(screen.getByText("New reply text")).toBeTruthy();
+    expect(editRoomMessageAction).toHaveBeenCalledWith(
+      "room-channel",
+      "reply",
+      "New reply text",
+    );
+
+    await act(async () => edit.reject(new Error("down")));
+
+    expect(screen.getByText("body reply")).toBeTruthy();
+    expect(screen.queryByText("New reply text")).toBeNull();
+    expect(toast.error).toHaveBeenCalledWith(
+      "Edit.saveError",
+      expect.objectContaining({ description: "Edit.restored" }),
+    );
   });
 
   it("re-renders only the edited row while its draft changes", async () => {

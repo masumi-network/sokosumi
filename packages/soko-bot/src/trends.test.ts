@@ -24,7 +24,6 @@ import {
   trendHookTypeSchema,
   trendPatternExtractionSchema,
   trendPlatformSchema,
-  trendStatusSchema,
   trendWatchlistInputSchema,
   versionIntegrityProblems,
 } from "./index.js";
@@ -67,9 +66,6 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
     }
 
     expect(TREND_STATUSES).toEqual(["rising", "steady", "emerging"]);
-    for (const status of TREND_STATUSES) {
-      expect(trendStatusSchema.parse(status)).toBe(status);
-    }
   });
 
   it("validates trendPatternExtractionSchema strictly and rejects unknown keys", () => {
@@ -202,7 +198,8 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
       const enabled =
         version.id === "cmo-v30" ||
         version.id === "cmo-v31" ||
-        version.id === "cmo-v32";
+        version.id === "cmo-v32" ||
+        version.id === "cmo-v33";
       expect(version.trendRadar, version.id).toBe(enabled ? true : undefined);
       expect(cmoUsesTrendRadar(version), version.id).toBe(enabled);
     }

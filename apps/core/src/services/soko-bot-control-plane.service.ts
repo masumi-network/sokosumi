@@ -201,6 +201,7 @@ import {
   isSystemTurnRoute,
   matchesReservedTurnMessage,
   PERSON_SCHEDULE_CAPABILITIES,
+  presetRouteAllows,
   withOwnScheduleTools,
 } from "@/lib/soko-bot/system-routes";
 import { chooseTurnModel } from "@/lib/soko-bot/turn-model";
@@ -875,6 +876,8 @@ function outOfCreditsNotice(
   if (
     !(error instanceof SokoBotBillingAccessError) ||
     error.reason === "cmo_paused" ||
+    // Not out of credits: the limit frees up within 24 hours.
+    error.reason === "daily_cap" ||
     source === "CHAT"
   )
     return undefined;
@@ -3676,6 +3679,7 @@ export class SokoBotControlPlane {
     const isLabRun = clientTurnId.startsWith("lab:");
     const unpromptedWork =
       !isLabRun &&
+      !input.personStarted &&
       (input.chat?.askedByBot === true ||
         input.source === "SCHEDULE" ||
         input.source === "EVENT" ||
@@ -3737,10 +3741,11 @@ export class SokoBotControlPlane {
     ).filter(
       (capability) =>
         !input.presetRoute ||
-        input.presetRoute.sandbox === true ||
-        !(SOKO_BOT_SANDBOX_CAPABILITIES as readonly string[]).includes(
-          capability,
-        ),
+        ((input.presetRoute.sandbox === true ||
+          !(SOKO_BOT_SANDBOX_CAPABILITIES as readonly string[]).includes(
+            capability,
+          )) &&
+          presetRouteAllows(input.presetRoute, capability)),
     );
     // Core keeps a planLoop version's plan and shows it to every turn of the
     // request, so each of them can update it, with or without a sandbox.

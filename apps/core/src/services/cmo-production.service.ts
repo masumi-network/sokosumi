@@ -1,4 +1,8 @@
-import type { MarketingStrategy, SokoBotTurnStatus } from "@sokosumi/database";
+import type {
+  MarketingStrategy,
+  SocialPostStatus,
+  SokoBotTurnStatus,
+} from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   type BrandBrain,
@@ -22,6 +26,7 @@ import {
   isCmoOwnerConfirmedChannel,
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
+import pLimit from "p-limit";
 import { jsonInput } from "@/helpers/prisma-json";
 import { toLocalDateKey } from "@/helpers/task-schedule";
 import { databaseNow } from "@/lib/db/database-now";
@@ -152,6 +157,8 @@ const RUN_ACTIVE = new Set<SokoBotTurnStatus>([
 /** A Social post of the approved version: its entry and its media files. */
 export type CmoPiece = CmoCalendarEntry & {
   media: readonly string[];
+  /** Raw SocialPost status when backed by a Social post row. */
+  socialPostStatus?: SocialPostStatus;
   videoSettings?: CmoVideoSettings;
 };
 
@@ -200,6 +207,9 @@ export function cmoPieceReady(
   return (
     !connected.has(piece.channel) ||
     piece.status === "scheduled" ||
+    piece.socialPostStatus === "NEEDS_APPROVAL" ||
+    piece.socialPostStatus === "FAILED" ||
+    piece.socialPostStatus === "MISSED" ||
     isCmoOwnerConfirmedChannel(piece.channel)
   );
 }
@@ -274,6 +284,7 @@ export function cmoProductionPieces(
   return [
     ...posts.map((post) => ({
       ...post.entry,
+      ...(post.status ? { socialPostStatus: post.status } : {}),
       ...(videoSettings ? { videoSettings } : {}),
       media: post.media.map((file) => file.pathname),
     })),
@@ -785,11 +796,13 @@ async function cmoBotVersionFlags(sokoBotId: string) {
     where: { id: sokoBotId },
     select: { versionId: true },
   });
-  const { skills } = getSokoBotVersion(bot?.versionId);
+  const versionId = bot?.versionId ?? null;
+  const { skills } = getSokoBotVersion(versionId);
   return {
+    versionId,
     coreWrites: cmoWritesMonthAtOnce(skills),
     skillsById: cmoCompactProduction(skills),
-    picksPictures: cmoPicksPictures(bot?.versionId),
+    picksPictures: cmoPicksPictures(versionId),
   };
 }
 
@@ -913,6 +926,9 @@ export function cmoPieceNeedsProductionRun(
     !cmoPieceNeedsMedia(piece) &&
     context.connected.has(piece.channel) &&
     piece.status !== "scheduled" &&
+    piece.socialPostStatus !== "NEEDS_APPROVAL" &&
+    piece.socialPostStatus !== "FAILED" &&
+    piece.socialPostStatus !== "MISSED" &&
     !isCmoOwnerConfirmedChannel(piece.channel)
   ) {
     return true;
@@ -949,6 +965,9 @@ async function startProductionRun(
     clientTurnId,
     message,
     source: "EVENT",
+    // Paid, owner-approved month production must never be blocked by the
+    // unprompted proactive daily-turn cap or proactive pause switch.
+    personStarted: true,
     presetRoute: {
       route: "MANAGE_WORK",
       writeScope: "WORK",
@@ -1061,21 +1080,59 @@ function productionRuns(
   });
 }
 
-/** Pieces ready when a run started: the ready count before any chunk suffix. */
-function readyAtStart(run: ProductionRun): number | null {
+/** Progress counts recorded at the start of a production run. */
+interface RunProgress {
+  ready: number | null;
+  written: number | null;
+}
+
+/** Progress suffix appended to a production run's `clientTurnId`. */
+function runProgressSuffix(ready: number, written: number): string {
+  return `${ready}w${written}`;
+}
+
+/**
+ * Pieces ready (and written, when recorded) when a run started: handles
+ * `<ready>w<written>`, legacy `<ready>`, and chunked `:review:<ready>[:<chunk>]`.
+ */
+function progressAtStart(run: ProductionRun): RunProgress | null {
   const reviewMatch = /:review:(\d+)(?::\d+)?$/.exec(run.clientTurnId);
   if (reviewMatch) {
     const ready = Number(reviewMatch[1]);
-    return Number.isInteger(ready) ? ready : null;
+    return Number.isInteger(ready) ? { ready, written: null } : null;
   }
-  const ready = Number(run.clientTurnId.split(":").at(-1));
-  return Number.isInteger(ready) ? ready : null;
+  const tail = run.clientTurnId.split(":").at(-1) ?? "";
+  const combined = /^(\d+)w(\d+)$/.exec(tail);
+  if (combined) {
+    const ready = Number(combined[1]);
+    const written = Number(combined[2]);
+    return Number.isInteger(ready) && Number.isInteger(written)
+      ? { ready, written }
+      : null;
+  }
+  if (/^\d+$/.test(tail)) {
+    const ready = Number(tail);
+    return Number.isInteger(ready) ? { ready, written: null } : null;
+  }
+  return null;
 }
 
-/** Whether more pieces were ready when the run ended than when it started. */
-function madeProgress(run: ProductionRun, readyAfter: number | null): boolean {
-  const before = readyAtStart(run);
-  return before !== null && readyAfter !== null && readyAfter > before;
+/**
+ * Whether more pieces were ready or written when the run ended than when it
+ * started. Tracking `written` alongside `ready` prevents visual-only batches
+ * (whose media renders asynchronously after the turn ends) from tripping the
+ * three-hour stall backoff.
+ */
+function madeProgress(run: ProductionRun, after: RunProgress | null): boolean {
+  const before = progressAtStart(run);
+  if (!before || !after) return false;
+  const readyGrew =
+    before.ready !== null && after.ready !== null && after.ready > before.ready;
+  const writtenGrew =
+    before.written !== null &&
+    after.written !== null &&
+    after.written > before.written;
+  return readyGrew || writtenGrew;
 }
 
 interface ProductionRead {
@@ -1394,6 +1451,11 @@ export async function readCmoProduction(
         ).length,
       }
     : null;
+  const steps = cmoProductionSteps(pieces);
+  const currentProgress: RunProgress = {
+    ready: ready.size,
+    written: steps.written,
+  };
   /** When a stopped month's next run starts. */
   let retryAt: string | null = null;
   let writerFailed = false;
@@ -1407,7 +1469,7 @@ export async function readCmoProduction(
       state,
       ready: ready.size,
       total: pieces.length,
-      ...cmoProductionSteps(pieces),
+      ...steps,
       finishedAt:
         state === "ready"
           ? (runs
@@ -1458,18 +1520,19 @@ export async function readCmoProduction(
       runsNow.getTime() - run.createdAt.getTime() < DAY_MS &&
       !madeProgress(
         run,
-        index === 0 ? ready.size : readyAtStart(runs[index - 1]!),
+        index === 0 ? currentProgress : progressAtStart(runs[index - 1]!),
       ),
   );
-  // The last run finished without making a single piece ready (images
-  // refused, a tool down): Core waits a few hours and tries again, not a
-  // day. A run that crashed (a model or network error) is tried at once.
+  // The last run finished without making a single piece ready or writing any
+  // new piece (images refused, a tool down): Core waits a few hours and tries
+  // again, not a day. A run that crashed (a model or network error) is tried
+  // at once.
   const last = runs[0];
-  const lastReady = last ? readyAtStart(last) : null;
+  const lastStart = last ? progressAtStart(last) : null;
   const stalled =
     last?.status === "COMPLETED" &&
-    lastReady !== null &&
-    ready.size <= lastReady;
+    lastStart !== null &&
+    !madeProgress(last, currentProgress);
   const capped = idle.length >= CMO_PRODUCTION_RUNS_PER_DAY;
   const ended = last?.completedAt ?? last?.createdAt ?? approvedAt;
   // Four runs that made nothing, or one that ended without making anything:
@@ -1578,16 +1641,19 @@ export async function advanceCmoProduction(
     });
   }
   if (!strategy || !approvedAt || working) return current;
-  let scopedRunPending = scopedPending;
-  if (options.onlyIfPending || scopeIds) {
+  const filterPendingForRun = async () => {
     const schedulesEveryPost = (await loadVersionFlags()).coreWrites;
-    scopedRunPending = scopedPending.filter((piece) =>
+    return scopedPending.filter((piece) =>
       cmoPieceNeedsProductionRun(piece, {
         connected,
         failedMedia,
         schedulesEveryPost,
       }),
     );
+  };
+  let scopedRunPending = scopedPending;
+  if (options.onlyIfPending || scopeIds) {
+    scopedRunPending = await filterPendingForRun();
     if (scopedRunPending.length === 0) return current;
   }
   const turnSnapshot: CmoProductionTurnSnapshot | undefined =
@@ -1615,9 +1681,11 @@ export async function advanceCmoProduction(
             readCmoIndustry(cuso.projectId).catch(() => null),
           ])
         : [null, null];
+    const reviewVersionId = (await loadVersionFlags()).versionId;
     await advanceCmoMonthReview({
       sokoBotId: cuso.sokoBotId,
       projectId: cuso.projectId,
+      versionId: reviewVersionId,
       businessName: cuso.businessName,
       version,
       strategy,
@@ -1627,6 +1695,9 @@ export async function advanceCmoProduction(
           ? cmoBrandFacts(brain, strategy.offer, {
               sitePages: site?.pages,
               industry: industry?.items,
+              citedIndustryIds: new Set(
+                strategy.calendar.flatMap((entry) => entry.sourceIds ?? []),
+              ),
             })
           : cmoBrandFacts(brain, strategy.offer)
         : null,
@@ -1647,6 +1718,10 @@ export async function advanceCmoProduction(
   }
   if (current.state !== "starting" && current.state !== "blocked")
     return current;
+  if (!options.onlyIfPending && !scopeIds) {
+    scopedRunPending = await filterPendingForRun();
+  }
+  if (scopedRunPending.length === 0) return current;
   const attempt = runs.length + 1;
   const runId = `${approvalRunPrefix(cuso.sokoBotId, approvedAt)}${attempt}:`;
   // A run's end and the sync both move production on. NMKR's test copy,
@@ -1678,7 +1753,7 @@ export async function advanceCmoProduction(
     startProductionRun(
       cuso,
       message,
-      `${runId}${current.ready}`,
+      `${runId}${runProgressSuffix(current.ready, current.written)}`,
       undefined,
       turnSnapshot,
     ),
@@ -1688,7 +1763,7 @@ export async function advanceCmoProduction(
       { operation: "cmo_production", sokoBot: { id: cuso.sokoBotId } },
       {
         message: "A CMO month stopped and Core restarted it",
-        why: `The last run made nothing ready; after waiting Core started run ${attempt} with ${current.total - current.ready} of ${current.total} pieces missing`,
+        why: `The last run made nothing ready or written; after waiting Core started run ${attempt} with ${current.total - current.ready} of ${current.total} pieces missing`,
         fix: "Read this Cuso's production turns and project_image_job rows for the approved version: a run that ends without making pieces, or pictures that keep failing their check.",
       },
       {
@@ -1812,10 +1887,25 @@ async function alertCmoMonthBelowFloor(
 }
 
 /**
+ * How many runs start at once on an instance. Each start holds its lock's
+ * connection while `start` takes more from the same pool of ten: ten starts
+ * side by side would each wait for an eleventh connection.
+ */
+const productionStarts = pLimit(3);
+
+/**
  * Starts the run unless this attempt already has one, holding a lock per
  * Cuso so two callers cannot both start it.
  */
 async function onlyOnce(
+  sokoBotId: string,
+  attemptPrefix: string,
+  start: () => Promise<string>,
+): Promise<boolean> {
+  return productionStarts(() => startOnlyOnce(sokoBotId, attemptPrefix, start));
+}
+
+function startOnlyOnce(
   sokoBotId: string,
   attemptPrefix: string,
   start: () => Promise<string>,
@@ -1846,34 +1936,180 @@ async function onlyOnce(
   );
 }
 
-/** Starts production in the background; the caller's request does not wait. */
-export function kickCmoProduction(
+/**
+ * Core's `maxDuration` (`apps/core/vercel.json`): Vercel kills an invocation
+ * there, so a pass that started this long ago has exited with it.
+ */
+const INVOCATION_LIMIT_MS = 300_000;
+
+interface KickedPass {
+  /** Settles when the pass has exited. */
+  done: Promise<void>;
+  /** Settles `INVOCATION_LIMIT_MS` after the pass started. */
+  stale: Promise<void>;
+}
+
+const lastCmoPass = new Map<string, KickedPass>();
+
+/** Returns the pass's own result, even if its predecessor failed. */
+function serializeCmoPass(
+  sokoBotId: string,
+  work: () => Promise<void>,
+): Promise<void> {
+  const previous = lastCmoPass.get(sokoBotId);
+  let staleTimer: ReturnType<typeof setTimeout> | undefined;
+  let becameStale!: () => void;
+  const stale = new Promise<void>((resolve) => {
+    becameStale = resolve;
+  });
+  const done = (
+    previous
+      ? Promise.race([previous.done, previous.stale]).catch(() => undefined)
+      : Promise.resolve()
+  )
+    .then(() => {
+      staleTimer = setTimeout(becameStale, INVOCATION_LIMIT_MS);
+      staleTimer.unref();
+      return work();
+    })
+    .finally(() => {
+      clearTimeout(staleTimer);
+      if (lastCmoPass.get(sokoBotId) === pass) lastCmoPass.delete(sokoBotId);
+    });
+  const pass = { done, stale };
+  lastCmoPass.set(sokoBotId, pass);
+  return done;
+}
+
+type OwedEntry = { key: string; cursorId: string };
+
+function owedPrefix(sokoBotId: string): string {
+  return `cmo-production-scope:${sokoBotId}:`;
+}
+
+const waitingKicks = new Map<
+  string,
+  { entries: OwedEntry[]; done: Promise<void> }
+>();
+
+async function acknowledgeCmoEntries(entries: OwedEntry[]): Promise<void> {
+  if (entries.length)
+    await prisma.syncMetadata.deleteMany({
+      where: { key: { in: entries.map(({ key }) => key) } },
+    });
+}
+
+/**
+ * Starts production in the background; the caller's request does not wait.
+ *
+ * One pass per Cuso at a time on this instance. Every settled image and month
+ * tool call kicks a pass, and each pass edits the same Social posts under the
+ * Calendar lock: side by side, the passes of one burst hold the whole pool
+ * while they wait for that lock. A pass starts when the one before it has
+ * exited, or when that one is older than any invocation.
+ *
+ * A kick joins the waiting pass of its kind (all entries or scoped, pending
+ * only or not) instead of adding one: a scoped kick adds its entries to it,
+ * and every kick's invocation waits for the pass that covers it. Only a
+ * scoped pass makes entries of a channel that is not connected, so scoped
+ * entries stay owed until a pass with them finishes; `retryOwedCmoScopes`
+ * runs the ones whose invocations are gone.
+ */
+export async function kickCmoProduction(
   sokoBotId: string,
   options?: AdvanceCmoProductionOptions,
-): void {
-  waitUntil(
-    runAsBackgroundWork(() =>
-      findCusoForBot(sokoBotId)
-        .then((cuso) =>
-          cuso ? advanceCmoProduction(cuso, undefined, options) : null,
-        )
-        .catch((error: unknown) => {
-          // Production errors can quote the plan or a prompt: name and code.
-          emitCoreWarning(
-            {
-              operation: "cmo_production",
-              sokoBot: { id: sokoBotId },
-              failure: messageSafeErrorFields(error),
-            },
-            {
-              message: "CMO production did not start",
-              why: "Advancing production threw",
-              fix: "The next CMO production sync, every 10 minutes, tries again. If it repeats, look up the error name and code under failure.",
-            },
-          );
-        }),
-    ),
+): Promise<void> {
+  const onlyIfPending = options?.onlyIfPending ?? false;
+  const scoped = options?.onlyForEntryIds;
+  const kind = `${owedPrefix(sokoBotId)}${onlyIfPending}:`;
+  const key = `${kind}${scoped ? "scoped" : "all"}`;
+  const entries = [...new Set(scoped)].map((cursorId) => ({
+    key: kind + crypto.randomUUID(),
+    cursorId,
+  }));
+  if (entries.length) {
+    const lastSyncedAt = new Date();
+    await prisma.syncMetadata.createMany({
+      data: entries.map((entry) => ({ ...entry, lastSyncedAt })),
+    });
+  }
+  const equal = waitingKicks.get(key);
+  if (equal) {
+    equal.entries.push(...entries);
+    waitUntil(equal.done);
+    return;
+  }
+  const done = runAsBackgroundWork(() =>
+    serializeCmoPass(sokoBotId, async () => {
+      waitingKicks.delete(key);
+      const cuso = await findCusoForBot(sokoBotId);
+      if (cuso)
+        await advanceCmoProduction(
+          cuso,
+          undefined,
+          scoped
+            ? {
+                onlyIfPending,
+                onlyForEntryIds: [
+                  ...new Set(entries.map(({ cursorId }) => cursorId)),
+                ],
+              }
+            : options,
+        );
+      await acknowledgeCmoEntries(entries);
+    }).catch((error: unknown) => {
+      // Production errors can quote the plan or a prompt: name and code.
+      emitCoreWarning(
+        {
+          operation: "cmo_production",
+          sokoBot: { id: sokoBotId },
+          failure: messageSafeErrorFields(error),
+        },
+        {
+          message: "CMO production did not start",
+          why: "Advancing production threw",
+          fix: "The next CMO production sync, every 10 minutes, tries again. If it repeats, look up the error name and code under failure.",
+        },
+      );
+    }),
   );
+  waitingKicks.set(key, { entries, done });
+  waitUntil(done);
+}
+
+/**
+ * The sync's retry of scoped kicks: entries a kicked pass did not finish (it
+ * threw, or its invocation ended first), once every invocation that kicked
+ * them is over. The sync's own pass has no scope and leaves them parked.
+ */
+export function retryOwedCmoScopes(
+  cuso: Cuso,
+  now = Date.now(),
+): Promise<void> {
+  return serializeCmoPass(cuso.sokoBotId, async () => {
+    const prefix = owedPrefix(cuso.sokoBotId);
+    const owed = await prisma.syncMetadata.findMany({
+      where: {
+        key: { startsWith: prefix },
+        lastSyncedAt: { lte: new Date(now - INVOCATION_LIMIT_MS) },
+      },
+      select: { key: true, cursorId: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    for (const onlyIfPending of [false, true]) {
+      const entries = owed.filter(
+        (row): row is OwedEntry =>
+          row.cursorId !== null &&
+          row.key.startsWith(`${prefix}${onlyIfPending}:`),
+      );
+      if (!entries.length) continue;
+      await advanceCmoProduction(cuso, undefined, {
+        onlyIfPending,
+        onlyForEntryIds: [...new Set(entries.map(({ cursorId }) => cursorId))],
+      });
+      await acknowledgeCmoEntries(entries);
+    }
+  });
 }
 
 // Schedules are Mainnet's: CMO updates its rhythms in Mainnet's schedule tables.
@@ -2033,7 +2269,10 @@ export async function syncCmoProduction(
     if (!shouldContinue()) break;
     try {
       await keepCmoRhythmsWithRunner(cuso);
-      await advanceCmoProduction(cuso);
+      await serializeCmoPass(cuso.sokoBotId, async () => {
+        await advanceCmoProduction(cuso);
+      });
+      await retryOwedCmoScopes(cuso, now.getTime());
       await keepCmoSeo(cuso, now);
       await keepCmoCompetitors(cuso, now);
       checked += 1;

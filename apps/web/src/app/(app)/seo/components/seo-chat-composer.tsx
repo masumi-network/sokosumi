@@ -1,6 +1,6 @@
 "use client";
 
-import { Lock, Users } from "lucide-react";
+import { CornerDownRight, Lock, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   ROOM_COMPOSER_TEXTAREA_CLASSNAME,
@@ -54,27 +54,43 @@ function SeoPromptChips({
           role="group"
           aria-label={t("chat.suggestions")}
           className={cn(
-            "content-rise flex gap-2",
-            scrollable
-              ? "app-scrollbar flex-nowrap overflow-x-auto pb-2 [scrollbar-width:none]"
-              : "flex-wrap",
-            !scrollable && (outside ? "pb-2" : "px-4 pt-3 pb-1"),
+            "content-rise",
+            !scrollable &&
+              (outside ? "space-y-1.5 pb-1.5" : "space-y-1.5 px-4 pt-3 pb-1"),
           )}
         >
-          {prompts.map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              // A quiet pill. On a phone an invisible band widens the hit area to 40px.
-              className={cn(
-                "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring press relative inline-flex min-h-7 items-center rounded-full border px-3 py-0.5 text-start text-xs transition-colors outline-none focus-visible:ring-2 max-sm:min-h-8 max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-1 max-sm:before:content-['']",
-                scrollable ? "shrink-0 whitespace-nowrap" : "max-w-full",
-              )}
-              onClick={() => onPick(t(`agent.prompts.${prompt}`))}
-            >
-              {t(`agent.prompts.${prompt}`)}
-            </button>
-          ))}
+          {!scrollable ? (
+            <p className="text-muted-foreground text-2xs px-0.5 font-medium">
+              {t("chat.tryAsking")}
+            </p>
+          ) : null}
+          <div
+            className={cn(
+              "flex gap-1.5",
+              scrollable
+                ? "app-scrollbar flex-nowrap overflow-x-auto pb-2 [scrollbar-width:none]"
+                : "flex-wrap",
+            )}
+          >
+            {prompts.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                // A quiet pill. On a phone an invisible band widens the hit area to 40px.
+                className={cn(
+                  "bg-card-background border-border hover:bg-card-background-hover hover:border-control-border text-foreground focus-visible:ring-ring press relative inline-flex min-h-7 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-start text-xs transition-colors outline-none focus-visible:ring-2 max-sm:min-h-8 max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-1 max-sm:before:content-['']",
+                  scrollable ? "shrink-0 whitespace-nowrap" : "max-w-full",
+                )}
+                onClick={() => onPick(t(`agent.prompts.${prompt}`))}
+              >
+                <CornerDownRight
+                  aria-hidden
+                  className="text-muted-foreground size-3 shrink-0"
+                />
+                <span>{t(`agent.prompts.${prompt}`)}</span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     </div>

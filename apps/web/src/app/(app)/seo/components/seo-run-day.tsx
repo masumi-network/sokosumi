@@ -110,7 +110,7 @@ export function SeoRunDayHover({
         : report("runs.pageCheckIssues", { count: result });
     }
     if (actionsCount !== null) {
-      return report("runs.actionsToFixLong", { count: actionsCount });
+      return report("runs.recommendations", { count: actionsCount });
     }
     if (result !== null) {
       return report("timeline.result", { count: result });
@@ -125,7 +125,7 @@ export function SeoRunDayHover({
         : report("runs.pageCheckIssues", { count: issues });
     }
     if (actions != null) {
-      return report("runs.actionsToFixLong", { count: actions });
+      return report("runs.recommendations", { count: actions });
     }
     if (issues != null) {
       return report("timeline.result", { count: issues });

@@ -156,7 +156,7 @@ it("says a post didn't go out, and why when it is open", async () => {
   );
 });
 
-it("marks this week and what goes out today, and tints a post's words with its network", async () => {
+it("marks this week and what goes out today, and shows an X post as X does", async () => {
   Element.prototype.scrollIntoView = vi.fn();
   await act(async () =>
     root.render(
@@ -185,7 +185,10 @@ it("marks this week and what goes out today, and tints a post's words with its n
   expect(slipped?.querySelector(".cal-when-today")?.textContent).toBe(
     "Today 09:00",
   );
-  expect(slipped?.querySelector(".cal-words")?.classList).toContain("net-x");
+  // Who posts it, then its words, as the X timeline shows a post.
+  expect(slipped?.querySelector(".x-post-who b")?.textContent).toBeTruthy();
+  expect(slipped?.querySelector(".x-post-text")?.textContent).toBeTruthy();
+  expect(slipped?.querySelector(".cal-words")).toBeNull();
 });
 
 it("says a post X paused is retrying, and never asks the owner to raise a cap", async () => {
@@ -288,7 +291,7 @@ it("shows the live creation banner at the top during planning and active product
   expect(container.querySelector(".cal .live-gen-inline")).toBeNull();
 });
 
-it("strips legacy internal research and slot ids from brief previews on unconnected calendar cards", async () => {
+it("shows skeleton lines instead of raw brief prose on unconnected calendar cards, and reveals the stripped brief when clicked", async () => {
   const patchCalendar = (
     calendar: NonNullable<typeof overview.strategy>["calendar"],
   ) =>
@@ -325,8 +328,16 @@ it("strips legacy internal research and slot ids from brief previews on unconnec
       />,
     ),
   );
-  const rendered = container.textContent ?? "";
-  expect(rendered).toContain("Why launches slip");
-  expect(rendered).not.toContain("i112");
-  expect(rendered).toContain("recent research found fragile off-chain storage");
+  const card = [...container.querySelectorAll("button.cal-placeholder")].find(
+    (button) => button.textContent?.includes("Why launches slip"),
+  );
+  expect(card).toBeTruthy();
+  expect(card?.querySelectorAll(".cal-placeholder-lines span")).toHaveLength(3);
+  expect(card?.textContent).not.toContain("i112");
+  expect(card?.textContent).not.toContain("fragile off-chain storage");
+
+  await press("Why launches slip");
+  const sheet = container.querySelector(".sheet")?.textContent ?? "";
+  expect(sheet).not.toContain("i112");
+  expect(sheet).toContain("recent research found fragile off-chain storage");
 });

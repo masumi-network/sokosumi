@@ -357,7 +357,6 @@ export type BrandBrain = z.infer<typeof brandBrainSchema>;
  * existing Brand Brain without re-transcribing untouched fields.
  */
 export const brandBrainPatchSchema = z.object(brandBrainFields).partial();
-export type BrandBrainPatch = z.infer<typeof brandBrainPatchSchema>;
 
 /**
  * The Brand Brain as Core stores and serves it: Cuso's essentials plus what
@@ -410,6 +409,7 @@ export const CMO_POST_ANGLES = [
   "founder_pov",
   "relatable_hook",
   "walkthrough",
+  "industry_humor",
   "trend_adapted",
 ] as const;
 export type CmoPostAngle = (typeof CMO_POST_ANGLES)[number];
@@ -1359,13 +1359,6 @@ export const cmoApplyLogSchema = z.object({
   ops: z.array(cmoApplyOpSchema).max(CMO_APPLY_MAX_OPS).default([]),
 });
 export type CmoApplyLog = z.infer<typeof cmoApplyLogSchema>;
-
-/** Whether Core writes this strategy's calendar after payment (cmo-v22). */
-export function cmoCalendarAfterPayment(
-  plan: { monthWriter?: unknown } | null | undefined,
-): boolean {
-  return plan?.monthWriter != null;
-}
 
 export const marketingStrategyPlanSchema = z.object({
   /** The month the plan covers, YYYY-MM. */

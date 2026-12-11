@@ -4592,6 +4592,45 @@ describe("SokoBotControlPlane lifecycle", () => {
     );
   });
 
+  it("does not block personStarted EVENT turns on proactive daily limits or proactive pause", async () => {
+    const maxedBot = {
+      ...adminBot(),
+      proactivePaused: true,
+      proactiveDailyLimit: 5,
+    };
+    botFindFirstMock.mockResolvedValue(maxedBot);
+    botFindUniqueMock.mockResolvedValue(maxedBot);
+    turnFindUniqueMock.mockResolvedValue(null);
+    turnFindFirstMock.mockResolvedValue(null);
+    // Simulate a bot that already exceeded proactiveDailyLimit today.
+    turnCountMock.mockResolvedValue(99);
+    turnCreateMock.mockResolvedValue({ id: "strategy-turn", leaseToken: "l" });
+    const runtime = runtimeWithReset(vi.fn());
+    runtime.createSession = vi.fn().mockResolvedValue({
+      sessionId: "strategy-session",
+      runtimeVersion: "test",
+      acceptedAt: new Date().toISOString(),
+    });
+    const builder = {
+      build: vi.fn().mockResolvedValue(builtContext()),
+    } as ContextPacketBuilder;
+    const started = await new SokoBotControlPlane(
+      runtime,
+      builder,
+      new JevTurnClassifier(),
+    ).startTurn({
+      network: "mainnet",
+      userId: "user_1",
+      workspaceId: "workspace_1",
+      clientTurnId: "cmo-strategy:bot_1:1",
+      message: "Write a fresh marketing strategy.",
+      source: "EVENT",
+      presetRoute: { route: "MANAGE_WORK", writeScope: "WORK", reason: "CMO" },
+      personStarted: true,
+    });
+    expect(started.turnId).toBe("strategy-turn");
+  });
+
   it("starts a background run beside a busy chat without taking its session", async () => {
     botFindFirstMock.mockResolvedValue(adminBot());
     botFindUniqueMock.mockResolvedValue(adminBot());

@@ -50,7 +50,7 @@ const route = withCoworkerContextHeaderParameters(
       "",
       "Agent / REST:",
       "1. POST this endpoint with `filename`, `contentType`, `size`, and `scope` (+ `organizationId` if scope=org).",
-      "2. PUT raw bytes to `uploadUrl` with `Content-Type` from `headers`.",
+      "2. PUT raw bytes to `uploadUrl` with the headers in `headers` (`Content-Type` and `x-content-type`).",
       "3. Done — file is immediately available via pathname.",
       "",
       `Max size: ${FILE_UPLOAD_MAX_SIZE_BYTES} bytes. MIME allowlist matches user uploads (including SVG for drive).`,
@@ -208,6 +208,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       method: "PUT" as const,
       headers: {
         "Content-Type": resolvedContentType,
+        "x-content-type": resolvedContentType,
       },
       expiresAt: grant.expiresAt,
       maxSizeBytes: FILE_UPLOAD_MAX_SIZE_BYTES,

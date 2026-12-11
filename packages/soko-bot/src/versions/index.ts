@@ -73,6 +73,7 @@ import { cmoV29 } from "./cmo-v29.js";
 import { cmoV30 } from "./cmo-v30.js";
 import { cmoV31 } from "./cmo-v31.js";
 import { cmoV32 } from "./cmo-v32.js";
+import { cmoV33 } from "./cmo-v33.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
 import {
   BUILD_ON_RESULT_RULE,
@@ -135,6 +136,7 @@ import { applyLeanCloseoutSkill } from "./v39-skills.js";
 import { v40 } from "./v40.js";
 import { v41 } from "./v41.js";
 import { v42 } from "./v42.js";
+import { v43 } from "./v43.js";
 
 /** Newest last. To iterate, add `vN.ts` and append it here. */
 export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
@@ -180,6 +182,7 @@ export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
   v40,
   v41,
   v42,
+  v43,
 ];
 export const DEFAULT_SOKO_BOT_VERSION_ID = "v42";
 
@@ -216,6 +219,7 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   cmoV30,
   cmoV31,
   cmoV32,
+  cmoV33,
   ...CMO_MODEL_TRIALS,
 ];
 /** The Cuso version a new hire starts on. */

@@ -1,7 +1,6 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
-import { stripCmoInternalIds } from "@sokosumi/utils";
 import { Clock, PenLine, Play } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
@@ -10,12 +9,12 @@ import { AGENT_NAME } from "../../lib/agent";
 import {
   channelLabel,
   connectedNetworks,
+  excerpt,
   formatDay,
   isSocialProvider,
   pieceMade,
   planWeeks,
   waitsForNetwork,
-  wholeWords,
 } from "../../lib/calendar";
 import {
   channelTone,
@@ -36,6 +35,7 @@ import { ChannelIcon } from "../channel-icon";
 import { EntrySheet } from "../entry-sheet";
 import { StatusDisc } from "../status";
 import { type DraftActions, DraftPost } from "./draft-post";
+import { XPostThumb } from "./x-post-thumb";
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
 type Entry = Strategy["calendar"][number];
@@ -107,19 +107,6 @@ export function PieceState({
 
 function samePillar(named: string | undefined, pillar: string): boolean {
   return named?.trim().toLowerCase() === pillar.trim().toLowerCase();
-}
-
-/** The first words of a piece, without Markdown, for its card. */
-function excerpt(entry: Entry): string {
-  const text =
-    entry.draft ?? (entry.brief ? stripCmoInternalIds(entry.brief) : "");
-  return wholeWords(
-    text
-      .replace(/[#*_>`[\]()]/g, "")
-      .replace(/\s+/g, " ")
-      .trim(),
-    320,
-  );
 }
 
 /**
@@ -448,6 +435,7 @@ export function CalendarPage({
                 <li key={entry.id}>
                   {made(entry) ? (
                     <PieceCard
+                      overview={overview}
                       entry={entry}
                       media={mediaFor(entry)}
                       open={entry.id === openId}
@@ -584,7 +572,8 @@ function visualRegenerable(entry: Entry, media?: Media): boolean {
 
 /**
  * A planned post parked for an unconnected channel: shows the planned topic
- * without generating words or media until the owner connects or opts in.
+ * with quiet skeleton lines instead of raw brief prose so it never reads as
+ * finished post copy; clicking opens the sheet with the full planned brief.
  */
 function PiecePlaceholder({
   entry,
@@ -597,9 +586,6 @@ function PiecePlaceholder({
   onOpen: () => void;
   today: boolean;
 }) {
-  const brief = entry.brief
-    ? wholeWords(stripCmoInternalIds(entry.brief).trim(), 120)
-    : "";
   return (
     <button
       type="button"
@@ -620,7 +606,11 @@ function PiecePlaceholder({
           <When entry={entry} today={today} />
         </span>
         <span className="cal-title">{entry.title}</span>
-        {brief ? <span className="cal-excerpt">{brief}</span> : null}
+        <span className="cal-placeholder-lines" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
         <span className="cal-placeholder-cue">
           Connect {channelLabel(entry.channel)} to generate
         </span>
@@ -655,6 +645,7 @@ function PieceInMaking({ entry, today }: { entry: Entry; today: boolean }) {
 }
 
 function PieceCard({
+  overview,
   entry,
   media,
   open,
@@ -662,6 +653,7 @@ function PieceCard({
   waitsFor,
   today,
 }: {
+  overview: CmoOverview;
   entry: Entry;
   media?: Media;
   open: boolean;
@@ -679,13 +671,20 @@ function PieceCard({
     formatHasImage(entry.channel, entry.format) ||
     formatHasVideo(entry.channel, entry.format);
   const words = excerpt(entry);
+  // On X the card shows the post as the timeline will; a video keeps its frame.
+  const asPost =
+    channelTone(entry.channel) === "x" &&
+    Boolean(words) &&
+    media?.kind !== "video";
   return (
     <button
       type="button"
       className={open ? "cal-card card-focus" : "cal-card"}
       onClick={onOpen}
     >
-      {!visual && words ? (
+      {asPost ? (
+        <XPostThumb overview={overview} words={words} picture={picture} />
+      ) : !visual && words ? (
         <span
           className={`cal-thumb cal-words net-${channelTone(entry.channel)}`}
         >
@@ -723,7 +722,9 @@ function PieceCard({
           <span className="cal-pillar">{entry.pillar}</span>
         ) : null}
         <span className="cal-title">{entry.title}</span>
-        {visual && words ? <span className="cal-excerpt">{words}</span> : null}
+        {visual && words && !asPost ? (
+          <span className="cal-excerpt">{words}</span>
+        ) : null}
         <PieceState
           status={entry.status}
           waitsFor={waitsFor}

@@ -87,14 +87,10 @@ function readRoom(roomId: string) {
   });
 }
 
-async function renderWithPins(
-  rooms: ChatRoom[],
-  elsewhere: ChatRoom[],
-  options: { withChatsHeading?: boolean } = {},
-) {
+async function renderWithPins(rooms: ChatRoom[], elsewhere: ChatRoom[]) {
   listRoomsMock.mockResolvedValue(emptyListResult(rooms));
   listElsewhereMock.mockResolvedValue(elsewhere);
-  const view = renderOrganizationChatList({ rooms, ...options });
+  const view = renderOrganizationChatList({ rooms });
   await waitFor(() => expect(harnessRowProps.has(elsewhere[0].id)).toBe(true));
   return view;
 }
@@ -220,14 +216,13 @@ describe("Pinned rooms of other workspaces", () => {
       unreadCount: 1,
       channelUnreadCount: 1,
     });
-    const view = await renderWithPins([], [theirs], { withChatsHeading: true });
+    const view = await renderWithPins([], [theirs]);
 
     listElsewhereMock.mockImplementation(() => new Promise(() => {}));
     view.unmount();
     renderOrganizationChatList({
       organizationId: "org-2",
       rooms: [],
-      withChatsHeading: true,
     });
 
     await waitFor(() => expect(pinnedRows()).toEqual(["theirs"]));
@@ -516,7 +511,6 @@ describe("Pinned rooms of other workspaces", () => {
             channelUnreadCount: 1,
           }),
         ],
-        { withChatsHeading: true },
       );
 
       await userEvent.click(screen.getByRole("button", FILTER));
@@ -539,13 +533,11 @@ describe("Pinned rooms of other workspaces", () => {
             channelUnreadCount: 1,
           }),
         ],
-        { withChatsHeading: true },
       );
       await userEvent.click(screen.getByRole("button", FILTER));
 
       view.rerender(
         createOrganizationChatList({
-          withChatsHeading: true,
           paintOnly: true,
         }),
       );
@@ -560,7 +552,6 @@ describe("Pinned rooms of other workspaces", () => {
       await renderWithPins(
         [],
         [otherRoom("theirs-read", { starredAt: day(1) })],
-        { withChatsHeading: true },
       );
 
       await userEvent.click(screen.getByRole("button", FILTER));
@@ -584,7 +575,6 @@ describe("Pinned rooms of other workspaces", () => {
             channelUnreadCount: 1,
           }),
         ],
-        { withChatsHeading: true },
       );
 
       await userEvent.click(screen.getByRole("button", FILTER));
@@ -610,11 +600,12 @@ describe("Pinned rooms of other workspaces", () => {
           otherRoom("theirs", { ...unread, starredAt: day(1) }),
           otherRoom("elsewhere", unread),
         ],
-        { withChatsHeading: true },
       );
 
       await userEvent.click(
-        screen.getByRole("button", { name: "All unreads" }),
+        screen.getByRole("button", {
+          name: "App.Channels.UnreadNav.allUnreads",
+        }),
       );
       await userEvent.click(screen.getByRole("button", { name: MARK_ALL }));
 
@@ -634,35 +625,13 @@ describe("Pinned rooms of other workspaces", () => {
             unreadThreadCount: 3,
           }),
         ],
-        { withChatsHeading: true },
       );
 
       const CATCH_UP = "App.Channels.Signals.catchUp";
       expect(screen.getByRole("link", { name: CATCH_UP }).textContent).toBe(
-        CATCH_UP,
+        // The unseen spacer holds the chip's word; a count would add more.
+        `${CATCH_UP}App.Channels.UnreadNav.allUnreads`,
       );
-    });
-  });
-
-  describe("the folded Chats heading", () => {
-    it("says something unread is inside for a Pinned room of another workspace", async () => {
-      await renderWithPins(
-        [],
-        [
-          otherRoom("theirs", {
-            starredAt: day(1),
-            unreadCount: 1,
-            channelUnreadCount: 1,
-          }),
-        ],
-        { withChatsHeading: true },
-      );
-
-      const heading = () =>
-        screen.getByRole("button", { name: /^App\.Channels\.chats/ });
-      await userEvent.click(heading());
-
-      expect(heading()).toHaveTextContent("App.Channels.RoomUnread.unread");
     });
   });
 

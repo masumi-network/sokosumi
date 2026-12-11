@@ -55,7 +55,6 @@ export interface BrowserLoginOptions extends OAuthTokenRequestOptions {
   callbackPath?: string;
   timeoutMs?: number;
   openUrl?: (url: string) => void | Promise<void>;
-  serverFactory?: () => Server;
 }
 
 class OAuthTokenError extends Error {
@@ -465,7 +464,6 @@ export async function loginWithBrowser({
   callbackPath = DEFAULT_OAUTH_REDIRECT_PATH,
   timeoutMs = 5 * 60 * 1000,
   openUrl = (url) => openInBrowser(url),
-  serverFactory = () => createServer(),
   fetchImpl,
   signal,
 }: BrowserLoginOptions): Promise<OAuthTokenCredentials> {
@@ -486,7 +484,7 @@ export async function loginWithBrowser({
   const pkce = createPkcePair();
   const state = randomBytes(32).toString("base64url");
   const redirectUri = `http://${OAUTH_LOOPBACK_HOST}:${resolvedPort}${resolvedPath}`;
-  const server = serverFactory();
+  const server = createServer();
   let callbackPromise: Promise<OAuthCallbackResult> | undefined;
 
   const callbackAbortController = new AbortController();

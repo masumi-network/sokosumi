@@ -10,6 +10,7 @@ import { WINDOWS_TIME_ZONES } from "@/lib/contacts/windows-time-zones";
 import prisma from "@/lib/db/prisma";
 import { uniqueGuests } from "@/lib/soko-bot/integration-addresses";
 import {
+  type ActiveIntegration,
   activeIntegrationsForBot,
   fetchCalendarPage,
 } from "@/services/soko-bot-integrations.service";
@@ -18,6 +19,11 @@ export interface MeetingCalendarEvent extends SokoBotCalendarEvent {
   guests: MailAddress[];
   selfEmails: string[];
   recurring: boolean;
+  /**
+   * Lowercased guest addresses that took part: accepted or organized, or did
+   * not decline a recurring meeting (few people answer every occurrence).
+   */
+  attendedGuests: string[];
 }
 
 const NON_MEETING_EVENT_TYPES = new Set([
@@ -98,20 +104,31 @@ function meetingIdentity(raw: unknown) {
     !event.attendees.some((attendee) => attendee.organizer)
   )
     guests.push(organizer);
+  const recurring =
+    Boolean(
+      fields.recurringEventId ||
+        fields.seriesMasterId ||
+        fields.originalStartTime,
+    ) ||
+    (Array.isArray(fields.recurrence)
+      ? fields.recurrence.length > 0
+      : !!record(fields.recurrence).pattern) ||
+    fields.type === "occurrence" ||
+    fields.type === "exception" ||
+    fields.type === "seriesMaster";
+  const unique = uniqueGuests(guests, [
+    ...event.attendees,
+    ...(organizer ? [organizer] : []),
+  ]);
+  // Outlook's separate organizer counts as accepted.
+  const accepted = new Set(
+    [...event.attendees, ...(organizer ? [organizer] : [])]
+      .filter((guest) => guest.accepted)
+      .map((guest) => guest.email.toLowerCase()),
+  );
   return {
     id: event.id,
-    recurring:
-      Boolean(
-        fields.recurringEventId ||
-          fields.seriesMasterId ||
-          fields.originalStartTime,
-      ) ||
-      (Array.isArray(fields.recurrence)
-        ? fields.recurrence.length > 0
-        : !!record(fields.recurrence).pattern) ||
-      fields.type === "occurrence" ||
-      fields.type === "exception" ||
-      fields.type === "seriesMaster",
+    recurring,
     startsAt: meetingStart(fields.start, event),
     allDay: event.allDay,
     skip:
@@ -121,11 +138,42 @@ function meetingIdentity(raw: unknown) {
       (typeof fields.eventType === "string" &&
         NON_MEETING_EVENT_TYPES.has(fields.eventType)),
     selfEmails,
-    guests: uniqueGuests(guests, [
-      ...event.attendees,
-      ...(organizer ? [organizer] : []),
-    ]),
+    guests: unique,
+    attendedGuests: unique
+      .map(({ email }) => email.toLowerCase())
+      .filter((email) => recurring || accepted.has(email)),
   };
+}
+
+/** Up to `maxPages` pages of one calendar; null when the first page fails. */
+async function calendarPages(
+  integration: ActiveIntegration,
+  from: Date,
+  to: Date,
+  limit: number,
+  maxPages: number,
+): Promise<{ events: SokoBotCalendarEvent[]; raw: unknown[] } | null> {
+  const first = await fetchCalendarPage(integration, { from, to, limit }).catch(
+    () => null,
+  );
+  if (!first) return null;
+  const events = [...first.events];
+  const raw = [...first.raw];
+  let pageToken = first.nextPageToken;
+  for (let pages = 1; pageToken && pages < maxPages; pages++) {
+    // A later page that fails keeps what was read so far.
+    const next = await fetchCalendarPage(integration, {
+      from,
+      to,
+      limit,
+      pageToken,
+    }).catch(() => null);
+    if (!next) break;
+    events.push(...next.events);
+    raw.push(...next.raw);
+    pageToken = next.nextPageToken;
+  }
+  return { events, raw };
 }
 
 export async function meetingCalendarEvents(
@@ -133,15 +181,13 @@ export async function meetingCalendarEvents(
   from: Date,
   to: Date,
   limit: number,
+  /** Pages to read per calendar, each up to `limit` events. */
+  maxPages = 1,
 ): Promise<MeetingCalendarEvent[]> {
   const integrations = await activeIntegrationsForBot(botId, "calendar");
   const events: MeetingCalendarEvent[] = [];
   for (const integration of integrations) {
-    const page = await fetchCalendarPage(integration, {
-      from,
-      to,
-      limit,
-    }).catch(() => null);
+    const page = await calendarPages(integration, from, to, limit, maxPages);
     if (!page) continue;
     await prisma.sokoBotIntegration
       .update({
@@ -175,6 +221,7 @@ export async function meetingCalendarEvents(
         ),
         selfEmails: identity?.selfEmails ?? [],
         recurring: identity?.recurring ?? false,
+        attendedGuests: identity?.attendedGuests ?? [],
       });
     }
   }

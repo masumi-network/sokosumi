@@ -323,4 +323,33 @@ describe("Drive file upload projectId linking", () => {
       actorUserId: "user_123",
     });
   });
+
+  it.each([
+    ["page.html", "text/html"],
+    ["page.htm", "application/octet-stream"],
+    ["app.js", "text/javascript"],
+  ])(
+    "grants Drive upload %s (%s) as text/plain only",
+    async (filename, contentType) => {
+      const app = createApp();
+      const res = await app.request("http://localhost/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename,
+          contentType,
+          size: 42,
+          scope: "me",
+        }),
+      });
+
+      expect(res.status).toBe(201);
+      expect(createBlobUploadGrantMock).toHaveBeenCalledWith(
+        expect.objectContaining({ contentType: "text/plain" }),
+      );
+      expect(reserveDriveUploadResourceMock).toHaveBeenCalledWith(
+        expect.objectContaining({ mimeType: "text/plain" }),
+      );
+    },
+  );
 });

@@ -1053,4 +1053,43 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
       expect.objectContaining({ source: "mcp" }),
     );
   });
+
+  it("maps SokoBotBusyError to conflict with sanitized Cuso wording instead of internal_error", async () => {
+    const { SokoBotBusyError } = await import(
+      "@/services/soko-bot-control-plane.service"
+    );
+    const caller: CmoMcpCaller = {
+      userId: USER_ID,
+      authKind: "oauth",
+      boundProjectId: null,
+      accessLevel: "active",
+      agentKeyId: null,
+      isFirstPartyCli: true,
+      authContext: {
+        actor: "user",
+        userId: USER_ID,
+        organizationId: null,
+        role: "user",
+        authenticationMethod: "oauth",
+      },
+    };
+    h.setCmoAdBudget.mockRejectedValueOnce(
+      new SokoBotBusyError("This Soko Bot has reached its owner's daily limit"),
+    );
+    const res = await rpcCall<ToolCallRpcResponse>(caller, {
+      method: "tools/call",
+      params: {
+        name: "cuso_ads_budget",
+        arguments: { projectId: PROJECT_ID, monthly: 500, currency: "USD" },
+      },
+    });
+    expect(res.data.result?.isError).toBe(true);
+    const body = JSON.parse(res.data.result?.content?.[0]?.text ?? "{}") as {
+      error?: string;
+      message?: string;
+    };
+    expect(body.error).toBe("conflict");
+    expect(body.message).toContain("This Cuso");
+    expect(body.message).not.toMatch(/soko\s*bot/i);
+  });
 });

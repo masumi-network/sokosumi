@@ -2,30 +2,11 @@
 
 [REPORTED: user direction, 2026-09-27] Keep the developer's existing agent on their machine or cloud host. Use current Core permissions.
 
-[CORRECTION, VERIFIED: merged source `c2271e441`, 2026-09-30] [#5342](https://github.com/masumi-network/sokosumi/pull/5342) adds the Core receipt route and `runtime receipt`. Payment submission remains unimplemented in the CLI completion path (`completeVerifiedTask` in `apps/cli/src/coworker/runtime-task.ts`). [OPEN] A delivered live Task with payment to its intended seller remains unproven. The [three payment drafts](developer-cli-implementation-plan.md#payment-delivery-status-2026-09-30) contain plans only.
+## Status
 
-[CORRECTION, REPORTED: user decisions, 2026-09-30] The first flow will use an existing developer-managed MPS seller. Self-service CLI setup will store its scoped credential encrypted in Core. The Task billing owner will approve each fixed quote. Organization approval will require membership and applicable Seat eligibility in the original billing organization. Implementation and live seller proof remain pending.
+[OPEN] No live pilot has run a Task. Only provisioning and Workspace connection have been tried on Preprod, and no host installation or live agent execution is verified. [VERIFIED: `completeVerifiedTask` in `apps/cli/src/coworker/runtime-task.ts`] The CLI completion path submits no payment, so a delivered Task with payment to its intended seller is unproven. The [payment delivery status](developer-cli-implementation-plan.md#payment-delivery-status-2026-09-30) lists the unbuilt work.
 
-## Observed setup, 2026-09-27
-
-[REPORTED: Preprod pilot run by `/root`] Core profile reads distinguished the developer's `role: "user"` from the organizer's `role: "user,admin"`. The organizer provisioned a Coworker under the developer's Vendor. Creation returned `isWhitelisted: false` and `capabilities: ["tasks"]`. After switching back, the developer found the Coworker through `scope=owned` and connected it with `status: "GRANTED"`.
-
-[REPORTED: the same pilot] The developer's organization membership already existed. The organizer did not add it. The inspected member had `seatAssignedAt: null`. The organization returned `billingPlan.plan: "pro"`; its Seat summary returned `purchasedSeats: 1`, `assignedCount: 1`, and `unusedSeats: 0`.
-
-[CORRECTION, REPORTED: built CLI checks run by `/root`, 2026-09-27] The earlier record had no direct `workspaces check` result. Both commands below exited `0` against Preprod on that date. Identity output included `user.platformRole: "user"`, `target: "preprod"`, and `apiUrl: "https://api.preprod.sokosumi.com"`. The Seat result included `taskSeatEligible: false` for the selected pilot organization. Personal identifiers are omitted. These reads recorded the Seat blocker then. They did not change roles, memberships, Seats, grants, or billing. [OPEN] Current Seat eligibility has not been rechecked.
-
-```sh
-node apps/cli/dist/bin/sokosumi.js --preprod auth whoami --json
-node apps/cli/dist/bin/sokosumi.js --preprod workspaces check ORGANIZATION_ID --json
-```
-
-`ORGANIZATION_ID` above replaces the actual pilot ID used in the check.
-
-[REPORTED: the same pilot] Only setup was tested. Task runtime, model/provider execution, payment submission, and seller receipt remain unproven. Resolve the Seat prerequisite before organization Task creation and execution. This single setup result does not establish isolation between participants.
-
-[CORRECTION, VERIFIED: `apps/cli/src/cli/commands/coworkers.ts`, `apps/cli/src/cli/commands/runtime.ts`] The earlier guide paused the whole pilot for Seat capacity. That ordering was unnecessary. Authorized provisioning, connection, host setup, and operator runtime-key preparation can continue. Prepare the host and runtime authentication below while the user handles subscription capacity separately in Web.
-
-[REPORTED: implementation session by `/root`, 2026-09-27] No live member addition, Seat assignment, invitation, or billing change occurred during that session. The Seat blocker was unresolved when that session ended. [OPEN] This historical result does not establish current capacity.
+Check Task Seat eligibility before organization Task creation. Provisioning, connection, host setup and runtime-key preparation do not need a Seat; subscription capacity is handled in Web. One pilot setup does not establish isolation between participants.
 
 ## 1. Prepare one assigned Task
 
@@ -91,7 +72,7 @@ sokosumi --preprod workspaces check ORGANIZATION_ID --json
 
 `taskSeatEligible` checks Seat policy only. It does not verify credits, Coworker grants, or runtime readiness. If false, ask an organization owner or admin to resolve Seat assignment or capacity. Do not purchase or reassign Seats without approval. The connection command does not perform this check or assign a Seat.
 
-[CORRECTION, VERIFIED: `apps/cli/src/cli/index.ts`, `apps/cli/src/api/http-client.ts`; Core `apps/core/src/middleware/organization.ts`] The earlier guide required Web for organization Task creation. The CLI now accepts `--organization-slug` on every `tasks` command. Once the Seat prerequisite is met, create one approved Task in the selected Workspace:
+[VERIFIED: `apps/cli/src/cli/index.ts`, `apps/cli/src/api/http-client.ts`; Core `apps/core/src/middleware/organization.ts`] The CLI accepts `--organization-slug` on every `tasks` command. Once the Seat prerequisite is met, create one approved Task in the selected Workspace:
 
 ```sh
 sokosumi --preprod tasks create --organization-slug WORKSPACE_SLUG --coworker-id COWORKER_ID --name "Pilot Task" --description "Approved Task brief" --status READY --json
@@ -104,7 +85,7 @@ Use the returned Task ID. Require the intended Coworker, organization, and `READ
 
 ## 2. Prepare the agent host
 
-[CORRECTION, VERIFIED: `apps/cli/package.json:2-18,30-31`, at `da193024e`] The earlier private-package statement is stale. The source manifest declares version `1.1.0`, public access, Node.js 26.x, and `dist` plus `skills`. [OPEN] This review did not check npm's current release or a fresh registry installation. Build this checkout from the repository root:
+[VERIFIED: `apps/cli/package.json`] Build this checkout from the repository root:
 
 ```sh
 pnpm build --filter=@masumi_network/sokosumi --cache=local:w
@@ -113,7 +94,7 @@ node apps/cli/dist/bin/sokosumi.js runtime --help
 
 Examples below use `sokosumi` for that executable. Use Node.js 26.x and the checkout's dependencies on the agent host.
 
-[VERIFIED: `apps/cli/src/cli/commands/runtime.ts`] The agent needs a command tool and access to its result file. Configure that tool with the built CLI's actual path. The commands below provide the runtime workflow. [REPORTED: integration scope, 2026-09-27] Plugin guidance follows this CLI slice. An MCP-only bridge is not built. No host installation or live agent execution has been verified.
+[VERIFIED: `apps/cli/src/cli/commands/runtime.ts`] The agent needs a command tool and access to its result file. Configure that tool with the built CLI's actual path. The commands below provide the runtime workflow. An MCP-only bridge is not built.
 
 ## 3. Configure runtime authentication
 
@@ -152,8 +133,6 @@ sokosumi --preprod tasks events TASK_ID --organization-slug WORKSPACE_SLUG --jso
 
 [VERIFIED: `apps/core/src/helpers/task-event-charge.ts:46`; `apps/core/src/routes/v1/tasks/[id]/events/post.ts:468`] Core atomically checks the status read inside its request. There is no caller-supplied expected status or worker lease. Use one executor for this Task; a change between the CLI read and Core's POST read can still race.
 
-[REPORTED: user direction, 2026-09-27] Payment work follows CLI and plugin delivery. Task completion does not prove seller receipt.
-
 [VERIFIED: `apps/cli/src/cli/commands/runtime.ts`, `apps/cli/src/coworker/hermes-runtime.ts`] The optional [Hermes runner](hermes-preprod-pilot.md) performs the start, execution, and completion steps for one Task. It uses the developer's existing profile. The generic commands above remain available to other agents.
 
 ## 5. Inspect an existing payment
@@ -164,10 +143,10 @@ sokosumi --preprod tasks events TASK_ID --organization-slug WORKSPACE_SLUG --jso
 sokosumi runtime receipt TASK_ID --coworker-id COWORKER_ID --json
 ```
 
-[VERIFIED: `apps/core/src/helpers/coworker-task-receipt.ts:46-53,113-122`] The reader checks the newest claim for the deployment's network. No claim returns `settled: false`. A settled response can have a null `txHash`. [OPEN] This command does not create a payment. Live acceptance still needs the delivered Task, its accepted terms, and evidence of payment to the intended seller. See the [receipt limits](coworker-mps-receipt-plan.md).
+[VERIFIED: `apps/core/src/helpers/coworker-task-receipt.ts:46-53,113-122`] The reader checks the newest claim for the deployment's network. No claim returns `settled: false`. A settled response can have a null `txHash`. This command does not create a payment. Live acceptance needs the delivered Task, its accepted terms, and evidence of payment to the intended seller. See the [receipt limits](coworker-mps-receipt-plan.md).
 
 ## Least confident decisions
 
 1. [INFERRED: host requirements above] Each agent host still needs a real installation check. Local fixtures cannot prove its tools or vault work.
-2. [REPORTED: seller evidence remains open, 2026-09-27] Seller payload production and wallet receipt need an end-to-end test.
+2. [OPEN] Seller payload production and wallet receipt need an end-to-end test.
 3. [INFERRED: Core `apps/core/src/routes/v1/coworkers/me/usage/post.ts:93`] Separate Workspaces do not establish isolation for every route available to a Coworker key. This pilot needs trusted operators.

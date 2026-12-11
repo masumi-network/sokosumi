@@ -4,11 +4,13 @@ const crawlerMocks = vi.hoisted(() => ({
   findCusoForBot: vi.fn(),
   cusoDrive: vi.fn(),
   readCmoResearchJson: vi.fn(),
+  saveCmoResearchFile: vi.fn(),
   capturePage: vi.fn(),
   withBrowser: vi.fn(),
   readRobots: vi.fn(),
   readSitemapPages: vi.fn(),
   observedQueue: [] as string[],
+  returnObservedQueue: false,
 }));
 
 vi.mock("@/lib/db/prisma", () => ({ default: {} }));
@@ -23,7 +25,7 @@ vi.mock("@/services/cmo-brand-media.service", async (importOriginal) => ({
     typeof import("@/services/cmo-brand-media.service")
   >()),
   readCmoResearchJson: crawlerMocks.readCmoResearchJson,
-  saveCmoResearchFile: vi.fn(),
+  saveCmoResearchFile: crawlerMocks.saveCmoResearchFile,
 }));
 vi.mock("@/lib/files/in-process-indexer", () => ({
   nudgeFileIndexing: vi.fn(),
@@ -42,7 +44,7 @@ vi.mock("@/lib/site-pages", async (importOriginal) => {
     readSitemapPages: crawlerMocks.readSitemapPages,
     pickSitePages: (...args: Parameters<typeof actual.pickSitePages>) => {
       crawlerMocks.observedQueue = actual.pickSitePages(...args);
-      return [];
+      return crawlerMocks.returnObservedQueue ? crawlerMocks.observedQueue : [];
     },
   };
 });
@@ -240,5 +242,122 @@ describe("documentCmoSitePages", () => {
     expect(
       crawlerMocks.observedQueue.filter((url) => url.endsWith("/offers")),
     ).toEqual(["https://example.test/fr/offers"]);
+  });
+
+  it("never wipes saved pages when an entire re-read fails and preserves prior snapshots of transiently failed pages", async () => {
+    const priorHome = {
+      url: "https://acme.io/",
+      title: "Acme",
+      summary: "Home",
+      facts: ["Starter $9"],
+      name: "home",
+      readAt: "2026-10-01T00:00:00.000Z",
+      desktopFileId: "d1",
+      phoneFileId: "p1",
+      noteFileId: "n1",
+    };
+    const priorPricing = {
+      url: "https://acme.io/pricing",
+      title: "Pricing",
+      summary: "Plans",
+      facts: ["Pro $49"],
+      name: "pricing",
+      readAt: "2026-10-01T00:00:00.000Z",
+      desktopFileId: "d2",
+      phoneFileId: "p2",
+      noteFileId: "n2",
+    };
+    const removedPage = {
+      url: "https://acme.io/old-page",
+      title: "Old",
+      summary: "Removed",
+      facts: [],
+      name: "old-page",
+      readAt: "2026-10-01T00:00:00.000Z",
+      desktopFileId: null,
+      phoneFileId: null,
+      noteFileId: null,
+    };
+
+    crawlerMocks.findCusoForBot.mockResolvedValue({
+      projectId: "project-1",
+      websiteUrl: "https://acme.io/",
+    });
+    crawlerMocks.cusoDrive.mockResolvedValue({});
+    crawlerMocks.readRobots.mockResolvedValue({
+      allows: () => true,
+      sitemaps: [],
+    });
+    crawlerMocks.withBrowser.mockImplementation(
+      async (fn: (browser: unknown) => Promise<void>) => fn({}),
+    );
+
+    // Case 1: Full site outage during monthly re-read (every capture returns null).
+    crawlerMocks.returnObservedQueue = true;
+    crawlerMocks.saveCmoResearchFile.mockClear();
+    crawlerMocks.readCmoResearchJson.mockResolvedValueOnce({
+      data: {
+        startedAt: "2026-10-01T00:00:00.000Z",
+        queue: [],
+        pages: [priorHome, priorPricing],
+      },
+    });
+    crawlerMocks.readSitemapPages.mockResolvedValueOnce([]);
+    crawlerMocks.capturePage.mockResolvedValue(null);
+
+    const outageNow = new Date("2026-12-08T10:00:00Z");
+    await documentCmoSitePages("bot-1", outageNow);
+    expect(crawlerMocks.saveCmoResearchFile).toHaveBeenCalledTimes(1);
+    const outageSaved = JSON.parse(
+      (crawlerMocks.saveCmoResearchFile.mock.calls[0]?.[2] as Buffer).toString(
+        "utf8",
+      ),
+    ) as {
+      startedAt: string;
+      queue: string[];
+      pages: { url: string }[];
+      failedAttemptAt?: string;
+    };
+    expect(outageSaved.pages.map((p) => p.url)).toEqual([
+      "https://acme.io/",
+      "https://acme.io/pricing",
+    ]);
+    expect(outageSaved.failedAttemptAt).toBe(outageNow.toISOString());
+    // Backs off for 6 hours instead of reopening a browser every 10 minutes.
+    expect(
+      cmoSitePagesDue(outageSaved as never, new Date("2026-12-08T12:00:00Z")),
+    ).toBe(false);
+    expect(
+      cmoSitePagesDue(outageSaved as never, new Date("2026-12-08T17:00:00Z")),
+    ).toBe(true);
+
+    // Case 2: Partial re-read where /pricing fails transiently while / was already read.
+    crawlerMocks.saveCmoResearchFile.mockClear();
+    crawlerMocks.readCmoResearchJson.mockResolvedValueOnce({
+      data: {
+        startedAt: "2026-12-08T09:00:00.000Z",
+        queue: ["https://acme.io/pricing"],
+        pages: [
+          { ...priorHome, readAt: "2026-12-08T09:05:00.000Z" },
+          priorPricing,
+          removedPage,
+        ],
+      },
+    });
+    crawlerMocks.capturePage.mockResolvedValue(null);
+
+    await documentCmoSitePages("bot-1", new Date("2026-12-08T10:00:00Z"));
+    expect(crawlerMocks.saveCmoResearchFile).toHaveBeenCalledTimes(1);
+    const savedBuf = crawlerMocks.saveCmoResearchFile.mock
+      .calls[0]?.[2] as Buffer;
+    const savedIndex = JSON.parse(savedBuf.toString("utf8")) as {
+      pages: { url: string }[];
+    };
+    // Fresh home kept, transiently failed /pricing kept from prior snapshot, truly removed /old-page pruned.
+    expect(savedIndex.pages.map((p) => p.url)).toEqual([
+      "https://acme.io/",
+      "https://acme.io/pricing",
+    ]);
+    crawlerMocks.returnObservedQueue = false;
   });
 });

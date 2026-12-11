@@ -15,6 +15,7 @@ import {
 import { keepAnswers } from "@/helpers/question-answers";
 import prisma from "@/lib/db/prisma";
 import { detectSiteLanguage } from "@/lib/site-platform";
+import { expectCoreLog } from "@/test/core-log";
 import {
   brainFindUnique,
   brainUpdate,
@@ -236,6 +237,58 @@ describe("requestCmoStrategy", () => {
       requestCmoStrategy({ projectId: "project-1", userId: "user-1" }),
     ).rejects.toThrow("no seat");
     expect(approvedRows()).toHaveLength(1);
+  });
+
+  it("keeps cmoPendingAdBudget when starting the ad-budget turn throws and lets afterCmoTurn finish announcing ready", async () => {
+    const queuedCuso = {
+      ...cuso,
+      pendingAdBudget: { monthly: 500, currency: "USD", userId: "user-1" },
+    };
+    cusoFind.mockResolvedValue(queuedCuso);
+    seedStrategy(strategy);
+    startTurn.mockRejectedValueOnce(new Error("Cuso is busy"));
+
+    await expect(
+      setCmoAdBudget({
+        projectId: "project-1",
+        userId: "user-1",
+        monthly: 500,
+        currency: "usd",
+      }),
+    ).rejects.toThrow("Cuso is busy");
+    expect(projectUpdate).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { cmoPendingAdBudget: Prisma.DbNull },
+      }),
+    );
+
+    expectCoreLog(
+      "warn",
+      "Queued ad budget turn did not start after turn settled",
+    );
+    startTurn.mockRejectedValueOnce(new Error("still busy"));
+    const next = await afterCmoTurn({
+      sokoBotId: "bot-1",
+      userId: "user-1",
+      clientTurnId: "cmo:strategy:bot-1:plan:1",
+    });
+    expect(next).toBeNull();
+  });
+
+  it("forbids a non-owner org member from reopening an approved unpaid strategy", async () => {
+    const { memberFindUnique } = await import("@/test-fixtures/cmo-service");
+    cusoFind.mockResolvedValue(cuso);
+    seedStrategy(strategy, {
+      approvedAt: new Date("2026-10-01T09:00:00Z"),
+    });
+    projectFindFirst.mockResolvedValue({ id: "project-1" });
+    memberFindUnique.mockResolvedValueOnce({ role: "member" });
+
+    await expect(
+      requestCmoStrategy({ projectId: "project-1", userId: "member-2" }),
+    ).rejects.toThrow("Only an owner or admin can reopen an approved strategy");
+    expect(approvedRows()).toHaveLength(1);
+    expect(startTurn).not.toHaveBeenCalled();
   });
 
   it("starts a new strategy over a draft from an empty month, keeping the draft", async () => {

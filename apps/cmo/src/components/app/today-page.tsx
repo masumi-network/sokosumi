@@ -1,17 +1,26 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
-import { useState } from "react";
+import { lazyChunk, usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
+import { X } from "lucide-react";
+import { AnimatePresence } from "motion/react";
+import dynamic from "next/dynamic";
+import { useId, useRef, useState } from "react";
 import { AGENT_NAME } from "../../lib/agent";
 import { channelLabel, formatDay } from "../../lib/calendar";
 import { channelTone, formatName } from "../../lib/channels";
-import { type ParkedChannelSummary, parkedByChannel } from "../../lib/parked";
+import {
+  type ParkedChannelSummary,
+  parkedByChannel,
+  parkedPostsNote,
+} from "../../lib/parked";
 import {
   type LiveMonthStage,
   type MonthStatus,
   monthStatus,
   planningLine,
 } from "../../lib/production";
+import { withScopedTransition } from "../../lib/scoped-transition";
 import {
   dayIn,
   greeting,
@@ -30,12 +39,22 @@ import { viewIntent } from "./view-chunks";
 
 type Entry = ReturnType<typeof monthEntries>[number];
 
+// The post sheet loads on its own, so Today's chunk stays small; Today warms it.
+const entrySheet = lazyChunk(
+  dynamic(() => import("../entry-sheet").then((module) => module.EntrySheet), {
+    ssr: false,
+  }),
+  () => import("../entry-sheet").then((module) => module.EntrySheet),
+);
+
 interface TodayPageProps {
   overview: CmoOverview;
   firstName: string;
   open: (view: View) => void;
   /** Opens one post of the month on the Calendar. */
   openEntry: (entryId: string) => void;
+  /** The words of a piece kept in the owner's Files, for the post sheet. */
+  loadText?: (entryId: string) => Promise<string | null>;
   /** Starts OAuth for a parked channel (or opens Channels). */
   onConnectChannel?: (channel: string) => Promise<string | null>;
   /** Sets how an unconnected channel produces posts (manual, dismissed, parked). */
@@ -56,13 +75,17 @@ export function TodayPage({
   firstName,
   open,
   openEntry,
+  loadText,
   onConnectChannel,
   onSetChannelMode,
   now = new Date(),
 }: TodayPageProps) {
+  const [sheetId, setSheetId] = useState<string | null>(null);
+  usePreloadWhenIdle(entrySheet.preload);
   const needs = needsYou(overview);
   const entries = monthEntries(overview, now);
   const parkedChannels = parkedByChannel(overview);
+  const parkedNote = parkedPostsNote(overview);
   const month = monthStatus(overview);
   const media = mediaEntryIds(overview);
   const livePlanning = month?.stage === "planning";
@@ -70,6 +93,12 @@ export function TodayPage({
   const planning = livePlanning ? null : planningLine(overview.production);
   const showBar = !planning && !livePlanning && entries.length > 0;
   const today = dayIn(overview.timeZone, now);
+  // A week post opens here in the sheet; its arrows step through its day.
+  const sheet = entries.find((entry) => entry.id === sheetId) ?? null;
+  const sheetDay = sheet
+    ? entries.filter((entry) => entry.date === sheet.date)
+    : [];
+  const sheetIndex = sheet ? sheetDay.indexOf(sheet) : -1;
   return (
     <div className="today">
       <header className="today-hello">
@@ -95,7 +124,12 @@ export function TodayPage({
           </div>
           {planning ? <p className="month-lead muted">{planning}</p> : null}
           {showBar ? (
-            <MonthBar entries={entries} media={media} month={month} />
+            <MonthBar
+              entries={entries}
+              media={media}
+              month={month}
+              parkedNote={parkedNote}
+            />
           ) : null}
           {month ? <MonthStatusLine status={month} /> : null}
         </section>
@@ -124,7 +158,7 @@ export function TodayPage({
         <WeekStrip
           entries={entries}
           today={today}
-          openEntry={openEntry}
+          openEntry={setSheetId}
           generatingStage={
             month && month.stage !== "paused" ? month.stage : null
           }
@@ -141,6 +175,33 @@ export function TodayPage({
       />
 
       <CommentsList comments={overview.comments} />
+      <AnimatePresence>
+        {sheet ? (
+          <entrySheet.Component
+            key="sheet"
+            entry={sheet}
+            media={overview.media.find((item) => item.entryId === sheet.id)}
+            overview={overview}
+            loadText={loadText}
+            onClose={() => setSheetId(null)}
+            openIn={{
+              label: "Open in Calendar",
+              onOpen: () => openEntry(sheet.id),
+            }}
+            position={{ index: sheetIndex, total: sheetDay.length }}
+            onPrev={
+              sheetIndex > 0
+                ? () => setSheetId(sheetDay[sheetIndex - 1]?.id ?? null)
+                : undefined
+            }
+            onNext={
+              sheetIndex < sheetDay.length - 1
+                ? () => setSheetId(sheetDay[sheetIndex + 1]?.id ?? null)
+                : undefined
+            }
+          />
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }
@@ -364,7 +425,9 @@ const SHORT_SHOWS = 2;
 
 /**
  * Seven days, Monday first; today stands on Iris. A day counts its posts per
- * network and shows the first three; "+N more" or its date opens the rest.
+ * network and shows the first three; "+N more" or its date opens the whole
+ * day in a panel under the week, so the columns keep their size. Today's
+ * panel is open at first.
  * On a phone the week is a row of dates over the open day (today at first).
  */
 export function WeekStrip({
@@ -378,99 +441,192 @@ export function WeekStrip({
   openEntry: (entryId: string) => void;
   generatingStage?: LiveMonthStage | null;
 }) {
-  const [openDay, setOpenDay] = useState<string | null>(null);
+  // Today stands open from the start; its date or the close button folds it.
+  const [openDay, setOpenDay] = useState<string | null>(today);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const panelId = useId();
   const days = weekOf(today);
   const shownDay = openDay ?? today;
+  const postsOn = (day: string) =>
+    entries.filter((entry) => entry.date === day);
+  const emptyLabel = (day: string) =>
+    generatingStage !== null && day >= today
+      ? generatingStage === "planning"
+        ? "Being planned"
+        : "Generating…"
+      : "Nothing";
+  const pick = (next: string | null) => {
+    const from = openDay;
+    withScopedTransition(wrapRef.current, () => setOpenDay(next));
+    // Closing from the panel hands focus back to the day it showed.
+    if (next === null && from) {
+      wrapRef.current
+        ?.querySelector<HTMLButtonElement>(`[data-day="${from}"] .week-date`)
+        ?.focus();
+    }
+  };
+  const shownPosts = postsOn(shownDay);
+  const shownName = formatDay(shownDay, { weekday: "long", day: "numeric" });
   return (
-    <ol className="week" aria-label="This week">
-      {days.map((day) => {
-        const posts = entries.filter((entry) => entry.date === day);
-        const isOpen = day === openDay;
-        const isToday = day === today;
-        const shown = isOpen ? posts : posts.slice(0, DAY_SHOWS);
-        const more = posts.length - shown.length;
-        const name = formatDay(day, { weekday: "long", day: "numeric" });
-        const upcomingEmpty = generatingStage !== null && day >= today;
-        return (
-          <li
-            key={day}
-            className={isToday ? "week-day week-today" : "week-day"}
-            aria-current={isToday ? "date" : undefined}
-            data-shown={day === shownDay ? "" : undefined}
-            data-empty={posts.length === 0 ? "" : undefined}
-          >
-            <button
-              type="button"
-              className="week-date"
-              aria-expanded={isOpen}
-              aria-label={`${name}${isToday ? ", today" : ""}: ${posts.length === 1 ? "1 post" : `${posts.length} posts`}`}
-              onClick={() => setOpenDay(isOpen ? null : day)}
+    <div className="week-wrap" ref={wrapRef}>
+      <ol className="week" aria-label="This week">
+        {days.map((day) => {
+          const posts = postsOn(day);
+          const isOpen = day === openDay;
+          const isToday = day === today;
+          const shown = posts.slice(0, DAY_SHOWS);
+          const more = posts.length - shown.length;
+          const name = formatDay(day, { weekday: "long", day: "numeric" });
+          const upcomingEmpty = generatingStage !== null && day >= today;
+          return (
+            <li
+              key={day}
+              className={isToday ? "week-day week-today" : "week-day"}
+              aria-current={isToday ? "date" : undefined}
+              data-day={day}
+              data-shown={day === shownDay ? "" : undefined}
+              data-empty={posts.length === 0 ? "" : undefined}
             >
-              <span>{formatDay(day, { weekday: "short" })}</span>
-              <b className="num">{formatDay(day, { day: "numeric" })}</b>
-              {isToday ? <span className="week-label">Today</span> : null}
-              <span className="week-total num" aria-hidden="true">
-                {posts.length || ""}
-              </span>
-            </button>
-            {posts.length === 0 ? (
-              <span
-                className={
-                  upcomingEmpty
-                    ? "week-none week-generating note"
-                    : "week-none note"
-                }
+              <button
+                type="button"
+                className="week-date"
+                aria-expanded={isOpen}
+                aria-controls={isOpen ? panelId : undefined}
+                aria-label={`${name}${isToday ? ", today" : ""}: ${posts.length === 1 ? "1 post" : `${posts.length} posts`}`}
+                onClick={() => pick(isOpen ? null : day)}
               >
-                {upcomingEmpty
-                  ? generatingStage === "planning"
-                    ? "Being planned"
-                    : "Generating…"
-                  : "Nothing"}
-              </span>
-            ) : (
-              <>
-                <NetworkCounts posts={posts} />
-                <span className="week-posts">
-                  {shown.map((entry, index) => (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      // A short window shows two a day; the third gives way.
-                      className={`week-post net-${channelTone(entry.channel)}${!isOpen && index === SHORT_SHOWS ? " week-post-extra" : ""}`}
-                      {...viewIntent("calendar")}
-                      onClick={() => openEntry(entry.id)}
-                      aria-label={`${channelLabel(entry.channel)} ${formatName(entry.channel, entry.format)}${entry.time ? ` at ${entry.time}` : ""}${entry.status === "published" ? ", out" : ""}: ${entry.title}`}
-                    >
-                      <ChannelIcon channel={entry.channel} size={12} />
-                      {entry.time ? (
-                        <span className="num">{entry.time}</span>
-                      ) : null}
-                      <span className="week-post-title">{entry.title}</span>
-                    </button>
-                  ))}
+                <span>{formatDay(day, { weekday: "short" })}</span>
+                <b className="num">{formatDay(day, { day: "numeric" })}</b>
+                {isToday ? <span className="week-label">Today</span> : null}
+                <span className="week-total num" aria-hidden="true">
+                  {posts.length || ""}
                 </span>
-                {!isOpen && posts.length > SHORT_SHOWS ? (
-                  <button
-                    type="button"
-                    className={
-                      more > 0 ? "week-more" : "week-more week-more-short"
-                    }
-                    onClick={() => setOpenDay(day)}
-                  >
-                    {more > 0 ? (
-                      <span className="more-wide">+{more} more</span>
-                    ) : null}
-                    <span className="more-short">
-                      +{posts.length - SHORT_SHOWS} more
-                    </span>
-                  </button>
-                ) : null}
-              </>
-            )}
-          </li>
-        );
-      })}
-    </ol>
+              </button>
+              {posts.length === 0 ? (
+                <span
+                  className={
+                    upcomingEmpty
+                      ? "week-none week-generating note"
+                      : "week-none note"
+                  }
+                >
+                  {emptyLabel(day)}
+                </span>
+              ) : (
+                <>
+                  <NetworkCounts posts={posts} />
+                  <span className="week-posts">
+                    {shown.map((entry, index) => (
+                      <WeekPost
+                        key={entry.id}
+                        entry={entry}
+                        openEntry={openEntry}
+                        // A short window shows two a day; the third gives way.
+                        extra={index === SHORT_SHOWS}
+                      />
+                    ))}
+                  </span>
+                  {!isOpen && posts.length > SHORT_SHOWS ? (
+                    <button
+                      type="button"
+                      className={
+                        more > 0 ? "week-more" : "week-more week-more-short"
+                      }
+                      onClick={() => pick(day)}
+                    >
+                      {more > 0 ? (
+                        <span className="more-wide">+{more} more</span>
+                      ) : null}
+                      <span className="more-short">
+                        +{posts.length - SHORT_SHOWS} more
+                      </span>
+                    </button>
+                  ) : null}
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {/* The open day in full. A wide screen shows it only once a day is
+          picked; the phone always shows it under its row of dates. */}
+      <section
+        id={panelId}
+        className="week-panel"
+        aria-label={`${shownName}${shownDay === today ? ", today" : ""}`}
+        data-picked={openDay ? "" : undefined}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && openDay) pick(null);
+        }}
+      >
+        <div className="week-panel-head">
+          <h3>{shownName}</h3>
+          {shownPosts.length > 0 ? (
+            <>
+              <span className="note num">
+                {shownPosts.length === 1
+                  ? "1 post"
+                  : `${shownPosts.length} posts`}
+              </span>
+              <NetworkCounts posts={shownPosts} />
+            </>
+          ) : null}
+          <button
+            type="button"
+            className="sheet-close"
+            aria-label="Close day"
+            onClick={() => pick(null)}
+          >
+            <X size={16} />
+          </button>
+        </div>
+        {shownPosts.length === 0 ? (
+          <p
+            className={
+              emptyLabel(shownDay) === "Nothing"
+                ? "week-panel-empty week-none note"
+                : "week-panel-empty week-none week-generating note"
+            }
+          >
+            {emptyLabel(shownDay) === "Nothing"
+              ? `Nothing planned for ${formatDay(shownDay, { weekday: "long" })}.`
+              : emptyLabel(shownDay)}
+          </p>
+        ) : (
+          <ul className="week-panel-posts">
+            {shownPosts.map((entry) => (
+              <li key={entry.id}>
+                <WeekPost entry={entry} openEntry={openEntry} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/** One post of the week: its network mark, its time, its title. Opens it. */
+function WeekPost({
+  entry,
+  openEntry,
+  extra = false,
+}: {
+  entry: Entry;
+  openEntry: (entryId: string) => void;
+  extra?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={`week-post net-${channelTone(entry.channel)}${extra ? " week-post-extra" : ""}`}
+      onClick={() => openEntry(entry.id)}
+      aria-label={`${channelLabel(entry.channel)} ${formatName(entry.channel, entry.format)}${entry.time ? ` at ${entry.time}` : ""}${entry.status === "published" ? ", out" : ""}: ${entry.title}`}
+    >
+      <ChannelIcon channel={entry.channel} size={12} />
+      {entry.time ? <span className="num">{entry.time}</span> : null}
+      <span className="week-post-title">{entry.title}</span>
+    </button>
   );
 }
 
@@ -507,10 +663,12 @@ export function MonthBar({
   entries,
   media,
   month,
+  parkedNote,
 }: {
   entries: Entry[];
   media: ReadonlySet<string>;
   month: MonthStatus | null;
+  parkedNote?: string | null;
 }) {
   const progress = monthProgress(entries, media);
   const ready = progress.total - progress.planned;
@@ -532,6 +690,7 @@ export function MonthBar({
         <span className="muted">
           of {progress.total} {progress.total === 1 ? "post" : "posts"}{" "}
           {month ? "ready" : "out"}
+          {parkedNote ? ` (${parkedNote})` : ""}
         </span>
       </p>
       <span
