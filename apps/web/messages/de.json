@@ -13163,6 +13163,8 @@
         "redo": "Wiederholen",
         "pageLimit": "Einfügen endet am Ende dieser Seite. Gehe zur letzten Seite, um Zeilen hinzuzufügen.",
         "pasteBlocked": "Erlaube den Zugriff auf die Zwischenablage oder drücke Strg+V.",
+        "pasteSkipped": "{count, plural, one {# Wert passte nicht zu seiner Spalte und wurde ausgelassen.} other {# Werte passten nicht zu ihren Spalten und wurden ausgelassen.}}",
+        "pasteTooBig": "Füge höchstens {count} Zeilen auf einmal ein.",
         "cut": "Ausschneiden",
         "copy": "Kopieren",
         "paste": "Einfügen",
