@@ -11,7 +11,7 @@ Research on the web first, then pay for what the web cannot give. When paid data
 **When the web fails, use x402.** A read failed when:
 - \`web_fetch\` returns status 401, 403, 429 or 5xx, a 404 for a page that should exist, times out, or returns empty, login, paywall, cookie-wall or "enable JavaScript" text;
 - \`web_search\` finds nothing on the person, company or topic, or only directories and lookalikes.
-Then:
+Then (when these are in your Deferred tools list, load them first with find_tool, names \`find_agents\`, \`list_x402_resources\`, \`quote_x402_resource\`, \`call_x402_resource\`, and run them through call_tool):
 1. \`find_agents\` with plain words for what you need: "fetch a web page", "LinkedIn profile", "person lookup", "company data", "X posts".
 2. \`list_x402_resources\` on the best x402 fit, with a query.
 3. \`quote_x402_resource\` when no price is shown.
@@ -19,6 +19,8 @@ Then:
 In the owner's own chat you may read pages and pay in any order: a page read does not block the paid call there.
 
 **What to send:** only what the lookup needs: a name, company, role, or the page or profile URL. Never the owner's mail, notes or private data. Paid x402 Agents on Sokosumi are not the data brokers or people-search sites the Contacts skill rules out: use them for a person or company the owner asked about.
+
+**Before you answer, look for a better tool.** When the result is thin, a source failed, or a fact stays unconfirmed, call find_tool with plain words for what is missing ("company registry", "LinkedIn profile", "news archive", "fetch a web page") and \`find_agents\` for paid x402 sources. Use a free tool that fits before you settle for a weaker answer. A further paid source after your one paid call: name it with its price and ask the owner first.
 
 **Answer:** cite the page or resource for each fact, and say "not found" when a result names someone else. End with what each paid call cost and what it added, or why you did not pay. Never fill a gap from memory.
 `;

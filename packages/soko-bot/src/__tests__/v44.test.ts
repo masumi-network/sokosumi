@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SOKO_BOT_CAPABILITIES } from "../policy.js";
+import { splitDeferredCapabilities } from "../versions/deferred-tools.js";
 import {
   applyVersionCapabilities,
   DEFAULT_SOKO_BOT_VERSION_ID,
@@ -42,5 +43,20 @@ describe("v44", () => {
     expect(skill).toContain("`call_x402_resource`");
     expect(skill).toContain("ask the owner before buying them");
     expect(skill).not.toMatch(/—|–/);
+  });
+
+  it("tells the bot how to load the deferred x402 tools and look for better ones", () => {
+    // The x402 tools are deferred on v44: named directly, the bot cannot call
+    // them without find_tool first.
+    const { deferred } = splitDeferredCapabilities(
+      v44,
+      applyVersionCapabilities(v44, SOKO_BOT_CAPABILITIES),
+    );
+    expect(deferred).toEqual(
+      expect.arrayContaining(["find_agents", "call_x402_resource"]),
+    );
+    const skill = getSokoBotSkillForVersion(WEB_RESEARCH_SKILL_ID, v44).content;
+    expect(skill).toContain("load them first with find_tool");
+    expect(skill).toContain("**Before you answer, look for a better tool.**");
   });
 });
