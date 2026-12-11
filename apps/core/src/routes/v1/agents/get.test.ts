@@ -5,12 +5,12 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { formatZodErrorMessage, unprocessableEntity } from "@/helpers/error";
 import { expectCoreLogWhys } from "@/test/core-log";
 import mountGetAgents from "./get";
+import { relationSql } from "./x402/__tests__/fixtures/get.fixtures";
 
 const {
   agentCountMock,
   agentFindManyMock,
   buildAvailableAgentWhereClauseMock,
-  calculateAgentRatingsMock,
   getAgentCostMock,
   getAgentAuthorImageMock,
   getAgentDescriptionMock,
@@ -19,11 +19,11 @@ const {
   getAgentNameMock,
   getX402AgentCatalogWhereMock,
   prismaTransactionMock,
+  queryRawMock,
 } = vi.hoisted(() => ({
   agentCountMock: vi.fn(),
   agentFindManyMock: vi.fn(),
   buildAvailableAgentWhereClauseMock: vi.fn(),
-  calculateAgentRatingsMock: vi.fn(),
   getAgentCostMock: vi.fn(),
   getAgentAuthorImageMock: vi.fn(),
   getAgentDescriptionMock: vi.fn(),
@@ -32,6 +32,7 @@ const {
   getAgentNameMock: vi.fn(),
   getX402AgentCatalogWhereMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
+  queryRawMock: vi.fn(),
 }));
 
 vi.mock("@/helpers/agent", () => ({
@@ -58,10 +59,6 @@ vi.mock("@/lib/agent-catalog/x402", () => ({
   hasValidX402DiscoveryUrl: () => true,
 }));
 
-vi.mock("@/helpers/agent-rating", () => ({
-  calculateAgentRatings: calculateAgentRatingsMock,
-}));
-
 vi.mock("@/helpers/agent-cost", () => ({
   getAgentCost: getAgentCostMock,
 }));
@@ -75,12 +72,65 @@ vi.mock("@/lib/db/prisma", () => {
     creditCost: {
       findMany: vi.fn().mockResolvedValue([]),
     },
-    $transaction: prismaTransactionMock,
+    $queryRaw: queryRawMock,
+    $transaction: (...args: unknown[]) =>
+      prismaTransactionMock(...args, network),
   };
   // The shared side holds no Network model: the list reads those through
   // its scope's Network client.
   return { default: {}, networkPrisma: () => network };
 });
+
+function standardAgent(id = "agent_123") {
+  return {
+    id,
+    type: "STANDARD",
+    createdAt: new Date("2026-03-17T10:00:00.000Z"),
+    updatedAt: new Date("2026-03-17T10:00:00.000Z"),
+    name: "Research Assistant",
+    description: "Finds information",
+    image: null,
+    icon: null,
+    summary: "A short summary",
+    riskClassification: "MINIMAL",
+    // main denormalised the popularity sort onto Agent.jobCount (#3642),
+    // replacing the _count relation aggregate.
+    jobCount: 2,
+    overrideAuthorName: null,
+    authorName: "Jane Doe",
+    overrideAuthorImage: null,
+    authorImage: null,
+    overrideAuthorOrganization: null,
+    authorOrganization: "Sokosumi",
+    overrideAuthorContactEmail: null,
+    authorContactEmail: "jane@example.com",
+    overrideAuthorContactOther: null,
+    authorContactOther: null,
+    overrideLegalPrivacyPolicy: null,
+    legalPrivacyPolicy: null,
+    overrideLegalTerms: null,
+    legalTerms: null,
+    overrideLegalDpa: null,
+    legalDpa: null,
+    overrideLegalOther: null,
+    legalOther: null,
+  };
+}
+
+function relations(
+  id: string,
+  pricing: unknown = { pricingType: PricingType.FREE, fixedPricing: null },
+) {
+  return {
+    id,
+    pricing,
+    categories: [],
+    metadataOverride: null,
+    paymentSources: null,
+    ratingTotal: 0,
+    ratingAverage: null,
+  };
+}
 
 function createApp() {
   const app = new OpenAPIHono({
@@ -104,11 +154,13 @@ describe("GET /agents", () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
-    // Batch form: Prisma resolves the array of operations together. The route
-    // relies on that for a shared snapshot, so the mock must mirror it rather
-    // than handing back a callback result.
-    prismaTransactionMock.mockImplementation(async (operations: unknown) =>
-      Array.isArray(operations) ? await Promise.all(operations) : operations,
+    // Interactive form: the callback runs against the transaction client.
+    prismaTransactionMock.mockImplementation(
+      async (
+        callback: (tx: unknown) => Promise<unknown>,
+        _options: unknown,
+        tx: unknown,
+      ) => callback(tx),
     );
     buildAvailableAgentWhereClauseMock.mockReturnValue({
       isAvailable: true,
@@ -122,28 +174,11 @@ describe("GET /agents", () => {
     getAgentDescriptionMock.mockImplementation((agent) => agent.description);
     getAgentImageMock.mockImplementation((agent) => agent.image);
     getAgentIconMock.mockImplementation((agent) => agent.icon);
-    calculateAgentRatingsMock.mockResolvedValue(
-      new Map([["agent_123", { total: 3, average: 4.5 }]]),
-    );
-    agentFindManyMock.mockResolvedValue([
+    agentFindManyMock.mockResolvedValue([standardAgent()]);
+    agentCountMock.mockResolvedValue(1);
+    queryRawMock.mockResolvedValue([
       {
-        id: "agent_123",
-        type: "STANDARD",
-        createdAt: new Date("2026-03-17T10:00:00.000Z"),
-        updatedAt: new Date("2026-03-17T10:00:00.000Z"),
-        name: "Research Assistant",
-        description: "Finds information",
-        image: null,
-        icon: null,
-        summary: "A short summary",
-        riskClassification: "MINIMAL",
-        pricing: {
-          pricingType: PricingType.FREE,
-          fixedPricing: null,
-        },
-        // main denormalised the popularity sort onto Agent.jobCount (#3642),
-        // replacing the _count relation aggregate.
-        jobCount: 2,
+        ...relations("agent_123"),
         categories: [
           {
             id: "cat_123",
@@ -162,43 +197,52 @@ describe("GET /agents", () => {
             }),
           },
         ],
-        overrideAuthorName: null,
-        authorName: "Jane Doe",
-        overrideAuthorImage: null,
-        authorImage: null,
-        overrideAuthorOrganization: null,
-        authorOrganization: "Sokosumi",
-        overrideAuthorContactEmail: null,
-        authorContactEmail: "jane@example.com",
-        overrideAuthorContactOther: null,
-        authorContactOther: null,
-        overrideLegalPrivacyPolicy: null,
-        legalPrivacyPolicy: null,
-        overrideLegalTerms: null,
-        legalTerms: null,
-        overrideLegalDpa: null,
-        legalDpa: null,
-        overrideLegalOther: null,
-        legalOther: null,
+        ratingTotal: 3,
+        ratingAverage: 4.5,
       },
     ]);
-    agentCountMock.mockResolvedValue(1);
   });
 
-  it("reads the page in one snapshot without an interactive transaction", async () => {
-    // Prisma loads included relations as separate statements, so at READ
-    // COMMITTED a registry replay can land mid-read and return FIXED pricing
-    // whose amount rows are gone — which prices as zero. The BATCH form gets
-    // one snapshot without holding a pool connection across application code.
+  it("reads page and relations in one snapshot and one relation statement", async () => {
+    // A registry replay rewrites pricing between statements, so page and
+    // relations share a REPEATABLE READ snapshot: at READ COMMITTED a FIXED
+    // pricing could arrive without its amounts and price as zero. The
+    // relations come in one statement, not one per Prisma `include`.
     const app = createApp();
     const response = await app.request("http://localhost/");
 
     expect(response.status).toBe(200);
-    expect(prismaTransactionMock).toHaveBeenCalledWith(expect.any(Array), {
-      isolationLevel: "RepeatableRead",
-    });
-    expect(agentFindManyMock).toHaveBeenCalled();
-    expect(agentCountMock).toHaveBeenCalled();
+    expect(prismaTransactionMock).toHaveBeenCalledTimes(1);
+    expect(prismaTransactionMock).toHaveBeenCalledWith(
+      expect.any(Function),
+      { isolationLevel: "RepeatableRead" },
+      expect.anything(),
+    );
+    expect(agentFindManyMock).toHaveBeenCalledTimes(1);
+    expect(agentFindManyMock.mock.calls[0]?.[0]).not.toHaveProperty("include");
+    expect(queryRawMock).toHaveBeenCalledTimes(1);
+    expect(queryRawMock.mock.calls[0]?.slice(1)).toContainEqual(["agent_123"]);
+  });
+
+  it("counts only when the page cannot", async () => {
+    const app = createApp();
+    // A first page holding every match is its own count.
+    const whole = await app.request("http://localhost/?limit=5");
+    expect((await whole.json()).meta.pagination.total).toBe(1);
+    expect(agentCountMock).not.toHaveBeenCalled();
+
+    agentCountMock.mockResolvedValue(7);
+    const later = await app.request("http://localhost/?cursor=agent_000");
+    expect((await later.json()).meta.pagination.total).toBe(7);
+    expect(agentCountMock).toHaveBeenCalledTimes(1);
+
+    agentFindManyMock.mockResolvedValue([
+      standardAgent(),
+      standardAgent("agent_more"),
+    ]);
+    const first = await app.request("http://localhost/?limit=1");
+    expect((await first.json()).meta.pagination.total).toBe(7);
+    expect(agentCountMock).toHaveBeenCalledTimes(2);
   });
 
   it("orders by jobCount without live jobs._count and skips average execution SQL", async () => {
@@ -214,10 +258,8 @@ describe("GET /agents", () => {
     );
     const findManyArg = agentFindManyMock.mock.calls[0]?.[0] as {
       orderBy: unknown[];
-      include?: Record<string, unknown>;
     };
     expect(JSON.stringify(findManyArg.orderBy)).not.toContain("_count");
-    expect(findManyArg.include).not.toHaveProperty("_count");
     expect(body.data[0]?.metrics.executions).toMatchObject({
       count: 2,
       averageTime: null,
@@ -226,7 +268,6 @@ describe("GET /agents", () => {
       total: 3,
       average: 4.5,
     });
-    expect(calculateAgentRatingsMock).toHaveBeenCalled();
   });
 
   it("filters by a single category slug and returns parsed category styles", async () => {
@@ -437,15 +478,14 @@ describe("GET /agents", () => {
       expect(warnings[0]?.event).toMatchObject({ agentId: "agent_unreadable" });
     });
     agentFindManyMock.mockResolvedValue([
-      {
-        id: "agent_unreadable",
-        type: "STANDARD",
-        pricing: {
-          pricingType: PricingType.FIXED,
-          fixedPricing: { amounts: [] },
-        },
-      },
+      { id: "agent_unreadable", type: "STANDARD" },
       { id: "agent_next_page", type: "STANDARD" },
+    ]);
+    queryRawMock.mockResolvedValue([
+      relations("agent_unreadable", {
+        pricingType: PricingType.FIXED,
+        fixedPricing: { amounts: [] },
+      }),
     ]);
     agentCountMock.mockResolvedValue(2);
 
@@ -476,10 +516,9 @@ describe("GET /agents", () => {
     const response = await app.request("http://localhost/?kind=cardano");
 
     expect(response.status).toBe(200);
-    const findManyArg = agentFindManyMock.mock.calls[0]?.[0] as {
-      include?: Record<string, unknown>;
-    };
-    expect(findManyArg.include).not.toHaveProperty("paymentSources");
+    expect(relationSql(queryRawMock.mock.calls[0])).not.toContain(
+      "AgentPaymentSource",
+    );
   });
 
   it("loads payment sources when the unfiltered catalog includes x402", async () => {
@@ -487,12 +526,9 @@ describe("GET /agents", () => {
     const response = await app.request("http://localhost/");
 
     expect(response.status).toBe(200);
-    const findManyArg = agentFindManyMock.mock.calls[0]?.[0] as {
-      include?: Record<string, unknown>;
-    };
-    expect(findManyArg.include?.paymentSources).toMatchObject({
-      where: { scheme: { not: null } },
-    });
+    expect(relationSql(queryRawMock.mock.calls[0])).toContain(
+      `s."scheme" IS NOT NULL`,
+    );
   });
 
   it("accepts an anonymous request for kind=x402", async () => {

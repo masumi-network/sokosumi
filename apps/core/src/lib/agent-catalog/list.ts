@@ -1,10 +1,12 @@
 import {
   AgentEntryType,
-  agentMetadataOverrideScalarsInclude,
+  type AgentMetadataOverride,
   agentOrderBy,
-  agentPricingInclude,
+  type Category,
+  type PricingType,
   type Prisma,
 } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import {
   getAgentDescription,
   getAgentImage,
@@ -17,9 +19,9 @@ import {
   type X402AgentPaymentSourceRow,
   type X402ListingDropReason,
 } from "@/helpers/x402-agent-listing";
-import type { NetworkScope } from "@/lib/db/network-scope";
+import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
+import type { RatingMetrics } from "@/schemas/agent.schema";
 import type { X402Agent } from "@/schemas/x402-agent.schema";
-import { agentCategoriesInclude } from "@/types/agent";
 import {
   AGENT_PRICING_READ_TRANSACTION_OPTIONS,
   buildAvailableAgentWhereClause,
@@ -31,23 +33,131 @@ const UNCATEGORIZED_CATEGORY_FILTER = "uncategorized";
 export const AGENT_LIST_KINDS = ["cardano", "x402"] as const;
 type AgentListKind = (typeof AGENT_LIST_KINDS)[number];
 
-/** Loaded only when the x402 rail is on the page — hire-only queries skip it. */
-const X402_PAYMENT_SOURCES_INCLUDE = {
-  paymentSources: {
-    where: { scheme: { not: null } },
-    select: {
-      network: true,
-      payTo: true,
-      pricingType: true,
-      scheme: true,
-      amounts: {
-        select: { unit: true, amount: true, decimals: true },
-        orderBy: [{ unit: "asc" as const }, { id: "asc" as const }],
+/** What the listing reads of a page's relations, by agent id. */
+export interface AgentListRelations {
+  pricing: {
+    pricingType: PricingType;
+    fixedPricing: { amounts: { unit: string; amount: bigint }[] } | null;
+  };
+  categories: Pick<
+    Category,
+    | "id"
+    | "name"
+    | "slug"
+    | "description"
+    | "image"
+    | "icon"
+    | "priority"
+    | "styles"
+  >[];
+  metadataOverride: Omit<
+    AgentMetadataOverride,
+    "createdAt" | "updatedAt"
+  > | null;
+  /** Only when the x402 rail is on the page: hire-only pages skip it. */
+  paymentSources?: X402AgentPaymentSourceRow[];
+  ratings: RatingMetrics;
+}
+
+type Amount<T> = Omit<T, "amount"> & { amount: string };
+interface AgentListRelationRow {
+  id: string;
+  pricing: Omit<AgentListRelations["pricing"], "fixedPricing"> & {
+    fixedPricing: {
+      amounts: Amount<{ unit: string; amount: bigint }>[];
+    } | null;
+  };
+  categories: AgentListRelations["categories"];
+  metadataOverride: AgentListRelations["metadataOverride"];
+  paymentSources:
+    | (Omit<X402AgentPaymentSourceRow, "amounts"> & {
+        amounts: Amount<X402AgentPaymentSourceRow["amounts"][number]>[];
+      })[]
+    | null;
+  ratingTotal: number;
+  ratingAverage: number | null;
+}
+
+/**
+ * Every relation of a page in one statement, where Prisma's `include` sends
+ * one statement per relation: seven sequential round trips, which made up
+ * most of the listing's latency (each a few ms on Neon, ~0.1 ms of work).
+ * Amounts travel as text: a bigint in JSON would lose precision.
+ */
+async function readAgentListRelations(
+  tx: NetworkDb,
+  scope: NetworkScope,
+  ids: string[],
+  includeX402: boolean,
+): Promise<Map<string, AgentListRelations>> {
+  if (ids.length === 0) return new Map();
+  const t = scope.networkTable;
+  const paymentSources = includeX402
+    ? PrismaRaw.sql`(SELECT jsonb_agg(jsonb_build_object(
+          'network', s."network", 'payTo', s."payTo",
+          'pricingType', s."pricingType", 'scheme', s."scheme",
+          'amounts', coalesce((SELECT jsonb_agg(jsonb_build_object(
+              'unit', m."unit", 'amount', m."amount"::text, 'decimals', m."decimals")
+              ORDER BY m."unit", m."id")
+            FROM ${t("AgentPaymentSourceAmount")} m WHERE m."paymentSourceId" = s."id"), '[]'::jsonb))
+          ORDER BY s."sourceIndex")
+        FROM ${t("AgentPaymentSource")} s
+        WHERE s."agentId" = a."id" AND s."scheme" IS NOT NULL)`
+    : PrismaRaw.sql`NULL::jsonb`;
+  const rows = await tx.$queryRaw<AgentListRelationRow[]>`
+    SELECT a."id",
+      (SELECT jsonb_build_object('pricingType', p."pricingType",
+          'fixedPricing', CASE WHEN fp."id" IS NOT NULL THEN jsonb_build_object(
+            'amounts', coalesce((SELECT jsonb_agg(jsonb_build_object(
+                'unit', u."unit", 'amount', u."amount"::text) ORDER BY u."id")
+              FROM ${t("UnitValue")} u WHERE u."agentFixedPricingId" = fp."id"), '[]'::jsonb)) END)
+        FROM ${t("AgentPricing")} p
+        LEFT JOIN ${t("AgentFixedPricing")} fp ON fp."id" = p."agentFixedPricingId"
+        WHERE p."id" = a."pricingId") AS "pricing",
+      coalesce((SELECT jsonb_agg(jsonb_build_object('id', c."id", 'name', c."name",
+            'slug', c."slug", 'description', c."description", 'image', c."image",
+            'icon', c."icon", 'priority', c."priority", 'styles', c."styles")
+          ORDER BY c."priority", c."name", c."id")
+        FROM ${t("_AgentCategory")} ac JOIN ${t("Category")} c ON c."id" = ac."B"
+        WHERE ac."A" = a."id"), '[]'::jsonb) AS "categories",
+      (SELECT to_jsonb(o) - 'createdAt' - 'updatedAt'
+        FROM ${t("AgentMetadataOverride")} o WHERE o."agentId" = a."id") AS "metadataOverride",
+      ${paymentSources} AS "paymentSources",
+      r."total" AS "ratingTotal", r."average" AS "ratingAverage"
+    FROM ${t("Agent")} a
+    CROSS JOIN LATERAL (SELECT count(ur."rating")::int AS "total", avg(ur."rating")::float8 AS "average"
+      FROM ${t("UserAgentRating")} ur WHERE ur."agentId" = a."id" AND NOT ur."isHidden") r
+    WHERE a."id" = ANY(${ids}::text[])
+  `;
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      {
+        pricing: {
+          pricingType: row.pricing.pricingType,
+          fixedPricing: row.pricing.fixedPricing && {
+            amounts: row.pricing.fixedPricing.amounts.map((amount) => ({
+              ...amount,
+              amount: BigInt(amount.amount),
+            })),
+          },
+        },
+        categories: row.categories,
+        metadataOverride: row.metadataOverride,
+        ...(includeX402 && {
+          paymentSources: (row.paymentSources ?? []).map((source) => ({
+            ...source,
+            amounts: source.amounts.map((amount) => ({
+              ...amount,
+              amount: BigInt(amount.amount),
+            })),
+          })),
+        }),
+        ratings: { total: row.ratingTotal, average: row.ratingAverage },
       },
-    },
-    orderBy: { sourceIndex: "asc" as const },
-  },
-};
+    ]),
+  );
+}
 
 function buildCategoryWhereClause(
   categorySlugs: string[] | undefined,
@@ -90,35 +200,6 @@ function buildCategoryWhereClause(
   }
 
   return filters.length === 1 ? filters[0] : { OR: filters };
-}
-
-function listedPaymentSources(agent: {
-  paymentSources?: readonly {
-    network: string;
-    payTo: string | null;
-    pricingType: X402AgentPaymentSourceRow["pricingType"];
-    scheme: string | null;
-    amounts?: X402AgentPaymentSourceRow["amounts"];
-  }[];
-}): readonly X402AgentPaymentSourceRow[] {
-  const sources = agent.paymentSources;
-  if (!sources) {
-    return [];
-  }
-  const listed: X402AgentPaymentSourceRow[] = [];
-  for (const source of sources) {
-    if (!source.amounts) {
-      return [];
-    }
-    listed.push({
-      network: source.network,
-      payTo: source.payTo,
-      pricingType: source.pricingType,
-      scheme: source.scheme,
-      amounts: source.amounts,
-    });
-  }
-  return listed;
 }
 
 function toX402ListItem(
@@ -223,31 +304,45 @@ export async function listAvailableAgents(
     clauses.length === 1 ? clauses[0] : { OR: clauses };
 
   const takePlusOne = take + 1;
-  const [agents, count] = await scope.netBatch(
-    (db) => [
-      db.agent.findMany({
+  // One snapshot for page, count and relations (see
+  // AGENT_PRICING_READ_TRANSACTION_OPTIONS). Only the page's ids are worked
+  // out between statements, so the connection waits on no other code.
+  const { agents, count, relations } = await scope.netTransaction(
+    async (tx) => {
+      const agents = await tx.agent.findMany({
         where,
         take: takePlusOne,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         orderBy: [...agentOrderBy, { id: "desc" }],
-        include: {
-          ...agentPricingInclude,
-          ...agentCategoriesInclude,
-          ...agentMetadataOverrideScalarsInclude,
-          ...(includeX402 ? X402_PAYMENT_SOURCES_INCLUDE : {}),
-        },
-      }),
-      db.agent.count({ where }),
-    ],
+      });
+      // A first page that holds every match is its own count.
+      const count =
+        !cursor && agents.length <= take
+          ? agents.length
+          : await tx.agent.count({ where });
+      const relations = await readAgentListRelations(
+        tx,
+        scope,
+        agents.slice(0, take).map((agent) => agent.id),
+        includeX402,
+      );
+      return { agents, count, relations };
+    },
+    "The agent catalog changed while it was read. Please retry.",
     AGENT_PRICING_READ_TRANSACTION_OPTIONS.isolationLevel,
   );
 
-  const paginationRows = agents.slice(0, take);
+  const page = agents.slice(0, take);
+  // Read in the page's snapshot, so every row has its relations.
+  const paginationRows = page.flatMap((agent) => {
+    const related = relations.get(agent.id);
+    return related ? [{ ...agent, ...related }] : [];
+  });
   const cardanoRows = includeCardano
     ? paginationRows.filter((agent) => agent.type === AgentEntryType.STANDARD)
     : [];
   const cardanoSummaries = includeCardano
-    ? await buildAgentSummaries(cardanoRows, creditCosts, scope.networkDb)
+    ? buildAgentSummaries(cardanoRows, creditCosts)
     : [];
   const cardanoById = new Map(
     cardanoSummaries.map((summary) => [summary.id, summary]),
@@ -280,7 +375,7 @@ export async function listAvailableAgents(
       );
       continue;
     }
-    const result = buildX402AgentPricingListing(listedPaymentSources(agent), {
+    const result = buildX402AgentPricingListing(agent.paymentSources ?? [], {
       creditCosts,
       readySources,
       network,
@@ -305,7 +400,7 @@ export async function listAvailableAgents(
   return {
     items,
     pagination: createPaginationMeta(
-      paginationRows,
+      page,
       count,
       take,
       agents.length === takePlusOne,
