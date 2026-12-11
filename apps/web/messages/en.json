@@ -1116,6 +1116,7 @@
       },
       "downloadLabel": "Download {name}",
       "recorded": "Recorded {time}",
+      "created": "Created {time}",
       "files": "{count, plural, one {# file} other {# files}}",
       "assignee": "Assigned to",
       "project": "Project",
@@ -1821,6 +1822,8 @@
           "suggestions": {
             "catchUp": "Catch me up",
             "teamWins": "What did we finish?",
+            "whatCanYouDo": "What can you do for me?",
+            "weeklyReminder": "Set a weekly reminder",
             "planTomorrow": "Plan tomorrow"
           },
           "failedReply": "{name} couldn't finish its last reply",

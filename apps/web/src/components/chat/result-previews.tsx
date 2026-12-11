@@ -479,7 +479,8 @@ export function ResultPreviewCard({
         <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs">
           {jobStatus ? null : (
             <span>
-              {t("recorded", {
+              {/* A schedule was just set up, not logged. */}
+              {t(isBotSchedule ? "created" : "recorded", {
                 time: format.dateTime(new Date(result.capturedAt), "dateTime"),
               })}
             </span>

@@ -1116,6 +1116,7 @@
       },
       "downloadLabel": "{name} herunterladen",
       "recorded": "Erfasst am {time}",
+      "created": "Erstellt am {time}",
       "files": "{count, plural, one {# Datei} other {# Dateien}}",
       "assignee": "Zugewiesen an",
       "project": "Projekt",
@@ -1821,6 +1822,8 @@
           "suggestions": {
             "catchUp": "Bring mich auf den Stand",
             "teamWins": "Was haben wir geschafft?",
+            "whatCanYouDo": "Was kannst du für mich tun?",
+            "weeklyReminder": "Wöchentliche Erinnerung einrichten",
             "planTomorrow": "Morgen planen"
           },
           "failedReply": "{name} konnte die letzte Antwort nicht abschließen",
