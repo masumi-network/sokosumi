@@ -176,7 +176,7 @@ export function useSheet({
     }, slot);
   }
 
-  /** Applies cell values; one request, so all or none. */
+  /** Applies cell values; one request, so all or none. False when nothing changed. */
   function apply(
     changes: Change[],
     inserts: Record<string, Value>[] = [],
@@ -208,7 +208,7 @@ export function useSheet({
     const ids = inserts.map(() => crypto.randomUUID());
     for (const id of ids)
       step.push({ rowId: id, columnId: null, before: true, after: false });
-    if (!patch.size && !inserts.length) return;
+    if (!patch.size && !inserts.length) return false;
     write(
       {
         ...(patch.size && { patch: [...patch.values()] }),
@@ -222,6 +222,7 @@ export function useSheet({
       "sheet",
       before,
     );
+    return true;
   }
 
   function revert(direction: "undo" | "redo") {
@@ -349,14 +350,15 @@ export function useSheet({
         : t("updated", { count: changes.length });
       // One toast, so what was left out sits next to Undo, not behind it.
       const left = skipped ? t("pasteSkipped", { count: skipped }) : "";
-      if (!changes.length && !inserts.length && left) toast(left);
-      apply(
+      const wrote = apply(
         changes,
         inserts,
         left ? `${done}. ${left}` : done,
         cols,
         fresh.length ? () => addColumns(fresh) : undefined,
       );
+      // Nothing else changed, so no toast with Undo carries the note.
+      if (!wrote && left) toast(left);
     } catch (error) {
       toast.error(tableError(error, te));
     }

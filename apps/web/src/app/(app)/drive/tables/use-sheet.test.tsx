@@ -151,6 +151,13 @@ describe("useSheet", () => {
     expect(send).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith("pasteSkipped");
   });
+  it("still says what was left out when the rest is unchanged", async () => {
+    const { hook, send } = setup();
+    // Row 1 already holds "Item 1"; "lots" is not a number.
+    await pasteText(hook, "Item 1\tlots");
+    expect(send).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith("pasteSkipped");
+  });
   it("refuses a paste over 100 rows, so it saves and undoes in one step", async () => {
     const { hook, send } = setup();
     await pasteText(
