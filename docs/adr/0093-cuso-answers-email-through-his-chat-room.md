@@ -1,6 +1,6 @@
 # Cuso answers email through his chat room
 
-- Status: Accepted
+- Status: Partially superseded by [ADR 0094](0094-cuso-email-threads-live-in-resend-inboxes.md): Email threads live in Resend Inboxes.
 - Date: 2026-12-09 (address changed 2026-12-11)
 
 A member of a business can email Cuso and get his answer as a reply in the same Email thread. His address is `cuso@sandbox.cmo.xyz` for now and moves to `cuso@cmo.xyz` later (SOKD-719). Email is not a second pipeline. Core turns each email into an ordinary member message in Cuso's shared room, and Cuso answers through the mention dispatch that chat already uses. One more delivery row sends the answer back by email. Email is weaker proof than a signed-in chat. So an email runs a turn only for a verified member whose mail passes aligned DKIM, and it never counts as approval.

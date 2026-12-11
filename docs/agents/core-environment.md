@@ -49,6 +49,8 @@ Buckets use `referenceType: SIGNUP_BONUS` and `referenceId: user:{userId}`. Gran
 - `CUSO_EMAIL_REPLY_DOMAIN` — the Resend receiving domain for replies: `sandbox.cmo.xyz` in production, the same domain Cuso sends from. Outbound mail sets `Reply-To: cuso+<threadId>.<hmac>@<this domain>`.
 - `CUSO_EMAIL_REPLY_SECRET` — HMAC key for that Reply-To token, at least 32 characters (`openssl rand -hex 32`).
 
+[ADR 0094](../adr/0094-cuso-email-threads-live-in-resend-inboxes.md) moves Email threads into Cuso's Resend Inbox. SOKD-735 adds `CUSO_EMAIL_INBOX_ID`, the inbox's Resend id, and SOKD-736 removes `CUSO_EMAIL_REPLY_DOMAIN` and `CUSO_EMAIL_REPLY_SECRET`: Resend threads replies itself, so there is no Reply-To token.
+
 **Operations:**
 
 - Production: `sandbox.cmo.xyz` is a Resend domain verified for sending, with receiving on (Resend's MX). Mail to `cuso@` or any `cuso+…@` there fires `email.received`; there is no forward. Outbound mail passes DMARC through Resend's DKIM on that domain.
