@@ -1025,6 +1025,10 @@ export type ChatRoomSokoBotParticipant = {
      * The shared Soko Bot's own room. The bot stays in it and nobody can remove it there. Null for a personal Soko Bot, or before the room exists.
      */
     sharedRoomId: string | null;
+    /**
+     * The CMO Project this Cuso bot manages. Null for every non-CMO Soko Bot.
+     */
+    cmoProjectId?: string | null;
     presence: ChatRoomPresence;
 };
 
@@ -4361,6 +4365,17 @@ export type ChatResultAvailable = {
         resultingEntityId: string | null;
         createdAt: Date;
         updatedAt: Date;
+    } | null;
+    cmoReport?: {
+        projectId: string;
+        kind: 'daily' | 'weekly' | 'monthly' | 'brand' | 'request' | 'production';
+        headline: string;
+        results?: string | null;
+        done?: Array<string>;
+        upNext?: Array<string>;
+        changes?: Array<string>;
+        awaitsApproval?: boolean;
+        revertedAt?: Date | null;
     } | null;
 };
 
@@ -10572,7 +10587,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
             trendFormat?: string;
             sourceIds?: Array<string>;
             pillar?: string;
@@ -10773,7 +10788,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 taskId?: string;
                 campaignId?: string;
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
                 trendFormat?: string;
                 sourceIds?: Array<string>;
                 pillar?: string;
@@ -11056,7 +11071,7 @@ export type MarketingStrategyRequest = {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
             trendFormat?: string;
             sourceIds?: Array<string>;
             pillar?: string;
@@ -11257,7 +11272,7 @@ export type MarketingStrategyRequest = {
                 taskId?: string;
                 campaignId?: string;
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
                 trendFormat?: string;
                 sourceIds?: Array<string>;
                 pillar?: string;
@@ -16703,7 +16718,7 @@ export type CmoPlan = {
         taskId?: string;
         campaignId?: string;
         approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-        angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+        angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
         trendFormat?: string;
         sourceIds?: Array<string>;
         pillar?: string;
@@ -16904,7 +16919,7 @@ export type CmoPlan = {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'trend_adapted';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
             trendFormat?: string;
             sourceIds?: Array<string>;
             pillar?: string;
@@ -18405,6 +18420,10 @@ export type CmoChatWorkItem = {
      * A background run's own turn: its report in the room is this card.
      */
     turnId: string | null;
+    /**
+     * The turn that created this work item, when tied to a turn in Cuso's room.
+     */
+    sourceTurnId?: string | null;
     /**
      * seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.
      */

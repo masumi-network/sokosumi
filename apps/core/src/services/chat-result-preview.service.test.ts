@@ -942,6 +942,17 @@ describe("authorized chat results", () => {
       summary: "No provider metrics yet.",
       sourceHref: "/projects/project-1",
       details: [{ label: "Changed", value: "Two more LinkedIn posts a week" }],
+      cmoReport: {
+        projectId: "project-1",
+        kind: "weekly",
+        headline: "Week 1",
+        results: "No provider metrics yet.",
+        done: [],
+        upNext: [],
+        changes: ["Two more LinkedIn posts a week"],
+        awaitsApproval: false,
+        revertedAt: null,
+      },
     });
     reportMessage.mockResolvedValue({
       metadata: {
@@ -950,7 +961,16 @@ describe("authorized chat results", () => {
       room: { sharedSokoBot: { projectId: "project-1" } },
     });
     expect(await hydrateChatResultSnapshots([snapshot], "owner")).toMatchObject(
-      [{ title: "Week 1", status: "Reverted" }],
+      [
+        {
+          title: "Week 1",
+          status: "Reverted",
+          cmoReport: {
+            kind: "weekly",
+            revertedAt: "2026-10-06T11:00:00.000Z",
+          },
+        },
+      ],
     );
     reportMessage.mockResolvedValue(null);
     expect(await hydrateChatResultSnapshots([snapshot], "owner")).toEqual([

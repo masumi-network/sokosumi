@@ -4655,6 +4655,14 @@ export const ChatRoomSokoBotParticipantSchema = {
             description: 'The shared Soko Bot\'s own room. The bot stays in it and nobody can remove it there. Null for a personal Soko Bot, or before the room exists.',
             example: '01960001-0001-7001-8001-0000000000ab'
         },
+        cmoProjectId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The CMO Project this Cuso bot manages. Null for every non-CMO Soko Bot.',
+            example: 'proj_123'
+        },
         presence: {
             $ref: '#/components/schemas/ChatRoomPresence'
         }
@@ -16485,6 +16493,87 @@ export const ChatResultAvailableSchema = {
                 'resultingEntityId',
                 'createdAt',
                 'updatedAt'
+            ]
+        },
+        cmoReport: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                projectId: {
+                    type: 'string',
+                    maxLength: 200
+                },
+                kind: {
+                    type: 'string',
+                    enum: [
+                        'daily',
+                        'weekly',
+                        'monthly',
+                        'brand',
+                        'request',
+                        'production'
+                    ]
+                },
+                headline: {
+                    type: 'string',
+                    maxLength: 500
+                },
+                results: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 4000,
+                    default: null
+                },
+                done: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 500
+                    },
+                    maxItems: 12,
+                    default: []
+                },
+                upNext: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 500
+                    },
+                    maxItems: 12,
+                    default: []
+                },
+                changes: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 500
+                    },
+                    maxItems: 12,
+                    default: []
+                },
+                awaitsApproval: {
+                    type: 'boolean',
+                    default: false
+                },
+                revertedAt: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date-time',
+                    default: null,
+                    example: '2021-01-01T00:00:00.000Z'
+                }
+            },
+            default: null,
+            required: [
+                'projectId',
+                'kind',
+                'headline'
             ]
         }
     },
@@ -40482,6 +40571,7 @@ export const MarketingStrategySchema = {
                                             'founder_pov',
                                             'relatable_hook',
                                             'walkthrough',
+                                            'industry_humor',
                                             'trend_adapted'
                                         ]
                                     },
@@ -41675,6 +41765,7 @@ export const MarketingStrategySchema = {
                                                     'founder_pov',
                                                     'relatable_hook',
                                                     'walkthrough',
+                                                    'industry_humor',
                                                     'trend_adapted'
                                                 ]
                                             },
@@ -43314,6 +43405,7 @@ export const MarketingStrategyRequestSchema = {
                                     'founder_pov',
                                     'relatable_hook',
                                     'walkthrough',
+                                    'industry_humor',
                                     'trend_adapted'
                                 ]
                             },
@@ -44507,6 +44599,7 @@ export const MarketingStrategyRequestSchema = {
                                             'founder_pov',
                                             'relatable_hook',
                                             'walkthrough',
+                                            'industry_humor',
                                             'trend_adapted'
                                         ]
                                     },
@@ -69723,6 +69816,7 @@ export const CmoPlanSchema = {
                             'founder_pov',
                             'relatable_hook',
                             'walkthrough',
+                            'industry_humor',
                             'trend_adapted'
                         ]
                     },
@@ -70916,6 +71010,7 @@ export const CmoPlanSchema = {
                                     'founder_pov',
                                     'relatable_hook',
                                     'walkthrough',
+                                    'industry_humor',
                                     'trend_adapted'
                                 ]
                             },
@@ -77074,6 +77169,17 @@ export const CmoChatWorkItemSchema = {
                 }
             ],
             description: 'A background run\'s own turn: its report in the room is this card.'
+        },
+        sourceTurnId: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The turn that created this work item, when tied to a turn in Cuso\'s room.'
         },
         suggestions: {
             type: 'array',

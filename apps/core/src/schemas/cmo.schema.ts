@@ -528,6 +528,12 @@ export const cmoChatWorkItemSchema = z
       .describe(
         "A background run's own turn: its report in the room is this card.",
       ),
+    sourceTurnId: z
+      .union([z.string(), z.null()])
+      .optional()
+      .describe(
+        "The turn that created this work item, when tied to a turn in Cuso's room.",
+      ),
     suggestions: z
       .array(cmoChatSeoSuggestionSchema)
       .optional()
