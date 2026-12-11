@@ -47,8 +47,12 @@ export function readNeonConfig(env = process.env) {
   return {
     apiKey,
     projectId,
-    parentBranchName: env.NEON_PARENT_BRANCH?.trim() || "main",
-    parentBranchExplicit: Boolean(env.NEON_PARENT_BRANCH?.trim()),
+    // Presence, not content, decides "set": a blank value is refused later.
+    parentBranchName:
+      env.NEON_PARENT_BRANCH === undefined
+        ? "main"
+        : env.NEON_PARENT_BRANCH.trim(),
+    parentBranchExplicit: env.NEON_PARENT_BRANCH !== undefined,
     databaseName: env.NEON_DATABASE_NAME?.trim() || "neondb",
     roleName: env.NEON_ROLE_NAME?.trim() || "neondb_owner",
   };
@@ -134,6 +138,11 @@ export async function findBranchByName(config, name) {
  * @param {(name: string) => boolean} isAgentName
  */
 export async function resolveParentBranch(config, isAgentName) {
+  if (config.parentBranchExplicit && !config.parentBranchName?.trim()) {
+    throw new Error(
+      "NEON_PARENT_BRANCH is set but blank; unset it to use the default branch or name an existing branch",
+    );
+  }
   const branches = await listBranches(config);
   const parentName = config.parentBranchName || "main";
   // A configured name that does not exist is a typo, not a request for the

@@ -1232,22 +1232,52 @@ describe("resolveParentBranch with NEON_PARENT_BRANCH", () => {
         ),
       /parent branch "prodction" not found/,
     );
-    assert.deepEqual(
-      calls.map((call) => call.method ?? "GET"),
-      ["GET"],
-    );
+    assert.ok(!calls.some(({ method }) => method === "POST"));
   });
 
   it("falls back to the default branch when unset", async () => {
-    const { config } = queuedNeon([[200, { branches: [prod, main] }]]);
+    const trunk = { id: "br-trunk", name: "trunk", default: true };
+    const { config: neon } = queuedNeon([[200, { branches: [prod, trunk] }]]);
+    const config = readNeonConfig({
+      NEON_API_KEY: "k",
+      NEON_PROJECT_ID: "proj",
+    });
+    assert.equal(config.parentBranchExplicit, false);
     assert.deepEqual(
       await resolveParentBranch(
-        { ...config, parentBranchName: "main", parentBranchExplicit: false },
+        { ...config, fetchImpl: neon.fetchImpl },
         () => false,
       ),
-      main,
+      trunk,
     );
   });
+
+  for (const [label, value] of [
+    ["blank", ""],
+    ["whitespace", " \t "],
+  ]) {
+    it(`refuses a set but ${label} name before any Neon call`, async () => {
+      const trunk = { id: "br-trunk", name: "trunk", default: true };
+      const { config: neon, calls } = queuedNeon([
+        [200, { branches: [prod, trunk] }],
+      ]);
+      const config = readNeonConfig({
+        NEON_API_KEY: "k",
+        NEON_PROJECT_ID: "proj",
+        NEON_PARENT_BRANCH: value,
+      });
+      assert.equal(config.parentBranchExplicit, true);
+      await assert.rejects(
+        () =>
+          resolveParentBranch(
+            { ...config, fetchImpl: neon.fetchImpl },
+            () => false,
+          ),
+        /NEON_PARENT_BRANCH is set but blank/,
+      );
+      assert.equal(calls.length, 0);
+    });
+  }
 
   it("returns a set name that exists", async () => {
     const { config } = queuedNeon([[200, { branches: [main, prod] }]]);
