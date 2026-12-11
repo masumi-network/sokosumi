@@ -9479,6 +9479,7 @@
         "createButton": "Erstellen",
         "loading": "API-Keys werden geladen...",
         "noKeysFound": "Erstelle deinen ersten API-Key, um loszulegen.",
+        "noMatches": "Keine API-Keys passen zu deiner Suche.",
         "Table": {
           "name": "Name",
           "key": "Key",
@@ -9653,6 +9654,7 @@
         },
         "loading": "OAuth-Clients werden geladen...",
         "noClientsFound": "Erstellen Sie Ihren ersten OAuth-Client, um zu beginnen.",
+        "noMatches": "Keine OAuth-Clients passen zu deiner Suche.",
         "retry": "Erneut versuchen",
         "clientIdLabel": "Client-ID",
         "redirectUrisLabel": "Redirect-URIs",
@@ -10452,6 +10454,7 @@
         },
         "List": {
           "empty": "Sie haben noch keine aktiven zugänglichen Coworkers.",
+          "noMatches": "Keine Coworker passen zu deiner Suche.",
           "noCaption": "Kein Untertitel",
           "edit": "Bearbeiten"
         },
@@ -10568,7 +10571,8 @@
         "backToList": "Zurück zu Anbietern",
         "List": {
           "manage": "Verwalten",
-          "empty": "Du bist kein Admin eines Anbieters."
+          "empty": "Du bist kein Admin eines Anbieters.",
+          "noMatches": "Keine Anbieter passen zu deiner Suche."
         }
       },
       "Cli": {

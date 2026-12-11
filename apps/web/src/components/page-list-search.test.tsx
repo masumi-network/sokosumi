@@ -131,6 +131,25 @@ describe("page-list-search", () => {
       ).toEqual(["Beta title", "Alpha"]);
       expect(register).toHaveBeenCalledWith(2, false);
     });
+
+    it("shows the empty node when the query hides every row", () => {
+      render(
+        <PageListSearchContext.Provider
+          value={{ query: "zebra", register: () => () => {} }}
+        >
+          <ul>
+            <PageSearchRows
+              rows={[{ primary: ["Alpha"], content: <li key="a">Alpha</li> }]}
+              empty={<li>No rows match</li>}
+            />
+          </ul>
+        </PageListSearchContext.Provider>,
+      );
+
+      expect(
+        screen.getAllByRole("listitem").map((node) => node.textContent),
+      ).toEqual(["No rows match"]);
+    });
   });
 
   describe("usePageSearchPagination", () => {

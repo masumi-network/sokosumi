@@ -92,6 +92,11 @@ export function ApiKeysList({
           actions stay on screen; the six-column table fits beside the sidebar
           from xl up (at lg it overflowed by about 36px). */}
       <ul className="divide-border divide-y rounded-lg border xl:hidden">
+        {visible.length === 0 ? (
+          <li className="text-muted-foreground py-8 text-center text-sm">
+            {t("noMatches")}
+          </li>
+        ) : null}
         {visible.map((apiKey) => (
           <li key={apiKey.id} className="flex items-center gap-3 p-3">
             <div className="min-w-0 flex-1 space-y-1">

@@ -56,7 +56,7 @@ for (const { name: size, ...viewport } of PROJECTS) {
       await page.getByRole("button", { name: "Register" }).click();
       await page.getByRole("button", { name: "Continue" }).click();
       await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
+      await page.waitForURL(/\/chat/);
 
       if (size === "phone") {
         await page
@@ -200,6 +200,15 @@ for (const { name: size, ...viewport } of PROJECTS) {
         "the OAuth page scrolls sideways",
       );
       await shot("3-oauth-clients");
+
+      // A filter that hides every client says so in the list, not a blank card.
+      await page
+        .getByRole("searchbox", { name: "Filter this list" })
+        .fill("zebra");
+      await page
+        .getByText("No OAuth clients match your search.", { exact: true })
+        .waitFor();
+      await shot("4-oauth-no-match");
 
       assert.deepEqual(errors, [], "page errors");
       await context.close();
