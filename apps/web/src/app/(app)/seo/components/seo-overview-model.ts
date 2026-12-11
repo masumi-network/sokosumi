@@ -234,10 +234,12 @@ export function seoOverviewModel(workspace: ProjectSeoWorkspace) {
 export type SeoActionBucket = "high" | "low" | "suggestions";
 
 export function seoActionBucket(
-  action: Pick<ProjectSeoWorkspace["actions"][number], "kind">,
+  action: Pick<ProjectSeoWorkspace["actions"][number], "kind" | "priority">,
   severity: SeoIssueSeverity | null,
 ): SeoActionBucket {
   if (action.kind === "opportunity") return "suggestions";
+  if (action.priority) return action.priority;
+  // Legacy: reports from before seo-bot priority (masumi-network/seo-bot#675). Remove when no shown report predates it.
   return severity === "critical" || severity === "major" ? "high" : "low";
 }
 

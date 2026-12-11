@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SEO_AUDIT_PLAN_LIMITS } from "@/schemas/seo-audit-plan.schema";
 import {
+  focusedReport,
   legacyReport,
   SEO_TEST_PAGE,
   SEO_TEST_SECOND_PAGE,
@@ -370,5 +371,108 @@ describe("the audit plan of a view", () => {
         new Set([SEO_TEST_PAGE]),
       ),
     ).not.toHaveProperty("auditPlan");
+  });
+});
+
+describe("the plan of a focused result", () => {
+  const focused = (plan: Record<string, unknown>) => ({
+    ...focusedReport(),
+    checks: [
+      {
+        id: "title-missing",
+        rowId: "title",
+        pageUrl: SEO_TEST_PAGE,
+        device: "desktop",
+        result: "fired",
+        level: "major",
+        analysis: "page.inspect",
+        sourceRef: "snapshot",
+        observedAt: "2026-11-01T12:00:00.000Z",
+        evidence: ["<title> is empty"],
+      },
+    ],
+    findings: [
+      {
+        id: "title-missing",
+        pageUrl: SEO_TEST_PAGE,
+        device: "desktop",
+        rowId: "title",
+        title: "The page has no title",
+        severity: "major",
+        evidence: ["<title> is empty"],
+        sourceRef: "snapshot",
+        observedAt: "2026-11-01T12:00:00.000Z",
+      },
+    ],
+    actions: [
+      {
+        id: "a1",
+        pageUrl: SEO_TEST_PAGE,
+        findingIds: ["title-missing"],
+        title: "Add a title",
+        why: "Search results show the address.",
+        effort: "low",
+        expectedEffect: "The result names the page.",
+        edit: null,
+        priority: "low",
+        lever: "foundations",
+      },
+    ],
+    recommendedPlan: plan,
+  });
+  const lead = (over: Record<string, unknown> = {}) =>
+    workerPlan({
+      links: [{ pageUrl: SEO_TEST_PAGE, findings: ["title-missing"] }],
+      nextSteps: [
+        step({ kind: "content", lever: "content", action: "Write a guide" }),
+      ],
+      ...over,
+    });
+  const stored = (raw: unknown) => {
+    const payload = parsePublicSeoArtifact(raw);
+    return publicSeoPayloadSchema.parse(
+      JSON.parse(
+        JSON.stringify({ ...payload, plan: readAuditPlan(raw, payload) }),
+      ),
+    );
+  };
+
+  it("serves the SEO worker's steps in order with the worker's ratings, lead first", () => {
+    const data = stored(focused(lead({ lever: "foundations" })));
+    expect(data.actions[0]).toMatchObject({
+      priority: "low",
+      lever: "foundations",
+    });
+    const evidence = scopedReportEvidence(data, new Set([SEO_TEST_PAGE]));
+    expect(evidence).toMatchObject({ planOrder: "worker" });
+    expect(
+      evidence.planCandidates?.map(({ kind, title, actionId, evidence }) => ({
+        kind,
+        title,
+        actionId,
+        evidence,
+      })),
+    ).toEqual([
+      {
+        kind: "repair",
+        title: "Add a title to the page",
+        actionId: "a1",
+        evidence: ["<title> is empty"],
+      },
+      {
+        kind: "content",
+        title: "Write a guide",
+        actionId: undefined,
+        evidence: [],
+      },
+    ]);
+  });
+
+  it("keeps Core's candidates for a result from before the worker gave its lead a lever", () => {
+    const data = stored(focused(lead()));
+    expect(data.plan).toBeUndefined();
+    const evidence = scopedReportEvidence(data, new Set([SEO_TEST_PAGE]));
+    expect(evidence).not.toHaveProperty("planOrder");
+    expect(evidence.planCandidates?.[0]).toMatchObject({ actionId: "a1" });
   });
 });
