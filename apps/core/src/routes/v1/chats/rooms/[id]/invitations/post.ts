@@ -1,8 +1,8 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { getEmailLocale } from "@sokosumi/utils";
-
 import { getWebAppBaseUrl } from "@/config/env";
+import { afterResponse } from "@/helpers/after-response";
 import { sendEmailInBackground } from "@/helpers/background-email";
 import {
   assertChatRoomInvitationRateLimits,
@@ -180,11 +180,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     );
 
     if (inviteeUserId) {
-      await publishChatRoomsChanged({
-        userIds: [inviteeUserId],
-        collections: ["invitations"],
-        roomId: invitation.roomId,
-      });
+      afterResponse(() =>
+        publishChatRoomsChanged({
+          userIds: [inviteeUserId],
+          collections: ["invitations"],
+          roomId: invitation.roomId,
+        }),
+      );
     }
 
     const inviteLink = `${getWebAppBaseUrl()}/chat/invites/${invitation.id}`;

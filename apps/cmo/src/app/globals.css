@@ -1924,7 +1924,8 @@ button.cuso-says:focus-visible {
   font-weight: 600;
 }
 
-.meta time {
+.meta time,
+.meta-via {
   color: var(--muted);
   font-size: 0.75rem;
 }
@@ -2058,6 +2059,15 @@ button.cuso-says:focus-visible {
 
 .trace[open] > summary::after {
   transform: rotate(45deg);
+}
+
+/* An email thread's replies, folded under its first email (ADR 0093). */
+.email-thread-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 0 4px 12px;
+  border-left: 1px solid var(--border);
 }
 
 .trace-body {
@@ -5555,27 +5565,28 @@ button.cal-card.cal-placeholder:hover {
     display: grid;
   }
 
-  /* Cuso's pill points here: the box blinks to the card's ground twice. */
-  @media (prefers-reduced-motion: no-preference) {
-    .needs[data-flash] {
-      animation: needs-flash 1.1s cubic-bezier(0.4, 0, 0.2, 1) 250ms;
-    }
-  }
-
-  @keyframes needs-flash {
-    25%,
-    75% {
-      background: var(--card);
-    }
-    0%,
-    50%,
-    100% {
-      background: var(--warn);
-    }
-  }
-
   .needs .needs-row {
     padding: 10px 16px;
+  }
+}
+
+/* Cuso's pill points here: the box blinks to the card's ground twice, at
+   any window height. */
+@media (prefers-reduced-motion: no-preference) {
+  .needs[data-flash] {
+    animation: needs-flash 1.1s cubic-bezier(0.4, 0, 0.2, 1) 250ms;
+  }
+}
+
+@keyframes needs-flash {
+  25%,
+  75% {
+    background: var(--card);
+  }
+  0%,
+  50%,
+  100% {
+    background: var(--warn);
   }
 }
 

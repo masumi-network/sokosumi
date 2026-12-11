@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { waitUntil } from "@vercel/functions";
+import { publishCreateAfterResponse } from "@/helpers/after-response";
 import {
   emitChatDirectMessageNotifications,
   shouldEmitChatDirectMessageNotifications,
@@ -11,7 +12,6 @@ import {
 } from "@/helpers/chat-human-mentions";
 import { emitChatMentionNotifications } from "@/helpers/chat-mention-notifications";
 import { emitChatRoomMessageCreatedEffects } from "@/helpers/chat-room-message-created-effects";
-import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
 import { conflict } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { networkStamp } from "@/helpers/preprod-control";
@@ -174,7 +174,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         );
       }
 
-      await publishChatRoomMessageRealtime(message, "create");
+      publishCreateAfterResponse(message);
 
       waitUntil(
         runAsBackgroundWork(() => scheduleChatRoomMessageUnfurls(message.id)),
@@ -504,7 +504,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           "clientMessageId already used by another sender in this room",
         );
       }
-      await publishChatRoomMessageRealtime(raced, "create");
+      publishCreateAfterResponse(raced);
 
       return created(
         c,
@@ -558,7 +558,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
     }
 
-    await publishChatRoomMessageRealtime(message, "create");
+    publishCreateAfterResponse(message);
 
     return created(
       c,

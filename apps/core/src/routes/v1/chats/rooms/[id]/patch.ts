@@ -1,6 +1,7 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import { afterResponse } from "@/helpers/after-response";
 
 import {
   expireStalePendingInvitations,
@@ -298,7 +299,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     // Only a group Direct's rename leaves a status row.
     if (statusMessages.length > 0) {
-      await publishChatRoomMembershipStatusMessagesBestEffort(statusMessages);
+      afterResponse(() =>
+        publishChatRoomMembershipStatusMessagesBestEffort(statusMessages),
+      );
     }
 
     return ok(

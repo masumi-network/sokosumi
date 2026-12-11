@@ -238,6 +238,39 @@ describe("POST /tasks/{id}/chat-messages", () => {
     expect(publishMock).toHaveBeenCalledTimes(1);
   });
 
+  it("answers only after the create is published, so a later edit or delete cannot be overtaken", async () => {
+    // A create released after a later delete would put the message back on the
+    // client (incoming wins).
+    // Held open until the request has reached the publish; released in finally
+    // so a regression reports its own failure, not a hung cleanup.
+    let release: () => void = () => {};
+    let entered: () => void = () => {};
+    const reachedPublish = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    publishMock.mockImplementation(() => {
+      entered();
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+    let answered = false;
+    const request = Promise.resolve(send({ note: "Can you take this?" })).then(
+      (response) => {
+        answered = true;
+        return response;
+      },
+    );
+    try {
+      await reachedPublish;
+      await Promise.race([request, new Promise((r) => setImmediate(r))]);
+      expect(answered).toBe(false);
+    } finally {
+      release();
+    }
+    expect((await request).status).toBe(201);
+  });
+
   it("refuses a Task made private after the dialog loaded", async () => {
     requireTaskReadMock.mockResolvedValue(task({ visibility: "PRIVATE" }));
 

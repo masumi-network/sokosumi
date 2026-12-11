@@ -1,4 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import { afterResponse } from "@/helpers/after-response";
 import { findUserIdByEmail } from "@/helpers/chat-room-invitation";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse } from "@/helpers/openapi";
@@ -91,11 +92,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     // After commit: the invitee's other tabs drop the pending row.
     if (inviteeUserId) {
-      await publishChatRoomsChanged({
-        userIds: [inviteeUserId],
-        collections: ["invitations"],
-        roomId,
-      });
+      afterResponse(() =>
+        publishChatRoomsChanged({
+          userIds: [inviteeUserId],
+          collections: ["invitations"],
+          roomId,
+        }),
+      );
     }
 
     return c.body(null, 204);
