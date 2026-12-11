@@ -1,12 +1,13 @@
 import { expectConsole } from "@sokosumi/utils/test-console";
 import { act, render as renderComponent, screen } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   NotificationProvider,
   useNotifications,
 } from "@/contexts/notification-provider";
 import { NOTIFICATION_PAGE_SIZE } from "@/contexts/notification-state";
+import { setNotificationViewPreference } from "@/contexts/notification-view-storage";
 import { CoreApiRequestError } from "@/lib/clients/core.request";
 import { TestQueryProvider } from "@/test/query-provider";
 
@@ -763,6 +764,34 @@ describe("NotificationProvider read state", () => {
     expect(currentNotifications.notifications).toHaveLength(2);
   });
 
+  it("asks again when a fetch a read overtook fails", async () => {
+    expectConsole("error", "Failed to fetch notifications:");
+    const firstFetch = Promise.withResolvers<unknown>();
+    getNotificationsMock.mockReturnValueOnce(firstFetch.promise);
+    patchNotificationReadMock.mockResolvedValue({
+      data: { ...UNREAD_ROW, isRead: true, readAt: new Date() },
+    });
+    await renderLoaded();
+    await act(async () => {
+      await currentNotifications.markRead(UNREAD_ROW.id);
+    });
+    getNotificationsMock.mockResolvedValue({
+      data: [{ ...UNREAD_ROW, isRead: true }, READ_ROW],
+    });
+    getNotificationsCountsMock.mockResolvedValue({
+      data: { unread: 0, needsAction: 0, mentions: 0 },
+    });
+
+    await act(async () => {
+      firstFetch.reject(new Error("network down"));
+    });
+
+    expect(getNotificationsMock).toHaveBeenCalledTimes(2);
+    expect(currentNotifications.notifications).toHaveLength(2);
+    expect(currentNotifications.hasFetchError).toBe(false);
+    expect(currentNotifications.isLoading).toBe(false);
+  });
+
   it("puts a read row back and adds it to the bell", async () => {
     patchNotificationUnreadMock.mockResolvedValue({
       data: { ...READ_ROW, isRead: false, readAt: null },
@@ -1190,6 +1219,371 @@ describe("NotificationProvider paging", () => {
     });
 
     expect(currentNotifications.olderStatus).toBe("failed");
+  });
+
+  describe("in the Unread view", () => {
+    const UNREAD_NEWER = { ...NEWEST, isRead: false, readAt: null };
+    const UNREAD_OLDER = { ...OLDEST_LOADED, isRead: false, readAt: null };
+
+    // The view is remembered across mounts; start and leave every case on All.
+    beforeEach(() => {
+      setNotificationViewPreference("all");
+    });
+    afterEach(() => {
+      setNotificationViewPreference("all");
+    });
+
+    async function renderUnreadLoaded() {
+      await renderLoaded();
+      getNotificationsMock.mockResolvedValue({
+        data: [UNREAD_NEWER, UNREAD_OLDER],
+        meta: { pagination: { nextCursor: UNREAD_OLDER.id } },
+      });
+      getNotificationsCountsMock.mockResolvedValue({
+        data: { unread: 5, needsAction: 0, mentions: 0 },
+      });
+      await act(async () => {
+        currentNotifications.setView("unread");
+        await Promise.resolve();
+      });
+      patchNotificationReadMock.mockImplementation(
+        async ({ id }: { id: string }) => ({
+          data: {
+            ...(id === UNREAD_NEWER.id ? UNREAD_NEWER : UNREAD_OLDER),
+            isRead: true,
+            readAt: new Date(),
+          },
+        }),
+      );
+      getNotificationsMock.mockResolvedValue({
+        data: [OLDER],
+        meta: { pagination: { nextCursor: null } },
+      });
+    }
+
+    it("pages from the oldest row still unread, which Core can find", async () => {
+      await renderUnreadLoaded();
+      await act(async () => {
+        await currentNotifications.markRead(UNREAD_OLDER.id);
+      });
+
+      await act(async () => {
+        currentNotifications.loadOlder();
+        await Promise.resolve();
+      });
+
+      expect(getNotificationsMock).toHaveBeenLastCalledWith({
+        limit: 20,
+        cursor: UNREAD_NEWER.id,
+        isRead: "false",
+      });
+      expect(currentNotifications.notifications.map((row) => row.id)).toEqual([
+        UNREAD_NEWER.id,
+        UNREAD_OLDER.id,
+        OLDER.id,
+      ]);
+    });
+
+    it("asks for the first unread page when every loaded row is read", async () => {
+      await renderUnreadLoaded();
+      await act(async () => {
+        await currentNotifications.markRead(UNREAD_OLDER.id);
+        await currentNotifications.markRead(UNREAD_NEWER.id);
+      });
+      const callsBefore = getNotificationsMock.mock.calls.length;
+
+      await act(async () => {
+        currentNotifications.loadOlder();
+        await Promise.resolve();
+      });
+
+      expect(getNotificationsMock).toHaveBeenCalledTimes(callsBefore + 1);
+      expect(getNotificationsMock).toHaveBeenLastCalledWith({
+        limit: 20,
+        isRead: "false",
+      });
+      expect(currentNotifications.olderStatus).toBe("idle");
+      expect(currentNotifications.notifications.at(-1)?.id).toBe(OLDER.id);
+    });
+
+    const UNREAD_A = {
+      ...UNREAD_NEWER,
+      id: "notification-unread-a",
+      createdAt: new Date("2026-06-16T09:00:00.000Z"),
+    };
+    const UNREAD_B = {
+      ...UNREAD_NEWER,
+      id: "notification-unread-b",
+      createdAt: new Date("2026-06-16T08:00:00.000Z"),
+    };
+    type Row = typeof UNREAD_NEWER;
+
+    async function flush() {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
+    /**
+     * A Core that keeps read state. A read lands on the server on `commit`
+     * and answers on `confirm`, and the Unread list refuses a read row as
+     * its cursor, as Core does. `pageSize` stands in for the page limit so a
+     * short fixture can fill a page.
+     */
+    function unreadCore(rows: Row[], pageSize: number) {
+      const serverRead = new Set<string>();
+      const writes = new Map<
+        string,
+        { commit: () => void; confirm: () => void }
+      >();
+      patchNotificationReadMock.mockImplementation(({ id }: { id: string }) => {
+        const answer = Promise.withResolvers<unknown>();
+        const row = rows.find((candidate) => candidate.id === id);
+        const commit = () => serverRead.add(id);
+        writes.set(id, {
+          commit,
+          confirm: () => {
+            commit();
+            answer.resolve({
+              data: { ...row, isRead: true, readAt: new Date() },
+            });
+          },
+        });
+        return answer.promise;
+      });
+      const core = {
+        pageSize,
+        write(id: string) {
+          const write = writes.get(id);
+          if (!write) throw new Error(`no read sent for ${id}`);
+          return write;
+        },
+        answer({ cursor }: { cursor?: string }) {
+          const unread = rows.filter((row) => !serverRead.has(row.id));
+          let start = 0;
+          if (cursor !== undefined) {
+            const at = unread.findIndex((row) => row.id === cursor);
+            if (at === -1) {
+              throw new CoreApiRequestError("Invalid pagination cursor", {
+                status: 400,
+              });
+            }
+            start = at + 1;
+          }
+          const data = unread.slice(start, start + core.pageSize);
+          const more = unread.length > start + core.pageSize;
+          return {
+            data,
+            meta: { pagination: { nextCursor: more ? data.at(-1)?.id : null } },
+          };
+        },
+      };
+      getNotificationsMock.mockImplementation(async (query) =>
+        core.answer(query),
+      );
+      getNotificationsCountsMock.mockResolvedValue({
+        data: { unread: rows.length, needsAction: 0, mentions: 0 },
+      });
+      return core;
+    }
+
+    async function renderUnreadOn(rows: Row[], pageSize: number) {
+      await renderLoaded();
+      const core = unreadCore(rows, pageSize);
+      await act(async () => {
+        currentNotifications.setView("unread");
+        await Promise.resolve();
+      });
+      return core;
+    }
+
+    function sentCursors() {
+      return getNotificationsMock.mock.calls.map(
+        ([query]) => (query as { cursor?: string }).cursor,
+      );
+    }
+
+    it("keeps rows read while their writes are pending when every loaded row is read", async () => {
+      const core = await renderUnreadOn(
+        [UNREAD_NEWER, UNREAD_OLDER, UNREAD_A, UNREAD_B],
+        2,
+      );
+      const reads: Promise<void>[] = [];
+      await act(async () => {
+        reads.push(currentNotifications.markRead(UNREAD_OLDER.id));
+        reads.push(currentNotifications.markRead(UNREAD_NEWER.id));
+        await Promise.resolve();
+      });
+
+      // The boundary stays in view, so it asks, and asks again each time it
+      // re-arms.
+      await act(async () => {
+        currentNotifications.loadOlder();
+      });
+      await flush();
+      // The first read lands on the server before its answer reaches the tab.
+      core.write(UNREAD_OLDER.id).commit();
+      await act(async () => {
+        currentNotifications.loadOlder();
+      });
+      await flush();
+      core.write(UNREAD_OLDER.id).confirm();
+      await flush();
+      core.write(UNREAD_NEWER.id).confirm();
+      await act(async () => {
+        await Promise.all(reads);
+      });
+      await flush();
+
+      expect(currentNotifications.notifications.map((row) => row.id)).toEqual([
+        UNREAD_NEWER.id,
+        UNREAD_OLDER.id,
+        UNREAD_A.id,
+        UNREAD_B.id,
+      ]);
+      expect(currentNotifications.unreadCount).toBe(2);
+      expect(currentNotifications.olderStatus).toBe("idle");
+      expect(sentCursors()).not.toContain(UNREAD_OLDER.id);
+    });
+
+    it("keeps a row read while its page was in the air when Core refuses it", async () => {
+      const errorCalls = expectConsole(
+        "error",
+        "Failed to load older notifications:",
+      );
+      const core = await renderUnreadOn(
+        [UNREAD_NEWER, UNREAD_OLDER, UNREAD_A, UNREAD_B],
+        2,
+      );
+      const page = Promise.withResolvers<void>();
+      getNotificationsMock.mockImplementationOnce(async (query) => {
+        await page.promise;
+        return core.answer(query);
+      });
+      await act(async () => {
+        currentNotifications.loadOlder();
+      });
+      await flush();
+      expect(sentCursors().at(-1)).toBe(UNREAD_OLDER.id);
+
+      let read: Promise<void> = Promise.resolve();
+      await act(async () => {
+        read = currentNotifications.markRead(UNREAD_OLDER.id);
+        await Promise.resolve();
+      });
+      core.write(UNREAD_OLDER.id).commit();
+      await act(async () => {
+        page.resolve();
+      });
+      await flush();
+
+      // Core's refusal speaks for the reader's own read, not for a row that
+      // left the feed.
+      expect(errorCalls[0]?.[1]).toBeInstanceOf(CoreApiRequestError);
+      expect(currentNotifications.notifications.map((row) => row.id)).toEqual([
+        UNREAD_NEWER.id,
+        UNREAD_OLDER.id,
+      ]);
+      expect(currentNotifications.olderStatus).toBe("idle");
+
+      core.write(UNREAD_OLDER.id).confirm();
+      await act(async () => {
+        await read;
+      });
+      expect(currentNotifications.unreadCount).toBe(3);
+
+      // The retry pages from the row above it.
+      await act(async () => {
+        currentNotifications.loadOlder();
+      });
+      await flush();
+      expect(sentCursors().at(-1)).toBe(UNREAD_NEWER.id);
+      expect(currentNotifications.notifications.map((row) => row.id)).toEqual([
+        UNREAD_NEWER.id,
+        UNREAD_OLDER.id,
+        UNREAD_A.id,
+        UNREAD_B.id,
+      ]);
+      expect(currentNotifications.unreadCount).toBe(3);
+    });
+
+    /** Paging from the oldest loaded row returned only rows the list holds,
+        so the next page goes from Core's cursor, which is UNREAD_NEWER. */
+    async function renderWithSavedCursor() {
+      await renderUnreadLoaded();
+      getNotificationsMock.mockResolvedValue({
+        data: [UNREAD_NEWER],
+        meta: { pagination: { nextCursor: UNREAD_NEWER.id } },
+      });
+      await act(async () => {
+        currentNotifications.loadOlder();
+      });
+      await flush();
+      // Core refuses a read row as an Unread cursor.
+      getNotificationsMock.mockImplementation(
+        async ({ cursor }: { cursor?: string }) => {
+          if (cursor === UNREAD_NEWER.id) {
+            throw new CoreApiRequestError("Invalid pagination cursor", {
+              status: 400,
+            });
+          }
+          return { data: [], meta: { pagination: { nextCursor: null } } };
+        },
+      );
+    }
+
+    it("drops Core's saved cursor when the reader reads that row", async () => {
+      await renderWithSavedCursor();
+      await act(async () => {
+        await currentNotifications.markRead(UNREAD_NEWER.id);
+      });
+
+      await act(async () => {
+        currentNotifications.loadOlder();
+      });
+      await flush();
+
+      expect(sentCursors().at(-1)).toBe(UNREAD_OLDER.id);
+      expect(currentNotifications.notifications.map((row) => row.id)).toEqual([
+        UNREAD_NEWER.id,
+        UNREAD_OLDER.id,
+      ]);
+      expect(currentNotifications.olderStatus).toBe("idle");
+    });
+
+    it("drops Core's saved cursor when the reader marks everything read", async () => {
+      await renderWithSavedCursor();
+      patchNotificationsReadAllMock.mockResolvedValue({ data: { count: 2 } });
+      await act(async () => {
+        await currentNotifications.markAllRead();
+      });
+      const arrived = {
+        ...UNREAD_NEWER,
+        id: "notification-arrived",
+        createdAt: new Date("2026-06-18T10:00:00.000Z"),
+      };
+      await act(async () => {
+        useNotificationRealtimeMock.mock.lastCall?.[0].onNotification({
+          ...arrived,
+          inApp: true,
+          osBanner: false,
+          created: true,
+        });
+      });
+
+      await act(async () => {
+        currentNotifications.loadOlder();
+      });
+      await flush();
+
+      expect(sentCursors().at(-1)).toBe(arrived.id);
+      expect(currentNotifications.notifications.map((row) => row.id)).toEqual([
+        arrived.id,
+        UNREAD_NEWER.id,
+        UNREAD_OLDER.id,
+      ]);
+      expect(currentNotifications.olderStatus).toBe("idle");
+    });
   });
 });
 

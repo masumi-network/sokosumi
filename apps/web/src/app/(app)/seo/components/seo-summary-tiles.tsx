@@ -13,7 +13,7 @@ import { SeoDate, SeoSource } from "./seo-shared";
 import { seoSummary } from "./seo-summary-model";
 
 /**
- * Says if a time is of the day the tests tile shows. A row under the tile repeats no date of that day.
+ * Says if a time is of the day the tests tile shows. A row that dates a check repeats no date of that day.
  * The day is the text of a date line, so two checks compare the way their dates read.
  */
 export function useSeoTileDay(workspace: ProjectSeoWorkspace) {
@@ -149,8 +149,8 @@ export function SeoSummaryTiles({
             {tests.undecided + tests.unavailable ? null : (
               <span>{result("summary.testsAll")}</span>
             )}
-            {/* The issues can come from older checks too; the tests are of this one. The date opens its results:
-                a page row of this check, under the tile, repeats no link to them. Where the runs row over the
+            {/* The issues can come from older checks too; the tests are of this one. The date opens its results.
+                Where the runs row over the
                 tabs names the day, the link names the results alone. */}
             {breakdown || check?.kind === "audit_full" ? (
               testsDated && (

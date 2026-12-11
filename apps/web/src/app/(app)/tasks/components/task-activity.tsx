@@ -104,11 +104,13 @@ interface TaskActivityProps {
   mentionableUsers?: readonly MentionableUser[];
   /** Sits in the header beside Jump to latest: follow and participant controls. */
   headerAction?: ReactNode;
-  /** The Task's name and project: tables in the activity offer Save as table to a reader who can comment. */
+  /** The Task's name and project: a reader who can comment gets Save as table on its tables and Save as document on its result. */
   tableSource?: {
     taskId: string;
     workspaceId: string;
+    workspaceOrganizationId: string | null;
     title: string;
+    identifier: string | null;
     projectId: string | null;
   };
   /** Names the files a finished result downloads as. */
@@ -652,6 +654,7 @@ function TaskActivityContent({
                           exportNameById,
                         )}
                         fileName={taskName}
+                        source={canComment ? tableSource : null}
                       />
                     ) : null}
                     {shouldShowBillingPlaceholder ? (

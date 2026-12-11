@@ -1,7 +1,6 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
-import { stripCmoInternalIds } from "@sokosumi/utils";
 import { Clock, PenLine, Play } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
@@ -16,7 +15,6 @@ import {
   pieceMade,
   planWeeks,
   waitsForNetwork,
-  wholeWords,
 } from "../../lib/calendar";
 import {
   channelTone,
@@ -26,9 +24,13 @@ import {
 } from "../../lib/channels";
 import {
   dismissedChannelSet,
+  generatesOnDate,
+  isDailyReactiveEntry,
   isDismissedIdea,
   parkedByChannel,
   parkedEntryIds,
+  rollingHorizonDays,
+  upcomingEntryIds,
 } from "../../lib/parked";
 import { liveMonthGeneration, planningLine } from "../../lib/production";
 import { monthAdCount } from "../../lib/strategy";
@@ -123,6 +125,7 @@ export function CalendarPage({
   loadText,
   onEditPieceText,
   onRegenerateVisual,
+  onGenerateEntry,
   pieceExtra,
   onConnect,
   onConnectChannel,
@@ -152,6 +155,8 @@ export function CalendarPage({
     entryId: string,
     feedback?: string,
   ) => Promise<string | null>;
+  /** Pulls a planned Day 8+ piece ahead of the rolling 7-day window. */
+  onGenerateEntry?: (entryId: string) => Promise<string | null>;
   /** What the owner can do with a piece beyond reading it (launch an ad). */
   pieceExtra?: (entry: Entry) => ReactNode;
   /** The post to open first, picked on Today. */
@@ -168,12 +173,17 @@ export function CalendarPage({
     null,
   );
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
+  const [queuedIds, setQueuedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   // What the plan bought does not make waits for a bigger plan, off the month.
   const beyond = useMemo(
     () => new Set(overview.production.beyondPlan),
     [overview.production.beyondPlan],
   );
   const parked = useMemo(() => parkedEntryIds(overview), [overview]);
+  const upcoming = useMemo(() => upcomingEntryIds(overview), [overview]);
+  const horizonDays = rollingHorizonDays(overview);
   const dismissed = useMemo(() => dismissedChannelSet(overview), [overview]);
   const connected = useMemo(
     () => connectedNetworks(overview.channels),
@@ -254,6 +264,15 @@ export function CalendarPage({
     overview.media.find((item) => item.entryId === entry.id);
   const made = (entry: Entry) => pieceMade(entry, Boolean(mediaFor(entry)));
   const isParked = (entry: Entry) => parked.has(entry.id) && !made(entry);
+  const isUpcoming = (entry: Entry) =>
+    upcoming.has(entry.id) &&
+    !made(entry) &&
+    !isParked(entry) &&
+    !queuedIds.has(entry.id);
+  const upcomingTotal = live.filter(isUpcoming).length;
+  const firstUpcomingWeekIndex = weeks.findIndex((week) =>
+    shown.some((entry) => week.days.includes(entry.date) && isUpcoming(entry)),
+  );
   const waits = waitingLine(overview);
   const liveProgress = liveMonthGeneration(overview);
   const planning = planningLine(overview.production);
@@ -268,6 +287,11 @@ export function CalendarPage({
       : [
           `${ready} ready${ready < total ? ` · ${total - ready} being made` : ""}`,
         ]),
+    ...(upcomingTotal > 0
+      ? [
+          `${upcomingTotal} planned ahead (generated automatically ${horizonDays} days before going out)`,
+        ]
+      : []),
     ...(parkedTotal > 0
       ? [`${parkedTotal} paused until channels connect (no credits spent yet)`]
       : []),
@@ -276,10 +300,22 @@ export function CalendarPage({
       ? [`${beyond.size} more with a bigger plan, in Settings`]
       : []),
   ];
-  const openable = shown.filter((entry) => made(entry) || isParked(entry));
+  const openable = shown.filter(
+    (entry) => made(entry) || isParked(entry) || isUpcoming(entry),
+  );
   const index = openable.findIndex((entry) => entry.id === openId);
   const open = index >= 0 ? openable[index] : undefined;
   const openParked = open ? isParked(open) : false;
+  const openUpcoming = open ? isUpcoming(open) : false;
+
+  async function startGenerateNow(entryId: string): Promise<string | null> {
+    if (!onGenerateEntry) return null;
+    const error = await onGenerateEntry(entryId);
+    if (!error) {
+      setQueuedIds((prev) => new Set([...prev, entryId]));
+    }
+    return error;
+  }
 
   async function startConnect(target: string): Promise<string | null> {
     if (onConnectChannel) {
@@ -432,6 +468,12 @@ export function CalendarPage({
                 })}
               </span>
             </h2>
+            {weekIndex === firstUpcomingWeekIndex ? (
+              <p className="note cal-horizon-note">
+                Planned ahead · {AGENT_NAME} writes and renders each day&apos;s
+                posts {horizonDays} days before they go out so they stay fresh.
+              </p>
+            ) : null}
             <ul className="cal-grid">
               {pieces.map((entry) => (
                 <li key={entry.id}>
@@ -448,6 +490,14 @@ export function CalendarPage({
                   ) : isParked(entry) ? (
                     <PiecePlaceholder
                       entry={entry}
+                      open={entry.id === openId}
+                      onOpen={() => setOpenId(entry.id)}
+                      today={entry.date === today}
+                    />
+                  ) : isUpcoming(entry) ? (
+                    <PieceUpcoming
+                      entry={entry}
+                      generatesOn={generatesOnDate(entry.date, horizonDays)}
                       open={entry.id === openId}
                       onOpen={() => setOpenId(entry.id)}
                       today={entry.date === today}
@@ -470,7 +520,7 @@ export function CalendarPage({
             media={mediaFor(open)}
             overview={overview}
             state={
-              openParked ? undefined : (
+              openParked || openUpcoming ? undefined : (
                 <PieceState
                   status={open.status}
                   waitsFor={waitsForNetwork(open, connected)}
@@ -496,20 +546,37 @@ export function CalendarPage({
                   }
                 : undefined
             }
+            upcomingActions={
+              openUpcoming
+                ? {
+                    generatesOn: generatesOnDate(open.date, horizonDays),
+                    horizonDays,
+                    onGenerateNow: onGenerateEntry
+                      ? () => startGenerateNow(open.id)
+                      : undefined,
+                  }
+                : undefined
+            }
             onEdit={
-              !openParked && editable(open, overview.postRevisions)
+              !openParked &&
+              !openUpcoming &&
+              editable(open, overview.postRevisions)
                 ? (text) =>
                     drafts.edit(
                       open.socialPostId ?? open.id,
                       overview.postRevisions[open.socialPostId ?? open.id] ?? 0,
                       text,
                     )
-                : !openParked && fileEditable(open) && onEditPieceText
+                : !openParked &&
+                    !openUpcoming &&
+                    fileEditable(open) &&
+                    onEditPieceText
                   ? (text) => onEditPieceText(open.id, text)
                   : undefined
             }
             onRegenerateVisual={
               !openParked &&
+              !openUpcoming &&
               onRegenerateVisual &&
               visualRegenerable(open, mediaFor(open))
                 ? (feedback) => onRegenerateVisual(open.id, feedback)
@@ -574,7 +641,8 @@ function visualRegenerable(entry: Entry, media?: Media): boolean {
 
 /**
  * A planned post parked for an unconnected channel: shows the planned topic
- * without generating words or media until the owner connects or opts in.
+ * with quiet skeleton lines instead of raw brief prose so it never reads as
+ * finished post copy; clicking opens the sheet with the full planned brief.
  */
 function PiecePlaceholder({
   entry,
@@ -587,9 +655,6 @@ function PiecePlaceholder({
   onOpen: () => void;
   today: boolean;
 }) {
-  const brief = entry.brief
-    ? wholeWords(stripCmoInternalIds(entry.brief).trim(), 120)
-    : "";
   return (
     <button
       type="button"
@@ -610,9 +675,69 @@ function PiecePlaceholder({
           <When entry={entry} today={today} />
         </span>
         <span className="cal-title">{entry.title}</span>
-        {brief ? <span className="cal-excerpt">{brief}</span> : null}
+        <span className="cal-placeholder-lines" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
         <span className="cal-placeholder-cue">
           Connect {channelLabel(entry.channel)} to generate
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/**
+ * A planned post waiting outside the rolling 7-day generation window: shows
+ * the planned topic with calm skeleton lines and the exact date it rolls in.
+ * Clicking reveals the full brief and an optional "Generate now" button.
+ */
+function PieceUpcoming({
+  entry,
+  generatesOn,
+  open,
+  onOpen,
+  today,
+}: {
+  entry: Entry;
+  generatesOn: string;
+  open: boolean;
+  onOpen: () => void;
+  today: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={
+        open
+          ? "cal-card cal-placeholder cal-upcoming card-focus"
+          : "cal-card cal-placeholder cal-upcoming"
+      }
+      onClick={onOpen}
+    >
+      <span className="cal-thumb" aria-hidden="true">
+        <ChannelIcon channel={entry.channel} size={26} />
+      </span>
+      <span className="cal-body">
+        <span className="cal-meta">
+          <ChannelIcon channel={entry.channel} size={13} />
+          {formatName(entry.channel, entry.format)}
+          <When entry={entry} today={today} />
+        </span>
+        <span className="cal-title">{entry.title}</span>
+        <span className="cal-placeholder-lines" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
+        <span className="cal-placeholder-cue num">
+          Generates{" "}
+          {formatDay(generatesOn, {
+            weekday: "short",
+            day: "numeric",
+            month: "short",
+          })}
         </span>
       </span>
     </button>
@@ -718,7 +843,9 @@ function PieceCard({
           {formatName(entry.channel, entry.format)}
           <When entry={entry} today={today} />
         </span>
-        {entry.pillar ? (
+        {isDailyReactiveEntry(entry) ? (
+          <span className="cal-daily-tag">Daily news add</span>
+        ) : entry.pillar ? (
           <span className="cal-pillar">{entry.pillar}</span>
         ) : null}
         <span className="cal-title">{entry.title}</span>

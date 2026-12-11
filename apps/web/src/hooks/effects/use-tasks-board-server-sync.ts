@@ -11,6 +11,7 @@ import type {
 import { isTaskArchivePending } from "@/app/tasks/utils/archived-task-ids";
 import { mergeTasksOnServerRefresh } from "@/app/tasks/utils/merge-tasks-on-server-refresh";
 import { buildInitialColumnCursorById } from "@/app/tasks/utils/task-pages";
+import { compareTasks, effectiveTasksSort } from "@/app/tasks/utils/task-sort";
 import type { TasksFilters } from "@/app/tasks/utils/tasks-filters";
 import type { TasksViewMode } from "@/lib/ui-preferences/tasks-view-mode";
 
@@ -18,7 +19,10 @@ interface UseTasksBoardServerSyncOptions {
   tasks: TaskWithCoworker[];
   columns: KanbanColumnDefinition[];
   defaultViewMode: TasksViewMode | undefined;
-  initialFilters: Pick<TasksFilters, "search" | "tag" | "needsMe" | "mentions">;
+  initialFilters: Pick<
+    TasksFilters,
+    "search" | "tag" | "needsMe" | "mentions" | "sort"
+  >;
   initialColumnNextCursorById: Record<KanbanColumnId, string | null>;
   initialColumnHiddenCountById: Record<KanbanColumnId, number>;
   initialListNextCursor: string | null;
@@ -27,6 +31,7 @@ interface UseTasksBoardServerSyncOptions {
   itemsRef: RefObject<TaskWithCoworker[]>;
   listCursorRef: RefObject<string | null>;
   isLoadingListMoreRef: RefObject<boolean>;
+  loadingColumnIdsRef: RefObject<ReadonlySet<KanbanColumnId>>;
   resetBoard: (board: TasksBoardDataState) => void;
   mergeBoard: (
     merge: (prev: TasksBoardDataState) => TasksBoardDataState,
@@ -54,6 +59,7 @@ export function useTasksBoardServerSync({
   itemsRef,
   listCursorRef,
   isLoadingListMoreRef,
+  loadingColumnIdsRef,
   resetBoard: onResetBoard,
   mergeBoard: onMergeBoard,
   resetListCursor: onResetListCursor,
@@ -119,6 +125,15 @@ export function useTasksBoardServerSync({
     const serverTaskIds = new Set(serverTasks.map((task) => task.id));
     const pendingMoves = new Map(pendingMoveByTaskIdRef.current);
     const pendingMoveTaskIds = new Set(pendingMoves.keys());
+    const loadingColumnIds = new Set(loadingColumnIdsRef.current);
+    // createdAt never changes and updatedAt only grows, so under these orders
+    // a card still in its column can only move up. A priority or due day
+    // change can move it down past the first page.
+    const boardSort = effectiveTasksSort(initialFilters.sort, "board");
+    const compareFirstPages =
+      boardSort === "createdAt" || boardSort === "updatedAt"
+        ? compareTasks(boardSort)
+        : undefined;
 
     mergeBoard((prev) => {
       const isNewSnapshot = prev.snapshot !== tasks;
@@ -144,8 +159,19 @@ export function useTasksBoardServerSync({
         // Needs me it may no longer wait for a person. Under Mentions the
         // reader may have answered.
         keepLocalOnlyTasks,
+        loadedBoardColumnByTaskId: prev.loadedBoardColumnByTaskId,
+        loadingColumnIds,
         completeColumnIds,
+        // Only a fresh read: a Load more after this snapshot can hold a card
+        // whose newer key sorts inside a first page that predates it.
+        compareBoardTasks: isNewSnapshot ? compareFirstPages : undefined,
+        loadedSinceRefreshIds: prev.loadedSinceRefreshIds,
       });
+      // A new snapshot starts the next window; a re-merge of the same one
+      // keeps it.
+      const loadedSinceRefreshIds = isNewSnapshot
+        ? undefined
+        : prev.loadedSinceRefreshIds;
 
       if (isListView) {
         return {
@@ -154,6 +180,7 @@ export function useTasksBoardServerSync({
           columnCursorById: nextColumnCursorById,
           columnHiddenById: initialColumnHiddenCountById,
           loadedBoardColumnByTaskId: new Map(),
+          loadedSinceRefreshIds,
           pendingArchiveIdsByColumn: new Map(),
         };
       }
@@ -272,6 +299,7 @@ export function useTasksBoardServerSync({
         columnCursorById: nextColumnCursorById,
         columnHiddenById: nextColumnHiddenById,
         loadedBoardColumnByTaskId: remainingLoadedBoardColumnByTaskId,
+        loadedSinceRefreshIds,
         pendingArchiveIdsByColumn: nextPendingArchiveIdsByColumn,
       };
     });
@@ -292,10 +320,12 @@ export function useTasksBoardServerSync({
     initialFilters.mentions,
     initialFilters.needsMe,
     initialFilters.search,
+    initialFilters.sort,
     initialFilters.tag,
     initialListNextCursor,
     isLoadingListMoreRef,
     listCursorRef,
+    loadingColumnIdsRef,
     pendingMoveByTaskIdRef,
     tasks,
   ]);

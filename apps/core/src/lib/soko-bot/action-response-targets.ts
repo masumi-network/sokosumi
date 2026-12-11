@@ -45,6 +45,15 @@ export function actionLabel(call: {
       ...(remaining ? [`${remaining} still to do`] : []),
     ].join(", ");
   }
+  if (call.capability === "enrich_contact") {
+    // Research mode returns a profile; plain Enrich lists what it filled.
+    if (z.object({ profile: z.object({}) }).safeParse(call.result).success)
+      return "Researched contact";
+    const enrich = z
+      .object({ filled: z.array(z.unknown()).length(0) })
+      .safeParse(call.result);
+    if (enrich.success) return "Checked contact";
+  }
   return ACTION_LABELS[call.capability] ?? call.capability;
 }
 

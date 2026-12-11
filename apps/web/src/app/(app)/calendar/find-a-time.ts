@@ -106,6 +106,28 @@ export function findFreeSlots({
   return slots;
 }
 
+/**
+ * Every free stretch of at least `minutes` on the first `days` weekdays that
+ * have one: the free slots of each day joined end to end.
+ */
+export function freeRanges(
+  input: Omit<Parameters<typeof findFreeSlots>[0], "count">,
+  days = 5,
+): FreeSlot[] {
+  const ranges: FreeSlot[] = [];
+  let dayCount = 0;
+  for (const slot of findFreeSlots({ ...input, count: Infinity })) {
+    const last = ranges.at(-1);
+    if (last?.date === slot.date && slot.start <= last.end) {
+      last.end = slot.end;
+      continue;
+    }
+    if (last?.date !== slot.date && dayCount++ === days) break;
+    ranges.push({ ...slot });
+  }
+  return ranges;
+}
+
 /** The people with no meeting at all in what was read: their calendar may be hidden. */
 export function unseenPeople(
   entries: readonly WorkspaceCalendarEntry[],

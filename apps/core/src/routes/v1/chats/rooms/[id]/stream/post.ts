@@ -572,6 +572,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         messages: modelMessages,
         allowSystemInMessages: true,
         maxRetries: 0,
+        // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
         providerOptions: {
           sokosumi: sokosumiProviderOptions,
         } as unknown as Parameters<typeof streamText>[0]["providerOptions"],

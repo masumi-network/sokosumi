@@ -574,6 +574,22 @@ describe("SEO keyword ideas toolbar, seasonal highlight, and Actions handoff", (
       actions: "content",
     });
 
+    // The pill names the timing only; the row's details say why the idea is seasonal.
+    await user.click(
+      within(seasonalRow).getByRole("button", {
+        name: "macbook winter battery",
+      }),
+    );
+    expect(screen.getByText("Why this idea is seasonal")).toBeVisible();
+    expect(
+      screen.getByText("Start the brief now for November 2026"),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Searches jumped 300% above typical months in November 2025 (based on 1 year of search data).",
+      ),
+    ).toBeVisible();
+
     const contentRow = screen
       .getByRole("button", { name: "macbook battery feature" })
       .closest("tr")!;
@@ -590,5 +606,64 @@ describe("SEO keyword ideas toolbar, seasonal highlight, and Actions handoff", (
       within(strip).getByRole("button", { name: "View in actions" }),
     );
     expect(setFilters).toHaveBeenCalledTimes(3);
+  });
+
+  it("explains a seasonal idea without a window month and names no month to prepare for", async () => {
+    const user = userEvent.setup();
+    const data = seoTestWorkspace();
+    data.seasonalIdeas = [
+      {
+        keyword: "macbook winter battery",
+        audience: "mac users",
+        country: "US",
+        language: "en",
+        url: data.pages[0].url,
+        asOf: new Date("2026-11-01T00:00:00Z"),
+        pageQuote: "Prepare your MacBook battery for winter.",
+        action: "investigate_angle",
+        event: null,
+        limitations: [],
+        comparison: null,
+        windows: [],
+        observedMonths: [
+          { period: "2025-12", volume: 40 },
+          { period: "2026-10", volume: 0 },
+        ],
+      },
+    ];
+    render(
+      <NuqsTestingAdapter hasMemory>
+        <NextIntlClientProvider
+          locale="en"
+          messages={messages}
+          now={new Date("2026-11-10T12:00:00Z")}
+          timeZone="UTC"
+        >
+          <SeoKeywordIdeas
+            ideas={
+              keywordGroups([
+                idea("macbook winter battery", {
+                  volume: 1200,
+                  difficulty: 45,
+                  conversion: "medium",
+                }),
+              ]).ideas
+            }
+            model={{ ...model, data } as unknown as SeoWorkspaceModel}
+          />
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "macbook winter battery" }),
+    );
+    expect(screen.getByText("Why this idea is seasonal")).toBeVisible();
+    expect(
+      screen.getByText(
+        "Last year, local searches did not rise clearly in this month or the next three.",
+      ),
+    ).toBeVisible();
+    // No window month: "Prepare in November 2026 for ." would end on nothing.
+    expect(screen.queryByText(/^Prepare in /)).toBeNull();
   });
 });

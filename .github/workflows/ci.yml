@@ -510,6 +510,10 @@ jobs:
       - name: Lint the CLI
         run: pnpm exec biome check apps/cli
 
+      # CLI-only PRs skip the Biome job, which runs these otherwise.
+      - name: Check repo conventions
+        run: pnpm exec vitest run scripts/ci/__tests__/repo-conventions.test.mjs
+
       # Build and launch the compiled binary: the Build job never runs it, and
       # skips it outright on a CLI-only PR, while the CLI test suite exercises
       # source through Vitest rather than dist.
@@ -665,7 +669,9 @@ jobs:
       - name: Check for sparkle icons
         run: pnpm exec vitest run scripts/ci/__tests__/no-sparkles.test.mjs
 
-      - name: Check direct effect baseline
+      # repo-conventions.test.mjs compares scripts/ci/convention-baseline.json
+      # with the same base ref, so cast, enum and re-export debt only shrinks.
+      - name: Check direct effect and convention baselines
         env:
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
@@ -675,6 +681,7 @@ jobs:
               exit 1
             fi
             export EFFECT_BASELINE_BASE_REF="HEAD^1"
+            export CONVENTION_BASELINE_REQUIRE_BASE=1
           elif [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             if [ -z "$MERGE_GROUP_BASE_SHA" ]; then
               echo "::error::MERGE_GROUP_BASE_SHA is empty on merge_group."
@@ -682,8 +689,9 @@ jobs:
             fi
             git fetch --no-tags --depth=1 origin "$MERGE_GROUP_BASE_SHA"
             export EFFECT_BASELINE_BASE_REF="$MERGE_GROUP_BASE_SHA"
+            export CONVENTION_BASELINE_REQUIRE_BASE=1
           fi
-          pnpm exec vitest run scripts/ci/__tests__/no-direct-effects.test.mjs
+          pnpm exec vitest run scripts/ci/__tests__/no-direct-effects.test.mjs scripts/ci/__tests__/repo-conventions.test.mjs
 
   typecheck:
     name: Typecheck

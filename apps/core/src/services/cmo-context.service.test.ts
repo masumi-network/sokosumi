@@ -1028,4 +1028,51 @@ describe("fitCmoMarketingContext", () => {
       expect.arrayContaining(["brandPictures", "recentUpdates", "sitePages"]),
     );
   });
+
+  it("fits a project whose oversized fields no shedding step names (SOKOSUMI-CORE-5Y)", () => {
+    expectCoreLog(
+      "warn",
+      "CMO marketing context required last-resort shedding to fit",
+    );
+    // Brand Brain profile, offers and voice, and the plan's goals and journey,
+    // are never in a named step; together they once kept the context over
+    // budget and failed every strategy request for that project.
+    const oversized = {
+      brandBrain: {
+        summary: "A shop",
+        voice: "v".repeat(12_000),
+        offers: Array.from(
+          { length: 40 },
+          (_, i) => `offer-${i} ${"o".repeat(400)}`,
+        ),
+        profile: {
+          buyers: { headline: "Teams", answer: "b".repeat(20_000) },
+        },
+      },
+      strategy: {
+        summary: "Plan",
+        goals: Array.from({ length: 30 }, () => "g".repeat(600)),
+        journey: Array.from({ length: 30 }, () => "j".repeat(600)),
+        calendar: [entry("soon", "2026-11-02")],
+      },
+    };
+    const fitted = fitCmoMarketingContext(oversized, now) as {
+      brandBrain: Record<string, unknown>;
+      strategy: Record<string, unknown>;
+      storedNotShown?: string[];
+    };
+    expect(Buffer.byteLength(JSON.stringify(fitted))).toBeLessThanOrEqual(
+      CMO_CONTEXT_BUDGET_BYTES,
+    );
+    // Small facts stay; only what had to go is gone, and it says so.
+    expect(fitted.brandBrain.summary).toBe("A shop");
+    expect(fitted.strategy.summary).toBe("Plan");
+    expect(fitted.brandBrain.profile).toEqual({
+      buyers: { headline: "Teams" },
+    });
+    expect(fitted.storedNotShown).toEqual([
+      "strategy.goals",
+      "strategy.journey",
+    ]);
+  });
 });

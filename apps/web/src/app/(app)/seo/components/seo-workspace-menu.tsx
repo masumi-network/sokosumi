@@ -40,9 +40,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { MIN_PAGES_FOR_SELECTIONS } from "./seo-pages";
 import { SeoReportFileSelection } from "./seo-report-files";
 import { defaultPlanReport, seoPlanReports } from "./seo-report-plan-model";
+import { MIN_PAGES_FOR_SELECTIONS } from "./seo-traffic-overview-model";
 import { useArchiveSeoAudit } from "./use-archive-seo-audit";
 import {
   type SeoReportFileProps,

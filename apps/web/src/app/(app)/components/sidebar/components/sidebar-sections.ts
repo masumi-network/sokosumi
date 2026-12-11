@@ -1,5 +1,6 @@
 import { AnnouncedFeature } from "@sokosumi/core-client";
 import {
+  AudioLines,
   Binoculars,
   BotMessageSquare,
   Building2,
@@ -76,6 +77,10 @@ interface NavDestination extends MenuItemConfig {
   requiresNewsletter?: true;
   /** For the organization's owner and admins; a member has no business there. */
   requiresCompanyManage?: true;
+  /** Patrick-only Omi voice capture beta tab. */
+  requiresOmiBeta?: true;
+  /** Render a subtle Beta badge beside the label. */
+  betaBadge?: true;
   /** A query the row adds to `href`; current only when the page's own matches. */
   query?: Readonly<Record<string, string>>;
   /** A section of the page the row opens at. */
@@ -135,6 +140,16 @@ export const NAV_DESTINATIONS = [
     Icon: Plug,
     group: "work",
     dividerBefore: true,
+  },
+  // Private beta voice capture surface gated to the single beta tester.
+  {
+    key: "omi",
+    href: "/omi",
+    labelKey: "omi",
+    Icon: AudioLines,
+    group: "work",
+    requiresOmiBeta: true,
+    betaBadge: true,
   },
   // One calendar with layers (docs/adr/0089-one-calendar-with-layers.md):
   // the views are a switch in its toolbar, its filters fill the desktop
@@ -311,12 +326,17 @@ export type SidebarSection = NavGroup | "chats";
 export interface SidebarDestinationAccess {
   newsletterEnabled?: boolean;
   companyManage?: boolean;
+  omiBetaEnabled?: boolean;
 }
 
 const destinations: readonly SidebarDestination[] = NAV_DESTINATIONS;
 
 export function visibleSidebarDestinations(
-  { newsletterEnabled, companyManage }: SidebarDestinationAccess,
+  {
+    newsletterEnabled,
+    companyManage,
+    omiBetaEnabled,
+  }: SidebarDestinationAccess,
   isMobile = false,
 ): SidebarDestination[] {
   return destinations.filter(
@@ -324,7 +344,8 @@ export function visibleSidebarDestinations(
       !(isMobile && destination.desktopOnly) &&
       (isMobile || !destination.mobileOnly) &&
       (newsletterEnabled || !destination.requiresNewsletter) &&
-      (companyManage || !destination.requiresCompanyManage),
+      (companyManage || !destination.requiresCompanyManage) &&
+      (omiBetaEnabled || !destination.requiresOmiBeta),
   );
 }
 

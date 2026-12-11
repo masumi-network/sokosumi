@@ -1,7 +1,8 @@
-import { gateway, generateText, Output } from "ai";
+import { generateText, Output } from "ai";
 import { z } from "zod";
 
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import { aiGateway } from "@/lib/ai-gateway-purpose";
 import { flattenSurfaceColor } from "@/lib/image-studio/brand-overlay";
 import {
   localChatGptPlanEnabled,
@@ -22,7 +23,7 @@ export const LAYOUT_MODEL = "deepseek/deepseek-v4.1-flash";
 
 /** A ChatGPT plan run checks layouts on the plan's model instead of the Gateway. */
 function layoutModel() {
-  return localChatGptPlanModel(LAYOUT_MODEL) ?? gateway(LAYOUT_MODEL);
+  return localChatGptPlanModel(LAYOUT_MODEL) ?? aiGateway("cmo")(LAYOUT_MODEL);
 }
 const LAYOUT_GATEWAY_OPTIONS = {
   gateway: { zeroDataRetention: true, disallowPromptTraining: true },
@@ -113,12 +114,12 @@ export async function describeComposition(
         ],
       },
     ],
-  }).catch(rethrowAiGatewayFailure);
+  }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
   return { text: wholeSentences(result.text.trim()), costUsd: costOf(result) };
 }
 
 const STYLE_ASK =
-  "Below is a brand's DESIGN.md. Write ONE sentence (at most 60 words) telling an image model how this brand's pictures look: the kind of rendering that fits the brand (for example clean flat vector illustration, crisp editorial photography), its canvas and ink colours as hex, its strongest accent as hex and that it leads, depth (flat or not), what to avoid (gradients, grain, ageing), and the headline type (for example a bold, tightly tracked modern grotesque sans-serif). Only facts the file supports; no brand name, no font file names.";
+  "Below is a brand's DESIGN.md. Write ONE sentence (at most 60 words) telling an image model how this brand's pictures look: the kind of rendering that fits the brand (for example clean flat vector illustration, crisp editorial photography), its canvas and ink colours as hex, its strongest accent as hex and that it leads, depth (flat or not), what to avoid (gradients, grain, ageing, blackletter/gothic lettering unless the file specifies it), and the headline type (for example a bold, tightly tracked modern grotesque sans-serif). Only facts the file supports; no brand name, no font file names.";
 
 /** One sentence on how a brand's pictures look, from its DESIGN.md. */
 export async function describeBrandPictureStyle(
@@ -131,7 +132,7 @@ export async function describeBrandPictureStyle(
     maxRetries: 1,
     abortSignal: AbortSignal.timeout(60_000),
     prompt: `${STYLE_ASK}\n\n---\n${designMd.slice(0, 12_000)}`,
-  }).catch(rethrowAiGatewayFailure);
+  }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
   return { text: result.text.trim().slice(0, 500), costUsd: costOf(result) };
 }
 
@@ -147,7 +148,7 @@ export function fallbackPictureStyle(
     options.medium === "photo"
       ? `Clean, modern photography with crisp framing and ${space}, no paper texture, no grain or ageing`
       : `Clean, modern flat illustration with crisp shapes and ${space}, flat depth, no gradients, no paper texture, no grain or ageing`;
-  return `${rendering}${colours.length > 0 ? `, in the brand's colours ${colours.join(", ")} with ${colours[0]} leading` : ""}. Letter the headline in a bold, tightly tracked modern sans-serif.`;
+  return `${rendering}${colours.length > 0 ? `, in the brand's colours ${colours.join(", ")} with ${colours[0]} leading` : ""}. Letter the headline in a bold, tightly tracked modern sans-serif (never blackletter, gothic, or fraktur).`;
 }
 
 const pickSchema = z.object({
@@ -198,7 +199,7 @@ export async function pickBestPicture(input: {
         ],
       },
     ],
-  }).catch(rethrowAiGatewayFailure);
+  }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
   const best = Math.min(
     Math.max(result.output.best, 1),
     input.candidates.length,

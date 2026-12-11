@@ -98,16 +98,25 @@ function HolderSection({
   title,
   description,
   aside,
+  stackAsideOnPhone = false,
   children,
 }: {
   title: string;
   description?: string;
   aside?: ReactNode;
+  /** Below `md` the aside goes under the description instead of squeezing it. */
+  stackAsideOnPhone?: boolean;
   children: ReactNode;
 }) {
   return (
     <section className="flex min-w-0 flex-col gap-4">
-      <div className="flex items-end justify-between gap-3 px-1">
+      <div
+        className={cn(
+          "flex items-end justify-between gap-3 px-1",
+          stackAsideOnPhone &&
+            "max-md:flex-col max-md:items-start max-md:gap-2",
+        )}
+      >
         <div className="min-w-0 space-y-1">
           <h2 className="text-foreground text-lg font-semibold tracking-tight">
             {title}
@@ -711,6 +720,17 @@ export function SokoBotConsole({
                 <HolderSection
                   title={t("Console.Connectors.title")}
                   description={t("Console.Connectors.description")}
+                  aside={
+                    isCuso || !integrations?.configured ? null : (
+                      <Link
+                        href="/connections"
+                        className="text-muted-foreground text-sm whitespace-nowrap underline"
+                      >
+                        {t("Integrations.manageInConnections")}
+                      </Link>
+                    )
+                  }
+                  stackAsideOnPhone
                 >
                   {integrations ? (
                     <ToolConnectors

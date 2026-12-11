@@ -38,7 +38,8 @@ const DAILY_NEWS_MAX_ITEMS = 5;
 const DAILY_NEWS_SNAPSHOT_MAX_ITEMS = 25;
 const DAILY_NEWS_PACKET_MAX_CHARS = 1_800;
 const DAILY_NEWS_MODEL = "deepseek/deepseek-v4.1-flash";
-const DAILY_NEWS_LLM_TIMEOUT_MS = 20_000;
+const DAILY_NEWS_MAX_OUTPUT_TOKENS = 6_000;
+const DAILY_NEWS_LLM_TIMEOUT_MS = 25_000;
 
 export const cmoDailyNewsItemSchema = z.object({
   id: z.string().min(1),
@@ -301,6 +302,7 @@ async function distillDailyNewsCandidates(input: {
   businessName: string;
   industryLabel: string;
   buyerLabel: string;
+  supportedScope?: string;
   candidates: readonly RawNewsCandidate[];
   distill?: typeof generateText;
 }): Promise<CmoDailyNewsItem[]> {
@@ -336,8 +338,11 @@ async function distillDailyNewsCandidates(input: {
       system: [
         `You curate fresh industry news for ${input.businessName}'s marketing team.`,
         `Industry: ${input.industryLabel}. Target buyers: ${input.buyerLabel}.`,
-        "Pick the top 1 to 4 genuinely newsworthy stories from the candidates below that buyers actually care about (launches, pricing/policy changes, regulation, market shifts, notable competitor moves).",
-        "Skip promotional fluff, generic how-to blogs, off-topic articles, tragedy, or politics.",
+        ...(input.supportedScope
+          ? [`Supported scope from Brand Brain: ${input.supportedScope}`]
+          : []),
+        "Pick the top 1 to 4 genuinely newsworthy stories from the candidates below that buyers actually care about (launches, pricing/policy changes, regulation in the buyers' own market, market shifts, notable competitor moves).",
+        "Skip promotional fluff, generic how-to blogs, off-topic articles, tragedy, politics, stories tied solely to an unsupported platform/chain/ecosystem outside the supported scope, and narrow foreign regulatory fees or registries outside the buyers' market.",
         "For every picked item, copy the exact candidate url verbatim, write a crisp factual headline (max 110 chars), a single verified fact strictly from the candidate snippet (max 200 chars, never invent numbers or quotes), and one short line on why buyers care (max 120 chars). No em dashes.",
       ].join("\n"),
       prompt: input.candidates
@@ -347,7 +352,7 @@ async function distillDailyNewsCandidates(input: {
         )
         .join("\n\n"),
       output: Output.object({ schema: distilledNewsSchema }),
-      maxOutputTokens: 2_500,
+      maxOutputTokens: DAILY_NEWS_MAX_OUTPUT_TOKENS,
       abortSignal: AbortSignal.timeout(DAILY_NEWS_LLM_TIMEOUT_MS),
     });
 
@@ -559,11 +564,20 @@ export async function buildDailyNewsPacket(
   const audienceLabel = Array.isArray(brain?.audience)
     ? brain.audience.join(", ")
     : brain?.audience;
+  const supportedScope = [
+    brain?.summary,
+    brain?.reveal?.positioning,
+    brain?.products?.slice(0, 6).join(", "),
+  ]
+    .filter(Boolean)
+    .join(" | ")
+    .slice(0, 500);
   const items = await distillDailyNewsCandidates({
     businessName: options.cuso.businessName,
     industryLabel:
       industry?.industry ?? brain?.summary ?? options.cuso.businessName,
     buyerLabel: industry?.buyer ?? audienceLabel ?? "the brand's buyers",
+    ...(supportedScope ? { supportedScope } : {}),
     candidates,
     distill: options.distill,
   });

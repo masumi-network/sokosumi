@@ -7,7 +7,6 @@ const {
   agentCountMock,
   agentFindManyMock,
   buildAvailableAgentWhereClauseMock,
-  calculateAgentRatingsMock,
   getAgentCostMock,
   getAgentAuthorImageMock,
   getAgentDescriptionMock,
@@ -17,6 +16,7 @@ const {
   creditCostFindManyMock,
   prismaTransactionMock,
   syncMetadataFindUniqueMock,
+  networkClient,
 } = vi.hoisted(() => ({
   authContextState: {
     // Typed as the real union, not a hand-written shape: the previous local
@@ -30,7 +30,6 @@ const {
   agentCountMock: vi.fn(),
   agentFindManyMock: vi.fn(),
   buildAvailableAgentWhereClauseMock: vi.fn(),
-  calculateAgentRatingsMock: vi.fn(),
   getAgentCostMock: vi.fn(),
   getAgentAuthorImageMock: vi.fn(),
   getAgentDescriptionMock: vi.fn(),
@@ -40,6 +39,7 @@ const {
   creditCostFindManyMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
   syncMetadataFindUniqueMock: vi.fn(),
+  networkClient: { current: undefined as unknown },
 }));
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
@@ -76,10 +76,6 @@ vi.mock("@/lib/agent-catalog/availability", async (load) => ({
   buildAvailableAgentWhereClause: buildAvailableAgentWhereClauseMock,
 }));
 
-vi.mock("@/helpers/agent-rating", () => ({
-  calculateAgentRatings: calculateAgentRatingsMock,
-}));
-
 vi.mock("@/helpers/agent-cost", () => ({
   getAgentCost: getAgentCostMock,
 }));
@@ -100,6 +96,7 @@ vi.mock("@/lib/db/prisma", () => {
     },
     $transaction: prismaTransactionMock,
   };
+  networkClient.current = client;
   // The list reads its Network's rows through its scope's client.
   return { default: client, networkPrisma: () => client };
 });
@@ -111,9 +108,10 @@ describe("agents routes auth gate", () => {
     vi.clearAllMocks();
     authContextState.current = null;
 
-    // Batch form: the list route reads its page in one snapshot.
-    prismaTransactionMock.mockImplementation(async (operations: unknown) =>
-      Array.isArray(operations) ? await Promise.all(operations) : operations,
+    // The list route reads its page in one interactive transaction.
+    prismaTransactionMock.mockImplementation(
+      async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback(networkClient.current),
     );
 
     buildAvailableAgentWhereClauseMock.mockReturnValue({ isAvailable: true });
@@ -124,7 +122,6 @@ describe("agents routes auth gate", () => {
     getAgentDescriptionMock.mockImplementation((agent) => agent.description);
     getAgentImageMock.mockImplementation((agent) => agent.image);
     getAgentIconMock.mockImplementation((agent) => agent.icon);
-    calculateAgentRatingsMock.mockResolvedValue(new Map());
     agentFindManyMock.mockResolvedValue([]);
     agentCountMock.mockResolvedValue(0);
   });

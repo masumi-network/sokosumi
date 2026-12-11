@@ -23,6 +23,7 @@ import {
   isCmoOwnerConfirmedChannel,
   isCmoShapedVideoFormat,
   isCmoTalkingFormat,
+  SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
   socialPostMediaKindForMime,
 } from "@sokosumi/utils";
 import { head } from "@vercel/blob";
@@ -66,6 +67,12 @@ import {
   designMdIsDarkSurface,
 } from "@/services/cmo-brand-visual.service";
 import type { Cuso } from "@/services/cmo-cuso.service";
+import {
+  buildMemeScenePrompt,
+  chooseMemeLayout,
+  composeMemeImage,
+  deriveMemeCaptions,
+} from "@/services/cmo-meme-composer";
 import {
   cmoPictureStyle,
   referenceComposition,
@@ -368,6 +375,82 @@ export function cmoVisualLookWords(visual: string): string[] {
   return LOOK_WORDS.flatMap((pattern) => visual.match(pattern)?.[0] ?? []);
 }
 
+const NEGATIVE_LOOK_CLAUSE =
+  /[,;.]?\s*\b(?:no|avoid|without any|without|do not|don't|never)\b(?:\s+[\w'-]+){0,6}\s+(?:text|words?|labels?|prices?|logos?|lettering|captions?|interface|numbers?|screens?)(?:\s*(?:,|or|and)\s*(?:no\s+)?(?:[\w'-]+\s+){0,3}(?:text|words?|labels?|prices?|logos?|lettering|captions?|interface|numbers?|screens?))*/gi;
+
+const MEDIUM_OF_PREFIX =
+  /(?:\b(?:an?|the)\s+)?(?:(?:clean|simple|flat|bold|modern|modernist|minimalist|editorial|vintage|retro|swiss|crisp|sharp|warm|muted|monochrome|sepia|duotone|isotype|flat graphic)\s+)*\b(?:illustrat\w+|lithograph\w*|woodcut|woodblock|wood engraving|engraving|etching|screen ?print\w*|silkscreen|letterpress|gouache|watercolou?r|halftone|risograph|diagrams?|infographic\w*|pictograms?|icons?)\s+of\s+/gi;
+
+const LOOK_PHRASE_PATTERNS: readonly RegExp[] = [
+  /\bin (?:a|an|the) (?:[\w'-]+\s+){0,3}style\b/gi,
+  /\bin the manner of [^,.;]+/gi,
+  /\bwith (?:a |an )?(?:[\w'-]+\s+){0,2}(?:palette|colou?r scheme|brand colou?rs?|neutral tones?|warm tones?|line ?work)\b/gi,
+  /\bon (?:a |an )?(?:cream|light|aged|off-white|textured|kraft|old|white) (?:paper|canvas|ground|background)\b/gi,
+  /\bwith (?:dark|black|green|one|two|single|bright) inks?\b/gi,
+];
+
+const SANITIZED_SCENE_MIN_LENGTH = 12;
+
+/**
+ * Strips stray look/medium words and "no text / no numbers" clauses from a
+ * styled picture's scene description before saving, while leaving pure
+ * style-only descriptions untouched so `cmoSceneVisualProblem` still refuses
+ * empty scenes.
+ */
+export function sanitizeCmoSceneVisual(visual: string): string {
+  if (cmoVisualLookWords(visual).length === 0) return visual;
+
+  const startedUpper = /^[A-Z]/.test(visual.trim());
+  let cleaned = visual
+    .replace(/\([^)]*\)/g, (match) =>
+      cmoVisualLookWords(match).length > 0 ? "" : match,
+    )
+    .replace(NEGATIVE_LOOK_CLAUSE, "")
+    .replace(/[,;.]\s*\bavoid\b[^.;]*/gi, "")
+    .replace(MEDIUM_OF_PREFIX, "");
+
+  for (const pattern of LOOK_PHRASE_PATTERNS) {
+    cleaned = cleaned.replace(pattern, "");
+  }
+  for (const pattern of LOOK_WORDS) {
+    cleaned = cleaned.replace(new RegExp(pattern.source, "gi"), "");
+  }
+
+  cleaned = cleaned
+    .replace(/\s+/g, " ")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .replace(/([,;:])(?:\s*[,;:])+/g, "$1")
+    .replace(/[,;:]\s*\./g, ".")
+    .replace(/^\s*[,;:.–—-]+\s*/, "")
+    .replace(/\s*[,;:]\s*$/, "");
+
+  for (let i = 0; i < 3; i++) {
+    const next = cleaned.replace(
+      /(?:,\s*|\s+)\b(?:with|in|on|of|and|or|a|an|the)\s*([.;]?)$/i,
+      "$1",
+    );
+    if (next === cleaned) break;
+    cleaned = next.trim();
+  }
+
+  cleaned = cleaned
+    .replace(/[,;:]\s*\./g, ".")
+    .replace(/[,;:]\s*$/, "")
+    .trim();
+
+  if (startedUpper && /^[a-z]/.test(cleaned)) {
+    cleaned = cleaned[0]!.toUpperCase() + cleaned.slice(1);
+  }
+
+  if (
+    cleaned.length < SANITIZED_SCENE_MIN_LENGTH ||
+    cmoVisualLookWords(cleaned).length > 0
+  ) {
+    return visual;
+  }
+  return cleaned;
+}
+
 /**
  * Why styled visuals cannot be saved by a cmo-v9 Cuso, or null: a styled
  * picture's look comes from its print, so its visual is the scene alone.
@@ -548,34 +631,51 @@ function hasBrief(
 /** A piece as the media maker reads it. */
 export interface CmoMediaPiece
   extends Pick<
-    CmoCalendarEntry,
-    | "id"
-    | "channel"
-    | "format"
-    | "status"
-    | "title"
-    | "visual"
-    | "visualFileIds"
-    | "styleReferenceId"
-    | "pictureKind"
-    | "headline"
-    | "slides"
-    | "slideHeadlines"
-    | "script"
-    | "presenter"
-    | "voice"
-    | "shortFormat"
-    | "hookLine"
-    | "languageCode"
-    | "socialPostId"
-    | "videoOf"
-    | "mediaRegenVersion"
-    | "mediaRegenNote"
-  > {
+      CmoCalendarEntry,
+      | "id"
+      | "channel"
+      | "format"
+      | "status"
+      | "title"
+      | "visual"
+      | "visualFileIds"
+      | "styleReferenceId"
+      | "pictureKind"
+      | "headline"
+      | "slides"
+      | "slideHeadlines"
+      | "script"
+      | "presenter"
+      | "voice"
+      | "shortFormat"
+      | "hookLine"
+      | "languageCode"
+      | "socialPostId"
+      | "videoOf"
+      | "mediaRegenVersion"
+      | "mediaRegenNote"
+    >,
+    Partial<Pick<CmoCalendarEntry, "angle" | "draft">> {
   /** What is on it already: a post's file pathnames, a file piece's file ids. */
   media: readonly string[];
   /** Optional owner video preferences attached at load time for pure key hashing. */
   videoSettings?: CmoVideoSettings;
+}
+
+/**
+ * Whether Core builds this piece's graphic via the Meme Composer (text-free
+ * visual scene + deterministic sharp caption bar/overlay) instead of the
+ * vintage print-ad style pipeline. Applies to single-image humor/meme posts
+ * in both monthly production and daily reactive runs.
+ */
+export function isCmoMemePiece(
+  piece: Pick<CmoMediaPiece, "channel" | "format" | "slides" | "angle">,
+): boolean {
+  return (
+    piece.angle === "industry_humor" &&
+    cmoPieceTakesStyle(piece) &&
+    cmoPieceSlides(piece) === 0
+  );
 }
 
 /** One studio job Core started for a piece. */
@@ -650,6 +750,8 @@ export function cmoVisualKey(
     | "mediaRegenVersion"
     | "mediaRegenNote"
     | "videoSettings"
+    | "angle"
+    | "headline"
   >,
 ): string {
   // Non-default video settings and regen counts join the key only when set, so
@@ -691,9 +793,12 @@ export function cmoVisualKey(
   }
   // A style, headline or slide's words joins the key only when set, so the
   // keys of pieces made before them do not change.
-  const style = piece.styleReferenceId
-    ? `|style:${piece.styleReferenceId}|${piece.headline ?? ""}${piece.slideHeadlines?.length ? `|${piece.slideHeadlines.join("|")}` : ""}`
-    : "";
+  const isMemeAngle = piece.angle === "industry_humor";
+  const style = isMemeAngle
+    ? `|meme:${piece.angle}|${piece.headline ?? ""}`
+    : piece.styleReferenceId
+      ? `|style:${piece.styleReferenceId}|${piece.headline ?? ""}${piece.slideHeadlines?.length ? `|${piece.slideHeadlines.join("|")}` : ""}`
+      : "";
   return createHash("sha256")
     .update(
       `${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}${piece.slides?.length ? `|${piece.slides.join("|")}` : ""}${style}${regen}`,
@@ -703,15 +808,29 @@ export function cmoVisualKey(
 }
 
 /** A styled picture gets one try per entry of the style models; any other, two. */
-function attemptsFor(piece: Pick<CmoMediaPiece, "styleReferenceId">): number {
-  return piece.styleReferenceId ? REFERENCE_STYLE_MODELS.length : ATTEMPTS;
+function attemptsFor(
+  piece: Pick<
+    CmoMediaPiece,
+    "styleReferenceId" | "channel" | "format" | "slides" | "angle"
+  >,
+): number {
+  return piece.styleReferenceId && !isCmoMemePiece(piece)
+    ? REFERENCE_STYLE_MODELS.length
+    : ATTEMPTS;
 }
 
 /** Whether Core makes this piece's picture in a reference library style. */
 function styled(
-  piece: Pick<CmoMediaPiece, "styleReferenceId">,
+  piece: Pick<
+    CmoMediaPiece,
+    "styleReferenceId" | "channel" | "format" | "slides" | "angle"
+  >,
 ): piece is CmoMediaPiece & { styleReferenceId: string } {
-  return Boolean(piece.styleReferenceId) && referenceLibraryAvailable();
+  return (
+    Boolean(piece.styleReferenceId) &&
+    !isCmoMemePiece(piece) &&
+    referenceLibraryAvailable()
+  );
 }
 
 /** Slots a piece shows: its slides, or one picture or video. */
@@ -732,6 +851,7 @@ export function cmoSlotAction(
 ): CmoSlotAction {
   const picker =
     piece.styleReferenceId &&
+    !isCmoMemePiece(piece) &&
     !cmoPieceIsVideo(piece) &&
     !cmoPieceIsTalking(piece) &&
     (options.picker || jobs.some((job) => /^[pr]\d/.test(job.attempt)));
@@ -1291,6 +1411,8 @@ export function cmoStylePrompt(input: {
   brandPictures?: number;
   /** Core places the brand's real screen on a plain panel afterwards. */
   screen?: boolean;
+  /** Avoid drawing fabricated UI/screens when a piece referenced a site capture. */
+  noScreens?: boolean;
   /** The reference's catalogue entry. */
   traits?: StyleTraits | null;
   /** The brand's logo is the second image, to be drawn into the design. */
@@ -1341,7 +1463,9 @@ export function cmoStylePrompt(input: {
         : "",
       input.screen
         ? `Leave one plain, light, empty panel ${SCREEN_PANEL_WORDS}, with nothing drawn in it and no frame of your own: the brand's real screen is placed there afterwards. Draw no other screen, browser, phone, laptop, monitor or web page anywhere in the picture. Keep the headline in the top quarter, above the panel.`
-        : "",
+        : input.noScreens
+          ? "Draw no screen, browser, phone, laptop, monitor or web page anywhere in the picture; illustrate the concept visually instead."
+          : "",
       words,
       "Signs, papers, screens and objects carry no words; no date, issue number, price, printer's credit, caption, signature or seal.",
       accent || ink || paper
@@ -1497,6 +1621,8 @@ export function cmoLayoutPrompt(input: {
   /** The brand's own pictures sent after the block map (and the logo). */
   brandPictures?: number;
   screen?: boolean;
+  /** Avoid drawing fabricated UI/screens when a piece referenced a site capture. */
+  noScreens?: boolean;
   /** Why a previous attempt failed QA, so this remake fixes it. */
   previousFailure?: string | null;
   /**
@@ -1549,8 +1675,11 @@ export function cmoLayoutPrompt(input: {
         : "",
       input.screen
         ? `Leave one plain, light, empty panel ${SCREEN_PANEL_WORDS}, with nothing drawn in it and no frame of your own: the brand's real screen is placed there afterwards. Draw no other screen, browser, phone, laptop, monitor or web page anywhere in the picture. Keep the headline in the top quarter, above the panel.`
-        : "",
+        : input.noScreens
+          ? "Draw no screen, browser, phone, laptop, monitor or web page anywhere in the picture; illustrate the concept visually instead."
+          : "",
       slots,
+      "Use clean, legible typography matching the brand look; never use blackletter, gothic, fraktur, or medieval display fonts unless the brand style asks for them. Never draw empty browser windows, grey mockup frames, or fake video player boxes.",
       "Signs, papers, screens and objects in the scene carry no words.",
       `Draw no ${input.logo ? "other " : ""}logo, brand mark, emblem, coin symbol, signature or watermark.${input.logo ? "" : " Keep one corner plain: the brand's logo is placed there afterwards."}`,
       "Never a real, named person.",
@@ -1756,6 +1885,45 @@ interface MediaContext {
   picksPictures?: boolean;
 }
 
+interface ActiveProjectConnections {
+  /** Active ProjectSocialConnection ids per normalized provider. */
+  idsByProvider: Map<string, Set<string>>;
+  /** Newest active ProjectSocialConnection id per normalized provider, matching `listCmoChannels`. */
+  preferredByProvider: Map<string, string>;
+}
+
+interface ResolvedMediaContext extends MediaContext {
+  activeConnectionsFor: () => Promise<ActiveProjectConnections>;
+}
+
+/**
+ * Loads the Project's active social connections once per `advanceCmoMedia` pass
+ * so written drafts created before a channel was connected (or bound to a
+ * retired/inactive connection) receive the current active `socialConnectionId`.
+ */
+async function loadActiveProjectConnections(
+  projectId: string,
+): Promise<ActiveProjectConnections> {
+  const rows = await prisma.projectSocialConnection.findMany({
+    where: { projectId, status: "active" },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, provider: true },
+  });
+  const idsByProvider = new Map<string, Set<string>>();
+  const preferredByProvider = new Map<string, string>();
+  for (const row of rows) {
+    const provider = row.provider.toLowerCase();
+    let ids = idsByProvider.get(provider);
+    if (!ids) {
+      ids = new Set();
+      idsByProvider.set(provider, ids);
+    }
+    ids.add(row.id);
+    preferredByProvider.set(provider, row.id);
+  }
+  return { idsByProvider, preferredByProvider };
+}
+
 /** The brand a styled picture is made and finished with. */
 interface StyleBrand {
   colours: string[];
@@ -1890,9 +2058,17 @@ export async function advanceCmoMedia(
   if (wanted.length === 0 && unscheduled.length === 0) return;
   const drive = await cusoDrive(context.cuso);
   if (!drive) return;
+  let activeConnectionsPromise: Promise<ActiveProjectConnections> | null = null;
+  const resolvedContext: ResolvedMediaContext = {
+    ...context,
+    activeConnectionsFor: () =>
+      (activeConnectionsPromise ??= loadActiveProjectConnections(
+        context.cuso.projectId,
+      )),
+  };
   for (const piece of unscheduled) {
     try {
-      await scheduleWhenComplete(context, drive, piece);
+      await scheduleWhenComplete(resolvedContext, drive, piece);
     } catch (error) {
       recordCoreWarning(
         { operation: "cmo_media", sokoBot: { id: context.cuso.sokoBotId } },
@@ -1996,7 +2172,7 @@ export async function advanceCmoMedia(
         if (action.kind === "attach") {
           if (inOrder) {
             inOrder = await attach(
-              context,
+              resolvedContext,
               drive,
               piece,
               action.job,
@@ -2073,17 +2249,22 @@ export async function advanceCmoMedia(
             slot,
             layout,
             action: { ...action, attempt },
-            // Screenshots are placed on a plain panel by Core afterwards; real
-            // brand/product photos go as image references instead of UI chrome.
+            // Real brand/product photos go as image references. Website
+            // screenshots are no longer stamped on top of styled still artwork
+            // via placeScreen (the grey browser-frame overlay covered headlines
+            // and tables on both NMKR and CMO.xyz, 2026-12-10).
             references:
               action.step === "short"
                 ? cmoShortPictures(piece, brandPictures)
-                : action.step === "video" || action.step === "talking"
+                : action.step === "video" ||
+                    action.step === "talking" ||
+                    isCmoMemePiece(piece)
                   ? []
                   : styled(piece)
                     ? (styledMedia?.photos ?? [])
                     : references(piece, brandPictures),
-            screen: Boolean(styledMedia && styledMedia.screens.length > 0),
+            screen: false,
+            noScreens: Boolean(styledMedia && styledMedia.screens.length > 0),
             colours: styleMeta?.colours ?? [],
             darkSurface: styleMeta?.darkSurface === true,
             logoFileId: styleMeta?.logoFileId ?? null,
@@ -2161,6 +2342,7 @@ async function pickPicture(
   const visualKey = cmoVisualKey(piece);
   const screens = new Map<boolean, Promise<Uint8Array | null>>();
   const screenFor = (jobPrompt: string | null | undefined) => {
+    if (!jobWantsPlacedScreen(jobPrompt)) return Promise.resolve(null);
     const legacy = jobUsesLegacyScreenPanel(jobPrompt);
     let cached = screens.get(legacy);
     if (!cached) {
@@ -2449,6 +2631,8 @@ async function start(
     layout?: { composition: string | null; pictureStyle: string } | null;
     /** A styled picture leaves a panel for the brand's real screen. */
     screen?: boolean;
+    /** Avoid drawing fabricated UI/screens when a piece referenced a site capture. */
+    noScreens?: boolean;
     /** Why a prior attempt failed QA, fed into retries and remakes. */
     previousFailure?: string | null;
   },
@@ -2518,20 +2702,25 @@ async function start(
       return "started";
     }
     await ensureImageCatalogFresh();
+    const meme = isCmoMemePiece(piece);
     // A styled picture's try picks its model: the next one after a refusal,
-    // or a cmo-v11 alternative's own model.
-    const style = styled(piece) ? piece.styleReferenceId : null;
+    // or a cmo-v11 alternative's own model. Meme pieces use text-free Muse
+    // scene generation and composite crisp text in attachFile.
+    const style = !meme && styled(piece) ? piece.styleReferenceId : null;
     const picked = style && typeof action.attempt === "string" && input.layout;
     const model = imageModel(
-      style
-        ? typeof action.attempt === "string"
-          ? cmoPickModel(action.attempt, aspectRatio(piece))
-          : REFERENCE_STYLE_MODELS[
-              (action.attempt - 1) % REFERENCE_STYLE_MODELS.length
-            ]
-        : undefined,
+      meme
+        ? "muse-image"
+        : style
+          ? typeof action.attempt === "string"
+            ? cmoPickModel(action.attempt, aspectRatio(piece))
+            : REFERENCE_STYLE_MODELS[
+                (action.attempt - 1) % REFERENCE_STYLE_MODELS.length
+              ]
+          : undefined,
     );
     const logoFileId = style ? (input.logoFileId ?? null) : null;
+    const memeLayout = meme ? chooseMemeLayout(piece) : null;
     await createImageJob({
       ...scope,
       ...(picked
@@ -2541,37 +2730,44 @@ async function start(
               LIMITS.CMO_PICKED_MONTH_CONCURRENT_JOBS_PER_PROJECT,
           }
         : {}),
-      prompt: picked
-        ? cmoLayoutPrompt({
-            piece,
-            slot,
-            businessName: context.cuso.businessName,
-            brandPictures: input.references.length,
-            screen: input.screen ?? false,
-            composition: input.layout?.composition ?? null,
-            pictureStyle: input.layout?.pictureStyle ?? "",
-            logo: Boolean(logoFileId),
-            previousFailure: input.previousFailure,
+      prompt: meme
+        ? buildMemeScenePrompt({
+            scene: piece.visual?.trim() || piece.title,
+            layout: memeLayout!,
           })
-        : style
-          ? cmoStylePrompt({
+        : picked
+          ? cmoLayoutPrompt({
               piece,
               slot,
               businessName: context.cuso.businessName,
-              colours: input.colours,
-              darkSurface: input.darkSurface === true,
               brandPictures: input.references.length,
               screen: input.screen ?? false,
-              traits: await readStyleTraits(style),
+              noScreens: input.noScreens ?? false,
+              composition: input.layout?.composition ?? null,
+              pictureStyle: input.layout?.pictureStyle ?? "",
               logo: Boolean(logoFileId),
               previousFailure: input.previousFailure,
             })
-          : cmoImagePrompt({
-              piece,
-              slot,
-              businessName: context.cuso.businessName,
-              references: input.references.length,
-            }),
+          : style
+            ? cmoStylePrompt({
+                piece,
+                slot,
+                businessName: context.cuso.businessName,
+                colours: input.colours,
+                darkSurface: input.darkSurface === true,
+                brandPictures: input.references.length,
+                screen: input.screen ?? false,
+                noScreens: input.noScreens ?? false,
+                traits: await readStyleTraits(style),
+                logo: Boolean(logoFileId),
+                previousFailure: input.previousFailure,
+              })
+            : cmoImagePrompt({
+                piece,
+                slot,
+                businessName: context.cuso.businessName,
+                references: input.references.length,
+              }),
       modelId: model.id,
       settings: {
         ...DEFAULT_SETTINGS,
@@ -2582,9 +2778,11 @@ async function start(
       },
       referenceAssetIds: [],
       ...(logoFileId ? { brandReferenceCount: 1 } : {}),
-      referenceFileIds: logoFileId
-        ? [logoFileId, ...input.references]
-        : input.references,
+      referenceFileIds: meme
+        ? []
+        : logoFileId
+          ? [logoFileId, ...input.references]
+          : input.references,
       referenceLibraryIds: style ? [style] : [],
       parentAssetId: null,
     });
@@ -2659,7 +2857,7 @@ async function start(
  * post. True once the file is on the piece.
  */
 async function attach(
-  context: MediaContext,
+  context: ResolvedMediaContext,
   drive: CusoDrive,
   piece: CmoMediaPiece,
   job: CmoMediaJob,
@@ -2705,7 +2903,7 @@ async function videoInNetworkShape(
 }
 
 async function attachFile(
-  context: MediaContext,
+  context: ResolvedMediaContext,
   drive: CusoDrive,
   piece: CmoMediaPiece,
   job: CmoMediaJob,
@@ -2715,33 +2913,39 @@ async function attachFile(
   const layoutOnly =
     job.styleLayoutOnly === true ||
     (context.picksPictures === true && /^[pr]\d/.test(job.attempt));
-  const finished = style
-    ? await checkAndBrand(
-        context,
-        {
-          styleReferenceId: piece.styleReferenceId,
-          headline: cmoStyleHeadline(piece, job.slot) ?? undefined,
-          visual: visualWithRegenNote(
-            piece.slides?.[job.slot]?.trim() || piece.visual,
-            piece.mediaRegenNote,
-          ),
-          lines: jobStyleLines(
-            job.prompt,
-            layoutOnly
-              ? [context.cuso.businessName]
-              : cmoStyleLines(piece, context.cuso.businessName),
-          ),
-          layoutOnly,
-        },
-        job,
-        style,
-        job.step === "image"
-          ? await pieceScreen(context, drive, piece, {
-              includeLegacyPhoto: jobUsesLegacyScreenPanel(job.prompt),
-            })
-          : null,
-      )
-    : null;
+  const memeFinished =
+    isCmoMemePiece(piece) && job.step === "image"
+      ? await composeCmoMemeAsset(piece, job.assetId)
+      : null;
+  const finished =
+    memeFinished ??
+    (style
+      ? await checkAndBrand(
+          context,
+          {
+            styleReferenceId: piece.styleReferenceId,
+            headline: cmoStyleHeadline(piece, job.slot) ?? undefined,
+            visual: visualWithRegenNote(
+              piece.slides?.[job.slot]?.trim() || piece.visual,
+              piece.mediaRegenNote,
+            ),
+            lines: jobStyleLines(
+              job.prompt,
+              layoutOnly
+                ? [context.cuso.businessName]
+                : cmoStyleLines(piece, context.cuso.businessName),
+            ),
+            layoutOnly,
+          },
+          job,
+          style,
+          job.step === "image" && jobWantsPlacedScreen(job.prompt)
+            ? await pieceScreen(context, drive, piece, {
+                includeLegacyPhoto: jobUsesLegacyScreenPanel(job.prompt),
+              })
+            : null,
+        )
+      : null);
   if (finished && "rejected" in finished) return false;
   const file = await ensureStudioAssetDriveFile({
     projectId: context.cuso.projectId,
@@ -2781,6 +2985,7 @@ async function attachFile(
       select: {
         id: true,
         provider: true,
+        socialConnectionId: true,
         text: true,
         media: true,
         revision: true,
@@ -2863,14 +3068,22 @@ const LOGO_OMITTED_PROMPT_RE =
   /\bKeep one corner plain(?: and every word clear of it)?: the brand's logo is placed there afterwards\./i;
 
 /**
+ * Whether a stored styled job explicitly asked the model to leave an empty
+ * panel for Core's `placeScreen` overlay (preserved only for in-flight jobs
+ * created before browser-frame compositing was retired on 2026-12-10).
+ */
+function jobWantsPlacedScreen(prompt: string | null | undefined): boolean {
+  return Boolean(prompt?.includes(SCREEN_PANEL_PROMPT_MARKER));
+}
+
+/**
  * Whether a stored styled job asked the model to leave a blank panel for Core
  * to composite without sending brand photos as references (pre-deploy photo
  * recipe, preserved so in-flight jobs never save a blank white panel).
  */
 function jobUsesLegacyScreenPanel(prompt: string | null | undefined): boolean {
   return Boolean(
-    prompt?.includes(SCREEN_PANEL_PROMPT_MARKER) &&
-      !OWN_PICTURE_PROMPT_RE.test(prompt),
+    jobWantsPlacedScreen(prompt) && !OWN_PICTURE_PROMPT_RE.test(prompt ?? ""),
   );
 }
 
@@ -3005,6 +3218,97 @@ async function checkAndBrand(
         contentType: "image/jpeg",
         verdict: judged.error,
       };
+}
+
+/**
+ * Composites crisp zero-typo meme captions onto a completed text-free scene
+ * asset for `industry_humor` / `entertainment` CMO posts.
+ */
+async function composeCmoMemeAsset(
+  piece: Pick<CmoMediaPiece, "id" | "title" | "headline" | "visual" | "draft">,
+  assetId: string,
+): Promise<{ bytes: Buffer; contentType: string } | null> {
+  const asset = await prisma.projectImageAsset.findUnique({
+    where: { id: assetId },
+    select: { blobPathname: true, contentType: true },
+  });
+  if (!asset) return null;
+  const rawBytes = await readAssetBytes(asset.blobPathname);
+  const layout = chooseMemeLayout(piece);
+  const captions = deriveMemeCaptions({
+    layout,
+    headline: piece.headline,
+    draft: piece.draft,
+    title: piece.title,
+  });
+  if (!captions.topText) return null;
+  const composed = await composeMemeImage({
+    sceneBuffer: Buffer.from(rawBytes),
+    layout,
+    topText: captions.topText,
+    bottomText: captions.bottomText,
+    format: asset.contentType === "image/png" ? "png" : "jpeg",
+  });
+  return {
+    bytes: composed.buffer,
+    contentType: composed.mimeType,
+  };
+}
+
+/**
+ * Finishes an interactive chat `generate_image({ meme })` job by compositing
+ * crisp meme captions onto the text-free scene and writing the final file into
+ * the owner's Drive.
+ */
+export async function finishCmoChatMeme(input: {
+  projectId: string;
+  drive: CusoDrive;
+  job: { id: string; assetId: string; prompt: string };
+  meme: {
+    layout: "top_bar" | "overlay" | "two_panel";
+    topText: string;
+    bottomText?: string;
+    theme?: "light" | "dark";
+  };
+}) {
+  const asset = await prisma.projectImageAsset.findUnique({
+    where: { id: input.job.assetId },
+    select: { blobPathname: true, contentType: true },
+  });
+  if (!asset) return null;
+  const rawBytes = await readAssetBytes(asset.blobPathname);
+  const composed = await composeMemeImage({
+    sceneBuffer: Buffer.from(rawBytes),
+    layout: input.meme.layout,
+    topText: input.meme.topText,
+    bottomText: input.meme.bottomText ?? null,
+    theme: input.meme.theme ?? "light",
+    format: asset.contentType === "image/png" ? "png" : "jpeg",
+  });
+  const file = await ensureStudioAssetDriveFile({
+    projectId: input.projectId,
+    assetId: input.job.assetId,
+    workspaceId: input.drive.workspaceId,
+    organizationId: input.drive.organizationId,
+    userId: input.drive.userId,
+    prompt: input.job.prompt,
+    jobId: input.job.id,
+  });
+  if (!file) return null;
+  const saved = await saveCusoProjectFile(
+    input.drive,
+    { pathname: file.pathname, filename: file.name },
+    composed.buffer,
+    composed.mimeType,
+  );
+  if (!saved) return null;
+  return {
+    id: file.id,
+    name: file.name,
+    pathname: file.pathname,
+    mimeType: composed.mimeType,
+    size: composed.buffer.byteLength,
+  };
 }
 
 /**
@@ -3263,7 +3567,7 @@ export async function finishCmoChatPicture(input: {
 
 /** Schedules a draft post that has all its pictures, on a connected network. */
 async function scheduleWhenComplete(
-  context: MediaContext,
+  context: ResolvedMediaContext,
   drive: { workspaceId: string; organizationId: string | null; userId: string },
   piece: CmoMediaPiece,
 ): Promise<void> {
@@ -3273,6 +3577,7 @@ async function scheduleWhenComplete(
     select: {
       id: true,
       provider: true,
+      socialConnectionId: true,
       text: true,
       revision: true,
       status: true,
@@ -3297,12 +3602,86 @@ async function scheduleWhenComplete(
 /** Lead time when rescheduling a same-day CMO draft whose planned time already passed. */
 const PAST_DUE_RESCHEDULE_LEAD_MS = 15 * 60_000;
 
+type ScheduleRefusalReason =
+  | "missing_connection"
+  | "connection_inactive"
+  | "text_too_long"
+  | "text_required"
+  | "media_invalid"
+  | "past_scheduled_at"
+  | "revision_conflict"
+  | "not_schedulable"
+  | "project_closed";
+
+/**
+ * Classifies a refused `scheduleSocialPost` error into a finite, Core-owned
+ * reason code so production warnings identify the cause without ever copying
+ * `error.message` (which may quote post text).
+ */
+function scheduleRefusalReason(
+  error: HTTPException,
+): ScheduleRefusalReason | undefined {
+  const message = error.message;
+  if (
+    message === "A social connection is required to schedule a post" ||
+    message === "Project social connection not found"
+  ) {
+    return "missing_connection";
+  }
+  if (
+    message === "Social connection is disconnected" ||
+    message === "Social connection is not active"
+  ) {
+    return "connection_inactive";
+  }
+  if (
+    message.startsWith("Text must be at most ") ||
+    message.startsWith("First comment must be at most ")
+  ) {
+    return "text_too_long";
+  }
+  if (message === "Text is required" || message.endsWith(" requires text")) {
+    return "text_required";
+  }
+  if (
+    message === "Scheduled time must be in the future" ||
+    message.startsWith("A test copy schedules no post sooner than ")
+  ) {
+    return "past_scheduled_at";
+  }
+  if (
+    message.includes(" requires at least one image or video") ||
+    message.includes(" requires a video") ||
+    message.includes(" allows at most ") ||
+    message.includes(" allows one GIF per post") ||
+    message.includes(" allows one video per post") ||
+    message.includes(" does not allow a post that mixes ") ||
+    message.includes(" does not accept this file type") ||
+    message.startsWith("A file is too large for ")
+  ) {
+    return "media_invalid";
+  }
+  if (message === "Social post was modified, reload and retry") {
+    return "revision_conflict";
+  }
+  if (message === "This post can no longer be scheduled") {
+    return "not_schedulable";
+  }
+  if (
+    message ===
+    "Cannot schedule or approve Social posts in a closing or closed Project"
+  ) {
+    return "project_closed";
+  }
+  return undefined;
+}
+
 /**
  * Schedules a written post at its planned time on a connected network, or
  * hands it to the owner where the network wants each post confirmed.
  */
 async function schedule(
-  context: MediaContext,
+  context: ResolvedMediaContext,
   scope: {
     postId: string;
     projectId: string;
@@ -3313,20 +3692,39 @@ async function schedule(
   post: {
     id: string;
     provider: string;
+    socialConnectionId?: string | null;
     text: string;
     revision: number;
     scheduledAt: Date | null;
     planning: unknown;
   },
 ): Promise<void> {
+  const provider = post.provider.toLowerCase();
   const written = postWritten(post, planningMetaOf(post.planning));
-  if (!written || !context.connected.has(post.provider)) return;
+  if (!written || !context.connected.has(provider)) return;
+  const activeConnections = await context.activeConnectionsFor();
+  const activeIds = activeConnections.idsByProvider.get(provider);
+  const hasActiveConnection = Boolean(
+    post.socialConnectionId && activeIds?.has(post.socialConnectionId),
+  );
+  // Posts planned before a channel was connected (or still linked to an
+  // inactive/retired connection) need the Project's current active connection
+  // attached, otherwise `scheduleSocialPost` refuses them with 400/409.
+  const resolvedSocialConnectionId = hasActiveConnection
+    ? undefined
+    : activeConnections.preferredByProvider.get(provider);
   // TikTok asks the creator to confirm each video, so a made post waits for
   // the owner's tap instead of a schedule.
-  if (isCmoOwnerConfirmedChannel(post.provider)) {
+  if (isCmoOwnerConfirmedChannel(provider)) {
     await prisma.socialPost.updateMany({
       where: { id: post.id, status: "DRAFT", revision: post.revision },
-      data: { status: "NEEDS_APPROVAL", revision: { increment: 1 } },
+      data: {
+        status: "NEEDS_APPROVAL",
+        revision: { increment: 1 },
+        ...(resolvedSocialConnectionId
+          ? { socialConnectionId: resolvedSocialConnectionId }
+          : {}),
+      },
     });
     return;
   }
@@ -3335,16 +3733,20 @@ async function schedule(
   // A same-day post whose planned slot passed while the month was generating
   // would otherwise stay an unscheduled draft and keep the month unfinished.
   const scheduledAt =
-    post.scheduledAt.getTime() <= nowMs
+    post.scheduledAt.getTime() <= nowMs + SOCIAL_POST_MIN_SCHEDULE_LEAD_MS
       ? new Date(nowMs + PAST_DUE_RESCHEDULE_LEAD_MS)
       : post.scheduledAt;
   await scheduleSocialPost({
     ...scope,
     revision: post.revision,
     scheduledAt,
+    ...(resolvedSocialConnectionId
+      ? { socialConnectionId: resolvedSocialConnectionId }
+      : {}),
   }).catch((error: unknown) => {
     if (!(error instanceof HTTPException)) throw error;
-    // A post's refusal can quote its text, so only its status and name.
+    const reason = scheduleRefusalReason(error);
+    // A post's refusal can quote its text, so only its status, name, and closed reason code.
     recordCoreWarning(
       { operation: "cmo_media" },
       {
@@ -3354,7 +3756,13 @@ async function schedule(
       },
       // One entry per post: a month can refuse several on one event.
       {
-        socialPosts: [{ id: post.id, failure: messageSafeErrorFields(error) }],
+        socialPosts: [
+          {
+            id: post.id,
+            failure: messageSafeErrorFields(error),
+            ...(reason ? { reason } : {}),
+          },
+        ],
       },
     );
   });

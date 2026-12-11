@@ -52,6 +52,8 @@ export interface CmoChatRecord {
   steps: CmoChatStep[];
   /** A background run's own turn: its report in the room is this card. */
   turnId: string | null;
+  /** The turn that created this record, for matching to a room message. */
+  sourceTurnId?: string | null;
 }
 
 type Target = Pick<Cuso, "sokoBotId" | "projectId" | "workspaceId">;
@@ -285,6 +287,7 @@ async function listRuns(cuso: Target): Promise<CmoChatRecord[]> {
               }))
           : [],
       turnId: run.id,
+      sourceTurnId: run.id,
     };
   });
 }
@@ -456,6 +459,7 @@ export async function listCmoChatRecords(
       title: found.title,
       table: found.table,
       readable: found.table.total > found.table.rows.length,
+      sourceTurnId: call.turnId,
     });
   }
   for (const list of lists) {
@@ -470,6 +474,7 @@ export async function listCmoChatRecords(
       title: list.name,
       people: list.members.map(({ contact }) => person(contact)),
       total: list._count.members,
+      sourceTurnId: call.turnId,
     });
   }
   // A turn that only looked people up shows who it found, once per turn;
@@ -505,6 +510,7 @@ export async function listCmoChatRecords(
       title: "Contacts",
       people: [...found.values()].slice(0, CARD_ROWS),
       total: Math.max(total, found.size),
+      sourceTurnId: first.turnId,
     });
   }
   for (const call of asks) {
@@ -524,6 +530,7 @@ export async function listCmoChatRecords(
         asked.coworkers.map(({ name }) => name).join(", "),
       text: answer ? plainExcerpt(answer.content, EXCERPT) : null,
       readable: answer !== null && answer.content.length > EXCERPT,
+      sourceTurnId: call.turnId,
     });
   }
   return records.sort((a, b) => b.at.getTime() - a.at.getTime());

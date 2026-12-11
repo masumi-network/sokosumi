@@ -112,6 +112,7 @@ vi.mock("@/services/social-posts.service", () => ({
 import {
   cmoChunkPrompt,
   cmoChunkProof,
+  cmoCompactChannelSkill,
   cmoHandedBackIds,
   cmoMonthWriterBudgetMs,
   cmoShortOf,
@@ -154,6 +155,8 @@ function written(id: string, extra: Record<string, unknown> = {}) {
   return {
     id,
     onlyUs: "NMKR Studio",
+    ideaTension: null,
+    hookCandidates: null,
     draft: `Words of ${id}`,
     firstComment: null,
     visual: null,
@@ -2336,7 +2339,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       costUsd: 0,
     });
     m.generateText.mockImplementationOnce(async () => {
-      now += 45_000;
+      now += 70_000;
       return { output: { pieces: [written("p1")] } };
     });
     try {
@@ -2352,7 +2355,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       clock.mockRestore();
     }
 
-    // Checks ran (55 s > 15 s reserve), but repair was skipped (55 s <= 60 s).
+    // Checks ran (30 s > 15 s reserve), but repair was skipped (30 s <= 35 s).
     expect(m.draftProblems).toHaveBeenCalledTimes(1);
     expect(m.generateText).toHaveBeenCalledTimes(1);
   });
@@ -4198,5 +4201,17 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
     expect(selected.map((item) => item.id)).toContain("i1");
     expect(selected.map((item) => item.id)).not.toContain("i111");
     expect(selected).toHaveLength(31);
+  });
+
+  it("cmoCompactChannelSkill keeps only the target channel checklist and skips redundant global skill prose", () => {
+    const liSkill = cmoCompactChannelSkill("linkedin");
+    const xSkill = cmoCompactChannelSkill("x");
+    expect(liSkill).toContain("Channel rules (linkedin):");
+    expect(liSkill).not.toContain("brand-voice");
+    expect(liSkill).not.toContain("plain-text");
+    expect(liSkill).not.toContain("<skill id=");
+    expect(liSkill.length).toBeLessThan(2_500);
+    expect(xSkill).toContain("Channel rules (x):");
+    expect(xSkill.length).toBeLessThan(2_500);
   });
 });
