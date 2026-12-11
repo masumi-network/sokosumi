@@ -22,6 +22,41 @@ const target = (
 ) => ({ url, title: url, type, serps, state });
 
 describe("SEO places to get links", () => {
+  it("takes each field the SEO worker gave on its own, and no count from the text once it rated the place", () => {
+    const { places } = seoPlaces([
+      action({
+        kind: "get listed",
+        title: "List the product in these software directories",
+        why: "1 software directory is in the top 10 of the start page's 23 SERP reads.",
+        targets: [
+          {
+            ...target("https://dir.test/", "directory", 5),
+            ease: "hard",
+            reads: { seen: 1, total: 3 },
+          },
+          { ...target("https://other.test/", "directory", 5), ease: "medium" },
+        ],
+      }),
+    ]);
+    expect(
+      places.map(({ name, ease, reason, reads }) => ({
+        name,
+        ease,
+        reason,
+        reads,
+      })),
+    ).toEqual([
+      // Ranked by ease: medium before hard.
+      { name: "other.test", ease: "medium", reason: "self", reads: null },
+      {
+        name: "dir.test",
+        ease: "hard",
+        reason: "self",
+        reads: { seen: 1, total: 3 },
+      },
+    ]);
+  });
+
   it("takes the SEO worker's ease and reads over the reason text", () => {
     const { places } = seoPlaces([
       action({

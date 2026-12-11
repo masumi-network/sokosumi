@@ -247,7 +247,9 @@ export function seoReportPlan(
   const rated = available.map((item) => {
     let basis = priority(item, objective, goals);
     const control = evaluationFor(item);
+    // The worker's lead stays the lead: a channel comparison does not replace it.
     if (
+      !worker &&
       basis !== "access" &&
       basis !== "goalPath" &&
       item.severity !== "critical"
@@ -276,17 +278,18 @@ export function seoReportPlan(
             : 0),
       );
   // A seasonal page due now has a deadline: the strongest one becomes step 2. The lead never changes for timing.
-  const due = sorted
-    .slice(worker ? sorted.length : 1)
-    .reduce<(typeof sorted)[number] | undefined>(
-      (best, row) =>
-        row.timing?.due &&
-        row.strength > 0 &&
-        row.strength > (best?.strength ?? 0)
-          ? row
-          : best,
-      undefined,
-    );
+  // The worker's plan keeps its order, so nothing moves up for timing.
+  const due = (worker ? [] : sorted.slice(1)).reduce<
+    (typeof sorted)[number] | undefined
+  >(
+    (best, row) =>
+      row.timing?.due &&
+      row.strength > 0 &&
+      row.strength > (best?.strength ?? 0)
+        ? row
+        : best,
+    undefined,
+  );
   const ordered = due
     ? [sorted[0], due, ...sorted.slice(1).filter((row) => row !== due)]
     : sorted;
@@ -324,20 +327,25 @@ export function seoReportPlan(
               action.followUpReview?.observationId === report.id),
         )?.followUpReview
       : undefined;
+  const more = ordered
+    .slice(1)
+    .filter(
+      ({ item }) =>
+        item !== follow &&
+        !(item.pageUrl === lead.pageUrl && item.title === lead.title),
+    )
+    .map(({ item, originId }) => ({
+      item,
+      originId,
+      section: isContent(item) ? ("content" as const) : ("fixes" as const),
+    }));
   return {
     lead,
-    more: ordered
-      .slice(1)
-      .filter(
-        ({ item }) =>
-          item !== follow &&
-          !(item.pageUrl === lead.pageUrl && item.title === lead.title),
-      )
-      .map(({ item, originId }) => ({
-        item,
-        originId,
-        section: isContent(item) ? ("content" as const) : ("fixes" as const),
-      })),
+    more,
+    // The worker's groups follow its order: the group of its next step comes first.
+    sections: worker
+      ? [...new Set(more.map((row) => row.section))]
+      : (["fixes", "content"] as const),
     followOrigin:
       follow && ordered.find((row) => row.item === follow)?.originId,
     sources: first.sources,

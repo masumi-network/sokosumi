@@ -117,11 +117,14 @@ function pageReads(target: Target, why: string) {
   return seen !== null && total > 0 && seen <= total ? { seen, total } : null;
 }
 
-/** The SEO worker's ease of a place, when it gave one. */
+/**
+ * The SEO worker's ease of a place, when it rated the place. Each field it gave wins on its own; a rated place
+ * without reads has no count, as the worker gives reads only when the place shows in one.
+ */
 function workerEase(place: Pick<Target, "ease" | "easeReason" | "reads">) {
-  if (!place.easeReason) return null;
+  if (!place.ease && !place.easeReason && !place.reads) return null;
   return {
-    ease: place.ease ?? REASON_EASE[place.easeReason],
+    ease: place.ease,
     reason: place.easeReason,
     reads: place.reads ?? null,
   };

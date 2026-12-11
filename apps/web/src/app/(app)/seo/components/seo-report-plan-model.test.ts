@@ -85,6 +85,20 @@ it("keeps the SEO worker's plan in its order, lead first, where the old ranking 
   expect(plan).toMatchObject({ lead: copy, runnerUp: { item: link } });
   expect(plan?.follow).toBeUndefined();
   expect(plan?.more.map(({ item }) => item)).toEqual([link]);
+  // The groups follow the worker's order: its next step's group comes first.
+  const repair = { ...link, title: "Repair the guide link." };
+  const later = seoReportPlan(
+    data,
+    { ...report, planOrder: "worker", planCandidates: [link, copy, repair] },
+    brief,
+    false,
+    now,
+  );
+  expect(later?.sections).toEqual(["content", "fixes"]);
+  expect(seoReportPlan(data, report, brief, false, now)?.sections).toEqual([
+    "fixes",
+    "content",
+  ]);
 });
 
 it("reconsiders a sales edit when channel comparisons change and keeps later personal outcomes out of historical reports", () => {
@@ -101,6 +115,7 @@ it("reconsiders a sales edit when channel comparisons change and keeps later per
   function check(
     assessment: "both_declined" | "organic_declined" | "goal_held",
     historical = false,
+    planOrder?: "worker",
   ) {
     const control = {
       pageUrl: guide.url,
@@ -112,7 +127,7 @@ it("reconsiders a sales edit when channel comparisons change and keeps later per
     };
     return seoReportPlan(
       data,
-      { ...report, planCandidates: [copy] },
+      { ...report, planOrder, planCandidates: [copy] },
       {
         ...sales,
         followUps: [
@@ -138,6 +153,11 @@ it("reconsiders a sales edit when channel comparisons change and keeps later per
   expect(check("organic_declined")).toMatchObject({ basis: "checkIntent" });
   expect(check("goal_held")?.reconsider).toBe(false);
   expect(check("both_declined", true)?.control).toBeUndefined();
+  // The worker's lead is not replaced by a tracking check.
+  expect(check("both_declined", false, "worker")).toMatchObject({
+    lead: copy,
+    reconsider: false,
+  });
 });
 
 it("uses page impressions from the selected report to choose between traffic edits", () => {

@@ -366,7 +366,7 @@ export function SeoReportPlan({
                 plan.followOrigin,
                 t("reportPlan.then", { step: plan.follow.title }),
               )}
-            {(["fixes", "content"] as const).map((section) => {
+            {plan.sections.map((section) => {
               const rows = plan.more.filter((row) => row.section === section);
               if (!rows.length) return null;
               return (
