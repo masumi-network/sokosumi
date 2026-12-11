@@ -1,8 +1,8 @@
 "use client";
 
 import { CHAT_WELCOME_PATH } from "@/app/chat/utils/chat-route-base";
-import { useIsMobileMedia } from "@/hooks/effects/use-mobile";
 import { useRouterRedirect } from "@/hooks/effects/use-router-redirect";
+import { useIsMobileMedia } from "@/hooks/use-mobile";
 
 /**
  * `/chat/rooms` is the phone's Chats tab; its list is `md:hidden`, so a wider
