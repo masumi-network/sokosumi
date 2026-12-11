@@ -118,9 +118,6 @@ describe("chat result cards", () => {
     );
     expect(html).toContain("option.weeklyWithWeekdayTime");
     expect(html).toContain(" · Los Angeles");
-    // Set up a moment ago, not logged: only the schedule card says Created.
-    expect(html).toContain("created");
-    expect(html).not.toContain("recorded");
     expect(html).not.toContain("0 9 * * 1");
     expect(html).not.toContain("· America/Los_Angeles");
 

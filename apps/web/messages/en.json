@@ -1116,7 +1116,6 @@
       },
       "downloadLabel": "Download {name}",
       "recorded": "Recorded {time}",
-      "created": "Created {time}",
       "files": "{count, plural, one {# file} other {# files}}",
       "assignee": "Assigned to",
       "project": "Project",
