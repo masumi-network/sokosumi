@@ -28,6 +28,7 @@ describe("parallelReads version flag (E16 / R7-A)", () => {
       "v41",
       "v42",
       "v43",
+      "v44",
       "cmo-v29",
       "cmo-v30",
       "cmo-v31",
