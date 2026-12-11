@@ -38,19 +38,40 @@ function sourceScopeOf(scope: DriveStoreRef["scope"]): FileSourceScope {
 /** A person's removal is final for display: rejected labels never show. */
 const SHOWN_STATES = [FileMetadataState.CONFIRMED, FileMetadataState.SUGGESTED];
 
+function liveDriveUploads(input: DriveStoreRef & { pathnames: string[] }) {
+  return {
+    workspaceId: input.workspaceId,
+    sourceKind: FileSourceKind.DRIVE_UPLOAD,
+    sourceScope: sourceScopeOf(input.scope),
+    sourceId: { in: input.pathnames },
+    tombstonedAt: null,
+  };
+}
+
+export async function findDriveUploadMetadata(
+  input: DriveStoreRef & { pathnames: string[] },
+) {
+  if (!input.pathnames.length)
+    return new Map<string, { resourceId: string; mimeType: string | null }>();
+  const files = await prisma.fileResource.findMany({
+    where: liveDriveUploads(input),
+    select: { id: true, sourceId: true, mimeType: true },
+  });
+  return new Map(
+    files.map((file) => [
+      file.sourceId,
+      { resourceId: file.id, mimeType: file.mimeType },
+    ]),
+  );
+}
+
 export async function findDriveRecentsCatalogEntries(
   input: DriveStoreRef & { pathnames: string[] },
 ): Promise<Map<string, DriveRecentsCatalogEntry>> {
   if (input.pathnames.length === 0) return new Map();
 
   const resources = await prisma.fileResource.findMany({
-    where: {
-      workspaceId: input.workspaceId,
-      sourceKind: FileSourceKind.DRIVE_UPLOAD,
-      sourceScope: sourceScopeOf(input.scope),
-      sourceId: { in: input.pathnames },
-      tombstonedAt: null,
-    },
+    where: liveDriveUploads(input),
     select: {
       id: true,
       sourceId: true,

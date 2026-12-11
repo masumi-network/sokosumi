@@ -12,6 +12,50 @@ export async function until(observed: () => Promise<boolean>) {
   }
 }
 
+export async function samplerPolled(admin: Client, database: string) {
+  const {
+    rows: [{ now }],
+  } = await admin.query<{ now: string }>(
+    "SELECT pg_catalog.clock_timestamp()::text AS now",
+  );
+  let firstQueryStart: string | null = null;
+  await until(async () => {
+    const {
+      rows: [row],
+    } = await admin.query<{ query_start: string | null }>(
+      `SELECT query_start::text FROM pg_catalog.pg_stat_activity
+       WHERE datname = $1 AND application_name = 'network-rehearsal-lock-sampler'
+         AND query_start >= $2::timestamptz`,
+      [database, now],
+    );
+    if (!row?.query_start) return false;
+    firstQueryStart ??= row.query_start;
+    return row.query_start !== firstQueryStart;
+  });
+}
+
+export interface RecordedLockObservation {
+  key: string;
+  relation: string;
+  mode: string;
+  granted: boolean;
+  wait_event: string | null;
+  first: number;
+  last: number;
+  samples: number;
+}
+
+export function lockTableRows(report: string): string[][] {
+  const section = report
+    .split("## Longest observed locks")[1]
+    ?.split("\n## ")[0];
+  if (!section) return [];
+  const lines = section
+    .split("\n")
+    .filter((line) => line.startsWith("| ") && line.endsWith(" |"));
+  return lines.slice(2).map((line) => line.slice(2, -2).split(" | "));
+}
+
 export function interruptionCauses(
   getAdmin: () => Client,
   within: (
@@ -51,11 +95,10 @@ export function interruptionCauses(
   }
 
   const causes = {
-    async kill(db: Client, stage: string) {
+    async kill(db: Client, _stage: string) {
       const pid = await pidOf(db);
       await getAdmin().query("SELECT pg_terminate_backend($1)", [pid]);
       await gone(pid);
-      if (stage === "Ticket 54 reversal (pending)") await db.query("SELECT 1");
     },
     cancel,
     async lock_timeout(db: Client) {
@@ -67,13 +110,12 @@ export function interruptionCauses(
         await db.query("SELECT pg_advisory_xact_lock($1)", [key]);
       });
     },
-    async session_timeout(db: Client, stage: string) {
+    async session_timeout(db: Client, _stage: string) {
       const pid = await pidOf(db);
       await db.query(
         "SET idle_in_transaction_session_timeout = '10ms'; SET idle_session_timeout = '10ms'",
       );
       await gone(pid);
-      if (stage === "Ticket 54 reversal (pending)") await db.query("SELECT 1");
     },
   };
 

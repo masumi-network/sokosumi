@@ -125,6 +125,11 @@ export const projectService = (() => {
     return result.data;
   }
 
+  /** Up to `limit` Tables put on the Project, most recently changed first. */
+  async function listProjectTables(projectId: string, limit: number) {
+    return (await coreClient.getProjectTables(projectId, limit)).data;
+  }
+
   async function getProjectById(projectId: string): Promise<Project | null> {
     try {
       const result = await coreClient.getProjectsById(projectId);
@@ -763,6 +768,7 @@ export const projectService = (() => {
     pinProject,
     unpinProject,
     listPinnedProjects,
+    listProjectTables,
     isProjectHidden,
     hideProject,
     getProjectShare,

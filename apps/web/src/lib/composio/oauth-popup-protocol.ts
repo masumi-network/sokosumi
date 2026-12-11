@@ -54,6 +54,13 @@ export function rememberComposioBotId(botId?: string | null): void {
   } catch {
     // No storage: the verifier then settles the caller's own bot.
   }
+  // Starting a Soko Bot connect must clear any abandoned cross-app handoff in
+  // localStorage so a stale CMO return address cannot hijack this callback.
+  try {
+    window.localStorage?.removeItem(COMPOSIO_HANDOFF_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors in restricted contexts.
+  }
 }
 
 /**
@@ -64,6 +71,8 @@ export function rememberComposioBotId(botId?: string | null): void {
 export const COMPOSIO_HANDOFF_STORAGE_KEY = "sokosumi:composio:handoff";
 /** A hand-off older than this belongs to an abandoned connect. */
 const COMPOSIO_HANDOFF_TTL_MS = 15 * 60_000;
+/** Tighter TTL for the cross-tab localStorage mobile fallback. */
+const COMPOSIO_HANDOFF_LOCAL_TTL_MS = 3 * 60_000;
 
 /** Composio's hosted connect pages. */
 function isComposioUrl(url: URL): boolean {
@@ -121,7 +130,12 @@ function inlineJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
-/** Remembers where to return in this tab, then leaves for Composio. */
+/**
+ * Remembers where to return in this tab, then leaves for Composio.
+ * Same-tab non-popup handoffs (CMO) are also mirrored to `localStorage` so
+ * mobile OAuth bounces that return in a fresh browser tab (for example after
+ * Universal Links open the native X app) still find their return address.
+ */
 export function buildComposioHandoffInlineScript(
   handoff: ComposioHandoff,
 ): string {
@@ -133,10 +147,16 @@ export function buildComposioHandoffInlineScript(
 var name=typeof window.name==="string"?window.name:"";
 var popupNonce=name.indexOf(${inlineJson(COMPOSIO_OAUTH_POPUP_NAME_PREFIX)})===0?name.slice(${COMPOSIO_OAUTH_POPUP_NAME_PREFIX.length}):null;
 if(!popupNonce)popupNonce=null;
+var payload=JSON.stringify(Object.assign(${inlineJson(stored)},{popupNonce:popupNonce,at:Date.now()}));
 try{
-window.sessionStorage.setItem(${inlineJson(COMPOSIO_HANDOFF_STORAGE_KEY)},JSON.stringify(Object.assign(${inlineJson(stored)},{popupNonce:popupNonce,at:Date.now()})));
+window.sessionStorage.setItem(${inlineJson(COMPOSIO_HANDOFF_STORAGE_KEY)},payload);
 window.sessionStorage.removeItem(${inlineJson(COMPOSIO_OAUTH_NONCE_STORAGE_KEY)});
 }catch(e){}
+if(!popupNonce&&${inlineJson(Boolean(handoff.connectionId))}){
+try{
+if(window.localStorage)window.localStorage.setItem(${inlineJson(COMPOSIO_HANDOFF_STORAGE_KEY)},payload);
+}catch(e){}
+}
 window.location.replace(${inlineJson(handoff.to)});
 })();`;
 }
@@ -199,16 +219,39 @@ export function buildComposioCallbackInlineScript(): string {
 var connectionId=p.get("connectedAccountId")||p.get("connected_account_id")||p.get("connectionId")||p.get("id");
 if(!nonce){
 var handoff=null;
+var fromLocal=false;
 try{
 handoff=JSON.parse(window.sessionStorage.getItem(${JSON.stringify(COMPOSIO_HANDOFF_STORAGE_KEY)})||"null");
 window.sessionStorage.removeItem(${JSON.stringify(COMPOSIO_HANDOFF_STORAGE_KEY)});
 }catch(e){}
+if(handoff){
+try{
+if(window.localStorage){
+var mirrored=JSON.parse(window.localStorage.getItem(${JSON.stringify(COMPOSIO_HANDOFF_STORAGE_KEY)})||"null");
+if(mirrored&&mirrored.at===handoff.at&&mirrored.connectionId===handoff.connectionId)window.localStorage.removeItem(${JSON.stringify(COMPOSIO_HANDOFF_STORAGE_KEY)});
+}
+}catch(e){}
+}else if(!namedNonce){
+try{
+if(window.localStorage){
+var fallback=JSON.parse(window.localStorage.getItem(${JSON.stringify(COMPOSIO_HANDOFF_STORAGE_KEY)})||"null");
+var hasLocalConn=fallback&&typeof fallback.connectionId==="string"&&fallback.connectionId.length>0;
+var wrongConn=hasLocalConn&&connectionId&&fallback.connectionId!==connectionId;
+if(fallback&&!fallback.popupNonce&&hasLocalConn&&!wrongConn){
+handoff=fallback;
+fromLocal=true;
+window.localStorage.removeItem(${JSON.stringify(COMPOSIO_HANDOFF_STORAGE_KEY)});
+}
+}
+}catch(e){}
+}
 var back=null;
 try{
 var now=Date.now();
+var maxAge=fromLocal?${COMPOSIO_HANDOFF_LOCAL_TTL_MS}:${COMPOSIO_HANDOFF_TTL_MS};
 var validConnection=handoff&&(handoff.connectionId===null||handoff.connectionId===undefined||(typeof handoff.connectionId==="string"&&handoff.connectionId.length>0));
 var validPopupNonce=handoff&&(handoff.popupNonce===null||handoff.popupNonce===undefined||(typeof handoff.popupNonce==="string"&&handoff.popupNonce.length>0));
-if(handoff&&typeof handoff.returnUrl==="string"&&typeof handoff.at==="number"&&Number.isFinite(handoff.at)&&handoff.at<=now&&now-handoff.at<${COMPOSIO_HANDOFF_TTL_MS}&&validConnection&&validPopupNonce&&(!namedNonce||handoff.popupNonce===namedNonce)){
+if(handoff&&typeof handoff.returnUrl==="string"&&typeof handoff.at==="number"&&Number.isFinite(handoff.at)&&handoff.at<=now&&now-handoff.at<maxAge&&validConnection&&validPopupNonce&&(!namedNonce||handoff.popupNonce===namedNonce)&&(!fromLocal||!handoff.popupNonce)){
 var candidate=new URL(handoff.returnUrl);
 var here=candidate.origin===window.location.origin;
 var preview=candidate.port===""&&((window.location.origin===${JSON.stringify(PREPROD_WEB_ORIGIN)}&&new RegExp(${JSON.stringify(PREPROD_PREVIEW_HOST.source)}).test(candidate.hostname))||(window.location.origin===${JSON.stringify(MAINNET_WEB_ORIGIN)}&&new RegExp(${JSON.stringify(MAINNET_PREVIEW_HOST.source)}).test(candidate.hostname)));

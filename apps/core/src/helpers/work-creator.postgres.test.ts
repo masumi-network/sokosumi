@@ -1,240 +1,163 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import type { Prisma } from "@sokosumi/database";
-import { createPrismaClient } from "@sokosumi/database/client";
-import { afterAll, describe, expect, it } from "vitest";
+import {
+  createSqlTables,
+  sqlTableLayoutFromEnv,
+} from "@sokosumi/database/sql-tables";
+import { describe, expect, it } from "vitest";
+import { rolledBack } from "@/test/split-layout";
 
-const url = process.env.DATABASE_URL;
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
-  url?.startsWith("postgres");
-const db = enabled && url ? createPrismaClient(url) : null;
-afterAll(async () => {
-  await db?.$disconnect();
-});
+  process.env.DATABASE_URL?.startsWith("postgres");
 
-const migrationSql = readFileSync(
-  new URL(
-    "../../../../packages/database/prisma/migrations/20261015095500_record_job_creator/migration.sql",
-    import.meta.url,
-  ),
-  "utf8",
+const { netTable, netType, sharedTable } = createSqlTables(
+  sqlTableLayoutFromEnv(process.env),
 );
 
-const BOT = "01960001-0001-7001-8001-000000000001";
-const TURN = "01960001-0001-7001-8001-000000000002";
-
-/**
- * The tables as they stood before the migration, cut down to the columns and
- * constraints it touches.
- */
-const BEFORE_MIGRATION = `
-CREATE TABLE "user" (id text PRIMARY KEY);
-CREATE TABLE coworker (id text PRIMARY KEY);
-CREATE TABLE soko_bot (id uuid PRIMARY KEY);
-CREATE TABLE soko_bot_turn (id uuid PRIMARY KEY, "sokoBotId" uuid NOT NULL);
-CREATE TABLE soko_bot_delegation (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "turnId" uuid NOT NULL,
-  "jobId" text
-);
-CREATE TABLE task (
-  id text PRIMARY KEY,
-  "ownerId" text NOT NULL,
-  "creatorUserId" text,
-  "creatorCoworkerId" text,
-  "creatorSokoBotId" uuid
-);
-CREATE TABLE task_schedule (
-  id uuid PRIMARY KEY,
-  "ownerId" text NOT NULL,
-  "creatorUserId" text,
-  "creatorCoworkerId" text,
-  "creatorSokoBotId" uuid
-);
-CREATE TABLE "Job" (id text PRIMARY KEY, "ownerId" text NOT NULL);
-ALTER TABLE task ADD CONSTRAINT "task_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "user"(id) ON DELETE CASCADE;
-ALTER TABLE task ADD CONSTRAINT "task_creatorUserId_fkey" FOREIGN KEY ("creatorUserId") REFERENCES "user"(id) ON DELETE RESTRICT;
-ALTER TABLE task ADD CONSTRAINT task_creator_exactly_one_check CHECK (
-  (("creatorUserId" IS NOT NULL)::int + ("creatorCoworkerId" IS NOT NULL)::int + ("creatorSokoBotId" IS NOT NULL)::int) = 1
-);
-ALTER TABLE task_schedule ADD CONSTRAINT "task_schedule_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "user"(id) ON DELETE CASCADE;
-ALTER TABLE task_schedule ADD CONSTRAINT "task_schedule_creatorUserId_fkey" FOREIGN KEY ("creatorUserId") REFERENCES "user"(id) ON DELETE RESTRICT;
-ALTER TABLE task_schedule ADD CONSTRAINT task_schedule_creator_exactly_one_check CHECK (
-  (("creatorUserId" IS NOT NULL)::int + ("creatorCoworkerId" IS NOT NULL)::int + ("creatorSokoBotId" IS NOT NULL)::int) = 1
-);
-ALTER TABLE "Job" ADD CONSTRAINT "Job_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "user"(id) ON DELETE CASCADE;
-`;
-
-const SCHEDULE_PERSON = "01960001-0001-7001-8001-0000000000a1";
-const SCHEDULE_COWORKER = "01960001-0001-7001-8001-0000000000a2";
-const SCHEDULE_BOT = "01960001-0001-7001-8001-0000000000a3";
-
-const FIXTURE = `
-INSERT INTO "user" VALUES ('ada'), ('bob');
-INSERT INTO coworker VALUES ('cow');
-INSERT INTO soko_bot VALUES ('${BOT}');
-INSERT INTO soko_bot_turn VALUES ('${TURN}', '${BOT}');
-INSERT INTO task (id, "ownerId", "creatorUserId", "creatorCoworkerId", "creatorSokoBotId") VALUES
-  ('task-person', 'ada', 'ada', NULL, NULL),
-  ('task-coworker', 'ada', NULL, 'cow', NULL),
-  ('task-bot', 'bob', NULL, NULL, '${BOT}');
-INSERT INTO task_schedule (id, "ownerId", "creatorUserId", "creatorCoworkerId", "creatorSokoBotId") VALUES
-  ('${SCHEDULE_PERSON}', 'ada', 'ada', NULL, NULL),
-  ('${SCHEDULE_COWORKER}', 'ada', NULL, 'cow', NULL),
-  ('${SCHEDULE_BOT}', 'bob', NULL, NULL, '${BOT}');
-INSERT INTO "Job" VALUES ('job-person', 'ada'), ('job-bot', 'bob');
-INSERT INTO soko_bot_delegation ("turnId", "jobId") VALUES ('${TURN}', 'job-bot'), ('${TURN}', NULL);
-`;
-
-interface WorkRow {
-  id: string;
-  ownerId: string;
-  creatorUserId: string | null;
-  creatorCoworkerId: string | null;
-  creatorSokoBotId: string | null;
-}
-
-async function withMigratedSchema(
-  run: (tx: Prisma.TransactionClient) => Promise<void>,
-) {
-  if (!db) throw new Error("Missing integration database");
-  await db.$transaction(
-    async (tx) => {
-      const schema = `work_creator_test_${randomUUID().replaceAll("-", "")}`;
-      await tx.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
-      await tx.$executeRawUnsafe(`SET LOCAL search_path TO "${schema}"`);
-      await tx.$executeRawUnsafe(BEFORE_MIGRATION);
-      await tx.$executeRawUnsafe(FIXTURE);
-      await tx.$executeRawUnsafe(migrationSql);
-      await run(tx);
-      await tx.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
-    },
-    { timeout: 20000 },
-  );
-}
-
-function rows(tx: Prisma.TransactionClient, table: string) {
-  return tx.$queryRawUnsafe<WorkRow[]>(
-    `SELECT id::text AS id, "ownerId", "creatorUserId", "creatorCoworkerId",
-            "creatorSokoBotId"::text AS "creatorSokoBotId"
-     FROM ${table} ORDER BY id`,
-  );
+async function seedActors(tx: Prisma.TransactionClient) {
+  const ada = `ada-${randomUUID()}`;
+  const cy = `cy-${randomUUID()}`;
+  for (const id of [ada, cy]) {
+    await tx.user.create({
+      data: {
+        id,
+        name: id,
+        email: `${id}@example.test`,
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+  }
+  const { id: workspaceId } = await tx.workspace.create({
+    data: { userId: ada },
+  });
+  const vendorId = randomUUID();
+  const coworkerId = `cow-${randomUUID()}`;
+  await tx.vendor.create({
+    data: { id: vendorId, name: "Creator vendor", slug: `vendor-${vendorId}` },
+  });
+  await tx.coworker.create({
+    data: { id: coworkerId, slug: coworkerId, name: "Coworker", vendorId },
+  });
+  const pricingId = randomUUID();
+  const agentId = randomUUID();
+  await tx.$executeRaw`
+    INSERT INTO ${netTable("mainnet", "AgentPricing")} ("id", "updatedAt", "pricingType")
+    VALUES (${pricingId}, NOW(), 'FREE'::${netType("mainnet", "PricingType")})`;
+  await tx.$executeRaw`
+    INSERT INTO ${netTable("mainnet", "Agent")} (
+      "id", "updatedAt", "blockchainIdentifier", "name", "lastUptimeCheck",
+      "uptimeCount", "uptimeCheckCount", "pricingId", "isShown")
+    VALUES (${agentId}, NOW(), ${agentId}, 'Agent', NOW(), 1, 1, ${pricingId}, true)`;
+  return { ada, cy, workspaceId, coworkerId, agentId };
 }
 
 async function expectRefused(
   tx: Prisma.TransactionClient,
-  statement: string,
+  run: () => Promise<unknown>,
   constraint: string,
 ) {
   await tx.$executeRawUnsafe("SAVEPOINT refused");
-  await expect(tx.$executeRawUnsafe(statement)).rejects.toThrow(constraint);
+  await expect(run()).rejects.toThrow(constraint);
   await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT refused");
 }
 
-// Opt-in real Postgres proof of the migration that records who made a Job.
-// It runs on stub tables in a throwaway schema.
-describe.skipIf(!enabled)("Job Creator migration", () => {
-  it("backfills the Job Creator and leaves every Owner and Task Creator as it was", async () => {
-    await withMigratedSchema(async (tx) => {
-      expect(await rows(tx, "task")).toEqual([
-        {
-          id: "task-bot",
-          ownerId: "bob",
-          creatorUserId: null,
-          creatorCoworkerId: null,
-          creatorSokoBotId: BOT,
-        },
-        {
-          id: "task-coworker",
-          ownerId: "ada",
-          creatorUserId: null,
-          creatorCoworkerId: "cow",
-          creatorSokoBotId: null,
-        },
-        {
-          id: "task-person",
-          ownerId: "ada",
-          creatorUserId: "ada",
-          creatorCoworkerId: null,
-          creatorSokoBotId: null,
-        },
-      ]);
-      expect(
-        (await rows(tx, "task_schedule")).map((row) => [
-          row.id,
-          row.ownerId,
-          row.creatorUserId,
-        ]),
-      ).toEqual([
-        [SCHEDULE_PERSON, "ada", "ada"],
-        [SCHEDULE_COWORKER, "ada", null],
-        [SCHEDULE_BOT, "bob", null],
-      ]);
-      expect(await rows(tx, '"Job"')).toEqual([
-        {
-          id: "job-bot",
-          ownerId: "bob",
-          creatorUserId: null,
-          creatorCoworkerId: null,
-          creatorSokoBotId: BOT,
-        },
-        {
-          id: "job-person",
-          ownerId: "ada",
-          creatorUserId: "ada",
-          creatorCoworkerId: null,
-          creatorSokoBotId: null,
-        },
-      ]);
-    });
-  });
-
+describe.skipIf(!enabled)("Work Creator constraints", () => {
   it("refuses more than one Creator", async () => {
-    await withMigratedSchema(async (tx) => {
-      for (const [table, id, prefix] of [
-        ["task", "'task-new'", "task"],
-        ["task_schedule", "gen_random_uuid()", "task_schedule"],
-        ['"Job"', "'job-new'", "Job"],
-      ] as const) {
-        await expectRefused(
-          tx,
-          `INSERT INTO ${table} (id, "ownerId", "creatorUserId", "creatorCoworkerId")
-           VALUES (${id}, 'ada', 'ada', 'cow')`,
-          `${prefix}_creator_at_most_one_check`,
-        );
-      }
+    await rolledBack(async (tx) => {
+      const { ada, workspaceId, coworkerId, agentId } = await seedActors(tx);
+
+      await expectRefused(
+        tx,
+        () =>
+          tx.$executeRaw`
+            INSERT INTO ${sharedTable("task")} (
+              "id", "updatedAt", "workspaceId", "ownerId", "creatorUserId", "creatorCoworkerId", "name"
+            ) VALUES (
+              ${randomUUID()}, NOW(), ${workspaceId}::uuid, ${ada}, ${ada}, ${coworkerId}, 'Two creators'
+            )`,
+        "task_creator_at_most_one_check",
+      );
+
+      await expectRefused(
+        tx,
+        () =>
+          tx.$executeRaw`
+            INSERT INTO ${sharedTable("task_schedule")} (
+              "id", "updatedAt", "workspaceId", "ownerId", "creatorUserId", "creatorCoworkerId",
+              "expr", "timezone", "anchorAt", "ruleEffectiveFrom", "epochId", "name"
+            ) VALUES (
+              ${randomUUID()}::uuid, NOW(), ${workspaceId}::uuid, ${ada}, ${ada}, ${coworkerId},
+              '0 9 * * *', 'UTC', NOW(), NOW(), ${randomUUID()}::uuid, 'Two creators'
+            )`,
+        "task_schedule_creator_at_most_one_check",
+      );
+
+      await expectRefused(
+        tx,
+        () =>
+          tx.$executeRaw`
+            INSERT INTO ${netTable("mainnet", "Job")} (
+              "id", "updatedAt", "ownerId", "creatorUserId", "creatorCoworkerId",
+              "agentId", "agentJobId", "jobType", "workspaceId"
+            ) VALUES (
+              ${randomUUID()}, NOW(), ${ada}, ${ada}, ${coworkerId},
+              ${agentId}, 'remote', 'FREE'::${netType("mainnet", "JobType")}, ${workspaceId}::uuid
+            )`,
+        "Job_creator_at_most_one_check",
+      );
     });
   });
 
   it("empties a deleted person's Creator column instead of failing", async () => {
-    await withMigratedSchema(async (tx) => {
-      await tx.$executeRawUnsafe(`
-        INSERT INTO "user" VALUES ('cy');
-        INSERT INTO task (id, "ownerId", "creatorUserId") VALUES ('made-by-cy', 'ada', 'cy');
-        INSERT INTO task_schedule (id, "ownerId", "creatorUserId") VALUES (gen_random_uuid(), 'ada', 'cy');
-        INSERT INTO "Job" (id, "ownerId", "creatorUserId") VALUES ('job-made-by-cy', 'ada', 'cy');
-      `);
+    await rolledBack(async (tx) => {
+      const { ada, cy, workspaceId, agentId } = await seedActors(tx);
+      const taskId = `made-by-cy-${randomUUID()}`;
+      const scheduleId = randomUUID();
+      const jobId = `job-made-by-cy-${randomUUID()}`;
 
-      await tx.$executeRawUnsafe(`DELETE FROM "user" WHERE id = 'cy'`);
+      await tx.$executeRaw`
+        INSERT INTO ${sharedTable("task")} (
+          "id", "updatedAt", "workspaceId", "ownerId", "creatorUserId", "name"
+        ) VALUES (
+          ${taskId}, NOW(), ${workspaceId}::uuid, ${ada}, ${cy}, 'Made by Cy'
+        )`;
+      await tx.$executeRaw`
+        INSERT INTO ${sharedTable("task_schedule")} (
+          "id", "updatedAt", "workspaceId", "ownerId", "creatorUserId",
+          "expr", "timezone", "anchorAt", "ruleEffectiveFrom", "epochId", "name"
+        ) VALUES (
+          ${scheduleId}::uuid, NOW(), ${workspaceId}::uuid, ${ada}, ${cy},
+          '0 9 * * *', 'UTC', NOW(), NOW(), ${randomUUID()}::uuid, 'Made by Cy'
+        )`;
+      await tx.$executeRaw`
+        INSERT INTO ${netTable("mainnet", "Job")} (
+          "id", "updatedAt", "ownerId", "creatorUserId", "agentId", "agentJobId", "jobType", "workspaceId"
+        ) VALUES (
+          ${jobId}, NOW(), ${ada}, ${cy}, ${agentId}, 'remote',
+          'FREE'::${netType("mainnet", "JobType")}, ${workspaceId}::uuid
+        )`;
 
-      const left = await tx.$queryRawUnsafe<{ refs: bigint }[]>(`
-        SELECT count(*) AS refs FROM (
-          SELECT "creatorUserId" FROM task
-          UNION ALL SELECT "creatorUserId" FROM task_schedule
-          UNION ALL SELECT "creatorUserId" FROM "Job"
-        ) refs WHERE "creatorUserId" = 'cy'`);
-      expect(left[0]?.refs).toBe(0n);
-      const kept = await tx.$queryRawUnsafe<{ id: string }[]>(
-        `SELECT id FROM task WHERE id = 'made-by-cy'
-         UNION ALL SELECT id FROM "Job" WHERE id = 'job-made-by-cy'
-         ORDER BY id`,
-      );
-      expect(kept.map((row) => row.id)).toEqual([
-        "job-made-by-cy",
-        "made-by-cy",
-      ]);
+      await tx.$executeRaw`DELETE FROM ${sharedTable("user")} WHERE id = ${cy}`;
+
+      const [task] = await tx.$queryRaw<
+        { id: string; creatorUserId: string | null }[]
+      >`
+        SELECT id, "creatorUserId" FROM ${sharedTable("task")} WHERE id = ${taskId}`;
+      const [schedule] = await tx.$queryRaw<
+        { id: string; creatorUserId: string | null }[]
+      >`
+        SELECT id::text AS id, "creatorUserId" FROM ${sharedTable("task_schedule")} WHERE id = ${scheduleId}::uuid`;
+      const [job] = await tx.$queryRaw<
+        { id: string; creatorUserId: string | null }[]
+      >`
+        SELECT id, "creatorUserId" FROM ${netTable("mainnet", "Job")} WHERE id = ${jobId}`;
+
+      expect(task).toEqual({ id: taskId, creatorUserId: null });
+      expect(schedule).toEqual({ id: scheduleId, creatorUserId: null });
+      expect(job).toEqual({ id: jobId, creatorUserId: null });
     });
   });
 });

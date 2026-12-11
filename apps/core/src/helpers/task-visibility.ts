@@ -190,7 +190,7 @@ export function buildSokoBotScopeTaskWhere(
   };
 }
 
-/** A shared bot's Jobs: its own hires, plus Jobs on a Task it can see. */
+/** A shared bot's Jobs: its own hires and calls, plus Jobs on a Task it can see. */
 export function buildSokoBotScopeJobWhere(
   scope: SokoBotScope,
 ): Prisma.JobWhereInput {
@@ -203,6 +203,8 @@ export function buildSokoBotScopeJobWhere(
         },
       },
       { task: { is: buildSokoBotScopeTaskWhere(scope) } },
+      // Its own x402 calls: no Task, no delegation.
+      { creatorSokoBotId: scope.sokoBotId, taskId: null },
     ],
   };
 }

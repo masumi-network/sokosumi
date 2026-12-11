@@ -3,7 +3,6 @@
 import type { GoogleEvent } from "@sokosumi/utils";
 import { type PointerEvent, useId } from "react";
 import { cn } from "@/lib/utils";
-import { SeoTrendUpdatePill } from "./seo-trend-legend";
 import type { seoTrendModel } from "./seo-trend-model";
 
 /** Share of a day band a bar fills; the rest is the gap between bars. */
@@ -81,6 +80,41 @@ export function assignUpdateColors(
 type TrendModel = ReturnType<typeof seoTrendModel>;
 
 /**
+ * Exact horizontal region (`left..right`, in plot %) for a Google update band:
+ * bar charts wrap full day bands, while line charts align dead-on the start and end day points
+ * (falling back to a single-day band for 1-day events). Clipped edges extend cleanly to 0% or 100%.
+ */
+export function updateVisualBounds(
+  update: Pick<
+    TrendModel["updates"][number],
+    "x" | "width" | "startX" | "endX" | "clippedStart" | "clippedEnd"
+  >,
+  bars: boolean,
+): { left: number; right: number; width: number } {
+  if (bars) {
+    const left = update.clippedStart ? 0 : update.x;
+    const right = update.clippedEnd
+      ? 100
+      : Math.min(100, update.x + update.width);
+    return { left, right, width: Math.max(0, right - left) };
+  }
+  const left = update.clippedStart ? 0 : update.startX;
+  const right = update.clippedEnd ? 100 : update.endX;
+  if (right - left < 0.01) {
+    const bandLeft = update.clippedStart ? 0 : update.x;
+    const bandRight = update.clippedEnd
+      ? 100
+      : Math.min(100, update.x + update.width);
+    return {
+      left: bandLeft,
+      right: bandRight,
+      width: Math.max(0, bandRight - bandLeft),
+    };
+  }
+  return { left, right, width: Math.max(0, right - left) };
+}
+
+/**
  * Computes visual Y positions for the plot. Keeps `seoTrendModel` coordinates exact,
  * while giving wide inverted position series (e.g. #1-#100 with a single #97 spike)
  * a monotonic square-root scale so Page 1 movement stays readable.
@@ -151,6 +185,10 @@ interface SeoTrendPlotProps {
   model: TrendModel;
   updateColors: readonly SeoTrendUpdateColor[];
   activeUpdate: string | null;
+  interactiveUpdates: boolean;
+  onHoverUpdate: (name: string) => void;
+  onLeaveUpdate: (name: string) => void;
+  onTogglePinUpdate: (name: string) => void;
   active: number | null;
   variant: "default" | "area";
   drawBars: boolean;
@@ -167,6 +205,10 @@ export function SeoTrendPlot({
   model,
   updateColors,
   activeUpdate,
+  interactiveUpdates,
+  onHoverUpdate,
+  onLeaveUpdate,
+  onTogglePinUpdate,
   active,
   variant,
   drawBars,
@@ -272,51 +314,69 @@ export function SeoTrendPlot({
               );
             })}
 
-          {/* Google updates: clean start-day hairline on the timeline by default; rollout span tint only when highlighted. */}
+          {/* Google updates: hidden on the plot until hovered/pinned so the chart stays quiet at rest; exact shaded region & non-clipped bounds when active. */}
           {model.updates.map((update, index) => {
             const color = updateColors[index] ?? "chart-2";
             const fillClass = UPDATE_FILL_CLASS[color];
             const strokeClass = UPDATE_STROKE_CLASS[color];
             const highlighted = activeUpdate === update.name;
-            const dimmed = Boolean(activeUpdate && !highlighted);
+            const bounds = updateVisualBounds(update, drawBars);
             return (
               <g key={`update:${update.name}`}>
-                {highlighted && update.width > 0 ? (
-                  <>
-                    <rect
-                      className={fillClass}
-                      fillOpacity={0.1}
-                      x={update.x}
-                      width={update.width}
-                      y={0}
-                      height={100}
-                    />
-                    <line
-                      className={strokeClass}
-                      strokeOpacity={0.55}
-                      strokeDasharray="2 3"
-                      vectorEffect="non-scaling-stroke"
-                      x1={update.x + update.width}
-                      x2={update.x + update.width}
-                      y1={0}
-                      y2={100}
-                    />
-                  </>
+                {highlighted && bounds.width > 0 ? (
+                  <rect
+                    data-testid="seo-trend-update-region"
+                    className={fillClass}
+                    fillOpacity={0.1}
+                    x={bounds.left}
+                    width={bounds.width}
+                    y={0}
+                    height={100}
+                  />
                 ) : null}
-                <line
-                  data-testid="seo-trend-update"
-                  data-highlighted={highlighted ? "true" : undefined}
-                  data-update-color={color}
-                  className={strokeClass}
-                  strokeOpacity={highlighted ? 0.85 : dimmed ? 0.2 : 0.5}
-                  strokeDasharray={highlighted ? undefined : "2 3"}
-                  strokeWidth={highlighted ? 1.5 : 1.25}
-                  vectorEffect="non-scaling-stroke"
-                  x1={update.x}
-                  x2={update.x}
-                  y1={0}
-                  y2={100}
-                />
+                {highlighted && !update.clippedEnd && bounds.width > 0 ? (
+                  <line
+                    data-testid="seo-trend-update-end"
+                    className={strokeClass}
+                    strokeOpacity={0.55}
+                    strokeDasharray="2 3"
+                    strokeWidth={1}
+                    vectorEffect="non-scaling-stroke"
+                    x1={bounds.right}
+                    x2={bounds.right}
+                    y1={0}
+                    y2={100}
+                  />
+                ) : null}
+                {!update.clippedStart ? (
+                  <line
+                    data-testid="seo-trend-update"
+                    data-highlighted={highlighted ? "true" : undefined}
+                    data-update-color={color}
+                    className={strokeClass}
+                    strokeOpacity={highlighted ? 0.7 : 0}
+                    strokeWidth={1.25}
+                    vectorEffect="non-scaling-stroke"
+                    x1={bounds.left}
+                    x2={bounds.left}
+                    y1={0}
+                    y2={100}
+                  />
+                ) : (
+                  <line
+                    data-testid="seo-trend-update"
+                    data-highlighted={highlighted ? "true" : undefined}
+                    data-update-color={color}
+                    className={strokeClass}
+                    strokeOpacity={highlighted ? 0.7 : 0}
+                    strokeWidth={2}
+                    vectorEffect="non-scaling-stroke"
+                    x1={bounds.left}
+                    x2={bounds.right}
+                    y1={100}
+                    y2={100}
+                  />
+                )}
               </g>
             );
           })}
@@ -449,31 +509,61 @@ export function SeoTrendPlot({
           ) : null}
         </svg>
 
-        <SeoTrendUpdatePill
-          updates={model.updates}
-          updateColors={updateColors}
-          activeUpdate={activeUpdate}
-        />
-
-        {/* Colored timeline marks on the baseline indicating when each Google update started. */}
+        {/* Quiet baseline start dots marking when each in-window Google update began (hoverable/clickable; omitted when clipped before the window). */}
         {model.updates.map((update, index) => {
+          if (update.clippedStart) return null;
           const color = updateColors[index] ?? "chart-2";
           const swatchClass = UPDATE_SWATCH_CLASS[color];
           const highlighted = activeUpdate === update.name;
           const dimmed = Boolean(activeUpdate && !highlighted);
+          const bounds = updateVisualBounds(update, drawBars);
+          const dotClass = cn(
+            "block rounded-full transition-[transform,opacity] duration-150 motion-reduce:transition-none",
+            swatchClass,
+            highlighted
+              ? "ring-background size-2 opacity-100 ring-2"
+              : dimmed
+                ? "size-1.5 opacity-20"
+                : "size-1.5 opacity-70",
+          );
+          if (!interactiveUpdates) {
+            return (
+              <span
+                key={`update-mark:${update.name}`}
+                aria-hidden
+                data-testid="seo-trend-update-mark"
+                data-highlighted={highlighted ? "true" : undefined}
+                className={cn(
+                  "pointer-events-none absolute bottom-0 -translate-x-1/2 translate-y-1/2",
+                  dotClass,
+                )}
+                style={{ left: `${bounds.left}%` }}
+              />
+            );
+          }
           return (
-            <span
+            <button
               key={`update-mark:${update.name}`}
+              type="button"
+              tabIndex={-1}
               aria-hidden
               data-testid="seo-trend-update-mark"
-              className={cn(
-                "ring-background pointer-events-none absolute bottom-0 -translate-x-1/2 translate-y-1/2 rounded-full ring-2 transition-transform duration-150 motion-reduce:transition-none",
-                swatchClass,
-                highlighted ? "size-2.5" : "size-2",
-                dimmed && "opacity-30",
-              )}
-              style={{ left: `${update.x}%` }}
-            />
+              data-highlighted={highlighted ? "true" : undefined}
+              className="absolute bottom-0 z-10 flex size-5 -translate-x-1/2 translate-y-1/2 cursor-pointer items-center justify-center rounded-full outline-none"
+              style={{ left: `${bounds.left}%` }}
+              onPointerMove={(event) => event.stopPropagation()}
+              onPointerDown={(event) => event.stopPropagation()}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => onHoverUpdate(update.name)}
+              onMouseLeave={() => onLeaveUpdate(update.name)}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onTogglePinUpdate(update.name);
+              }}
+            >
+              <span className={dotClass} />
+            </button>
           );
         })}
 

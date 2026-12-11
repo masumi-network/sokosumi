@@ -104,8 +104,8 @@ weekly -> improves. Forever.
    own graphics on top. The team check on Scale is an extra of that plan;
    never word it so the other plans sound unchecked or worse.
 10. **One line, shadow and radius scale, shared with the app (Patrick,
-    2026-11-17).** Tokens in `styles.css` `:root`; never write a literal
-    line width or shadow offset.
+    2026-11-17).** The site's tokens now follow the thin-line system in
+    `home.css` `:root`; the table below is the earlier landing page's scale.
 
     | Token | Value | Use |
     |---|---|---|

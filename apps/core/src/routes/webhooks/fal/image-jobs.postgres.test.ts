@@ -1,6 +1,7 @@
 import crypto, { randomUUID } from "node:crypto";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { convertCreditsToCents } from "@sokosumi/utils";
+import { Hono } from "hono";
 import {
   afterAll,
   afterEach,
@@ -59,6 +60,7 @@ vi.mock("@/lib/image-studio/fal-client", async () => ({
   downloadMedia: downloadMediaMock,
 }));
 
+import { errorHandler } from "@/helpers/error-handler";
 import prisma from "@/lib/db/prisma";
 import { resetJwksCacheForTests } from "@/lib/image-studio/fal-webhook";
 import falImageJobs from "@/routes/webhooks/fal/image-jobs";
@@ -69,6 +71,9 @@ import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 const JWKS_URL = "https://rest.fal.ai/.well-known/jwks.json";
 const QUOTE = convertCreditsToCents(8);
 const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
+const webhook = new Hono()
+  .onError(errorHandler)
+  .route("/webhooks", falImageJobs);
 
 /** A client on one Network's schema, for the fixture's credits and the reads. */
 const mainnet =
@@ -157,16 +162,20 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function makeJob() {
+async function makeJob(kind: "GENERATE" | "TALKING_VIDEO" = "GENERATE") {
   return await prisma.projectImageJob.create({
     data: {
       projectId,
       workspaceId,
       requestedByUserId: userId,
-      kind: "GENERATE",
+      kind,
       model: "fal-ai/gemini-3.1-flash-image-preview",
       prompt: "a cup",
-      settings: {},
+      settings: kind === "TALKING_VIDEO" ? { durationSeconds: 20 } : {},
+      pendingMediaUrl:
+        kind === "TALKING_VIDEO"
+          ? "https://v3b.fal.media/files/source.mp4"
+          : null,
       referenceAssetIds: [],
       idempotencyKey: randomUUID(),
       status: "QUEUED",
@@ -189,7 +198,7 @@ async function deliver(body: unknown, sign = true) {
   const signature = sign
     ? crypto.sign(null, Buffer.from(message), privateKey).toString("hex")
     : "00".repeat(64);
-  return await falImageJobs.request("/fal/image-jobs", {
+  return await webhook.request("/webhooks/fal/image-jobs", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -327,6 +336,69 @@ describe.skipIf(!enabled)("fal's callback on PostgreSQL", () => {
         }),
       ).toBe(0);
     }
+  });
+
+  it("retries a concurrent video delivery without taking a second settlement slot or debit", async () => {
+    const first = await makeJob("TALKING_VIDEO");
+    const second = await makeJob("TALKING_VIDEO");
+    const firstUrl = "https://v3b.fal.media/files/first.mp4";
+    const secondUrl = "https://v3b.fal.media/files/second.mp4";
+    const firstBody = {
+      request_id: first.falRequestId,
+      status: "OK",
+      payload: { video: { url: firstUrl } },
+    };
+    const secondBody = {
+      request_id: second.falRequestId,
+      status: "OK",
+      payload: { video: { url: secondUrl } },
+    };
+    const bytes = {
+      bytes: new Uint8Array([0, 1, 2]),
+      contentType: "video/mp4",
+    };
+    const downloading = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    downloadMediaMock.mockImplementation(async (url: string) => {
+      if (url === firstUrl) {
+        downloading.resolve();
+        await release.promise;
+      }
+      return bytes;
+    });
+
+    const firstDelivery = deliver(firstBody);
+    try {
+      await Promise.race([downloading.promise, firstDelivery]);
+      expect((await deliver(firstBody)).status).toBe(200);
+      const busy = await deliver(secondBody);
+      expect(busy.status).toBe(503);
+      expect(busy.headers.has("Retry-After")).toBe(true);
+      expect(downloadMediaMock).toHaveBeenCalledTimes(1);
+      expect(await rows(second.id)).toMatchObject({
+        job: { status: "QUEUED", settled: false },
+        assets: [],
+        spends: [],
+      });
+    } finally {
+      release.resolve();
+      await firstDelivery;
+    }
+
+    expect((await firstDelivery).status).toBe(200);
+    expect((await deliver(secondBody)).status).toBe(200);
+    expect((await deliver(secondBody)).status).toBe(200);
+    for (const job of [first, second]) {
+      expect(await rows(job.id)).toMatchObject({
+        job: { status: "SUCCEEDED", chargedCents: QUOTE, charged: true },
+        assets: [{ contentType: "video/mp4" }],
+        spends: [
+          { amount: -QUOTE, creditConsumptions: [{ amount: QUOTE }] },
+          { amount: -QUOTE, creditConsumptions: [{ amount: QUOTE }] },
+        ],
+      });
+    }
+    expect(downloadMediaMock).toHaveBeenCalledTimes(2);
   });
 
   it("answers an unsigned delivery 401 and changes nothing", async () => {

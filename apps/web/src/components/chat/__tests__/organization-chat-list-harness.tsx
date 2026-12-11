@@ -191,8 +191,7 @@ vi.mock("@/components/chat/chat-room-sidebar-row", () => ({
 // A marker, not the rows: what they count belongs to
 // `chat-unread-nav-rows.test.tsx`. The list decides where they stand and
 // what the All unreads filter does to the sections, so the marker keeps the
-// toggle — on the row where the row carries it, and as the chip where a
-// Chats heading does.
+// toggle.
 function UnreadsToggleMarker({
   unreadOnly,
   onUnreadOnlyChange,
@@ -232,17 +231,6 @@ vi.mock("@/components/chat/chat-unread-nav-rows", async (importActual) => {
           ) : null}
         </li>
       ),
-    ChatUnreadsFilterChip: UnreadsToggleMarker,
-    // When it shows past the filter is the row's test's; the list decides only
-    // where it stands.
-    ChatMarkAllReadButton: (
-      props: ComponentProps<typeof actual.ChatMarkAllReadButton>,
-    ) =>
-      harnessRealCatchUp.current ? (
-        <actual.ChatMarkAllReadButton {...props} />
-      ) : props.unreadOnly ? (
-        <button type="button">Mark all as read</button>
-      ) : null,
   };
 });
 
@@ -292,6 +280,8 @@ vi.mock("@/components/ui/sidebar", async () => ({
   ...(await vi.importActual<typeof import("@/components/ui/sidebar")>(
     "@/components/ui/sidebar",
   )),
+  // The real Unreads chip asks whether to bind its shortcut.
+  useSidebar: () => ({ isMobile: false }),
   SidebarGroup: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
   ),
@@ -424,8 +414,6 @@ export interface OrganizationChatListHarnessOptions {
   pendingInvitations?: ChatRoomInvitation[];
   organizationId?: string | null;
   paintOnly?: boolean;
-  /** As the sidebar mounts it; the phone's Chats page leaves it out. */
-  withChatsHeading?: boolean;
   /** As the sidebar mounts it: your Soko Bot's row under Direct messages. */
   directFooter?: ReactNode;
   /** As the server reads them: pinned rooms of other workspaces. */
@@ -525,7 +513,6 @@ export function createOrganizationChatList({
   pendingInvitations,
   organizationId = "org-1",
   paintOnly = false,
-  withChatsHeading = false,
   directFooter,
   elsewherePins,
 }: OrganizationChatListHarnessOptions = {}): ReactElement {
@@ -541,7 +528,6 @@ export function createOrganizationChatList({
         isOrgOwnerOrAdmin={false}
         dismissSheetOnNavigate={false}
         paintOnly={paintOnly}
-        withChatsHeading={withChatsHeading}
         directFooter={directFooter}
         elsewherePins={elsewherePins}
       />

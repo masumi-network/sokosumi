@@ -13,10 +13,19 @@ import {
   it,
   vi,
 } from "vitest";
-import { seedCursorKeys } from "./__tests__/__fixtures__/cursor-keys.js";
+import { createPrismaClient } from "../../src/client.js";
+import { createSqlTables, PUBLIC_LAYOUT } from "../../src/sql-tables.js";
+import {
+  cursorSnapshot,
+  expectedCursorMove,
+  seedCursorKeys,
+} from "./__tests__/__fixtures__/cursor-keys.js";
 import {
   interruptionCauses,
+  lockTableRows,
   pidOf,
+  type RecordedLockObservation,
+  samplerPolled,
   until,
 } from "./__tests__/__fixtures__/interruptions.js";
 import {
@@ -29,13 +38,14 @@ import {
   qualified,
   quote,
   RehearsalError,
-  readCatalog,
   userSchemas,
 } from "./catalog.js";
 import { layouts, ledger } from "./checks.js";
+import { crossingKeyManifest } from "./crossing-keys.js";
 import { rehearsalDestination } from "./destination.js";
-import { crossingKeys, move } from "./move.js";
-import { placementSchemas } from "./placement.js";
+import { networkCursorKeys } from "./keys.js";
+import { move, recordTiming } from "./move.js";
+import { lockSchemas, placementSchemas } from "./placement.js";
 import { placementRecord, readPlacement } from "./record.js";
 import { guardedUrl, type Move, rehearse, reportError } from "./runner.js";
 
@@ -62,7 +72,9 @@ describe.skipIf(!databaseUrl)(
     let base: URL;
     let admin: Client;
     let output: string;
-    let expectedCrossingKeys: (readonly [string, string[], string])[];
+    const expectedCrossingKeys = crossingKeyManifest.map(
+      (key) => [key.child, key.sourceColumns, key.parent] as const,
+    );
 
     function url(database: string, user?: string) {
       const result = new URL(base);
@@ -190,18 +202,6 @@ describe.skipIf(!databaseUrl)(
               `'${owner}'`,
             ),
           );
-          await db.query("BEGIN");
-          expectedCrossingKeys = crossingKeys(
-            await readCatalog(db, ["public"]),
-          ).map(
-            ({ table, details }) =>
-              [
-                table,
-                details.reference?.sourceColumns ?? [],
-                details.reference?.table ?? "",
-              ] as const,
-          );
-          await db.query("ROLLBACK");
         },
         true,
       );
@@ -1004,7 +1004,7 @@ describe.skipIf(!databaseUrl)(
         "Restore function bodies and indexes": async (db) => {
           priorSettings = await settings(db);
         },
-        "Ticket 54 reversal (pending)": async (db) => {
+        "Assert Ticket 54 reversal gates": async (db) => {
           expect(await settings(db)).toEqual(priorSettings);
           await db.query("SAVEPOINT verify_restored");
           await db.query(
@@ -1587,6 +1587,119 @@ describe.skipIf(!databaseUrl)(
 
     const { causes, gone, cancel } = interruptionCauses(() => admin, within);
 
+    it.each(["run", "rollback"] as const)(
+      "rejects cursor writes waiting for the %s to commit",
+      async (mode) => {
+        const database = await copy(`cursor_wait_${mode}`);
+        const original = await within(database, async (db) => {
+          await seedCursorKeys(db, networkCursorKeys);
+          return cursorSnapshot(db, "public");
+        });
+        const forward = mode === "run";
+        if (!forward) expect(await execute("run", database)).toBe(0);
+        const schema = forward ? "public" : "shared";
+        const destination = forward ? "shared" : "public";
+        const key = forward
+          ? networkCursorKeys[0]
+          : `mainnet:${networkCursorKeys[0]}`;
+        const table = createSqlTables(
+          forward
+            ? PUBLIC_LAYOUT
+            : {
+                shared: "shared",
+                mainnet: "mainnet",
+                preprod: "preprod",
+                preprodOn: true,
+              },
+        ).sharedTable("sync_metadata").text;
+        const prisma = createPrismaClient(url(database, owner), { schema });
+        const prepared = await session(database);
+        const simple = await session(database);
+        const observer = await session(database);
+        const relation = (
+          await observer.query("SELECT $1::regclass::oid AS oid", [table])
+        ).rows[0].oid;
+        const data = { cursorId: randomUUID(), lastSyncedAt: new Date() };
+        const statement = {
+          name: "held_cursor_write",
+          text: `WITH held AS (SELECT 1 WHERE $1::boolean), changed AS (
+            INSERT INTO ${table} (id, key, "cursorId", "lastSyncedAt", "updatedAt")
+            SELECT $2, $3, $4, now(), now() FROM held
+            ON CONFLICT (key) DO UPDATE SET "cursorId" = EXCLUDED."cursorId",
+              "lastSyncedAt" = EXCLUDED."lastSyncedAt", "updatedAt" = EXCLUDED."updatedAt")
+            SELECT EXISTS (SELECT FROM held)`,
+        };
+        const values = [uuidv7(), key, data.cursorId];
+        let outcomes: Promise<boolean[]> | undefined;
+        try {
+          await prepared.query({ ...statement, values: [false, ...values] });
+          expect(await prisma.syncMetadata.count({ where: { key } })).toBe(1);
+          const withWaiters: Move = (
+            db,
+            time,
+            direction,
+            log,
+            id,
+            endpoint,
+            gate,
+          ) =>
+            move(db, time, direction, log, id, endpoint, async (...args) => {
+              await gate!(...args);
+              const writes = [
+                prisma.syncMetadata.upsert({
+                  where: { key },
+                  create: { key, ...data },
+                  update: data,
+                }),
+                prisma.syncMetadata.updateMany({ where: { key }, data }),
+                prepared.query({ ...statement, values: [true, ...values] }),
+                simple.query(`UPDATE ${table} SET "cursorId" = NULL`),
+              ];
+              outcomes = Promise.all(
+                writes.map(async (write) => {
+                  try {
+                    await write;
+                    return true;
+                  } catch {
+                    return false;
+                  }
+                }),
+              );
+              await until(
+                async () =>
+                  (
+                    await observer.query(
+                      "SELECT FROM pg_locks WHERE relation = $1 AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+                      [relation],
+                    )
+                  ).rowCount === writes.length,
+              );
+            });
+          const exit = await execute(mode, database, withWaiters);
+          expect(await outcomes).toEqual([false, false, false, false]);
+          expect(exit).toBe(0);
+          expect(
+            (
+              await observer.query("SELECT to_regclass($1) IS NULL AS gone", [
+                table,
+              ])
+            ).rows[0].gone,
+          ).toBe(true);
+          const expected = forward
+            ? expectedCursorMove(original, networkCursorKeys).rows
+            : original;
+          expect(
+            JSON.stringify(await cursorSnapshot(observer, destination)) ===
+              JSON.stringify(expected),
+          ).toBe(true);
+        } finally {
+          await outcomes;
+          await prisma.$disconnect();
+        }
+      },
+      30_000,
+    );
+
     it.each([
       "advanced",
       "missing",
@@ -1836,6 +1949,7 @@ describe.skipIf(!databaseUrl)(
           "rollback-report.md",
           "catalog.rollback.json",
           "metrics.rollback.json",
+          "locks.rollback.json",
         ])
           await rm(join(output, database, file), { force: true });
       }
@@ -2368,7 +2482,20 @@ describe.skipIf(!databaseUrl)(
       expect(await report(database, "rollback-report.2.md")).toContain(
         "## Way back: PASS",
       );
+      expect(await report(database, "rollback-report.2.md")).toContain(
+        "`locks.rollback.2.json`",
+      );
       expect(await report(database)).toBe(text);
+      expect(
+        Array.isArray(
+          JSON.parse(await report(database, "locks.rollback.json")),
+        ),
+      ).toBe(true);
+      expect(
+        Array.isArray(
+          JSON.parse(await report(database, "locks.rollback.2.json")),
+        ),
+      ).toBe(true);
     }, 30_000);
 
     it.each(["gate enforced", "gate skipped"] as const)(
@@ -2835,5 +2962,105 @@ describe.skipIf(!databaseUrl)(
       },
       30_000,
     );
+    it.each([
+      [
+        "taskEvent",
+        `INSERT INTO shared."taskEvent"(id, "updatedAt", "taskId", network)
+         VALUES ('fixture-preprod-event', now(), 'fixture-task', 'preprod')`,
+        "Preprod-tagged Task events",
+      ],
+      [
+        "soko_bot_delegation",
+        `INSERT INTO shared.soko_bot(id, "updatedAt", "workspaceId")
+         VALUES ('00000000-0000-4000-8000-000000000060', now(),
+           '00000000-0000-4000-8000-000000000040');
+         INSERT INTO shared.soko_bot_turn(id, "updatedAt", "sokoBotId", "workspaceId", source,
+           "clientTurnId", "userMessage", "capabilityNames", "deadlineAt", network)
+         VALUES ('00000000-0000-4000-8000-000000000061', now(),
+           '00000000-0000-4000-8000-000000000060', '00000000-0000-4000-8000-000000000040',
+           'SCHEDULE', 'fixture-preprod-turn', 'Fixture', '{}', now(), 'mainnet');
+         INSERT INTO shared.soko_bot_delegation(id, "updatedAt", "turnId", "toolCallId", kind, action, network)
+         VALUES ('00000000-0000-4000-8000-000000000062', now(),
+           '00000000-0000-4000-8000-000000000061', 'fixture-tool-call', 'JOB', 'hire', 'preprod')`,
+        "Preprod-tagged Soko Bot delegations",
+      ],
+      [
+        "soko_bot_schedule",
+        `INSERT INTO shared.soko_bot(id, "updatedAt", "workspaceId")
+         VALUES ('00000000-0000-4000-8000-000000000070', now(),
+           '00000000-0000-4000-8000-000000000040');
+         INSERT INTO mainnet.soko_bot_schedule(id, "updatedAt", "sokoBotId", "workspaceId", name,
+           timezone, "cronExpression", prompt, "nextRunAt", network)
+         VALUES ('00000000-0000-4000-8000-000000000071', now(),
+           '00000000-0000-4000-8000-000000000070', '00000000-0000-4000-8000-000000000040',
+           'Fixture', 'UTC', '* * * * *', 'Fixture', now(), 'preprod')`,
+        "Preprod-tagged Soko Bot schedules",
+      ],
+    ] as const)(
+      "refuses reversal in reverseCrossingKeyDecision when %s carries a preprod tag",
+      async (table, insertSql, diagnostic) => {
+        const { database } = await moved(`preprod_${table}`);
+        const { runId } = JSON.parse(
+          await readFile(join(output, database, "baseline.json"), "utf8"),
+        ) as { runId: string };
+        const { endpointDigest } = rehearsalDestination(url(database, owner), [
+          base.host,
+        ]);
+        await within(database, (db) => db.query(insertSql));
+        const beforeAttempt = await attemptRecord(database);
+        await within(database, async (db) => {
+          await expect(
+            move(
+              db,
+              recordTiming([]),
+              "rollback",
+              () => {},
+              runId,
+              endpointDigest,
+              async () => {},
+            ),
+          ).rejects.toThrow(diagnostic);
+        });
+        expect(await within(database, userSchemas)).toEqual(split);
+        expect(await attemptRecord(database)).toEqual(beforeAttempt);
+        expect(
+          await within(database, async (db) => {
+            await db.query("BEGIN READ ONLY; SET LOCAL row_security = off");
+            try {
+              await lockSchemas(db);
+              return await readPlacement(db, { endpointDigest });
+            } finally {
+              await db.query("ROLLBACK");
+            }
+          }),
+        ).toMatchObject({ state: "pending", record: { runId } });
+      },
+    );
+
+    it("writes all rollback lock observations to locks.rollback.json and names it in the report", async () => {
+      const { database } = await moved("lock_evidence");
+      const run = before("Commit", () => samplerPolled(admin, database));
+      expect(await execute("rollback", database, run.runMove)).toBe(0);
+      const text = await report(database);
+      expect(text).toMatch(
+        /Lock window \(Lock split layout to Commit\): [\d.]+ s\./,
+      );
+      const lockSection = text
+        .split("## Longest observed locks")[1]
+        ?.split("\n## ")[0];
+      expect(lockSection).toContain("`locks.rollback.json`");
+      const tableRows = lockTableRows(text);
+      expect(tableRows).toHaveLength(10);
+      expect(tableRows.some(([, mode]) => mode === "AccessExclusiveLock")).toBe(
+        true,
+      );
+      const rawLocks = await report(database, "locks.rollback.json");
+      expect(rawLocks).not.toContain(ownerPassword);
+      expect(rawLocks).not.toContain(base.password);
+      expect(rawLocks).not.toContain("fixture@example.invalid");
+      const locks = JSON.parse(rawLocks) as RecordedLockObservation[];
+      expect(Array.isArray(locks)).toBe(true);
+      expect(locks.length).toBeGreaterThan(tableRows.length);
+    });
   },
 );

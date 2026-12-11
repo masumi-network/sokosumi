@@ -4,7 +4,7 @@ import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { Check, Copy } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
-import { useClipboard } from "@/hooks/effects/use-clipboard";
+import { useClipboard } from "@/hooks/use-clipboard";
 import {
   useSeoResultFormatter,
   useSeoResultTranslations,
@@ -17,14 +17,12 @@ export function SeoCopyButton({
   label,
   ariaLabel,
   className,
-  variant = "outline",
 }: {
   text: string;
   label: string;
   /** Names the action the instructions are for where one plan holds a copy button per step. */
   ariaLabel?: string;
   className?: string;
-  variant?: "outline" | "primary";
 }) {
   const t = useTranslations("App.Seo");
   const { copied, copy } = useClipboard({
@@ -34,7 +32,7 @@ export function SeoCopyButton({
   return (
     <Button
       size="sm"
-      variant={variant}
+      variant="outline"
       className={className}
       aria-label={ariaLabel}
       onClick={() => {

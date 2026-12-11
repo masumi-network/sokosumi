@@ -5,6 +5,7 @@ import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
 import { stubMasumiSyncHttp } from "@/test/masumi-sync-http";
+import { layoutKey } from "@/test/network-cursors";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineText,
@@ -187,9 +188,9 @@ it.skipIf(!enabled).each([
         x402: unknown[];
       }[];
     };
-    if (scopeNetwork === "preprod") {
+    if (onSplitLayout) {
       for (const tick of base.ticks) {
-        for (const row of tick.rows) row.key = `preprod:${row.key}`;
+        for (const row of tick.rows) row.key = `${scopeNetwork}:${row.key}`;
       }
     }
     expectRecordedParity(JSON.parse(actual), base, {
@@ -235,8 +236,8 @@ it
     const scope = await testScope(state.preprodEnabled ? "preprod" : "mainnet");
     const key =
       scope.network === "mainnet"
-        ? AGENTS_SYNC_METADATA_KEY
-        : "preprod:" + AGENTS_SYNC_METADATA_KEY;
+        ? layoutKey(AGENTS_SYNC_METADATA_KEY)
+        : `preprod:${AGENTS_SYNC_METADATA_KEY}`;
     const app = new Hono();
     mount(app);
     // After reading/resetting its cursor the registry sync now reaches the
@@ -300,9 +301,9 @@ it
       writeRecordedBaseline(file, canonical);
     }
     const expected = JSON.parse(readFileSync(file, "utf8")) as typeof calls;
-    if (scope.network === "preprod") {
+    if (onSplitLayout) {
       for (const call of expected) {
-        if (call.row) call.row.key = `preprod:${call.row.key}`;
+        if (call.row) call.row.key = `${scope.network}:${call.row.key}`;
       }
     }
     for (const request of node.requests) {

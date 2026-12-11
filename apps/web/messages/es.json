@@ -192,7 +192,10 @@
       "organizationSettings": "Ajustes",
       "membersAndSettings": "Miembros",
       "roleAndMemberCount": "{role, select, owner {Propietario} admin {Admin} other {Miembro}} · {count, plural, =1 {1 miembro} other {# miembros}}",
-      "justYou": "Solo tú"
+      "justYou": "Solo tú",
+      "networkHeading": "Red",
+      "mainnet": "Mainnet",
+      "preprod": "Preprod"
     },
     "DataTable": {
       "Data": {
@@ -379,7 +382,9 @@
           "missing": "Falta",
           "started": "Iniciado",
           "finished": "Finalizado",
-          "credits": "Credits"
+          "credits": "Credits",
+          "preprodNotCharged": "Preprod, sin cargo",
+          "preprodCredits": "{credits} (Preprod, sin cargo)"
         },
         "InitiatedSection": {
           "title": "Lo que enviaste al Agent para este job"
@@ -1210,6 +1215,7 @@
       "title": "Gestionado por CMO",
       "description": "CMO gestiona este proyecto, así que los cambios se hacen en CMO. Aquí puedes consultarlo.",
       "open": "Abrir en CMO",
+      "openOnMainnet": "Abrir CMO en Mainnet",
       "newTab": "(se abre en una pestaña nueva)"
     },
     "FilesArchive": {
@@ -3859,6 +3865,11 @@
           "stop": "Dejar de compartir",
           "stopped": "Se dejó de compartir. El enlace ya no funciona.",
           "stopError": "No se pudo dejar de compartir. Inténtalo de nuevo."
+        },
+        "tables": {
+          "title": "Tablas",
+          "empty": "Este proyecto aún no tiene tablas. Abre una tabla y elige Proyecto… en su menú.",
+          "open": "Abrir tablas"
         }
       },
       "Newsletter": {
@@ -4851,7 +4862,12 @@
         "replaceLogo": "Reemplazar logotipo",
         "logoSaved": "Se guardó el logotipo del proyecto.",
         "logoUploadError": "No se pudo guardar el logotipo del proyecto.",
-        "logoFileInvalid": "Elige una imagen estática PNG, JPEG o WebP de hasta 2 MB.",
+        "assetRejected": "No se pudo añadir la imagen. Elige un PNG, JPEG o WebP de hasta 12 MB. El kit admite hasta 20 imágenes.",
+        "brandFileTypes": "Elige una imagen PNG, JPEG o WebP de hasta 12 MB.",
+        "noImages": "Esta carpeta no contiene imágenes PNG, JPEG o WebP.",
+        "alreadyAdded": "Ya añadida",
+        "fileUnavailable": "Archivo no disponible",
+        "logoFileInvalid": "Elige una imagen estática PNG, JPEG o WebP de hasta 2 MB y 4 megapíxeles.",
         "logoRequirements": "PNG, JPEG o WebP de hasta 2 MB y 4 megapíxeles.",
         "logoPosition": "Posición predeterminada del logotipo",
         "logoPositionHint": "Las nuevas vistas previas y exportaciones ZIP usan esta posición. Puedes cambiarla en cada exportación.",
@@ -6167,11 +6183,16 @@
           "newsletter": "Boletín",
           "contacts": "Contactos",
           "groups": {
-            "work": "Agentes",
-            "records": "Registros",
+            "work": "Trabajo",
+            "records": "Archivos",
             "company": "Empresa",
             "marketing": "Marketing",
             "calendar": "Calendario"
+          },
+          "subGroups": {
+            "create": "Crear",
+            "publish": "Publicar",
+            "research": "Investigación"
           },
           "seo": "SEO",
           "companyOverview": "Resumen",
@@ -6886,17 +6907,18 @@
           "filteredCount": "Mostrando {shown} de {total}",
           "empty": "No se encontraron agentes.",
           "emptyFilter": "Ningún agente coincide con el filtro seleccionado.",
-          "displayName": "Nombre mostrado",
-          "registryName": "Nombre del registro",
-          "override": "Anulación",
           "hasOverride": "Personalizado",
-          "noOverride": "Solo registro",
           "status": "Estado",
           "created": "Creado",
           "actions": "Acciones",
           "manage": "Gestionar",
           "loadMore": "Cargar más",
-          "loadError": "No se pudieron cargar los agentes."
+          "loadError": "No se pudieron cargar los agentes.",
+          "agent": "Agente",
+          "type": "Tipo",
+          "registration": "Registro",
+          "override": "Personalización",
+          "registryNameHint": "Registro: {name}"
         },
         "AgentDetail": {
           "subtitle": "Los campos del registro son de solo lectura. Los overrides cambian la visualización en el marketplace.",
@@ -6905,6 +6927,17 @@
           "registryName": "Nombre del registro",
           "registryDescription": "Descripción del registro",
           "blockchainIdentifier": "Identificador blockchain",
+          "visibility": {
+            "label": "Mostrar en el catálogo",
+            "shown": "Mostrado",
+            "hidden": "Oculto",
+            "saving": "Guardando…",
+            "shownSuccess": "Agente marcado como mostrado",
+            "hiddenSuccess": "Agente marcado como oculto",
+            "notOnlineHint": "No aparece mientras el agente está {status, select, OFFLINE {fuera de línea} DEREGISTERED {dado de baja} INVALID {en estado no válido} other {sin conexión}}.",
+            "preprodHint": "En Preprod, este interruptor no afecta a los agentes x402 y OpenAPI.",
+            "error": "No se pudo cambiar la visibilidad del agente"
+          },
           "overrideTitle": "Overrides de Sokosumi",
           "overrideDescription": "Deja un campo vacío para usar el valor del registro. Guardar aplica overrides; Borrar todo elimina la fila de override.",
           "resolvedTitle": "Vista previa resuelta",
@@ -6936,7 +6969,41 @@
             "legalOther": "Otra URL legal"
           },
           "hasOverride": "Fila de sobrescritura presente",
-          "noOverride": "Solo valores del registro"
+          "noOverride": "Solo valores del registro",
+          "summary": {
+            "type": "Tipo",
+            "registration": "Registro",
+            "status": "Estado",
+            "metadataVersion": "Versión de metadatos",
+            "openApiSpecUrl": "URL de la especificación OpenAPI",
+            "x402ResourcesUrl": "URL de recursos x402",
+            "createdAt": "Creado",
+            "updatedAt": "Actualizado",
+            "image": "Imagen del agente",
+            "authorImage": "Imagen del autor",
+            "icon": "Icono",
+            "noImage": "Sin imagen"
+          }
+        },
+        "Registry": {
+          "type": {
+            "STANDARD": "Masumi",
+            "OPEN_API": "OpenAPI",
+            "X402": "x402",
+            "UNKNOWN": "Desconocido"
+          },
+          "registration": {
+            "WEB3_CARDANO_V1": "Masumi V1",
+            "WEB3_CARDANO_V2": "Masumi V2",
+            "NONE": "No registrado",
+            "UNKNOWN": "Desconocido"
+          },
+          "status": {
+            "ONLINE": "En línea",
+            "OFFLINE": "Sin conexión",
+            "DEREGISTERED": "Dado de baja",
+            "INVALID": "No válido"
+          }
         }
       },
       "Tasks": {
@@ -9193,10 +9260,15 @@
         "Table": {
           "name": "Nombre",
           "key": "Key",
+          "network": "Red",
           "status": "Estado",
           "actions": "Acciones",
           "created": "Creado",
           "lastUsed": "Último uso"
+        },
+        "Network": {
+          "mainnet": "Mainnet",
+          "preprod": "Preprod"
         },
         "Status": {
           "enabled": "Activada",
@@ -9210,6 +9282,7 @@
         "CreateDialog": {
           "title": "Crear nueva API Key",
           "description": "Dale un nombre descriptivo a tu API Key para identificarla fácilmente más adelante.",
+          "networkHint": "Esta API Key funcionará en {network}.",
           "nameLabel": "Nombre",
           "namePlaceholder": "p. ej. Servidor de producción, App de desarrollo",
           "cancelButton": "Cancelar",
@@ -9237,6 +9310,9 @@
           "updateError": "No se pudo actualizar la API Key",
           "deleteSuccess": "API Key eliminada correctamente",
           "deleteError": "No se pudo eliminar la API Key",
+          "preprodOff": "Preprod está desactivado. Usa Mainnet.",
+          "preprodAccessRequired": "No tienes acceso a Preprod en este Workspace.",
+          "networkUnknown": "La selección de Network no es válida. Elige Mainnet o Preprod.",
           "copySuccess": "Copiado al portapapeles",
           "copyError": "Error al copiar al portapapeles",
           "confirmNameMismatch": "El nombre de confirmación no coincide"
@@ -10005,6 +10081,39 @@
       "exit": "Salir",
       "stopError": "No se pudo detener la suplantación."
     },
+    "Network": {
+      "Notice": {
+        "unavailable": "Se volvió a Mainnet. Preprod no está disponible aquí.",
+        "staleBody": "Preprod no está disponible aquí. Cambia a Mainnet para continuar.",
+        "outageTitle": "Preprod no está disponible",
+        "outageBody": "No se pudo conectar con Preprod. Inténtalo de nuevo o cambia a Mainnet.",
+        "retry": "Intentar de nuevo"
+      },
+      "Strip": {
+        "message": "Preprod: datos de prueba, no se cobra nada, puede restablecerse",
+        "switchToMainnet": "Cambiar a Mainnet",
+        "switchError": "No se pudo cambiar de red. Inténtalo de nuevo."
+      },
+      "MainnetOnly": {
+        "title": "Solo en Mainnet",
+        "description": "Esta función no está disponible en Preprod. Cambia a Mainnet para usarla.",
+        "billingNotice": "La facturación solo está disponible en Mainnet.",
+        "openMainnetBilling": "Abrir facturación en Mainnet"
+      },
+      "LinkPrompt": {
+        "title": "¿Cambiar a {network}?",
+        "description": "Este enlace se abre en {network}. ¿Cambiar de red para continuar?",
+        "confirm": "Cambiar a {network}",
+        "cancel": "Quedarse aquí"
+      },
+      "NotFound": {
+        "agentTitle": "Agente no disponible en {network}",
+        "agentDescription": "Este agente no está disponible en {network}. Puedes cambiar a {other} para comprobarlo allí.",
+        "jobTitle": "Job no disponible en {network}",
+        "jobDescription": "Este job no está disponible en {network}. Puedes cambiar a {other} para comprobarlo allí.",
+        "openOn": "Abrir en {network}"
+      }
+    },
     "DesignMd": {
       "adHocDialogTitle": "Usar una marca diferente",
       "adHocDialogDescription": "Introduce el sitio web de otra empresa y Masumi generará una guía de marca DESIGN.md solo para esta tarea. No se guarda nada en tu perfil.",
@@ -10579,7 +10688,6 @@
       "headerVisitSwitch": "Cambiar a {workspace}",
       "headerMore": "Más opciones del chat",
       "participantOverflowCount": "{count} participantes más",
-      "chats": "Chats",
       "directMessages": "Mensajes directos",
       "pinned": "Fijados",
       "reorderPinned": "Reordenar chats fijados",
@@ -12078,6 +12186,16 @@
         "manage": "Gestionar",
         "manageInConnections": "Gestionar en Conexiones"
       },
+      "Meetings": {
+        "title": "Reuniones",
+        "description": "Cómo te prepara Soko Bot para las reuniones.",
+        "brief": "Preparación en el resumen diario",
+        "briefDesc": "El stand-up de las 08:00 en días laborables incluye una sección de preparación para cada reunión con invitados externos.",
+        "research": "Investigar a invitados externos",
+        "researchDesc": "Antes del resumen, Soko Bot investiga a los invitados externos que no has visto últimamente y crea Contactos para los nuevos. Omite a las personas con las que te reúnes a menudo. Puede usar búsqueda web y servicios x402 de pago, que gastan créditos.",
+        "budget": "Límite de créditos por resumen",
+        "error": "No se pudo actualizar la configuración de reuniones"
+      },
       "Schedules": {
         "builtIn": "Integrado",
         "title": "Programaciones",
@@ -12121,6 +12239,9 @@
           "limitTitle": "Límite diario",
           "limitDescription": "Turnos iniciados por su cuenta al día.",
           "limitUsage": "{used} de {limit} turnos propios usados hoy.",
+          "creditCapTitle": "Límite diario de créditos",
+          "creditCapDescription": "Máximo de créditos que este bot puede gastar en 24 horas: uso de modelos, llamadas x402, contrataciones, consultas y medios. Vacío: sin límite.",
+          "creditCapPlaceholder": "Sin límite",
           "timezoneTitle": "Zona horaria",
           "timezoneDescription": "Para el stand-up, el resumen semanal y \"hoy\" en los informes.",
           "error": "No se pudo guardar el ajuste.",
@@ -12876,6 +12997,7 @@
       },
       "connections": {
         "title": "Calendarios conectados",
+        "back": "Volver al calendario",
         "description": "Calendarios que conectaste, aquí y para tu Soko Bot. Elige qué ve tu equipo de cada uno; invitados, notas y enlaces nunca salen de ti.",
         "none": "Opcional: conecta Google Calendar u Outlook a tu Soko Bot y esas reuniones también aparecerán aquí.",
         "connect": "Open your Soko Bot",
@@ -13010,6 +13132,7 @@
         "redid": "Rehecho",
         "cleared": "Borrado",
         "rowsDeleted": "{count, plural, one {# fila eliminada} other {# filas eliminadas}}",
+        "rowDuplicated": "Fila duplicada al final",
         "compact": "Compacta",
         "comfortable": "Normal",
         "tall": "Alta",
@@ -13046,6 +13169,7 @@
         "leaveView": "Salir de la vista {name}",
         "insertAbove": "Insertar fila arriba",
         "insertBelow": "Insertar fila abajo",
+        "duplicateRow": "Duplicar fila",
         "deleteRows": "Eliminar filas",
         "rowsWord": "{count, plural, one {fila} other {filas}}",
         "colsWord": "{count, plural, one {col.} other {col.}}",
@@ -13292,6 +13416,16 @@
         "colColumns": "Columnas",
         "colUpdated": "Actualizada",
         "empty": "Aún no hay tablas. Pega desde una hoja de cálculo o importa un archivo."
+      },
+      "project": {
+        "menu": "Proyecto…",
+        "title": "Asignar esta tabla a un proyecto",
+        "description": "La tabla aparece en la vista general del proyecto, para que todo el equipo del proyecto la encuentre allí.",
+        "open": "Abrir {name}",
+        "chosen": "En {name}",
+        "none": "Sin proyecto",
+        "clear": "Quitar del proyecto",
+        "showAll": "Mostrar tablas de todos los proyectos"
       }
     },
     "ProjectScope": {
@@ -14563,7 +14697,6 @@
         "pageLimit": "Puedes definir un propósito para un máximo de {count} páginas. Borra los ajustes de otra página para añadir esta.",
         "unset": "Sin especificar",
         "save": "Guardar objetivos",
-        "empty": "Añade el objetivo del sitio para indicar la finalidad de esta auditoría.",
         "edit": "Editar objetivos",
         "add": "Añadir objetivos",
         "readFailed": "No se han podido cargar tus objetivos.",
@@ -14666,10 +14799,7 @@
       },
       "manageStatistics": "Conexiones de Google",
       "syncStatistics": "Sincronizar estadísticas",
-      "noPages": "Añade una página para empezar",
-      "noPagesBody": "Las páginas definen qué abarcan las comprobaciones y las estadísticas.",
       "all": "Todas",
-      "related": "Página relacionada",
       "url": "URL de la página",
       "label": "Nombre de la página",
       "relatedTo": "Relacionada con",
@@ -14684,7 +14814,23 @@
         "actions": "Acciones",
         "agent": "Agente",
         "traffic": "Tráfico",
-        "rankings": "Posiciones"
+        "rankings": "Posiciones",
+        "keywords": "Palabras clave",
+        "competitors": "Competidores",
+        "health": "Avanzado"
+      },
+      "health": {
+        "views": {
+          "label": "Secciones avanzadas",
+          "crawl": "Rastreo",
+          "speed": "Velocidad",
+          "indexing": "Indexación",
+          "pages": "Páginas",
+          "content": "Contenido"
+        },
+        "empty": "Aún no hay comprobaciones",
+        "emptyBody": "Inicia una comprobación para ver el rastreo, la velocidad y las páginas del sitio.",
+        "emptyBodyOff": "Aún no se ha hecho ninguna comprobación de estas páginas."
       },
       "overview": {
         "privateFinding": "Solo tú puedes ver este hallazgo.",
@@ -14743,12 +14889,11 @@
         "synced": "Última sincronización",
         "windowDays": "Últimos 7 días: {current}. 7 días anteriores: {previous}. Ambos terminan en el día más reciente que informó Google.",
         "noComparison": "No hay días suficientes para comparar",
-        "weekCompare": "{period}: {current} · semana anterior: {previous}",
-        "weekBetter": "{period}: {current} · semana anterior: {previous}, mejor",
-        "weekWorse": "{period}: {current} · semana anterior: {previous}, peor",
+        "weekCompare": "{current} en los últimos 7 días, {previous} la semana anterior",
+        "weekBetter": "{current} en los últimos 7 días, {previous} la semana anterior, mejor",
+        "weekWorse": "{current} en los últimos 7 días, {previous} la semana anterior, peor",
         "reportDelay": "Google informa los datos de búsqueda con unos días de retraso.",
         "tooFewToCompareRates": "Muy pocas impresiones para comparar entre semanas {which, select, ctr {el porcentaje de clics} position {la posición media} other {el porcentaje de clics y la posición media}}.",
-        "pickTile": "Elige un número de arriba para verlo en el gráfico.",
         "tooFewToCompare": "{period}: {current, plural, one {# impresión} other {# impresiones}}. Semana anterior: {previous}. Muy pocas para comparar semanas.",
         "fromCheck": "Comprobado el <date></date>",
         "pageMeasurements": "Mediciones",
@@ -14866,10 +15011,15 @@
         "googleUpdate": "{name}: del {from} al {to}",
         "googleUpdateOpen": "{name}: desde el {from}",
         "googleUpdateDay": "{name}: {day}",
+        "googleUpdateDateRange": "Del {from} al {to}",
+        "googleUpdateDateOpen": "Desde el {from} (en curso)",
+        "googleUpdateStartedBefore": "Comenzó antes de este periodo del gráfico.",
+        "googleEventShort": "{kind, select, core_update {Cambio de ranking de Google} spam_update {Actualización de spam} ranking_issue {Incidencia de ranking} serving_issue {Incidencia de resultados} data_anomaly {Nota de datos de Google} search_change {Cambio en Google Search} other {Cambio de ranking de Google}}",
+        "googleEventExplain": "{kind, select, core_update {Actualización general del sistema de ranking de Google. Las posiciones y el tráfico pueden variar durante el despliegue: evalúa el impacto a lo largo de varias semanas, no en un solo día.} spam_update {Actualización de Google contra prácticas de spam o bajo valor. Los sitios que cumplen las directrices rara vez caen directamente, aunque los resultados pueden reordenarse.} ranking_issue {Incidencia temporal de ranking en Google Search que puede provocar caídas o picos breves de visibilidad.} serving_issue {Incidencia temporal de publicación en Google Search que puede afectar brevemente a impresiones y clics.} data_anomaly {Anomalía de registro en Google Search Console: los números de este periodo pueden reflejar cambios de medición y no cambios reales de tráfico.} search_change {Cambio de diseño o función en Google Search que puede modificar el reparto de clics e impresiones.} other {Cambio en Google Search que puede alterar temporalmente rankings, impresiones o clics.}}",
         "googleUpdatesAsOf": "Actualizaciones de Google conocidas hasta el {day}",
         "legendSingleDay": "Un solo día",
         "legendNoData": "Sin datos (brecha)",
-        "markerKind": "{kind, select, change {Cambio de página} audit {Auditoría} task {Tarea hecha} verified {Corrección confirmada} other {Evento}}",
+        "markerKind": "{kind, select, change {Cambio de página} audit {Auditoría} task {Tarea hecha} fixed {Problemas corregidos} verified {Corrección confirmada} other {Evento}}",
         "markerCount": "Número de días con eventos muy próximos",
         "markerEvent": "{kind}: {label}",
         "day": "Día",
@@ -14877,7 +15027,16 @@
         "markerLater": "{day} (aún sin datos de búsqueda): {events}",
         "markerPending": "{events} · {days} (datos de Google Search pendientes)",
         "markerPendingTitle": "¿Por qué están pendientes los datos de Google Search?",
-        "markerPendingHelp": "Las auditorías recientes finalizaron con normalidad. Google Search Console publica datos con un retraso de 2 a 3 días, por lo que los clics e impresiones de estos días aparecerán automáticamente cuando Google los publique."
+        "markerPendingHelp": "Las auditorías recientes finalizaron con normalidad. Google Search Console publica datos con un retraso de 2 a 3 días, por lo que los clics e impresiones de estos días aparecerán automáticamente cuando Google los publique.",
+        "markerDetails": {
+          "markerButton": "Ver detalles del {day}",
+          "markerGroupButton": "Ver detalles de {count} eventos ({from} – {to})",
+          "fixedHeading": "{count, plural, one {1 problema corregido} other {# problemas corregidos}}",
+          "addedHeading": "{count, plural, one {1 problema nuevo} other {# problemas nuevos}}",
+          "issuesDelta": "{from} → {to} abiertos",
+          "moreItems": "+{count} más",
+          "auditCheck": "Revisión del sitio"
+        }
       },
       "keywords": {
         "title": "Palabras clave",
@@ -14923,7 +15082,7 @@
         "anyPage": "Sin página de destino",
         "help": "Sigue una para ver su posición en Google después de cada comprobación. El seguimiento es gratis.",
         "dialogHelp": "Seguir una palabra clave es gratis. No inicia ninguna comprobación de posiciones con coste.",
-        "searchPlaceholder": "Filtrar consultas y palabras clave",
+        "searchPlaceholder": "Filtrar palabras clave",
         "searchConsoleAverage": "{position} de media · {count, plural, one {# impresión} other {# impresiones}}",
         "searchConsoleNote": "Promedio de Search Console, todos los países",
         "notListed": "No figura en la lista de Search Console",
@@ -14935,7 +15094,8 @@
         "trendNoImpressions": "Sin impresiones",
         "trendTruncated": "Una lectura de Search Console alcanzó su límite de filas. Pueden faltar algunos días.",
         "trendNoPosition": "Sin posición comunicada",
-        "summary": "En los primeros resultados de Google para {found} de {read, plural, one {# palabra clave comprobada} other {# palabras clave comprobadas}}",
+        "summary": "{found} de {read, plural, one {# palabra clave posicionada} other {# palabras clave posicionadas}}",
+        "notCheckedYet": "{count, number} sin comprobar todavía",
         "firstPage": "{count} en la primera página",
         "more": "{count, plural, one {Mostrar # palabra clave más} other {Mostrar # palabras clave más}}",
         "conversion": {
@@ -14962,7 +15122,7 @@
           "high": "Alta",
           "medium": "Media",
           "low": "Baja",
-          "short": "Conversión",
+          "short": "Probabilidad de conversión",
           "featureLabel": "Función"
         },
         "recommendation": {
@@ -14990,9 +15150,9 @@
           "clarify": "Aclara esta tarea en la página: {task}",
           "inspect": "Revisa cómo responde la página a esta pregunta: {task}",
           "inspectIntent": "Define la pregunta detrás de «{keyword}». Compárala con la respuesta actual para elegir entre mejorar una sección o crear una guía.",
-          "singleSignal": "En un ciclo observado, las búsquedas estimadas en {month} superaron la mediana de comparación en un {rise, number}%.",
-          "repeatSignal": "En {month}, las búsquedas estimadas superaron la mediana de comparación en un {rise, number} %. También hubo un aumento en el ciclo anual anterior.",
-          "zeroSignal": "En {month}, la estimación alcanzó {count, number} búsquedas frente a una mediana de comparación de cero.",
+          "singleSignal": "Las búsquedas subieron un {rise, number} % sobre un mes típico en {month} (según 1 año de datos).",
+          "repeatSignal": "Las búsquedas subieron un {rise, number} % sobre un mes típico en {month}, repitiendo el aumento del año anterior.",
+          "zeroSignal": "Las búsquedas subieron a {count, number}/mes en {month} tras casi no tener actividad en meses típicos.",
           "trendsAgree": "Google Trends también mostró un interés relativo alto en {month}.",
           "trendsDiffer": "Google Trends no señaló un pico en {month}. Mantén flexible la fecha de publicación.",
           "prepareNow": "Empieza ahora el borrador para {months}",
@@ -15002,7 +15162,7 @@
           "whyTest": "¿Por qué probar esta idea de contenido?",
           "checkOutcome": "Cómo comprobarla: {check}",
           "datedEvent": "{event} · {date}",
-          "evidence": "Fuente de la página y datos de demanda",
+          "evidence": "Ver por qué",
           "above_baseline": "El año pasado, las búsquedas locales superaron la mediana anterior.",
           "no_observed_rise": "El año pasado, las búsquedas locales no superaron la mediana anterior.",
           "windowOther": "Para {target}, en {prior} hubo unas {volume, number} búsquedas locales. La mediana de los demás meses observados ({months}) fue de {baseline, number}.",
@@ -15027,7 +15187,10 @@
             "now": "Preparar ahora",
             "upcoming": "Próximo",
             "passed": "Pasado"
-          }
+          },
+          "whyThisPage": "Por qué esta página",
+          "lastYearsDemand": "Demanda del año pasado",
+          "peakVsTypical": "Pico: {peak, number}/mes · Típico: {typical, number}/mes"
         },
         "ideas": {
           "title": "{count, plural, one {# idea de palabra clave} other {# ideas de palabras clave}}",
@@ -15046,7 +15209,13 @@
             "hint": "Ninguna comprobación ha estimado aún la probabilidad de conversión de estas ideas. Valora cada una tú mismo: ¿quieren tu producto quienes la buscan?",
             "other": "Otras"
           },
-          "searchPlaceholder": "Filtrar ideas de palabras clave"
+          "searchPlaceholder": "Filtrar ideas de palabras clave",
+          "contentMoveTag": "Acción de contenido",
+          "seasonalNowTag": "Estacional · Preparar ahora",
+          "seasonalUpcomingTag": "Estacional · Próxima",
+          "movesStrip": "{count, plural, one {# acción de contenido o estacional lista} other {# acciones de contenido y estacionales listas}}",
+          "viewInActions": "Ver en Acciones",
+          "includesSeasonal": "{count, plural, one {Incluye # estacional} other {Incluye # estacionales}}"
         },
         "addButton": "Añadir una palabra clave",
         "keywordAndPage": "Palabra clave y su página",
@@ -15074,11 +15243,22 @@
           "estimatedGain": "Clics adicionales estimados al mes",
           "rankGain": "Top {rank} {gain}",
           "gainShort": "Clics extra en el top 3",
-          "contentTask": "Crear tarea de contenido",
+          "contentTask": "Crear tarea",
           "ask": "Preguntar al agente SEO",
           "brief": "Escribe contenido web{site, select, none {} other { para {site}}} que pueda posicionarse en Google para la búsqueda «{keyword}».{measured, select, yes { La búsqueda tiene {volume, number} consultas al mes (mercado: {market}) y su dificultad es {difficulty} ({value} de 100).} other { Mercado: {market}.}}{feature, select, none {} other { Destaca esta función del producto: {feature}.}}",
           "question": "¿Cómo puede {site, select, none {mi sitio} other {{site}}} posicionarse en Google para la búsqueda «{keyword}»?{measured, select, yes { La búsqueda tiene {volume, number} consultas al mes (mercado: {market}) y su dificultad es {difficulty} ({value} de 100).} other { Mercado: {market}.}}{feature, select, none {} other { La función del producto que encaja: {feature}.}}",
-          "noGain": "Desconocido"
+          "noGain": "Desconocido",
+          "mode": {
+            "label": "Modo de comparación del mapa",
+            "compare": "Comparar",
+            "recommended": "Recomendadas",
+            "all": "Todas ({count, number})"
+          },
+          "legend": {
+            "recommended": "Recomendadas ({count, number})",
+            "seasonal": "Estacionales ({count, number})",
+            "otherShown": "Otras ideas ({count, number} mostradas)"
+          }
         },
         "historyShow": "Historial",
         "historyPaidTitle": "Posiciones en comprobaciones de pago",
@@ -15089,7 +15269,10 @@
         "historyNotInTop": "No está en el top {count}",
         "historyPaidAxis": "La posición 1 está arriba. Una posición más baja es mejor. Una marca hueca abajo es una comprobación que no encontró la página en sus resultados: no tiene posición.",
         "historyGscTitle": "Posición media en Search Console, diaria",
+        "historyGscShort": "Search Console",
         "historyGscNote": "Una media de todas las impresiones del día, no una sola comprobación.",
+        "historySeriesLabel": "Fuente del historial de posiciones",
+        "historySingleCheck": "1 comprobación registrada hasta ahora. Las próximas comprobaciones mostrarán la evolución de posiciones.",
         "serp": {
           "title": "Resultados de búsqueda en comprobaciones de pago",
           "note": "Lo que mostró la página de resultados en cada comprobación, la más reciente primero.",
@@ -15181,7 +15364,8 @@
           },
           "why": {
             "recommended": "Por qué se recomienda esta idea",
-            "notRecommended": "Por qué no se recomienda esta idea"
+            "notRecommended": "Por qué no se recomienda esta idea",
+            "seasonal": "Por qué esta idea es estacional"
           }
         },
         "detailsShow": "Detalles",
@@ -15192,7 +15376,8 @@
           "ranked": "Posicionadas",
           "notFound": "No encontradas",
           "firstPage": "Página 1"
-        }
+        },
+        "trackedTab": "Seguidas"
       },
       "competitors": {
         "title": "Competidores",
@@ -15209,31 +15394,82 @@
         "backlinks": "Enlaces entrantes",
         "excluded": "No se puede confirmar este candidato.",
         "noMatch": "Ningún competidor coincide con esta búsqueda",
-        "help": "Sitios en los resultados de Google para tus palabras clave",
+        "help": "Sitios en los resultados de Google para tus palabras clave, incluidos blogs y guías, no solo rivales de producto.",
         "rowActions": "Acciones para {url}",
         "yourPages": "{count, plural, one {Tu página} other {Tus páginas}}",
         "compare": "Comparar con mi página",
         "compareDraft": "Compara mi página con {url}. ¿Qué hace mejor para las mismas búsquedas y qué debería cambiar primero?",
         "paidOff": "Las cifras de posición y backlinks necesitan datos de búsqueda de pago, que están desactivados en este espacio de trabajo.",
-        "more": "{count, plural, one {Mostrar # sitio más} other {Mostrar # sitios más}}",
+        "more": "{count, plural, one {Mostrar # competidor más} other {Mostrar # competidores más}}",
         "site": "Sitio",
-        "morePages": "{count, plural, one {# página más de este sitio} other {# páginas más de este sitio}}",
         "positionOf": "Posición {rank}",
+        "bestPositionOf": "Mejor posición {rank}",
         "domainsOf": "{count, plural, one {# sitio que enlaza} other {# sitios que enlazan}}",
-        "platforms": "{count, plural, one {# sitio más en los resultados} other {# sitios más en los resultados}}",
-        "platformsHelp": "Sitios de vídeo, foros, tiendas y páginas de ayuda. Ocupan un lugar en los resultados, pero no son rivales de tu sitio.",
+        "platforms": "{count, plural, one {# sitio que no es competidor} other {# sitios que no son competidores}}",
+        "platformsHelp": "Sitios de vídeo, foros, directorios de descargas, tiendas y páginas de ayuda que también aparecen para tus palabras clave. No son rivales, pero una mención allí llega a las mismas personas que buscan.",
         "dialogHelp": "Añade un sitio con el que compites. Se queda en esta lista como tu competidor.",
         "searchPlaceholder": "Filtrar sitios",
-        "rankHint": "Mejor posición: el lugar más alto que ocupa una página de este sitio para una de tus palabras clave.",
         "domainsShort": "Sitios que enlazan",
-        "about": "Acerca de estas cifras",
         "yourSiteSummary": "{count, plural, one {# sitio que enlaza a {page}} other {# sitios que enlazan a {page}}}",
         "pageCount": "{count, plural, one {# página} other {# páginas}}",
         "filter": {
           "label": "Filtrar sitios competidores",
           "all": "Todos los sitios",
-          "confirmed": "Confirmados"
-        }
+          "confirmed": "Confirmados",
+          "keywordLabel": "Filtrar por palabra clave",
+          "allKeywords": "Todas las palabras clave",
+          "pageLabel": "Filtrar por página auditada",
+          "allPages": "Todas las páginas auditadas",
+          "rankLabel": "Filtrar por posición",
+          "rank_all": "Todas las posiciones",
+          "rank_top3": "Top 3",
+          "rank_top10": "Top 10",
+          "rank_beyond10": "Posición 11+",
+          "linksLabel": "Filtrar por sitios enlazantes",
+          "links_all": "Cualquier sitio enlazante",
+          "links_linked": "Con sitios enlazantes",
+          "sortLabel": "Ordenar competidores en búsqueda",
+          "sort_rank": "Ordenar: mejor posición",
+          "sort_pages": "Ordenar: más páginas",
+          "sort_domains": "Ordenar: más sitios enlazantes",
+          "clear": "Limpiar filtros",
+          "showingCount": "Mostrando {shown} de {total}",
+          "moreKeywords": "+{count} más",
+          "noFilterMatch": "Ningún competidor en búsqueda coincide con estos filtros",
+          "filtersButton": "Filtros",
+          "scopeLabel": "Estado de seguimiento"
+        },
+        "searchTitle": "Competidores en búsqueda",
+        "productTitle": "Competidores de producto",
+        "productHelp": "Competidores directos de producto encontrados por la auditoría y vinculados con tu lista de competidores.",
+        "manageProduct": "Gestionar competidores",
+        "openProduct": "Abrir competidores",
+        "productEmpty": "Todavía no se detectaron competidores directos de producto. Ejecuta una auditoría completa o añade competidores directos en tu lista de competidores.",
+        "productTrackInSeo": "Seguir en SEO",
+        "productTrackedInSeo": "Seguido en SEO",
+        "productPricing": "Precios",
+        "productNoWebsite": "Sin sitio web",
+        "productSaveToCompetitors": "Guardar en competidores",
+        "productInCompetitors": "En competidores",
+        "productNotDirectRival": "No es un rival directo",
+        "productNotYetAudited": "Aún no auditado",
+        "productVisitsPerMonth": "{count} visitas est./mes",
+        "productKeywordCount": "{count} palabras clave",
+        "productClickShare": "{share} cuota de clics",
+        "productCompareAction": "Comparar con agente",
+        "productComparePrompt": "Compara nuestra cuota de búsqueda, tráfico orgánico, palabras clave y precios frente a nuestros competidores directos de producto y recomienda las acciones de mayor impacto.",
+        "productVisitShare": "{share} de las visitas",
+        "productMarketShareNote": "Basado en las visitas orgánicas mensuales estimadas de tu sitio y los competidores directos verificados.",
+        "productSitePricing": "Tu modelo de precios: {model}",
+        "productYourSite": "Tu sitio",
+        "productSavedToast": "{name} guardado en competidores.",
+        "productSaveError": "No se pudo guardar este competidor.",
+        "priceModelFree": "Gratis",
+        "priceModelFreemium": "Freemium",
+        "priceModelSubscription": "Suscripción",
+        "priceModelOneTime": "Pago único",
+        "serpTab": "Sitios en resultados",
+        "productTab": "Producto"
       },
       "actions": {
         "title": "Acciones",
@@ -15242,7 +15478,7 @@
         "empty": "No hay acciones recomendadas",
         "emptyBody": "Las acciones salen de los problemas que encuentra una comprobación y de tus búsquedas de Search Console. Ejecuta una comprobación o pregunta al agente SEO qué hacer a continuación.",
         "emptyBodyOff": "Las acciones salen de los problemas que encuentra una comprobación y de tus búsquedas de Search Console. Pregunta al agente SEO qué hacer a continuación.",
-        "createTask": "Crear borrador de tarea",
+        "createTask": "Crear tarea",
         "why": "Por qué es importante",
         "effect": "Efecto esperado",
         "effort": "Esfuerzo",
@@ -15363,7 +15599,6 @@
         "otherTitle": "Todas las demás recomendaciones",
         "firstWave": {
           "title": "Primera ola",
-          "subtitle": "Pasos prioritarios del resumen de estrategia",
           "progress": "{done} de {total} completados"
         },
         "focusFilter": {
@@ -15371,7 +15606,60 @@
           "clear": "Quitar filtro",
           "emptyTitle": "No hay acciones abiertas en {lever}",
           "emptyBody": "Todas las recomendaciones de esta categoría ya están resueltas o descartadas.",
-          "showAll": "Ver todas las acciones"
+          "showAll": "Ver todas las acciones",
+          "openPromotion": "Abrir Promoción ({count})"
+        },
+        "contentMovesTitle": "Acciones de contenido y estacionales",
+        "contentMovesDescription": "Oportunidades editoriales y picos estacionales próximos detectados en tu investigación de palabras clave.",
+        "sections": {
+          "label": "Secciones de acciones",
+          "fixes": "Correcciones y acciones",
+          "promotion": "Promoción",
+          "health": "Avanzado"
+        },
+        "queue": {
+          "title": "Qué corregir y mejorar",
+          "filterLabel": "Filtrar acciones por categoría",
+          "categoryLabel": "Categoría",
+          "categories": {
+            "all": "Todas",
+            "plan": "Plan prioritario",
+            "earlier": "Aún abiertas",
+            "content": "Contenido",
+            "site": "Sitio y rastreo",
+            "other": "Correcciones de página"
+          },
+          "pageFilterLabel": "Filtrar acciones por página",
+          "allPages": "Todas las páginas",
+          "clearPage": "Quitar filtro de página",
+          "stillOpenBadge": "Aún abierta",
+          "furtherActions": "{count, plural, one {# acción más} other {# acciones más}}",
+          "crawlBadge": "Rastreo del sitio",
+          "researchBadge": "Investigación de auditoría",
+          "viewInSiteHealth": "Ver en Avanzado",
+          "openSiteHealth": "Abrir en Avanzado",
+          "speedFailing": "Velocidad del sitio: {count, plural, one {# página no cumple los límites de Google} other {# páginas no cumplen los límites de Google}}",
+          "speedPassing": "Velocidad del sitio: {count, plural, one {# página medida por Google dentro del límite} other {todas las # páginas medidas por Google dentro del límite}}",
+          "noMatchForPage": "No hay acciones para esta página y filtro.",
+          "showAllPages": "Ver todas las páginas",
+          "searchConsoleAction": "{count, plural, one {# acción de Search Console por revisar} other {# acciones de Search Console por revisar}}",
+          "partialResearch": "Etapa de investigación incompleta: {stage}"
+        },
+        "promotion": {
+          "title": "Dónde promocionar",
+          "description": "Comunidades, foros, directorios y listas de productos donde tu sitio puede aparecer y conseguir enlaces.",
+          "filterLabel": "Filtrar lugares de promoción",
+          "all": "Todos",
+          "communities": "Comunidades y foros",
+          "listings": "Directorios y listas",
+          "skippedTitle": "Lugares omitidos ({count})",
+          "skippedHelp": "Sitios encontrados en los resultados de búsqueda que prohíben la promoción o no aceptan envíos.",
+          "emptyTitle": "Aún no hay lugares de promoción",
+          "emptyBody": "Ejecuta una auditoría completa para encontrar comunidades, foros y directorios relevantes.",
+          "draftReady": "Borrador listo",
+          "groupPages": "{count, plural, one {# página} other {# páginas}}",
+          "seenInReads": "Visible en {seen} de {total} búsquedas",
+          "effort": "{ease, select, easy {Esfuerzo: Bajo} medium {Esfuerzo: Medio} hard {Esfuerzo: Alto} other {}}"
         }
       },
       "pages": {
@@ -15379,18 +15667,11 @@
         "groups": "Selecciones de páginas guardadas",
         "relationship": "Relación",
         "selected": "Seleccionada",
-        "chooseSelection": "Ver selección",
-        "version": "Versión {version}",
         "count": "{count, plural, one {# página} other {# páginas}}",
         "topPages": "Páginas principales",
         "topPagesHelp": "Clics e impresiones por página de las consultas de Search Console mostradas. No se cuentan las consultas que Google oculta.",
         "queryCount": "Consultas",
         "topQuery": "Consulta principal",
-        "lastCheck": "Última comprobación",
-        "issues": "{count, plural, =0 {sin problemas} one {# problema} other {# problemas}}",
-        "notChecked": "Aún sin comprobar",
-        "notCheckedInDates": "Sin comprobación en estas fechas",
-        "checkIncomplete": "comprobación incompleta",
         "home": "Página de inicio"
       },
       "consoleExports": {
@@ -15996,7 +16277,8 @@
         "send": "Enviar pregunta",
         "working": "Leyendo resultados de la auditoría",
         "replied": "El agente SEO respondió.",
-        "failed": "No se pudo completar la respuesta. Inténtalo de nuevo.",
+        "failed": "Esta respuesta no se completó.",
+        "askAgain": "Preguntar de nuevo",
         "loadFailed": "No se pudo cargar esta conversación. Inténtalo de nuevo.",
         "pages": "{count, plural, one {# página} other {# páginas}}",
         "private": "Solo tú puedes ver esta conversación y las estadísticas de tus cuentas conectadas.",
@@ -16009,7 +16291,7 @@
         "insufficientCredits": "No tienes suficientes créditos para esta respuesta. Añade créditos e inténtalo de nuevo.",
         "usagePricing": "Las respuestas consumen créditos según el uso del modelo.",
         "creditsCharged": "{credits, number, :: .##########} créditos usados",
-        "createTask": "Crear borrador de tarea: {title}",
+        "createTask": "Crear tarea: {title}",
         "showMore": "Mostrar la pregunta completa",
         "showLess": "Mostrar menos",
         "loadingHistory": "Cargando el chat",
@@ -16025,7 +16307,9 @@
           "quip1": "Mejora rápida detectada",
           "quip2": "Rastreando pistas",
           "quip3": "Listo para posicionar"
-        }
+        },
+        "tryAsking": "Prueba a preguntar",
+        "openPdfShort": "PDF de auditoría"
       },
       "connections": {
         "connect": "Conectar {provider}",
@@ -16113,7 +16397,7 @@
         "emptyBody": "Google no mostró búsquedas atribuibles para estas páginas en este periodo. Las consultas anonimizadas nunca aparecen.",
         "hiddenImpressions": "Google muestra los términos de búsqueda solo de {listed, number} de tus {total, number} impresiones. Oculta las búsquedas poco frecuentes por privacidad.",
         "buckets": {
-          "label": "Consultas por posición media",
+          "label": "Consultas únicas por posición media",
           "top3": "Top 3",
           "top10": "4-10",
           "top20": "11-20",
@@ -16124,6 +16408,7 @@
         "sortLowest": "{column}, de menor a mayor",
         "sortBest": "{column}, mejor primero",
         "sortWorst": "{column}, peor primero",
+        "showMore": "{count, plural, one {Mostrar # consulta más} other {Mostrar # consultas más}}",
         "purpose": "Descubre qué búsquedas generaron clics y en cuáles aparecieron tus páginas sin recibir clics."
       },
       "planMessage": {
@@ -16193,32 +16478,31 @@
           "basedOn": "Basado en la auditoría completa del {day}",
           "pages": "{count, plural, one {# página} other {# páginas}}",
           "tests": "{count, plural, one {# prueba} other {# pruebas}}",
-          "competitors": "{count, plural, one {# competidor} other {# competidores}}"
+          "competitors": "{count, plural, one {# sitio en resultados} other {# sitios en resultados}}"
         },
         "demand": {
-          "title": "Dónde está la demanda de búsqueda",
-          "sample": "Principales búsquedas",
+          "title": "Demanda de búsqueda",
+          "context": "Las {count} palabras clave seguidas con más búsquedas mensuales y dónde aparece tu sitio para cada una.",
           "volumePerMonth": "{volume}/mes",
           "rank": "Puesto #{rank}",
-          "notRanked": "Sin posición",
-          "contextRanked": "{volume} búsquedas mensuales en tus {count} consultas principales · {ranked, plural, one {# ya posiciona} other {# ya posicionan}}",
-          "contextUnranked": "{volume} búsquedas mensuales en tus {count} consultas principales · ninguna posiciona todavía"
+          "searchConsole": "Posición media {position} en Search Console, todos los países",
+          "pageNotInTop": "{depth, plural, one {La página auditada no es el primer resultado} other {La página auditada no está entre los # primeros resultados}}",
+          "pageNotFound": "La página auditada no está en los resultados revisados",
+          "planStep": "Paso {number}"
         },
         "posture": {
           "label": "Enfoque estratégico",
-          "introActive": "Qué abordar primero en {active, plural, one {# área clave} other {# áreas clave}} ({steps, plural, one {# paso prioritario} other {# pasos prioritarios}}). Abre cualquier fila para ver los pasos principales y más acciones.",
-          "introMixed": "Qué abordar primero en {active, plural, one {# área clave} other {# áreas clave}} ({held, plural, one {# en espera} other {# en espera}}). Abre cualquier fila para ver los pasos principales y más acciones.",
+          "introMixed": "{held, plural, one {# área clave en espera} other {# áreas clave en espera}}",
           "pushNow": "Prioritario",
           "hold": "En espera",
           "holdShort": "Para después",
           "stepCount": "{count, plural, one {# paso prioritario} other {# pasos prioritarios}}",
-          "moreCount": "{count, number} más",
-          "compareToggle": "Comparar con {date}",
+          "compareToggle": "Comparar plan con {date}",
+          "compareShort": "Comparar",
           "compareActive": "Comparando con {date}",
           "compareSummary": "{added} nuevas · {carried} pendientes · {resolved} resueltas desde {date}",
           "stepStatusNew": "Nueva",
           "stepStatusCarried": "Pendiente",
-          "moreInCategory": "Ver {count, plural, one {# acción más} other {# acciones más}} de {lever}",
           "openCategory": "Abrir {lever} en acciones",
           "openInActions": "Abrir en acciones",
           "viewDetails": "Ver detalles",
@@ -16260,10 +16544,8 @@
         },
         "handoff": {
           "title": "{firstWave, plural, one {# paso prioritario listo} other {# pasos prioritarios listos}}",
-          "titleWithMore": "{firstWave, plural, one {# paso prioritario listo} other {# pasos prioritarios listos}} · {more, plural, one {# recomendación más} other {# recomendaciones más}}",
-          "progress": "{done} de {total} pasos prioritarios completados",
-          "waitingOutside": "{breakdown} en pendientes",
-          "openActions": "Abrir acciones ({count})"
+          "progress": "{done} de {total} completados",
+          "openActions": "Abrir acciones"
         },
         "thesisKicker": "Estrategia",
         "strategyOverviewKicker": "Resumen estratégico",
@@ -16271,8 +16553,7 @@
         "fallbackHeadlineLeversMore": "Empieza por {levers} y {more, plural, one {# área más} other {# áreas más}}",
         "fallbackHeadlineSteps": "Empieza por {steps, plural, one {# paso prioritario} other {# pasos prioritarios}}",
         "fallbackSummary": "En {levers, plural, one {# área clave} other {# áreas clave}}, este plan prioriza {steps, plural, one {# acción ordenada} other {# acciones ordenadas}} para atender primero las señales más fuertes de la auditoría y convertir la demanda de búsqueda en resultados medibles.",
-        "fallbackSummaryWithMore": "En {levers, plural, one {# área clave} other {# áreas clave}}, este plan prioriza {steps, plural, one {# acción ordenada} other {# acciones ordenadas}} antes de {more, plural, one {# recomendación adicional} other {# recomendaciones adicionales}}, resolviendo primero los puntos de mayor impacto para que la visibilidad se traduzca en resultados.",
-        "insightsIntro": "{count, plural, one {La señal de auditoría más fuerte detrás de esta estrategia.} other {Las # señales de auditoría más fuertes detrás de esta estrategia.}}",
+        "fallbackSummaryWithMore": "Primero {steps, plural, one {# paso} other {# pasos}}, en {levers, plural, one {# área clave} other {# áreas clave}}. Después {more, plural, one {queda # recomendación más} other {quedan # recomendaciones más}}.",
         "signalFocusLink": "Foco: {lever}"
       },
       "reportPlan": {
@@ -16347,14 +16628,17 @@
         "figures": {
           "label": "Cifras clave",
           "rankings": "{depth, select, same {{found} de {read} {count, plural, one {palabra clave encontrada} other {palabras clave encontradas}} · {max} resultados leídos por palabra clave} range {{found} de {read} {count, plural, one {palabra clave encontrada} other {palabras clave encontradas}} · {min} a {max} resultados leídos por palabra clave} other {{found} de {read} {count, plural, one {palabra clave encontrada} other {palabras clave encontradas}}}}",
-          "searches": "{partial, select, yes {{total, plural, one {# búsqueda} other {# búsquedas}} al mes para {keywords, number} de {of, number} palabras clave} other {{total, plural, one {# búsqueda} other {# búsquedas}} al mes}}",
+          "rankingsDepth": "{depth, select, same {{max} resultados leídos por palabra clave} range {{min} a {max} resultados leídos por palabra clave} other {}}",
+          "searches": "{partial, select, yes {{total, plural, one {# búsqueda} other {# búsquedas}} al mes para {keywords, number} de {of, number} palabras clave} other {{total, plural, one {# búsqueda} other {# búsquedas}} al mes en {of, number} palabras clave seguidas}}",
           "traffic": "{clicks, plural, one {# clic} other {# clics}} · {impressions, plural, one {# impresión} other {# impresiones}}"
         },
         "searchPerformance": "Rendimiento en búsquedas",
         "searchThrough": "Datos de búsqueda de Google hasta {day}",
         "searchWindow": "Periodo de búsqueda de Google del {from} al {to}",
         "selectMetricHint": "Haz clic en una métrica para ver su gráfico",
-        "periodWithDays": "{range} · {days, plural, one {# día} other {# días}}",
+        "periodLast": "{days, plural, one {Último día} other {Últimos # días}} hasta el {date}",
+        "kpiSourceAudit": "Todas las páginas de esta propiedad",
+        "kpiSourcePages": "Páginas mostradas",
         "dailyRangeWithDays": "Tendencia diaria · {range} ({days, plural, one {# día} other {# días}})",
         "ctrPointRatio": "{clicks} / {impressions} impr.",
         "ctrPointLowVolume": "{ratio} · volumen bajo",
@@ -16369,10 +16653,10 @@
         "positionExplainer": "Puesto medio entre todas las búsquedas en las que tu sitio apareció en Google. Más bajo es mejor: #1–#3 concentra más clics, #1–#10 es página 1 y #11+ es página 2 o más atrás. Los días con menos de {min} impresiones reflejan solo un puñado de búsquedas.",
         "positionRankingsPrompt": "Revisa palabras clave objetivo",
         "positionOpenRankings": "Abrir rankings",
+        "positionOpenRanked": "{count, plural, one {Ver # palabra clave posicionada} other {Ver # palabras clave posicionadas}}",
         "nothingNext": "No hay tareas pendientes. Las estadísticas de Google se cargan automáticamente para las páginas seleccionadas y se actualizan cuando sea necesario.",
         "steps": {
           "refresh": {
-            "stale": "Las estadísticas de Google se actualizan automáticamente cuando los datos guardados tienen más de un día.",
             "no_queries": "El agente carga automáticamente las búsquedas de tus totales de Search Console."
           },
           "connect": {
@@ -16428,7 +16712,11 @@
         "statisticsMissing": "Las estadísticas no están configuradas",
         "analyticsNotice": {
           "title": "Google Analytics no está conectado",
-          "impact": "Prioriza los hallazgos de la auditoría completa según las visitas y las conversiones."
+          "impact": "Prioriza los hallazgos de la auditoría completa según las visitas y las conversiones.",
+          "titleSearch": "Google Search Console no está conectado",
+          "impactSearch": "Conecta Search Console para seguir impresiones, clics y posiciones.",
+          "titleBoth": "Google Search Console y Analytics no están conectados",
+          "impactBoth": "Conecta Search Console y Google Analytics para priorizar correcciones con datos reales de búsqueda y visitas."
         },
         "demand": {
           "title": "Palabras clave comprobadas con más búsquedas",
@@ -16441,7 +16729,9 @@
         "fixState": {
           "failing": "Siguió fallando en la comprobación del {day}",
           "notTested": "No se ha vuelto a comprobar desde el {day}"
-        }
+        },
+        "openTraffic": "Abrir tendencias de tráfico",
+        "searchOverview": "Resumen de búsqueda"
       },
       "scopeFilters": "Filtros",
       "unmeasuredColumns": "Aún no medido para estas filas: {columns}.",
@@ -16473,10 +16763,15 @@
         "shownUntil": "Mostrando hasta {day}.",
         "scheduled": "Programada",
         "next": "Próxima comprobación",
-        "actionsToFix": "{count, plural, one {# por corregir} other {# por corregir}}",
-        "actionsToFixLong": "{count, plural, one {# acción por corregir} other {# acciones por corregir}}",
-        "deltaNew": "{count, plural, one {# nuevo} other {# nuevos}}",
-        "deltaFixed": "{count, plural, one {# resuelto} other {# resueltos}}",
+        "recommendations": "{count, plural, one {# recomendación} other {# recomendaciones}}",
+        "actionsNew": "{count, plural, one {# nueva} other {# nuevas}}",
+        "actionsNewLabel": "{count, plural, one {# acción nueva} other {# acciones nuevas}}",
+        "actionsSolved": "{count, plural, one {# resuelta} other {# resueltas}}",
+        "actionsSolvedLabel": "{count, plural, one {# acción resuelta} other {# acciones resueltas}}",
+        "notComparable": "{reason, select, market {Sin comparar: otro mercado} rulebook {Sin comparar: pruebas cambiadas} pages {Sin comparar: otras páginas revisadas} other {Sin comparar con la revisión anterior}}",
+        "stopKind": "{kind, select, audit_full {Auditoría} audit_lite {Revisión rápida} page_check {Revisión} serp {Posiciones} metrics {Métricas} links {Enlaces} other {Actualización}}",
+        "deltaSince": "{change, number, ::sign-always} desde el {day}",
+        "timeline": "Cronología",
         "ruleIssues": "{count, plural, one {# problema de regla} other {# problemas de regla}}",
         "pageCheckClean": "Revisión de páginas · 0 problemas",
         "pageCheckIssues": "{count, plural, one {Revisión de páginas · # problema} other {Revisión de páginas · # problemas}}",
@@ -16537,7 +16832,6 @@
           "rulebook": "Las pruebas cambiaron entre las dos comprobaciones, así que sus problemas no se comparan.",
           "pages": "Una de las dos comprobaciones no leyó todas las páginas seleccionadas, así que sus problemas no se comparan."
         },
-        "notComparableBadge": "No comparable",
         "all": "Detalles de la comparación",
         "count": {
           "new": "Nuevos",
@@ -16579,6 +16873,7 @@
         "country": "País",
         "device": "Dispositivo",
         "unknownCountry": "País desconocido",
+        "showMore": "{count, plural, one {Mostrar # país más} other {Mostrar # países más}}",
         "devices": {
           "desktop": "Escritorio",
           "mobile": "Móvil",
@@ -16809,9 +17104,7 @@
         }
       },
       "summary": {
-        "issues": "Problemas en esta comprobación",
         "issuesInCheck": "{count, plural, one {# problema en esta comprobación} other {# problemas en esta comprobación}}",
-        "issuesNone": "Ninguno encontrado",
         "severityCount": "{count} {severity, select, critical {{count, plural, one {crítico} other {críticos}}} major {de impacto alto} other {de impacto bajo}}",
         "of": "de {total}",
         "totalsOnly": "Esta auditoría solo guardó los totales. No hay un desglose por comprobación.",
@@ -16877,8 +17170,9 @@
         "loading": "Cargando el tráfico de Search Console.",
         "failed": "No se pudo consultar el tráfico de esta selección.",
         "unavailable": "Los datos actuales requieren una propiedad de Search Console que corresponda a este sitio.",
-        "saved": "Tráfico de las páginas seleccionadas",
+        "saved": "Tráfico de las páginas seguidas",
         "brandBuckets": {
+          "all": "Todo",
           "branded": "De marca",
           "nonBranded": "Sin marca",
           "unlisted": "Sin consulta"
@@ -16889,7 +17183,10 @@
         "brandUnavailable": "No se pudieron leer las consultas de este periodo, por lo que no hay división por marca.",
         "brandLoading": "Leyendo la división por marca…",
         "brandEmpty": "Añade tus términos de marca para ver cuánto tráfico viene de búsquedas de tu nombre.",
-        "pagesHelp": "Encuentra páginas con muchas impresiones y pocos clics."
+        "pagesHelp": "Encuentra páginas con muchas impresiones y pocos clics.",
+        "savedBanner": "Los datos en vivo de Google no están disponibles ahora. Se muestran datos guardados de las páginas seguidas.",
+        "retryLive": "Reintentar en vivo",
+        "brandDetected": "Detectados en tu sitio"
       },
       "traffic": {
         "periodInsight": {
@@ -16932,6 +17229,22 @@
         "sessions": "Sesiones",
         "keyEventsShort": "Eventos clave",
         "noAiData": "Sin datos del canal «AI Assistant»",
+        "views": {
+          "label": "Secciones de tráfico",
+          "overview": "Resumen",
+          "queries": "Consultas",
+          "pages": "Páginas",
+          "markets": "Mercados"
+        },
+        "overview": {
+          "topQueries": "Consultas principales",
+          "viewAll": "Ver todo",
+          "viewAllLabel": "Ver todo: {section}",
+          "assistants": "{sessions, plural, one {# sesión} other {# sesiones}} desde {sources, plural, one {# asistente} other {# asistentes}}. La mayoría desde {top}.",
+          "devicesByClicks": "Clics por dispositivo: {devices}",
+          "devicesByImpressions": "Impresiones por dispositivo: {devices}",
+          "topCountry": "País principal: {country}"
+        },
         "brandSplit": "División por marca",
         "brandViews": {
           "all": "Todas las consultas",
@@ -16950,8 +17263,7 @@
         "brandSaved": "Términos de marca guardados",
         "noQueryData": "Este tipo de búsqueda no tiene datos de consultas",
         "keyEventsNotRead": "No leído: comparte una ruta de página de destino con otra página seleccionada",
-        "keyEventsNotSelected": "No está en esta lectura",
-        "brandSplitHelp": "Compara las búsquedas que mencionan tu marca con las que usan otros términos."
+        "keyEventsNotSelected": "No está en esta lectura"
       },
       "export": {
         "menu": "Exportar: {table}",
@@ -17192,7 +17504,7 @@
           },
           "38": {
             "title": "Exportación y periodos predefinidos",
-            "missing": "No hay una comparación con el mismo periodo del año anterior. Las tablas «Países y dispositivos», «Asistentes de IA», «Qué cambió en las visitas orgánicas» y «Site speed» no se pueden exportar. El separador del CSV sigue el idioma de la aplicación, no la región del ordenador."
+            "missing": "No hay una comparación con el mismo periodo del año anterior. Las tablas «Países y dispositivos», «Asistentes de IA», «Qué cambió en las visitas orgánicas», «Site speed» y «Mercados y países» no se pueden exportar. El separador del CSV sigue el idioma de la aplicación, no la región del ordenador."
           },
           "39": {
             "title": "Historial de citas en resúmenes de IA",
@@ -17235,10 +17547,11 @@
         "method": "Las estimaciones usan la tasa de clics habitual en cada posición de Google (Advanced Web Ranking, julio de 2026).",
         "weekly": "Valores semanales",
         "week": "Semana del",
-        "siteShare": "Cuota de tus páginas"
+        "siteShare": "Cuota de tus páginas",
+        "productBadge": "Producto"
       },
       "markets": {
-        "title": "Markets to investigate",
+        "title": "Mercados y países",
         "baseline": "Audit market",
         "unknown": "Unavailable",
         "next": "Check local queries in {markets}. Compare search volume, intent and ranking pages with the page you would localize.",
@@ -17248,19 +17561,16 @@
         "noCandidates": "No country and language pair met the investigation criteria in this comparison.",
         "other": "Other markets in the comparison ({count})",
         "outside": "Mean competitor share outside the compared markets: {share}.",
-        "sources": "Source domains, estimated monthly visits and read dates",
         "site": "Audited site",
         "product": "Competing product",
         "missing": "Sin comparación de competidores.",
         "pageBasis": "Página revisada",
-        "noVersions": "Esta auditoría no contiene versiones regionales.",
         "observed": "Observed search exposure by country",
         "selectedPages": "Google Search Console, selected pages, outside the audit country",
-        "measuredPages": "Audited pages in these totals",
         "countryNext": "Filter Search Console to {country} and these pages. Inspect the queries behind the impressions.",
-        "moreCountries": "More countries ({count})",
-        "exposure": "{impressions, plural, one {# impression} other {# impressions}}, {clicks, plural, one {# click} other {# clicks}}",
+        "moreCountries": "{count, plural, one {Mostrar # país más} other {Mostrar # países más}}",
         "noExposure": "No other identified country had impressions or clicks in the returned rows.",
+        "unidentifiedImpressions": "{count, plural, one {1 impresión no tiene país en Search Console y no cuenta} other {{impressions} impresiones no tienen país en Search Console y no cuentan}} en ninguna cuota.",
         "truncated": "Search Console returned a limited set of countries.",
         "partial": "Search Console returned partial coverage for these pages.",
         "note": {
@@ -17280,8 +17590,24 @@
         "monthlyVisits": "Estimated monthly competitor visits",
         "rivalCount": "{count} of {total}",
         "regionalVersion": "Declared version: {tag}",
-        "summaryCandidates": "{count, plural, one {# mercado candidato} other {# mercados candidatos}}",
-        "summaryCountries": "{count, plural, one {# país fuera del mercado principal} other {# países fuera del mercado principal}}"
+        "summaryCandidates": "{count, plural, one {# mercado de expansión} other {# mercados de expansión}}",
+        "summaryInternationalShare": "{share} fuera de {country}",
+        "summaryCountries": "{count, plural, one {# país fuera del mercado principal} other {# países fuera del mercado principal}}",
+        "verdictCandidates": "Los competidores obtienen tráfico de búsqueda relevante en {markets}. Considera páginas localizadas o campañas regionales.",
+        "verdictPassive": "Las impresiones internacionales parecen alcance global pasivo. Todavía no destaca un candidato claro de localización.",
+        "primarySplit": "{country} · {share}",
+        "internationalSplit": "Internacional · {share} ({count, plural, one {# país} other {# países}})",
+        "countryColumn": "País",
+        "impressionsColumn": "Impresiones",
+        "clicksColumn": "Clics",
+        "shareColumn": "Cuota",
+        "askButton": "Preguntar al agente",
+        "askDraft": "¿Debería localizar o lanzar ofertas y campañas comunitarias regionales para {markets}? Resume los pasos de mayor impacto.",
+        "askCountryButton": "Preguntar sobre {country}",
+        "askCountryDraft": "Recibo impresiones de búsqueda desde {country}. ¿Vale la pena localizar o centrarse en ofertas y foros regionales allí?",
+        "detailsSummary": "{count, plural, =0 {Metodología de comparación y dominios fuente} one {Otro mercado comparado (#) y dominios fuente} other {Otros mercados comparados (#) y dominios fuente}}",
+        "opportunityTitle": "{count, plural, one {Oportunidad de expansión internacional} other {# oportunidades de expansión internacional}}",
+        "inspectInTraffic": "Ver en Tráfico"
       },
       "keywordReach": {
         "searches": "{count, plural, one {# búsqueda} other {# búsquedas}} al mes",
@@ -17372,14 +17698,10 @@
         "auditedPage": "La auditoría probó {url}. Esa dirección lleva a esta página.",
         "noReadable": "Ninguna medición legible.",
         "verdict": {
-          "pass": "Within all limits",
-          "passOn": "Within all limits on {devices}",
-          "over": "Over a limit: {metrics}",
-          "unknown": "Not known",
-          "veryFast": "Very fast",
-          "veryFastOn": "Very fast on {devices}",
-          "fast": "Fast",
-          "fastOn": "Fast on {devices}"
+          "pass": "Aprobado",
+          "passOn": "Aprobado en {devices}",
+          "over": "Por encima de un límite: {metrics}",
+          "unknown": "Desconocido"
         },
         "metricShort": {
           "lcp": "loading (LCP)",
@@ -17471,7 +17793,7 @@
       },
       "siteCrawl": {
         "title": "Site crawl",
-        "read": "Pages read: {count}",
+        "read": "{count, plural, one {# página rastreada en el sitio} other {# páginas rastreadas en el sitio}}",
         "stop": {
           "pageCap": "Stopped at the page limit",
           "depthCap": "Stopped at the depth limit",
@@ -17566,7 +17888,85 @@
           "skipped": "Picked but not audited"
         }
       },
-      "runLightAudit": "Ejecutar auditoría ligera"
+      "runLightAudit": "Ejecutar auditoría ligera",
+      "tooltips": {
+        "rankTop3": "Mejor posición en Google #{position} (resultado en el top 3).",
+        "rankPage1": "Mejor posición en Google #{position} (página 1, posiciones 4–10).",
+        "rankRest": "Mejor posición en Google #{position} (más allá de la página 1).",
+        "rankProduct": "Mejor posición orgánica en Google #{position} entre tus palabras clave seguidas.",
+        "rankNotInTop": "No aparece entre los primeros {checked} resultados de Google.",
+        "priceModel": "Modelo de precios detectado: {model}.",
+        "priceModelWithQuote": "Modelo de precios detectado: {model} ({quote}).",
+        "inCompetitors": "Guardado en la lista de competidores de tu proyecto.",
+        "trackedInSeo": "Confirmado en tu seguimiento SEO e incluido en las comprobaciones de búsqueda.",
+        "notDirectRival": "Clasificado por la auditoría como no rival directo de producto y excluido de comparativas de cuota.",
+        "notYetAudited": "Seguido en la lista de tu proyecto, esperando la próxima auditoría SEO para analizar precios y tráfico.",
+        "productVisits": "Visitas orgánicas mensuales estimadas en Google según el análisis de mercado.",
+        "productClickShare": "Cuota estimada de clics orgánicos en tus palabras clave seguidas.",
+        "shareProductBadge": "Competidor directo de producto verificado.",
+        "shareChangePoints": "Cambio en la cuota de clics estimada en puntos porcentuales respecto a la semana anterior.",
+        "serpPagesToggle": "Este sitio posiciona con {count, plural, one {# página} other {# páginas}} en tus palabras clave. Haz clic para inspeccionar.",
+        "serpKeywordFilter": "Posiciona en #{position} para «{keyword}». Haz clic para filtrar sitios por esta palabra clave.",
+        "serpKeywordFilterUnranked": "Aparece para «{keyword}». Haz clic para filtrar sitios por esta palabra clave.",
+        "serpSuggested": "Descubierto automáticamente en los resultados de Google en lugar de confirmado manualmente.",
+        "difficultyScore": "Dificultad de palabra clave {score}/100 ({level}). Las puntuaciones más bajas son más fáciles de posicionar.",
+        "conversionHigh": "Alta probabilidad de que la intención de búsqueda convierta en cliente.",
+        "conversionMedium": "Probabilidad moderada de que la intención de búsqueda convierta en cliente.",
+        "conversionLow": "Menor intención comercial; tráfico principalmente informativo.",
+        "recommended": "Cumple alto ajuste de conversión, dificultad manejable y clics mensuales estimados relevantes en posición #3.",
+        "difficultTopic": "Sitios con alta autoridad dominan actualmente la página 1 para este tema.",
+        "estimatedGain": "Clics mensuales adicionales estimados si tu página alcanza la posición #10 en Google.",
+        "contentGap": "Competidores directos o de búsqueda ya posicionan para esta búsqueda mientras tu sitio aún no.",
+        "contentRelated": "Oportunidad de búsqueda relacionada estrechamente con tus palabras clave seguidas.",
+        "seasonalPrepare": "Se acerca el pico estacional — publica o actualiza contenido ahora para posicionar a tiempo.",
+        "seasonalUpcoming": "La demanda estacional está más lejos; planifica contenido antes del pico.",
+        "seasonalPassed": "Este pico estacional pasó recientemente; planifica con antelación el próximo ciclo.",
+        "mapTracked": "Palabra clave que estás siguiendo actualmente en posicionamiento.",
+        "mapIdea": "Oportunidad de palabra clave sugerida que aún no se sigue.",
+        "postureFocus": "Prioridad activa en la ola actual de estrategia.",
+        "postureHold": "Reservada para una ola posterior tras aplicar mejoras de mayor impacto.",
+        "postureDismissed": "Descartada de tu plan estratégico activo.",
+        "stepNew": "Añadido recientemente desde el plan de auditoría anterior.",
+        "stepCarriedOver": "Arrastrado del plan de auditoría anterior porque sigue abierto.",
+        "actionsTabBadge": "{count, plural, one {# acción abierta} other {# acciones abiertas}}",
+        "actionKindFix": "Corrige un problema técnico o de SEO on-page concreto detectado en las comprobaciones.",
+        "actionKindOpportunity": "Oportunidad de crecimiento para captar más demanda de búsqueda.",
+        "actionEffortLow": "Esfuerzo bajo — cambio rápido que suele llevar minutos.",
+        "actionEffortMedium": "Esfuerzo medio — requiere trabajo enfocado de contenido, página o técnica.",
+        "actionEffortHigh": "Esfuerzo alto — mayor inversión estructural, editorial o técnica.",
+        "actionStatusRecommended": "Recomendación abierta a la espera de revisión o tarea.",
+        "actionStatusTaskCreated": "Seguida como tarea activa.",
+        "actionStatusImplemented": "Marcada como implementada; ejecuta una comprobación de página para verificar.",
+        "actionStatusVerified": "Confirmada como resuelta en una comprobación posterior.",
+        "actionStatusDismissed": "Descartada y oculta de los pasos activos.",
+        "httpStatus2xx": "HTTP {code}: la página respondió correctamente.",
+        "httpStatus3xx": "HTTP {code}: redirección a otra URL.",
+        "httpStatus429": "HTTP {code}: limitado por tasa durante el rastreo — la página puede seguir activa para visitantes.",
+        "httpStatus4xx": "HTTP {code}: error de cliente (por ejemplo, página inexistente o bloqueada).",
+        "httpStatus5xx": "HTTP {code}: error del servidor al solicitar esta URL el rastreador.",
+        "httpStatusOther": "Código de estado HTTP {code} devuelto durante el rastreo.",
+        "indexReview": "Google no indexó esta página como se esperaba — revisa canónicas, noindex o contenido.",
+        "indexExpectedExclusion": "Excluida del índice de Google como se esperaba (por ejemplo, redirección o noindex).",
+        "indexUnknown": "El estado de indexación en Google aún no ha sido confirmado.",
+        "lcp": "Largest contentful paint (LCP): tiempo hasta que el elemento principal visible termina de renderizarse. Bueno es 2,5 s o menos.",
+        "speedSourceField": "Medido en visitantes reales de Chrome durante los últimos 28 días (datos de campo CrUX).",
+        "speedSourceLab": "Medido mediante una prueba sintética de laboratorio Lighthouse en un dispositivo simulado.",
+        "speedSourceShared": "Estimado a partir de una referencia compartida de plantilla en páginas similares.",
+        "crawlSeverity": "{severity}: {count, plural, one {# hallazgo} other {# hallazgos}} en este rastreo.",
+        "coveragePartial": "Algunas métricas o fechas no estuvieron disponibles en este periodo; despliega abajo para más detalles.",
+        "coverageUnavailable": "No se pudieron obtener datos para este periodo; despliega abajo para más detalles.",
+        "kpiClicks": "Total de clics orgánicos desde resultados de búsqueda de Google en este periodo.",
+        "kpiImpressions": "Cuántas veces aparecieron tus páginas en resultados de búsqueda de Google en este periodo.",
+        "kpiCtr": "Tasa de clics: porcentaje de impresiones en Google que generaron un clic.",
+        "monitorActive": "La comprobación programada está activa y se ejecuta automáticamente.",
+        "monitorPaused": "La comprobación programada está en pausa y no se ejecutará hasta reanudarla.",
+        "monitorEnded": "La comprobación programada ha completado todas las ejecuciones previstas.",
+        "auditAttention": "Esta auditoría tiene hallazgos abiertos o una comprobación fallida que requiere atención.",
+        "auditRunning": "Hay una comprobación SEO en curso para esta auditoría.",
+        "auditWaiting": "Esperando a que comience la primera comprobación.",
+        "auditFailed": "La última comprobación falló antes de completarse.",
+        "auditLate": "La última comprobación está tardando más de lo habitual."
+      }
     },
     "AdDataConsent": {
       "title": "Datos de anuncios",

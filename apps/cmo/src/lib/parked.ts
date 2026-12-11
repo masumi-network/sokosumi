@@ -1,5 +1,5 @@
 import type { CmoOverview } from "@sokosumi/core-client";
-import { connectedNetworks } from "./calendar";
+import { channelLabel, connectedNetworks } from "./calendar";
 
 type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
 
@@ -89,4 +89,26 @@ export function parkedByChannel(overview: CmoOverview): ParkedChannelSummary[] {
         (order.get(a.channel) ?? 999) - (order.get(b.channel) ?? 999) ||
         b.count - a.count,
     );
+}
+
+function joinChannelNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+}
+
+/**
+ * Plain note explaining why the active post count is smaller than the full
+ * strategy floor while some networks remain unconnected, e.g.
+ * "+ 326 more when you connect LinkedIn, TikTok, and YouTube".
+ */
+export function parkedPostsNote(overview: CmoOverview): string | null {
+  const channels = parkedByChannel(overview);
+  if (channels.length === 0) return null;
+  const total = channels.reduce((sum, item) => sum + item.count, 0);
+  if (total === 0) return null;
+  const names = joinChannelNames(
+    channels.map((item) => channelLabel(item.channel)),
+  );
+  return `+ ${total.toLocaleString("en-US")} more when you connect ${names}`;
 }

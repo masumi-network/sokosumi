@@ -56,3 +56,21 @@ Buckets use `referenceType: SIGNUP_BONUS` and `referenceId: user:{userId}`. Gran
 | `pnpm --filter core write-openapi-snapshot`             | Builds Core's workspace dependencies through turbo, then writes `packages/core-client/openapi-core.snapshot.json` (gitignored) from the in-memory v1 router for `openapi-ts` |
 | `pnpm --filter @sokosumi/core-client generate:snapshot` | Runs the snapshot script + regenerates `packages/core-client/src/generated` (no running Core server)                                                                         |
 | `pnpm --filter @sokosumi/core-client generate`          | Regenerates the Core client from `http://localhost:8787/v1/openapi.json` (Core must be running)                                                                              |
+
+## Hono CLI
+
+`@hono/cli` is a Core dev dependency. It runs the app in process through `app.request()` and prints JSON, so it needs no server and no port. From `apps/core`:
+
+```bash
+pnpm hono routes scripts/hono-cli-app.ts
+pnpm hono request /health scripts/hono-cli-app.ts
+pnpm hono snapshot scripts/hono-cli-app.ts > /tmp/before.jsonl
+pnpm hono batch - scripts/hono-cli-app.ts < /tmp/before.jsonl
+```
+
+- **Always pass `scripts/hono-cli-app.ts`.** `src/index.ts` only starts the Node server, and `src/api.ts` default-exports `{ fetch }` for Vercel, not the Hono app. Without the file argument the CLI fails with `INVALID_APP`.
+- **Keep the `pnpm hono` script.** It adds `--import tsx`. The CLI bundles its file argument into one ESM module, and Core's CommonJS dependencies (`dotenv`, `@vercel/oidc`) fail in that bundle with `Dynamic require of "fs" is not supported`. The entry imports `src/api.ts` by a runtime path so tsx loads Core unbundled. Do not chase `-e <package>` externals instead.
+- **It runs on test values only.** The entry clears the inherited environment down to process plumbing (`PATH`, `HOME`, `TMPDIR`, locale, terminal), sets `src/test/env-defaults.ts`, points `DOTENV_CONFIG_PATH` at `/dev/null` so no `.env` file loads, and pins the database to a closed loopback port. Add a variable Core needs to `envDefaults`, never to the inherited list: an inherited or `.env` service setting (Redis, Blob, Sentry DSN) would reach the real service. `src/test/hono-cli-app.test.ts` loads the entry under a hostile `.env` and environment and fails on any non-loopback connection. Database routes answer as they do without a database (401, 503), so use it for routing, auth, validation and error shapes, not data.
+- **Logs share stdout.** evlog writes to stdout before the CLI's JSON. Read from the first line that starts with `{`.
+- **Check numeric destinations at the socket boundary.** Node's `net.connect()` passes a normalized `[options, callback]` array to `Socket.prototype.connect`, and numeric IPs bypass DNS. Unwrap the options before checking the host. Exercise the guard through `net.connect()` with a reserved non-loopback IP and an invalid port so a broken guard still sends no traffic.
+- **To check a dependency upgrade, snapshot and replay.** `hono diff` runs both sides on the same `node_modules`, so it cannot see a package bump. Run `hono snapshot` on one version, install the other, run `hono batch -` with the lines, and compare the step results after removing `meta.timestamp` and `meta.requestId`. Batch steps carry no response headers; check headers with `hono request -i --plain`. For the OpenAPI document, compare `packages/core-client/openapi-core.snapshot.json` from `generate:snapshot` before and after.

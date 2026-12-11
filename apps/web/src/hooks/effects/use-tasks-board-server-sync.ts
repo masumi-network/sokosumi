@@ -27,6 +27,7 @@ interface UseTasksBoardServerSyncOptions {
   itemsRef: RefObject<TaskWithCoworker[]>;
   listCursorRef: RefObject<string | null>;
   isLoadingListMoreRef: RefObject<boolean>;
+  loadingColumnIdsRef: RefObject<ReadonlySet<KanbanColumnId>>;
   resetBoard: (board: TasksBoardDataState) => void;
   mergeBoard: (
     merge: (prev: TasksBoardDataState) => TasksBoardDataState,
@@ -54,6 +55,7 @@ export function useTasksBoardServerSync({
   itemsRef,
   listCursorRef,
   isLoadingListMoreRef,
+  loadingColumnIdsRef,
   resetBoard: onResetBoard,
   mergeBoard: onMergeBoard,
   resetListCursor: onResetListCursor,
@@ -98,6 +100,10 @@ export function useTasksBoardServerSync({
     initialColumnHiddenCountById,
     initialColumnNextCursorById,
     initialListNextCursor,
+    isLoadingListMoreRef,
+    itemsRef,
+    listCursorRef,
+    pendingMoveByTaskIdRef,
     tasks,
   ]);
 
@@ -115,6 +121,7 @@ export function useTasksBoardServerSync({
     const serverTaskIds = new Set(serverTasks.map((task) => task.id));
     const pendingMoves = new Map(pendingMoveByTaskIdRef.current);
     const pendingMoveTaskIds = new Set(pendingMoves.keys());
+    const loadingColumnIds = new Set(loadingColumnIdsRef.current);
 
     mergeBoard((prev) => {
       const isNewSnapshot = prev.snapshot !== tasks;
@@ -140,6 +147,8 @@ export function useTasksBoardServerSync({
         // Needs me it may no longer wait for a person. Under Mentions the
         // reader may have answered.
         keepLocalOnlyTasks,
+        loadedBoardColumnByTaskId: prev.loadedBoardColumnByTaskId,
+        loadingColumnIds,
         completeColumnIds,
       });
 
@@ -290,6 +299,10 @@ export function useTasksBoardServerSync({
     initialFilters.search,
     initialFilters.tag,
     initialListNextCursor,
+    isLoadingListMoreRef,
+    listCursorRef,
+    loadingColumnIdsRef,
+    pendingMoveByTaskIdRef,
     tasks,
   ]);
 }

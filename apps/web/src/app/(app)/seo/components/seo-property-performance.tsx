@@ -8,6 +8,7 @@ import {
   MousePointerClick,
   Percent,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { type ReactNode, useId } from "react";
 import {
   useSeoResultFormatter,
@@ -15,6 +16,7 @@ import {
 } from "@/i18n/use-seo-result-translations";
 
 import { cn } from "@/lib/utils";
+import { SeoTooltip } from "./seo-tooltip";
 
 type Evidence = NonNullable<ProjectSeoWorkspace["auditSearchConsole"]>[number];
 export const auditMetrics = [
@@ -32,6 +34,13 @@ const METRIC_ICON: Record<AuditMetricKey, LucideIcon> = {
   ctr: Percent,
   averagePosition: ArrowUpDown,
 };
+
+const METRIC_TOOLTIP_KEY = {
+  clicks: "tooltips.kpiClicks",
+  impressions: "tooltips.kpiImpressions",
+  ctr: "tooltips.kpiCtr",
+  averagePosition: "metrics.average_position_tooltip",
+} as const satisfies Record<AuditMetricKey, string>;
 
 export function useAuditMetricFormat() {
   const report = useSeoResultTranslations("App.Seo");
@@ -55,8 +64,6 @@ export function useAuditMetricFormat() {
 
 export function SeoPropertyPerformance({
   evidence,
-  compact = false,
-  dense = false,
   tray = false,
   activeKey = null,
   selectableKeys,
@@ -66,10 +73,6 @@ export function SeoPropertyPerformance({
   children,
 }: {
   evidence: Evidence;
-  /** Under a line that already names the window: no period of its own, and the figures in one tight row. */
-  compact?: boolean;
-  /** Beside an inline chart: keeps the four figures in a tight 2×2 grid on wide screens. */
-  dense?: boolean;
   /** Segmented 4-up KPI tab strip used in the 1-column Search performance hero. */
   tray?: boolean;
   /** Metric currently plotted below the tab strip, elevated as the selected tab. */
@@ -86,6 +89,7 @@ export function SeoPropertyPerformance({
   children?: ReactNode;
 }) {
   const report = useSeoResultTranslations("App.Seo");
+  const ui = useTranslations("App.Seo");
   const { period, number } = useAuditMetricFormat();
   const headingId = useId();
   const { propertyTotals } = evidence;
@@ -220,33 +224,30 @@ export function SeoPropertyPerformance({
                     </span>
                   </>
                 );
-                const tileTitle =
-                  key === "averagePosition"
-                    ? report("metrics.average_position_tooltip")
-                    : undefined;
+                const tileTooltip = ui(METRIC_TOOLTIP_KEY[key]);
                 return interactive ? (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={active}
-                    title={tileTitle}
-                    data-active={active ? "true" : undefined}
-                    data-testid={`seo-kpi-tile-${key}`}
-                    className={tileClass}
-                    onClick={() => onSelectKey?.(key)}
-                  >
-                    {content}
-                  </button>
+                  <SeoTooltip key={key} content={tileTooltip}>
+                    <button
+                      type="button"
+                      aria-pressed={active}
+                      data-active={active ? "true" : undefined}
+                      data-testid={`seo-kpi-tile-${key}`}
+                      className={tileClass}
+                      onClick={() => onSelectKey?.(key)}
+                    >
+                      {content}
+                    </button>
+                  </SeoTooltip>
                 ) : (
-                  <div
-                    key={key}
-                    title={tileTitle}
-                    data-active={active ? "true" : undefined}
-                    data-testid={`seo-kpi-tile-${key}`}
-                    className={tileClass}
-                  >
-                    {content}
-                  </div>
+                  <SeoTooltip key={key} content={tileTooltip}>
+                    <div
+                      data-active={active ? "true" : undefined}
+                      data-testid={`seo-kpi-tile-${key}`}
+                      className={tileClass}
+                    >
+                      {content}
+                    </div>
+                  </SeoTooltip>
                 );
               })}
             </div>
@@ -262,27 +263,23 @@ export function SeoPropertyPerformance({
               {summaryOnlyMetrics.map(([key, label]) => {
                 const MetricIcon = METRIC_ICON[key];
                 return (
-                  <div
-                    key={key}
-                    title={
-                      key === "averagePosition"
-                        ? report("metrics.average_position_tooltip")
-                        : undefined
-                    }
-                    data-testid={`seo-kpi-tile-${key}`}
-                    className="inline-flex items-center gap-1.5"
-                  >
-                    <MetricIcon
-                      aria-hidden
-                      className="text-muted-foreground size-3.5 shrink-0"
-                    />
-                    <span className="text-muted-foreground">
-                      {report(`metrics.${label}`)}:
-                    </span>
-                    <span className="text-foreground font-semibold tabular-nums">
-                      {number(propertyTotals[key], key)}
-                    </span>
-                  </div>
+                  <SeoTooltip key={key} content={ui(METRIC_TOOLTIP_KEY[key])}>
+                    <div
+                      data-testid={`seo-kpi-tile-${key}`}
+                      className="inline-flex items-center gap-1.5"
+                    >
+                      <MetricIcon
+                        aria-hidden
+                        className="text-muted-foreground size-3.5 shrink-0"
+                      />
+                      <span className="text-muted-foreground">
+                        {report(`metrics.${label}`)}:
+                      </span>
+                      <span className="text-foreground font-semibold tabular-nums">
+                        {number(propertyTotals[key], key)}
+                      </span>
+                    </div>
+                  </SeoTooltip>
                 );
               })}
             </div>
@@ -295,45 +292,20 @@ export function SeoPropertyPerformance({
     );
   }
   return (
-    <section
-      aria-labelledby={headingId}
-      lang="en"
-      className={dense ? "space-y-1.5" : "space-y-2"}
-    >
-      <h4
-        id={headingId}
-        className={
-          dense ? "text-muted-foreground text-xs font-medium" : "font-medium"
-        }
-      >
+    <section aria-labelledby={headingId} lang="en" className="space-y-2">
+      <h4 id={headingId} className="font-medium">
         {report("reportFiles.propertyPerformance")}
       </h4>
-      {compact ? null : (
-        <p className="text-muted-foreground">{period(evidence)}</p>
-      )}
-      <dl
-        className={
-          dense
-            ? "grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-4 lg:grid-cols-2"
-            : compact
-              ? "grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4"
-              : "grid grid-cols-2 gap-3"
-        }
-      >
+      <p className="text-muted-foreground">{period(evidence)}</p>
+      <dl className="grid grid-cols-2 gap-3">
         {auditMetrics.map(([key, label]) => (
           <div key={key}>
-            <dt
-              className={
-                dense
-                  ? "text-muted-foreground text-xs"
-                  : "text-muted-foreground"
-              }
-            >
-              {report(`metrics.${label}`)}
-            </dt>
-            <dd
-              className={`tabular-nums font-semibold ${dense ? "text-base" : compact ? "text-base sm:text-lg" : "text-lg"}`}
-            >
+            <SeoTooltip content={ui(METRIC_TOOLTIP_KEY[key])}>
+              <dt className="text-muted-foreground w-fit">
+                {report(`metrics.${label}`)}
+              </dt>
+            </SeoTooltip>
+            <dd className="tabular-nums font-semibold text-lg">
               {number(propertyTotals[key], key)}
             </dd>
           </div>

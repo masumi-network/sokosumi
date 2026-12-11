@@ -49,7 +49,7 @@ export function useSidebarEdgeWidthLifecycle(
         ?.closest('[data-slot="sidebar-wrapper"]')
         ?.removeAttribute("data-resizing");
     };
-  }, []);
+  }, [ref, restoreTimer]);
 
   return { width, setWidth };
 }

@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
-import { memo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -13,7 +13,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { useMermaidDiagramObjectUrl } from "@/hooks/effects/use-mermaid-diagram-object-url";
 import { useMermaidDiagramRender } from "@/hooks/effects/use-mermaid-diagram-render";
 
 import { mermaidSourceError } from "./mermaid-policy";
@@ -65,16 +64,16 @@ const MermaidDiagram = memo(function MermaidDiagram({
     dark,
   });
 
-  // Retain the last image until its replacement arrives, including when a
-  // streamed block briefly reopens. Never reuse an already revoked URL.
-  const objectUrl = useMermaidDiagramObjectUrl(result);
-
   const current =
     result?.source === source && result.dark === dark ? result : undefined;
-  const url =
-    complete && !error && current && objectUrl?.result === current
-      ? objectUrl.url
-      : undefined;
+  const svgDataUrl = useMemo(
+    () =>
+      current?.svg
+        ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(current.svg)}`
+        : undefined,
+    [current?.svg],
+  );
+  const url = complete && !error ? svgDataUrl : undefined;
   const status = !complete
     ? "waiting"
     : (error ?? (current?.failed ? "failed" : !url ? "loading" : null));

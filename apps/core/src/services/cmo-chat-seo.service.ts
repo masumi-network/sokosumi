@@ -1,8 +1,9 @@
+import type { Prisma } from "@sokosumi/database";
 import { z } from "zod";
 
 import { plainExcerpt } from "@/helpers/job-digest";
 import prisma from "@/lib/db/prisma";
-import type { CmoSeoSuggestion } from "@/schemas/cmo-seo.schema";
+import type { CmoChatSeoSuggestion } from "@/schemas/cmo.schema";
 import type { Cuso } from "@/services/cmo-cuso.service";
 import { toSuggestion } from "@/services/cmo-seo.service";
 import {
@@ -27,8 +28,8 @@ export interface CmoChatSeoWork {
   /** What it found, or why it could not finish. */
   text: string | null;
   readable: boolean;
-  /** seo_saved: the page changes and articles, as the SEO page shows them. */
-  suggestions?: CmoSeoSuggestion[];
+  /** seo_saved: compact summary of the page changes and articles saved to the SEO page. */
+  suggestions?: CmoChatSeoSuggestion[];
 }
 
 type Target = Pick<Cuso, "sokoBotId" | "projectId">;
@@ -114,9 +115,10 @@ function auditWork(audit: CmoSeoAuditRun): CmoChatSeoWork {
 export async function listCmoChatSeoWork(
   cuso: Target,
   now: Date = new Date(),
+  slim = false,
 ): Promise<CmoChatSeoWork[]> {
   const since = new Date(now.getTime() - SHOWN_DAYS * 24 * 60 * 60 * 1000);
-  const [calls, audits] = await Promise.all([
+  const [calls, audits, saved] = await Promise.all([
     prisma.sokoBotToolCall.findMany({
       where: {
         status: "COMPLETED",
@@ -128,6 +130,7 @@ export async function listCmoChatSeoWork(
       select: CALL_SELECT,
     }) as Promise<CheckCall[]>,
     listCmoSeoAuditRuns(cuso.projectId, since, now),
+    savedWork(cuso, since, slim),
   ]);
   const first = new Map<string, CheckCall>();
   for (const call of calls) {
@@ -158,11 +161,7 @@ export async function listCmoChatSeoWork(
       };
     }),
   );
-  return [
-    ...checks,
-    ...audits.map(auditWork),
-    ...(await savedWork(cuso, since)),
-  ];
+  return [...checks, ...audits.map(auditWork), ...saved];
 }
 
 const SAVED = "save_seo_suggestions";
@@ -175,7 +174,11 @@ const savedSchema = z.object({
  * one card where it was made: what it saved, as the SEO page shows it now.
  * What the owner skipped since drops out; a card with nothing left shows none.
  */
-async function savedWork(cuso: Target, since: Date): Promise<CmoChatSeoWork[]> {
+async function savedWork(
+  cuso: Target,
+  since: Date,
+  slim: boolean,
+): Promise<CmoChatSeoWork[]> {
   const calls = await prisma.sokoBotToolCall.findMany({
     where: {
       status: "COMPLETED",
@@ -188,15 +191,21 @@ async function savedWork(cuso: Target, since: Date): Promise<CmoChatSeoWork[]> {
   });
   const idsOf = (result: unknown) =>
     savedSchema.safeParse(result).data?.saved.map((item) => item.id) ?? [];
-  const rows = await prisma.projectSeoSuggestion.findMany({
-    where: {
-      id: { in: calls.flatMap((call) => idsOf(call.result)) },
-      projectId: cuso.projectId,
-      kind: { in: ["page_change", "article"] },
-      status: { not: "dismissed" },
-    },
-  });
-  const byId = new Map(rows.map((row) => [row.id, toSuggestion(row)]));
+  const allIds = [...new Set(calls.flatMap((call) => idsOf(call.result)))];
+  if (allIds.length === 0) return [];
+  const where = {
+    id: { in: allIds },
+    projectId: cuso.projectId,
+    kind: { in: ["page_change", "article"] },
+    status: { not: "dismissed" },
+  };
+  // Older CMO builds decode the full SEO suggestion, including its article.
+  const suggestions: CmoChatSeoSuggestion[] = slim
+    ? await compactSuggestions(where)
+    : (await prisma.projectSeoSuggestion.findMany({ where })).map(toSuggestion);
+  const byId = new Map(
+    suggestions.map((suggestion) => [suggestion.id, suggestion]),
+  );
   return calls.flatMap((call) => {
     const suggestions = idsOf(call.result).flatMap((id) => byId.get(id) ?? []);
     if (suggestions.length === 0) return [];
@@ -214,6 +223,44 @@ async function savedWork(cuso: Target, since: Date): Promise<CmoChatSeoWork[]> {
       },
     ];
   });
+}
+
+async function compactSuggestions(
+  where: Prisma.ProjectSeoSuggestionWhereInput,
+): Promise<CmoChatSeoSuggestion[]> {
+  const rows = await prisma.projectSeoSuggestion.findMany({
+    where,
+    select: {
+      id: true,
+      kind: true,
+      title: true,
+      keyword: true,
+      pageUrl: true,
+      why: true,
+      newText: true,
+      currentText: true,
+      element: true,
+      draft: true,
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    kind:
+      row.kind === "article" || row.kind === "landing_page"
+        ? row.kind
+        : "page_change",
+    title: row.title,
+    keyword: row.keyword,
+    pageUrl: row.pageUrl,
+    why: row.why,
+    newText: row.newText,
+    currentText: row.currentText,
+    element:
+      (["title", "description", "heading", "text"] as const).find(
+        (element) => element === row.element,
+      ) ?? null,
+    hasDraft: Boolean(row.draft),
+  }));
 }
 
 /** A finished position check's whole result; null for anything else. */

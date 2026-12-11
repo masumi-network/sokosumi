@@ -84,6 +84,7 @@ import {
   reportHeadlineChecks,
 } from "./eval-cmo-report-headline";
 import { startCusoRhythmTurn } from "./eval-cmo-rhythm";
+import { startCusoRoomMention } from "./eval-cmo-room-mention";
 import {
   commentChecks,
   pollCmoCase,
@@ -124,6 +125,7 @@ import {
 import {
   type EvalLaneRecord,
   resetEvalLaneForSokoBot,
+  seedEvalSlack,
   seedEvalXDms,
 } from "./eval-lanes.service";
 import { isSchedulesCase, prepareSchedulesCase } from "./eval-schedules";
@@ -292,6 +294,19 @@ export function versionLacksPlaybooks(
 }
 
 /** A case that reads a playbook the lane's Cuso version does not list. */
+/** A case that needs a skill the bot's version does not have. */
+async function lacksSkill(
+  scenario: SokoBotScenario,
+  sokoBotId: string,
+): Promise<boolean> {
+  if (!scenario.needsSkill) return false;
+  const bot = await prisma.sokoBot.findUniqueOrThrow({
+    where: { id: sokoBotId },
+    select: { versionId: true },
+  });
+  return !getSokoBotVersion(bot.versionId).skills.includes(scenario.needsSkill);
+}
+
 async function lacksPlaybooks(
   scenario: SokoBotScenario,
   sokoBotId: string,
@@ -347,6 +362,11 @@ async function startScenario(
     }
   }
   if (await botIsBusy(sokoBotId)) return { kind: "busy" };
+  if (await lacksSkill(scenario, sokoBotId))
+    return {
+      kind: "done",
+      outcome: skipped(`Needs a version with the ${scenario.needsSkill} skill`),
+    };
   if (await lacksPlaybooks(scenario, sokoBotId))
     return {
       kind: "done",
@@ -362,6 +382,7 @@ async function startScenario(
   if (bot === "soko-bot" && (context.firstOfSuite || scenario.setup))
     await resetEvalLaneForSokoBot(lane);
   if (scenario.setup?.xDms) await seedEvalXDms(lane, scenario.setup.xDms);
+  if (scenario.setup?.slack) await seedEvalSlack(lane, scenario.setup.slack);
   for (const schedule of scenario.setup?.schedules ?? [])
     await createSokoBotSchedule({
       network: "mainnet",
@@ -390,16 +411,22 @@ async function startScenario(
         ? await startFollowUp(scenario.trigger, lane, clientTurnId)
         : scenario.cusoRhythm
           ? await startCusoRhythmTurn(lane, scenario.cusoRhythm)
-          : (
-              await sokoBotControlPlane.startTurn({
-                network: "mainnet",
-                userId: lane.userId,
-                workspaceId: lane.workspaceId,
-                sokoBotId,
-                clientTurnId,
-                message: scenario.prompt,
+          : scenario.askedInRoomBy
+            ? await startCusoRoomMention(lane, {
+                asker: scenario.askedInRoomBy,
+                content: scenario.prompt,
+                clientMessageId: clientTurnId,
               })
-            ).turnId
+            : (
+                await sokoBotControlPlane.startTurn({
+                  network: "mainnet",
+                  userId: lane.userId,
+                  workspaceId: lane.workspaceId,
+                  sokoBotId,
+                  clientTurnId,
+                  message: scenario.prompt,
+                })
+              ).turnId
       : await startLabScenarioTurn(
           scenario,
           {

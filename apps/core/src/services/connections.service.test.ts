@@ -26,7 +26,7 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 vi.mock("@/services/soko-bot-integration-list.service", () => ({
-  listSokoBotIntegrations: m.bot,
+  listOptionalSokoBotIntegrations: m.bot,
 }));
 vi.mock("@/services/soko-bot-integrations.service", () => ({
   listSokoBotIntegrationCatalog: m.catalog,
@@ -321,5 +321,68 @@ describe("listConnections", () => {
       ["linkedin", "Ada"],
       ["ga4", "Ada"],
     ]);
+  });
+
+  it("returns social, SEO, catalog and disconnected mail/calendar rows without a personal bot", async () => {
+    m.bot.mockResolvedValue({
+      configured: true,
+      integrations: [
+        {
+          provider: "gmail",
+          name: "Gmail",
+          logoUrl: null,
+          status: "DISCONNECTED",
+          connectedAt: null,
+        },
+        {
+          provider: "googlecalendar",
+          name: "Google Calendar",
+          logoUrl: null,
+          status: "DISCONNECTED",
+          connectedAt: null,
+        },
+        {
+          provider: "outlook",
+          name: "Outlook",
+          logoUrl: null,
+          status: "DISCONNECTED",
+          connectedAt: null,
+        },
+      ],
+    });
+    m.bots.mockResolvedValue([
+      {
+        id: "bot-2",
+        name: "Launcher",
+        avatarImageUrl: null,
+        avatarSeed: null,
+        userId: null,
+        projectId: "p1",
+      },
+    ]);
+
+    const { configured, connections } = await listConnections("u1", "w1");
+
+    expect(configured).toBe(true);
+    expect(find(connections, "gmail")).toMatchObject({
+      status: "not_connected",
+      category: "calendar-mail",
+      accounts: [],
+      bots: [],
+    });
+    expect(find(connections, "notion")).toMatchObject({
+      status: "not_connected",
+      category: "productivity",
+    });
+    expect(find(connections, "x")).toMatchObject({
+      status: "connected",
+    });
+    expect(
+      find(connections, "x")?.accounts[0]?.bots.map((b) => b.name),
+    ).toEqual(["Launcher"]);
+    expect(find(connections, "search_console")).toMatchObject({
+      status: "connected",
+      accountLabel: "a@b.co",
+    });
   });
 });

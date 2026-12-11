@@ -1,4 +1,5 @@
 import { stripeClient } from "@/clients/stripe.client";
+import { isStripeResourceMissing } from "@/helpers/stripe-error";
 import prisma from "@/lib/db/prisma";
 import { createCoreLogger } from "@/lib/evlog";
 import { captureExternalServiceError } from "@/lib/external-service-errors";
@@ -16,15 +17,6 @@ interface DeleteStripeCustomerBestEffortInput {
   stripeCustomerId: string | null | undefined;
   ownerType: "user" | "organization";
   ownerId: string;
-}
-
-function isStripeResourceMissing(error: unknown): boolean {
-  return (
-    error !== null &&
-    typeof error === "object" &&
-    "code" in error &&
-    (error as { code: unknown }).code === "resource_missing"
-  );
 }
 
 /**

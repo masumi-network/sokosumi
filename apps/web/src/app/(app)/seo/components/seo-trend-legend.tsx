@@ -1,5 +1,6 @@
 "use client";
 
+import type { GoogleEvent } from "@sokosumi/utils";
 import { Info, type LucideIcon } from "lucide-react";
 import {
   Popover,
@@ -15,16 +16,131 @@ import {
   UPDATE_SWATCH_CLASS,
 } from "./seo-trend-plot";
 
-/** Horizontal threshold (%) past which a floating update pill anchors to the right edge of its band. */
-const UPDATE_PILL_ALIGN_RIGHT_PCT = 55;
+/** Minimum plot width (px) before placing update chips inline under their timeline positions. */
+const MIN_INLINE_TRACK_WIDTH = 320;
+/** Minimum horizontal gap (px) between adjacent inline timeline chips. */
+const INLINE_CHIP_GAP_PX = 8;
+/** Conservative width estimate per character at text-2xs plus dot and padding so inline chips never overlap. */
+const INLINE_CHAR_WIDTH_PX = 6.8;
+const INLINE_CHIP_CHROME_PX = 22;
+/** Minimum horizontal span (px) before rendering separate start and end date bounds on the X-axis. */
+const BOUND_PAIR_MIN_GAP_PX = 92;
+/** Fallback px-per-percent ratio when the X-axis width is not yet measured (e.g. JSDOM/SSR). */
+const FALLBACK_PX_PER_PCT = 6;
+/** Edge percentages below/above which a collapsed or start bound snaps left/right so it never clips. */
+const BOUND_EDGE_LEFT_PCT = 15;
+const BOUND_EDGE_RIGHT_PCT = 85;
+const START_BOUND_RIGHT_ALIGN_PCT = 82;
+/** Minimum separation (px, or % fallback) between a dynamic update bound and a static X-axis tick. */
+const STATIC_TICK_MIN_GAP_PX = 60;
+const STATIC_TICK_MIN_GAP_FALLBACK_PCT = 12;
+
+export interface SeoTrendAxisBound {
+  x: number;
+  text: string;
+  align: "left" | "right" | "center";
+}
+
+/**
+ * Computes active Google update boundary labels for the X-axis (`Sep 24` / `Oct 8`, or collapsed `Sep 24–Oct 8`
+ * on narrow tracks) plus the static-tick separation threshold so colliding static ticks hide cleanly.
+ */
+export function buildUpdateAxisBounds(
+  update: SeoTrendLegendUpdate | null,
+  bounds: { left: number; right: number } | null,
+  axisWidth: number,
+  formatDay: (date: string) => string,
+): { labels: SeoTrendAxisBound[]; minStaticSeparationPct: number } {
+  const minStaticSeparationPct =
+    axisWidth > 0
+      ? (STATIC_TICK_MIN_GAP_PX / axisWidth) * 100
+      : STATIC_TICK_MIN_GAP_FALLBACK_PCT;
+  if (!update || !bounds) {
+    return { labels: [], minStaticSeparationPct };
+  }
+  const labels: SeoTrendAxisBound[] = [];
+  const showStart = !update.clippedStart;
+  const showEnd =
+    !update.clippedEnd && Boolean(update.last && update.last !== update.first);
+  const gapPx =
+    axisWidth > 0
+      ? ((bounds.right - bounds.left) / 100) * axisWidth
+      : (bounds.right - bounds.left) * FALLBACK_PX_PER_PCT;
+
+  if (showStart && showEnd && gapPx < BOUND_PAIR_MIN_GAP_PX) {
+    const center = (bounds.left + bounds.right) / 2;
+    labels.push({
+      x:
+        center < BOUND_EDGE_LEFT_PCT
+          ? bounds.left
+          : center > BOUND_EDGE_RIGHT_PCT
+            ? bounds.right
+            : center,
+      text: `${formatDay(update.first)}–${formatDay(update.last as string)}`,
+      align:
+        center < BOUND_EDGE_LEFT_PCT
+          ? "left"
+          : center > BOUND_EDGE_RIGHT_PCT
+            ? "right"
+            : "center",
+    });
+  } else {
+    if (showStart) {
+      labels.push({
+        x: bounds.left,
+        text: formatDay(update.first),
+        align: bounds.left > START_BOUND_RIGHT_ALIGN_PCT ? "right" : "left",
+      });
+    }
+    if (showEnd && update.last) {
+      labels.push({
+        x: bounds.right,
+        text: formatDay(update.last),
+        align: bounds.right > 50 || showStart ? "right" : "left",
+      });
+    }
+  }
+  return { labels, minStaticSeparationPct };
+}
 
 export interface SeoTrendLegendUpdate {
   name: string;
+  kind?: GoogleEvent["kind"];
   first: string;
   last?: string | null;
   open: boolean;
+  clippedStart?: boolean;
+  clippedEnd?: boolean;
   x: number;
   width: number;
+  startX?: number;
+  endX?: number;
+}
+
+/**
+ * Computes non-overlapping left offsets (in px) for update chips directly under the chart timeline.
+ * Returns `null` when the plot is too narrow or any two chips would collide, signalling a wrapped fallback row.
+ */
+export function layoutUpdateTimelineChips(
+  items: readonly { id: string; anchorPct: number; label: string }[],
+  trackWidth: number,
+): { id: string; left: number }[] | null {
+  if (!items.length || trackWidth < MIN_INLINE_TRACK_WIDTH) return null;
+  const placed: { id: string; left: number; right: number }[] = [];
+  for (const item of items) {
+    const width = Math.ceil(
+      item.label.length * INLINE_CHAR_WIDTH_PX + INLINE_CHIP_CHROME_PX,
+    );
+    if (width > trackWidth) return null;
+    const ideal = (item.anchorPct / 100) * trackWidth;
+    const left = Math.min(Math.max(0, ideal), trackWidth - width);
+    const prev = placed.at(-1);
+    if (prev && left < prev.right + INLINE_CHIP_GAP_PX) {
+      return null;
+    }
+    placed.push({ id: item.id, left, right: left + width });
+  }
+  return placed.map(({ id, left }) => ({ id, left }));
 }
 
 export interface SeoTrendLegendPending {
@@ -277,130 +393,186 @@ export function SeoTrendLegend({
 }
 
 /**
- * Interactive Google update pills placed directly underneath the chart timeline:
- * aligned toward each update's side of the timeline via pure flex layout so pills
- * naturally wrap without overlapping or clipping at any viewport width or font size.
+ * Subtle, low-emphasis Google ranking change markers placed directly underneath the chart timeline.
+ * When the plot has enough horizontal room, each short label aligns directly beneath its start mark;
+ * otherwise the row wraps cleanly. Hovering or clicking reveals the exact region on the chart and opens
+ * a concise popover with the official update name, date bounds, and plain-English meaning.
  */
 export function SeoTrendUpdateTimelineRow({
   updates,
   updateColors,
   activeUpdate,
   pinnedUpdate,
+  trackWidth,
+  hasMarkers = false,
   onHoverUpdate,
   onLeaveUpdate,
   onTogglePinUpdate,
-  updateLabel,
+  onDismissUpdate,
+  shortLabel,
+  dateRange,
+  explainUpdate,
+  clippedStartNote,
+  anchorPctOf,
 }: {
   updates: readonly SeoTrendLegendUpdate[];
   updateColors: readonly SeoTrendUpdateColor[];
   activeUpdate: string | null;
   pinnedUpdate: string | null;
+  trackWidth: number;
+  hasMarkers?: boolean;
   onHoverUpdate: (name: string) => void;
   onLeaveUpdate: (name: string) => void;
   onTogglePinUpdate: (name: string) => void;
-  updateLabel: (update: SeoTrendLegendUpdate) => string;
+  onDismissUpdate: (name: string) => void;
+  shortLabel: (update: SeoTrendLegendUpdate) => string;
+  dateRange: (update: SeoTrendLegendUpdate) => string;
+  explainUpdate: (update: SeoTrendLegendUpdate) => string;
+  clippedStartNote: string;
+  anchorPctOf: (update: SeoTrendLegendUpdate) => number;
 }) {
   if (!updates.length) return null;
 
-  const justifyClass =
-    updates.length === 2 &&
-    updates[0].x < UPDATE_PILL_ALIGN_RIGHT_PCT &&
-    updates[1].x >= UPDATE_PILL_ALIGN_RIGHT_PCT
-      ? "sm:justify-between"
-      : updates.length === 1 && updates[0].x >= UPDATE_PILL_ALIGN_RIGHT_PCT
-        ? "sm:justify-end"
-        : "justify-start";
+  const isUpdateMarkTarget = (target: EventTarget | null) =>
+    target instanceof Element &&
+    Boolean(target.closest('[data-testid="seo-trend-update-mark"]'));
+
+  const inlinePositions = layoutUpdateTimelineChips(
+    updates.map((update) => ({
+      id: update.name,
+      anchorPct: anchorPctOf(update),
+      label: shortLabel(update),
+    })),
+    trackWidth,
+  );
+  const inline = inlinePositions !== null;
 
   return (
     <ul
+      data-testid="seo-trend-update-row"
+      data-layout={inline ? "inline" : "wrap"}
       className={cn(
-        "flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:ps-11",
-        justifyClass,
+        inline
+          ? "relative h-5 min-w-0"
+          : "flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1",
       )}
     >
       {updates.map((update, index) => {
-        const label = updateLabel(update);
+        const label = shortLabel(update);
+        const dates = dateRange(update);
         const highlighted = activeUpdate === update.name;
         const pinned = pinnedUpdate === update.name;
         const swatchClass =
           UPDATE_SWATCH_CLASS[updateColors[index] ?? "chart-2"];
+        const inlineLeft = inlinePositions?.[index]?.left;
+        const alignedUnderDot =
+          inline &&
+          !update.clippedStart &&
+          inlineLeft !== undefined &&
+          Math.abs(inlineLeft - (anchorPctOf(update) / 100) * trackWidth) < 8;
         return (
-          <li key={update.name} className="min-w-0 max-w-full">
-            <button
-              type="button"
-              aria-pressed={pinned}
-              data-testid="seo-trend-update-toggle"
-              data-highlighted={highlighted ? "true" : undefined}
-              className={cn(
-                "focus-visible:ring-ring inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-0.5 text-left text-xs transition-colors outline-none focus-visible:ring-2 sm:rounded-full",
-                highlighted
-                  ? "bg-senary border-control-border text-foreground font-medium"
-                  : "border-border bg-background text-muted-foreground hover:border-control-border hover:text-foreground",
-              )}
-              onMouseEnter={() => onHoverUpdate(update.name)}
-              onMouseLeave={() => onLeaveUpdate(update.name)}
-              onFocus={() => onHoverUpdate(update.name)}
-              onBlur={() => onLeaveUpdate(update.name)}
-              onClick={() => onTogglePinUpdate(update.name)}
+          <li
+            key={update.name}
+            className={cn(inline ? "absolute top-0" : "min-w-0 max-w-full")}
+            style={inline ? { left: inlineLeft } : undefined}
+          >
+            <Popover
+              open={highlighted}
+              onOpenChange={(nextOpen) => {
+                if (!nextOpen) onDismissUpdate(update.name);
+              }}
             >
-              <span
-                aria-hidden
-                className={cn(
-                  "size-2 shrink-0 rounded-full",
-                  swatchClass,
-                  highlighted && "ring-foreground ring-1 ring-offset-1",
-                )}
-              />
-              <span className="min-w-0">{label}</span>
-            </button>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  aria-pressed={pinned}
+                  aria-label={`${label}: ${update.name} (${dates})`}
+                  data-testid="seo-trend-update-toggle"
+                  data-highlighted={highlighted ? "true" : undefined}
+                  className={cn(
+                    "focus-visible:ring-ring text-2xs relative inline-flex max-w-full cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left leading-tight whitespace-nowrap transition-colors outline-none focus-visible:ring-2",
+                    alignedUnderDot &&
+                      (hasMarkers
+                        ? "before:absolute before:-top-16 before:right-0 before:-left-2.5 before:h-16"
+                        : "before:absolute before:-top-10 before:right-0 before:-left-2.5 before:h-10"),
+                    highlighted
+                      ? "bg-accent text-foreground font-medium"
+                      : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                  )}
+                  onMouseEnter={() => onHoverUpdate(update.name)}
+                  onMouseLeave={() => onLeaveUpdate(update.name)}
+                  onFocus={() => onHoverUpdate(update.name)}
+                  onBlur={() => onLeaveUpdate(update.name)}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    onTogglePinUpdate(update.name);
+                  }}
+                >
+                  {alignedUnderDot ? null : (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "size-1.5 shrink-0 rounded-full transition-opacity",
+                        swatchClass,
+                        highlighted ? "opacity-100" : "opacity-70",
+                      )}
+                    />
+                  )}
+                  <span className="truncate">{label}</span>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                side="bottom"
+                align="start"
+                sideOffset={6}
+                collisionPadding={12}
+                data-testid="seo-trend-update-details"
+                onOpenAutoFocus={(event) => event.preventDefault()}
+                onCloseAutoFocus={(event) => event.preventDefault()}
+                onPointerDownOutside={(event) => {
+                  if (isUpdateMarkTarget(event.target)) event.preventDefault();
+                }}
+                onInteractOutside={(event) => {
+                  if (isUpdateMarkTarget(event.target)) event.preventDefault();
+                }}
+                onFocusOutside={(event) => {
+                  if (isUpdateMarkTarget(event.target)) event.preventDefault();
+                }}
+                onMouseEnter={() => onHoverUpdate(update.name)}
+                onMouseLeave={() => onLeaveUpdate(update.name)}
+                className="w-72 max-w-[calc(100vw-2rem)] space-y-1.5 p-3 text-xs"
+              >
+                <div className="flex items-start gap-2">
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "mt-1 size-2 shrink-0 rounded-full",
+                      swatchClass,
+                    )}
+                  />
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-foreground font-semibold leading-snug">
+                      {update.name}
+                    </p>
+                    <p className="text-muted-foreground tabular-nums">
+                      {dates}
+                    </p>
+                  </div>
+                </div>
+                <p className="text-muted-foreground leading-relaxed">
+                  {explainUpdate(update)}
+                </p>
+                {update.clippedStart ? (
+                  <p className="text-muted-foreground text-2xs">
+                    {clippedStartNote}
+                  </p>
+                ) : null}
+              </PopoverContent>
+            </Popover>
           </li>
         );
       })}
     </ul>
-  );
-}
-
-/** Floating opaque pill shown inside the plot over the currently highlighted Google update band. */
-export function SeoTrendUpdatePill({
-  updates,
-  updateColors,
-  activeUpdate,
-}: {
-  updates: readonly Pick<SeoTrendLegendUpdate, "name" | "x" | "width">[];
-  updateColors?: readonly SeoTrendUpdateColor[];
-  activeUpdate: string | null;
-}) {
-  if (!activeUpdate) return null;
-  return (
-    <>
-      {updates.map((update, index) => {
-        if (update.name !== activeUpdate) return null;
-        const alignRight = update.x > UPDATE_PILL_ALIGN_RIGHT_PCT;
-        const rightPct = Math.max(0, 100 - (update.x + update.width));
-        const leftPct = Math.max(0, update.x);
-        const swatchClass =
-          UPDATE_SWATCH_CLASS[updateColors?.[index] ?? "chart-2"];
-        return (
-          <span
-            key={`band-pill:${update.name}`}
-            aria-hidden
-            data-testid="seo-trend-update-pill"
-            className="bg-popover border-control-border text-foreground text-2xs pointer-events-none absolute top-2 inline-flex items-center gap-1.5 truncate rounded-full border px-2 py-0.5 font-medium shadow-xs"
-            style={
-              alignRight
-                ? { right: `${rightPct}%`, maxWidth: `${100 - rightPct}%` }
-                : { left: `${leftPct}%`, maxWidth: `${100 - leftPct}%` }
-            }
-          >
-            <span
-              aria-hidden
-              className={cn("size-1.5 shrink-0 rounded-full", swatchClass)}
-            />
-            <span className="truncate">{update.name}</span>
-          </span>
-        );
-      })}
-    </>
   );
 }
 

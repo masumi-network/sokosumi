@@ -1,5 +1,6 @@
 import type {
   CmoCalendarEntry,
+  CmoPostAngle,
   MarketingStrategyPlan,
 } from "@sokosumi/soko-bot";
 import {
@@ -36,10 +37,250 @@ export interface CmoMonthSlot {
   pillar: string;
   approach: Approach;
   stage: Stage;
+  /** Editorial framing angle assigned deterministically per slot. */
+  angle?: CmoPostAngle;
+  /** Live Trend Radar format mechanic bound when `angle` is `trend_adapted`. */
+  trendFormat?: string;
   /** Campaign id from `plan.campaigns` when this slot falls in its window. */
   campaignId?: string;
+  /** Structured research item id (e.g. "i42") when the seed rests on Industry Research. */
+  seedId?: string;
   /** What the post builds on: a research item or a Brand Brain fact. */
   seed?: string;
+}
+
+/** One live Trend Radar format winning on a platform, dynamically bound to `trend_adapted` slots. */
+export interface CmoTrendSlotFormat {
+  platform: string;
+  label: string;
+}
+
+/** Minimal Brand Brain voice shape used to scale editorial angles safely to brand tone. */
+export interface CmoVoiceProfileInput {
+  tone?: string | null;
+  style?: string | null;
+  personality?: string | null;
+  dont?: readonly string[] | null;
+}
+
+export type CmoVoiceProfile = "formal" | "bold" | "balanced";
+
+const FORMAL_VOICE_RE =
+  /\b(formal|conservative|institutional|clinical|legal|medical|regulatory|regulated|sober|reserved|academic|enterprise-serious)\b/i;
+const FORMAL_DONT_RE =
+  /\b(memes?|slang|jokes?|sarcas(?:m|tic)|irreveren(?:t|ce)|edgy|snark)\b/i;
+const BOLD_VOICE_RE =
+  /\b(bold|playful|witty|irreverent|opinionated|sharp|punchy|contrarian|founder-led|candid|spicy|humorous|direct|casual|conversational|unfiltered)\b/i;
+
+/** Classifies a Brand Brain's voice into formal, bold, or balanced for angle weighting. */
+export function classifyCmoVoiceProfile(
+  voice: CmoVoiceProfileInput | null | undefined,
+): CmoVoiceProfile {
+  if (!voice) return "balanced";
+  const positive = [voice.tone, voice.style, voice.personality]
+    .filter((part): part is string => Boolean(part?.trim()))
+    .join(" ");
+  const donts = (voice.dont ?? []).join(" ");
+  if (FORMAL_VOICE_RE.test(positive) || FORMAL_DONT_RE.test(donts)) {
+    return "formal";
+  }
+  if (BOLD_VOICE_RE.test(positive)) {
+    return "bold";
+  }
+  return "balanced";
+}
+
+const FAST_SOCIAL_CHANNELS = new Set(["x", "tiktok", "instagram"]);
+const TREND_ADAPTED_SHARE = 0.18;
+
+type TimelessAngle = Exclude<CmoPostAngle, "trend_adapted">;
+
+function angleWeightsFor(
+  approach: Approach,
+  channel: string,
+  voiceProfile: CmoVoiceProfile,
+): Record<string, number> {
+  const net = channel.toLowerCase();
+  if (approach === "promotional") {
+    return { walkthrough: 45, receipt: 30, founder_pov: 25 };
+  }
+  if (approach === "social-proof") {
+    return { receipt: 45, founder_pov: 35, teardown: 20 };
+  }
+  if (approach === "product-led") {
+    return { walkthrough: 35, teardown: 30, receipt: 20, founder_pov: 15 };
+  }
+  if (
+    approach === "entertainment" ||
+    approach === "community-led" ||
+    approach === "people-led"
+  ) {
+    if (voiceProfile === "formal") {
+      return { founder_pov: 40, contrarian: 25, myth_buster: 20, receipt: 15 };
+    }
+    if (approach === "entertainment") {
+      return voiceProfile === "bold"
+        ? {
+            industry_humor: 45,
+            relatable_hook: 25,
+            contrarian: 15,
+            founder_pov: 15,
+          }
+        : {
+            industry_humor: 35,
+            relatable_hook: 25,
+            founder_pov: 20,
+            contrarian: 20,
+          };
+    }
+    if (voiceProfile === "bold") {
+      return {
+        relatable_hook: 25,
+        industry_humor: 20,
+        contrarian: 20,
+        founder_pov: 20,
+        myth_buster: 15,
+      };
+    }
+    return {
+      founder_pov: 25,
+      relatable_hook: 25,
+      industry_humor: 15,
+      contrarian: 20,
+      myth_buster: 15,
+    };
+  }
+  if (net === "newsletter") {
+    return { founder_pov: 30, teardown: 30, receipt: 20, contrarian: 20 };
+  }
+  if (FAST_SOCIAL_CHANNELS.has(net)) {
+    if (voiceProfile === "formal") {
+      return {
+        teardown: 30,
+        receipt: 25,
+        myth_buster: 20,
+        contrarian: 15,
+        founder_pov: 10,
+      };
+    }
+    if (voiceProfile === "bold") {
+      return {
+        contrarian: 19,
+        industry_humor: 18,
+        relatable_hook: 16,
+        teardown: 16,
+        myth_buster: 13,
+        receipt: 9,
+        founder_pov: 9,
+      };
+    }
+    return {
+      teardown: 19,
+      contrarian: 17,
+      myth_buster: 15,
+      industry_humor: 14,
+      receipt: 13,
+      founder_pov: 12,
+      relatable_hook: 10,
+    };
+  }
+  // LinkedIn, YouTube, Facebook
+  if (voiceProfile === "formal") {
+    return {
+      teardown: 32,
+      receipt: 26,
+      founder_pov: 20,
+      myth_buster: 12,
+      contrarian: 10,
+    };
+  }
+  if (voiceProfile === "bold") {
+    return {
+      contrarian: 21,
+      founder_pov: 20,
+      teardown: 19,
+      industry_humor: 15,
+      receipt: 12,
+      myth_buster: 7,
+      relatable_hook: 6,
+    };
+  }
+  return {
+    teardown: 23,
+    founder_pov: 19,
+    receipt: 15,
+    contrarian: 13,
+    industry_humor: 12,
+    myth_buster: 10,
+    relatable_hook: 8,
+  };
+}
+
+/**
+ * Deterministically binds ~18% of eligible slots on platforms with live Trend
+ * Radar patterns to `angle: "trend_adapted"` + the live format mechanic, spaced
+ * evenly across the month and rotating through distinct patterns.
+ */
+function applyLiveTrendAngles(
+  slots: CmoMonthSlot[],
+  trendFormats: readonly CmoTrendSlotFormat[],
+): CmoMonthSlot[] {
+  if (trendFormats.length === 0) return slots;
+  const byPlatform = new Map<string, string[]>();
+  for (const item of trendFormats) {
+    const platform = item.platform.trim().toLowerCase();
+    const label = item.label.trim().slice(0, 160);
+    if (!platform || !label) continue;
+    const list = byPlatform.get(platform) ?? [];
+    if (!list.includes(label)) list.push(label);
+    byPlatform.set(platform, list);
+  }
+  if (byPlatform.size === 0) return slots;
+
+  const byNetwork = new Map<string, number[]>();
+  slots.forEach((slot, idx) => {
+    const net = slot.channel.toLowerCase();
+    const list = byNetwork.get(net) ?? [];
+    list.push(idx);
+    byNetwork.set(net, list);
+  });
+
+  const formatTurn = new Map<string, number>();
+  for (const indices of byNetwork.values()) {
+    const eligible = indices.filter((idx) => {
+      const slot = slots[idx]!;
+      if (slot.approach === "promotional" || slot.approach === "social-proof") {
+        return false;
+      }
+      return cmoSlotNetworks(slot).some((net) =>
+        byPlatform.has(net.toLowerCase()),
+      );
+    });
+    if (eligible.length === 0) continue;
+    const count = Math.max(
+      1,
+      Math.round(eligible.length * TREND_ADAPTED_SHARE),
+    );
+    for (let turn = 0; turn < count; turn++) {
+      const pickPos = Math.floor(((turn + 0.5) * eligible.length) / count);
+      const slotIdx = eligible[pickPos]!;
+      const slot = slots[slotIdx]!;
+      const matchedPlatform = cmoSlotNetworks(slot)
+        .map((net) => net.toLowerCase())
+        .find((net) => byPlatform.has(net));
+      if (!matchedPlatform) continue;
+      const pool = byPlatform.get(matchedPlatform)!;
+      const cursor = formatTurn.get(matchedPlatform) ?? 0;
+      const chosen = pool[cursor % pool.length]!;
+      formatTurn.set(matchedPlatform, cursor + 1);
+      slots[slotIdx] = {
+        ...slot,
+        angle: "trend_adapted",
+        trendFormat: chosen,
+      };
+    }
+  }
+  return slots;
 }
 
 /** One distinct industry angle from the deep research pool, ready to spread across the month. */
@@ -139,7 +380,7 @@ export function createCmoIndustrySeedDistributor(
   start: string,
   existing: readonly Pick<
     CmoCalendarEntry,
-    "channel" | "date" | "brief" | "status"
+    "channel" | "date" | "brief" | "sourceIds" | "status"
   >[] = [],
 ) {
   const indexed = pool.map((item, order) => ({
@@ -190,10 +431,17 @@ export function createCmoIndustrySeedDistributor(
 
   for (const entry of existing) {
     if (entry.status === "skipped") continue;
-    const id = cmoSeedItemId(entry.brief);
-    if (!id) continue;
-    const match = indexed.find((candidate) => candidate.item.id === id);
-    record(entry.channel, entry.date, id, match?.item.bucket, match?.tokens);
+    const ids =
+      entry.sourceIds && entry.sourceIds.length > 0
+        ? entry.sourceIds
+        : (() => {
+            const cited = cmoSeedItemId(entry.brief);
+            return cited ? [cited] : [];
+          })();
+    for (const id of ids) {
+      const match = indexed.find((candidate) => candidate.item.id === id);
+      record(entry.channel, entry.date, id, match?.item.bucket, match?.tokens);
+    }
   }
 
   return {
@@ -1310,6 +1558,10 @@ export function cmoPlanMonthSlots(input: {
   industryPool?: readonly CmoIndustryAngleSeed[];
   /** Proof for social-proof posts, in turn. */
   proof?: readonly string[];
+  /** Brand Brain voice profile used to weight editorial angles safely to brand tone. */
+  voice?: CmoVoiceProfileInput | null;
+  /** Live Trend Radar winning formats dynamically bound to ~18% of eligible slots. */
+  trendFormats?: readonly CmoTrendSlotFormat[];
 }): CmoMonthSlot[] {
   const { plan } = input;
   const live = plan.calendar.filter((entry) => entry.status !== "skipped");
@@ -1388,6 +1640,7 @@ export function cmoPlanMonthSlots(input: {
     input.industryPool && input.industryPool.length > 0
       ? createCmoIndustrySeedDistributor(input.industryPool, input.start, live)
       : null;
+  const voiceProfile = classifyCmoVoiceProfile(input.voice);
   let proofTurn = 0;
   for (const [network, own] of byNetwork) {
     const ordered = own.toSorted(
@@ -1417,12 +1670,14 @@ export function cmoPlanMonthSlots(input: {
         counted(already, (entry) => entry.approach),
       ),
     ) as Approach[];
-    // Each approach's steps spread on their own, so the month keeps them.
+    // Each approach's steps and editorial angles spread on their own, so every
+    // network keeps a natural rhythm across contrarian, teardown, receipt, etc.
     const stageTurns = new Map<Approach, Stage[]>();
+    const angleTurns = new Map<Approach, TimelessAngle[]>();
     const approachCount = new Map<Approach, number>();
     for (const approach of approaches)
       approachCount.set(approach, (approachCount.get(approach) ?? 0) + 1);
-    for (const [approach, count] of approachCount)
+    for (const [approach, count] of approachCount) {
       stageTurns.set(
         approach,
         cmoSpread(
@@ -1434,27 +1689,44 @@ export function cmoPlanMonthSlots(input: {
           ),
         ) as Stage[],
       );
+      angleTurns.set(
+        approach,
+        cmoSpread(
+          cmoQuota(
+            new Map(
+              Object.entries(angleWeightsFor(approach, network, voiceProfile)),
+            ),
+            count,
+          ),
+        ) as TimelessAngle[],
+      );
+    }
     ordered.forEach((position, index) => {
       const approach = approaches[index] ?? mix[0]!.approach;
       const stage = stageTurns.get(approach)?.shift() ?? "awareness";
+      const angle: CmoPostAngle =
+        angleTurns.get(approach)?.shift() ?? "teardown";
       const pillar = pillars[index] ?? plan.pillars[0]?.name ?? "";
       const pillarSeeds = input.seeds?.get(pillar) ?? [];
       let seed: string | undefined;
+      let seedId: string | undefined;
       if (approach === "social-proof" && input.proof?.length) {
         seed = input.proof[proofTurn % input.proof.length];
         proofTurn += 1;
       } else if (industryDistributor) {
         if (CMO_INDUSTRY_APPROACHES.has(approach)) {
-          seed =
-            industryDistributor.pick({
-              channel: network,
-              date: position.date,
-              pillar,
-            })?.seed ?? undefined;
+          const picked = industryDistributor.pick({
+            channel: network,
+            date: position.date,
+            pillar,
+          });
+          seed = picked?.seed ?? undefined;
+          seedId = picked?.id ?? undefined;
         }
       } else if (pillarSeeds.length > 0) {
         const turn = seedTurn.get(pillar) ?? 0;
         seed = pillarSeeds[turn % pillarSeeds.length];
+        seedId = cmoSeedItemId(seed) ?? undefined;
         seedTurn.set(pillar, turn + 1);
       }
       const campaignId = campaignFor(position);
@@ -1464,12 +1736,17 @@ export function cmoPlanMonthSlots(input: {
         pillar,
         approach,
         stage,
+        angle,
         ...(campaignId ? { campaignId } : {}),
+        ...(seedId ? { seedId } : {}),
         ...(seed ? { seed } : {}),
       });
     });
   }
-  return withEveryStage(slots);
+  const staged = withEveryStage(slots);
+  return input.trendFormats && input.trendFormats.length > 0
+    ? applyLiveTrendAngles(staged, input.trendFormats)
+    : staged;
 }
 
 /**

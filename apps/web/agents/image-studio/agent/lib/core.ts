@@ -531,6 +531,7 @@ export async function listVersions(identity: AgentIdentity): Promise<{
 export async function startGeneration(
   identity: AgentIdentity,
   input: {
+    qaBrief?: string;
     prompt: string;
     parentAssetId: string | null;
     referenceAssetIds: string[];

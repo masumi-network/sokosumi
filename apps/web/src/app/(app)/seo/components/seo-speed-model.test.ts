@@ -353,18 +353,10 @@ it("names no share of page loads when Google gave no device mix", () => {
   ).toBe("unknown");
 });
 
-it("sorts measured pages before unmeasured pages, classifies speed pace tiers, and detects template-covered rows", () => {
+it("sorts measured pages before unmeasured pages, keeps the slowest load, and detects template-covered rows", () => {
   expect(
     seoPageVerdict([seoTestSpeedDevice({ lab: lab({ lcp: 950, cls: 0.01 }) })]),
-  ).toMatchObject({ verdict: "pass", pace: "very_fast", worstLcp: 950 });
-  expect(
-    seoPageVerdict([seoTestSpeedDevice({ lab: lab({ lcp: 1700, cls: 0 }) })]),
-  ).toMatchObject({ verdict: "pass", pace: "fast", worstLcp: 1700 });
-  expect(
-    seoPageVerdict([
-      seoTestSpeedDevice({ lab: lab({ lcp: 2100, cls: 0.02 }) }),
-    ]),
-  ).toMatchObject({ verdict: "pass", pace: "good", worstLcp: 2100 });
+  ).toMatchObject({ verdict: "pass", worstLcp: 950 });
 
   const rows = seoSiteSpeedRows({
     dropped: 0,

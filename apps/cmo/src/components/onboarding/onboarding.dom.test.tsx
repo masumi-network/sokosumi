@@ -2,7 +2,7 @@
 
 import type { CmoOverview } from "@sokosumi/core-client";
 import { MotionGlobalConfig } from "motion/react";
-import { act } from "react";
+import { Activity, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -96,6 +96,57 @@ function fillSilently(input: HTMLInputElement | null, value: string) {
 }
 
 const noop = async () => {};
+
+it("throttles polling in a hidden tab and restarts the interval after Activity reveal", async () => {
+  vi.useFakeTimers();
+  const visibility = vi.spyOn(document, "visibilityState", "get");
+  visibility.mockReturnValue("visible");
+  try {
+    const loadState = vi.fn(async () => ({ overview: null, messages: [] }));
+    const actions = actionsFor({ loadState });
+    const overview = asking();
+    const renderFlow = (mode: "visible" | "hidden") =>
+      act(async () =>
+        root.render(
+          <Activity mode={mode}>
+            <OnboardingFlow
+              overview={overview}
+              messages={[]}
+              actions={actions}
+            />
+          </Activity>,
+        ),
+      );
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+
+    await renderFlow("visible");
+    await advance(2_500);
+    expect(loadState).toHaveBeenCalledTimes(1);
+    visibility.mockReturnValue("hidden");
+    await advance(17_500);
+    expect(loadState).toHaveBeenCalledTimes(1);
+    await advance(2_500);
+    expect(loadState).toHaveBeenCalledTimes(2);
+
+    await renderFlow("hidden");
+    await advance(30_000);
+    expect(loadState).toHaveBeenCalledTimes(2);
+    await renderFlow("visible");
+    await advance(2_500);
+    expect(loadState).toHaveBeenCalledTimes(2);
+    visibility.mockReturnValue("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(loadState).toHaveBeenCalledTimes(3);
+  } finally {
+    visibility.mockRestore();
+    vi.useRealTimers();
+  }
+});
 
 it("opens the Cuso picker from the hire form account menu", async () => {
   await act(async () =>

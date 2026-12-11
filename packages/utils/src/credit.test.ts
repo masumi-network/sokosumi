@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { convertCentsToCredits, convertCreditsToCents } from "./credit";
+import {
+  convertCentsToCredits,
+  convertCreditsToCents,
+  floorCentsToCreditHundredths,
+} from "./credit";
 
 describe("convertCentsToCredits", () => {
   it("converts cents to credits", () => {
@@ -21,5 +25,23 @@ describe("convertCreditsToCents", () => {
 
   it("rounds half up when more than 10 decimal places are provided", () => {
     expect(convertCreditsToCents(0.12345678905)).toBe(1_234_567_891n);
+  });
+});
+
+describe("floorCentsToCreditHundredths", () => {
+  it("keeps exact hundredths that a float floor drops", () => {
+    expect(floorCentsToCreditHundredths(2_900_000_000n)).toBe(0.29);
+    expect(floorCentsToCreditHundredths(11_500_000_000n)).toBe(1.15);
+    expect(floorCentsToCreditHundredths(3_719_200_000_000n)).toBe(371.92);
+  });
+
+  it("rounds down, never up", () => {
+    expect(floorCentsToCreditHundredths(2_960_000_000n)).toBe(0.29);
+    expect(floorCentsToCreditHundredths(99_999_999n)).toBe(0);
+  });
+
+  it("shows zero for a negative or empty amount", () => {
+    expect(floorCentsToCreditHundredths(0n)).toBe(0);
+    expect(floorCentsToCreditHundredths(-5n)).toBe(0);
   });
 });

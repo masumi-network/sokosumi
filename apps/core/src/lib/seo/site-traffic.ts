@@ -1,7 +1,6 @@
 import { z } from "@hono/zod-openapi";
-import { seoSearchSiteHost } from "@sokosumi/utils";
+import { seoSearchSiteHost, seoSearchTypeHasQueries } from "@sokosumi/utils";
 import type { SeoIndexedPage } from "@/schemas/project-seo.schema";
-import { seoSearchTypeHasQueries } from "@/schemas/project-seo-traffic.schema";
 import { seoUrlSchema } from "@/schemas/seo-page.schema";
 import type {
   SiteTrafficInput,
