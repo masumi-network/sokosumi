@@ -275,9 +275,13 @@ async function checkEmail(
   lastAttempt: boolean,
 ): Promise<Drop | Checked> {
   const headers = lowercaseKeys(email.headers);
-  const ownAddresses = new Set([config.fromAddress]);
   const guard = (from: string) =>
-    loopGuardReason({ from, subject: email.subject, headers, ownAddresses });
+    loopGuardReason({
+      from,
+      subject: email.subject,
+      headers,
+      ownAddress: config.fromAddress,
+    });
 
   const headerFrom = addressOf(email.from);
   const unverifiedGuard = guard(headerFrom);

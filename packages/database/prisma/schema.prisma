@@ -4919,7 +4919,6 @@ model ChatRoomMessage {
   threadReadStates     ChatRoomThreadReadState[]
   attachedSkills       ChatRoomMessageSkill[]
   cusoEmailThreadRoots CusoEmailThread[]         @relation("CusoEmailThreadRoot")
-  cusoEmailMessages    CusoEmailMessage[]        @relation("CusoEmailMessageChat")
   signal               ChatMessageSignal?
 
   // DB uniqueness is the safety net for concurrent stream POSTs (Redis lock is

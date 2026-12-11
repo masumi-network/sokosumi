@@ -19,12 +19,13 @@ export function loopGuardReason(input: {
   from: string;
   subject: string;
   headers: Readonly<Record<string, string>>;
-  ownAddresses: ReadonlySet<string>;
+  /** Cuso's inbox address, lower-case. */
+  ownAddress: string;
 }): LoopGuardReason | null {
   const from = input.from.trim().toLowerCase();
   const local = from.slice(0, from.lastIndexOf("@")).split("+")[0] ?? "";
   const domain = emailDomain(from);
-  if (input.ownAddresses.has(`${local}@${domain}`)) return "own_address";
+  if (`${local}@${domain}` === input.ownAddress) return "own_address";
   if (AUTOMATED_LOCAL.test(local)) return "automated_sender";
 
   const headers = new Map(

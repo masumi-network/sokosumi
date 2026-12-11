@@ -195,7 +195,7 @@ It also showed why 0093's threading had to go: Resend replaces the `Message-ID` 
 ## Consequences
 
 - SOKD-735 switches Core: the slim table, the new event, the reply API, Redis caps, labels, and `CUSO_EMAIL_INBOX_ID`.
-- SOKD-736 deletes what is left: `cuso_email_message`, the signed Reply-To (`reply-token.ts`), `CUSO_EMAIL_REPLY_DOMAIN`, `CUSO_EMAIL_REPLY_SECRET`, and the `/sync/cuso-email-inbound` retry job.
+- SOKD-735 also deletes the signed Reply-To (`reply-token.ts`), `CUSO_EMAIL_REPLY_DOMAIN`, `CUSO_EMAIL_REPLY_SECRET`, and the inbound retry job. `/sync/cuso-email-inbound` stays, for the asks only. SOKD-736 drops `cuso_email_message` and its enums.
 - An email that fails for the whole 28 hours is lost to Core. It keeps its `gave-up` label, the error log, and the failed delivery in Resend, which can be replayed.
 - Resend's thread grouping is not documented. The spike confirmed it live, and a change there would split or merge Email threads.
 - `inbox.email.received` events have no guaranteed order. Creating a thread row and picking its root message stay race-safe, as they are today.
