@@ -40,7 +40,7 @@ describe("All unreads filter under the pointer", () => {
     );
 
     const classes = screen
-      .getByRole("button", { name: "Unread only" })
+      .getByRole("button", { name: "Unreads" })
       .className.split(/\s+/);
     expect(classes).toContain("hover:bg-foreground");
     expect(classes).toContain("active:bg-foreground");

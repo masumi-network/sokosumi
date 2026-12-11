@@ -10757,8 +10757,8 @@
       "UnreadNav": {
         "label": "Sin leer",
         "threads": "Hilos",
-        "allUnreads": "Solo no leídos",
-        "allUnreadsShortcut": "Solo no leídos ({shortcut})",
+        "allUnreads": "No leídos",
+        "allUnreadsShortcut": "No leídos ({shortcut})",
         "unreadThreads": "{count, plural, one {# hilo sin leer} other {# hilos sin leer}}",
         "unreadThreadsCapped": "Más de {max} hilos sin leer",
         "mentions": "{count, plural, one {# mención} other {# menciones}}",

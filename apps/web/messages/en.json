@@ -10757,8 +10757,8 @@
       "UnreadNav": {
         "label": "Unread",
         "threads": "Threads",
-        "allUnreads": "Unread only",
-        "allUnreadsShortcut": "Unread only ({shortcut})",
+        "allUnreads": "Unreads",
+        "allUnreadsShortcut": "Unreads ({shortcut})",
         "unreadThreads": "{count, plural, one {# unread thread} other {# unread threads}}",
         "unreadThreadsCapped": "More than {max} unread threads",
         "mentions": "{count, plural, one {# mention} other {# mentions}}",

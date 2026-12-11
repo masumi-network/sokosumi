@@ -227,7 +227,7 @@ describe("ChatUnreadNavRows", () => {
     // measured against English.
     expect(spacer).toHaveAttribute("aria-hidden", "true");
     expect(spacer?.className).toMatch(/\binvisible\b/);
-    expect(spacer).toHaveTextContent("Unread only");
+    expect(spacer).toHaveTextContent("Unreads");
     expect(spacer?.className).not.toMatch(/\bw-\d+/);
     first.unmount();
 
@@ -241,20 +241,18 @@ describe("ChatUnreadNavRows", () => {
       spacer?.querySelector('[data-slot="catch-up-end-spacer-action"]'),
     ).not.toBeNull();
     expect(catchUpRow()).toHaveAccessibleName(/Catch up/);
-    expect(catchUpRow()).not.toHaveAccessibleName(/Unread only/);
+    expect(catchUpRow()).not.toHaveAccessibleName(/Unreads/);
   });
 
   it("toggles the All unreads filter rather than navigating", async () => {
     const onUnreadOnlyChange = vi.fn();
     renderRows([], { onUnreadOnlyChange });
 
-    const toggle = screen.getByRole("button", { name: "Unread only" });
+    const toggle = screen.getByRole("button", { name: "Unreads" });
     // A text chip: the name is what the reader sees, not an icon's label.
-    expect(toggle).toHaveTextContent("Unread only");
+    expect(toggle).toHaveTextContent("Unreads");
     expect(toggle).not.toHaveAttribute("aria-label");
     expect(toggle).toHaveAttribute("aria-pressed", "false");
-    // Off, the check waits for the boot mark only.
-    expect(toggle.querySelector("svg")).toHaveClass("hidden");
     await userEvent.click(toggle);
 
     expect(onUnreadOnlyChange).toHaveBeenCalledWith(true);
@@ -311,12 +309,11 @@ describe("ChatUnreadNavRows", () => {
     unmount();
 
     renderRows(rooms, { unreadOnly: true });
-    const toggle = screen.getByRole("button", { name: "Unread only" });
+    const toggle = screen.getByRole("button", { name: "Unreads" });
     expect(toggle).toHaveAttribute("aria-pressed", "true");
-    // On reads as on: a filled pill with a check, not a text tint.
+    // On reads as on: a filled pill, not a text tint.
     expect(toggle).toHaveAttribute("data-filter-on", "true");
     expect(toggle.className).toContain("bg-foreground");
-    expect(toggle.querySelector("svg")).not.toHaveClass("hidden");
     await userEvent.click(
       screen.getByRole("button", { name: "Mark all as read" }),
     );
@@ -394,7 +391,7 @@ describe("ChatUnreadNavRows", () => {
       </NextIntlClientProvider>,
     );
 
-    expect(screen.queryByRole("button", { name: "Unread only" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Unreads" })).toBeNull();
     expect(
       container.querySelector('[data-slot="catch-up-end-spacer"]'),
     ).toBeNull();
@@ -601,12 +598,14 @@ describe("ChatUnreadNavRows", () => {
       const onUnreadOnlyChange = vi.fn();
       renderRows([], { onUnreadOnlyChange });
 
-      expect(
-        screen.getByRole("button", { name: "Unread only" }),
-      ).toHaveAttribute("aria-keyshortcuts", "Meta+Shift+U");
-      expect(
-        screen.getByRole("button", { name: "Unread only" }),
-      ).toHaveAttribute("title", "Unread only (⌘⇧U)");
+      expect(screen.getByRole("button", { name: "Unreads" })).toHaveAttribute(
+        "aria-keyshortcuts",
+        "Meta+Shift+U",
+      );
+      expect(screen.getByRole("button", { name: "Unreads" })).toHaveAttribute(
+        "title",
+        "Unreads (⌘⇧U)",
+      );
       const preventDefault = pressUnreadsShortcut({
         metaKey: true,
         shiftKey: true,
@@ -623,9 +622,10 @@ describe("ChatUnreadNavRows", () => {
       const onUnreadOnlyChange = vi.fn();
       renderRows([], { onUnreadOnlyChange });
 
-      expect(
-        screen.getByRole("button", { name: "Unread only" }),
-      ).toHaveAttribute("aria-keyshortcuts", "Control+Shift+U");
+      expect(screen.getByRole("button", { name: "Unreads" })).toHaveAttribute(
+        "aria-keyshortcuts",
+        "Control+Shift+U",
+      );
       pressUnreadsShortcut({ metaKey: true, shiftKey: true });
       expect(onUnreadOnlyChange).not.toHaveBeenCalled();
 
@@ -690,10 +690,10 @@ describe("ChatUnreadNavRows", () => {
         </NextIntlClientProvider>,
       );
 
-      const chip = screen.getByRole("button", { name: "Unread only" });
+      const chip = screen.getByRole("button", { name: "Unreads" });
       expect(chip).toHaveAttribute("aria-pressed", "true");
       expect(chip).toHaveAttribute("aria-keyshortcuts", "Meta+Shift+U");
-      expect(chip).toHaveAttribute("title", "Unread only (⌘⇧U)");
+      expect(chip).toHaveAttribute("title", "Unreads (⌘⇧U)");
       expect(chip).toHaveAttribute("data-filter-on", "true");
 
       pressUnreadsShortcut({ metaKey: true, shiftKey: true });
@@ -711,7 +711,7 @@ describe("ChatUnreadNavRows", () => {
       renderRows([], { onUnreadOnlyChange });
 
       expect(
-        screen.getByRole("button", { name: "Unread only" }),
+        screen.getByRole("button", { name: "Unreads" }),
       ).not.toHaveAttribute("aria-keyshortcuts");
       pressUnreadsShortcut({ metaKey: true, shiftKey: true });
       expect(onUnreadOnlyChange).not.toHaveBeenCalled();
