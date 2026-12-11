@@ -115,9 +115,17 @@ beforeEach(() => {
   mocks.files.mockResolvedValue([]);
 });
 
+/** Each read gets the calls of the capabilities it names. */
+function toolCallsAre<T extends { capability: string }>(calls: T[]) {
+  mocks.toolCalls.mockImplementation(
+    async ({ where }: { where: { capability: { in: string[] } } }) =>
+      calls.filter((call) => where.capability.in.includes(call.capability)),
+  );
+}
+
 describe("cmoReportAttachments", () => {
   it("puts the draft a turn made, with its video, on that turn's newest report alone", async () => {
-    mocks.toolCalls.mockResolvedValue([
+    toolCallsAre([
       {
         turnId: "turn-1",
         capability: "get_video",
@@ -158,6 +166,18 @@ describe("cmoReportAttachments", () => {
       // The video is on the draft, so it is not shown a second time.
       media: [],
     });
+    // A post call's result is the whole post: only a file call's is read.
+    const reads = mocks.toolCalls.mock.calls.map(([args]) => ({
+      capabilities: args.where.capability.in,
+      result: "result" in args.select,
+    }));
+    expect(reads).toEqual([
+      {
+        capabilities: ["create_social_post", "cancel_social_post"],
+        result: false,
+      },
+      { capabilities: ["get_video", "get_image"], result: true },
+    ]);
     expect(mocks.posts).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -170,7 +190,7 @@ describe("cmoReportAttachments", () => {
   });
 
   it("leaves out a duplicate draft Cuso dropped in the same turn", async () => {
-    mocks.toolCalls.mockResolvedValue([
+    toolCallsAre([
       {
         turnId: "turn-1",
         capability: "create_social_post",
@@ -203,7 +223,7 @@ describe("cmoReportAttachments", () => {
   });
 
   it("shows a video the turn made without a post as the report's own media", async () => {
-    mocks.toolCalls.mockResolvedValue([
+    toolCallsAre([
       {
         turnId: "turn-1",
         capability: "get_video",
