@@ -1827,7 +1827,13 @@
           "openChat": "Chat öffnen",
           "failedWork": "{name} konnte die letzte Arbeit nicht abschließen",
           "openBot": "Seite von {name} öffnen",
-          "welcome": "{name} hat dir eine Begrüßung geschickt"
+          "welcome": "{name} hat dir eine Begrüßung geschickt",
+          "continue": "Weitermachen, wo du aufgehört hast",
+          "continueKind": {
+            "document": "Dokument",
+            "table": "Tabelle",
+            "file": "Datei"
+          }
         },
         "SokoBotSetup": {
           "title": "Hol dir deinen Soko Bot",
