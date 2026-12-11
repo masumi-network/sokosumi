@@ -8,17 +8,15 @@ import { getTranslations } from "next-intl/server";
 export default async function WorkspaceGateLoading() {
   const t = await getTranslations("WorkspaceGate");
 
+  // The heading stays out of the live region; the status line under it is
+  // the polite announcement, with no busy state to hold it back.
   return (
-    <div
-      role="status"
-      aria-busy="true"
-      className="mx-auto flex w-full max-w-md flex-col items-center gap-8 py-12 text-center"
-    >
+    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-8 py-12 text-center">
       <header className="flex flex-col gap-2">
         <h1 className="text-foreground text-3xl font-light tracking-tight text-balance">
           {t("loadingTitle")}
         </h1>
-        <p className="text-muted-foreground text-sm text-pretty">
+        <p role="status" className="text-muted-foreground text-sm text-pretty">
           {t("loadingDescription")}
         </p>
       </header>

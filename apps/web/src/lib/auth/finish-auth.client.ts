@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
+import { EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT } from "@sokosumi/utils";
 
 import { authClient } from "@/lib/auth/auth.client";
 import {
@@ -29,6 +30,16 @@ interface FinishAuthInPlaceOptions {
  * sign-in or sign-up itself with `{ redirect: true, url }`, and Better Auth's
  * client is already navigating there.
  */
+/** Core's word that the email code created this account. */
+function isCreatedAccount(result: unknown): boolean {
+  return (
+    typeof result === "object" &&
+    result !== null &&
+    EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT in result &&
+    result[EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT] === true
+  );
+}
+
 function isOAuthProviderRedirect(result: unknown): boolean {
   return (
     typeof result === "object" &&
@@ -112,12 +123,12 @@ export async function finishAuthInPlace({
   if (session) {
     countConversion(eventType, provider);
   }
-  const destination = sanitizeAuthRedirectPath(returnUrl);
-  // A new account with nowhere else to go starts at setup. Through `/` it
-  // waits on the whole app frame, which then sends it to setup anyway.
+  // An account Core just created, with nowhere else to go, starts at setup.
+  // Through `/` it waits on the whole app frame, which then sends it to setup
+  // anyway. An existing account the code signed in goes Home as before.
   window.location.replace(
-    eventType === "signUp" && destination === "/"
+    returnUrl === undefined && isCreatedAccount(result)
       ? WORKSPACE_GATE_PATH
-      : destination,
+      : sanitizeAuthRedirectPath(returnUrl),
   );
 }

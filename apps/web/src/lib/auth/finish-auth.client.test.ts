@@ -1,3 +1,4 @@
+import { EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT } from "@sokosumi/utils";
 import {
   afterAll,
   beforeAll,
@@ -149,17 +150,43 @@ describe("finishAuthInPlace", () => {
     expect(order).toEqual(["before leaving", "navigated"]);
   });
 
-  it("sends a new account with no return URL straight to setup", async () => {
+  it("sends an account Core created, with no return URL, straight to setup", async () => {
     mockWaitForAuthSession.mockResolvedValue({ id: "session-1" });
 
     await finishAuthInPlace({
       eventType: "signUp",
       provider: "email-otp",
       returnUrl: undefined,
-      result: {},
+      result: { [EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT]: true },
     });
 
     expect(mockLocationReplace).toHaveBeenCalledWith("/setup");
+  });
+
+  it("sends an existing account Register signed in with a code Home", async () => {
+    mockWaitForAuthSession.mockResolvedValue({ id: "session-1" });
+
+    await finishAuthInPlace({
+      eventType: "signUp",
+      provider: "email-otp",
+      returnUrl: undefined,
+      result: { user: { id: "user-1" } },
+    });
+
+    expect(mockLocationReplace).toHaveBeenCalledWith("/");
+  });
+
+  it("keeps an explicit Home return URL for a new account", async () => {
+    mockWaitForAuthSession.mockResolvedValue({ id: "session-1" });
+
+    await finishAuthInPlace({
+      eventType: "signUp",
+      provider: "email-otp",
+      returnUrl: "/",
+      result: { [EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT]: true },
+    });
+
+    expect(mockLocationReplace).toHaveBeenCalledWith("/");
   });
 
   it("keeps a new account's own return URL", async () => {
@@ -169,7 +196,7 @@ describe("finishAuthInPlace", () => {
       eventType: "signUp",
       provider: "email-otp",
       returnUrl: "/chat/join/abc",
-      result: {},
+      result: { [EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT]: true },
     });
 
     expect(mockLocationReplace).toHaveBeenCalledWith("/chat/join/abc");

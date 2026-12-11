@@ -1,4 +1,7 @@
-import { betterAuthUserAdditionalFields } from "@sokosumi/utils";
+import {
+  betterAuthUserAdditionalFields,
+  EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
+} from "@sokosumi/utils";
 import {
   act,
   fireEvent,
@@ -615,6 +618,7 @@ describe("SignUpForm with a password", () => {
     mockEmailCodeSignIn.mockResolvedValue({
       data: {
         user: { id: "user-2" },
+        [EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT]: true,
       },
       error: null,
     });
@@ -653,8 +657,9 @@ describe("SignUpForm with a password", () => {
 
     await submitValidSignUpForm();
 
+    // No account was created (Core says nothing), so no setup detour.
     await waitFor(() => {
-      expect(mockLocationReplace).toHaveBeenCalledWith("/setup");
+      expect(mockLocationReplace).toHaveBeenCalledWith("/");
     });
     expect(fireGTMEvent.signUp).not.toHaveBeenCalled();
   });

@@ -1,5 +1,8 @@
 import { runWithTransaction } from "@better-auth/core/context";
-import { EMAIL_CODE_SIGN_IN_METHODS_REMOVED } from "@sokosumi/utils";
+import {
+  EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT,
+  EMAIL_CODE_SIGN_IN_METHODS_REMOVED,
+} from "@sokosumi/utils";
 import type { BetterAuthPlugin } from "better-auth";
 import {
   APIError,
@@ -23,6 +26,7 @@ export const EMAIL_CODE_SEND_PATH = "/email-otp/send-verification-otp";
 // Hands the before hook's finding to the after hook. A context key the request
 // body cannot set.
 const REMOVES_SIGN_IN_METHODS = "emailCodeSignInRemovesSignInMethods";
+const CREATES_ACCOUNT = "emailCodeSignInCreatesAccount";
 
 /** A password sign-up for an address that already has an account. */
 function userAlreadyExists(): APIError {
@@ -259,12 +263,13 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
                 });
               }
               if (found) throw userAlreadyExists();
-              return { context: { body } };
+              return { context: { body, [CREATES_ACCOUNT]: true } };
             }
 
             return {
               context: {
                 body,
+                [CREATES_ACCOUNT]: !found,
                 [REMOVES_SIGN_IN_METHODS]: Boolean(
                   found &&
                     !found.user.emailVerified &&
@@ -292,13 +297,20 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
               return;
             }
 
-            if (
+            const removed =
               REMOVES_SIGN_IN_METHODS in ctx &&
-              ctx[REMOVES_SIGN_IN_METHODS] === true
-            ) {
+              ctx[REMOVES_SIGN_IN_METHODS] === true;
+            const created =
+              CREATES_ACCOUNT in ctx && ctx[CREATES_ACCOUNT] === true;
+            if (removed || created) {
               return ctx.json({
                 ...returned,
-                [EMAIL_CODE_SIGN_IN_METHODS_REMOVED]: true,
+                ...(removed
+                  ? { [EMAIL_CODE_SIGN_IN_METHODS_REMOVED]: true }
+                  : {}),
+                ...(created
+                  ? { [EMAIL_CODE_SIGN_IN_CREATED_ACCOUNT]: true }
+                  : {}),
               });
             }
           }),
