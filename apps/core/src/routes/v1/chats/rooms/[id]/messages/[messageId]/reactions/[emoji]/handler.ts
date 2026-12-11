@@ -1,6 +1,5 @@
 import { z } from "@hono/zod-openapi";
 
-import { afterResponse } from "@/helpers/after-response";
 import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
 import { badRequest, notFound } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
@@ -92,7 +91,9 @@ export async function setChatRoomMessageReaction(params: {
   });
 
   if (changed) {
-    afterResponse(() => publishChatRoomMessageRealtime(message, "reaction"));
+    // awaited-publish: the event carries the whole reactions array, so a late
+    // add that lands after a later removal would restore the removed reaction.
+    await publishChatRoomMessageRealtime(message, "reaction");
   }
 
   return chatRoomMessageSchema.parse(

@@ -248,6 +248,29 @@ describe("POST /chats/rooms/:id/messages/:messageId/mentions/:mentionId/retry", 
     expect(dispatchChatRoomMention).toHaveBeenCalledWith(MENTION_ID);
   });
 
+  it("dispatches only after the pending snapshot is published, so it cannot overwrite sent or completed", async () => {
+    // Held open: the response must wait for it (a late event would be older
+    // than whatever the next request publishes).
+    let release: () => void = () => {};
+    publishChatRoomMessageRealtimeMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const response = await retryMention();
+
+    expect(response.status).toBe(200);
+    expect(publishChatRoomMessageRealtime).toHaveBeenCalledWith(
+      expect.anything(),
+      "mention_status",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(dispatchChatRoomMention).not.toHaveBeenCalled();
+    release();
+    await Promise.all(waitUntilMock.mock.calls.map(([promise]) => promise));
+    expect(dispatchChatRoomMention).toHaveBeenCalledWith(MENTION_ID);
+  });
+
   it.each([
     ["completed", { status: "COMPLETED", deliveries: [] }],
     ["still delivering", { status: "FAILED", deliveries: [{ id: "d1" }] }],

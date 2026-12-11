@@ -1,5 +1,4 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { waitUntil } from "@vercel/functions";
 
 import { afterResponse } from "@/helpers/after-response";
 import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
@@ -7,7 +6,6 @@ import { badRequest, conflict, forbidden, notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
-import { runAsBackgroundWork } from "@/lib/evlog";
 import {
   type OpenAPIHonoWithAuth,
   withOrganizationSlugHeaderParameter,
@@ -139,11 +137,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
     });
 
-    afterResponse(() =>
-      publishChatRoomMessageRealtime(message, "mention_status"),
-    );
+    // One callback, in order: the pending snapshot must go out before dispatch
+    // can publish sent or completed, or the older snapshot would overwrite them.
     // Background work: its events never land on this request's event.
-    waitUntil(runAsBackgroundWork(() => dispatchChatRoomMention(mentionId)));
+    afterResponse(async () => {
+      await publishChatRoomMessageRealtime(message, "mention_status");
+      await dispatchChatRoomMention(mentionId);
+    });
 
     return ok(
       c,

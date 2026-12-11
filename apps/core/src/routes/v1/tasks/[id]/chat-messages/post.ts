@@ -8,7 +8,7 @@ import {
 } from "@sokosumi/utils";
 
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
-import { publishCreateAfterResponse } from "@/helpers/after-response";
+import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
 import { forbidden } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
@@ -175,7 +175,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         mentionedUserIds: [],
       });
     }
-    publishCreateAfterResponse(message);
+    // awaited-publish: a create that lands after a later edit or delete of this
+    // message would overwrite it on the client (incoming wins), and a detached
+    // publish cannot be ordered behind that later request.
+    await publishChatRoomMessageRealtime(message, "create");
 
     return created(
       c,

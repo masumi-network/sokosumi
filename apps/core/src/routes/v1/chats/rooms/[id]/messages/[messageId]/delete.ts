@@ -219,6 +219,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const publishes: Array<Promise<void>> = [
       publishChatRoomMessageRealtime(message, "delete"),
     ];
+    // awaited-publish: same reason, the parent update is a full message event.
     if (newlySoftDeleted && message.parentMessageId != null) {
       publishes.push(
         publishChatRoomMessageRealtimeById(message.parentMessageId, "update"),

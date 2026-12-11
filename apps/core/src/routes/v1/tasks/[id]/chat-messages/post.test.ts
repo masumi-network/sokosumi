@@ -238,8 +238,9 @@ describe("POST /tasks/{id}/chat-messages", () => {
     expect(publishMock).toHaveBeenCalledTimes(1);
   });
 
-  it("answers 201 while the Ably publish is stalled (SOKOSUMI-CORE-60)", async () => {
-    // Held open: a route that awaits it never answers.
+  it("answers only after the create is published, so a later edit or delete cannot be overtaken", async () => {
+    // Held open: a create released after a later delete would put the message
+    // back on the client (incoming wins).
     let release: () => void = () => {};
     publishMock.mockReturnValue(
       new Promise<void>((resolve) => {
@@ -247,11 +248,17 @@ describe("POST /tasks/{id}/chat-messages", () => {
       }),
     );
 
-    const response = await send({ note: "Can you take this?" });
-
-    expect(response.status).toBe(201);
-    expect(publishMock).toHaveBeenCalledWith(expect.anything(), "create");
+    let answered = false;
+    const request = Promise.resolve(send({ note: "Can you take this?" })).then(
+      (response) => {
+        answered = true;
+        return response;
+      },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(answered).toBe(false);
     release();
+    expect((await request).status).toBe(201);
   });
 
   it("refuses a Task made private after the dialog loaded", async () => {

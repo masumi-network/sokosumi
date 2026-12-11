@@ -8,6 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -328,42 +329,70 @@ const RULE_CATEGORY = {
 };
 
 // An Ably publish in a Core route handler runs after the response
-// (SOKOSUMI-CORE-60). A call is fine inside `afterResponse(`, `waitUntil(` or
-// `runAsBackgroundWork(`, or under an `awaited-publish: <reason>` comment.
-const PUBLISH_CALL =
-  /\bpublish(?:Chat|Task|Job|Notification|Calendar|Channel|Organization|Mention)\w*\(/g;
-const DETACHING = /\b(?:afterResponse|waitUntil|runAsBackgroundWork)\(/g;
+// (SOKOSUMI-CORE-60). A call to an imported publisher (aliases resolved) is
+// fine only as an argument of `afterResponse(` or `waitUntil(` (through any
+// `runAsBackgroundWork(`, which only sets log context and returns the promise),
+// or under an `awaited-publish: <reason>` comment on its statement or an
+// enclosing one.
+const PUBLISHER =
+  /^publish(?:Chat|Task|Job|Notification|Cleared|Calendar|Channel|Organization|Mention)/;
+const DETACHERS = new Set(["afterResponse", "waitUntil"]);
+// typescript 7 has no JS API; core pins the 6.x build for tools like this.
+const ts = createRequire(join(ROOT, "apps/core/package.json"))(
+  "@typescript/typescript6",
+);
 
 function awaitedPublishes(text) {
-  const detached = [];
-  for (const match of text.matchAll(DETACHING)) {
-    let depth = 0;
-    let end = match.index + match[0].length - 1;
-    for (; end < text.length; end++) {
-      if (text[end] === "(") depth++;
-      if (text[end] === ")" && --depth === 0) break;
-    }
-    detached.push([match.index, end]);
-  }
-  const lines = text.split("\n");
-  const found = [];
-  let offset = 0;
-  lines.forEach((line, index) => {
-    for (const match of line.matchAll(PUBLISH_CALL)) {
-      const at = offset + match.index;
-      if (/^\s*(?:\/\/|\*)|\b(?:import|function)\b/.test(line)) continue;
-      if (detached.some(([from, to]) => at > from && at < to)) continue;
-      // The marker covers its paragraph: up to the previous blank line.
-      let above = index;
-      while (above >= 0 && lines[above].trim() !== "") {
-        if (lines[above].includes("awaited-publish:")) break;
-        above--;
+  const source = ts.createSourceFile(
+    "route.ts",
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const publishers = new Set();
+  for (const statement of source.statements) {
+    const bindings = statement.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    for (const element of bindings.elements) {
+      if (PUBLISHER.test((element.propertyName ?? element.name).text)) {
+        publishers.add(element.name.text);
       }
-      if (above >= 0 && lines[above].includes("awaited-publish:")) continue;
-      found.push(index + 1);
     }
-    offset += line.length + 1;
-  });
+  }
+  const marked = (statement) =>
+    (ts.getLeadingCommentRanges(text, statement.getFullStart()) ?? []).some(
+      (range) => text.slice(range.pos, range.end).includes("awaited-publish:"),
+    );
+  const found = [];
+  const visit = (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      publishers.has(node.expression.text)
+    ) {
+      let detached = false;
+      let allowed = false;
+      for (let child = node, up = node.parent; up; child = up, up = up.parent) {
+        if (
+          ts.isCallExpression(up) &&
+          up.arguments.includes(child) &&
+          ts.isIdentifier(up.expression) &&
+          DETACHERS.has(up.expression.text)
+        ) {
+          detached = true;
+          break;
+        }
+        if (ts.isStatement(up) && marked(up)) allowed = true;
+      }
+      if (!detached && !allowed) {
+        found.push(
+          source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+        );
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
   return found;
 }
 
@@ -510,22 +539,53 @@ describe("repo conventions", () => {
   });
 
   test("Core routes do not await an Ably publish in front of the response", () => {
-    assert.deepEqual(
+    const flagged = (...lines) =>
       awaitedPublishes(
         [
-          "await publishChatRoomsChanged({});",
-          "afterResponse(() => publishChatRoomsChanged({}));",
-          "waitUntil(runAsBackgroundWork(async () => {",
-          "  await publishChatRoomMessageRealtime(m, 'update');",
-          "}));",
-          "// awaited-publish: ordered",
-          "await publishChatMembershipRevoked({});",
-          "",
-          "await publishTaskEventData({});",
+          'import { publishChatRoomsChanged, publishTaskEventData as emit, publishClearedNotifications } from "x";',
+          ...lines,
         ].join("\n"),
+      ).map((line) => line - 1);
+    assert.deepEqual(
+      flagged("await publishChatRoomsChanged({});"),
+      [1],
+      "plain await",
+    );
+    assert.deepEqual(
+      flagged("afterResponse(() => publishChatRoomsChanged({}));"),
+      [],
+      "afterResponse",
+    );
+    assert.deepEqual(
+      flagged(
+        "waitUntil(runAsBackgroundWork(async () => {",
+        '  const label = ")";',
+        "  await publishChatRoomsChanged({ label });",
+        "}));",
       ),
-      [1, 9],
-      "the checker flags an unmarked, undetached publish",
+      [],
+      "waitUntil through runAsBackgroundWork, with a paren inside a string",
+    );
+    assert.deepEqual(
+      flagged("await runAsBackgroundWork(() => publishChatRoomsChanged({}));"),
+      [1],
+      "runAsBackgroundWork alone still blocks the response",
+    );
+    assert.deepEqual(flagged("await emit({});"), [1], "aliased publisher");
+    assert.deepEqual(
+      flagged("await publishClearedNotifications({});"),
+      [1],
+      "publishClearedNotifications",
+    );
+    assert.deepEqual(
+      flagged(
+        "// awaited-publish: ordered",
+        "const [r] = await Promise.allSettled([publishChatRoomsChanged({})]);",
+        "",
+        "await publishChatRoomsChanged({});",
+      ),
+      [4],
+      "a marker covers its statement only",
     );
     const routes = tracked("apps/core/src/routes/**/*.ts").filter(
       // channel-membership.ts is the helper the handlers call, not a handler.
