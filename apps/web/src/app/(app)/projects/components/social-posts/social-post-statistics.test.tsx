@@ -483,6 +483,21 @@ describe("SocialPostStatistics account history", () => {
     ).toBeVisible();
     expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
   });
+  it("does not blame filters when no account is connected", async () => {
+    mocks.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ ...page(), accounts: [], posts: [] }),
+    });
+    renderStatistics();
+    expect(
+      await screen.findByText(
+        en.App.Projects.SocialPosts.statistics.noAccounts,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(en.App.Projects.SocialPosts.statistics.empty),
+    ).not.toBeInTheDocument();
+  });
   it("filters cached posts by account, platform and UTC dates while retaining the account overview", async () => {
     renderStatistics(
       `?statisticsProvider=x&statisticsAccount=${account.id}&publishedFrom=2026-10-01&publishedUntil=2026-10-01`,

@@ -3486,6 +3486,11 @@
           "description": "Der Beitrag wird nicht veröffentlicht. Das lässt sich nicht rückgängig machen.",
           "confirm": "Beitrag abbrechen"
         },
+        "discardDraftDialog": {
+          "title": "Diesen Entwurf verwerfen?",
+          "description": "Er wird nicht gepostet. Das lässt sich nicht rückgängig machen.",
+          "confirm": "Entwurf verwerfen"
+        },
         "dismissDialog": {
           "title": "Diesen Beitrag verwerfen?",
           "description": "Er verschwindet aus Braucht Aufmerksamkeit.",
@@ -3497,6 +3502,7 @@
           "scheduled": "{count, plural, one {Beitrag geplant.} other {# Beiträge geplant.}}",
           "updated": "Beitrag aktualisiert.",
           "canceled": "Beitrag abgebrochen.",
+          "draftDiscarded": "Entwurf verworfen.",
           "dismissed": "Beitrag verworfen.",
           "conflict": "Dieser Beitrag wurde an anderer Stelle geändert. Die neueste Version wird geladen.",
           "failed": "Etwas ist schiefgelaufen. Versuche es erneut.",
@@ -3524,6 +3530,7 @@
           "publishNow": "Jetzt posten",
           "retry": "Erneut versuchen",
           "dismiss": "Verwerfen",
+          "discardDraft": "Entwurf verwerfen",
           "duplicate": "Als Entwurf duplizieren",
           "approve": "Genehmigen"
         },
