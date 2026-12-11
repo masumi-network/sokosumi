@@ -3,7 +3,6 @@ import { withoutCornerPieces } from "../avatar/corners.js";
 import {
   AVATAR_ANIMALS,
   AVATAR_BASES,
-  AVATAR_COMBINATIONS,
   AVATAR_EYES,
   AVATAR_HATS,
   type AvatarLook,
@@ -94,10 +93,6 @@ describe("avatar codes", () => {
       expect(isReadable(look.bg, look.body, look.mark), animal).toBe(true);
       expect(parseAvatarCode(formatAvatarCode(look)), animal).toEqual(look);
     }
-  });
-
-  it("counts every combination the rules allow", () => {
-    expect(AVATAR_COMBINATIONS).toBe(8_922_960);
   });
 
   it("draws only valid random looks", () => {

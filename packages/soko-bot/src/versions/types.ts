@@ -72,6 +72,14 @@ export interface SokoBotVersion {
    * until opted in on a new version.
    */
   strongPostWriter?: true;
+  /**
+   * CMO only: dedicated model for `write_month_pieces` (piece point assignment
+   * and chunk copywriting across all channels, for example
+   * `deepseek/deepseek-v4.1-flash`), keeping owner chat, strategy, and
+   * month-review rewrite turns on `strongModel`. Takes precedence over
+   * `strongPostWriter` inside `write_month_pieces` when set.
+   */
+  postWriterModel?: string;
   systemPrompt: string;
   skills: readonly string[];
   /**
@@ -247,6 +255,13 @@ export interface SokoBotVersion {
    * on all frozen versions (`cmo-v1..cmo-v30`).
    */
   trendWatchlistChat?: true;
+  /**
+   * CMO only (`cmo-v32+`): enables the non-contradictory editorial post-craft
+   * writer guide, revised X/LinkedIn/Brand Voice writing skills, and
+   * pre-fetched spontaneous daily industry news reactions. Omitted on frozen
+   * versions (`cmo-v1..cmo-v31`).
+   */
+  editorialCraft?: true;
   /** Tool allowlist on top of the route ceiling; omit for all. */
   capabilities?: readonly SokoBotCapability[];
   /** AI Gateway regional inference pin; omit for global routing. */

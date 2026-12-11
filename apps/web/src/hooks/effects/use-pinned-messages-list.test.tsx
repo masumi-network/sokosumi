@@ -41,6 +41,22 @@ describe("usePinnedMessagesList", () => {
     listPinnedMock.mockReset();
   });
 
+  it("does not reload on a rerender with the same room and generation", async () => {
+    listPinnedMock.mockResolvedValue({
+      ok: true,
+      value: { items: [], nextCursor: null },
+    });
+    const { rerender } = render(<Probe roomId="room-1" listGeneration={0} />);
+    await waitFor(() =>
+      expect(screen.getByTestId("loading")).toHaveTextContent("false"),
+    );
+
+    rerender(<Probe roomId="room-1" listGeneration={0} />);
+
+    expect(screen.getByTestId("loading")).toHaveTextContent("false");
+    expect(listPinnedMock).toHaveBeenCalledTimes(1);
+  });
+
   it("loads pinned messages, reloads on listGeneration bump, and reports errors", async () => {
     listPinnedMock
       .mockResolvedValueOnce({

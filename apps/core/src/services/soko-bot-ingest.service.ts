@@ -33,11 +33,21 @@ import {
   fetchInboxMessages,
   withOwnerReplies,
 } from "@/services/soko-bot-integrations.service";
+import {
+  MAX_KEPT_MESSAGES_PER_PACKET,
+  ownerKeptMessages,
+  triageKeptMessages,
+} from "@/services/soko-bot-kept-inbox.service";
 import { autoReadBulkMail } from "@/services/soko-bot-mail-auto-read.service";
 import {
   isIdleSokoBot,
   proactiveGate,
 } from "@/services/soko-bot-proactive.service";
+import {
+  autoReadBulkSlack,
+  SLACK_GUIDE,
+  SLACK_SOURCE,
+} from "@/services/soko-bot-slack.service";
 import {
   MAX_X_DMS_PER_PACKET,
   ownerXDms,
@@ -162,8 +172,11 @@ export function buildIngestMessage(input: {
   people?: string[];
   /** The owner's X direct messages, triaged like mail. */
   xMessages?: readonly TriagedMail[];
+  /** The owner's Slack messages, triaged like mail. */
+  slackMessages?: readonly TriagedMail[];
 }): string {
   const xMessages = input.xMessages ?? [];
+  const slackMessages = input.slackMessages ?? [];
   const lines: string[] = [];
   if (input.kind === "briefing") {
     lines.push(
@@ -171,7 +184,7 @@ export function buildIngestMessage(input: {
     );
   } else {
     lines.push(
-      "New mail or X direct messages arrived that Jev triaged as urgent. Tell the owner briefly what each urgent one needs and by when, as described in your inbox skill, then any notable mail one line each under Notable. Leave out any that, on reading, can wait for tomorrow's briefing; if no urgent mail is left, reply exactly `Nothing new worth flagging.`",
+      "New mail or messages arrived that Jev triaged as urgent. Tell the owner briefly what each urgent one needs and by when, as described in your inbox skill, then any notable mail one line each under Notable. Leave out any that, on reading, can wait for tomorrow's briefing; if no urgent mail is left, reply exactly `Nothing new worth flagging.`",
     );
   }
   if (input.mail.some((item) => item.matchesRule))
@@ -180,6 +193,7 @@ export function buildIngestMessage(input: {
     );
   lines.push(MAIL_TRIAGE_GUIDE);
   if (xMessages.length > 0) lines.push(X_DM_GUIDE);
+  if (slackMessages.length > 0) lines.push(SLACK_GUIDE);
   lines.push("");
   if (input.events.length > 0) {
     lines.push(`## Calendar (${input.timeZone})`);
@@ -210,11 +224,18 @@ export function buildIngestMessage(input: {
       limit: MAX_X_DMS_PER_PACKET,
       title: "X direct messages",
     }),
+    ...triagedMailLines({
+      timeZone: input.timeZone,
+      mail: slackMessages,
+      limit: MAX_KEPT_MESSAGES_PER_PACKET,
+      title: SLACK_SOURCE.title,
+    }),
   );
   if (
     input.mail.length === 0 &&
     input.events.length === 0 &&
-    xMessages.length === 0
+    xMessages.length === 0 &&
+    slackMessages.length === 0
   ) {
     lines.push("Nothing new in mail or calendar.");
   }
@@ -251,12 +272,22 @@ export async function buildIngestDeltaMessageForBot(
   });
   triage.log.emit();
   const xDms = await ownerXDms(bot, { briefing: true, since });
+  const slack = await ownerKeptMessages(SLACK_SOURCE, bot, {
+    briefing: true,
+    since,
+  });
   return buildIngestMessage({
     kind: "delta",
     timeZone: bot.ingestTimezone,
     mail: triage.mail,
     events: [],
     xMessages: await triageXDms(sokoBotId, xDms.messages, "delta"),
+    slackMessages: await triageKeptMessages(
+      SLACK_SOURCE,
+      sokoBotId,
+      slack.messages,
+      "delta",
+    ),
   });
 }
 
@@ -373,8 +404,12 @@ export class SokoBotIngestSyncService {
     });
     const dayAgo = new Date(now.getTime() - LOOKBACK_MS);
     const xDms = await ownerXDms(bot, { briefing, since: dayAgo });
-    if (!briefing && dueMail.length === 0 && xDms.messages.length === 0)
-      return "skipped";
+    const slack = await ownerKeptMessages(SLACK_SOURCE, bot, {
+      briefing,
+      since: dayAgo,
+    });
+    const keptCount = xDms.messages.length + slack.messages.length;
+    if (!briefing && dueMail.length === 0 && keptCount === 0) return "skipped";
 
     const mail: SokoBotInboxMessage[] = [];
     const cursors = new Map<string, MailCursor>();
@@ -498,7 +533,10 @@ export class SokoBotIngestSyncService {
           },
         });
       }
-      if (consumed) await xDms.markSeen(now);
+      if (consumed) {
+        await xDms.markSeen(now);
+        await slack.markSeen(now);
+      }
       if (briefing && consumed) {
         await prisma.sokoBot.update({
           where: { id: bot.id },
@@ -507,7 +545,7 @@ export class SokoBotIngestSyncService {
       }
     };
 
-    if (!briefing && mail.length === 0 && xDms.messages.length === 0) {
+    if (!briefing && mail.length === 0 && keptCount === 0) {
       await stamp();
       return "skipped";
     }
@@ -529,7 +567,27 @@ export class SokoBotIngestSyncService {
           mail: mail.length,
         },
       }).emit();
-      // A capped bot is not woken, but its owner's bulk mail is still read.
+      // A capped bot is not woken, but its owner's bulk mail and Slack are
+      // still read.
+      if (bot.mailAutoRead && slack.messages.length > 0) {
+        const log = createCoreLogger({
+          operation: OPERATION,
+          sokoBot: { id: bot.id },
+        });
+        log.set({
+          slackAutoRead: await autoReadBulkSlack(
+            bot.id,
+            await triageKeptMessages(
+              SLACK_SOURCE,
+              bot.id,
+              slack.messages,
+              kind,
+            ),
+            log,
+          ),
+        });
+        log.emit();
+      }
       if (bot.mailAutoRead && mail.length > 0) {
         const tagged = await triageMail({
           sokoBotId: bot.id,
@@ -561,10 +619,20 @@ export class SokoBotIngestSyncService {
         mailAutoRead: await autoReadBulkMail(bot.id, triage.mail, triage.log),
       });
     const xTriage = await triageXDms(bot.id, xDms.messages, kind);
+    const slackTriage = await triageKeptMessages(
+      SLACK_SOURCE,
+      bot.id,
+      slack.messages,
+      kind,
+    );
+    if (bot.mailAutoRead && slackTriage.length > 0)
+      triage.log.set({
+        slackAutoRead: await autoReadBulkSlack(bot.id, slackTriage, triage.log),
+      });
     if (
       !briefing &&
       !triage.mail.some((item) => item.tag === "URGENT" || item.matchesRule) &&
-      !xTriage.some((item) => item.tag === "URGENT")
+      ![...xTriage, ...slackTriage].some((item) => item.tag === "URGENT")
     ) {
       triage.log.set({ outcome: "quiet" });
       triage.log.emit();
@@ -586,6 +654,7 @@ export class SokoBotIngestSyncService {
           events,
           people,
           xMessages: xTriage,
+          slackMessages: slackTriage,
         }),
         source: "INGEST",
         presetRoute: SYSTEM_TURN_ROUTES[`ingest:${kind}`],

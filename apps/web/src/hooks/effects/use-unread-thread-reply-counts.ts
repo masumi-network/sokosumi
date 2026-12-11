@@ -43,6 +43,7 @@ export function useUnreadThreadReplyCounts(
     replyCounts: ReadonlyMap<string, number>;
   } | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(refreshKey): The caller changes refreshKey when thread read state moves, which re-reads the counts.
   useEffect(() => {
     if (!roomId) {
       return;

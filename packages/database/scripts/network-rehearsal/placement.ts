@@ -75,7 +75,7 @@ const label = ({ schema, name }: Pick<BoundRelation, "schema" | "name">) =>
 
 // pg_locks is not a snapshot: it shows what this backend holds now. A backend
 // that runs a statement waits for no lock, so each of its rows is granted.
-const MINE = `l.pid = pg_catalog.pg_backend_pid()
+export const MINE = `l.pid = pg_catalog.pg_backend_pid()
   AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d
     WHERE d.datname = pg_catalog.current_database())`;
 const HELD = `FROM pg_catalog.pg_locks l WHERE ${MINE}`;

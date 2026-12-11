@@ -1,4 +1,5 @@
 import type { CmoOverview } from "@sokosumi/core-client";
+import { stripCmoInternalIds } from "@sokosumi/utils";
 
 import { channelInfo, formatMedia } from "./channels";
 
@@ -186,4 +187,17 @@ export function foldCopies<
         ]),
       ],
     }));
+}
+
+/** The first words of a piece, without Markdown, for its card. */
+export function excerpt(entry: Pick<Entry, "draft" | "brief">): string {
+  const text =
+    entry.draft ?? (entry.brief ? stripCmoInternalIds(entry.brief) : "");
+  return wholeWords(
+    text
+      .replace(/[#*_>`[\]()]/g, "")
+      .replace(/\s+/g, " ")
+      .trim(),
+    320,
+  );
 }

@@ -92,6 +92,7 @@ import { companyService } from "@/lib/services/company.client";
 import { contactsService } from "@/lib/services/contacts.client";
 import { cn } from "@/lib/utils";
 import { CalendarAgenda } from "./calendar-agenda";
+import { CalendarCopyFreeTimes } from "./calendar-copy-free-times";
 import { CalendarDetail, type DetailActions } from "./calendar-detail";
 import { CalendarEventForm, type EventFormValues } from "./calendar-event-form";
 import { CalendarFoldPanel } from "./calendar-fold-panel";
@@ -1266,7 +1267,7 @@ function WorkspaceCalendarView({
         // to edge, out of the app's single gutter, under the header.
         embed
           ? "border-border h-[70dvh] w-full rounded-xl border"
-          : "-mx-4 -mb-4 h-[calc(100dvh-10rem-env(safe-area-inset-bottom))] md:-mt-4 md:h-[calc(100dvh-4rem)]",
+          : "-mx-4 -mb-4 h-[calc(100dvh-10rem-var(--app-strip-height,0px)-env(safe-area-inset-bottom))] md:-mt-4 md:h-[calc(100dvh-4rem-var(--app-strip-height,0px))]",
       )}
       data-testid="workspace-calendar"
       data-view={view}
@@ -1274,9 +1275,7 @@ function WorkspaceCalendarView({
       {currentUserId ? (
         <CalendarRealtimeBridge
           currentUserId={currentUserId}
-          onAccessRevoked={() => router.refresh()}
           onInvalidated={() => undefined}
-          onResync={() => router.refresh()}
           workspaceId={workspaceId}
         />
       ) : null}
@@ -1318,7 +1317,7 @@ function WorkspaceCalendarView({
 
       <section className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-13 shrink-0 items-center gap-2 px-3 md:px-4">
-          <h1 className="min-w-0 text-lg font-semibold whitespace-nowrap max-md:truncate">
+          <h1 className="min-w-0 truncate text-lg font-semibold">
             {title}
             {titleYear ? (
               <span className="text-muted-foreground ms-1.5 font-normal max-md:hidden">
@@ -1450,6 +1449,14 @@ function WorkspaceCalendarView({
               <Search aria-hidden className="size-4" />
             </Button>
           )}
+          {!embed && !state.viewAs && currentUserId ? (
+            <CalendarCopyFreeTimes
+              // A phone's date navigation leaves no room; Agenda has none.
+              className={view === "agenda" ? undefined : "max-md:hidden"}
+              timeZone={timeZone}
+              viewerId={currentUserId}
+            />
+          ) : null}
           {!embed ? (
             <CalendarShow
               agenda={view === "agenda"}

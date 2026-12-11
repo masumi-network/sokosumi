@@ -27,7 +27,7 @@ export function cmoMarksPoints(versionId: string | null | undefined): boolean {
 }
 
 /** Offer pieces a week on each network the funnel's action stage names. */
-export const CMO_OFFER_PIECES_PER_WEEK = 2;
+export const CMO_OFFER_PIECES_PER_WEEK = 1;
 
 /** Networks whose post carries its link in the first comment. */
 const LINK_IN_COMMENT = new Set(["x", "linkedin", "facebook"]);
@@ -153,10 +153,18 @@ export function cmoOfferLine(
   offer: MarketingStrategyPlan["offer"],
   websiteUrl: string,
 ): string {
+  const net = channel.trim().toLowerCase();
   const action = offer?.action?.trim() || "the offer's action";
-  if (LINK_IN_COMMENT.has(channel))
-    return `offer piece: weave in one natural call to action for "${action}" pointing to the link in the reply (do not repeat the CTA twice or narrate homepage button clicks); put the link (${websiteUrl}) in firstComment`;
-  if (LINK_IN_BIO.has(channel))
+  if (LINK_IN_COMMENT.has(net)) {
+    const location =
+      net === "x"
+        ? "in the reply (NEVER say 'first comment' on X)"
+        : net === "facebook"
+          ? "in the comments"
+          : "in the first comment";
+    return `offer piece: weave in one natural call to action for "${action}" pointing to the link ${location} (do not repeat the CTA twice or narrate homepage button clicks); put the link (${websiteUrl}) in firstComment`;
+  }
+  if (LINK_IN_BIO.has(net))
     return `offer piece: weave in one natural call to action for "${action}" pointing to the link in bio (do not repeat the CTA twice or narrate homepage button clicks)`;
   return `offer piece: weave in one natural call to action for "${action}" (do not repeat the CTA twice or narrate homepage button clicks)`;
 }
@@ -167,19 +175,20 @@ export function cmoOfferLinkProblem(
   written: { draft: string | null; firstComment: string | null },
 ): string | null {
   if (!written.draft?.trim()) return null;
+  const net = channel.trim().toLowerCase();
   if (
-    LINK_IN_COMMENT.has(channel) &&
+    LINK_IN_COMMENT.has(net) &&
     !/https?:\/\//.test(written.firstComment ?? "")
   )
     return "It is an offer piece: put the link to the offer in firstComment and end the post with the offer's action.";
-  if (LINK_IN_BIO.has(channel) && !/\bbio\b/i.test(written.draft))
+  if (LINK_IN_BIO.has(net) && !/\bbio\b/i.test(written.draft))
     return "It is an offer piece: end with the offer's action and say the link is in the bio.";
   return null;
 }
 
 /** How often one point may lead pieces on one network in the month. */
 export function cmoPointCap(networkPieces: number): number {
-  return Math.max(2, Math.ceil(networkPieces / 16));
+  return Math.min(3, Math.max(2, Math.ceil(networkPieces / 24)));
 }
 
 function key(text: string): string {

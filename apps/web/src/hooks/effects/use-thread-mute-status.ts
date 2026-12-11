@@ -24,6 +24,7 @@ export function useThreadMuteStatus(
   // Another thread's answer says nothing about this one.
   const muted = known.key === threadKey ? known.muted : null;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(replyCount): Retry the read when the first reply lands and makes the parent a thread.
   useEffect(() => {
     // Only read while the state is unknown. A reply landing mid-toggle must
     // not race the write it would overtake.

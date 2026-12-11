@@ -127,10 +127,6 @@ export class TurnStallDetector {
   private sleepStreak = 0;
   private strikes = 0;
 
-  get strikeCount(): number {
-    return this.strikes;
-  }
-
   recordStrike(): number {
     this.strikes += 1;
     return this.strikes;

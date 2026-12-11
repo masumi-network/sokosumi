@@ -33,14 +33,7 @@ const querySchema = z.object({
 const responseSchema = z.object({
   /** True when this request made work runnable that was not already. */
   queued: z.boolean(),
-  /**
-   * Which of the two happened, so a caller is not left inferring it from
-   * a boolean.
-   *
-   * This route used to answer `{ queued: true }` unconditionally, and for
-   * a document whose extraction and labelling had both succeeded it had
-   * queued nothing at all — the case its own description names.
-   */
+  /** Which of the two happened. */
   outcome: z.enum(["queued", "already-pending"]),
 });
 
@@ -100,20 +93,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw tooManyRequests("This file was queued for processing a moment ago");
     }
 
-    /**
-     * A retry, not an enqueue.
-     *
-     * `enqueueFileIndexJob` computes its dedupe key from the resource,
-     * pipeline, content revision, scope version and generation. This
-     * route passed none of the last two, so it asked for the key the
-     * original job already had: the upsert matched it, changed nothing,
-     * and the requeue branch does not cover SUCCEEDED. A document with
-     * EXTRACT and SUGGEST both succeeded — exactly the document this
-     * route exists for — got a 200 and no work.
-     *
-     * `requeueFileIndexJob` mints a new generation instead, and leaves
-     * already-pending work alone rather than paying for it twice.
-     */
+    // A retry, not an enqueue: `enqueueFileIndexJob` would match the dedupe key
+    // of the succeeded job and queue nothing. `requeueFileIndexJob` mints a new
+    // generation and leaves already-pending work alone.
     const requeued = await requeueFileIndexJob({
       resourceId: resource.id,
       pipeline: FileIndexJobPipeline.EXTRACT,
@@ -121,42 +103,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
 
     /**
-     * Enqueuing is not enough on its own.
+     * Drain now: only the cron leases these jobs otherwise, and previews run none.
      *
-     * Nothing else leases these jobs except the cron, and Vercel runs
-     * crons on production deployments only — so on a preview this route
-     * queued work that was never drained and silently did nothing. The
-     * full nudge, not the extraction-only one: this is the path where a
-     * reader has explicitly asked for this document to be processed, and
-     * relabelling it is most of what they asked for.
-     *
-     * Deliberately after the cooldown above, so an explicit action stays
-     * metered. Moving it earlier would turn one button into an unmetered
-     * way to spend the provider budget.
-     */
-    /**
-     * Unconditional, including when nothing new was queued.
-     *
-     * I had this behind `if (requeued.queued)` on the reasoning that
-     * nudging for already-pending work wasted a request. That was wrong
-     * twice over. A duplicate runner is a no-op by construction — the
-     * job lease sees to it, which `in-process-indexer.ts` says in as
-     * many words — so the guard bought nothing. And it broke the case
-     * this button exists for.
-     *
-     * The nudge is capped at five extraction jobs and twenty seconds,
-     * three and fifteen for suggestion, so it routinely returns with
-     * work still QUEUED. On a preview, where no cron runs, the only two
-     * drains in the repository are upload finalize and this route. So:
-     * upload ten files, the finalize nudges hit their caps, several jobs
-     * are left queued with nothing draining them, and a reader presses
-     * reindex on one of those documents. The guard would find it already
-     * QUEUED, skip the drain, and leave it stuck — the recovery button
-     * failing in exactly the state it is for, which is the sentence
-     * written about the bug this commit fixes.
-     *
-     * The cooldown above is the spend control, and it still is: one
-     * press per document per minute.
+     * Unconditional, including when nothing new was queued: a capped nudge can
+     * leave a job QUEUED with nothing draining it, and a duplicate runner is a
+     * no-op under the job lease. It stays after the cooldown, which is the spend
+     * control.
      */
     nudgeFileIndexing();
 

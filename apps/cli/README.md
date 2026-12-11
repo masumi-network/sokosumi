@@ -174,6 +174,7 @@ pnpm --filter @masumi_network/sokosumi sokosumi -- discover --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- agents list --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- agents input-schema AGENT_ID
 pnpm --filter @masumi_network/sokosumi sokosumi -- agents hire AGENT_ID --input-json '{"query":"hello"}' --json
+pnpm --filter @masumi_network/sokosumi sokosumi -- agents x402-hire AGENT_ID --resource https://api.example.com/search --input-json '{"query":"hello"}' --max-credits 20 --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- coworkers list --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- tasks list --json
 pnpm --filter @masumi_network/sokosumi sokosumi -- jobs list --json
@@ -262,7 +263,7 @@ and `tasks comment` also accept command options for JSON fields. Use
 one-time token only in JSON mode. `coworkers list-api-keys COWORKER_ID` lists a
 Coworker's keys (without tokens), and `coworkers revoke-api-key COWORKER_ID KEY_ID`
 revokes one at once. To replace a key, create the new one, switch the agent to it,
-then revoke the old one.
+then revoke the old one. There is no rotate command and no grace period.
 
 Use `jobs input JOB_ID --event-id EVENT_ID` with `--input-json` or `--input-file` to submit a pending job input request; the command also supports `--json`.
 

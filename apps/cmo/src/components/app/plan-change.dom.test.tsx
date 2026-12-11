@@ -135,7 +135,6 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
             refresh: async () => ({ summary: null, error: null }),
           },
           connectChannel: none,
-          addMailingList: result,
           connectMeasurement: none,
           connectAds: none,
           launchAd: result,

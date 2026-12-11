@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -422,24 +423,22 @@ describe.skipIf(!enabled)("indexing a native table", () => {
 
 /** Is this table in the set the sweep would pick up? */
 async function isStale(id: string): Promise<boolean> {
-  const [row] = await prisma.$queryRawUnsafe<{ stale: boolean }[]>(
-    `SELECT EXISTS (
-       SELECT 1 FROM data_table dt
+  const [row] = await prisma.$queryRaw<{ stale: boolean }[]>`
+    SELECT EXISTS (
+       SELECT 1 FROM ${sharedTable("data_table")} dt
        JOIN LATERAL (
          SELECT MAX(tc.sequence) AS sequence
-         FROM table_change tc WHERE tc."tableId" = dt.id
+         FROM ${sharedTable("table_change")} tc WHERE tc."tableId" = dt.id
        ) latest ON TRUE
-       LEFT JOIN file_resource fr
+       LEFT JOIN ${sharedTable("file_resource")} fr
          ON fr."workspaceId" = dt."workspaceId"
-        AND fr."sourceKind" = 'NATIVE_TABLE'::"FileSourceKind"
+        AND fr."sourceKind" = 'NATIVE_TABLE'::${sharedType("FileSourceKind")}
         AND fr."sourceId" = dt.id::text
-       WHERE dt.id = $1::uuid
+       WHERE dt.id = ${id}::uuid
          AND dt."archivedAt" IS NULL
          AND latest.sequence IS NOT NULL
          AND (fr.id IS NULL OR fr."sourceSequence" IS DISTINCT FROM latest.sequence)
-     ) AS stale`,
-    id,
-  );
+     ) AS stale`;
   return row?.stale ?? false;
 }
 

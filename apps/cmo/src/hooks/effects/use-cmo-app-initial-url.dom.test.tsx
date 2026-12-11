@@ -52,4 +52,41 @@ describe("useCmoAppInitialUrl (CMO)", () => {
       "<span>ok</span>",
     );
   });
+
+  it("strips redirect query params while preserving ?project= for multi-tab isolation", async () => {
+    const replaceSpy = vi.spyOn(window.history, "replaceState");
+
+    function Probe({
+      initialView,
+      projectId,
+    }: {
+      initialView: View;
+      projectId: string;
+    }) {
+      useCmoAppInitialUrl(initialView, projectId);
+      return <span>ok</span>;
+    }
+
+    window.history.replaceState(null, "", "/?step=connect&project=project-2");
+    replaceSpy.mockClear();
+
+    await act(async () =>
+      root.render(<Probe initialView="channels" projectId="project-2" />),
+    );
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(replaceSpy).toHaveBeenCalledWith(
+      null,
+      "",
+      "/channels?project=project-2",
+    );
+    expect(window.location.pathname).toBe("/channels");
+    expect(window.location.search).toBe("?project=project-2");
+
+    // Already canonical with ?project=: no extra replaceState call.
+    replaceSpy.mockClear();
+    await act(async () =>
+      root.render(<Probe initialView="channels" projectId="project-2" />),
+    );
+    expect(replaceSpy).not.toHaveBeenCalled();
+  });
 });

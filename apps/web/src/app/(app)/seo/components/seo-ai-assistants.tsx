@@ -10,16 +10,18 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { SeoFold } from "./seo-fold";
 import {
   SEO_STACKED_TABLE_CLASS,
   SeoPageLink,
   SeoPeriod,
-  SeoSection,
+  seoSiteUrl,
 } from "./seo-shared";
 import { seoAiAssistants } from "./seo-traffic-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-/** Which AI assistants sent visitors to which page, from GA4's AI Assistant channel. */
+/** Which AI assistants sent visitors to which page, from GA4's AI Assistant channel. Closed at first: the
+ * searches above answer the first question of the tab. */
 export function SeoAiAssistants({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo.traffic");
   const format = useFormatter();
@@ -30,7 +32,8 @@ export function SeoAiAssistants({ model }: { model: SeoWorkspaceModel }) {
       <p className="text-muted-foreground px-2 text-sm">{t("noAiData")}</p>
     );
   return (
-    <SeoSection
+    <SeoFold
+      heading="h2"
       title={t("aiAssistants")}
       description={
         <>
@@ -61,7 +64,11 @@ export function SeoAiAssistants({ model }: { model: SeoWorkspaceModel }) {
                   className="min-w-48 whitespace-normal"
                   data-label={t("landingPage")}
                 >
-                  <SeoPageLink url={row.pageUrl} />
+                  <SeoPageLink
+                    url={row.pageUrl}
+                    site={seoSiteUrl(model.data)}
+                    clamp
+                  />
                 </TableCell>
                 <TableCell
                   className="text-right tabular-nums"
@@ -80,6 +87,6 @@ export function SeoAiAssistants({ model }: { model: SeoWorkspaceModel }) {
           </TableBody>
         </Table>
       </div>
-    </SeoSection>
+    </SeoFold>
   );
 }

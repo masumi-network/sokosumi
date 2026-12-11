@@ -69,12 +69,11 @@ export async function createUserFileUploadSession(
     contentType: string;
     size: number;
     maxSizeBytes: number;
-    allowedContentTypes?: readonly string[];
   },
   token: string,
 ): Promise<UserFileUploadSession> {
   const pathname = buildUserUploadPathname(userId, file.filename);
-  const grantInput: Parameters<typeof createBlobUploadGrant>[0] = {
+  const grant = await createBlobUploadGrant({
     pathname,
     contentType: file.contentType,
     maximumSizeInBytes: file.size,
@@ -82,12 +81,7 @@ export async function createUserFileUploadSession(
     access: USER_UPLOAD_ACCESS,
     addRandomSuffix: USER_UPLOAD_ADD_RANDOM_SUFFIX,
     token,
-  };
-  if (file.allowedContentTypes && file.allowedContentTypes.length > 0) {
-    grantInput.allowedContentTypes = file.allowedContentTypes;
-  }
-
-  const grant = await createBlobUploadGrant(grantInput);
+  });
   return { ...grant, access: USER_UPLOAD_ACCESS };
 }
 
@@ -424,6 +418,54 @@ export async function uploadProfileImage(
 }
 
 /**
+ * Put logo bytes at a pathname named by their content hash. Returns the public
+ * URL, or null when blob storage isn't configured or the put fails.
+ */
+async function uploadContentHashLogo(
+  upload: "organization_logo" | "project_logo",
+  functionName: string,
+  params: { bytes: ArrayBuffer | Buffer; contentType: string },
+  buildPathname: (hash: string) => string,
+): Promise<string | null> {
+  const env = getEnv();
+  if (!env.BLOB_READ_WRITE_TOKEN) {
+    warnBlobStorageUnset(upload);
+    return null;
+  }
+
+  const buffer = Buffer.isBuffer(params.bytes)
+    ? params.bytes
+    : Buffer.from(params.bytes);
+  const hash = crypto.createHash("sha256").update(buffer).digest("hex");
+  const pathname = buildPathname(hash);
+
+  try {
+    attachUploadToLogger({
+      filename: hash,
+      size: buffer.byteLength,
+      mimeType: params.contentType,
+    });
+    const blob = await put(pathname, buffer, {
+      access: "public",
+      contentType: params.contentType,
+      token: env.BLOB_READ_WRITE_TOKEN,
+      addRandomSuffix: false,
+      // The pathname is a content hash under the owner's prefix, so re-uploading
+      // the same icon for the same owner (retry) targets an existing blob.
+      // Without this, `put` throws on that collision and the caller silently
+      // falls back to no logo.
+      allowOverwrite: true,
+    });
+    return blob.url;
+  } catch (error) {
+    Sentry.captureException(error, {
+      tags: { function: functionName },
+    });
+    return null;
+  }
+}
+
+/**
  * Persist raw image bytes (a favicon/logo scraped from a site) as a public
  * organization-logo blob under `organizations/{orgId}/logos/{sha256}`, so we
  * own the asset instead of hot-linking an external favicon URL. Returns the
@@ -434,45 +476,13 @@ export async function uploadOrganizationLogoBytes(params: {
   bytes: ArrayBuffer | Buffer;
   contentType: string;
 }): Promise<string | null> {
-  const env = getEnv();
-  if (!env.BLOB_READ_WRITE_TOKEN) {
-    warnBlobStorageUnset("organization_logo");
-    return null;
-  }
-
-  const buffer = Buffer.isBuffer(params.bytes)
-    ? params.bytes
-    : Buffer.from(params.bytes);
-  const hash = crypto.createHash("sha256").update(buffer).digest("hex");
-  const pathname = buildOrganizationLogoContentHashPathname(
-    params.organizationId,
-    hash,
+  return uploadContentHashLogo(
+    "organization_logo",
+    "uploadOrganizationLogoBytes",
+    params,
+    (hash) =>
+      buildOrganizationLogoContentHashPathname(params.organizationId, hash),
   );
-
-  try {
-    attachUploadToLogger({
-      filename: hash,
-      size: buffer.byteLength,
-      mimeType: params.contentType,
-    });
-    const blob = await put(pathname, buffer, {
-      access: "public",
-      contentType: params.contentType,
-      token: env.BLOB_READ_WRITE_TOKEN,
-      addRandomSuffix: false,
-      // The pathname is a content hash under the org prefix, so re-uploading
-      // the same icon for the same org (retry) targets an existing blob.
-      // Without this, `put` throws on that collision and the caller silently
-      // falls back to no logo.
-      allowOverwrite: true,
-    });
-    return blob.url;
-  } catch (error) {
-    Sentry.captureException(error, {
-      tags: { function: "uploadOrganizationLogoBytes" },
-    });
-    return null;
-  }
 }
 
 /** Persist scraped favicon/logo bytes under a project-owned logo prefix. */
@@ -481,37 +491,32 @@ export async function uploadProjectLogoBytes(params: {
   bytes: ArrayBuffer | Buffer;
   contentType: string;
 }): Promise<string | null> {
+  return uploadContentHashLogo(
+    "project_logo",
+    "uploadProjectLogoBytes",
+    params,
+    (hash) => buildProjectLogoContentHashPathname(params.projectId, hash),
+  );
+}
+
+/** `del` that never throws; a no-op when blob storage isn't configured. */
+async function deleteBlobBestEffort(
+  url: string,
+  functionName: string,
+  extra: Record<string, unknown>,
+): Promise<void> {
   const env = getEnv();
   if (!env.BLOB_READ_WRITE_TOKEN) {
-    warnBlobStorageUnset("project_logo");
-    return null;
+    return;
   }
 
-  const buffer = Buffer.isBuffer(params.bytes)
-    ? params.bytes
-    : Buffer.from(params.bytes);
-  const hash = crypto.createHash("sha256").update(buffer).digest("hex");
-  const pathname = buildProjectLogoContentHashPathname(params.projectId, hash);
-
   try {
-    attachUploadToLogger({
-      filename: hash,
-      size: buffer.byteLength,
-      mimeType: params.contentType,
-    });
-    const blob = await put(pathname, buffer, {
-      access: "public",
-      contentType: params.contentType,
-      token: env.BLOB_READ_WRITE_TOKEN,
-      addRandomSuffix: false,
-      allowOverwrite: true,
-    });
-    return blob.url;
+    await del(url, { token: env.BLOB_READ_WRITE_TOKEN });
   } catch (error) {
     Sentry.captureException(error, {
-      tags: { function: "uploadProjectLogoBytes" },
+      tags: { function: functionName },
+      extra,
     });
-    return null;
   }
 }
 
@@ -528,24 +533,10 @@ export async function deleteOrganizationLogoIfOwned(
     return;
   }
 
-  const env = getEnv();
-  if (!env.BLOB_READ_WRITE_TOKEN) {
-    return;
-  }
-
-  try {
-    await del(url, { token: env.BLOB_READ_WRITE_TOKEN });
-  } catch (error) {
-    Sentry.captureException(error, {
-      tags: {
-        function: "deleteOrganizationLogoIfOwned",
-      },
-      extra: {
-        organizationId,
-        url,
-      },
-    });
-  }
+  await deleteBlobBestEffort(url, "deleteOrganizationLogoIfOwned", {
+    organizationId,
+    url,
+  });
 }
 
 /**
@@ -561,24 +552,10 @@ export async function deleteVendorLogoIfOwned(
     return;
   }
 
-  const env = getEnv();
-  if (!env.BLOB_READ_WRITE_TOKEN) {
-    return;
-  }
-
-  try {
-    await del(url, { token: env.BLOB_READ_WRITE_TOKEN });
-  } catch (error) {
-    Sentry.captureException(error, {
-      tags: {
-        function: "deleteVendorLogoIfOwned",
-      },
-      extra: {
-        vendorId,
-        url,
-      },
-    });
-  }
+  await deleteBlobBestEffort(url, "deleteVendorLogoIfOwned", {
+    vendorId,
+    url,
+  });
 }
 
 /**
@@ -642,24 +619,10 @@ export async function deleteCoworkerImageIfOwned(
     return;
   }
 
-  const env = getEnv();
-  if (!env.BLOB_READ_WRITE_TOKEN) {
-    return;
-  }
-
-  try {
-    await del(url, { token: env.BLOB_READ_WRITE_TOKEN });
-  } catch (error) {
-    Sentry.captureException(error, {
-      tags: {
-        function: "deleteCoworkerImageIfOwned",
-      },
-      extra: {
-        coworkerId,
-        url,
-      },
-    });
-  }
+  await deleteBlobBestEffort(url, "deleteCoworkerImageIfOwned", {
+    coworkerId,
+    url,
+  });
 }
 
 /**
@@ -674,24 +637,10 @@ export async function deleteTaskFileIfOwned(
     return;
   }
 
-  const env = getEnv();
-  if (!env.BLOB_READ_WRITE_TOKEN) {
-    return;
-  }
-
-  try {
-    await del(url, { token: env.BLOB_READ_WRITE_TOKEN });
-  } catch (error) {
-    Sentry.captureException(error, {
-      tags: {
-        function: "deleteTaskFileIfOwned",
-      },
-      extra: {
-        taskId,
-        url,
-      },
-    });
-  }
+  await deleteBlobBestEffort(url, "deleteTaskFileIfOwned", {
+    taskId,
+    url,
+  });
 }
 
 function isOwnedChatRoomFileUrl(
@@ -723,28 +672,14 @@ export async function deleteChatRoomFilesIfOwned(
   owner: ChatRoomFileOwner,
   roomId: string,
 ): Promise<void> {
-  const env = getEnv();
-  if (!env.BLOB_READ_WRITE_TOKEN) {
-    return;
-  }
-
   for (const url of urls) {
     if (!url || !isOwnedChatRoomFileUrl(url, owner, roomId)) {
       continue;
     }
-    try {
-      await del(url, { token: env.BLOB_READ_WRITE_TOKEN });
-    } catch (error) {
-      Sentry.captureException(error, {
-        tags: {
-          function: "deleteChatRoomFilesIfOwned",
-        },
-        extra: {
-          owner,
-          roomId,
-          url,
-        },
-      });
-    }
+    await deleteBlobBestEffort(url, "deleteChatRoomFilesIfOwned", {
+      owner,
+      roomId,
+      url,
+    });
   }
 }

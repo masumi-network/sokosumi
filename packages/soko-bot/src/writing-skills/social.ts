@@ -8,7 +8,7 @@ import type { WritingSkill } from "./types.js";
  * of features and an unnamed reviewer's praise.
  */
 export const LINKEDIN_HOOK_RULE =
-  "The first line is a hook that makes people tap 'see more': a result with its number, a price or another number from the business, a named customer and what they did, or a decision that sounds surprising. Advice, a definition, company history, a list or count of features, a rating or an unnamed reviewer's praise is not.";
+  "The first line is a hook that makes people tap 'see more': a sharp contrarian take or myth-buster, a concrete failure or cost teardown, a surprising decision, a named customer and what they did, or a real number with stakes. Generic advice, a textbook definition, company history, a list or count of features, a rating, or an unnamed reviewer's praise is not.";
 
 export const SOCIAL_WRITING_SKILLS: readonly WritingSkill[] = [
   {

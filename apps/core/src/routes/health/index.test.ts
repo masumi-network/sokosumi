@@ -1,8 +1,9 @@
 import { Hono } from "hono";
 import { requestId } from "hono/request-id";
 import pTimeout from "p-timeout";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as env from "@/config/env";
 import { createCoreApp } from "@/lib/server-app";
 import { expectCoreLog } from "@/test/core-log";
 
@@ -27,8 +28,6 @@ beforeEach(() => {
   readShared.mockRejectedValue(new Error("database unavailable"));
   readNetwork.mockRejectedValue(new Error("database unavailable"));
 });
-
-afterEach(() => vi.unstubAllEnvs());
 
 describe("health route", () => {
   it("answers 200 with the success envelope", async () => {
@@ -57,11 +56,12 @@ describe("health readiness isolation", () => {
   });
 
   it("keeps readiness behind maintenance without reading the database", async () => {
-    vi.stubEnv("MAINTENANCE_MODE", "true");
-    vi.resetModules();
-    const { createCoreApp: createApp } = await import("@/lib/server-app");
-    const { default: router } = await import("./index.js");
-    const app = createApp().route("/health", router);
+    const config = env.getEnv();
+    vi.spyOn(env, "getEnv").mockReturnValue({
+      ...config,
+      MAINTENANCE_MODE: true,
+    });
+    const app = createCoreApp().route("/health", healthRouter);
     for (const path of ["/health", "/health/ready"]) {
       const response = await app.request(`http://localhost${path}`);
       expect(response.status).toBe(503);

@@ -42,6 +42,7 @@ export function SeoIndexNote({
   statusReadAt?: string | Date | null;
 }) {
   const t = useTranslations("App.Seo.indexReview");
+  const tooltips = useTranslations("App.Seo.tooltips");
   const result = useSeoResultTranslations("App.Seo.indexReview");
   const tIndex = useSeoResultTranslations("App.Seo.index");
   const state = seoIndexReviewState(assessment);
@@ -55,7 +56,17 @@ export function SeoIndexNote({
       {alone || badge || older ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {alone || badge ? (
-            <SeoState>
+            <SeoState
+              tooltip={
+                state === "review"
+                  ? tooltips("indexReview")
+                  : state === "expected_exclusion"
+                    ? tooltips("indexExpectedExclusion")
+                    : state === "unknown"
+                      ? tooltips("indexUnknown")
+                      : undefined
+              }
+            >
               {state === "unknown"
                 ? tIndex("state.unknown")
                 : result(`state.${state}`)}

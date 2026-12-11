@@ -16,6 +16,7 @@ import {
   seoDifficultyBand,
 } from "./seo-keyword-rows-model";
 import { SeoFoldSummary, SeoPageText, seoMarketName } from "./seo-shared";
+import { SeoTooltip } from "./seo-tooltip";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 type ContentPlan = ReturnType<typeof contentPlanningIdeas>[number];
@@ -23,18 +24,14 @@ type ContentPlan = ReturnType<typeof contentPlanningIdeas>[number];
 export function SeoContentPlanning({
   groups,
   model,
-  gapsOnly = false,
 }: {
   groups: SeoKeywordGroup[];
   model: SeoWorkspaceModel;
-  gapsOnly?: boolean;
 }) {
   const ui = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
   const wizard = useOptionalNewTaskWizard();
-  const plans = contentPlanningIdeas(groups).filter(
-    (plan) => !gapsOnly || plan.gap,
-  );
+  const plans = contentPlanningIdeas(groups);
   if (!plans.length) return null;
 
   const [lead, ...rest] = plans;
@@ -75,13 +72,23 @@ export function SeoContentPlanning({
               {ui("keywords.planning.heading")}
             </span>
           ) : null}
-          <Badge variant={gap ? "secondary" : "outline"} className="text-xs">
-            {ui(
-              gap
-                ? "keywords.planning.badge.gap"
-                : "keywords.planning.badge.idea",
+          <SeoTooltip
+            content={ui(
+              gap ? "tooltips.contentGap" : "tooltips.contentRelated",
             )}
-          </Badge>
+          >
+            <Badge
+              data-slot="badge"
+              variant={gap ? "secondary" : "outline"}
+              className="cursor-default text-xs"
+            >
+              {ui(
+                gap
+                  ? "keywords.planning.badge.gap"
+                  : "keywords.planning.badge.idea",
+              )}
+            </Badge>
+          </SeoTooltip>
           <span className="text-muted-foreground text-xs tabular-nums">
             {result("keywords.planning.basis", {
               volume: idea.volume!,

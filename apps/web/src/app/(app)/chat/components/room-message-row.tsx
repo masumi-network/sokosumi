@@ -642,6 +642,7 @@ function MessageUnfurlList({
 function ChannelMarkdownSegment({
   content,
   enableMermaid,
+  embedImageLinks,
   coworkersById,
   coworkersBySlug,
   sokoBotsById,
@@ -656,6 +657,7 @@ function ChannelMarkdownSegment({
 }: {
   content: string;
   enableMermaid: boolean;
+  embedImageLinks: boolean;
   coworkersById: Map<string, ChatRoomCoworkerParticipant>;
   coworkersBySlug: Map<string, ChatRoomCoworkerParticipant>;
   sokoBotsById?: Map<string, ChatRoomSokoBotParticipant>;
@@ -671,6 +673,7 @@ function ChannelMarkdownSegment({
   return (
     <RoomMessageMarkdown
       enableMermaid={enableMermaid}
+      embedImageLinks={embedImageLinks}
       content={content}
       markdownClassName={ROOM_MESSAGE_MARKDOWN_CLASSNAME}
       coworkersById={coworkersById}
@@ -691,6 +694,7 @@ function ChannelMarkdownSegment({
 export function ChannelMessageText({
   content,
   enableMermaid = true,
+  embedImageLinks = false,
   coworkersById,
   coworkersBySlug,
   sokoBotsById,
@@ -708,6 +712,8 @@ export function ChannelMessageText({
   /** Set when the viewer may edit the message: saves a voice transcript. */
   onSaveTranscript?: (transcript: string) => boolean;
   enableMermaid?: boolean;
+  /** Settled messages only: a streaming reply's URL may still be partial. */
+  embedImageLinks?: boolean;
   coworkersById: Map<string, ChatRoomCoworkerParticipant>;
   coworkersBySlug: Map<string, ChatRoomCoworkerParticipant>;
   sokoBotsById?: Map<string, ChatRoomSokoBotParticipant>;
@@ -737,6 +743,7 @@ export function ChannelMessageText({
       <ChannelMarkdownSegment
         content={segments[0].content}
         enableMermaid={enableMermaid}
+        embedImageLinks={embedImageLinks}
         coworkersById={coworkersById}
         coworkersBySlug={coworkersBySlug}
         sokoBotsById={sokoBotsById}
@@ -762,6 +769,7 @@ export function ChannelMessageText({
                 key={`text-${i}-${segment.start}`}
                 content={segment.content}
                 enableMermaid={enableMermaid}
+                embedImageLinks={embedImageLinks}
                 coworkersById={coworkersById}
                 coworkersBySlug={coworkersBySlug}
                 sokoBotsById={sokoBotsById}
@@ -838,6 +846,7 @@ export function ChannelMessageText({
 function ChannelMessageBody({
   messageId,
   content,
+  embedImageLinks,
   coworkersById,
   coworkersBySlug,
   sokoBotsById,
@@ -855,6 +864,7 @@ function ChannelMessageBody({
   messageId: string;
   onSaveTranscript?: (transcript: string) => boolean;
   content: string;
+  embedImageLinks: boolean;
   coworkersById: Map<string, ChatRoomCoworkerParticipant>;
   coworkersBySlug: Map<string, ChatRoomCoworkerParticipant>;
   sokoBotsById?: Map<string, ChatRoomSokoBotParticipant>;
@@ -919,6 +929,7 @@ function ChannelMessageBody({
       >
         <ChannelMessageText
           content={content}
+          embedImageLinks={embedImageLinks}
           coworkersById={coworkersById}
           coworkersBySlug={coworkersBySlug}
           sokoBotsById={sokoBotsById}
@@ -3164,6 +3175,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                   ) : (
                     <ChannelMessageBody
                       messageId={message.id}
+                      embedImageLinks={!isStreamOverlay}
                       content={
                         message.sender.type === "sokoBot"
                           ? replyBesideCards(

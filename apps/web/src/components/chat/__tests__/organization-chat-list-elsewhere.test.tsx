@@ -88,20 +88,17 @@ afterEach(() => {
 
 describe("OrganizationChatList Elsewhere rows", () => {
   it("adds nothing while the reader's other workspaces hold nothing unread", async () => {
-    renderOrganizationChatList({ withChatsHeading: true });
+    renderOrganizationChatList();
 
     await waitFor(() => expect(listElsewhereMock).toHaveBeenCalledOnce());
     expect(elsewhereList()).toBeNull();
     expect(screen.queryByText(/elsewhereMore/)).toBeNull();
   });
 
-  it.each([
-    ["the sidebar", true],
-    ["the phone's Chats page", false],
-  ])("shows a row under Catch up on %s", async (_name, withChatsHeading) => {
+  it("shows a row under Catch up", async () => {
     listElsewhereMock.mockResolvedValue([elsewhereRoom("launch")]);
 
-    renderOrganizationChatList({ withChatsHeading });
+    renderOrganizationChatList();
 
     await findElsewhereRow("launch");
     const catchUp = screen.getByTestId("chat-unread-nav-rows");
@@ -266,38 +263,6 @@ describe("OrganizationChatList Elsewhere rows", () => {
     expect(elsewhereList()).toBeNull();
   });
 
-  describe("the folded Chats heading", () => {
-    function chatsHeading() {
-      return screen.getByRole("button", { name: /^App\.Channels\.chats/ });
-    }
-
-    it("says something unread is inside for a room elsewhere", async () => {
-      listElsewhereMock.mockResolvedValue([elsewhereRoom("launch")]);
-      renderOrganizationChatList({ withChatsHeading: true });
-      await findElsewhereRow("launch");
-
-      await userEvent.click(chatsHeading());
-
-      expect(chatsHeading()).toHaveTextContent(
-        "App.Channels.RoomUnread.unread",
-      );
-    });
-
-    it("says the reader is named for a mention elsewhere", async () => {
-      listElsewhereMock.mockResolvedValue([
-        elsewhereRoom("launch", { unreadMentionCount: 1 }),
-      ]);
-      renderOrganizationChatList({ withChatsHeading: true });
-      await findElsewhereRow("launch");
-
-      await userEvent.click(chatsHeading());
-
-      expect(chatsHeading()).toHaveTextContent(
-        "App.Channels.RoomMentions.mentionsYou",
-      );
-    });
-  });
-
   // Catch up and Mark all as read keep to the active workspace (ADR-0061).
   describe("Catch up", () => {
     const CATCH_UP = "App.Channels.Signals.catchUp";
@@ -323,11 +288,12 @@ describe("OrganizationChatList Elsewhere rows", () => {
           unreadThreadMentionCount: 1,
         }),
       ]);
-      renderOrganizationChatList({ withChatsHeading: true });
+      renderOrganizationChatList();
       await findElsewhereRow("launch");
 
       expect(screen.getByRole("link", { name: CATCH_UP }).textContent).toBe(
-        CATCH_UP,
+        // The unseen spacer holds the chip's word; a count would add more.
+        `${CATCH_UP}App.Channels.UnreadNav.allUnreads`,
       );
     });
 
@@ -336,11 +302,13 @@ describe("OrganizationChatList Elsewhere rows", () => {
       listElsewhereMock.mockResolvedValue([
         elsewhereRoom("launch", { unreadMentionCount: 1 }),
       ]);
-      renderOrganizationChatList({ rooms: [mine], withChatsHeading: true });
+      renderOrganizationChatList({ rooms: [mine] });
       await findElsewhereRow("launch");
 
       await userEvent.click(
-        screen.getByRole("button", { name: "All unreads" }),
+        screen.getByRole("button", {
+          name: "App.Channels.UnreadNav.allUnreads",
+        }),
       );
       await userEvent.click(screen.getByRole("button", { name: MARK_ALL }));
 
@@ -352,11 +320,13 @@ describe("OrganizationChatList Elsewhere rows", () => {
 
     it("offers no Mark all as read while only a room elsewhere is unread", async () => {
       listElsewhereMock.mockResolvedValue([elsewhereRoom("launch")]);
-      renderOrganizationChatList({ withChatsHeading: true });
+      renderOrganizationChatList();
       await findElsewhereRow("launch");
 
       await userEvent.click(
-        screen.getByRole("button", { name: "All unreads" }),
+        screen.getByRole("button", {
+          name: "App.Channels.UnreadNav.allUnreads",
+        }),
       );
 
       expect(screen.queryByRole("button", { name: MARK_ALL })).toBeNull();

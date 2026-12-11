@@ -100,10 +100,10 @@ export function SeoAgentFigures({
   const open =
     (
       next:
-        | { tab: Exclude<SeoTab, "rankings"> }
+        | { tab: Exclude<SeoTab, "keywords"> }
         | {
-            tab: "rankings";
-            rankings: "keywords";
+            tab: "keywords";
+            keywords: "tracked";
             keywordStatus?: "ranked" | "all";
           },
     ) =>
@@ -141,17 +141,18 @@ export function SeoAgentFigures({
           iconClass="text-muted-foreground"
           title={rankingsTitle}
           onOpen={open({
-            tab: "rankings",
-            rankings: "keywords",
+            tab: "keywords",
+            keywords: "tracked",
             keywordStatus: keywords.found > 0 ? "ranked" : "all",
           })}
           testId="seo-agent-rankings"
         >
           {/* "0 of 8" is no "not in Google": the count holds for the results the check read, so it names them. */}
+          {/* The same pair as the Keywords tab title, which it opens. */}
           {keywords.found > 0
             ? report("keywords.summary", {
-                found: keywords.found,
-                read: keywords.read,
+                found: keywords.tracked.found,
+                read: keywords.tracked.of,
               })
             : report("agent.figures.rankings", {
                 found: reportFormat.number(keywords.found),
@@ -171,8 +172,8 @@ export function SeoAgentFigures({
           // Sand is 1.7:1 on its own tint in light mode; a graphic needs 3:1, so the icon stays neutral.
           iconClass="text-muted-foreground"
           onOpen={open({
-            tab: "rankings",
-            rankings: "keywords",
+            tab: "keywords",
+            keywords: "tracked",
             keywordStatus: "all",
           })}
         >

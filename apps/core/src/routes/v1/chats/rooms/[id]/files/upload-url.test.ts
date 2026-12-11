@@ -127,6 +127,26 @@ describe("POST /chats/rooms/{id}/files/upload-url", () => {
     expect(createLinkMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["page.html", "text/html"],
+    ["diagram.svg", "image/svg+xml"],
+  ])(
+    "grants active upload %s (%s) as plain text only",
+    async (filename, contentType) => {
+      const response = await request({ filename, contentType, size: 128 });
+
+      expect(response.status).toBe(201);
+      const { data } = await response.json();
+      expect(data.headers).toEqual({ "x-content-type": "text/plain" });
+      expect(createLinkMock).toHaveBeenCalledWith(
+        USER_ID,
+        ROOM_ID,
+        { filename, contentType: "text/plain", size: 128 },
+        "blob-token",
+      );
+    },
+  );
+
   it("refuses a type outside the upload allowlist", async () => {
     const response = await request({
       filename: "setup.exe",

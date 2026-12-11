@@ -9,58 +9,58 @@ import {
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
 } from "@/components/ui/segmented-control-classes";
 import { cn } from "@/lib/utils";
-import { SeoCompetitors } from "./seo-competitors";
-import { competitorSites } from "./seo-competitors-model";
 import { SeoKeywordMap } from "./seo-keyword-map";
 import { seoOpenArticleIdeas } from "./seo-keyword-reach";
 import { workspaceKeywordGroups } from "./seo-keyword-rows-model";
 import {
+  activeSeasonalStatusByKeyword,
   assessKeywordIdeas,
   defaultIdeaFilter,
-  filterIdeasByBucket,
   ideaFilterCounts,
   offeredIdeaFilters,
   SEO_IDEA_FILTERS,
   type SeoIdeaFilter,
 } from "./seo-keyword-shortlist";
 import { SeoKeywords } from "./seo-keywords";
-import { SeoMarkets } from "./seo-markets";
-import { SeoQueryFilter } from "./seo-query-filter";
-import { SeoShareOfVoice } from "./seo-share-of-voice";
-import { type SeoRankingsSection, seoSectionClass } from "./seo-shared";
+import {
+  seasonalIdeaTiming,
+  useSeasonalClock,
+} from "./seo-seasonal-ideas-model";
+import type { SeoKeywordSection } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
- * The Rankings tab. Keywords, ideas and competitors share one segmented switch with live counts and
- * one unified search filter. Under Variant A, Keywords leads straight into the tracking table (no duplicate
- * scatter chart), Ideas pairs the filtered opportunity map with the ideas list, and Competitors leads with
- * Share of voice before the competitor table.
+ * The Keywords tab. Tracked keywords and keyword ideas share a 2-option segmented switch with live counts.
+ * Tracked leads straight into the tracking table (no duplicate scatter chart), and Ideas pairs the opportunity
+ * map with the ideas list.
  */
 export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
   const groups = workspaceKeywordGroups(model.data);
   const filtered = workspaceKeywordGroups(model.data, model.filteredKeywords);
-  const ideasTotal =
-    groups.ideas.length + (model.data.seasonalIdeas?.length ?? 0);
-  const competitorTotal = competitorSites(
-    model.data.competitors.filter((row) => row.role !== "page"),
-  ).sites.length;
+  const seasonalNow = useSeasonalClock(
+    Boolean(model.data.seasonalIdeas?.length),
+  );
+  const activeSeasonalCount = (model.data.seasonalIdeas ?? []).filter(
+    (item) => !seasonalIdeaTiming(item, seasonalNow).passed,
+  ).length;
+  const ideasTotal = groups.ideas.length + activeSeasonalCount;
 
-  const linked = model.filters.rankings;
-  const setSection = (id: SeoRankingsSection) =>
-    void model.setFilters({ tab: "rankings", rankings: id });
-  const [opening] = useState<SeoRankingsSection>(() =>
-    ideasTotal && !groups.checked.length ? "ideas" : "keywords",
+  const linked = model.filters.keywords;
+  const setSection = (id: SeoKeywordSection) =>
+    void model.setFilters({ tab: "keywords", keywords: id });
+  const [opening] = useState<SeoKeywordSection>(() =>
+    ideasTotal && !groups.checked.length ? "ideas" : "tracked",
   );
   const chosen = linked ?? opening;
   const sections: {
-    id: SeoRankingsSection;
+    id: SeoKeywordSection;
     label: string;
     count: number;
   }[] = [
     {
-      id: "keywords",
-      label: t("keywords.title"),
+      id: "tracked",
+      label: t("keywords.trackedTab"),
       count: groups.checked.length,
     },
     ...(ideasTotal
@@ -72,22 +72,21 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
           },
         ]
       : []),
-    {
-      id: "competitors",
-      label: t("competitors.title"),
-      count: competitorTotal,
-    },
   ];
-  const section = sections.some(({ id }) => id === chosen)
-    ? chosen
-    : "keywords";
+  const section = sections.some(({ id }) => id === chosen) ? chosen : "tracked";
 
   // Lifted Ideas bucket filter so Opportunity map and Ideas table stay in sync (defaulting to Recommended when split).
   const [ideaFilterParam, setIdeaFilterParam] = useQueryState(
     "ideasFilter",
     parseAsStringLiteral(SEO_IDEA_FILTERS).withOptions({ history: "push" }),
   );
-  const filteredIdeaAssessments = assessKeywordIdeas(filtered.ideas);
+  const seasonalKeywords = new Set(
+    activeSeasonalStatusByKeyword(model.data.seasonalIdeas, seasonalNow).keys(),
+  );
+  const filteredIdeaAssessments = assessKeywordIdeas(
+    filtered.ideas,
+    seasonalKeywords,
+  );
   const filteredIdeaCounts = ideaFilterCounts(
     filtered.ideas,
     filteredIdeaAssessments,
@@ -97,29 +96,17 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
     ideaFilterParam && offeredIdeas.includes(ideaFilterParam)
       ? ideaFilterParam
       : defaultIdeaFilter(filteredIdeaCounts);
-  const mapIdeas = filterIdeasByBucket(
-    filtered.ideas,
-    filteredIdeaAssessments,
-    activeIdeaFilter,
-  );
-
-  const filterRows =
-    section === "competitors"
-      ? competitorTotal
-      : section === "ideas"
-        ? ideasTotal
-        : groups.checked.length;
 
   return (
     <div className="stagger min-w-0 space-y-6 pb-20">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <fieldset
           className={cn(
             SEGMENTED_CONTROL_CLASS_NAME,
             "min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
           )}
         >
-          <legend className="sr-only">{t("tabs.rankings")}</legend>
+          <legend className="sr-only">{t("tabs.keywords")}</legend>
           {sections.map(({ id, label, count }) => (
             <button
               key={id}
@@ -144,43 +131,28 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
             </button>
           ))}
         </fieldset>
-        <div className="w-full empty:hidden sm:ms-auto sm:w-72">
-          <SeoQueryFilter model={model} rows={filterRows} mode={section} />
-        </div>
       </div>
 
-      {/* Ideas subtab leads with the filtered Opportunity map (defaulting to Recommended so it stays legible). */}
-      {section === "ideas" && mapIdeas.length > 0 && (
+      {/* Ideas subtab passes all filtered ideas so the Opportunity map can compare recommended vs. all ideas. */}
+      {section === "ideas" && filtered.ideas.length > 0 && (
         <SeoKeywordMap
-          key={`ideas:${activeIdeaFilter}`}
+          key="ideas"
           model={model}
-          groups={{ checked: [], ideas: mapIdeas }}
+          groups={{ checked: [], ideas: filtered.ideas }}
           hideTable
         />
       )}
 
       <SeoKeywords
         model={model}
-        section={section}
+        section={section === "ideas" ? "ideas" : "keywords"}
         ideaFilter={activeIdeaFilter}
         onIdeaFilterChange={(next) => void setIdeaFilterParam(next)}
         onArticleIdeas={() => {
-          flushSync(() => setSection("keywords"));
+          flushSync(() => setSection("tracked"));
           seoOpenArticleIdeas();
         }}
       />
-
-      <div
-        className={cn("space-y-6", seoSectionClass(section === "competitors"))}
-      >
-        {section === "competitors" && (
-          <SeoShareOfVoice shareOfVoice={model.data.shareOfVoice} />
-        )}
-        <SeoCompetitors model={model} hideInlineSearch />
-      </div>
-      {section === "competitors" && (
-        <SeoMarkets data={model.data} pageId={model.filters.pageId} />
-      )}
     </div>
   );
 }
