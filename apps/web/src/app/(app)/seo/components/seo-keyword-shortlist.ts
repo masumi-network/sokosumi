@@ -62,11 +62,7 @@ export function activeSeasonalStatusByKeyword(
     const timing = seasonalIdeaTiming(idea, now);
     if (timing.passed) continue;
     const key = normalizeQuery(idea.keyword);
-    const status: ActiveSeasonalStatus = timing.upcoming.includes(
-      timing.currentMonth,
-    )
-      ? "now"
-      : "upcoming";
+    const status: ActiveSeasonalStatus = timing.isNow ? "now" : "upcoming";
     if (byKeyword.get(key) !== "now") {
       byKeyword.set(key, status);
     }

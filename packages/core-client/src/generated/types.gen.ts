@@ -14047,7 +14047,31 @@ export type ProjectSeoWorkspace = {
                 baselineMedian: number;
                 referenceMonths?: Array<string>;
             };
+            prepareFrom?: string;
+            startsAt?: Date;
+            endsAt?: Date;
+            planningSignal?: {
+                key: 'singleSignal' | 'repeatSignal' | 'zeroSignal';
+                rise: number | null;
+                count: number;
+                months: Array<string>;
+                trends: Array<{
+                    historicalPeriod: string;
+                    peak: boolean;
+                }>;
+            };
         }>;
+        passedAt?: Date | null;
+        draftableUntil?: Date | null;
+        seasonalAction?: {
+            id: string;
+            title: string;
+            why: string;
+            expectedEffect: string;
+            effort: 'unknown';
+            kind: 'opportunity';
+            evidence: Array<string>;
+        } | null;
         observedMonths?: Array<{
             period: string;
             volume: number;

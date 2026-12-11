@@ -112,9 +112,39 @@ export const seoSeasonalIdeaSchema = z.object({
         targetPeriod: period,
         ...historicalCycle.shape,
         earlierCycle: historicalCycle.optional(),
+        // Planning fields from seo-bot (masumi-network/seo-bot#678). Reports from before it have none.
+        prepareFrom: period.optional(),
+        startsAt: z.iso.datetime().optional(),
+        endsAt: z.iso.datetime().optional(),
+        planningSignal: z
+          .object({
+            key: z.enum(["singleSignal", "repeatSignal", "zeroSignal"]),
+            rise: z.number().int().nullable(),
+            count: volume,
+            months: z.array(period).max(4),
+            trends: z
+              .array(z.object({ historicalPeriod: period, peak: z.boolean() }))
+              .max(4),
+          })
+          .optional(),
       }),
     )
     .max(4),
+  /** When the idea has passed and until when its update can be drafted, from seo-bot. Without the key the report predates it. */
+  passedAt: z.iso.datetime().nullable().optional(),
+  draftableUntil: z.iso.datetime().nullable().optional(),
+  seasonalAction: z
+    .object({
+      id: z.string().regex(/^seasonal:[a-f0-9]{64}$/),
+      title: z.string().min(1).max(500),
+      why: z.string().min(1).max(2000),
+      expectedEffect: z.string().min(1).max(500),
+      effort: z.literal("unknown"),
+      kind: z.literal("opportunity"),
+      evidence: z.array(z.string().max(500)).max(12),
+    })
+    .nullable()
+    .optional(),
   /** Monthly estimates for this exact query before the audit month, kept when no rise qualified. */
   observedMonths: z
     .array(z.object({ period, volume }))

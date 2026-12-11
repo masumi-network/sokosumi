@@ -18,10 +18,7 @@ import {
 import type { contentPlanningIdeas } from "./seo-content-planning-model";
 import { seoKeywordBriefSite } from "./seo-keyword-map-model";
 import { seoDifficultyBand } from "./seo-keyword-rows-model";
-import {
-  seasonalIdeaTiming,
-  seasonalPlanningSignal,
-} from "./seo-seasonal-ideas-model";
+import { seasonalIdeaTiming } from "./seo-seasonal-ideas-model";
 import {
   SeoFoldSummary,
   SeoPageLink,
@@ -326,7 +323,7 @@ export function SeoSeasonalRow({
       ? undefined
       : idea.contentPlan;
   const queryIdeas = plan?.experiment?.targetQueries ?? idea.keywordIdeas ?? [];
-  const signal = seasonalPlanningSignal(idea, timing.upcoming);
+  const signal = timing.signal;
   const noWindowRise =
     !idea.event && !idea.windows.length && timing.observed.length > 0;
   const firstWindow = idea.windows[0];

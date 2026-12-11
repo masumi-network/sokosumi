@@ -3,18 +3,17 @@ import type {
   ProjectSeoActionTask,
   ProjectSeoObservation,
 } from "@sokosumi/database";
-import {
-  CORE_API_ERROR_KINDS,
-  seasonalUpdateHasPassed,
-  seoTaskDescription,
-} from "@sokosumi/utils";
+import { CORE_API_ERROR_KINDS, seoTaskDescription } from "@sokosumi/utils";
 import { badRequest, conflict, notFound } from "@/helpers/error";
 import {
   publicDecisionAction,
   readPublicSeoDecisions,
 } from "@/helpers/project-seo-decisions";
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
-import { seasonalPayloadActions } from "@/helpers/project-seo-seasonal";
+import {
+  seasonalIdeaHasPassed,
+  seasonalPayloadActions,
+} from "@/helpers/project-seo-seasonal";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
   type SeoAnalysisBatch,
@@ -650,7 +649,7 @@ export async function createProjectSeoActionTask(
           "The page or its latest audit has changed. Open the current recommendation to create a Task.",
         );
     }
-    if (seasonalIdea && seasonalUpdateHasPassed(seasonalIdea, new Date()))
+    if (seasonalIdea && seasonalIdeaHasPassed(seasonalIdea, new Date()))
       throw conflict(
         "This seasonal window has passed. Run a new audit to find the next opportunity.",
       );
