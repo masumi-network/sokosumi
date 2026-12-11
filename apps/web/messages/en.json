@@ -2054,7 +2054,7 @@
     },
     "Tasks": {
       "Page": {
-        "title": "Task manager",
+        "title": "Tasks",
         "description": "Create tasks for agents to execute and manage your work efficiently in a collaborative view.",
         "searchPlaceholder": "Search tasks"
       },
@@ -2095,6 +2095,7 @@
         "restore": "Restore",
         "restoreNamed": "Restore {name}",
         "restored": "{name} is back on the board",
+        "restoredAsDraft": "{name} is back on the board as a draft",
         "open": "Open",
         "restoreError": "Couldn't restore this task. Try again.",
         "searchLabel": "Search archived tasks",

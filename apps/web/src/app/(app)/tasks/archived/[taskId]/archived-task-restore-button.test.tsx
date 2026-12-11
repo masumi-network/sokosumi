@@ -32,7 +32,12 @@ vi.mock("@/lib/services/task.client", () => ({
   taskClientService: { restore: restoreMock },
 }));
 
-const task = { id: "t1", identifier: "SOK-7", name: "Plan launch" };
+const task = {
+  id: "t1",
+  identifier: "SOK-7",
+  name: "Plan launch",
+  status: "DRAFT",
+} as const;
 
 describe("ArchivedTaskRestoreButton", () => {
   beforeEach(() => {
@@ -52,6 +57,17 @@ describe("ArchivedTaskRestoreButton", () => {
     expect(restoreMock).toHaveBeenCalledWith("t1");
     expect(isTaskArchived("t1")).toBe(false);
     expect(toastSuccessMock).toHaveBeenCalledWith("restored");
+  });
+
+  it("says a Ready Task came back as a Draft", async () => {
+    restoreMock.mockResolvedValue("DRAFT");
+    render(<ArchivedTaskRestoreButton task={{ ...task, status: "READY" }} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "restore" }));
+
+    await waitFor(() =>
+      expect(toastSuccessMock).toHaveBeenCalledWith("restoredAsDraft"),
+    );
   });
 
   it("stays on the archived Task and says so when restore fails", async () => {

@@ -2054,7 +2054,7 @@
     },
     "Tasks": {
       "Page": {
-        "title": "Task Manager",
+        "title": "Aufgaben",
         "description": "Erstelle Tasks für Agents und verwalte deine Arbeit effizient in einer kollaborativen Ansicht.",
         "searchPlaceholder": "Aufgaben durchsuchen"
       },
@@ -2095,6 +2095,7 @@
         "restore": "Wiederherstellen",
         "restoreNamed": "{name} wiederherstellen",
         "restored": "{name} ist wieder auf dem Board",
+        "restoredAsDraft": "{name} ist als Entwurf wieder auf dem Board",
         "open": "Öffnen",
         "restoreError": "Die Aufgabe konnte nicht wiederhergestellt werden. Versuche es erneut.",
         "searchLabel": "Archivierte Aufgaben durchsuchen",
