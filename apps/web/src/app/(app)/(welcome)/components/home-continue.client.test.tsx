@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,7 +27,7 @@ vi.mock("@/lib/services/data-table.client", () => ({
 }));
 
 import { HomeContinue } from "./home-continue.client";
-import { titleRecentOpens } from "./home-continue-titles";
+import { joinTitles, titleRecentOpens } from "./home-continue-titles";
 
 const scope = { userId: "user-1", organizationId: "org-1" };
 const now = new Date(Date.UTC(2026, 11, 6, 12));
@@ -132,6 +133,50 @@ describe("HomeContinue", () => {
     ).toBe("pdf");
   });
 
+  it("reads access again on a warm revisit and hides titles it no longer may show", async () => {
+    // The app's client: data stays fresh for 60s.
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: 60_000 } },
+    });
+    const home = () => (
+      <QueryClientProvider client={client}>
+        <HomeContinue {...scope} now={now} />
+      </QueryClientProvider>
+    );
+    recordOpen({ kind: "file", id: "f1" }, scope);
+    const first = render(home());
+    expect(await screen.findByRole("link")).toHaveTextContent("deck.pdf");
+    first.unmount();
+
+    // Access is revoked; Core answers only after Home is back on screen.
+    const pending = Promise.withResolvers<never>();
+    fetchFileResource.mockImplementation(() => pending.promise);
+    const second = render(home());
+
+    expect(screen.queryByText("deck.pdf")).toBeNull();
+    await act(async () => pending.reject(new Error("403 Forbidden")));
+    expect(second.container).toBeEmptyDOMElement();
+    expect(fetchFileResource).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the latest open time when the top item is reopened", async () => {
+    const nine = new Date(Date.UTC(2026, 11, 6, 9));
+    recordOpen({ kind: "file", id: "f1" }, scope, nine);
+    renderContinue();
+    expect(await screen.findByRole("link")).toHaveTextContent(
+      "2026-12-06T09:00:00.000Z",
+    );
+
+    const eleven = new Date(Date.UTC(2026, 11, 6, 11));
+    act(() => {
+      recordOpen({ kind: "file", id: "f1" }, scope, eleven);
+    });
+
+    expect(await screen.findByRole("link")).toHaveTextContent(
+      "2026-12-06T11:00:00.000Z",
+    );
+  });
+
   it("appears as soon as the reader opens something", async () => {
     renderContinue();
 
@@ -146,7 +191,7 @@ describe("HomeContinue", () => {
   });
 });
 
-describe("titleRecentOpens", () => {
+describe("titleRecentOpens + joinTitles", () => {
   it("fills five from the stored newest after dropping lost ones", async () => {
     const openedAt = now.toISOString();
     const opens = ["gone", "a", "b", "c", "d", "e", "f"].map((id) => ({
@@ -158,7 +203,7 @@ describe("titleRecentOpens", () => {
       id === "gone" ? notFound() : Promise.resolve({ title: id.toUpperCase() }),
     );
 
-    const titled = await titleRecentOpens(opens, "org-1");
+    const titled = joinTitles(opens, await titleRecentOpens(opens, "org-1"));
 
     expect(titled.map((open) => open.name)).toEqual(["A", "B", "C", "D", "E"]);
   });

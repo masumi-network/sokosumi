@@ -13,7 +13,11 @@ import {
 } from "@/hooks/use-recent-opens";
 import { useScopedQuery } from "@/queries/scoped-queries";
 
-import { titleRecentOpens } from "./home-continue-titles";
+import {
+  joinTitles,
+  recentOpenKey,
+  titleRecentOpens,
+} from "./home-continue-titles";
 import { HomeRow } from "./home-row";
 
 const KIND_ICON = { document: FileText, table: Table2 } as const;
@@ -35,14 +39,18 @@ export function HomeContinue({
   const stored = useRecentOpens({ userId, organizationId });
   const titled = useScopedQuery({
     scope: { userId, organizationId },
-    queryKey: [
-      "home-recent-opens",
-      stored.map((open) => `${open.kind}:${open.id}`),
-    ],
+    queryKey: ["home-recent-opens", stored.map(recentOpenKey)],
     queryFn: ({ signal }) => titleRecentOpens(stored, organizationId, signal),
     enabled: stored.length > 0,
+    // Every visit reads access afresh: a cached title the reader may have
+    // lost is never shown, even while the refetch runs.
+    staleTime: 0,
   });
-  const opens = titled.data ?? [];
+  // Titles are cached; open times come from the live log.
+  const opens =
+    titled.data && titled.isFetchedAfterMount
+      ? joinTitles(stored, titled.data)
+      : [];
   if (opens.length === 0) return null;
   const kindLabel = (kind: RecentOpenKind) => t(`continueKind.${kind}`);
 
@@ -59,7 +67,7 @@ export function HomeContinue({
           const at = new Date(open.openedAt);
           return (
             <HomeRow
-              key={`${open.kind}:${open.id}`}
+              key={recentOpenKey(open)}
               href={recentOpenHref(open)}
               icon={
                 open.kind === "file" ? (

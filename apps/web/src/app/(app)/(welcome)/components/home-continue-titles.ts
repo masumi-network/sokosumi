@@ -8,16 +8,19 @@ export interface TitledOpen extends RecentOpen {
   name: string;
 }
 
+export const recentOpenKey = ({ kind, id }: Pick<RecentOpen, "kind" | "id">) =>
+  `${kind}:${id}`;
+
 /**
- * Each open's current title, read from Core with the reader's own access.
- * One the reader can no longer open (deleted, unshared, failed) drops out,
- * so Home never shows a title it should not.
+ * Each open's current title by `recentOpenKey`, read from Core with the
+ * reader's own access. One the reader can no longer open (deleted, unshared,
+ * failed) has no entry, so Home never shows a title it should not.
  */
 export async function titleRecentOpens(
   opens: readonly RecentOpen[],
   organizationId: string | null,
   signal?: AbortSignal,
-): Promise<TitledOpen[]> {
+): Promise<Record<string, string>> {
   const store = organizationId
     ? { scope: "org" as const, organizationId }
     : { scope: "me" as const };
@@ -30,12 +33,25 @@ export async function titleRecentOpens(
           ),
     ),
   );
-  return opens
-    .flatMap((open, index) => {
+  return Object.fromEntries(
+    opens.flatMap((open, index) => {
       const title = titles[index];
       return title?.status === "fulfilled"
-        ? [{ ...open, name: title.value }]
+        ? [[recentOpenKey(open), title.value]]
         : [];
+    }),
+  );
+}
+
+/** The current opens that have a title, newest first, at most five. */
+export function joinTitles(
+  opens: readonly RecentOpen[],
+  titles: Readonly<Record<string, string>>,
+): TitledOpen[] {
+  return opens
+    .flatMap((open) => {
+      const name = titles[recentOpenKey(open)];
+      return name === undefined ? [] : [{ ...open, name }];
     })
     .slice(0, HOME_CONTINUE_LIMIT);
 }
