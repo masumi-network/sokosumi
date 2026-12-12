@@ -35,7 +35,7 @@ import {
   monthEntries,
   monthProgress,
   type NeedsYou,
-  needsYou,
+  todayAttention,
   todayLine,
   tomorrowPosts,
   weekOf,
@@ -46,6 +46,7 @@ import { LocalStamp } from "../local-day";
 import { MonthStatusLine } from "../month-progress-status";
 import { DailyAutopilotCard } from "./daily-autopilot-card";
 import type { DraftActions } from "./draft-post";
+import { FirstCommentAlert, type RetryComment } from "./first-comment-alert";
 import { PublishingStatus } from "./publishing-status";
 import { viewIntent } from "./view-chunks";
 
@@ -63,6 +64,7 @@ interface TodayPageProps {
   approve?: DraftActions["approve"];
   overview: CmoOverview;
   firstName: string;
+  onRetryComment?: RetryComment;
   open: (view: View) => void;
   /** Opens one post of the month on the Calendar. */
   openEntry: (entryId: string) => void;
@@ -89,6 +91,7 @@ export function TodayPage({
   approve,
   overview,
   firstName,
+  onRetryComment,
   open,
   openEntry,
   loadText,
@@ -99,7 +102,13 @@ export function TodayPage({
 }: TodayPageProps) {
   const [sheetId, setSheetId] = useState<string | null>(null);
   usePreloadWhenIdle(entrySheet.preload);
-  const needs = needsYou(overview);
+  const { needs, missing, count } = todayAttention(overview);
+  const [retried, setRetried] = useState<string | null>(null);
+  const calendar =
+    (overview.approvedStrategy ?? overview.strategy)?.calendar ?? [];
+  const sent = calendar.find(
+    (entry) => entry.id === retried && entry.firstCommentStatus === "sent",
+  );
   const entries = monthEntries(overview, now);
   const parkedChannels = parkedByChannel(overview);
   const publishing = overview.production.publishing;
@@ -127,8 +136,25 @@ export function TodayPage({
           {greeting(overview.timeZone, now)}
           {firstName ? `, ${firstName}` : ""}.
         </h1>
-        <p className="today-says">{todayLine(overview, needs.length)}</p>
+        <p className="today-says">{todayLine(overview, count)}</p>
       </header>
+      {sent ? <FirstCommentAlert entry={sent} overview={overview} /> : null}
+      {missing.map((entry) => (
+        <FirstCommentAlert
+          key={entry.id}
+          entry={entry}
+          overview={overview}
+          retry={
+            onRetryComment
+              ? (id, revision) => {
+                  setRetried(id);
+                  return onRetryComment(id, revision);
+                }
+              : undefined
+          }
+          view={() => openEntry(entry.id)}
+        />
+      ))}
 
       <TomorrowPreview
         overview={overview}

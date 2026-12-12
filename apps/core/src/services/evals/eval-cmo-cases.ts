@@ -41,7 +41,7 @@ export const CMO_EVAL_BRANDS: readonly CmoEvalBrand[] = brands;
 
 export type CmoEvalCase =
   | {
-      /** Cuso learns the brand from its live website into a Brand Brain. */
+      /** Cuso learns the brand from its website and saves a Brand Brain. Eval lanes use frozen pages. */
       kind: "cmo-research";
       brand: CmoEvalBrand;
     }
@@ -84,7 +84,8 @@ export type CmoEvalCase =
     };
 
 /**
- * Research reads the live site, so these are brands whose site is stable and
+ * Research reads frozen summaries of the live site in an eval lane.
+ * These are brands whose site is stable and
  * whose trap is in what Cuso writes down: a German site, many product lines,
  * a feature that shares the goal's word.
  */

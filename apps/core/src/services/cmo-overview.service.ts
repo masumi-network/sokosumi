@@ -870,8 +870,20 @@ async function readOverviewCalendar(
   ]);
   const approved = calendar?.version ?? null;
   const posts = (calendar?.posts ?? []).map((post) =>
-    post.firstComment && post.entry.draft
-      ? { ...post, entry: { ...post.entry, firstComment: post.firstComment } }
+    post.firstComment && (post.entry.draft || post.firstCommentStatus)
+      ? {
+          ...post,
+          entry: {
+            ...post.entry,
+            firstComment: post.firstComment,
+            ...(post.firstCommentStatus
+              ? {
+                  firstCommentStatus: post.firstCommentStatus,
+                  publishedUrl: post.publishedUrl,
+                }
+              : {}),
+          },
+        }
       : post,
   );
   const files =

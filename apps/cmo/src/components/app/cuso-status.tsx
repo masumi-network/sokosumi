@@ -16,7 +16,7 @@ import {
   cusoState,
   cusoStatus,
 } from "../../lib/thread";
-import { monthMade, needsYou } from "../../lib/today";
+import { monthMade, todayAttention } from "../../lib/today";
 import type { View } from "../../lib/views";
 import { ART_CLIP, type CusoArt, type CusoClip } from "../cuso";
 import { CusoVideo } from "../cuso-video";
@@ -77,8 +77,7 @@ function productionVisual(overview: CmoOverview): {
 
 /** Cuso's state: his pose, animation clip, and the one line he says about it. */
 export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
-  const needItems = needsYou(overview);
-  const needs = needItems.length;
+  const { needs: needItems, count: needs } = todayAttention(overview);
   const state = cusoState(overview);
   const { production } = overview;
   const approved = strategyApproved(overview);

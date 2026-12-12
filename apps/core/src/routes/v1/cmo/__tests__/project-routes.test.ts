@@ -48,9 +48,30 @@ function botRow(projectId: string) {
   };
 }
 
+const retry = vi.hoisted(() => ({
+  member: vi.fn(),
+  post: vi.fn(),
+  update: vi.fn(),
+}));
+vi.mock("@/services/cmo-billing.service", async (load) => ({
+  ...(await load<typeof import("@/services/cmo-billing.service")>()),
+  isCmoSubscribed: async () => true,
+}));
+vi.mock("../helpers", async (load) => {
+  const actual = await load<typeof import("../helpers")>();
+  return { ...actual, requireOverview: vi.fn(actual.requireOverview) };
+});
+
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    $queryRaw: async () => [],
+    $queryRaw: retry.member,
+    $transaction: async (run: (tx: unknown) => Promise<unknown>) =>
+      run({
+        $queryRaw: async () => [{ id: OTHER }],
+        project: { findFirst: async () => ({ id: OTHER }) },
+        socialPost: { findFirst: retry.post, updateMany: retry.update },
+      }),
+    socialPost: { updateMany: retry.update },
     user: {
       findUnique: async () => ({ preferredOrganizationId: "org-1" }),
     },
@@ -139,6 +160,7 @@ vi.mock(
   },
 );
 
+import { requireOverview } from "../helpers";
 import cmoRouter from "../index";
 
 const OTHER = "aaaaaaaa-aaaa-4aaa-8aaa-000000000002";
@@ -176,6 +198,8 @@ async function readPiece(path: string) {
 
 describe("CMO routes naming a Cuso by his Project", () => {
   beforeEach(() => {
+    retry.member.mockResolvedValue([]);
+    retry.update.mockResolvedValue({ count: 1 });
     world.memberships.clear();
     world.memberships.add("user-1:org-1");
     world.memberships.add("user-1:org-2");
@@ -230,6 +254,88 @@ describe("CMO routes naming a Cuso by his Project", () => {
 
   const ID = "aaaaaaaa-aaaa-4aaa-8aaa-0000000000ff";
   const RETURN_URL = { returnUrl: "https://cmo.xyz/back" };
+  const retryPath = `/calendar/${ID}/retry-first-comment`;
+  function retryReply(projectId: string) {
+    return createApp().request(`/projects/${projectId}${retryPath}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ revision: 0 }),
+    });
+  }
+
+  it("answers 404 when the member's Project has no Cuso", async () => {
+    const response = await retryReply(NO_CUSO);
+    expect(response.status).toBe(404);
+    expect(await response.text()).toBe("Cuso is not hired yet");
+    expect(retry.post).not.toHaveBeenCalled();
+  });
+
+  const membership = {
+    projectId: OTHER,
+    projectWorkspaceId: "ws-org-2",
+    websiteUrl: "https://example.com",
+  };
+
+  it("answers 403 before reading the post for a regular member", async () => {
+    retry.member.mockResolvedValueOnce([
+      { ...membership, memberRole: "member" },
+    ]);
+    const response = await retryReply(OTHER);
+    expect(response.status).toBe(403);
+    expect(await response.text()).toBe(
+      "Only an owner or admin can retry a public comment.",
+    );
+    expect(retry.post).not.toHaveBeenCalled();
+    expect(retry.update).not.toHaveBeenCalled();
+  });
+
+  it.each(["owner", "admin"])(
+    "allows the %s to retry a failed first comment",
+    async (memberRole) => {
+      retry.member.mockResolvedValueOnce([{ ...membership, memberRole }]);
+      retry.post.mockResolvedValueOnce({
+        id: ID,
+        projectId: OTHER,
+        provider: "x",
+        project: { workspace: { organization: null } },
+        firstComment: "https://example.com/offer",
+        publishedExternalId: "parent",
+        threadParts: [],
+        socialConnection: {
+          id: "account",
+          provider: "x",
+          status: "active",
+          composioConnectedAccountId: "eval:route",
+          externalAccountId: "account",
+        },
+      });
+      vi.mocked(requireOverview, { partial: true }).mockResolvedValueOnce({
+        projectId: OTHER,
+      });
+
+      const response = await retryReply(OTHER);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        data: { projectId: OTHER },
+      });
+      expect(retry.post).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            id: ID,
+            projectId: OTHER,
+            revision: 0,
+            firstCommentStatus: "failed",
+          }),
+        }),
+      );
+      expect(retry.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ firstCommentStatus: "sent" }),
+        }),
+      );
+    },
+  );
+
   // Every CMO route that acts on a Cuso, after `/projects/{projectId}`.
   it.each([
     ["GET", "", undefined],
@@ -242,6 +348,7 @@ describe("CMO routes naming a Cuso by his Project", () => {
     ["POST", "/strategy/ads", { monthly: 100, currency: "EUR" }],
     ["POST", "/strategy/answers/apply", undefined],
     ["POST", "/calendar/article/pause", undefined],
+    ["POST", retryPath, { revision: 0 }],
     ["GET", "/calendar/article/text", undefined],
     ["POST", `/updates/${ID}/revert`, undefined],
     ["POST", "/measurement/google_analytics/connect", RETURN_URL],

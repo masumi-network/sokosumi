@@ -25,6 +25,7 @@ import {
 import { getUserWorkspace } from "@/helpers/user-workspaces";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
+import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import {
   emitCoreWarning,
   recordCoreWarning,
@@ -292,6 +293,15 @@ export function cmoResearchEndAnswer(
   return brain.reveal.positioning;
 }
 
+async function researchSiteDigest(
+  cuso: Cuso,
+): Promise<CmoPreCrawlSiteDigest | null> {
+  const options = (await isEvalWorkspaceNow(prisma, cuso.workspaceId))
+    ? (await import("@/services/evals/eval-web-world")).EVAL_SITE_CRAWL
+    : undefined;
+  return preCrawlCmoSiteDigest(cuso.websiteUrl, options).catch(() => null);
+}
+
 export async function cmoTurnParts(turnId: string): Promise<TurnPart[]> {
   const turn = await prisma.sokoBotTurn.findUnique({
     where: { id: turnId },
@@ -306,9 +316,7 @@ export async function cmoTurnParts(turnId: string): Promise<TurnPart[]> {
   const needsSiteDigest = pending.some(
     (part) => part.key === "website" || SITE_DIRECTORY_PART_KEYS.has(part.key),
   );
-  const siteDigest = needsSiteDigest
-    ? await preCrawlCmoSiteDigest(cuso.websiteUrl).catch(() => null)
-    : null;
+  const siteDigest = needsSiteDigest ? await researchSiteDigest(cuso) : null;
   return siteDigest
     ? cmoResearchParts(turn.versionId, cuso, siteDigest)
     : pending;
@@ -700,7 +708,7 @@ export async function startCmoResearch(
   const versionId = bot?.versionId ?? null;
   const siteDigest =
     !resuming && !readsInParts(versionId)
-      ? await preCrawlCmoSiteDigest(cuso.websiteUrl).catch(() => null)
+      ? await researchSiteDigest(cuso)
       : null;
   return startCmoTurn(cuso, userId, {
     clientTurnId,

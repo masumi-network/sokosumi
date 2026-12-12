@@ -145,6 +145,8 @@ export interface CaseOutcome {
   output: Record<string, unknown>;
   error?: string | null;
   turnIds: string[];
+  /** Writer and check spend for a case with no bot turns. */
+  directCostUsd?: number | null;
 }
 
 export type CaseStart =

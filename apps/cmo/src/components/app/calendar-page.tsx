@@ -34,11 +34,12 @@ import {
 } from "../../lib/parked";
 import { liveMonthGeneration, planningLine } from "../../lib/production";
 import { monthAdCount } from "../../lib/strategy";
-import { dayIn, monthMade, waitingLine } from "../../lib/today";
+import { dayIn, missingComment, monthMade, waitingLine } from "../../lib/today";
 import { ChannelIcon } from "../channel-icon";
 import { EntrySheet } from "../entry-sheet";
 import { StatusDisc } from "../status";
 import { type DraftActions, DraftPost } from "./draft-post";
+import { FirstCommentAlert, type RetryComment } from "./first-comment-alert";
 import { PublishingStatus } from "./publishing-status";
 import { XPostThumb } from "./x-post-thumb";
 
@@ -150,6 +151,7 @@ export function CalendarPage({
   onEditPieceText,
   onRegenerateVisual,
   onGenerateEntry,
+  onRetryComment,
   pieceExtra,
   onConnect,
   onConnectChannel,
@@ -181,6 +183,7 @@ export function CalendarPage({
   ) => Promise<string | null>;
   /** Pulls a planned Day 8+ piece ahead of the rolling 7-day window. */
   onGenerateEntry?: (entryId: string) => Promise<string | null>;
+  onRetryComment?: RetryComment;
   /** What the owner can do with a piece beyond reading it (launch an ad). */
   pieceExtra?: (entry: Entry) => ReactNode;
   /** The post to open first, picked on Today. */
@@ -646,7 +649,17 @@ export function CalendarPage({
             onClose={() => setOpenId(null)}
             onAsk={onAsk}
             loadText={loadText}
-            extra={pieceExtra?.(open)}
+            extra={
+              <>
+                <FirstCommentAlert
+                  key={open.id}
+                  entry={open}
+                  overview={overview}
+                  retry={onRetryComment}
+                />
+                {pieceExtra?.(open)}
+              </>
+            }
             position={{ index, total: openable.length }}
             onPrev={
               index > 0
@@ -913,12 +926,24 @@ function PieceCard({
         {visual && words && !asPost ? (
           <span className="cal-excerpt">{words}</span>
         ) : null}
-        <PieceState
-          status={entry.status}
-          needsApproval={entry.delivery?.status === "NEEDS_APPROVAL"}
-          waitsFor={waitsFor}
-          notSent={entry.notSent}
-        />
+        {missingComment(entry) ? (
+          <span className="state">
+            <StatusDisc status="warn" decorative />
+            Live · {entry.channel.toLowerCase() === "x" ? "reply" : "comment"}{" "}
+            {entry.firstCommentStatus === "failed"
+              ? "failed"
+              : entry.firstCommentStatus === "manual"
+                ? "missing"
+                : "unconfirmed"}
+          </span>
+        ) : (
+          <PieceState
+            status={entry.status}
+            needsApproval={entry.delivery?.status === "NEEDS_APPROVAL"}
+            waitsFor={waitsFor}
+            notSent={entry.notSent}
+          />
+        )}
       </span>
     </button>
   );

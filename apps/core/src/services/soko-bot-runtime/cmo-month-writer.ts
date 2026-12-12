@@ -103,6 +103,7 @@ import {
   cmoPieceTakesStyle,
   cmoWritesSceneVisuals,
   cmoWritesShorts,
+  isCmoMemePiece,
   LAYOUT_KINDS,
   sanitizeCmoSceneVisual,
 } from "@/services/cmo-media-maker.service";
@@ -114,6 +115,10 @@ import {
   type CmoHookOpener,
   type CmoPostFormatBlueprint,
   formatBlueprintDirective,
+  memeLines,
+  shortOpeningProblem,
+  weeklyCopyProblem,
+  weeklyFeedChannel,
 } from "@/services/cmo-post-formats";
 import { hasConsentedCmoPresenter } from "@/services/cmo-presenter.service";
 import {
@@ -742,6 +747,18 @@ export function cmoChunkPrompt(
 ): string {
   return [
     extras.skill ?? "",
+    "Across networks this week, each post needs a different claim and different proof. Name one verified detail the reader can see or check. A new format or reworded hook does not count. Never invent proof.",
+    chunk.some(isCmoMemePiece)
+      ? "For every industry_humor image supply draft as two short lines, at most 135 characters combined. Line one shows a real buyer frustration from the brief or Brand Brain. Line two delivers the surprising request or consequence. Use the buyer's actual vocabulary. A title, file name or scene alone is not a joke."
+      : "",
+    chunk.some(
+      (piece) =>
+        cmoPieceIsVideo(piece) ||
+        cmoPieceIsTalking(piece) ||
+        piece.channel === "tiktok",
+    )
+      ? "Short video: the first two seconds must show the specific buyer problem. Start the script and on-screen hook with a visible event in six words or fewer, then force a choice. Show the object or screen in frame one. No hello, teaser or abstract explanation."
+      : "",
     extras.gtmGuidance ?? "",
     extras.trendGuidance ?? "",
     extras.productContext ?? "",
@@ -1923,6 +1940,23 @@ export async function writeCmoMonthPieces(
       piece: CmoPiece,
       written: WrittenPiece,
     ): PreparedEntryWork => {
+      if (
+        !piece.videoOf &&
+        (cmoPieceIsVideo(piece) || cmoPieceIsTalking(piece))
+      ) {
+        const problem = shortOpeningProblem(written.script, written.hookLine);
+        if (problem) return { kind: "refused", reason: problem };
+      }
+      if (
+        isCmoMemePiece(piece) &&
+        !memeLines(written.draft || piece.draft).length
+      ) {
+        return {
+          kind: "refused",
+          reason:
+            "Write the missing meme draft as two short lines under 95 characters each. Give the real buyer situation and its unexpected payoff. Never use the calendar title as the caption.",
+        };
+      }
       const talking = cmoPieceIsTalking(piece) && !piece.videoOf;
       if (talking)
         return {
@@ -2349,6 +2383,19 @@ export async function writeCmoMonthPieces(
                   post.socialConnection?.subscriptionType ?? null,
                 offerLineRequired: offers.has(piece.id),
               });
+              const repeated = weeklyCopyProblem(
+                { ...piece, draft },
+                strategy.calendar.map((entry) =>
+                  savedDraftById.has(entry.id)
+                    ? { ...entry, draft: savedDraftById.get(entry.id) }
+                    : entry,
+                ),
+              );
+              if (repeated) preflight.push(repeated);
+              if (isCmoMemePiece(piece) && !memeLines(draft).length)
+                preflight.push(
+                  "Give the meme a buyer setup and punchline on separate lines.",
+                );
               if (preflight.length > 0) {
                 refused.set(piece.id, {
                   draft: written.draft,
@@ -2398,7 +2445,16 @@ export async function writeCmoMonthPieces(
     const saidForChannel = (
       calendarEntries: readonly Pick<CmoCalendarEntry, "draft" | "channel">[],
       channel: string,
-    ) => cmoSaidLines(calendarEntries, channel);
+    ) => {
+      const local = cmoSaidLines(calendarEntries, channel);
+      const other = cmoSaidLines(
+        calendarEntries.filter(
+          (entry) =>
+            entry.channel !== channel && weeklyFeedChannel(entry.channel),
+        ),
+      );
+      return [...new Set([...local, ...other.slice(-12)])];
+    };
     const refused = new Map<string, WriterRefusal>();
     getRefusedCount = () => refused.size;
     // Each chunk is saved as soon as it is written, one save at a time, so
