@@ -221,8 +221,9 @@ export function CalendarPage({
     [overview.channels],
   );
   const today = dayIn(overview.timeZone, now);
-  // A stopped month is not making anything: a piece with no media says so.
-  const makingState =
+  // A stopped month writes nothing more: a piece with no words yet says so. A
+  // written piece can still be getting its picture, so it stays "Being made".
+  const stoppedState =
     overview.production.state !== "stuck"
       ? "Being made"
       : monthGivenUp(overview.production)
@@ -343,7 +344,7 @@ export function CalendarPage({
       : publishing && overview.production.state === "ready"
         ? []
         : [
-            `${ready} ready${ready < total ? ` · ${total - ready} being made` : ""}`,
+            `${ready} ready${ready < total ? ` · ${total - ready} ${stoppedState.toLowerCase()}` : ""}`,
           ]),
     ...(upcomingTotal > 0
       ? [
@@ -580,7 +581,9 @@ export function CalendarPage({
                     <PieceInMaking
                       entry={entry}
                       today={entry.date === today}
-                      state={makingState}
+                      state={
+                        entry.status === "idea" ? stoppedState : "Being made"
+                      }
                     />
                   )}
                 </li>
