@@ -18,6 +18,7 @@ import {
 } from "@/lib/social-post-writing";
 import { urlsIn } from "@/lib/soko-bot/citations";
 import type { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import {
   type CmoHookOpener,
   type CmoPostFormatBlueprint,
@@ -338,10 +339,11 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
     const call = await runGenerate({
       ...options.request,
       telemetry: { functionId: "cmo-post-humanizer" },
-      providerOptions: {
-        ...options.request.providerOptions,
-        openai: { reasoningEffort: "low" },
-      },
+      providerOptions: reasoningOptions(
+        CMO_POST_HUMANIZER_MODEL,
+        "low",
+        options.request.providerOptions,
+      ),
       system: [
         CMO_POST_HUMANIZER_SYSTEM,
         `Brand: ${options.businessName}.${options.voice?.trim() ? ` Brand voice: ${options.voice.trim()}` : ""}`,

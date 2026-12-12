@@ -214,6 +214,7 @@ describe("InProcessSokoBotRuntime", () => {
         usage: {
           inputTokens: 20,
           outputTokens: 5,
+          outputTokenDetails: { reasoningTokens: 3 },
           inputTokenDetails: { cacheReadTokens: 7, cacheWriteTokens: 0 },
         },
         providerMetadata: { gateway: { cost: "0.0136" } },
@@ -711,6 +712,7 @@ describe("InProcessSokoBotRuntime", () => {
     expect(completed?.data.usage).toEqual({
       inputTokens: 20,
       outputTokens: 5,
+      reasoningTokens: 3,
       cacheReadTokens: 7,
       cacheWriteTokens: 0,
       costUsd: 0.0136,
@@ -1329,6 +1331,7 @@ describe("InProcessSokoBotRuntime", () => {
       async ({ inputTokens, exhausted }) => {
         authorizeMock.mockResolvedValueOnce({
           askedByKind: "OWNER",
+          reasoningEffort: "high",
           scope: { network: "mainnet" },
           turn: { id: TURN_ID, versionId: "cmo-v24", sokoBotId: "bot_1" },
           grant: { capabilities: ["save_strategy"] },
@@ -1377,6 +1380,13 @@ describe("InProcessSokoBotRuntime", () => {
         );
         expect(calls).toHaveLength(2);
         const [short, next] = calls;
+        expect(short.maxOutputTokens).toBe(32000);
+        expect(short.providerOptions.openai.reasoningSummary).toBe("auto");
+        for (const call of calls)
+          expect(call.providerOptions.openai).toMatchObject({
+            reasoningEffort: "high",
+            promptCacheOptions: { ttl: "12h" },
+          });
         expect(short.tools.save_strategy.inputSchema).not.toBe(
           next.tools.save_strategy.inputSchema,
         );

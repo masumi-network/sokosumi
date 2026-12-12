@@ -307,6 +307,10 @@ describe("Core's strategy step", () => {
         baseMessages,
         async (options) => {
           calls += 1;
+          expect(options.providerOptions?.openai).toEqual({
+            reasoningEffort: "high",
+          });
+          expect(options.maxOutputTokens).toBe(32000);
           if (calls === 1) throw violation;
           secondAttemptMessages = options.messages as ModelMessage[];
           return {

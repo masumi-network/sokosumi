@@ -43,7 +43,10 @@ import {
 } from "@sokosumi/utils";
 import { generateText, Output } from "ai";
 import { z } from "zod";
-import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import {
+  AiGatewayBudgetError,
+  rethrowAiGatewayFailure,
+} from "@/lib/ai-gateway-budget";
 import { sokoBotTurnPurpose } from "@/lib/ai-gateway-purpose";
 import prisma from "@/lib/db/prisma";
 import { EMBEDDING_MODEL } from "@/lib/embeddings";
@@ -61,6 +64,10 @@ import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
 import { SOKO_BOT_JEV_MODEL } from "@/lib/soko-bot/jev";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import {
+  type ReasoningEffort,
+  reasoningOptions,
+} from "@/lib/soko-bot/reasoning-effort";
 import {
   RuntimeEventLog,
   runtimeEvent,
@@ -971,7 +978,7 @@ async function writeChunk(
   prompt: string,
   deadline: number,
   options: {
-    reasoningEffort: "low" | "medium";
+    reasoningEffort: ReasoningEffort;
     chunkTimeoutMs: number;
   },
 ): Promise<WrittenPiece[]> {
@@ -983,15 +990,13 @@ async function writeChunk(
   if (timeoutMs <= 0) return [];
   const result = await generateText({
     ...request,
-    // Frozen versions run low (3-piece chunks reasoned up to 10,500 tokens at
-    // default on Luna); opted-in strongPostWriter versions run medium on Sol.
-    // Kept unconditional so `evals:local --plan`'s Luna stand-in for non-OpenAI
-    // postWriterModel still receives `low`; non-OpenAI Gateway providers ignore
-    // `providerOptions.openai`.
-    providerOptions: {
-      ...request.providerOptions,
-      openai: { reasoningEffort: options.reasoningEffort },
-    },
+    // Bulk drafts use low or medium. Original video, retries and repairs use
+    // high where supported. DeepSeek keeps its defaults on the Gateway.
+    providerOptions: reasoningOptions(
+      modelId,
+      options.reasoningEffort,
+      request.providerOptions,
+    ),
     system,
     prompt,
     output: Output.object({ schema: cmoWrittenChunkSchema }),
@@ -999,7 +1004,7 @@ async function writeChunk(
     abortSignal: AbortSignal.timeout(timeoutMs),
     telemetry: modelCallTelemetryFor("cmo-month-writer"),
   }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
-  await chargeWriterCall(input, modelId, result);
+  await chargeWriterCall(input, modelId, result, options.reasoningEffort);
   return cmoWrittenChunkSchema.parse(result.output).pieces;
 }
 
@@ -1021,14 +1026,18 @@ async function writeChunkWithRetry(
   try {
     return await writeChunk(...args);
   } catch (error) {
-    if (timedOut(error)) throw error;
+    if (error instanceof AiGatewayBudgetError || timedOut(error)) throw error;
     await sleep(RETRY_BACKOFF_MS);
+    const [input, request, modelId, system, prompt, deadline, options] = args;
     if (
-      cmoWriterModelTimeoutMs(args[5], Date.now(), args[6].chunkTimeoutMs) <
+      cmoWriterModelTimeoutMs(deadline, Date.now(), options.chunkTimeoutMs) <
       RETRY_MIN_MS
     )
       throw error;
-    return writeChunk(...args);
+    return writeChunk(input, request, modelId, system, prompt, deadline, {
+      ...options,
+      reasoningEffort: "high",
+    });
   }
 }
 
@@ -1037,10 +1046,11 @@ async function chargeWriterCall(
   input: ExecuteSokoBotToolInput,
   modelId: string,
   result: Parameters<typeof gatewayCallUsage>[0],
+  reasoningEffort: ReasoningEffort,
 ): Promise<void> {
   const usage = gatewayCallUsage(result);
   await new RuntimeEventLog(input.turnId, input.sessionId).append(
-    runtimeEvent("step.completed", { modelId, usage }),
+    runtimeEvent("step.completed", { modelId, usage, reasoningEffort }),
   );
 }
 
@@ -1751,10 +1761,12 @@ export async function writeCmoMonthPieces(
                 chunkTimeoutMs,
               ),
               industry: selectedIndustryItems,
-              ...(reasoningEffort === "medium" ? { reasoningEffort } : {}),
+              modelId,
+              reasoningEffort,
             })
               .then(async ({ claims, call }) => {
-                if (call) await chargeWriterCall(input, modelId, call);
+                if (call)
+                  await chargeWriterCall(input, modelId, call, reasoningEffort);
                 return claims;
               })
               .catch(
@@ -2484,7 +2496,12 @@ export async function writeCmoMonthPieces(
         deadline,
         turnId: input.turnId,
         onCall: (call) =>
-          chargeWriterCall(input, CMO_POST_HUMANIZER_MODEL, call as never),
+          chargeWriterCall(
+            input,
+            CMO_POST_HUMANIZER_MODEL,
+            call as never,
+            "low",
+          ),
       });
       return humanized.pieces;
     };
@@ -2520,7 +2537,13 @@ export async function writeCmoMonthPieces(
           ),
           deadline,
           {
-            reasoningEffort: chunkModel.reasoningEffort,
+            reasoningEffort: chunk.some(
+              (piece) =>
+                !piece.videoOf &&
+                (cmoPieceIsVideo(piece) || cmoPieceIsTalking(piece)),
+            )
+              ? "high"
+              : chunkModel.reasoningEffort,
             chunkTimeoutMs: chunkModel.chunkTimeoutMs,
           },
         )
@@ -2691,7 +2714,7 @@ export async function writeCmoMonthPieces(
             ),
             deadline,
             {
-              reasoningEffort: chunkModel.reasoningEffort,
+              reasoningEffort: "high",
               chunkTimeoutMs: chunkModel.chunkTimeoutMs,
             },
           )

@@ -8,6 +8,7 @@ import {
 } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import { type CmoPiece } from "@/services/cmo-production.service";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 
@@ -943,10 +944,20 @@ describe("writeCmoMonthPieces", () => {
     );
 
     expect(m.generateText).toHaveBeenCalledTimes(2);
+    expect(
+      m.generateText.mock.calls.map(
+        ([call]) => call.providerOptions.openai.reasoningEffort,
+      ),
+    ).toEqual(["low", "high"]);
     expect(result).toMatchObject({ written: 1, refused: [], left: 0 });
   });
 
-  it("leaves a chunk that ran out its time to the next call", async () => {
+  it.each([
+    new AiGatewayBudgetError(),
+    Object.assign(new Error("The operation was aborted due to timeout"), {
+      name: "TimeoutError",
+    }),
+  ])("does not retry a chunk after %s", async (error) => {
     m.readCmoProduction.mockResolvedValue({
       strategy,
       pending: [piece("p1")],
@@ -954,11 +965,7 @@ describe("writeCmoMonthPieces", () => {
     });
     m.draftProblems.mockResolvedValue({ problems: [], costUsd: 0 });
     m.loadCmoProductionTurnSnapshot.mockResolvedValue(null);
-    m.generateText.mockRejectedValue(
-      Object.assign(new Error("The operation was aborted due to timeout"), {
-        name: "TimeoutError",
-      }),
-    );
+    m.generateText.mockRejectedValue(error);
     expectCoreLog("warn", "A chunk of the month wrote nothing");
     expectCoreLog("error", "Core's month writer wrote nothing");
     await writeCmoMonthPieces(runtime() as never, input, authorized);
@@ -2177,6 +2184,11 @@ describe("a cmo-v20 short video", () => {
 
     expect(result.refused).toEqual([]);
     expect(result.written).toBe(1);
+    expect(
+      m.generateText.mock.calls.map(
+        ([call]) => call.providerOptions.openai.reasoningEffort,
+      ),
+    ).toEqual(["high", "high"]);
     const repairPrompt = m.generateText.mock.calls[1]![0].prompt as string;
     expect(repairPrompt).toContain("Short video needs shortFormat");
     const postUpdates = tools.executeTool.mock.calls
@@ -2356,6 +2368,11 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       only: new Set(["p1", "p2"]),
     });
     expect(m.generateText).toHaveBeenCalledTimes(2);
+    expect(
+      m.generateText.mock.calls.map(
+        ([call]) => call.providerOptions.openai.reasoningEffort,
+      ),
+    ).toEqual(["low", "high"]);
     const repairPrompt = m.generateText.mock.calls[1]![0].prompt as string;
     expect(repairPrompt).toContain(
       "Book.io sold over 130,000 NFT books with NMKR.",
@@ -3466,7 +3483,7 @@ describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
     }
   });
 
-  it("prefers postWriterModel across all channel roles and keeps low reasoningEffort for plan stand-ins", async () => {
+  it("prefers postWriterModel across all channel roles and omits unsupported effort on DeepSeek", async () => {
     const version = {
       profile: "cmo" as const,
       model: "openai/gpt-6-luna",
@@ -3537,9 +3554,7 @@ describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
         }),
       );
       const chunkCall = m.generateText.mock.calls.at(-1)?.[0];
-      expect(chunkCall?.providerOptions?.openai).toEqual({
-        reasoningEffort: "low",
-      });
+      expect(chunkCall?.providerOptions?.openai).toBeUndefined();
       expect(m.append).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "step.completed",

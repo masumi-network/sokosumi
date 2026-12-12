@@ -12,6 +12,7 @@ import {
   searchExa,
 } from "@/lib/soko-bot/exa";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
 import {
   readCmoResearchJson,
@@ -315,10 +316,11 @@ async function distillDailyNewsCandidates(input: {
     const result = await runGenerate({
       ...request,
       telemetry: { functionId: "cmo-daily-news-distill" },
-      providerOptions: {
-        ...request.providerOptions,
-        openai: { reasoningEffort: "low" },
-      },
+      providerOptions: reasoningOptions(
+        DAILY_NEWS_MODEL,
+        "low",
+        request.providerOptions,
+      ),
       system: [
         `You curate fresh industry news for ${input.businessName}'s marketing team.`,
         `Industry: ${input.industryLabel}. Target buyers: ${input.buyerLabel}.`,

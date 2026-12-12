@@ -1003,8 +1003,15 @@ async function startProductionRun(
   cuso: Cuso,
   message: string,
   clientTurnId: string,
-  title = `Make ${cuso.businessName}'s month`,
-  snapshot?: CmoProductionTurnSnapshot,
+  {
+    title = `Make ${cuso.businessName}'s month`,
+    snapshot,
+    recovery,
+  }: {
+    title?: string;
+    snapshot?: CmoProductionTurnSnapshot;
+    recovery?: boolean;
+  },
 ): Promise<string> {
   const bot = await prisma.sokoBot.findUniqueOrThrow({
     where: { id: cuso.sokoBotId },
@@ -1028,6 +1035,7 @@ async function startProductionRun(
     clientTurnId,
     message,
     source: "EVENT",
+    productionRecovery: recovery,
     // Paid, owner-approved month production must never be blocked by the
     // unprompted proactive daily-turn cap or proactive pause switch.
     personStarted: true,
@@ -1787,13 +1795,10 @@ export async function advanceCmoProduction(
       ready: current.ready,
       now,
       startRewrite: (message, clientTurnId) =>
-        startProductionRun(
-          cuso,
-          message,
-          clientTurnId,
-          `Rewrite pieces that miss the strategy for ${cuso.businessName}`,
-          turnSnapshot,
-        ),
+        startProductionRun(cuso, message, clientTurnId, {
+          title: `Rewrite pieces that miss the strategy for ${cuso.businessName}`,
+          snapshot: turnSnapshot,
+        }),
     });
     return current;
   }
@@ -1835,8 +1840,10 @@ export async function advanceCmoProduction(
       cuso,
       message,
       `${runId}${runProgressSuffix(current.ready, current.written)}`,
-      undefined,
-      turnSnapshot,
+      {
+        snapshot: turnSnapshot,
+        recovery: restart || runs[0]?.status === "FAILED",
+      },
     ),
   );
   if (started && restart)

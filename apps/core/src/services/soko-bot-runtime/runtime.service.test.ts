@@ -2042,6 +2042,25 @@ describe("SokoBotRuntimeService authorization", () => {
       };
     }
 
+    it.each([
+      ["low", "low"],
+      ["medium", "medium"],
+      ["high", "high"],
+      ["max", undefined],
+      [null, undefined],
+    ])(
+      "validates the persisted effort %s",
+      async (reasoningEffort, expected) => {
+        turnFindUniqueMock.mockResolvedValue({
+          ...ownerPacketTurn(SCOPE.userId),
+          classification: { reasoningEffort, confidence: 0.9 },
+        });
+        const authorized = await new SokoBotRuntimeService().authorize(SCOPE);
+        expect(authorized.reasoningEffort).toBe(expected);
+        expect(authorized.classificationConfidence).toBe(0.9);
+      },
+    );
+
     it("keeps the OWNER audience for a personal bot", async () => {
       turnFindUniqueMock.mockResolvedValue(ownerPacketTurn(SCOPE.userId));
       const authorized = await new SokoBotRuntimeService().authorize({

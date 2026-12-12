@@ -2,27 +2,12 @@ import { CMO_PRODUCTION_TURN_PREFIX } from "@sokosumi/soko-bot";
 import { describe, expect, it } from "vitest";
 import {
   chooseTurnModel,
+  chooseTurnReasoningEffort,
   isCmoBrandBrainTurn,
   isCmoMonthReviewRewriteTurn,
   type TurnModelInput,
-  turnReasoningEffortOptions,
   turnRunModel,
 } from "./turn-model";
-
-describe("turnReasoningEffortOptions", () => {
-  const version = { model: "openai/gpt-6-luna" };
-  it.each([
-    ["SIMPLE", "openai/gpt-6-luna", { openai: { reasoningEffort: "low" } }],
-    ["NORMAL", "openai/gpt-6-luna", { openai: { reasoningEffort: "low" } }],
-    ["COMPLEX", "openai/gpt-6-luna", {}],
-    ["NORMAL", "openai/strong", {}],
-    [undefined, "openai/gpt-6-luna", {}],
-  ])("%s on %s", (complexity, model, expected) => {
-    expect(turnReasoningEffortOptions({ version, model, complexity })).toEqual(
-      expected,
-    );
-  });
-});
 
 const NOW = new Date("2026-11-21T10:00:00Z");
 const routed = { model: "openai/gpt-6-luna", strongModel: "openai/strong" };
@@ -339,13 +324,9 @@ describe("chooseTurnModel", () => {
           reason: "owner_chat",
         });
         // Promoting to strongModel also drops the low-effort cap on light turns.
-        expect(
-          turnReasoningEffortOptions({
-            version,
-            model: picked.model,
-            complexity: classification.complexity?.label,
-          }),
-        ).toEqual({});
+        expect(effort({ version, ownerChat: true, classification })).toBe(
+          "medium",
+        );
       }
     }
 
@@ -900,12 +881,12 @@ describe("selectiveOwnerWakes and wakeModel routing", () => {
     ).toEqual({ model: "openai/gpt-6.2-sol", reason: "owner_schedule" });
 
     expect(
-      turnReasoningEffortOptions({
+      effort({
         version: selectiveWithTerra,
-        model: "openai/gpt-6.1-terra",
-        complexity: "SIMPLE",
+        preset: true,
+        ownerSchedule: true,
       }),
-    ).toEqual({});
+    ).toBe("medium");
   });
 
   it("routes non-review CMO_PRODUCTION_TURN_PREFIX runs to wakeModel under selectiveOwnerWakes without altering review rewrites or frozen versions", () => {
@@ -1011,7 +992,7 @@ describe("strongPostWriter opt-in routing", () => {
     expect(isCmoMonthReviewRewriteTurn("chat:123")).toBe(false);
   });
 
-  it("routes opted-in CMO month-review rewrites to strongModel at medium effort without changing frozen versions", () => {
+  it("routes opted-in CMO month-review rewrites to strongModel at high effort without changing frozen versions", () => {
     const rewriteId = `${CMO_PRODUCTION_TURN_PREFIX}bot-1:1700000000:review:42:2`;
     const productionId = `${CMO_PRODUCTION_TURN_PREFIX}bot-1:1700000000:1:42`;
     const base = {
@@ -1048,24 +1029,24 @@ describe("strongPostWriter opt-in routing", () => {
       }),
     ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
 
+    // Before routing, this was fixed:
     // Reasoning effort explicitly sets medium on opted-in strongModel rewrites.
+    for (const clientTurnId of [rewriteId, rewriteId.slice(0, -2)]) {
+      expect(effort({ ...base, version: cmoSolWriter, clientTurnId })).toBe(
+        "high",
+      );
+    }
     expect(
-      turnReasoningEffortOptions({
+      effort({
+        ...base,
         version: cmoSolWriter,
-        model: "openai/gpt-6.2-sol",
-        complexity: undefined,
-        clientTurnId: rewriteId,
+        clientTurnId: productionId,
+        recovery: true,
       }),
-    ).toEqual({ openai: { reasoningEffort: "medium" } });
-
+    ).toBe("high");
     expect(
-      turnReasoningEffortOptions({
-        version: { ...routed, profile: "cmo" as const },
-        model: "openai/strong",
-        complexity: undefined,
-        clientTurnId: rewriteId,
-      }),
-    ).toEqual({});
+      effort({ ...base, version: cmoSolWriter, clientTurnId: productionId }),
+    ).toBe("low");
   });
 });
 
@@ -1171,5 +1152,123 @@ describe("CMO Brand Brain onboarding and refresh model routing", () => {
         }),
       ),
     ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+  });
+});
+
+function effort(overrides: Partial<TurnModelInput>) {
+  const turn = input(overrides);
+  return chooseTurnReasoningEffort(turn, chooseTurnModel(turn).reason);
+}
+
+describe("turn reasoning effort", () => {
+  it.each([
+    ["cmo:production:bot:123:1:42", "low"],
+    ["cmo:production:bot:123:review:42", "high"],
+    ["cmo:production:bot:123:review:42:2", "high"],
+  ])("routes %s without a strong writer to %s", (clientTurnId, expected) => {
+    expect(
+      effort({
+        version: { profile: "cmo", model: routed.model },
+        clientTurnId,
+        preset: true,
+        background: true,
+        classification: { route: "MANAGE_WORK" },
+      }),
+    ).toBe(expected);
+  });
+  it("keeps notifications low while preserving watch and recovery effort", () => {
+    const notification = {
+      eventNotification: true,
+      preset: true,
+      clientTurnId: "event:1",
+    };
+    expect(effort(notification)).toBe("low");
+    expect(effort({ ...notification, clientTurnId: "watch:1" })).toBe("medium");
+    expect(effort({ ...notification, recovery: true })).toBe("high");
+  });
+  const simple = {
+    route: "DIRECT_RESPONSE" as const,
+    complexity: complexity("SIMPLE", 0.02),
+  };
+  const linked = {
+    refersToEarlier: 0.9,
+    statesPreference: 0,
+    aboutMail: 0,
+    aboutTasks: 0,
+  };
+  it("reserves low for standalone reads and keeps simple edits and ordinary follow-ups at medium", () => {
+    expect(effort({ classification: simple })).toBe("low");
+    expect(
+      effort({ classification: { ...simple, route: "MANAGE_WORK" } }),
+    ).toBe("medium");
+    expect(effort({ classification: { ...simple, signals: linked } })).toBe(
+      "medium",
+    );
+    expect(effort({ classification: { route: "MANAGE_WORK" } })).toBe("medium");
+    expect(effort({ ownerFollowUp: true, preset: true })).toBe("medium");
+    expect(effort({ preset: true, clientTurnId: "schedule:daily:1" })).toBe(
+      "medium",
+    );
+  });
+  it("keeps complex or creative work high even without a stronger model", () => {
+    const version = { model: routed.model };
+    for (const route of ["HIRE_AGENT", "MIXED"] as const)
+      expect(effort({ version, classification: { route } })).toBe("high");
+    expect(
+      effort({
+        version,
+        classification: { ...simple, complexity: complexity("COMPLEX", 0.42) },
+      }),
+    ).toBe("high");
+    expect(
+      effort({
+        version,
+        classification: { ...simple, complexity: complexity("NORMAL", 0.5) },
+      }),
+    ).toBe("high");
+    expect(
+      effort({
+        version,
+        classification: simple,
+        creativeOrMultiStepProbability: 0.5,
+      }),
+    ).toBe("high");
+    expect(
+      effort({ classification: simple, creativeOrMultiStepProbability: 0.49 }),
+    ).toBe("low");
+  });
+  it("elevates synthesis, orchestration and recovery without raising the strategy dispatcher", () => {
+    for (const clientTurnId of [
+      "cmo:onboarding:bot:1",
+      "cmo:strategy:bot:1",
+      "schedule:cmo-brand-refresh:1",
+      "background:1",
+    ])
+      expect(effort({ clientTurnId, preset: true, background: true })).toBe(
+        "high",
+      );
+    expect(
+      effort({ clientTurnId: "cmo:strategy:bot:step:1", preset: true }),
+    ).toBe("low");
+    expect(effort({ recovery: true, classification: simple })).toBe("high");
+    const previous = {
+      modelReason: "default",
+      createdAt: NOW,
+      status: "FAILED" as const,
+    };
+    expect(
+      effort({ previous, classification: { ...simple, signals: linked } }),
+    ).toBe("high");
+    expect(effort({ previous, classification: simple })).toBe("low");
+    expect(
+      effort({
+        previous: { ...previous, status: "COMPLETED", modelReason: "complex" },
+        classification: {
+          route: "DIRECT_RESPONSE",
+          complexity: complexity("NORMAL", 0.1),
+          signals: linked,
+        },
+      }),
+    ).toBe("high");
   });
 });

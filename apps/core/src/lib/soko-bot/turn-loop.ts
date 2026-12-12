@@ -64,11 +64,7 @@ import {
   storableJsonValue,
 } from "@/lib/soko-bot/persisted-value";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
-import {
-  isCmoBrandBrainTurn,
-  turnReasoningEffortOptions,
-  turnRunModel,
-} from "@/lib/soko-bot/turn-model";
+import { isCmoBrandBrainTurn, turnRunModel } from "@/lib/soko-bot/turn-model";
 import type { AuthorizedSokoBotRuntime } from "@/services/soko-bot-runtime.service";
 import { resolveRunnableSokoBotVersion } from "@/services/soko-bot-version.service";
 import { deduplicateAccountQuestionInAnswer } from "./account-question";
@@ -89,6 +85,7 @@ import {
 import { emitStoredRouteDecisionReceipt } from "./decision-receipts";
 import type { PreparedDeferredTools } from "./deferred-tools";
 import { evaluationBinding } from "./evaluation-dispatch";
+import type { ReasoningEffort } from "./reasoning-effort";
 import {
   type ChainPlan,
   readRequestPlan,
@@ -106,6 +103,16 @@ const SOKO_BOT_ARCHIVE_GUIDANCE =
  * or in the bot's sandbox: the prompt, tool execution with its audit events,
  * and turning the model's final text into the answer the owner reads.
  */
+
+/** Bound combined reasoning and visible output per agent call. Preserve tighter caller limits. */
+export function agentOutputLimit(requested: unknown): number {
+  const limit = 32_000;
+  return typeof requested === "number" &&
+    Number.isSafeInteger(requested) &&
+    requested > 0
+    ? Math.min(requested, limit)
+    : limit;
+}
 
 /** Upper bound on model steps in one 15-minute turn. */
 export const SOKO_BOT_MAX_STEPS = 40;
@@ -514,7 +521,7 @@ export interface PreparedTurn {
   /** Briefs the runtime runs side by side before the message (turn-parts). */
   parts: readonly TurnPart[];
   /** Provider options for how hard the model thinks on this turn. */
-  reasoningEffort: ReturnType<typeof turnReasoningEffortOptions>;
+  reasoningEffort?: ReasoningEffort;
   /** Version explicitly enables parallel read batching (`E16`). */
   parallelReads: boolean;
   /**
@@ -1052,12 +1059,7 @@ export async function prepareTurn(
     planInherited: requestPlan !== null,
     requestPlan,
     parts,
-    reasoningEffort: turnReasoningEffortOptions({
-      version,
-      model: turnRunModel(version, authorized.turn.modelId),
-      complexity: authorized.complexity,
-      clientTurnId: authorized.turn.clientTurnId,
-    }),
+    reasoningEffort: authorized.reasoningEffort,
     parallelReads: version.parallelReads === true,
     shortForms,
     deferredTools,

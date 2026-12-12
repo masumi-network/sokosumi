@@ -20,6 +20,7 @@ import {
   admittedTurnScope,
   DetachedNetworkRefusal,
 } from "@/lib/soko-bot/detached-network";
+import { reasoningEffortSchema } from "@/lib/soko-bot/reasoning-effort";
 import {
   isStoredMeetingPrep,
   storedSystemKey,
@@ -308,21 +309,14 @@ export async function authorize(
       typeof turn.classification.confidence === "number"
         ? turn.classification.confidence
         : 1,
-    ...complexityOf(turn.classification),
+    reasoningEffort: reasoningEffortSchema.safeParse(
+      turn.classification &&
+        typeof turn.classification === "object" &&
+        "reasoningEffort" in turn.classification
+        ? turn.classification.reasoningEffort
+        : undefined,
+    ).data,
   };
-}
-
-function complexityOf(classification: unknown): { complexity?: string } {
-  const label =
-    typeof classification === "object" &&
-    classification !== null &&
-    "complexity" in classification &&
-    typeof classification.complexity === "object" &&
-    classification.complexity !== null &&
-    "label" in classification.complexity
-      ? classification.complexity.label
-      : undefined;
-  return typeof label === "string" ? { complexity: label } : {};
 }
 
 export async function requireMutationAuthority(

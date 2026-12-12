@@ -6,6 +6,7 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import { RuntimeEventLog, runtimeEvent } from "@/lib/soko-bot/turn-loop";
 
 /** Model used for the once-a-month strategy memo pre-pass (matches CMO_STRATEGY_STEP_MODEL). */
@@ -17,6 +18,7 @@ const OWNER_LEFT_OUT_RE = /^\s*owner:/i;
 export const CMO_STRATEGY_MEMO_MIN_BUDGET_MS = 140_000;
 /** Per-stage timeout ceiling for Stage 1 (Strategist) and Stage 2 (Critic). */
 const MEMO_STAGE_TIMEOUT_MS = 55_000;
+const MEMO_EFFORT = "medium";
 /** Budget floor (ms) required to run the Stage 2 Critic pass after Stage 1 finishes. */
 const CRITIC_MIN_REMAINING_MS = 95_000;
 
@@ -368,6 +370,7 @@ export async function generateCmoStrategyMemo(input: {
       .append(
         runtimeEvent("step.completed", {
           modelId: CMO_STRATEGY_MEMO_MODEL,
+          reasoningEffort: MEMO_EFFORT,
           usage: gatewayCallUsage(result),
         }),
       )
@@ -382,10 +385,11 @@ export async function generateCmoStrategyMemo(input: {
     );
     const stage1 = await callGenerate({
       ...request,
-      providerOptions: {
-        ...request.providerOptions,
-        openai: { reasoningEffort: "medium" },
-      },
+      providerOptions: reasoningOptions(
+        CMO_STRATEGY_MEMO_MODEL,
+        MEMO_EFFORT,
+        request.providerOptions,
+      ),
       system: CMO_STRATEGIST_SYSTEM,
       messages: [{ role: "user", content: stage1Prompt }],
       maxOutputTokens: 4_000,
@@ -423,10 +427,11 @@ export async function generateCmoStrategyMemo(input: {
     );
     const stage2 = await callGenerate({
       ...request,
-      providerOptions: {
-        ...request.providerOptions,
-        openai: { reasoningEffort: "medium" },
-      },
+      providerOptions: reasoningOptions(
+        CMO_STRATEGY_MEMO_MODEL,
+        MEMO_EFFORT,
+        request.providerOptions,
+      ),
       system: CMO_STRATEGY_CRITIC_SYSTEM,
       messages: [{ role: "user", content: stage2Prompt }],
       maxOutputTokens: 4_000,
