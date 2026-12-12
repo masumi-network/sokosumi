@@ -96,6 +96,12 @@ describe("pickSitePages", () => {
     ]);
   });
 
+  it("keeps how-to guides while skipping standalone terms of service", () => {
+    expect(
+      pickSitePages("https://acme.io", ["/tos", "/TOS", "/how-tos"]),
+    ).toEqual(["https://acme.io/", "https://acme.io/how-tos"]);
+  });
+
   it("keeps the site's own pages once, home first, without legal, sign-in, files or translations", () => {
     expect(
       pickSitePages("https://acme.io", [

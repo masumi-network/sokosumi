@@ -637,9 +637,9 @@ const MAX_SYSTEM_INDUSTRY_ITEMS = 30;
 const SITE_PAGE_FACTS_SEGMENT_RE = /\s+Facts:\s.*?(?=\s+\(shot\s+[^)]+\)$|$)/;
 
 /**
- * Keeps every site page's `path: summary (shot fileId)` in the writer system
- * prompt so visualFileIds and site_tour shorts never lose shot IDs, and strips
- * only `Facts: ...` from later pages once cumulative size exceeds `maxChars`.
+ * Reserves paths and screenshot IDs in page order until the next label would
+ * exceed `maxChars`. Uses the remaining space for summaries first, then facts,
+ * keeping each addition whole and counting list markers and separators.
  */
 export function compactSystemSitePageLines(
   lines: readonly string[],

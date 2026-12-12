@@ -191,7 +191,7 @@ export function distillCmoStrategyDossier(
       const profileBullets: string[] = [];
       for (const [key, section] of Object.entries(profile)) {
         if (!section || typeof section !== "object") continue;
-        const head = section.headline ? `${section.headline}: ` : "";
+        const head = section.headline ? `${section.headline}:` : "";
         const ans = section.answer ?? "";
         const facts = (section.facts ?? []).filter(
           (fact) => fact && fact !== ans && fact !== section.headline,

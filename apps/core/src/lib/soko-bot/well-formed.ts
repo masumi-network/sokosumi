@@ -21,8 +21,10 @@ export function wellFormed<T>(value: T): T {
 }
 
 export function boundedExcerpt(text: string, limit: number): string {
-  if (text.length <= limit) return text;
+  if (text.length <= limit) return text.toWellFormed();
   const gap = "\n[excerpt omitted]\n";
+  if (limit <= gap.length)
+    return text.slice(0, Math.max(0, limit)).toWellFormed();
   const remaining = limit - gap.length;
   const head = Math.floor(remaining / 2);
   return `${text.slice(0, head)}${gap}${text.slice(head - remaining)}`.toWellFormed();

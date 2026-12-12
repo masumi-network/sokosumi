@@ -194,6 +194,9 @@ describe("distillCmoStrategyDossier", () => {
     expect(dossier).toContain("CMO.XYZ");
     expect(dossier).toContain("$0 first month, then $200/month");
     expect(dossier).toContain("https://cmo.xyz/pricing");
+    expect(dossier).toContain(
+      "Waitlist first: Starter opens after waitlist admission.",
+    );
     expect(dossier).not.toContain("giantCardDump");
     expect(dossier.length).toBeLessThan(3_000);
   });

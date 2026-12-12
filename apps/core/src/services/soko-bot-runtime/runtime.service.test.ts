@@ -2168,7 +2168,7 @@ describe("SokoBotRuntimeService authorization", () => {
     });
   });
 
-  it("carries the turn's version and source into the action context", async () => {
+  it("carries the turn's version, source and preset system key into the action context", async () => {
     // Dropping these silently made every turn resolve the default version and
     // meant self-started turns could not be told apart from owner turns.
     turnFindUniqueMock.mockResolvedValue({
@@ -2186,6 +2186,8 @@ describe("SokoBotRuntimeService authorization", () => {
       status: "RUNNING",
       versionId: "inbox-tuned",
       source: "SCHEDULE",
+      classifierVersion: "soko-bot-system-route-v1",
+      classification: { systemKey: "cmo-brand-refresh" },
       createdAt: new Date(),
       deadlineAt: new Date(Date.now() + 60_000),
       leaseExpiresAt: new Date(Date.now() + 60_000),
@@ -2203,6 +2205,7 @@ describe("SokoBotRuntimeService authorization", () => {
 
     expect(authorized.turn.versionId).toBe("inbox-tuned");
     expect(authorized.turn.source).toBe("SCHEDULE");
+    expect(authorized.turn.presetSystemKey).toBe("cmo-brand-refresh");
   });
 
   it("denies Context reads while cancellation settles", async () => {

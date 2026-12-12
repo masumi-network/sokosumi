@@ -20,7 +20,10 @@ import {
   admittedTurnScope,
   DetachedNetworkRefusal,
 } from "@/lib/soko-bot/detached-network";
-import { isStoredMeetingPrep } from "@/lib/soko-bot/system-routes";
+import {
+  isStoredMeetingPrep,
+  storedSystemKey,
+} from "@/lib/soko-bot/system-routes";
 import {
   type SokoBotWriteTargets,
   sokoBotWriteScopeRefusal,
@@ -293,6 +296,7 @@ export async function authorize(
       modelId: turn.modelId,
       source: turn.source,
       clientTurnId: turn.clientTurnId,
+      presetSystemKey: storedSystemKey(turn),
       chainDepth: turn.chainDepth,
       intentId: turn.intentId,
       intentRevision: turn.intentRevision,

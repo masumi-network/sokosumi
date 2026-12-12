@@ -70,7 +70,7 @@ export const FIRST_PARTY_FETCH_SUBDOMAINS: ReadonlySet<string> = new Set([
 
 /** Paths with nothing for marketing: legal, sign-in, carts, feeds, archives. */
 const SKIPPED_SITE_SEGMENT =
-  /^(?:.+[-_])?(?:privacy(?:-policy)?|terms(?:-of-service|-and-conditions)?|acceptable-use(?:-policy)?|tos)$|^(legal|imprint|impressum|datenschutz|agb|cookies?|cookie-policy|gdpr|dpa|disclaimer|login|log-in|signin|sign-in|signup|sign-up|register|logout|account|auth|oauth|sso|password|reset-password|forgot-password|cart|checkout|basket|wp-admin|wp-json|wp-login\.php|admin|dashboard|feed|rss|tag|tags|category|categories|author|search|cdn-cgi|page)$/i;
+  /^(?:.+[-_])?(?:privacy(?:-policy)?|terms(?:-of-service|-and-conditions)?|acceptable-use(?:-policy)?)$|^(tos|legal|imprint|impressum|datenschutz|agb|cookies?|cookie-policy|gdpr|dpa|disclaimer|login|log-in|signin|sign-in|signup|sign-up|register|logout|account|auth|oauth|sso|password|reset-password|forgot-password|cart|checkout|basket|wp-admin|wp-json|wp-login\.php|admin|dashboard|feed|rss|tag|tags|category|categories|author|search|cdn-cgi|page)$/i;
 
 /** Static asset and non-HTML file extensions skipped during link/page crawling. */
 const SKIPPED_SITE_FILE =

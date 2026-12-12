@@ -953,7 +953,10 @@ export async function prepareTurn(
     : "";
   if (
     version.profile === "cmo" &&
-    isCmoBrandBrainTurn(authorized.turn.clientTurnId ?? "")
+    isCmoBrandBrainTurn(
+      authorized.turn.clientTurnId ?? "",
+      authorized.turn.presetSystemKey,
+    )
   ) {
     await new RuntimeEventLog(turnId, sessionId).appendUnless(
       runtimeEvent(WEB_TAINT_EVENT, { source: "brand_research" }),

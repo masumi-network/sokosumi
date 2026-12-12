@@ -169,6 +169,16 @@ function recordedEvents(): { type: string; data: Record<string, unknown> }[] {
   return createEventMock.mock.calls.map((call) => call[0].data);
 }
 
+function expectWebTaintBeforeModel(): void {
+  const taintIndex = recordedEvents().findIndex(
+    (event) => event.type === "sandbox.untrusted_input",
+  );
+  expect(taintIndex).toBeGreaterThanOrEqual(0);
+  expect(createEventMock.mock.invocationCallOrder[taintIndex]).toBeLessThan(
+    streamModelCallMock.mock.invocationCallOrder[0]!,
+  );
+}
+
 beforeEach(() => {
   evalLaneFindUniqueMock.mockResolvedValue(null);
   sokoBotTurnFindUniqueMock.mockResolvedValue({ source: "CHAT" });
@@ -351,6 +361,47 @@ describe("InProcessSokoBotRuntime", () => {
     }
   });
 
+  it.each([
+    ["cmo-brand-refresh", true],
+    ["cmo-daily-run", false],
+  ] as const)(
+    "applies pre-turn web taint for the %s schedule when needed",
+    async (presetSystemKey, tainted) => {
+      authorizeMock.mockResolvedValue({
+        scope: { network: "mainnet" },
+        turn: {
+          id: TURN_ID,
+          sokoBotId: "bot_1",
+          chainDepth: 0,
+          versionId: "cmo-v32",
+          source: "SCHEDULE",
+          clientTurnId:
+            "schedule:01960001-0001-7001-8001-000000000045:2026-12-15T08:00:00.000Z",
+          presetSystemKey,
+        },
+        grant: { capabilities: ["web_fetch"] },
+      });
+      await new InProcessSokoBotRuntime().createSession({
+        sessionId: null,
+        turnId: TURN_ID,
+        message: "Run the scheduled review",
+        userId: "user_1",
+        sokoBotId: "bot_1",
+        workspaceId: "workspace_1",
+      });
+      await Promise.all(pendingTurns);
+
+      expect(streamModelCallMock).toHaveBeenCalled();
+      if (tainted) {
+        expectWebTaintBeforeModel();
+      } else {
+        expect(recordedEvents().map((event) => event.type)).not.toContain(
+          "sandbox.untrusted_input",
+        );
+      }
+    },
+  );
+
   it("runs a Cuso first read's parts side by side, then the turn with their hand-overs", async () => {
     authorizeMock.mockResolvedValue({
       turn: {
@@ -402,13 +453,7 @@ describe("InProcessSokoBotRuntime", () => {
     });
     await Promise.all(pendingTurns);
 
-    const taintIndex = recordedEvents().findIndex(
-      (event) => event.type === "sandbox.untrusted_input",
-    );
-    expect(taintIndex).toBeGreaterThanOrEqual(0);
-    expect(createEventMock.mock.invocationCallOrder[taintIndex]).toBeLessThan(
-      streamModelCallMock.mock.invocationCallOrder[0]!,
-    );
+    expectWebTaintBeforeModel();
     expect(cmoTurnPartsMock).toHaveBeenCalledWith(TURN_ID);
     const calls = streamModelCallMock.mock.calls.map((call) => call[0]);
     expect(calls).toHaveLength(3);
