@@ -15,7 +15,7 @@ import {
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import type { SeoTab } from "../seo-query";
-import { SeoPeriod } from "./seo-shared";
+import { SeoPeriod } from "./seo-date";
 import type { seoSearchTraffic } from "./seo-statistics-model";
 import { seoSummary } from "./seo-summary-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";

@@ -12,6 +12,7 @@ import {
   useSeoResultFormatter,
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
+import { SeoPeriod } from "./seo-date";
 import {
   hasConversionDetails,
   SeoConversionCell,
@@ -37,7 +38,6 @@ import { seoSerpMarkers } from "./seo-serp-features-model";
 import {
   SeoBarNumber,
   SeoPageText,
-  SeoPeriod,
   seoIsOnlyPrimary,
   seoMarketName,
 } from "./seo-shared";

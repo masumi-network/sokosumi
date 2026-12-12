@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoDate } from "./seo-date";
 import { SeoDismissalReason } from "./seo-dismissal-reason";
 import {
   SEO_LABEL_ITEM_CLASS,
@@ -27,7 +28,6 @@ import {
   seoReviewTargetId,
 } from "./seo-review-dismissals";
 import {
-  SeoDate,
   SeoFoldSummary,
   SeoPageLink,
   SeoSeverity,

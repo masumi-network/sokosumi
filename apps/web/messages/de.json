@@ -99,7 +99,6 @@
       },
       "Rating": {
         "title": "Bewertungen",
-        "noRatings": "Noch keine Bewertungen",
         "averageRating": "{average} von 5 Sternen",
         "totalRatings": "{count} Bewertungen",
         "submitRating": "Diesen Agent bewerten",
@@ -107,21 +106,17 @@
         "updateRating": "Bewertung aktualisieren",
         "commentLabel": "Kommentar (optional)",
         "commentPlaceholder": "Teile deine Erfahrung...",
-        "commentTooLong": "Der Kommentar darf maximal 1000 Zeichen enthalten",
         "submitButton": "Bewertung absenden",
         "submitting": "Wird gesendet...",
         "successMessage": "Danke für dein Feedback!",
         "errorMessage": "Bewertung konnte nicht übermittelt werden",
         "selectRating": "Bitte wähle eine Bewertung aus",
-        "eligibilityMessage": "Führe einen Job aus, um diesen Agent zu bewerten",
         "star": "{count} Stern",
         "percentage": "{percentage}%"
       },
       "Reviews": {
         "customerReviews": "Kundenbewertungen",
-        "noReviewsYet": "Noch keine Rezensionen",
         "beFirstToReview": "Schreib die erste Rezension!",
-        "signInToReview": "Melde dich an, um eine Rezension zu schreiben",
         "signIn": "Anmelden",
         "readMore": "Mehr lesen",
         "showLess": "Weniger anzeigen",
@@ -158,7 +153,6 @@
       "developer": "Entwickler",
       "support": "Support",
       "logout": "Abmelden",
-      "lowCreditsLabel": "Niedrige Credits {credits, number}",
       "help": "Hilfe",
       "legal": "Rechtliches",
       "documentation": "Dokumentation",
@@ -168,7 +162,6 @@
       "imprint": "Impressum",
       "acceptableUse": "Zulässige Nutzung",
       "settings": "Einstellungen",
-      "creditsSummary": "Credits-Übersicht:",
       "monthlyUsageLimit": "Monatliches Nutzungslimit",
       "additionalCreditsHero": "{credits, number}",
       "additionalCreditsLabel": "Zusätzliche Credits",
@@ -185,7 +178,6 @@
       "switchWorkspaceCurrent": "Arbeitsbereich wechseln (aktuell: {name})",
       "personalAccount": "Persönlicher Account",
       "organizationsHeading": "Organisationen",
-      "createOrJoinOrganization": "Organisation erstellen oder beitreten",
       "createWorkspace": "Workspace erstellen",
       "userAvatarAlt": "Nutzer-Avatar",
       "inviteMembers": "Mitglieder einladen",
@@ -398,7 +390,6 @@
             "privateAccessTitle": "Privater Zugriff",
             "privateAccessDescription": "Nur du kannst den Inhalt sehen",
             "allowSearchIndexing": "Dieses Ergebnis durch Suchmaschinen indexieren lassen",
-            "getLink": "Link abrufen",
             "copyLink": "Link kopieren",
             "close": "Schließen",
             "Success": {
@@ -414,7 +405,6 @@
               "unauthenticated": "Du musst angemeldet sein.",
               "unauthenticatedAction": "Anmelden",
               "jobNotFound": "Job nicht gefunden",
-              "jobShareNotFound": "Job-Freigabe nicht gefunden",
               "unauthorized": "Du bist nicht der Eigentümer dieses Jobs."
             }
           }
@@ -1837,28 +1827,17 @@
       "title": "Chat",
       "description": "Chatte mit deinen KI-Coworkern",
       "Chat": {
-        "newChat": "Neuer Chat",
-        "conversationSwitcher": "Unterhaltungen",
-        "noChats": "Noch keine Chats",
-        "welcomeSendFailed": "Deine Nachricht konnte nicht gesendet werden. Bitte versuche es erneut.",
         "emptyState": {
           "title": "Gespräch starten",
-          "titleWithName": "Gespräch mit {name} starten",
           "description": "Dieser Chat ist leer.{specialization} Sende eine Nachricht, um loszulegen!",
           "suggestionTitle": "Probiere zum Beispiel:"
         },
-        "introducingCoworkers": "Neu: Agentische Coworker",
         "emptyTitle": "Gespräch starten",
         "emptyDescription": "Frag mich alles und ich helfe dir weiter. Du kannst einen neuen Chat starten oder einen bestehenden fortsetzen.",
-        "inputPlaceholder": "Nachricht eingeben...",
-        "inputHint": "Enter zum Senden, Shift+Enter für neue Zeile",
         "assistant": "Assistent",
         "filterAll": "Alle",
         "filterActive": "Aktiv",
-        "filterAwaiting": "Wartend",
         "statusActive": "Aktiv",
-        "statusAwaiting": "Wartend",
-        "statusResolved": "Erledigt",
         "justNow": "Gerade eben",
         "minutesAgo": "vor {count} Min.",
         "hoursAgo": "vor {count} Std.",
@@ -1872,8 +1851,7 @@
         "comingSoon": "Demnächst verfügbar",
         "attachmentMenu": {
           "trigger": "Add",
-          "uploadFile": "Upload file",
-          "createImage": "Create image"
+          "uploadFile": "Upload file"
         },
         "createImageChip": {
           "label": "Create image",
@@ -1884,9 +1862,6 @@
           "clearSearch": "Suche zurücksetzen",
           "resultsCount": "{found} von {total}",
           "noResults": "Keine passenden Gespräche",
-          "noConversations": "Noch keine Gespräche",
-          "untitledChat": "Unbenannter Chat",
-          "deleteChatAriaLabel": "Chat löschen",
           "deleteDialog": {
             "title": "Chat löschen",
             "description": "Möchtest du diesen Chat wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
@@ -1913,8 +1888,6 @@
         "reasoning": {
           "processing": "Wird verarbeitet...",
           "thinking": "Denkt nach...",
-          "searchingFiles": "Dateien werden durchsucht...",
-          "callingTools": "Tools werden aufgerufen...",
           "thoughtForDuration": "Gedacht für {duration}",
           "expandSteps": "Überlegung anzeigen"
         },
@@ -2189,7 +2162,6 @@
         "assignedToMe": "Meine Tasks",
         "scopeWorkspace": "Workspace",
         "coworkerLabel": "Coworker",
-        "humanLabel": "Mensch",
         "statusLabel": "Status",
         "statusOptions": {
           "DRAFT": "Entwurf",
@@ -3959,24 +3931,12 @@
           "add": "Job hinzufügen",
           "remove": "Job entfernen",
           "viewAll": "Alle Jobs anzeigen",
-          "pickerTitle": "Job hinzufügen",
-          "pickerDescription": "Wähle einen nicht zugewiesenen Job aus, um ihn diesem Projekt zuzuordnen.",
-          "pickerSearchPlaceholder": "Jobs suchen...",
-          "pickerEmpty": "Keine nicht zugewiesenen Jobs gefunden.",
-          "pickerLoading": "Jobs werden geladen...",
-          "pickerError": "Jobs konnten nicht geladen werden.",
           "untitled": "Unbenannter Job"
         },
         "tasks": {
           "title": "Tasks",
           "empty": "Noch keine Tasks zugeordnet. Füge einen hinzu, um ihn diesem Projekt zuzuordnen.",
           "add": "Task hinzufügen",
-          "pickerTitle": "Task hinzufügen",
-          "pickerDescription": "Wähle einen nicht zugewiesenen Task aus, um ihn diesem Projekt zuzuordnen.",
-          "pickerSearchPlaceholder": "Tasks suchen...",
-          "pickerEmpty": "Keine nicht zugewiesenen Tasks gefunden.",
-          "pickerLoading": "Tasks werden geladen...",
-          "pickerError": "Tasks konnten nicht geladen werden.",
           "viewAll": "Alle anzeigen"
         },
         "actions": {
@@ -9018,12 +8978,9 @@
       },
       "Error": {
         "title": "Etwas ist schiefgelaufen",
-        "message": "Beim Laden der Billing-Details ist ein Problem aufgetreten. Bitte versuche es später erneut.",
-        "retryButton": "Erneut versuchen"
+        "message": "Beim Laden der Billing-Details ist ein Problem aufgetreten. Bitte versuche es später erneut."
       },
       "purchasedSeatsLabel": "Gekaufte Seats",
-      "assignedSeatsLabel": "Zugewiesen",
-      "unusedSeatsLabel": "Ungenutzte Seats",
       "PurchaseSuccess": {
         "creditsTitle": "Alles erledigt!",
         "creditsDescription": "Deine Credits wurden deinem Konto gutgeschrieben.",
@@ -9037,7 +8994,6 @@
       }
     },
     "Credits": {
-      "billingPortalCta": "Käufe verwalten",
       "topUpTitle": "Credits aufladen",
       "topUpDescription": "Wähle einen Betrag oder gib einen eigenen Wert ein",
       "paidSubscriptionRequiredDescription": "Du benötigst ein kostenpflichtiges Abonnement, um zusätzliche Credits zu kaufen.",
@@ -9058,13 +9014,9 @@
       "purchaseForOrganization": "{organization} (Organisation)",
       "couponLabel": "Coupon-Code",
       "couponPlaceholder": "Coupon eingeben",
-      "creditsCleared": "Credits für Coupon-Eingabe zurückgesetzt",
-      "couponCleared": "Coupon für Credit-Eingabe zurückgesetzt",
-      "couponOrCreditsError": "Bitte gib entweder Credits oder einen Coupon-Code ein",
       "Error": {
         "title": "Etwas ist schiefgelaufen",
-        "message": "Bei der Verarbeitung deiner Anfrage ist ein Problem aufgetreten. Bitte versuche es später erneut.",
-        "retryButton": "Erneut versuchen"
+        "message": "Bei der Verarbeitung deiner Anfrage ist ein Problem aufgetreten. Bitte versuche es später erneut."
       },
       "Cancel": {
         "title": "Zahlung abgebrochen",
@@ -9941,13 +9893,9 @@
           }
         },
         "Subscription": {
-          "currentPlanLabel": "Aktueller Plan",
-          "currentSeatsLabel": "Aktuelle Seats",
-          "membersLabel": "Aktive Mitglieder",
           "seatsInputLabel": "Gekaufte Seats",
           "seatsInputHint": "Wähle, wie viele Seats du mit einem bezahlten Plan kaufst. Die Organisation hat {members, plural, =1 {# Mitglied} other {# Mitglieder}}. Mitglieder ohne bezahlten Seat erhalten kostenlose monatliche Credits.",
           "includedCreditsPerSeat": "{credits, plural, =0 {Keine Credits pro Seat} =1 {# Credit pro Seat} other {# Credits pro Seat}}",
-          "noActivePlan": "Kein aktiver Plan",
           "seatsUpdatedSuccess": "Seats aktualisiert.",
           "seatsScheduledSuccess": "Seat-Entfernung für die nächste Verlängerung geplant.",
           "currentPlanCta": "Aktueller Plan",
@@ -10356,8 +10304,6 @@
       "generateButton": "Generieren",
       "regenerateButton": "Neu generieren",
       "downloadButton": "Herunterladen",
-      "previewButton": "Vorschau",
-      "removeButton": "Entfernen",
       "autoLabel": "Automatisch",
       "autoDescription": "Aus der Website-URL generieren. Ausschalten, um manuell hochzuladen.",
       "actionsMenuLabel": "DESIGN.md-Aktionen öffnen",
@@ -11247,7 +11193,6 @@
         "loading": "Kanäle werden geladen…",
         "empty": "Keine Kanäle zum Beitreten.",
         "join": "Beitreten",
-        "joinAria": "{name} beitreten",
         "joinSuccess": "Du bist {name} beigetreten.",
         "joinError": "Kanalbeitritt fehlgeschlagen.",
         "loadError": "Kanäle konnten nicht geladen werden.",
@@ -11754,7 +11699,6 @@
       "downloadAction": "Herunterladen",
       "renameAction": "Umbenennen",
       "deleteAction": "Löschen",
-      "saveAction": "Speichern",
       "cancelAction": "Abbrechen",
       "deleteDialogTitle": "Datei löschen",
       "deleteDialogDescription": "Möchtest du {fileName} wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
@@ -11763,10 +11707,8 @@
       "loadFilesError": "Dateien konnten nicht geladen werden",
       "uploadError": "Datei konnte nicht hochgeladen werden",
       "renameError": "Datei konnte nicht umbenannt werden",
-      "renameFileToFolderConflictError": "Ein Ordner mit diesem Namen existiert bereits",
       "renameFolderAction": "„{name}“ umbenennen",
       "renameFolderButton": "Ordner umbenennen",
-      "renameFolderToFileConflictError": "Eine Datei mit diesem Namen existiert bereits",
       "renameConflictError": "Eine Datei oder ein Ordner mit diesem Namen existiert bereits",
       "deleteError": "Datei konnte nicht gelöscht werden",
       "organizationDriveFallback": "Organisation",
@@ -12563,10 +12505,7 @@
         "composer": {
           "label": "Nachricht",
           "placeholder": "Nachricht an {bot}…",
-          "workingPlaceholder": "Dein Soko Bot arbeitet…",
-          "pausedPlaceholder": "Dein Soko Bot wurde von einem Operator pausiert.",
           "hint": "Enter zum Senden, Shift+Enter für neue Zeile",
-          "workingHint": "Warte auf diesen Durchlauf oder stoppe ihn, bevor du mehr sendest",
           "send": "Senden",
           "stop": "Stoppen",
           "hints": {
@@ -12578,7 +12517,6 @@
         },
         "welcome": {
           "title": "Bereit, wenn du es bist",
-          "titleNamed": "Bereit, wenn du es bist, {name}",
           "hint": "{bot} managt Arbeit für dich: antwortet direkt, wenn möglich, delegiert Tasks an Coworker und beauftragt Agents für Jobs. Vor allem, was Credits kostet, fragt er nach.",
           "suggestions": {
             "0": "Wie ist der Stand meiner offenen Tasks?",
@@ -12831,8 +12769,6 @@
       "Skills": {
         "builtIn": "Enthalten",
         "addTitle": "Skill von skills.sh hinzufügen",
-        "installedTitle": "Installiert von skills.sh",
-        "installedEmpty": "Noch keine installierten Skills.",
         "sourcePlaceholder": "owner/repo/skill oder skills.sh-Link",
         "sourceLabel": "Skill-Quelle",
         "install": "Installieren",

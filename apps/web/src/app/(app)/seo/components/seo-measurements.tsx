@@ -7,6 +7,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
+import { SeoDate, SeoPeriod } from "./seo-date";
 import { SeoField, SeoSelect } from "./seo-form-fields";
 import {
   SEO_MIN_COMPARE_IMPRESSIONS,
@@ -17,9 +18,7 @@ import {
 import { SeoSearchPeriodInsight } from "./seo-search-period-insight";
 import {
   SEO_CHOSEN_CLASS,
-  SeoDate,
   SeoFoldSummary,
-  SeoPeriod,
   SeoSection,
   SeoState,
 } from "./seo-shared";
