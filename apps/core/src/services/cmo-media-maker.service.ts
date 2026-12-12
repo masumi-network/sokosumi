@@ -2395,6 +2395,7 @@ export async function advanceCmoMedia(
         }
       }
     } catch (error) {
+      const part = brandCheckPart(error);
       recordCoreWarning(
         { operation: "cmo_media", sokoBot: { id: context.cuso.sokoBotId } },
         {
@@ -2402,7 +2403,12 @@ export async function advanceCmoMedia(
           why: "Processing this piece's picture or video threw; other pieces in the month kept going",
           fix: "The next production sync tries this piece again. If it repeats, check pieceId, stage, and failure.",
         },
-        { pieceId: piece.id, stage, failure: messageSafeErrorFields(error) },
+        {
+          pieceId: piece.id,
+          stage,
+          ...(part ? { part } : {}),
+          failure: messageSafeErrorFields(error),
+        },
       );
       if (currentAction?.kind === "start") {
         await recordFailedCmoMediaAttempt({
@@ -3491,6 +3497,35 @@ function jobStyleLines(
 }
 
 /**
+ * The part of the brand check that was running when it threw. `style_check`
+ * also covers reading the job's references and recording the check's cost;
+ * `failure.errorName` and `code` tell a Prisma throw there from the check.
+ */
+type BrandCheckPart =
+  | "asset"
+  | "reference"
+  | "verdict"
+  | "screen"
+  | "style_check"
+  | "logo"
+  | "render";
+
+/**
+ * Errors the brand check threw, with the part that threw them. The error
+ * itself is rethrown unchanged (callers test for HTTPException); a plain
+ * Error logs only as `errorName: "Error"`, so this closed label is what says
+ * where it failed.
+ */
+const brandCheckParts = new WeakMap<object, BrandCheckPart>();
+
+/** The brand check part that threw `error`, if the brand check threw it. */
+function brandCheckPart(error: unknown): BrandCheckPart | undefined {
+  return typeof error === "object" && error !== null
+    ? brandCheckParts.get(error)
+    : undefined;
+}
+
+/**
  * Checks a styled picture next to its reference and the brand pictures it
  * was made from (headline, nothing copied, nothing invented on the brand's
  * own page, brand colours, no stray marks, room for the logo) and places the
@@ -3498,6 +3533,25 @@ function jobStyleLines(
  * model tries.
  */
 async function checkAndBrand(
+  context: Parameters<typeof checkAndBrandParts>[0],
+  piece: Parameters<typeof checkAndBrandParts>[1],
+  job: Parameters<typeof checkAndBrandParts>[2],
+  style: StyleBrand,
+  /** The brand's real screen, placed on the picture's panel before the check. */
+  screen: Uint8Array | null = null,
+): ReturnType<typeof checkAndBrandParts> {
+  const at: { part: BrandCheckPart } = { part: "asset" };
+  try {
+    return await checkAndBrandParts(context, piece, job, style, screen, at);
+  } catch (error) {
+    if (typeof error === "object" && error !== null) {
+      brandCheckParts.set(error, at.part);
+    }
+    throw error;
+  }
+}
+
+async function checkAndBrandParts(
   context: { cuso: Pick<Cuso, "sokoBotId"> },
   piece: Pick<CmoMediaPiece, "styleReferenceId" | "headline" | "visual"> & {
     /** Words it may letter besides the headline. */
@@ -3507,8 +3561,8 @@ async function checkAndBrand(
   },
   job: Pick<CmoMediaJob, "id" | "assetId"> & { prompt?: string | null },
   style: StyleBrand,
-  /** The brand's real screen, placed on the picture's panel before the check. */
-  screen: Uint8Array | null = null,
+  screen: Uint8Array | null,
+  at: { part: BrandCheckPart },
 ): Promise<
   | { rejected: true; reason: string | null }
   | { bytes: Buffer; contentType: string; verdict: string }
@@ -3517,14 +3571,18 @@ async function checkAndBrand(
     where: { id: job.assetId ?? "" },
     select: { blobPathname: true, contentType: true },
   });
+  at.part = "reference";
   const reference = piece.styleReferenceId
     ? await readReferenceImage(piece.styleReferenceId)
     : null;
   if (!asset || !reference) return { rejected: true, reason: null };
   // One verdict per job: a pass that already judged it is followed.
+  at.part = "verdict";
   let judged = await jobVerdict(job.id);
   if (judged && "rejected" in judged) return judged;
+  at.part = "asset";
   const made = await readAssetBytes(asset.blobPathname);
+  at.part = "screen";
   const { default: sharp } = await import("sharp");
   const picture = screen
     ? asset.contentType === "image/png"
@@ -3534,6 +3592,7 @@ async function checkAndBrand(
           .toBuffer()
     : made;
   if (judged === null) {
+    at.part = "style_check";
     const { logoSent, brandPictures: jobPictures } =
       await jobSubmittedReferences(job, style);
     const check = await checkStyledPicture({
@@ -3557,6 +3616,7 @@ async function checkAndBrand(
     // Two passes once checked one job at the same time: the first passed and
     // put the picture on its post, the second refused and marked the job.
     // The first verdict stored wins, and a later one follows it.
+    at.part = "verdict";
     const problemText = check.verdict.problems.join("; ").slice(0, 400);
     const verdict = check.passes
       ? cmoStylePassVerdict(
@@ -3578,6 +3638,7 @@ async function checkAndBrand(
   if ("rejected" in judged) return judged;
   if (!judged.passed) return { rejected: true, reason: null };
   const placement = cmoPassedLogo(judged.error);
+  at.part = "logo";
   const logo =
     placement === "drawn"
       ? null
@@ -3589,6 +3650,7 @@ async function checkAndBrand(
       verdict: judged.error,
     };
   }
+  at.part = "render";
   const png = await renderStudioPng(picture, {
     logo: { bytes: logo, position: placement as StudioLogoPosition },
   });

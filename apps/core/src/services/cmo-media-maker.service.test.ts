@@ -4457,7 +4457,11 @@ describe("a cmo-v11 picture", () => {
       expect(warnings[0]?.event).toMatchObject({
         pieceId: "post-pick",
         stage: "brand_check",
+        part: "style_check",
       });
+      expect(JSON.stringify(warnings[0]?.event)).not.toContain(
+        "vision judge crashed",
+      );
       expect(alts[0]?.error).toBe(`${CMO_ATTACH_FAILED}brand_check`);
       expect(alts[1]?.settings).toEqual({});
       expect(alts[2]?.settings).toEqual({});
