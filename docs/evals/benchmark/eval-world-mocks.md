@@ -41,6 +41,12 @@ One rule: work done for an eval lane's turn never leaves the eval world.
   - **Link previews:** a link posted in a lane's organization gets its preview from the same fixed pages: the title, the first paragraph, no image. An address the world lacks gets no preview, and nothing is fetched.
   - **`read_social_profile`:** in a lane it answers from fixed profiles of the owner's accounts: x.com, linkedin.com/company, youtube.com/@ and instagram.com, all `padierfind`, with followers, post count and recent posts. Any other profile is "could not be read". No HTML fetch, no headless browser.
 
+## Local picture checks
+
+Before starting a paid month run, set `EVAL_LOCAL_BLOB_DIR` for Files and `EVAL_LOCAL_STUDIO_STORE_DIR` for private artwork to separate scratch directories. With the local Blob stand-in installed, use a placeholder `BLOB_READ_WRITE_TOKEN=local-eval-fixture` for the Files configuration check and leave `IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN` unset. Keep `EVAL_OUTBOUND_GUARD=enforce`.
+
+Check that the local reference library contains usable images of different kinds before testing picture variety. The media stand-in can attach an image without a style. An empty `reference_image` table makes both variety checks fail even when all eight posts have media.
+
 ## Not covered here
 
 - **Social networks:** posting, scheduling and the YouTube statistics/comment reads through `createComposioToolSession`/`executeComposioTool` (`clients/social-post-providers/tools.ts`). This is the social path, which is cusoctx's. `runEvalIntegrationTool("youtube", slug, args)` already answers `YOUTUBE_LIST_CHANNELS`, `YOUTUBE_LIST_CHANNEL_VIDEOS`, `YOUTUBE_GET_VIDEO_DETAILS_BATCH`, `YOUTUBE_QUERY_ANALYTICS` and `YOUTUBE_LIST_COMMENT_THREADS2` for that path to call.
