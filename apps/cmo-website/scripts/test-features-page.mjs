@@ -14,6 +14,7 @@ function makeEl(tag, initial = {}) {
     tagName: tag.toUpperCase(),
     id: initial.id || "",
     hidden: initial.hidden ?? false,
+    open: initial.open ?? false,
     dataset: { ...(initial.dataset || {}) },
     classList: {
       add: (...names) => names.forEach((n) => classes.add(n)),
@@ -44,98 +45,123 @@ function makeEl(tag, initial = {}) {
   };
 }
 
-test("features.js switches user-flow tabs by click, arrow keys, beforematch, and runs scrollspy fallback", () => {
-  const flowIds = ["first-15", "daily", "weekly", "anywhere"];
-  const tabs = flowIds.map((id, index) =>
+function makeTabGroup(prefix, ids) {
+  const tabs = ids.map((id, index) =>
     makeEl("button", {
-      dataset: { flowTab: id },
+      dataset: { tab: id },
       attrs: { "aria-selected": index === 0 ? "true" : "false" },
     }),
   );
-  const panels = flowIds.map((id, index) =>
+  const panels = ids.map((id, index) =>
     makeEl("div", {
-      dataset: { flowPanel: id },
+      id: `${prefix}-${id}`,
+      dataset: { tabPanel: id },
       hidden: index === 0 ? false : "until-found",
     }),
   );
-
-  const sectionIds = ["user-flows", "guardrails", "brand-strategy"];
-  const sections = new Map(sectionIds.map((id) => [id, makeEl("section", { id })]));
-  const jumpLinks = sectionIds.map((id) =>
-    makeEl("a", { attrs: { href: `#${id}` } }),
-  );
-  const jumpNav = {
-    querySelectorAll: (sel) => (sel === 'a[href^="#"]' ? jumpLinks : []),
-    querySelector: () => null,
-  };
-
-  let observerCallback = null;
-  class FakeIntersectionObserver {
-    constructor(cb) {
-      observerCallback = cb;
-    }
-    observe() {}
-  }
-
-  const document = {
-    querySelector: (sel) => {
-      if (sel === "[data-flow-tablist]") return {};
-      if (sel === "[data-jump-nav]") return jumpNav;
-      return null;
-    },
+  const group = {
     querySelectorAll: (sel) => {
-      if (sel === "[data-flow-tab]") return tabs;
-      if (sel === "[data-flow-panel]") return panels;
+      if (sel === '[role="tab"][data-tab]') return tabs;
+      if (sel === '[role="tabpanel"][data-tab-panel]') return panels;
       return [];
     },
-    getElementById: (id) => sections.get(id) || null,
-    addEventListener: () => {},
+  };
+  return { group, tabs, panels };
+}
+
+test("features.js switches phase & capability tabs by click, arrow keys, beforematch, URL hash, and opens channel reference", () => {
+  const phases = makeTabGroup("phase", [
+    "first-15",
+    "daily",
+    "weekly",
+    "anywhere",
+  ]);
+  const caps = makeTabGroup("cap", ["brand", "social", "autopilot", "growth"]);
+  const channelDetails = makeEl("details", {
+    id: "channel-reference-details",
+    open: false,
+  });
+  const openChannelTrigger = makeEl("a");
+
+  const replacedHashes = [];
+  const windowHandlers = new Map();
+  const location = { hash: "#cap-social" };
+
+  const document = {
+    querySelectorAll: (sel) => {
+      if (sel === "[data-tab-group]") return [phases.group, caps.group];
+      if (sel === "[data-open-channel-ref]") return [openChannelTrigger];
+      return [];
+    },
+    getElementById: (id) =>
+      id === "channel-reference-details" ? channelDetails : null,
   };
 
   vm.runInNewContext(featuresSource, {
     document,
-    CSS: { supports: () => false },
-    IntersectionObserver: FakeIntersectionObserver,
+    location,
+    history: {
+      replaceState: (_state, _title, url) => replacedHashes.push(url),
+    },
+    window: {
+      addEventListener: (name, fn) => windowHandlers.set(name, fn),
+    },
   });
 
-  // Initial state: Flow 1 active, others hidden="until-found"
-  assert.equal(tabs[0].getAttribute("aria-selected"), "true");
-  assert.equal(panels[0].hidden, false);
-  assert.equal(panels[1].hidden, "until-found");
+  // Initial state: phases defaults to first-15; capabilities syncs from #cap-social hash
+  assert.equal(phases.tabs[0].getAttribute("aria-selected"), "true");
+  assert.equal(phases.panels[0].hidden, false);
+  assert.equal(phases.panels[1].hidden, "until-found");
 
-  // Click tab 2 ("daily")
-  tabs[1].click();
-  assert.equal(tabs[1].getAttribute("aria-selected"), "true");
-  assert.equal(tabs[0].getAttribute("aria-selected"), "false");
-  assert.equal(panels[1].hidden, false);
-  assert.equal(panels[0].hidden, "until-found");
+  assert.equal(caps.tabs[1].getAttribute("aria-selected"), "true");
+  assert.equal(caps.panels[1].hidden, false);
+  assert.equal(caps.panels[0].hidden, "until-found");
 
-  // ArrowRight moves selection and focus to tab 3 ("weekly")
+  // Click phase tab 2 ("daily") updates panel and replaces URL hash
+  phases.tabs[1].click();
+  assert.equal(phases.tabs[1].getAttribute("aria-selected"), "true");
+  assert.equal(phases.tabs[0].getAttribute("aria-selected"), "false");
+  assert.equal(phases.panels[1].hidden, false);
+  assert.equal(phases.panels[0].hidden, "until-found");
+  assert.equal(replacedHashes.at(-1), "#phase-daily");
+
+  // ArrowRight moves selection and focus to phase tab 3 ("weekly")
   let prevented = false;
-  tabs[1].dispatch("keydown", {
+  phases.tabs[1].dispatch("keydown", {
     key: "ArrowRight",
     preventDefault: () => {
       prevented = true;
     },
   });
   assert.equal(prevented, true);
-  assert.equal(tabs[2].getAttribute("aria-selected"), "true");
-  assert.equal(tabs[2].isFocused, true);
-  assert.equal(panels[2].hidden, false);
+  assert.equal(phases.tabs[2].getAttribute("aria-selected"), "true");
+  assert.equal(phases.tabs[2].isFocused, true);
+  assert.equal(phases.panels[2].hidden, false);
 
-  // Find-in-page beforematch on panel 4 ("anywhere") syncs tab 4
-  panels[3].dispatch("beforematch");
-  assert.equal(tabs[3].getAttribute("aria-selected"), "true");
-  assert.equal(panels[3].hidden, false);
+  // Find-in-page beforematch on phase panel 4 ("anywhere") syncs tab 4
+  phases.panels[3].dispatch("beforematch");
+  assert.equal(phases.tabs[3].getAttribute("aria-selected"), "true");
+  assert.equal(phases.panels[3].hidden, false);
 
-  // Scrollspy fallback marks intersecting section link active
-  observerCallback([{ isIntersecting: true, target: sections.get("guardrails") }]);
-  assert.equal(jumpLinks[1].classList.contains("target-current"), true);
-  assert.equal(jumpLinks[1].getAttribute("aria-current"), "true");
-  assert.equal(jumpLinks[0].classList.contains("target-current"), false);
+  // hashchange to #cap-growth switches capability tab 4
+  location.hash = "#cap-growth";
+  windowHandlers.get("hashchange")?.();
+  assert.equal(caps.tabs[3].getAttribute("aria-selected"), "true");
+  assert.equal(caps.panels[3].hidden, false);
+
+  // Clicking channel reference trigger opens the collapsed <details>
+  assert.equal(channelDetails.open, false);
+  openChannelTrigger.click();
+  assert.equal(channelDetails.open, true);
+
+  // hashchange to #channel-reference also opens <details>
+  channelDetails.open = false;
+  location.hash = "#channel-reference";
+  windowHandlers.get("hashchange")?.();
+  assert.equal(channelDetails.open, true);
 });
 
-test("/features page has valid metadata, verified flows, no Sokosumi, no em dashes, no sparkles, and no buzzwords", () => {
+test("/features page has valid metadata, calm progressive layout, verified flows, no Sokosumi, no em dashes, no sparkles, and no buzzwords", () => {
   const html = fs.readFileSync(
     path.resolve(process.cwd(), "public/features/index.html"),
     "utf8",
@@ -150,12 +176,46 @@ test("/features page has valid metadata, verified flows, no Sokosumi, no em dash
   );
   const combined = `${html}\n${css}\n${js}`;
 
-  assert.equal(/sokosumi/i.test(combined), false, "/features must never mention Sokosumi");
-  assert.equal(combined.includes("\u2014"), false, "/features must not contain em dashes");
-  assert.equal(combined.includes("\u2728"), false, "/features must not contain sparkles emoji");
-  assert.equal(/\b(unlock|elevate|seamless|game-changer|supercharge)\b/i.test(html), false, "/features must stay free of AI-slop buzzwords");
+  assert.equal(
+    /sokosumi/i.test(combined),
+    false,
+    "/features must never mention Sokosumi",
+  );
+  assert.equal(
+    combined.includes("\u2014"),
+    false,
+    "/features must not contain em dashes",
+  );
+  assert.equal(
+    combined.includes("\u2728"),
+    false,
+    "/features must not contain sparkles emoji",
+  );
+  assert.equal(
+    /\b(unlock|elevate|seamless|game-changer|supercharge)\b/i.test(html),
+    false,
+    "/features must stay free of AI-slop buzzwords",
+  );
 
-  assert.match(html, /rel="canonical" href="https:\/\/www\.cmo\.xyz\/features"/);
+  // Structural calm layout assertions
+  assert.equal(
+    html.includes("data-jump-nav"),
+    false,
+    "/features must not render the cluttered sticky jump bar",
+  );
+  assert.match(html, /class="ft-anchor-strip"/);
+  assert.match(html, /data-tab-group="phases"/);
+  assert.match(html, /data-tab-group="capabilities"/);
+  assert.match(
+    html,
+    /<details class="ft-disclosure" id="channel-reference-details">/,
+    "full channel reference must be collapsed by default",
+  );
+
+  assert.match(
+    html,
+    /rel="canonical" href="https:\/\/www\.cmo\.xyz\/features"/,
+  );
   assert.match(html, /href="\/home\.css"/);
   assert.match(html, /href="\/features\/features\.css"/);
   assert.match(html, /src="\/features\/features\.js"/);
@@ -198,7 +258,11 @@ test("primary marketing pages and sitemap wire /features cleanly", () => {
 
   for (const rel of ["public/waitlist/index.html", "public/invite/index.html"]) {
     const html = fs.readFileSync(path.resolve(process.cwd(), rel), "utf8");
-    assert.match(html, /href="\/features"/, `${rel} footer must link to /features`);
+    assert.match(
+      html,
+      /href="\/features"/,
+      `${rel} footer must link to /features`,
+    );
   }
 
   const sitemap = fs.readFileSync(
