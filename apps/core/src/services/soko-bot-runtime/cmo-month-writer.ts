@@ -1830,6 +1830,7 @@ export async function writeCmoMonthPieces(
         ? [
             {
               id: entry.id,
+              videoOf: entry.videoOf,
               channel: entry.channel,
               date: entry.date,
               time: entry.time,

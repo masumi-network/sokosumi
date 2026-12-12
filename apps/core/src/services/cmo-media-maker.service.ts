@@ -322,10 +322,29 @@ type StyledEntry = Pick<
   | "slides"
   | "slideHeadlines"
 > &
-  Partial<Pick<CmoCalendarEntry, "date" | "time">>;
+  Partial<Pick<CmoCalendarEntry, "date" | "time" | "videoOf">>;
 
 type OtherStyledEntry = Pick<StyledEntry, "id" | "styleReferenceId"> &
-  Partial<Pick<StyledEntry, "channel" | "date" | "time">>;
+  Partial<Pick<StyledEntry, "channel" | "date" | "time" | "videoOf">>;
+
+/**
+ * Canonical cross-post family key for a calendar entry.
+ * Linked copies carry `videoOf` (exact even for >64-char hashed ids), and
+ * otherwise use `<baseId>@<channel>` ids (`videoCopyId`). Malformed ids with
+ * an empty base or channel around `@` keep their own id so unrelated pieces
+ * never collapse together.
+ */
+function styleReferenceFamily(entry: { id: string; videoOf?: string }): string {
+  const parent = entry.videoOf?.trim();
+  if (parent) return parent;
+  const at = entry.id.lastIndexOf("@");
+  if (at > 0 && at < entry.id.length - 1) {
+    const base = entry.id.slice(0, at).trim();
+    const channel = entry.id.slice(at + 1).trim();
+    if (base.length > 0 && channel.length > 0) return base;
+  }
+  return entry.id;
+}
 
 /**
  * Whether a Cuso version makes a varied month (cmo-v8): pictures in varied
@@ -530,10 +549,13 @@ function pictureKindProblem(
   const infographics = [...month.values()].filter(
     (entry) => entry.kind === "infographic",
   );
+  const infographicFamilies = new Set(
+    infographics.map((entry) => styleReferenceFamily(entry)),
+  );
   const cap = cmoInfographicCap(kinds.planned);
   const added = infographics.filter((entry) => savedIds.has(entry.id));
-  if (infographics.length > cap && added.length > 0)
-    return `Nothing was saved: ${added.map((entry) => entry.id).join(", ")} would make ${infographics.length} infographics in a month of ${kinds.planned} pictures. At most ${cap} (one in four), and only on a picture that shows numbers or a comparison: give ${added.length === 1 ? "it" : "them"} another kind of print (find_style_references with the piece's real purpose) and save again.`;
+  if (infographicFamilies.size > cap && added.length > 0)
+    return `Nothing was saved: ${added.map((entry) => entry.id).join(", ")} would make ${infographicFamilies.size} infographics in a month of ${kinds.planned} pictures. At most ${cap} (one in four), and only on a picture that shows numbers or a comparison: give ${added.length === 1 ? "it" : "them"} another kind of print (find_style_references with the piece's real purpose) and save again.`;
   const byChannel = new Map<string, (OtherStyledEntry & { kind: string })[]>();
   for (const entry of month.values())
     if (entry.channel && entry.date)
@@ -548,6 +570,7 @@ function pictureKindProblem(
       const after = ordered[index]!;
       if (
         before.kind === after.kind &&
+        styleReferenceFamily(before) !== styleReferenceFamily(after) &&
         (savedIds.has(before.id) || savedIds.has(after.id))
       )
         return `Nothing was saved: ${before.id} and ${after.id} follow each other on ${channel} in one kind of print (${after.kind}). Give one of them another kind (find_style_references with kinds left out of ${after.kind}) and save again.`;
@@ -559,6 +582,7 @@ function pictureKindProblem(
 /** A styled piece of the month with its print's kind. */
 export interface CmoKindedPiece {
   id: string;
+  videoOf?: string;
   channel: string;
   date?: string;
   time?: string;
@@ -577,7 +601,11 @@ export function cmoAllowedKinds(input: {
   planned: number;
 }): ReferenceKind[] {
   const { piece } = input;
-  const others = input.month.filter((entry) => entry.id !== piece.id);
+  const pieceFamily = styleReferenceFamily(piece);
+  const others = input.month.filter(
+    (entry) =>
+      entry.id !== piece.id && styleReferenceFamily(entry) !== pieceFamily,
+  );
   const lane = [
     ...others.filter((entry) => entry.channel === piece.channel),
     piece,
@@ -588,9 +616,11 @@ export function cmoAllowedKinds(input: {
       entry && "kind" in entry ? [entry.kind] : [],
     ),
   );
-  const infographics = others.filter(
-    (entry) => entry.kind === "infographic",
-  ).length;
+  const infographics = new Set(
+    others
+      .filter((entry) => entry.kind === "infographic")
+      .map((entry) => styleReferenceFamily(entry)),
+  ).size;
   const infographicFits =
     input.infographicSuits && infographics < cmoInfographicCap(input.planned);
   return REFERENCE_KINDS.filter(
@@ -623,13 +653,23 @@ export function cmoPictureStyleProblem(
   });
   if (wordless)
     return `Nothing was saved: the carousel ${wordless.id} needs slideHeadlines, one entry per slide (${cmoPieceSlides(wordless)}), each the few words lettered on that slide.`;
-  const owner = new Map<string, string>();
-  for (const entry of [...others, ...pictures]) {
+  const owner = new Map<string, { id: string; family: string }>();
+  for (const entry of others) {
     if (!entry.styleReferenceId) continue;
+    if (!owner.has(entry.styleReferenceId)) {
+      owner.set(entry.styleReferenceId, {
+        id: entry.id,
+        family: styleReferenceFamily(entry),
+      });
+    }
+  }
+  for (const entry of pictures) {
+    if (!entry.styleReferenceId) continue;
+    const family = styleReferenceFamily(entry);
     const first = owner.get(entry.styleReferenceId);
-    if (first && first !== entry.id)
-      return `Nothing was saved: ${entry.id} and ${first} use the same style reference. Each piece takes its own: pick another result of find_style_references for one of them and save again.`;
-    owner.set(entry.styleReferenceId, entry.id);
+    if (first && first.family !== family)
+      return `Nothing was saved: ${entry.id} and ${first.id} use the same style reference. Each piece takes its own: pick another result of find_style_references for one of them and save again.`;
+    if (!first) owner.set(entry.styleReferenceId, { id: entry.id, family });
   }
   return kinds ? pictureKindProblem(pictures, others, kinds) : null;
 }

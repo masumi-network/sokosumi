@@ -723,6 +723,148 @@ describe("a picture in a reference library style", () => {
     ).toContain("needs slideHeadlines, one entry per slide (2)");
   });
 
+  it("allows cross-post siblings to share a style reference while rejecting unrelated duplicates", () => {
+    const refA = "01a1e700-0000-7000-8000-000000000001";
+    const refB = "01a1e700-0000-7000-8000-000000000002";
+    const entry = (
+      id: string,
+      styleReferenceId = refA,
+      extra: { videoOf?: string; channel?: string; date?: string } = {},
+    ) => ({
+      ...styled({ id, styleReferenceId }),
+      visual: "A crane lifting a crate.",
+      ...extra,
+    });
+
+    // Parent and @channel copy sharing a style reference pass in every split.
+    expect(
+      cmoPictureStyleProblem(
+        [
+          entry("m-tiktok-20261214-1", refA),
+          entry("m-tiktok-20261214-1@instagram", refA),
+        ],
+        [],
+      ),
+    ).toBeNull();
+    expect(
+      cmoPictureStyleProblem(
+        [entry("m-tiktok-20261214-1@instagram", refA)],
+        [{ id: "m-tiktok-20261214-1", styleReferenceId: refA }],
+      ),
+    ).toBeNull();
+    // Pre-existing cross-post pair in others never blocks an unrelated save.
+    expect(
+      cmoPictureStyleProblem(
+        [entry("m-linkedin-20261215-1", refB)],
+        [
+          { id: "m-tiktok-20261214-1", styleReferenceId: refA },
+          { id: "m-tiktok-20261214-1@instagram", styleReferenceId: refA },
+        ],
+      ),
+    ).toBeNull();
+
+    // Two cross-post siblings of the same base share one style reference.
+    expect(
+      cmoPictureStyleProblem(
+        [entry("base@instagram", refA), entry("base@facebook", refA)],
+        [],
+      ),
+    ).toBeNull();
+    expect(
+      cmoPictureStyleProblem(
+        [entry("base@facebook", refA)],
+        [{ id: "base@instagram", styleReferenceId: refA }],
+      ),
+    ).toBeNull();
+
+    // Long (>64 char) hashed cross-post ids match via explicit videoOf.
+    const longParent = `m-tiktok-20261214-${"x".repeat(48)}`;
+    const hashedCopy = `${longParent.slice(0, 45)}-a1b2c3d4@instagram`;
+    expect(
+      cmoPictureStyleProblem(
+        [entry(hashedCopy, refA, { videoOf: longParent })],
+        [{ id: longParent, styleReferenceId: refA }],
+      ),
+    ).toBeNull();
+
+    // Unrelated pieces (including different bases with @channel) are still rejected.
+    expect(
+      cmoPictureStyleProblem(
+        [
+          entry("m-tiktok-20261214-1", refA),
+          entry("m-tiktok-20261214-2", refA),
+        ],
+        [],
+      ),
+    ).toBe(
+      "Nothing was saved: m-tiktok-20261214-2 and m-tiktok-20261214-1 use the same style reference. Each piece takes its own: pick another result of find_style_references for one of them and save again.",
+    );
+    expect(
+      cmoPictureStyleProblem(
+        [entry("base-a@instagram", refA), entry("base-b@instagram", refA)],
+        [],
+      ),
+    ).toBe(
+      "Nothing was saved: base-b@instagram and base-a@instagram use the same style reference. Each piece takes its own: pick another result of find_style_references for one of them and save again.",
+    );
+    expect(
+      cmoPictureStyleProblem(
+        [entry("m-linkedin-20261215-1", refA)],
+        [
+          { id: "m-tiktok-20261214-1", styleReferenceId: refA },
+          { id: "m-tiktok-20261214-1@instagram", styleReferenceId: refA },
+        ],
+      ),
+    ).toBe(
+      "Nothing was saved: m-linkedin-20261215-1 and m-tiktok-20261214-1 use the same style reference. Each piece takes its own: pick another result of find_style_references for one of them and save again.",
+    );
+
+    // Malformed @ ids with empty base or empty channel never collapse together.
+    expect(
+      cmoPictureStyleProblem(
+        [entry("@instagram", refA), entry("@facebook", refA)],
+        [],
+      ),
+    ).toContain("@facebook and @instagram use the same style reference");
+    expect(
+      cmoPictureStyleProblem(
+        [entry("  @instagram", refA), entry("  @facebook", refA)],
+        [],
+      ),
+    ).toContain("  @facebook and   @instagram use the same style reference");
+    expect(
+      cmoPictureStyleProblem([entry("base@", refA), entry("base", refA)], []),
+    ).toContain("base and base@ use the same style reference");
+    expect(
+      cmoPictureStyleProblem([entry("base@ ", refA), entry("base", refA)], []),
+    ).toContain("base and base@  use the same style reference");
+
+    // Cross-post siblings do not double-count infographics or trip same-channel neighbour checks.
+    const kindOf = new Map([
+      [refA, "infographic"],
+      [refB, "poster"],
+    ]);
+    expect(
+      cmoPictureStyleProblem(
+        [
+          entry("base@instagram_feed", refA, {
+            channel: "instagram",
+            date: "2026-12-14",
+          }),
+        ],
+        [
+          {
+            id: "base@instagram",
+            styleReferenceId: refA,
+            channel: "instagram",
+            date: "2026-12-14",
+          },
+        ],
+        { kindOf, planned: 4 },
+      ),
+    ).toBeNull();
+  });
+
   it("tries each style model once, and a picture the check turned down counts as a try", () => {
     const tried = (count: number, patch: Partial<CmoMediaJob> = {}) =>
       Array.from({ length: count }, (_, at) =>
