@@ -57,6 +57,7 @@ import {
   cmoSitePagesContext,
   cmoSitePagesDue,
   documentCmoSitePages,
+  preCrawlCmoSiteDigest,
 } from "./cmo-site-pages.service";
 
 describe("cmoSitePagesDue", () => {
@@ -359,5 +360,83 @@ describe("documentCmoSitePages", () => {
       "https://acme.io/pricing",
     ]);
     crawlerMocks.returnObservedQueue = false;
+  });
+});
+
+describe("preCrawlCmoSiteDigest", () => {
+  it("discovers 2nd-hop hub subpages and linked first-party subdomains within the char budget", async () => {
+    crawlerMocks.returnObservedQueue = true;
+    const htmlByUrl: Record<string, string> = {
+      "https://acme.io/": `<html><head><title>Acme Home</title></head><body>
+        <nav>
+          <a href="/products">Products</a>
+          <a href="https://docs.acme.io/">Docs</a>
+        </nav>
+        <main><h1>Acme Platform</h1><p>Unified workflow automation for teams.</p></main>
+      </body></html>`,
+      "https://acme.io/products": `<html><head><title>Acme Products</title></head><body>
+        <main>
+          <h1>Products</h1>
+          <a href="/products/webhooks">Webhooks</a>
+          <a href="https://studio.acme.io/builder">Studio Builder</a>
+          <p>Explore our product modules.</p>
+        </main>
+      </body></html>`,
+      "https://docs.acme.io/": `<html><head><title>Acme Docs</title></head><body>
+        <main>
+          <h1>API Reference</h1>
+          <a href="https://docs.acme.io/sdk/typescript">TypeScript SDK</a>
+          <p>REST and GraphQL endpoints with 99.99% SLA.</p>
+        </main>
+      </body></html>`,
+      "https://acme.io/products/webhooks": `<html><head><title>Webhooks</title></head><body>
+        <main><h1>Signed Webhooks</h1><p>Real-time delivery with automatic exponential backoff.</p></main>
+      </body></html>`,
+      "https://studio.acme.io/builder": `<html><head><title>Studio Builder</title></head><body>
+        <main><h1>Visual Builder</h1><p>Drag-and-drop multi-step automations.</p></main>
+      </body></html>`,
+      "https://docs.acme.io/sdk/typescript": `<html><head><title>TypeScript SDK</title></head><body>
+        <main><h1>TypeScript SDK</h1><p>Typed client for Node 26 and edge runtimes.</p></main>
+      </body></html>`,
+    };
+
+    const result = await preCrawlCmoSiteDigest("https://acme.io/", {
+      timeoutMs: 5_000,
+      maxDigestChars: 1_800,
+      readRobots: async () => ({ allows: () => true, sitemaps: [] }),
+      readSitemapPages: async () => [],
+      fetchHtml: async (url) => {
+        const html = htmlByUrl[url];
+        return html ? { url, html } : null;
+      },
+    });
+
+    crawlerMocks.returnObservedQueue = false;
+    expect(result).not.toBeNull();
+    expect(result!.digest.length).toBeLessThanOrEqual(1_800);
+    expect(result!.discoveredUrls).toContain(
+      "https://acme.io/products/webhooks",
+    );
+    expect(result!.discoveredUrls).toContain("https://studio.acme.io/builder");
+    expect(result!.discoveredUrls).toContain(
+      "https://docs.acme.io/sdk/typescript",
+    );
+    expect(result!.directory).toContain("https://docs.acme.io/");
+  });
+
+  it("fails open and returns null when the site is unreachable or throws", async () => {
+    const result = await preCrawlCmoSiteDigest("https://down.example/", {
+      timeoutMs: 2_000,
+      readRobots: async () => {
+        throw new Error("network down");
+      },
+      readSitemapPages: async () => {
+        throw new Error("timeout");
+      },
+      fetchHtml: async () => {
+        throw new Error("ECONNREFUSED");
+      },
+    });
+    expect(result).toBeNull();
   });
 });

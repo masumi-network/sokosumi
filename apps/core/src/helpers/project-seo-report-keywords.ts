@@ -141,6 +141,7 @@ export function legacyReportKeywords(
       intent: null,
       // The SEO bot labels a gap since its combined rank call; an older Report's gap has no estimate.
       ...estimateOf(row),
+      ...(row.recommendation && { recommendation: row.recommendation }),
       source: "gap",
       ...(broad && { ideaRank: null }),
       sourceRef: result.snapshotId,
@@ -161,6 +162,8 @@ export function legacyReportKeywords(
       intent: row.intent,
       ...estimateOf(row),
       ...(row.editorial && { editorial: row.editorial }),
+      ...(row.recommendation && { recommendation: row.recommendation }),
+      ...(row.contentPlan && { contentPlan: row.contentPlan }),
       source: "opportunity",
       ...(broad && { ideaRank: index + 1 }),
       sourceRef: result.snapshotId,

@@ -702,3 +702,85 @@ it("groups content ideas by audited offer and intent and requires a same-audit c
   expect(plans.find((p) => !p.gap)?.idea.keyword).toBe("battery capacity");
   expect(plans.some((p) => p.idea.keyword === "unrelated product")).toBe(false);
 });
+
+it("leads content plans with the ideas the SEO bot marks, and shows none for a side it leaves out", () => {
+  const recommendation = { recommended: false, reason: "medium" as const };
+  const base = row({
+    source: "opportunity",
+    observationId: "judged",
+    feature: "Battery condition",
+    volume: 1000,
+    conversion: "high",
+    intent: "informational",
+    recommendation,
+  });
+  const groups = keywordGroups([
+    // The rule here would lead with it; the SEO bot marks another idea.
+    { ...base, keyword: "first by order" },
+    {
+      ...base,
+      keyword: "bot lead",
+      contentPlan: { gap: false, related: ["first by order"] },
+    },
+    // A gap the rule here would plan for; the SEO bot marks no gap plan.
+    { ...base, keyword: "gap idea" },
+    { ...base, keyword: "gap idea", source: "gap", recommendation: undefined },
+  ]).ideas;
+  expect(
+    contentPlanningIdeas(groups).map((plan) => [
+      plan.idea.keyword,
+      plan.gap,
+      plan.related,
+    ]),
+  ).toEqual([["bot lead", false, ["first by order"]]]);
+});
+
+it("keeps the SEO bot's content plan lead over an older check's inferred one, and across a broad duplicate", () => {
+  const plan = (groups: ReturnType<typeof keywordGroups>) =>
+    contentPlanningIdeas(groups.ideas, groups.planIdeas).map((item) => [
+      item.idea.keyword,
+      item.gap,
+      item.related,
+    ]);
+  const idea = row({
+    source: "opportunity",
+    feature: "Battery condition",
+    volume: 1000,
+    conversion: "high",
+    intent: "informational",
+  });
+  // An older check from before the SEO bot's decision lists its gap idea first.
+  const legacy = { ...idea, observationId: "old", keyword: "legacy gap" };
+  const marked = {
+    ...idea,
+    observationId: "new",
+    keyword: "bot gap",
+    recommendation: { recommended: true, reason: "recommended" as const },
+    contentPlan: { gap: true, related: [] },
+  };
+  expect(
+    plan(
+      keywordGroups([
+        legacy,
+        { ...legacy, source: "gap" },
+        marked,
+        { ...marked, source: "gap", contentPlan: undefined },
+      ]),
+    ),
+  ).toEqual([["bot gap", true, []]]);
+  // All pages: page A lists the same keyword first, so the dedupe drops page B's marked lead.
+  const broad = { ...marked, ideaRank: 1, contentPlan: undefined };
+  expect(
+    plan(
+      keywordGroups([
+        { ...broad, pageUrl: "https://example.com/a", conversion: "low" },
+        {
+          ...broad,
+          ideaRank: 2,
+          pageUrl: "https://example.com/b",
+          contentPlan: { gap: false, related: ["battery tool"] },
+        },
+      ]),
+    ),
+  ).toEqual([["bot gap", false, ["battery tool"]]]);
+});

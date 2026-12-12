@@ -1,6 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { parseRobots, pickSitePages, sitemapLocations } from "./site-pages";
+const netMocks = vi.hoisted(() => ({
+  ssrfSafeFetch: vi.fn(),
+}));
+vi.mock("@sokosumi/net", () => ({
+  ssrfSafeFetch: netMocks.ssrfSafeFetch,
+}));
+
+import {
+  MAX_SITEMAPS,
+  parseRobots,
+  pickSitePages,
+  readSitemapPages,
+  sitemapLocations,
+} from "./site-pages";
 
 describe("parseRobots", () => {
   it("allows everything when the file is empty", () => {
@@ -83,7 +96,7 @@ describe("pickSitePages", () => {
     ]);
   });
 
-  it("reads shallow pages first, a few below one path, and stops at the cap", () => {
+  it("reads high-signal pages first, caps low-signal hubs at four, and stops at the cap", () => {
     const posts = Array.from(
       { length: 20 },
       (_, index) => `https://acme.io/blog/post-${index}`,
@@ -99,9 +112,72 @@ describe("pickSitePages", () => {
       "https://acme.io/pricing",
       "https://acme.io/blog",
     ]);
-    expect(picked).toHaveLength(8);
+    expect(picked).toHaveLength(7);
     expect(picked).not.toContain("https://acme.io/blog/post-3");
-    expect(picked.filter((url) => url.includes("/blog/"))).toHaveLength(5);
+    expect(picked.filter((url) => url.includes("/blog/"))).toHaveLength(4);
+  });
+
+  it("allows up to 12 pages under Tier 1 and Tier 2 hubs while capping Tier 3/4 hubs at 4", () => {
+    const products = Array.from(
+      { length: 15 },
+      (_, index) => `https://acme.io/products/item-${index}`,
+    );
+    const caseStudies = Array.from(
+      { length: 15 },
+      (_, index) => `https://acme.io/case-studies/story-${index}`,
+    );
+    const blogs = Array.from(
+      { length: 10 },
+      (_, index) => `https://acme.io/blog/post-${index}`,
+    );
+    const picked = pickSitePages("https://acme.io", [
+      ...blogs,
+      ...caseStudies,
+      ...products,
+    ]);
+    expect(picked.filter((url) => url.includes("/products/"))).toHaveLength(12);
+    expect(picked.filter((url) => url.includes("/case-studies/"))).toHaveLength(
+      12,
+    );
+    expect(picked.filter((url) => url.includes("/blog/"))).toHaveLength(4);
+    // Tier 1 products precede Tier 2 case studies which precede Tier 3 blog posts.
+    const firstProduct = picked.findIndex((url) => url.includes("/products/"));
+    const firstCaseStudy = picked.findIndex((url) =>
+      url.includes("/case-studies/"),
+    );
+    const firstBlog = picked.findIndex((url) => url.includes("/blog/"));
+    expect(firstProduct).toBeLessThan(firstCaseStudy);
+    expect(firstCaseStudy).toBeLessThan(firstBlog);
+  });
+
+  it("includes linked first-party subdomains within a bounded subdomain share", () => {
+    const docsPages = Array.from(
+      { length: 12 },
+      (_, index) => `https://docs.acme.io/guides/guide-${index}`,
+    );
+    const studioPages = Array.from(
+      { length: 10 },
+      (_, index) => `https://studio.acme.io/features/feat-${index}`,
+    );
+    const picked = pickSitePages("https://acme.io", [
+      ...docsPages,
+      ...studioPages,
+      "https://blog.acme.io/launch",
+      "https://status.acme.io/incidents",
+      "https://docs.evil.io/api",
+      "https://acme.io/pricing",
+      "https://acme.io/about",
+    ]);
+    expect(picked).toContain("https://acme.io/pricing");
+    expect(picked).toContain("https://acme.io/about");
+    expect(picked).toContain("https://studio.acme.io/features/feat-0");
+    expect(picked).toContain("https://docs.acme.io/guides/guide-0");
+    expect(picked).not.toContain("https://status.acme.io/incidents");
+    expect(picked).not.toContain("https://docs.evil.io/api");
+    const subdomainCount = picked.filter(
+      (url) => new URL(url).hostname !== "acme.io",
+    ).length;
+    expect(subdomainCount).toBeLessThanOrEqual(15);
   });
 
   it("keeps /en/ and /de/ subpages when no unprefixed copy exists without capping the whole site at five", () => {
@@ -124,19 +200,18 @@ describe("pickSitePages", () => {
     ]);
     expect(picked).toEqual([
       "https://hiltl.ch/",
-      "https://hiltl.ch/en",
-      "https://hiltl.ch/en/menu",
-      "https://hiltl.ch/en/restaurants",
-      "https://hiltl.ch/en/catering",
       "https://hiltl.ch/en/academy",
-      "https://hiltl.ch/en/shop",
-      "https://hiltl.ch/en/club",
-      "https://hiltl.ch/de/speisekarte",
       "https://hiltl.ch/en/blog/post-0",
       "https://hiltl.ch/en/blog/post-1",
       "https://hiltl.ch/en/blog/post-2",
       "https://hiltl.ch/en/blog/post-3",
-      "https://hiltl.ch/en/blog/post-4",
+      "https://hiltl.ch/en",
+      "https://hiltl.ch/en/menu",
+      "https://hiltl.ch/en/restaurants",
+      "https://hiltl.ch/en/catering",
+      "https://hiltl.ch/en/shop",
+      "https://hiltl.ch/en/club",
+      "https://hiltl.ch/de/speisekarte",
     ]);
   });
 
@@ -165,5 +240,55 @@ describe("pickSitePages", () => {
       "https://acme.io/pricing",
       "https://acme.io/about",
     ]);
+  });
+});
+
+describe("readSitemapPages", () => {
+  it("falls back to /sitemap_index.xml, prioritizes product sitemaps, and opens up to MAX_SITEMAPS (16)", async () => {
+    expect(MAX_SITEMAPS).toBe(16);
+    const fetchedUrls: string[] = [];
+    netMocks.ssrfSafeFetch.mockImplementation(async (url: string) => {
+      fetchedUrls.push(url);
+      if (url === "https://acme.io/sitemap.xml") {
+        return new Response("Not Found", { status: 404 });
+      }
+      if (url === "https://acme.io/sitemap_index.xml") {
+        return new Response(
+          `<sitemapindex>
+            <sitemap><loc>https://acme.io/post-sitemap.xml</loc></sitemap>
+            <sitemap><loc>https://acme.io/tag-sitemap.xml</loc></sitemap>
+            <sitemap><loc>https://acme.io/product-sitemap.xml</loc></sitemap>
+            <sitemap><loc>https://acme.io/docs-sitemap.xml</loc></sitemap>
+          </sitemapindex>`,
+          { status: 200 },
+        );
+      }
+      if (url === "https://acme.io/product-sitemap.xml") {
+        return new Response(
+          "<urlset><url><loc>https://acme.io/products/api</loc></url></urlset>",
+          { status: 200 },
+        );
+      }
+      if (url === "https://acme.io/docs-sitemap.xml") {
+        return new Response(
+          "<urlset><url><loc>https://docs.acme.io/quickstart</loc></url></urlset>",
+          { status: 200 },
+        );
+      }
+      return new Response(
+        `<urlset><url><loc>https://acme.io/blog/p1</loc></url></urlset>`,
+        { status: 200 },
+      );
+    });
+
+    const pages = await readSitemapPages("https://acme.io", parseRobots(""));
+    expect(fetchedUrls.slice(0, 4)).toEqual([
+      "https://acme.io/sitemap.xml",
+      "https://acme.io/sitemap_index.xml",
+      "https://acme.io/product-sitemap.xml",
+      "https://acme.io/docs-sitemap.xml",
+    ]);
+    expect(pages).toContain("https://acme.io/products/api");
+    expect(pages).toContain("https://docs.acme.io/quickstart");
   });
 });

@@ -1095,6 +1095,18 @@ export const cmoOverviewSchema = z
     channels: z.array(cmoChannelSchema),
     upNext: z.array(cmoUpNextItemSchema),
     connectChannelUrl: z.string(),
+    emailAsks: z
+      .object({
+        available: z
+          .boolean()
+          .describe("Cuso can send asks by email on this deployment."),
+        enabled: z
+          .boolean()
+          .describe("This member gets Cuso's asks by email too."),
+      })
+      .describe(
+        "Cuso's asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.",
+      ),
     tiktokEnabled: z
       .boolean()
       .describe(

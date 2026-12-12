@@ -95,6 +95,18 @@ function toDraft(row: DraftRow): CmoDraft {
 /** Most drafts the Calendar lists as waiting. */
 const CMO_DRAFTS_SHOWN = 20;
 
+/** The Project's Social posts that wait for the owner (see `listCmoDrafts`). */
+export function cmoDraftsWhere(projectId: string) {
+  return {
+    projectId,
+    status: "NEEDS_APPROVAL",
+    OR: [
+      { marketingStrategyId: null },
+      { provider: { in: [...CMO_OWNER_CONFIRMED_CHANNELS] } },
+    ],
+  } satisfies Prisma.SocialPostWhereInput;
+}
+
 /**
  * The Project's Social posts that wait for the owner, newest first: what Cuso
  * made outside the month, and the month's posts on a network the owner
@@ -102,14 +114,7 @@ const CMO_DRAFTS_SHOWN = 20;
  */
 export async function listCmoDrafts(projectId: string): Promise<CmoDraft[]> {
   const rows = await prisma.socialPost.findMany({
-    where: {
-      projectId,
-      status: "NEEDS_APPROVAL",
-      OR: [
-        { marketingStrategyId: null },
-        { provider: { in: [...CMO_OWNER_CONFIRMED_CHANNELS] } },
-      ],
-    },
+    where: cmoDraftsWhere(projectId),
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: CMO_DRAFTS_SHOWN,
     select: DRAFT_SELECT,

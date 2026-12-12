@@ -102,6 +102,7 @@ describe("readNeonConfig", () => {
         apiKey: "k",
         projectId: "proj",
         parentBranchName: "main",
+        parentBranchExplicit: false,
         databaseName: "neondb",
         roleName: "neondb_owner",
       },
@@ -1114,6 +1115,114 @@ describe("resolveParentBranch", () => {
     assert.equal(
       calls[0].url,
       "https://console.neon.tech/api/v2/projects/proj/branches?limit=10000",
+    );
+  });
+});
+
+describe("resolveParentBranch with NEON_PARENT_BRANCH", () => {
+  const main = { id: "br-main", name: "main", default: true };
+  const prod = { id: "br-prod", name: "production" };
+
+  it("marks an explicit NEON_PARENT_BRANCH", () => {
+    const config = readNeonConfig({
+      NEON_API_KEY: "k",
+      NEON_PROJECT_ID: "proj",
+      NEON_PARENT_BRANCH: " production ",
+    });
+    assert.equal(config.parentBranchName, "production");
+    assert.equal(config.parentBranchExplicit, true);
+  });
+
+  it("refuses a set name that does not exist and creates no branch", async () => {
+    const { config, calls } = queuedNeon([[200, { branches: [main, prod] }]]);
+    await assert.rejects(
+      () =>
+        resolveParentBranch(
+          {
+            ...config,
+            parentBranchName: "prodction",
+            parentBranchExplicit: true,
+          },
+          () => false,
+        ),
+      /parent branch "prodction" not found/,
+    );
+    assert.ok(!calls.some(({ method }) => method === "POST"));
+  });
+
+  it("falls back to the default branch when unset", async () => {
+    const trunk = { id: "br-trunk", name: "trunk", default: true };
+    const { config: neon } = queuedNeon([[200, { branches: [prod, trunk] }]]);
+    const config = readNeonConfig({
+      NEON_API_KEY: "k",
+      NEON_PROJECT_ID: "proj",
+    });
+    assert.equal(config.parentBranchExplicit, false);
+    assert.deepEqual(
+      await resolveParentBranch(
+        { ...config, fetchImpl: neon.fetchImpl },
+        () => false,
+      ),
+      trunk,
+    );
+  });
+
+  for (const [label, value] of [
+    ["blank", ""],
+    ["whitespace", " \t "],
+  ]) {
+    it(`refuses a set but ${label} name before any Neon call`, async () => {
+      const trunk = { id: "br-trunk", name: "trunk", default: true };
+      const { config: neon, calls } = queuedNeon([
+        [200, { branches: [prod, trunk] }],
+      ]);
+      const config = readNeonConfig({
+        NEON_API_KEY: "k",
+        NEON_PROJECT_ID: "proj",
+        NEON_PARENT_BRANCH: value,
+      });
+      assert.equal(config.parentBranchExplicit, true);
+      await assert.rejects(
+        () =>
+          resolveParentBranch(
+            { ...config, fetchImpl: neon.fetchImpl },
+            () => false,
+          ),
+        /NEON_PARENT_BRANCH is set but blank/,
+      );
+      assert.equal(calls.length, 0);
+    });
+  }
+
+  it("returns a set name that exists", async () => {
+    const { config } = queuedNeon([[200, { branches: [main, prod] }]]);
+    assert.deepEqual(
+      await resolveParentBranch(
+        {
+          ...config,
+          parentBranchName: "production",
+          parentBranchExplicit: true,
+        },
+        () => false,
+      ),
+      prod,
+    );
+  });
+
+  it("still refuses an agent-named parent", async () => {
+    const agent = { id: "br-a", name: "cloud-agent-bc-1" };
+    const { config } = queuedNeon([[200, { branches: [main, agent] }]]);
+    await assert.rejects(
+      () =>
+        resolveParentBranch(
+          {
+            ...config,
+            parentBranchName: agent.name,
+            parentBranchExplicit: true,
+          },
+          (name) => name.startsWith("cloud-agent-"),
+        ),
+      /Refusing to use agent branch/,
     );
   });
 });

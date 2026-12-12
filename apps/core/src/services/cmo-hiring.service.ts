@@ -60,7 +60,11 @@ import {
   requireCuso,
   startCmoTurn,
 } from "@/services/cmo-cuso.service";
-import { documentCmoSitePages } from "@/services/cmo-site-pages.service";
+import {
+  type CmoPreCrawlSiteDigest,
+  documentCmoSitePages,
+  preCrawlCmoSiteDigest,
+} from "@/services/cmo-site-pages.service";
 import {
   linkTestCopyConnections,
   requireTestCopySource,
@@ -124,6 +128,7 @@ function onboardingMessage(
   input: {
     businessName: string;
     websiteUrl: string;
+    siteDigest?: CmoPreCrawlSiteDigest | null;
   },
   gtmChannelWeighting = false,
 ): string {
@@ -131,6 +136,7 @@ function onboardingMessage(
     `New CMO client: ${input.businessName} (${input.websiteUrl}).`,
     "",
     "Learn the business and build its Brand Brain, following your Brand Brain skill: read the website, search for the company, its reviews, competitors, news and social profiles, and save each group of profile sections with save_brand_brain as soon as you have researched it, the essentials last. Write down only what you found, with the evidence, confidence, source and implication of every finding.",
+    ...(input.siteDigest?.digest ? ["", input.siteDigest.digest] : []),
     ...(gtmChannelWeighting ? [CMO_GTM_BRAND_BRAIN_GUIDANCE] : []),
     "Do not plan yet: the owner reviews the Brand Brain first, then asks you for the strategy.",
     "Put what you could not confirm into the Brand Brain's yes/no questions, never into chat. End with one plain sentence on what stood out.",
@@ -168,6 +174,7 @@ export function cmoBrandBrainTurnMessage(input: {
   resuming: boolean;
   versionId: string | null;
   gtmChannelWeighting?: boolean;
+  siteDigest?: CmoPreCrawlSiteDigest | null;
 }): string {
   const inParts = readsInParts(input.versionId);
   const gtmChannelWeighting =
@@ -205,14 +212,28 @@ function readsInParts(versionId: string | null): boolean {
   );
 }
 
+const SITE_DIRECTORY_PART_KEYS: ReadonlySet<string> = new Set([
+  "buyers",
+  "social",
+  "reviews",
+]);
+
 function researchPartMessage(
   cuso: Pick<Cuso, "businessName" | "websiteUrl">,
   group: (typeof CMO_RESEARCH_GROUPS)[number],
+  siteDigest?: CmoPreCrawlSiteDigest | null,
 ): string {
+  const preCrawlBlock =
+    group.key === "website"
+      ? siteDigest?.digest
+      : SITE_DIRECTORY_PART_KEYS.has(group.key)
+        ? siteDigest?.directory
+        : undefined;
   return [
     `You are one part of your first read of ${cuso.businessName} (${cuso.websiteUrl}): the ${group.label} group, sections ${group.sections.join(", ")}. The other groups run at the same time.`,
     "",
     `Research it as "### ${group.label}" in your Brand Brain skill says, within its share of searches and page reads, running independent calls together in one step. Save these sections with save_brand_brain in sections as soon as you have researched them, never brandBrain, reveal, questions or marketingToday.`,
+    ...(preCrawlBlock ? ["", preCrawlBlock] : []),
     "End with your hand-over, as the skill describes. Do not post in chat or call report_update.",
   ].join("\n");
 }
@@ -225,6 +246,7 @@ function researchPartMessage(
 export function cmoResearchParts(
   versionId: string | null,
   cuso: Pick<Cuso, "businessName" | "websiteUrl" | "brandBrain">,
+  siteDigest?: CmoPreCrawlSiteDigest | null,
 ): TurnPart[] {
   if (!readsInParts(versionId) || parseBrandBrain(cuso.brandBrain)) return [];
   const saved = new Set(brandBrainSectionsSaved(cuso.brandBrain));
@@ -233,7 +255,7 @@ export function cmoResearchParts(
   ).map((group) => ({
     key: group.key,
     title: group.label,
-    message: researchPartMessage(cuso, group),
+    message: researchPartMessage(cuso, group, siteDigest),
     tools: RESEARCH_PART_TOOLS,
   }));
 }
@@ -266,7 +288,18 @@ export async function cmoTurnParts(turnId: string): Promise<TurnPart[]> {
   if (!turn?.clientTurnId?.startsWith(ONBOARDING_TURN_PREFIX)) return [];
   if (!readsInParts(turn.versionId)) return [];
   const cuso = await findCusoForBot(turn.sokoBotId);
-  return cuso ? cmoResearchParts(turn.versionId, cuso) : [];
+  if (!cuso) return [];
+  const pending = cmoResearchParts(turn.versionId, cuso);
+  if (pending.length === 0) return [];
+  const needsSiteDigest = pending.some(
+    (part) => part.key === "website" || SITE_DIRECTORY_PART_KEYS.has(part.key),
+  );
+  const siteDigest = needsSiteDigest
+    ? await preCrawlCmoSiteDigest(cuso.websiteUrl).catch(() => null)
+    : null;
+  return siteDigest
+    ? cmoResearchParts(turn.versionId, cuso, siteDigest)
+    : pending;
 }
 
 function newestResearchTurn(sokoBotId: string) {
@@ -652,13 +685,19 @@ export async function startCmoResearch(
     select: { versionId: true },
   });
   const resuming = brandBrainSectionsSaved(cuso.brandBrain).length > 0;
+  const versionId = bot?.versionId ?? null;
+  const siteDigest =
+    !resuming && !readsInParts(versionId)
+      ? await preCrawlCmoSiteDigest(cuso.websiteUrl).catch(() => null)
+      : null;
   return startCmoTurn(cuso, userId, {
     clientTurnId,
     message: cmoBrandBrainTurnMessage({
       businessName: cuso.businessName,
       websiteUrl: cuso.websiteUrl,
       resuming,
-      versionId: bot?.versionId ?? null,
+      versionId,
+      siteDigest,
     }),
     route: CMO_ONBOARDING_ROUTE,
   });

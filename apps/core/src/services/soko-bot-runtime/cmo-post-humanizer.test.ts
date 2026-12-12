@@ -440,4 +440,58 @@ describe("cmo-post-humanizer", () => {
       `Opening hook: Start the post directly with "${opener.opener}"`,
     );
   });
+
+  it("instructs the humanizer to preserve NEWS:/BREAKING: leads and self-contained news context", async () => {
+    const newsBp = CMO_POST_FORMATS.find(
+      (f) => f.id === "news-breaking-alert",
+    )!;
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "news-1",
+            selfAudit:
+              "Preserved BREAKING lead and concrete announcement summary.",
+            draft:
+              "BREAKING: Major exchange launches 24/7 tokenized equity venue for institutional issuers.\n\nSettlement still depends on how you handle issuance and confirmations on day 30.",
+            script: null,
+          },
+        ],
+      },
+    });
+    const result = await humanizeCmoWrittenPieces({
+      pieces: [
+        piece({
+          id: "news-1",
+          draft:
+            "BREAKING: Major exchange launches 24/7 tokenized equity venue for institutional issuers.\n\nTrading venues decide liquidity, not issuance or day-30 operations.",
+          firstComment: "https://reuters.com/markets/tokenized-venue",
+        }),
+      ],
+      contexts: [
+        ctx({
+          id: "news-1",
+          channel: "x",
+          approach: "educational",
+          angle: "breaking_news",
+          brief:
+            "Major exchange launched a 24/7 tokenized equity venue. Source: https://reuters.com/markets/tokenized-venue",
+          formatBlueprint: newsBp,
+        }),
+      ],
+      businessName: "NMKR",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+
+    expect(result.humanizedCount).toBe(1);
+    expect(result.pieces[0]?.draft).toMatch(/^BREAKING:/);
+    const system = String(generate.mock.calls[0]?.[0]?.system ?? "");
+    const prompt = String(generate.mock.calls[0]?.[0]?.prompt ?? "");
+    expect(system).toContain("Self-contained news posts:");
+    expect(system).toContain("PRESERVE any `NEWS:` or `BREAKING:` lead");
+    expect(prompt).toContain("self-contained news rule (MUST PRESERVE):");
+    expect(prompt).toContain("Self-contained news rule:");
+  });
 });

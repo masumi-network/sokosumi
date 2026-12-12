@@ -15588,6 +15588,7 @@
           "difficultyUnknown": "Falta medir la dificultad.",
           "competition": "La competencia es demasiado alta para recomendar esta idea.",
           "gainUnknown": "No hay una estimación de clics para el puesto 3.",
+          "rankUnknown": "No se conoce la posición actual, así que tampoco se conoce la ganancia en el puesto 3.",
           "noGain": "Llegar al puesto 3 no aportaría más clics según la estimación.",
           "smallGain": "El puesto 3 aportaría menos de {min, number} clics adicionales al mes.",
           "gainCondition": "La estimación supone que la página alcanza la posición indicada.",
@@ -17147,7 +17148,11 @@
         },
         "lastCrawl": "Último rastreo:",
         "otherCanonical": "Google eligió otra página canónica:",
-        "unanswered": "{count, plural, one {Aún no hay estado de indexación para # página de la vista.} other {Aún no hay estado de indexación para # páginas de la vista.}}"
+        "unanswered": "{count, plural, one {Aún no hay estado de indexación para # página de la vista.} other {Aún no hay estado de indexación para # páginas de la vista.}}",
+        "siteAction": {
+          "urls": "{count, plural, one {# URL} other {# URL}}",
+          "reason": "Google: {reason}"
+        }
       },
       "setup": {
         "pausedStart": "Iniciar auditoría",

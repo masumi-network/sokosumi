@@ -300,44 +300,39 @@ it("renders landing-style transparent video and theme-aware SVG fallbacks on the
   const html = renderToStaticMarkup(
     <CusoStatus overview={calm} view="chat" now={NOW} onOpen={() => {}} />,
   );
+  const expected = cusoBubble(calm, "chat", NOW);
   expect(html).toContain('class="cuso-figure" aria-hidden="true"');
   expect(html).toContain('class="cuso-figure-stage"');
-  expect(html).toContain("/cuso/anim/cuso-idle.webm");
-  expect(html).toContain("/cuso/anim/cuso-idle.mov");
-  expect(html).toContain(
-    `src="/cuso/${cusoBubble(calm, "chat", NOW).art}.svg"`,
-  );
-  expect(html).toContain(
-    `src="/cuso/${cusoBubble(calm, "chat", NOW).art}-dark.svg"`,
-  );
+  expect(html).toContain(`/cuso/anim/cuso-${expected.clip}.webm`);
+  expect(html).toContain(`/cuso/anim/cuso-${expected.clip}.mov`);
+  expect(html).toContain(`src="/cuso/${expected.art}.svg"`);
+  expect(html).toContain(`src="/cuso/${expected.art}-dark.svg"`);
   expect(html).not.toContain(".png");
   expect(html).not.toContain("cuso-scenery");
   expect(html).not.toContain("poses.svg");
 });
 
-it("looks things up on SEO, watches Competitors/Trends, and thinks on Brain while nothing else goes on", () => {
-  expect(cusoBubble(calm, "seo", NOW)).toMatchObject({
-    art: "researching",
-    clip: "research",
-  });
-  expect(cusoBubble(calm, "competitors", NOW)).toMatchObject({
-    art: "watching",
-    clip: "watch",
-  });
-  expect(cusoBubble(calm, "trends", NOW)).toMatchObject({
-    art: "watching",
-    clip: "watch",
-    line: "Watching what works right now",
-  });
-  expect(cusoBubble(calm, "strategy", NOW)).toMatchObject({
-    art: "idea",
-    clip: "idea",
-  });
-  expect(cusoBubble(calm, "brain", NOW)).toMatchObject({
-    art: "thinking",
-    clip: "think",
-  });
-  expect(cusoBubble(calm, "chat", NOW).art).toBe("friendly");
+it("keeps Cuso's animation clip steady across page switches while updating his idle line", () => {
+  const base = cusoBubble(calm, "today", NOW);
+  for (const view of [
+    "chat",
+    "calendar",
+    "results",
+    "seo",
+    "competitors",
+    "trends",
+    "strategy",
+    "brain",
+    "channels",
+    "settings",
+  ] as const) {
+    const bubble = cusoBubble(calm, view, NOW);
+    expect(bubble.art).toBe(base.art);
+    expect(bubble.clip).toBe(base.clip);
+  }
+  expect(cusoBubble(calm, "trends", NOW).line).toBe(
+    "Watching what works right now",
+  );
   // What needs the owner still comes first.
   expect(cusoBubble(cmoOverview(), "seo", NOW).art).toBe("pointing");
 });

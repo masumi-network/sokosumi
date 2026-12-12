@@ -429,6 +429,22 @@ describe("CMO version", () => {
     );
   });
 
+  it("preserves news_share and breaking_news angles on plan entries and Social posts", () => {
+    for (const angle of ["news_share", "breaking_news"] as const) {
+      const entry = {
+        id: `news-${angle}`,
+        date: "2026-12-11",
+        channel: "x",
+        title: "Exchange launches tokenized venue",
+        format: "post",
+        status: "idea",
+        angle,
+      };
+      expect(cmoCalendarEntrySchema.parse(entry).angle).toBe(angle);
+      expect(socialPostPlanningSchema.parse(entry).angle).toBe(angle);
+    }
+  });
+
   it("gives CMO tools to Cuso on every route and to nobody else", () => {
     // A version before the organized context, whose packet holds the reads.
     const cmo = getSokoBotVersion("cmo-v22");

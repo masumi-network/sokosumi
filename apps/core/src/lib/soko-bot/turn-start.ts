@@ -115,6 +115,11 @@ export interface StartSokoBotTurnInput {
     question?: string;
     /** Bot-to-bot hops behind this turn; see lib/soko-bot/chat-chain.ts. */
     chainDepth?: number;
+    /**
+     * The message was emailed to the bot (`metadata.source` `email`), so the
+     * answer also goes back by email (ADR 0093). The packet says so.
+     */
+    viaEmail?: boolean;
   };
   /**
    * Runtime events persisted atomically in the turn-creation transaction

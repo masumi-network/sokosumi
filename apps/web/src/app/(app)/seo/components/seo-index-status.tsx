@@ -84,10 +84,13 @@ export function SeoIndexStatus({
             (state === "notIndexed" &&
               page.coverageState != null &&
               pageNotes.length > 0 &&
-              pageNotes.every(
-                (note) =>
-                  note.status === "expected_exclusion" &&
-                  seoIndexEvidence(note.evidence).reason === page.coverageState,
+              pageNotes.every((note) =>
+                note.inspection
+                  ? note.fine === true &&
+                    note.inspection.coverageState === page.coverageState
+                  : // Legacy: reports from before seo-bot fine and inspection (https://github.com/masumi-network/seo-bot/pull/674). Remove when no shown report predates it.
+                    note.status === "expected_exclusion" &&
+                    seoIndexEvidence(note).reason === page.coverageState,
               ));
           const icon = fine ? "fine" : state;
           const Icon = ICON[icon];

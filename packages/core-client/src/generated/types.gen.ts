@@ -7794,7 +7794,7 @@ export type OmiOverview = {
     webhookConfigured: boolean;
     selectedDate: string;
     days: Array<OmiDayEntry>;
-    dailySummary: OmiDailySummary;
+    dailySummary: OmiDailySummary | null;
     snippets: Array<OmiSnippet>;
     stats: OmiStats;
     lastSyncedAt: Date | null;
@@ -7818,7 +7818,7 @@ export type OmiDailySummary = {
     costUsd: number;
     createdAt: Date;
     updatedAt: Date;
-} | null;
+};
 
 export type OmiSnippet = {
     id: string;
@@ -9208,6 +9208,42 @@ export type BrandBrain = {
                     fixed: boolean;
                 };
             };
+            useCases?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
+            technology?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             problems?: {
                 headline?: string;
                 answer: string;
@@ -9424,6 +9460,24 @@ export type BrandBrain = {
                     fixed: boolean;
                 };
             };
+            team?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             momentum?: {
                 headline?: string;
                 answer: string;
@@ -9519,7 +9573,7 @@ export type BrandBrain = {
             id: string;
             question: string;
             statement: string;
-            section: 'company' | 'offer' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'momentum' | 'opportunities';
+            section: 'company' | 'offer' | 'useCases' | 'technology' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'team' | 'momentum' | 'opportunities';
             answer?: 'yes' | 'no' | 'unsure';
             note?: string;
             corrected?: boolean;
@@ -9624,6 +9678,42 @@ export type BrandBrainRequest = {
                     fixed: boolean;
                 };
             };
+            useCases?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
+            technology?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             problems?: {
                 headline?: string;
                 answer: string;
@@ -9840,6 +9930,24 @@ export type BrandBrainRequest = {
                     fixed: boolean;
                 };
             };
+            team?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             momentum?: {
                 headline?: string;
                 answer: string;
@@ -9935,7 +10043,7 @@ export type BrandBrainRequest = {
             id: string;
             question: string;
             statement: string;
-            section: 'company' | 'offer' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'momentum' | 'opportunities';
+            section: 'company' | 'offer' | 'useCases' | 'technology' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'team' | 'momentum' | 'opportunities';
             answer?: 'yes' | 'no' | 'unsure';
             note?: string;
             corrected?: boolean;
@@ -10431,6 +10539,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             name: string;
             share: number;
             why?: string;
+            sourceIds?: Array<string>;
         }>;
         channels: Array<{
             channel: string;
@@ -10686,7 +10795,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
             trendFormat?: string;
             sourceIds?: Array<string>;
             pillar?: string;
@@ -10888,7 +10997,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 taskId?: string;
                 campaignId?: string;
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
+                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
                 trendFormat?: string;
                 sourceIds?: Array<string>;
                 pillar?: string;
@@ -10916,6 +11025,7 @@ export type MarketingStrategyRequest = {
             name: string;
             share: number;
             why?: string;
+            sourceIds?: Array<string>;
         }>;
         channels: Array<{
             channel: string;
@@ -11171,7 +11281,7 @@ export type MarketingStrategyRequest = {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
             trendFormat?: string;
             sourceIds?: Array<string>;
             pillar?: string;
@@ -11373,7 +11483,7 @@ export type MarketingStrategyRequest = {
                 taskId?: string;
                 campaignId?: string;
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
+                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
                 trendFormat?: string;
                 sourceIds?: Array<string>;
                 pillar?: string;
@@ -13212,6 +13322,8 @@ export type SocialPost = {
         brief?: string;
         why?: string;
         approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+        angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
+        trendFormat?: string;
         pillar?: string;
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         campaignId?: string;
@@ -13908,6 +14020,7 @@ export type ProjectSeoWorkspace = {
     auditSiteEvidence?: Array<ProjectSeoSiteEvidence>;
     strategy?: ProjectSeoStrategy | null;
     siteSpeed?: ProjectSeoSiteSpeed | null;
+    siteSearchConsole?: ProjectSeoSiteSearchConsole | null;
     landingEngagementChange?: {
         propertyId: string;
         timeZone: string;
@@ -14044,7 +14157,31 @@ export type ProjectSeoWorkspace = {
                 baselineMedian: number;
                 referenceMonths?: Array<string>;
             };
+            prepareFrom?: string;
+            startsAt?: Date;
+            endsAt?: Date;
+            planningSignal?: {
+                key: 'singleSignal' | 'repeatSignal' | 'zeroSignal';
+                rise: number | null;
+                count: number;
+                months: Array<string>;
+                trends: Array<{
+                    historicalPeriod: string;
+                    peak: boolean;
+                }>;
+            };
         }>;
+        passedAt?: Date | null;
+        draftableUntil?: Date | null;
+        seasonalAction?: {
+            id: string;
+            title: string;
+            why: string;
+            expectedEffect: string;
+            effort: 'unknown';
+            kind: 'opportunity';
+            evidence: Array<string>;
+        } | null;
         observedMonths?: Array<{
             period: string;
             volume: number;
@@ -14275,6 +14412,7 @@ export type ProjectSeoObservation = {
             pageGap?: boolean;
         };
     }>;
+    planOrder?: 'worker';
     planSignals?: Array<{
         query: string;
         pageUrl: string;
@@ -14384,6 +14522,42 @@ export type ProjectSeoObservation = {
                 cls?: Array<number | null>;
             };
         };
+        verdict?: {
+            verdict: 'pass' | 'over' | 'unknown';
+            source: 'field' | 'fieldOrigin' | 'fieldGroup' | 'lab' | null;
+            vitals: Array<{
+                metric: 'lcp' | 'inp' | 'cls';
+                value: number | null;
+                status: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+                good: number;
+                poor: number;
+            }>;
+            over: Array<'lcp' | 'inp' | 'cls'>;
+            worst: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+            trend: {
+                lcp?: 'better' | 'worse' | 'steady';
+                inp?: 'better' | 'worse' | 'steady';
+                cls?: 'better' | 'worse' | 'steady';
+            };
+        };
+        pageVerdict?: {
+            verdict: 'pass' | 'over' | 'unknown';
+            over: Array<'lcp' | 'inp' | 'cls'>;
+            worst: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+            worstLcp: number | null;
+            source: 'field' | 'fieldOrigin' | 'fieldGroup' | 'lab' | 'mixed' | null;
+            passOn: Array<'mobile' | 'desktop'> | null;
+            trend: 'better' | 'worse' | 'steady' | null;
+        };
+        recommendation?: {
+            action: 'fixLcp' | 'retest';
+            priority: 'high' | 'low' | 'suggestion';
+            labLcpMs: number;
+            insight: {
+                detail: string;
+                action: string;
+            } | null;
+        };
     }>;
     pageSpeedRecoveryFileId?: string;
     siteCrawl?: ProjectSeoSiteCrawl;
@@ -14424,6 +14598,7 @@ export type SeoAuditPlan = {
     steps: Array<{
         pageUrl?: string;
         kind?: 'access' | 'fix' | 'content' | 'links' | 'offsite' | 'measure';
+        lever?: 'foundations' | 'content' | 'internal_links' | 'authority' | 'measurement';
         priority?: 'high' | 'medium' | 'low' | 'uncertain';
         action: string;
         why: string;
@@ -14554,6 +14729,17 @@ export type ProjectSeoSiteCrawl = {
             reason: string;
         }>;
     };
+    checkSeverity?: {
+        brokenLinks: 'major' | 'minor';
+        noindexInSitemap: 'major' | 'minor';
+        badCanonicals: 'major' | 'minor';
+        missingTitle: 'major' | 'minor';
+        redirectChains: 'major' | 'minor';
+        missingH1: 'major' | 'minor';
+        duplicateTitles: 'major' | 'minor';
+        orphans: 'major' | 'minor';
+        javascript: 'major' | 'minor';
+    };
     gaps: Array<{
         item: string;
         reason: string;
@@ -14582,6 +14768,14 @@ export type ProjectSeoKeyword = {
         };
     };
     ideaRank?: number | null;
+    recommendation?: {
+        recommended: boolean;
+        reason: 'recommended' | 'needsAssessment' | 'medium' | 'low' | 'difficultyUnknown' | 'competition' | 'gainUnknown' | 'rankUnknown' | 'noGain' | 'smallGain';
+    };
+    contentPlan?: {
+        gap: boolean;
+        related: Array<string>;
+    };
     difficulty: number | null;
     clicks: {
         now: number;
@@ -14682,6 +14876,9 @@ export type ProjectSeoAction = {
         after: string;
     } | null;
     bodyDraft?: ProjectSeoBodyDraft;
+    siteRank?: number;
+    priority?: 'high' | 'low' | 'suggestions';
+    lever?: 'foundations' | 'content' | 'internal_links' | 'authority' | 'measurement';
     decision?: {
         kind: 'content_opportunity' | 'internal_link_opportunity' | 'offer_availability' | 'open_strategy_opportunity';
         alternative: string;
@@ -14776,6 +14973,7 @@ export type ProjectSeoMetric = {
     notes: Array<string>;
     previous?: ProjectSeoPreviousPeriod;
     searchType?: 'web' | 'image' | 'video' | 'news' | 'discover' | 'googleNews';
+    derivedInsight?: SeoDerivedInsight;
 };
 
 export type ProjectSeoPreviousPeriod = {
@@ -14783,6 +14981,24 @@ export type ProjectSeoPreviousPeriod = {
     to: string;
     value: number | null;
 };
+
+export type SeoDerivedInsight = {
+    kind: 'clicks_fell_position_held';
+    previous: {
+        from: string;
+        to: string;
+    };
+    current: {
+        from: string;
+        to: string;
+    };
+    beforeClicks: number;
+    afterClicks: number;
+    beforeImpressions: number;
+    afterImpressions: number;
+    beforePosition: number;
+    afterPosition: number;
+} | null;
 
 export type ProjectSeoSearchQueries = {
     observationId: string;
@@ -14907,6 +15123,18 @@ export type ProjectSeoIndexAssessedPage = {
         effort: 'low' | 'medium' | 'high';
         expectedEffect: string;
     };
+    inspection?: {
+        verdict: 'PASS' | 'PARTIAL' | 'FAIL' | 'NEUTRAL' | 'VERDICT_UNSPECIFIED';
+        coverageState: string | null;
+        robotsTxtState: string | null;
+        lastCrawlTime: Date | null;
+        googleCanonical: string | null;
+        userCanonical: string | null;
+        indexingState: string | null;
+        pageFetchState: string | null;
+    };
+    fine?: boolean;
+    details?: Array<string>;
     taskId: string;
     checkedAt: Date;
     googleReturnedUnknown?: true;
@@ -15044,6 +15272,14 @@ export type ProjectSeoStrategy = {
         expectedEffect: string;
         effort: 'low' | 'medium' | 'high';
         limit: string | null;
+        priority?: 'suggestions';
+        lever?: 'foundations' | 'content' | 'internal_links' | 'authority' | 'measurement';
+        ease?: 'easy' | 'medium' | 'hard';
+        easeReason?: 'text' | 'self' | 'answer' | 'review' | 'mention' | 'author';
+        reads?: {
+            seen: number;
+            total: number;
+        };
         place?: {
             name: string;
             url: string;
@@ -15056,6 +15292,12 @@ export type ProjectSeoStrategy = {
             type: string;
             serps?: number | null;
             state: string | null;
+            ease?: 'easy' | 'medium' | 'hard';
+            easeReason?: 'text' | 'self' | 'answer' | 'review' | 'mention' | 'author';
+            reads?: {
+                seen: number;
+                total: number;
+            };
         }>;
     }>;
     placesNotes?: Array<string>;
@@ -15184,7 +15426,52 @@ export type ProjectSeoSiteSpeed = {
                     cls?: Array<number | null>;
                 };
             };
+            verdict?: {
+                verdict: 'pass' | 'over' | 'unknown';
+                source: 'field' | 'fieldOrigin' | 'fieldGroup' | 'lab' | null;
+                vitals: Array<{
+                    metric: 'lcp' | 'inp' | 'cls';
+                    value: number | null;
+                    status: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+                    good: number;
+                    poor: number;
+                }>;
+                over: Array<'lcp' | 'inp' | 'cls'>;
+                worst: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+                trend: {
+                    lcp?: 'better' | 'worse' | 'steady';
+                    inp?: 'better' | 'worse' | 'steady';
+                    cls?: 'better' | 'worse' | 'steady';
+                };
+            };
+            pageVerdict?: {
+                verdict: 'pass' | 'over' | 'unknown';
+                over: Array<'lcp' | 'inp' | 'cls'>;
+                worst: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+                worstLcp: number | null;
+                source: 'field' | 'fieldOrigin' | 'fieldGroup' | 'lab' | 'mixed' | null;
+                passOn: Array<'mobile' | 'desktop'> | null;
+                trend: 'better' | 'worse' | 'steady' | null;
+            };
+            recommendation?: {
+                action: 'fixLcp' | 'retest';
+                priority: 'high' | 'low' | 'suggestion';
+                labLcpMs: number;
+                insight: {
+                    detail: string;
+                    action: string;
+                } | null;
+            };
         }>;
+        verdict?: {
+            verdict: 'pass' | 'over' | 'unknown';
+            over: Array<'lcp' | 'inp' | 'cls'>;
+            worst: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+            worstLcp: number | null;
+            source: 'field' | 'fieldOrigin' | 'fieldGroup' | 'lab' | 'mixed' | null;
+            passOn: Array<'mobile' | 'desktop'> | null;
+            trend: 'better' | 'worse' | 'steady' | null;
+        };
     }>;
     dropped: number;
     notChecked?: {
@@ -15193,6 +15480,108 @@ export type ProjectSeoSiteSpeed = {
     };
     observationId: string;
     observedAt: Date;
+};
+
+export type ProjectSeoSiteSearchConsole = {
+    observationId: string;
+    observedAt: Date;
+    indexCoverage?: {
+        property: string;
+        batch: number;
+        batches: number;
+        total: number;
+        counts: {
+            [key: string]: number;
+        };
+        rows: Array<{
+            url: string;
+            verdict: string | null;
+            coverageState: string | null;
+            lastCrawlTime: string | null;
+            googleCanonical: string | null;
+            userCanonical: string | null;
+            indexingState?: string | null;
+            robotsTxtState?: string | null;
+            pageFetchState?: string | null;
+            status?: 'indexed' | 'issue' | 'review' | 'expected_exclusion' | 'unavailable';
+        }>;
+        coverage: Array<string>;
+        action?: {
+            id: string;
+            scope: 'site';
+            code: string;
+            title: string;
+            action: string;
+            severity: 'critical' | 'major' | 'minor';
+            effort: 'low' | 'medium' | 'high';
+            expectedEffect: string;
+            why: string;
+            steps: Array<string>;
+            urls: Array<{
+                url: string;
+                coverageState: string | null;
+                lastCrawlTime: string | null;
+            }>;
+            taskId: string | null;
+            status: 'recommended' | 'task_created' | 'implemented';
+        };
+    };
+    refreshQueue?: {
+        before: {
+            first: Date;
+            last: Date;
+        };
+        after: {
+            first: Date;
+            last: Date;
+        };
+        yearBefore: {
+            first: Date;
+            last: Date;
+        };
+        yearAfter: {
+            first: Date;
+            last: Date;
+        };
+        rows: Array<{
+            url: string;
+            clicks: {
+                before: number;
+                after: number;
+                yearBefore: number;
+                yearAfter: number;
+            };
+            impressions: {
+                before: number;
+                after: number;
+            };
+            position: {
+                before: number | null;
+                after: number | null;
+            };
+            cause: 'fewer impressions' | 'lower position' | 'fewer clicks per impression';
+            explanations: Array<string>;
+            step: string;
+        }>;
+        coverage: Array<string>;
+    };
+    cannibalization?: {
+        period: {
+            first: Date;
+            last: Date;
+        };
+        queries: Array<{
+            query: string;
+            impressions: number;
+            pages: Array<{
+                url: string;
+                clicks: number;
+                impressions: number;
+                share: number;
+            }>;
+        }>;
+        coverage: Array<string>;
+    };
 };
 
 export type ProjectSeoSerpSeries = {
@@ -16002,6 +16391,196 @@ export type DisconnectSeoConnectionResponse = {
     disconnected: true;
 };
 
+export type SeoDerivedClaim = {
+    claimId: string;
+    claimedUntil: Date;
+    input: ({
+        feed: 'search_console';
+    } & SeoDerivedSearchConsoleInput) | ({
+        feed: 'audit_discovery';
+    } & SeoDerivedAuditDiscoveryInput);
+};
+
+export type SeoDerivedSearchConsoleInput = {
+    schema: 'sokosumi.seo-derived-input/1';
+    feed: 'search_console';
+    derivationId: string;
+    property: string;
+    from: string;
+    to: string;
+    timeZone: string;
+    searchType?: string;
+    observedAt: string;
+    coverage: 'complete' | 'partial' | 'unavailable';
+    lostData: boolean;
+    rows: Array<{
+        query: string;
+        pageUrl: string;
+        clicks: number;
+        impressions: number;
+        averagePosition: number;
+        [key: string]: unknown;
+    }>;
+    daily?: Array<{
+        date: string;
+        clicks: number | null;
+        impressions: number | null;
+        position: number | null;
+    }>;
+    brandNames?: Array<string>;
+};
+
+export type SeoDerivedAuditDiscoveryInput = {
+    schema: 'sokosumi.seo-derived-input/1';
+    feed: 'audit_discovery';
+    derivationId: string;
+    property: string;
+    observedAt: string;
+    period: {
+        from: string;
+        to: string;
+    };
+    recent: {
+        from: string;
+        to: string;
+    };
+    previous: {
+        from: string;
+        to: string;
+    };
+    pages: {
+        period: {
+            rows: Array<{
+                pageUrl: string;
+                clicks: number;
+                impressions: number;
+            }>;
+            truncated: boolean;
+        };
+        recent: {
+            rows: Array<{
+                pageUrl: string;
+                clicks: number;
+                impressions: number;
+            }>;
+            truncated: boolean;
+        } | null;
+        previous: {
+            rows: Array<{
+                pageUrl: string;
+                clicks: number;
+                impressions: number;
+            }>;
+            truncated: boolean;
+        } | null;
+    };
+    queries: {
+        rows: Array<{
+            query: string;
+            pageUrl: string;
+            clicks: number;
+            impressions: number;
+            averagePosition: number;
+            [key: string]: unknown;
+        }>;
+        truncated: boolean;
+    } | null;
+    brandNames?: Array<string>;
+};
+
+export type SeoDerivedClaimRequest = {
+    feeds: Array<string>;
+};
+
+export type SeoDerivedReceipt = {
+    derivationId: string;
+    feed: 'search_console' | 'audit_discovery';
+    state: 'derived';
+};
+
+export type SeoDerivedSearchConsoleResult = {
+    schema: 'sokosumi.seo-derived/1';
+    feed: 'search_console';
+    rulesVersion: number;
+    derivationId: string;
+    observedAt: string;
+    minImpressions: number;
+    opportunities: Array<{
+        id: string;
+        aliasIds: Array<string>;
+        kind: 'opportunity';
+        rule: 'snippet_review' | 'striking_distance';
+        pageUrl: string;
+        query: string;
+        position: number;
+        impressions: number;
+        clicks: number;
+        findingIds: Array<string>;
+        title: string;
+        why: string;
+        effort: 'low' | 'medium';
+        expectedEffect: string;
+        edit: null;
+        evidence: Array<string>;
+    }>;
+    insight: SeoDerivedInsight;
+    [key: string]: unknown;
+};
+
+export type SeoDerivedAuditDiscoveryResult = {
+    schema: 'sokosumi.seo-derived/1';
+    feed: 'audit_discovery';
+    rulesVersion: number;
+    derivationId: string;
+    observedAt: string;
+    minImpressions: number;
+    discovery: {
+        recent: {
+            from: Date;
+            to: Date;
+        };
+        previous: {
+            from: Date;
+            to: Date;
+        };
+        limited: boolean;
+        comparisonIncomplete?: true;
+        topClickedPages?: Array<{
+            clicks: number;
+            impressions: number;
+            pageUrl: string;
+        }>;
+        pages: Array<{
+            pageUrl: string;
+            reason: 'lostClicks' | 'gainingImpressions' | 'lowCtr';
+            totals: {
+                clicks: number;
+                impressions: number;
+            };
+            recent: {
+                clicks: number;
+                impressions: number;
+            };
+            previous: {
+                clicks: number;
+                impressions: number;
+            };
+            query: {
+                query: string;
+                pageUrl: string;
+                clicks: number;
+                impressions: number;
+                ctr: number;
+                averagePosition: number;
+            } | null;
+            queryUnavailable?: true;
+            expectedEffect?: string;
+            suggestion: string | null;
+        }>;
+    };
+    [key: string]: unknown;
+};
+
 export type SeoImpactClaim = {
     claimId: string;
     claimedUntil: Date;
@@ -16572,6 +17151,7 @@ export type CmoPlan = {
         name: string;
         share: number;
         why?: string;
+        sourceIds?: Array<string>;
     }>;
     channels: Array<{
         channel: string;
@@ -16827,7 +17407,7 @@ export type CmoPlan = {
         taskId?: string;
         campaignId?: string;
         approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-        angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
+        angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
         trendFormat?: string;
         sourceIds?: Array<string>;
         pillar?: string;
@@ -17029,7 +17609,7 @@ export type CmoPlan = {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
             trendFormat?: string;
             sourceIds?: Array<string>;
             pillar?: string;
@@ -17307,6 +17887,42 @@ export type CmoOverview = {
                     fixed: boolean;
                 };
             };
+            useCases?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
+            technology?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             problems?: {
                 headline?: string;
                 answer: string;
@@ -17523,6 +18139,24 @@ export type CmoOverview = {
                     fixed: boolean;
                 };
             };
+            team?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             momentum?: {
                 headline?: string;
                 answer: string;
@@ -17618,7 +18252,7 @@ export type CmoOverview = {
             id: string;
             question: string;
             statement: string;
-            section: 'company' | 'offer' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'momentum' | 'opportunities';
+            section: 'company' | 'offer' | 'useCases' | 'technology' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'team' | 'momentum' | 'opportunities';
             answer?: 'yes' | 'no' | 'unsure';
             note?: string;
             corrected?: boolean;
@@ -17686,6 +18320,19 @@ export type CmoOverview = {
     channels: Array<CmoChannel>;
     upNext: Array<CmoUpNextItem>;
     connectChannelUrl: string;
+    /**
+     * Cuso's asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.
+     */
+    emailAsks: {
+        /**
+         * Cuso can send asks by email on this deployment.
+         */
+        available: boolean;
+        /**
+         * This member gets Cuso's asks by email too.
+         */
+        enabled: boolean;
+    };
     /**
      * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
      */
@@ -17773,7 +18420,7 @@ export type CmoWork = {
      * Brand Brain sections Cuso has saved, in profile order.
      */
     sections: Array<{
-        key: 'company' | 'offer' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'momentum' | 'opportunities';
+        key: 'company' | 'offer' | 'useCases' | 'technology' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'team' | 'momentum' | 'opportunities';
         /**
          * The section's answer at a glance.
          */
@@ -18338,6 +18985,19 @@ export type CmoOverviewShell = {
     drafts: Array<CmoDraft>;
     channels: Array<CmoChannel>;
     connectChannelUrl: string;
+    /**
+     * Cuso's asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.
+     */
+    emailAsks: {
+        /**
+         * Cuso can send asks by email on this deployment.
+         */
+        available: boolean;
+        /**
+         * This member gets Cuso's asks by email too.
+         */
+        enabled: boolean;
+    };
     /**
      * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
      */
@@ -18913,6 +19573,13 @@ export type CmoTestCopyTeardown = {
     check: CmoTestCopyCheck;
 };
 
+export type CmoEmailAsks = {
+    /**
+     * Whether Cuso also emails this member his asks that need them.
+     */
+    enabled: boolean;
+};
+
 export type CmoTimeZone = {
     timeZone: string;
 };
@@ -19207,7 +19874,7 @@ export type CmoBrandFixStarted = {
 };
 
 export type CmoBrandFixRequest = {
-    section: 'company' | 'offer' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'momentum' | 'opportunities';
+    section: 'company' | 'offer' | 'useCases' | 'technology' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'team' | 'momentum' | 'opportunities';
     /**
      * What is true instead, in the owner's words.
      */
@@ -20680,6 +21347,18 @@ export type ProjectSeoIndexAssessment = {
         effort: 'low' | 'medium' | 'high';
         expectedEffect: string;
     };
+    inspection?: {
+        verdict: 'PASS' | 'PARTIAL' | 'FAIL' | 'NEUTRAL' | 'VERDICT_UNSPECIFIED';
+        coverageState: string | null;
+        robotsTxtState: string | null;
+        lastCrawlTime: Date | null;
+        googleCanonical: string | null;
+        userCanonical: string | null;
+        indexingState: string | null;
+        pageFetchState: string | null;
+    };
+    fine?: boolean;
+    details?: Array<string>;
     publicEvidenceAvailable?: boolean;
 };
 
@@ -61713,7 +62392,7 @@ export type PostOmiDailySummaryResponses = {
      * Daily summary regenerated
      */
     200: {
-        data: OmiDailySummary;
+        data: OmiDailySummary | null;
         meta: {
             timestamp: Date;
             requestId: string;
@@ -97161,6 +97840,173 @@ export type FinalizeSeoConnectionResponses = {
 
 export type FinalizeSeoConnectionResponse = FinalizeSeoConnectionResponses[keyof FinalizeSeoConnectionResponses];
 
+export type PostSeoDerivedClaimsData = {
+    body: SeoDerivedClaimRequest;
+    path?: never;
+    query?: never;
+    url: '/seo-derived/claims';
+};
+
+export type PostSeoDerivedClaimsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostSeoDerivedClaimsError = PostSeoDerivedClaimsErrors[keyof PostSeoDerivedClaimsErrors];
+
+export type PostSeoDerivedClaimsResponses = {
+    /**
+     * A claim, or null
+     */
+    200: {
+        data: SeoDerivedClaim | null;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostSeoDerivedClaimsResponse = PostSeoDerivedClaimsResponses[keyof PostSeoDerivedClaimsResponses];
+
+export type PostSeoDerivedClaimsByClaimIdResultData = {
+    body: ({
+        feed: 'search_console';
+    } & SeoDerivedSearchConsoleResult) | ({
+        feed: 'audit_discovery';
+    } & SeoDerivedAuditDiscoveryResult);
+    path: {
+        claimId: string;
+    };
+    query?: never;
+    url: '/seo-derived/claims/{claimId}/result';
+};
+
+export type PostSeoDerivedClaimsByClaimIdResultErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostSeoDerivedClaimsByClaimIdResultError = PostSeoDerivedClaimsByClaimIdResultErrors[keyof PostSeoDerivedClaimsByClaimIdResultErrors];
+
+export type PostSeoDerivedClaimsByClaimIdResultResponses = {
+    /**
+     * Result saved
+     */
+    200: {
+        data: SeoDerivedReceipt;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostSeoDerivedClaimsByClaimIdResultResponse = PostSeoDerivedClaimsByClaimIdResultResponses[keyof PostSeoDerivedClaimsByClaimIdResultResponses];
+
 export type PostSeoImpactClaimsData = {
     body?: never;
     path?: never;
@@ -107378,6 +108224,96 @@ export type TearDownCmoTestCopyForProjectResponses = {
 };
 
 export type TearDownCmoTestCopyForProjectResponse = TearDownCmoTestCopyForProjectResponses[keyof TearDownCmoTestCopyForProjectResponses];
+
+export type SetCmoEmailAsksForProjectData = {
+    body: CmoEmailAsks;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/email-asks';
+};
+
+export type SetCmoEmailAsksForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * No choice in the body
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetCmoEmailAsksForProjectError = SetCmoEmailAsksForProjectErrors[keyof SetCmoEmailAsksForProjectErrors];
+
+export type SetCmoEmailAsksForProjectResponses = {
+    /**
+     * The member's choice
+     */
+    200: {
+        data: CmoEmailAsks;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SetCmoEmailAsksForProjectResponse = SetCmoEmailAsksForProjectResponses[keyof SetCmoEmailAsksForProjectResponses];
 
 export type SetCmoTimeZoneForProjectData = {
     body: CmoTimeZone;
@@ -119306,6 +120242,10 @@ export type GetTasksData = {
          */
         status?: Array<TaskStatus>;
         /**
+         * Comma-separated Task ids, at most 50. Only these Tasks are listed, and only those that also match every other filter.
+         */
+        ids?: Array<string>;
+        /**
          * workspace visibility scope. Defaults to 'owned'. Use 'workspace' to include all tasks in the active workspace, or 'mine' for tasks the caller owns or is assigned to as a workspace member.
          */
         scope?: 'workspace' | 'owned' | 'mine';
@@ -130636,21 +131576,6 @@ export type PostWebhooksResendInboundErrors = {
         };
     };
     /**
-     * Invalid webhook payload
-     */
-    422: {
-        error: string;
-        message: string;
-        kind?: string;
-        retryAfterSeconds?: number;
-        meta: {
-            timestamp: Date;
-            requestId: string;
-            path: string;
-            method: string;
-        };
-    };
-    /**
      * Internal Server Error
      */
     500: {
@@ -130666,7 +131591,7 @@ export type PostWebhooksResendInboundErrors = {
         };
     };
     /**
-     * Cuso email is not configured
+     * A temporary failure: Resend retries the event
      */
     503: {
         error: string;

@@ -47,7 +47,8 @@ export function SeoActionTaskButton({
   model,
   className,
 }: {
-  action: ProjectSeoAction;
+  /** A page Action, or the site index Action of the private Search Console read. */
+  action: Pick<ProjectSeoAction, "id" | "observationId" | "taskId" | "status">;
   model: SeoWorkspaceModel;
   className?: string;
 }) {

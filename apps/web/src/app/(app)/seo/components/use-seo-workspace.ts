@@ -581,7 +581,9 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       success,
     );
   }
-  function createActionTask(action: ProjectSeoAction) {
+  function createActionTask(
+    action: Pick<ProjectSeoAction, "observationId" | "id">,
+  ) {
     return execute({
       kind: "create_action_task",
       body: {

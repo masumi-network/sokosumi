@@ -87,7 +87,7 @@ describe("v40", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
     expect(v34.strongModel).toBe("openai/gpt-6.1-terra");
     for (const version of SOKO_BOT_VERSIONS) {
-      if (["v40", "v41", "v42", "v43"].includes(version.id)) continue;
+      if (["v40", "v41", "v42", "v43", "v44"].includes(version.id)) continue;
       expect(version.strongOwnerChat, version.id).toBeUndefined();
       expect(version.deferredTools, version.id).toBeUndefined();
       expect(version.parallelReads, version.id).toBeUndefined();

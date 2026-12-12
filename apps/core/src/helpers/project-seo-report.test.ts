@@ -76,6 +76,52 @@ describe("public SEO report trust boundary", () => {
     expect(stored.decisionSources ?? []).toEqual([]);
     expect(stored).toStrictEqual(JSON.parse(JSON.stringify(stored)));
   });
+  it("keeps the SEO worker's priority, lever and ease on strategy actions and their targets, and drops unknown ones", () => {
+    const raw = siteStrategyReport();
+    const [first, ...rest] = raw.strategy.actions;
+    const rated = (rating: Record<string, unknown>) =>
+      parsePublicSeoArtifact({
+        ...raw,
+        strategy: {
+          ...raw.strategy,
+          actions: [
+            {
+              ...first,
+              priority: "suggestions",
+              lever: "authority",
+              ...rating,
+              targets: first!.targets.map((target) => ({
+                ...target,
+                ...rating,
+              })),
+            },
+            ...rest,
+          ],
+        },
+      }).strategy?.actions[0];
+    const ease = {
+      ease: "hard",
+      easeReason: "author",
+      reads: { seen: 2, total: 9 },
+    };
+    const kept = rated(ease);
+    expect(kept).toMatchObject({
+      priority: "suggestions",
+      lever: "authority",
+      ...ease,
+    });
+    expect(kept?.targets[0]).toMatchObject(ease);
+    // A value Core does not know is dropped, not the action.
+    const dropped = rated({
+      lever: "luck",
+      ease: "trivial",
+      easeReason: "luck",
+    });
+    expect(dropped?.title).toBe(first!.title);
+    expect(dropped).not.toHaveProperty("lever");
+    expect(dropped).not.toHaveProperty("ease");
+    expect(dropped?.targets[0]).not.toHaveProperty("easeReason");
+  });
   it("keeps the brand terms the audit found, each as a saved term would be", () => {
     const raw = siteStrategyReport();
     const strategy = (brandTerms: unknown) =>
@@ -439,6 +485,54 @@ describe("public SEO report trust boundary", () => {
     expect(
       report.keywords.find((row) => row.source === "focus"),
     ).not.toHaveProperty("editorial");
+  });
+
+  it("keeps the SEO bot's idea decision and content plan through import and the stored re-parse, and drops one it cannot read", () => {
+    const fixture = legacyReport();
+    const idea = fixture.keywordOpportunities.list[0];
+    const recommendation = { recommended: false, reason: "rankUnknown" };
+    const contentPlan = { gap: true, related: ["supporting idea"] };
+    const report = parsePublicSeoArtifact({
+      ...fixture,
+      keywordOpportunities: {
+        list: [
+          { ...idea, recommendation, contentPlan },
+          {
+            ...idea,
+            keyword: "future reason",
+            recommendation: { recommended: false, reason: "someday" },
+            contentPlan: { gap: false, related: ["a", "b", "c"] },
+          },
+        ],
+      },
+      rankingData: {
+        ...fixture.rankingData,
+        gaps: [{ keyword: "gap term", bestVolume: 480, recommendation }],
+      },
+    });
+    const row = (keyword: string, source: string) =>
+      report.keywords.find(
+        (item) => item.keyword === keyword && item.source === source,
+      );
+    expect(row(idea.keyword, "opportunity")).toMatchObject({
+      recommendation,
+      contentPlan,
+    });
+    expect(row("gap term", "gap")).toMatchObject({ recommendation });
+    expect(row("gap term", "gap")).not.toHaveProperty("contentPlan");
+    expect(row("future reason", "opportunity")).not.toHaveProperty(
+      "recommendation",
+    );
+    expect(row("future reason", "opportunity")).not.toHaveProperty(
+      "contentPlan",
+    );
+    expect(publicSeoPayloadSchema.parse(report)).toStrictEqual(report);
+    const before = parsePublicSeoArtifact(fixture);
+    expect(
+      before.keywords.some(
+        (item) => "recommendation" in item || "contentPlan" in item,
+      ),
+    ).toBe(false);
   });
 
   it("keeps a keyword's conversion estimate and feature, and imports the report without a value it cannot read", () => {

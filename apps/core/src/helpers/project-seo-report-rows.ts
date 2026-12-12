@@ -4,9 +4,16 @@ import {
   seoIdeaRankSchema,
   seoUrlSchema,
 } from "@/schemas/project-seo.schema";
-import { seoBodyDraftSchema } from "@/schemas/project-seo-action.schema";
+import {
+  importedSeoActionRatings,
+  seoBodyDraftSchema,
+} from "@/schemas/project-seo-action.schema";
 import { seoSeveritySchema } from "@/schemas/seo-analysis-enums.schema";
 import { seoDeviceSchema } from "@/schemas/seo-audit-coverage.schema";
+import {
+  seoContentPlanSchema,
+  seoIdeaRecommendationSchema,
+} from "@/schemas/seo-idea-decision.schema";
 import { difficulty, storedEstimate } from "./project-seo-report-keywords";
 
 /** The stored rows of an SEO report: findings, keywords, competitors and actions. */
@@ -35,6 +42,8 @@ export const keyword = source.extend({
   intent: text.nullable().optional(),
   editorial: seoEditorialKeywordSchema.optional(),
   ideaRank: seoIdeaRankSchema,
+  recommendation: seoIdeaRecommendationSchema.optional(),
+  contentPlan: seoContentPlanSchema.optional(),
   ...storedEstimate,
   source: text.optional(),
 });
@@ -64,4 +73,7 @@ export const action = z.object({
     .nullable(),
   // Focused results and stored payloads read actions here: a draft Core cannot read is dropped, not the result.
   bodyDraft: seoBodyDraftSchema.optional().catch(undefined),
+  /** The SEO bot's site-wide rank, 1 to 5, of a page Action in a site audit's top actions. Older reports have none. */
+  siteRank: z.number().int().min(1).max(5).optional(),
+  ...importedSeoActionRatings,
 });

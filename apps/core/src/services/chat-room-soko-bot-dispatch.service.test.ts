@@ -375,11 +375,19 @@ describe("a shared Soko Bot mention", () => {
       chat: expect.objectContaining({
         askedByUserId: "user-b",
         askedByBot: false,
+        viaEmail: true,
       }),
     });
     expect(turn.message).toMatch(
       /^Ben \(an owner of the organization, by email\) asked:/,
     );
+  });
+
+  it("marks only an emailed message's turn as by email", async () => {
+    findOrgMember.mockResolvedValue({ role: "member" });
+    await runSokoBotMentionDispatch(sharedInput());
+    const [turn] = startTurn.mock.calls[0];
+    expect(turn.chat).not.toHaveProperty("viaEmail");
   });
 
   it.each([

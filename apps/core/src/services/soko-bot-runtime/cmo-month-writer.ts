@@ -67,9 +67,10 @@ import {
   sokoBotToolCallTimeoutMs,
 } from "@/lib/soko-bot/turn-loop";
 import {
-  compactBrandBrain,
+  compactBrandBrainForWriter,
   getBrandBrain,
   parseBrandBrain,
+  selectBrandBrainFindingsForChunk,
 } from "@/services/brand-brain.service";
 import { listCmoBrandPictures } from "@/services/cmo-brand-media.service";
 import {
@@ -562,7 +563,11 @@ export function cmoWriterSystem(input: {
           revisedSkills,
         ),
     "Brand Brain:",
-    JSON.stringify(compactBrandBrain(input.brain)),
+    JSON.stringify(
+      compactBrandBrainForWriter(input.brain, undefined, {
+        approvedProofPoints: new Set(input.proof),
+      }),
+    ),
     input.proof.length > 0
       ? [
           "Proof you may name, from the Brand Brain, word for word (customers, results, reviews; each in at most two pieces of the month). A piece built on one of them is better than advice any business could give:",
@@ -696,6 +701,8 @@ export interface ChunkExtras {
   trendGuidance?: string;
   /** Bounded crawled site-page excerpts for the 1-2 pages this chunk covers. */
   productContext?: string;
+  /** Bounded topic-matched deeper Brand Brain findings for this chunk. */
+  brandBrainContext?: string;
   /** Assigned brand-agnostic format blueprint directives per piece in this chunk. */
   formatDirectives?: readonly string[];
   /** Each offer piece's line: its action and where its link goes. */
@@ -715,6 +722,12 @@ export function cmoChunkPrompt(
     extras.gtmGuidance ?? "",
     extras.trendGuidance ?? "",
     extras.productContext ?? "",
+    extras.brandBrainContext
+      ? [
+          "Relevant Brand Brain details for this batch's topics (use concrete product, workflow, technical, customer, or founder specifics from here when relevant; never invent details not listed):",
+          extras.brandBrainContext,
+        ].join("\n")
+      : "",
     extras.formatDirectives && extras.formatDirectives.length > 0
       ? [
           "Assigned format blueprints for this chunk (honor each piece's exact length tier, visual shape, ending rule, and approach purity so consecutive posts feel genuinely varied):",
@@ -789,7 +802,7 @@ const CMO_COMPACT_OUTPUT_GUIDE = [
   "Output fields & media:",
   "- Return every piece in the brief by id. If the brief says copy already exists, return draft: null.",
   "- onlyUs: on product-led, social-proof, and promotional pieces, name the concrete verified product, plan, feature, price, or customer fact anchoring the post. Set onlyUs: null on pure educational pieces.",
-  "- draft & firstComment: put URLs in firstComment, never in draft. Only include a CTA or offer link when marked `offer piece:`. When reacting to a verified news study, name it plainly and put its URL in firstComment on X/LinkedIn/Facebook.",
+  "- draft & firstComment: put URLs in firstComment, never in draft. Only include a CTA or offer link when marked `offer piece:`. When sharing or reacting to verified news or a study, assume the reader has NOT seen the story yet: explain plainly who announced, launched, or changed what in the first 1-2 lines (crisp NEWS: or BREAKING: leads are encouraged on news_share/breaking_news slots for non-formal voices) before giving your takeaway, and put the verified source URL in firstComment on X/LinkedIn/Facebook.",
   "- visual & visualFileIds: for picture/video formats, describe one sharp focal scene in 1-3 sentences (no collages, no stock cliches, no real named people unless ownerPresenter). On `industry_humor` or `entertainment` posts with a picture, design a crisp editorial visual meme, deadpan 2-panel comparison, or satirical diagram (minimalist magazine-cartoon or clean graphic aesthetic, never blurry stock meme templates). Carousels get `slides` (one concise line per slide matching the hook's count). Use `visualFileIds` (1-3 Brand picture fileIds) only when showing a real brand page/screen/product; empty list otherwise.",
   "- styleLook, pictureKind, purpose, headline/slideHeadlines: where styled pictures are enabled, set styleLook (subject + composition), pictureKind (flat illustration, bold graphic, photographic scene, isometric illustration), purpose (scene, product, data, comparison, quote), and headline/slideHeadlines (at most 6 words; never render unverified numbers).",
   "- talking video & videoOf: talking videos get no visual; write a natural spoken script (150-400 chars, founder rhythm, no bullet fragments), presenter ('owner' if ownerPresenter else maya/jonas/aisha/leo/elena/david/mei/omar), voice, and 2-letter languageCode. A videoOf cross-post gets only its native caption. On YouTube, line 1 is a 40-70 char searchable title.",
@@ -805,7 +818,7 @@ export const CMO_HUMAN_POST_CRAFT_GUIDE = [
   "1. Idea tension (`ideaTension`): Name in one line the reader, strongest verified detail, and tension before drafting. Never invent facts, derived math, anecdotes, metrics, or quotes.",
   "2. Hook Tournament (`hookCandidates`): Generate 4-6 distinct candidate hooks across varied angles (direct benefit, specific result, counterintuitive observation, concrete problem, before/after, candid admission, sharp opinion, timely implication), scored /12 on clarity, specificity, relevance, curiosity, originality, credibility (format: '[11/12 angle] ...'). Drop any 0 on clarity/credibility; open `draft` with the strongest honest line. Set `ideaTension` and `hookCandidates` to null on videoOf/already-drafted pieces.",
   "3. Format & body: Deliver the hook's promise fast. Every sentence adds signal; cut throat-clearing, repetition, and generic wrap-ups. Follow each piece's assigned format blueprint (exact length tier, visual shape, ending rule). No forced closing questions, no robotic QA/compliance closers, no 'X is not Y. Z is.' aphorism crutch.",
-  "4. Platform & approach rules: X stays tight (micro 55-140 chars, standard <270 chars; NEVER write 'first comment' on X; say 'link in the reply' ONLY when an offer link is attached). LinkedIn puts substance before the fold in natural 2-3 sentence paragraphs (NO 1-sentence-per-line theatrics or 3-word broetry). Pure `educational` pieces (not `offer piece:`) have ZERO brand, product, pricing, or waitlist pitch. On `angle: industry_humor` or `approach: entertainment`, commit to genuine deadpan insider wit, satirical contrast, or meme timing people actually want to screenshot and share -- never punch down on customers, never explain the joke, and never tack on a sales pitch. Product-led/promo/social-proof use first-person ('we'/'our'), avoid 'We'd...' openers, and cap any single survey stat at 2-3 posts per month. Commit 100% to each slot's `angle:` (or `trend format:`) and never print internal research IDs (e.g. i112).",
+  "4. Platform & approach rules: X stays tight (micro 55-140 chars, standard <270 chars; NEVER write 'first comment' on X; say 'link in the reply' ONLY when an offer link is attached). LinkedIn puts substance before the fold in natural 2-3 sentence paragraphs (NO 1-sentence-per-line theatrics or 3-word broetry). Pure `educational` pieces (not `offer piece:`) have ZERO brand, product, pricing, or waitlist pitch. On `angle: news_share` or `angle: breaking_news` (and any daily news reaction), NEVER assume the reader already saw the headline: explain plainly who announced, launched, or changed what in the first 1-2 lines (preserving `NEWS:` / `BREAKING:` or community-share leads when assigned) before giving the takeaway, and put the verified source URL in `firstComment`. On `angle: industry_humor` or `approach: entertainment`, commit to genuine deadpan insider wit, satirical contrast, or meme timing people actually want to screenshot and share -- never punch down on customers, never explain the joke, and never tack on a sales pitch. Product-led/promo/social-proof use first-person ('we'/'our'), avoid 'We'd...' openers, and cap any single survey stat at 2-3 posts per month. Commit 100% to each slot's `angle:` (or `trend format:`) and never print internal research IDs (e.g. i112).",
 ].join("\n");
 
 /** Max planned entries listed in the system prompt overview to avoid context overflow on large months. */
@@ -2355,6 +2368,11 @@ export async function writeCmoMonthPieces(
     const chunkProofByKey = new Map<number, string[]>();
     const productContextOf = (chunk: readonly CmoPiece[]) =>
       formatChunkProductContext(chunk, productContext) || undefined;
+    const approvedProofPoints = new Set(proof);
+    const brandBrainContextOf = (chunk: readonly CmoPiece[]) =>
+      selectBrandBrainFindingsForChunk(brain, chunk, undefined, {
+        approvedProofPoints,
+      }) || undefined;
     const humanizeChunk = async (
       chunk: readonly CmoPiece[],
       results: readonly WrittenPiece[],
@@ -2449,6 +2467,7 @@ export async function writeCmoMonthPieces(
               gtmGuidance: gtmGuidanceOf(channel),
               trendGuidance: trendGuidanceOf(channel),
               productContext: productContextOf(chunk),
+              brandBrainContext: brandBrainContextOf(chunk),
               formatDirectives: formatDirectivesOf(chunk),
               offers,
             },
@@ -2511,6 +2530,7 @@ export async function writeCmoMonthPieces(
                 gtmGuidance: gtmGuidanceOf(channel),
                 trendGuidance: trendGuidanceOf(channel),
                 productContext: productContextOf(chunk),
+                brandBrainContext: brandBrainContextOf(chunk),
                 formatDirectives: formatDirectivesOf(chunk),
                 offers,
               },
@@ -2618,6 +2638,7 @@ export async function writeCmoMonthPieces(
                 gtmGuidance: gtmGuidanceOf(channel),
                 trendGuidance: trendGuidanceOf(channel),
                 productContext: productContextOf(chunk),
+                brandBrainContext: brandBrainContextOf(chunk),
                 formatDirectives: formatDirectivesOf(chunk),
                 offers,
               },

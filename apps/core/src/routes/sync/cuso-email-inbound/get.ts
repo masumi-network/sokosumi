@@ -1,7 +1,6 @@
 import type { Hono } from "hono";
 
-import { askPendingBusinessChoices } from "@/services/cuso-email-fixed-reply.service";
-import { retryCusoInboundEmails } from "@/services/cuso-email-inbound.service";
+import { sendCusoEmailAsks } from "@/services/cuso-email-asks.service";
 
 import { handleSyncRequest } from "../handler.js";
 
@@ -13,13 +12,10 @@ export default function mount(app: Hono) {
       c,
       CUSO_EMAIL_INBOUND_SYNC_LOCK_KEY,
       async (context) => {
-        const result = await retryCusoInboundEmails({
+        const asks = await sendCusoEmailAsks({
           shouldContinue: context.shouldContinue,
         });
-        const questions = await askPendingBusinessChoices({
-          shouldContinue: context.shouldContinue,
-        });
-        context.log.set({ result, questions });
+        context.log.set({ asks });
       },
       { errorDetail: "safe-fields" },
     );

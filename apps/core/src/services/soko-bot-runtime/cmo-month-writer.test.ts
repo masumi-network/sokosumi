@@ -60,11 +60,16 @@ vi.mock("@/lib/db/prisma", () => ({
     referenceImage: { findMany: m.referenceFindMany },
   },
 }));
-vi.mock("@/services/brand-brain.service", () => ({
-  getBrandBrain: async () => (m.brain ? { body: m.brain } : null),
-  parseBrandBrain: (body: unknown) => body ?? null,
-  compactBrandBrain: () => null,
-}));
+vi.mock("@/services/brand-brain.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/services/brand-brain.service")>();
+  return {
+    ...actual,
+    getBrandBrain: async () => (m.brain ? { body: m.brain } : null),
+    parseBrandBrain: (body: unknown) => body ?? null,
+    compactBrandBrain: () => null,
+  };
+});
 vi.mock("@/services/cmo-brand-media.service", () => ({
   listCmoBrandPictures: async () => [{ fileId: "file-home", alt: "Home" }],
   readCmoResearchJson: async () => null,
@@ -4213,5 +4218,126 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
     expect(liSkill.length).toBeLessThan(2_500);
     expect(xSkill).toContain("Channel rules (x):");
     expect(xSkill.length).toBeLessThan(2_500);
+  });
+
+  it("bounds the shared Brand Brain in cmoWriterSystem and injects topic-matched deep findings in cmoChunkPrompt", async () => {
+    const { selectBrandBrainFindingsForChunk } = await import(
+      "@/services/brand-brain.service"
+    );
+    const makeFindings = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, idx) => ({
+        point: `${prefix} concrete product fact #${idx + 1} `.repeat(3).trim(),
+        evidence: "fact" as const,
+        confidence: "high" as const,
+        sourceUrl: `https://acme.io/${prefix}/${idx + 1}`,
+        implication: `Implication ${idx + 1}`,
+      }));
+    const richBrain = {
+      summary: "Acme automates event ticketing and multi-chain minting.",
+      voice: {
+        tone: "Sharp and practical.",
+        do: ["Lead with concrete numbers"],
+        dont: ["Use filler"],
+        examples: ["Mint 10,000 passes without gas spikes."],
+      },
+      audience: ["Event teams"],
+      products: Array.from({ length: 20 }, (_, i) => `Product ${i + 1}`),
+      offers: Array.from({ length: 16 }, (_, i) => ({
+        name: `Tier ${i + 1}`,
+        what: `Automated tier ${i + 1} package`,
+        price: `$${(i + 1) * 20}/mo`,
+      })),
+      competitors: [],
+      alternatives: [],
+      channels: [],
+      questions: [],
+      profile: {
+        company: {
+          answer: "Built in Berlin.",
+          findings: makeFindings("Company", 10),
+          openQuestions: ["Should stay out of writer"],
+        },
+        technology: {
+          answer: "REST API and webhooks.",
+          findings: [
+            ...makeFindings("Tech", 6),
+            {
+              point:
+                "Idempotency keys guarantee zero duplicate mints under webhook retries.",
+              evidence: "fact" as const,
+              confidence: "high" as const,
+              sourceUrl: "https://docs.acme.io/idempotency",
+            },
+          ],
+          openQuestions: [],
+        },
+        team: {
+          answer: "Founded by protocol engineers.",
+          findings: [
+            ...makeFindings("Team", 5),
+            {
+              point:
+                "Co-founder Lena previously led checkout reliability at PayGrid.",
+              evidence: "fact" as const,
+              confidence: "high" as const,
+              sourceUrl: "https://acme.io/team",
+            },
+          ],
+          openQuestions: [],
+        },
+      },
+    } as never;
+
+    const systemPrompt = cmoWriterSystem({
+      businessName: "Acme",
+      strategy: {
+        month: "2026-12",
+        summary: "Summary",
+        goals: [],
+        pillars: [],
+        mix: [],
+        channels: [],
+        calendar: [],
+      } as never,
+      brain: richBrain,
+      proof: [],
+      brandPictures: [],
+      styles: false,
+      versionSkills: getSokoBotVersion("cmo-v32").skills,
+    });
+    const brainMarker = "Brand Brain:\n";
+    const brainStart = systemPrompt.indexOf(brainMarker) + brainMarker.length;
+    const brainEnd = systemPrompt.indexOf("\n\n", brainStart);
+    const serializedBrain = systemPrompt.slice(brainStart, brainEnd);
+    expect(serializedBrain.length).toBeLessThanOrEqual(7_500);
+    expect(serializedBrain).not.toContain("openQuestions");
+    expect(serializedBrain).not.toContain("findingsStored");
+
+    const chunkPieces = [
+      piece("p-tech", {
+        pillar: "Reliability",
+        title: "How idempotency keys stop duplicate mints",
+        brief: "Walk through webhook retries and checkout reliability.",
+        approach: "product-led",
+      }),
+    ];
+    const selectedFindings = selectBrandBrainFindingsForChunk(
+      richBrain,
+      chunkPieces,
+    );
+    const chunkPrompt = cmoChunkPrompt(
+      chunkPieces,
+      new Set(),
+      new Map(),
+      [],
+      [],
+      { brandBrainContext: selectedFindings },
+    );
+    expect(chunkPrompt).toContain(
+      "Relevant Brand Brain details for this batch's topics",
+    );
+    expect(chunkPrompt).toContain(
+      "Idempotency keys guarantee zero duplicate mints",
+    );
   });
 });

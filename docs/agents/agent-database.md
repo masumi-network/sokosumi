@@ -25,6 +25,11 @@ Optional:
 | `NEON_DATABASE_NAME` | `neondb`       | Database name on the branch           |
 | `NEON_ROLE_NAME`     | `neondb_owner` | Role for connection URIs              |
 
+When `NEON_PARENT_BRANCH` is set, a branch of that name must exist, or
+provision fails with "not found" instead of forking another branch. A set but
+blank or whitespace-only value is refused before any Neon call. Only when the
+variable is absent does provision fall back to the project's default branch.
+
 **Do not** set a static production `DATABASE_URL` in Cursor secrets. Agents must
 never write to the live production parent. Provision always forks a child
 branch named `cloud-agent-<run-id>`.

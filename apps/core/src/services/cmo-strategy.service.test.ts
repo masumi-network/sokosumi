@@ -25,6 +25,7 @@ import {
   eventFindFirst,
   eventFindMany,
   expireTurn,
+  messageFindFirst,
   postCreateMany,
   postFindFirst,
   postFindMany,
@@ -48,6 +49,7 @@ const kickCmoProduction = vi.hoisted(() => vi.fn());
 const postSokoBotOwnerNotice = vi.hoisted(() => vi.fn());
 vi.mock("@/services/soko-bot-chat.service", () => ({
   postSokoBotOwnerNotice,
+  sokoBotNoticeClientMessageId: (key: string) => `soko-bot:notice:${key}`,
 }));
 vi.mock("@/services/cmo-production.service", () => ({ kickCmoProduction }));
 vi.mock("@/services/cmo-industry.service", () => ({
@@ -1053,6 +1055,31 @@ describe("the plan starts when the research ends", () => {
     await afterCmoTurn(ended);
     await afterCmoTurn({ ...ended, clientTurnId: "chat:1" });
     expect(postSokoBotOwnerNotice).not.toHaveBeenCalled();
+  });
+
+  it("finds the ready notice of a version after any later save of it", async () => {
+    const { cmoStrategyAnnouncedReady } = await import(
+      "./cmo-strategy.service"
+    );
+    messageFindFirst.mockResolvedValueOnce({ id: "notice-1" });
+    await expect(
+      cmoStrategyAnnouncedReady("room-1", "strategy-1"),
+    ).resolves.toBe(true);
+    expect(messageFindFirst).toHaveBeenLastCalledWith({
+      where: {
+        roomId: "room-1",
+        deletedAt: null,
+        clientMessageId: {
+          startsWith: "soko-bot:notice:cmo-strategy-ready:strategy-1:",
+        },
+      },
+      select: { id: true },
+    });
+
+    messageFindFirst.mockResolvedValueOnce(null);
+    await expect(
+      cmoStrategyAnnouncedReady("room-1", "strategy-2"),
+    ).resolves.toBe(false);
   });
 
   it("finishes nothing for a whole month, an approved one, or a Cuso who saves in two calls", async () => {
@@ -4585,6 +4612,76 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
     ]);
     expect(savedPlan.leftOut).toEqual([
       { channel: "facebook", why: "Owner: No Facebook for now." },
+    ]);
+  });
+
+  it("migrates leaked research IDs from pillar.why and calendar[].brief into sourceIds and strips founder-facing prose", async () => {
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      workspaceId: "ws-1",
+      businessName: "NMKR",
+      websiteUrl: "https://nmkr.io",
+      brandBrain: null,
+      brandBrainUpdatedAt: null,
+      brandBrainConfirmedAt: null,
+      createdAt: new Date("2026-12-01T00:00:00Z"),
+    });
+    const saved = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        ...strategy,
+        pillars: [
+          {
+            name: "Creator Launch Playbooks",
+            share: 50,
+            why: "Separate project setup from confirmed delivery (i3, i7, i11).",
+            sourceIds: ["i1", "i3"],
+          },
+          {
+            name: "Enterprise Tokenization",
+            share: 50,
+            why: "Show real institutional adoption benchmarks (sources: i5, i8 and i9).",
+          },
+        ],
+        calendar: [
+          {
+            ...strategy.calendar[0]!,
+            id: "ex-1",
+            brief:
+              "Walk through how a launch avoids checkout drop-off (i2, i6, i10, i12, i14, i16, i18).",
+            sourceIds: ["i2"],
+          },
+        ],
+      },
+      { turnId: "turn-sanitize-ids" },
+    );
+
+    const savedPlan = marketingStrategyPlanSchema.parse(saved.plan);
+    expect(savedPlan.pillars).toEqual([
+      {
+        name: "Creator Launch Playbooks",
+        share: 50,
+        why: "Separate project setup from confirmed delivery.",
+        sourceIds: ["i1", "i3", "i7", "i11"],
+      },
+      {
+        name: "Enterprise Tokenization",
+        share: 50,
+        why: "Show real institutional adoption benchmarks.",
+        sourceIds: ["i5", "i8", "i9"],
+      },
+    ]);
+    expect(savedPlan.calendar[0]?.brief).toBe(
+      "Walk through how a launch avoids checkout drop-off.",
+    );
+    expect(savedPlan.calendar[0]?.sourceIds).toEqual([
+      "i2",
+      "i6",
+      "i10",
+      "i12",
+      "i14",
+      "i16",
     ]);
   });
 });

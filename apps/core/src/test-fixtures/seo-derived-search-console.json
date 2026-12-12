@@ -1,0 +1,318 @@
+{
+  "input": {
+    "schema": "sokosumi.seo-derived-input/1",
+    "feed": "search_console",
+    "derivationId": "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
+    "property": "sc-domain:shop.example",
+    "from": "2026-11-01",
+    "to": "2026-11-28",
+    "timeZone": "America/Los_Angeles",
+    "observedAt": "2026-11-30T08:00:00.000Z",
+    "coverage": "complete",
+    "lostData": false,
+    "rows": [
+      {
+        "query": "electric kettle",
+        "pageUrl": "https://shop.example/products/kettle",
+        "clicks": 8,
+        "impressions": 400,
+        "ctr": 0.02,
+        "averagePosition": 6.4
+      },
+      {
+        "query": "Electric  Kettle",
+        "pageUrl": "https://shop.example/products/kettle",
+        "clicks": 2,
+        "impressions": 120,
+        "ctr": 0.016666666666666666,
+        "averagePosition": 7.1
+      },
+      {
+        "query": "glass kettle",
+        "pageUrl": "https://shop.example/products/teapot",
+        "clicks": 3,
+        "impressions": 300,
+        "ctr": 0.01,
+        "averagePosition": 2.5
+      },
+      {
+        "query": "shop example kettle",
+        "pageUrl": "https://shop.example/products/kettle",
+        "clicks": 4,
+        "impressions": 900,
+        "ctr": 0.0044444444444444444,
+        "averagePosition": 6
+      },
+      {
+        "query": "brewmaster kettle",
+        "pageUrl": "https://shop.example/products/kettle",
+        "clicks": 5,
+        "impressions": 500,
+        "ctr": 0.01,
+        "averagePosition": 9
+      },
+      {
+        "query": "kettle descaling",
+        "pageUrl": "https://shop.example/products/kettle",
+        "clicks": 1,
+        "impressions": 99,
+        "ctr": 0.010101010101010102,
+        "averagePosition": 9
+      },
+      {
+        "query": "kettle",
+        "pageUrl": "https://shop.example/products/kettle",
+        "clicks": 600,
+        "impressions": 2000,
+        "ctr": 0.3,
+        "averagePosition": 1.2
+      }
+    ],
+    "daily": [
+      {
+        "date": "2026-11-01",
+        "clicks": 9,
+        "impressions": 19,
+        "position": 3.1
+      },
+      {
+        "date": "2026-11-02",
+        "clicks": 9,
+        "impressions": 19,
+        "position": 3.1
+      },
+      {
+        "date": "2026-11-03",
+        "clicks": 9,
+        "impressions": 19,
+        "position": 3.1
+      },
+      {
+        "date": "2026-11-04",
+        "clicks": null,
+        "impressions": null,
+        "position": null
+      },
+      {
+        "date": "2026-11-05",
+        "clicks": 9,
+        "impressions": 19,
+        "position": 3.1
+      },
+      {
+        "date": "2026-11-06",
+        "clicks": 9,
+        "impressions": 19,
+        "position": 3.1
+      },
+      {
+        "date": "2026-11-07",
+        "clicks": 9,
+        "impressions": 19,
+        "position": 3.1
+      },
+      {
+        "date": "2026-11-08",
+        "clicks": 9,
+        "impressions": 19,
+        "position": 3.1
+      },
+      {
+        "date": "2026-11-09",
+        "clicks": 9,
+        "impressions": 19,
+        "position": 3.1
+      },
+      {
+        "date": "2026-11-10",
+        "clicks": 9,
+        "impressions": 19,
+        "position": 3.1
+      },
+      {
+        "date": "2026-11-11",
+        "clicks": 9,
+        "impressions": 19,
+        "position": 3.1
+      },
+      {
+        "date": "2026-11-12",
+        "clicks": 9,
+        "impressions": 19,
+        "position": 3.1
+      },
+      {
+        "date": "2026-11-13",
+        "clicks": 9,
+        "impressions": 19,
+        "position": 3.1
+      },
+      {
+        "date": "2026-11-14",
+        "clicks": 9,
+        "impressions": 19,
+        "position": 3.1
+      },
+      {
+        "date": "2026-11-15",
+        "clicks": 10,
+        "impressions": 20,
+        "position": 3
+      },
+      {
+        "date": "2026-11-16",
+        "clicks": 10,
+        "impressions": 20,
+        "position": 3
+      },
+      {
+        "date": "2026-11-17",
+        "clicks": 10,
+        "impressions": 20,
+        "position": 3
+      },
+      {
+        "date": "2026-11-18",
+        "clicks": 10,
+        "impressions": 20,
+        "position": 3
+      },
+      {
+        "date": "2026-11-19",
+        "clicks": 10,
+        "impressions": 20,
+        "position": 3
+      },
+      {
+        "date": "2026-11-20",
+        "clicks": 10,
+        "impressions": 20,
+        "position": 3
+      },
+      {
+        "date": "2026-11-21",
+        "clicks": 10,
+        "impressions": 20,
+        "position": 3
+      },
+      {
+        "date": "2026-11-22",
+        "clicks": 7,
+        "impressions": 21,
+        "position": 3.2
+      },
+      {
+        "date": "2026-11-23",
+        "clicks": 7,
+        "impressions": 21,
+        "position": 3.2
+      },
+      {
+        "date": "2026-11-24",
+        "clicks": 7,
+        "impressions": 21,
+        "position": 3.2
+      },
+      {
+        "date": "2026-11-25",
+        "clicks": 7,
+        "impressions": 21,
+        "position": 3.2
+      },
+      {
+        "date": "2026-11-26",
+        "clicks": 7,
+        "impressions": 21,
+        "position": 3.2
+      },
+      {
+        "date": "2026-11-27",
+        "clicks": 7,
+        "impressions": 21,
+        "position": 3.2
+      },
+      {
+        "date": "2026-11-28",
+        "clicks": 7,
+        "impressions": 21,
+        "position": 3.2
+      }
+    ],
+    "brandNames": ["Brewmaster GmbH"]
+  },
+  "result": {
+    "schema": "sokosumi.seo-derived/1",
+    "feed": "search_console",
+    "rulesVersion": 1,
+    "derivationId": "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
+    "observedAt": "2026-11-30T08:00:00.000Z",
+    "minImpressions": 100,
+    "opportunities": [
+      {
+        "id": "gsc:query:7790902170d60d4b",
+        "aliasIds": ["gsc:query:29210ebcf8ae8aae"],
+        "kind": "opportunity",
+        "rule": "striking_distance",
+        "pageUrl": "https://shop.example/products/kettle",
+        "query": "electric kettle",
+        "position": 6.561538461538461,
+        "impressions": 520,
+        "clicks": 10,
+        "findingIds": [],
+        "edit": null,
+        "title": "Strengthen the page for \"electric kettle\"",
+        "why": "This page has average position 6.6 for this query from 520 impressions and 10 clicks. It matches the \"striking distance\" rule: average position 4 to 20 with at least 100 impressions. Average position is a Search Console mean, not a live rank. This is a review suggestion, not a confirmed problem.",
+        "effort": "medium",
+        "expectedEffect": "Hypothesis: clearer coverage of this query in the page text, headings and internal links can improve its average position. Compare the next Search Console period; no traffic change is promised.",
+        "evidence": [
+          "Query: electric kettle",
+          "Page: https://shop.example/products/kettle",
+          "Search Console sc-domain:shop.example, 2026-11-01 to 2026-11-28",
+          "10 clicks, 520 impressions, click-through rate 1.9%, average position 6.6",
+          "Heuristic: striking distance"
+        ]
+      },
+      {
+        "id": "gsc:query:531723bbf76d668c",
+        "aliasIds": [],
+        "kind": "opportunity",
+        "rule": "snippet_review",
+        "pageUrl": "https://shop.example/products/teapot",
+        "query": "glass kettle",
+        "position": 2.5,
+        "impressions": 300,
+        "clicks": 3,
+        "findingIds": [],
+        "edit": null,
+        "title": "Review the search snippet for \"glass kettle\"",
+        "why": "This page has average position 2.5 for this query, but a click-through rate of 1.0% (3 clicks from 300 impressions). It matches the \"snippet review\" rule: average position 5 or better, at least 100 impressions and a click-through rate of 2.0% or less. This is a review suggestion, not a confirmed problem.",
+        "effort": "low",
+        "expectedEffect": "Hypothesis: a title and meta description that answer this query more directly can raise the click-through rate. Google can rewrite snippets. Compare the next Search Console period; no traffic change is promised.",
+        "evidence": [
+          "Query: glass kettle",
+          "Page: https://shop.example/products/teapot",
+          "Search Console sc-domain:shop.example, 2026-11-01 to 2026-11-28",
+          "3 clicks, 300 impressions, click-through rate 1.0%, average position 2.5",
+          "Heuristic: snippet review"
+        ]
+      }
+    ],
+    "insight": {
+      "kind": "clicks_fell_position_held",
+      "previous": {
+        "from": "2026-11-15",
+        "to": "2026-11-21"
+      },
+      "current": {
+        "from": "2026-11-22",
+        "to": "2026-11-28"
+      },
+      "beforeClicks": 70,
+      "afterClicks": 49,
+      "beforeImpressions": 140,
+      "afterImpressions": 147,
+      "beforePosition": 3,
+      "afterPosition": 3.1999999999999997
+    }
+  }
+}

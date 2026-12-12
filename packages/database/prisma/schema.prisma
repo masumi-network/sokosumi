@@ -2703,6 +2703,7 @@ model SokoBot {
   designatedEventInbox SokoBotEventInbox[]      @relation("EventInboxHandler")
   taskActionClaims     SokoBotTaskActionClaim[]
   cusoEmailThreads     CusoEmailThread[]
+  cusoEmailAskOptIns   CusoEmailAskOptIn[]
   id                   String                   @id @default(uuid(7)) @db.Uuid
   createdAt            DateTime                 @default(now())
   updatedAt            DateTime                 @updatedAt
@@ -4918,7 +4919,6 @@ model ChatRoomMessage {
   threadReadStates     ChatRoomThreadReadState[]
   attachedSkills       ChatRoomMessageSkill[]
   cusoEmailThreadRoots CusoEmailThread[]         @relation("CusoEmailThreadRoot")
-  cusoEmailMessages    CusoEmailMessage[]        @relation("CusoEmailMessageChat")
   signal               ChatMessageSignal?
 
   // DB uniqueness is the safety net for concurrent stream POSTs (Redis lock is

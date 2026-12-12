@@ -16,21 +16,12 @@ interface ThreadRow {
   userId: string;
   sokoBotId: string | null;
   state: string;
-  subject: string;
   roomId: string | null;
   rootChatMessageId: string | null;
-}
-interface MessageRow {
-  id: string;
-  providerEmailId: string;
-  status: string;
-  threadId: string | null;
-  chatMessageId: string | null;
 }
 
 const m = vi.hoisted(() => ({
   thread: null as ThreadRow | null,
-  message: null as MessageRow | null,
   post: vi.fn(),
   roomId: vi.fn(),
   listAttachments: vi.fn(),
@@ -53,25 +44,8 @@ vi.mock("@/lib/db/prisma", () => {
       ([key, value]) => (row as Record<string, unknown>)[key] === value,
     );
   const client = {
-    cusoEmailMessage: {
-      findUnique: vi.fn(async () =>
-        m.message ? { ...m.message, thread: m.thread } : null,
-      ),
-      updateMany: vi.fn(
-        async ({
-          where,
-          data,
-        }: {
-          where: Record<string, unknown>;
-          data: Record<string, unknown>;
-        }) => {
-          if (!m.message || !matches(m.message, where)) return { count: 0 };
-          Object.assign(m.message, data);
-          return { count: 1 };
-        },
-      ),
-    },
     cusoEmailThread: {
+      findUnique: vi.fn(async () => m.thread),
       updateMany: vi.fn(
         async ({
           where,
@@ -87,24 +61,14 @@ vi.mock("@/lib/db/prisma", () => {
       ),
     },
   };
-  return {
-    default: {
-      ...client,
-      $transaction: vi.fn(async (callback: (tx: typeof client) => unknown) =>
-        callback(client),
-      ),
-    },
-  };
+  return { default: client };
 });
 
 function email(overrides: Partial<ReceivedEmail> = {}): ReceivedEmail {
   return {
     id: RECEIVED_EMAIL_ID,
     from: "Ada Lovelace <ada@acme.com>",
-    to: ["cuso@sokosumi.com"],
-    receivedFor: ["cuso@reply.sokosumi.com"],
     subject: "Next week's posts",
-    messageId: "<CAF=m1@mail.gmail.com>",
     headers: {},
     text: "Can you plan next week's posts?\n\nOn Mon, Bob wrote:\n> old",
     html: "",
@@ -133,16 +97,8 @@ beforeEach(() => {
     userId: USER_ID,
     sokoBotId: BOT_ID,
     state: "ROUTED",
-    subject: "Next week's posts",
     roomId: null,
     rootChatMessageId: null,
-  };
-  m.message = {
-    id: "message-1",
-    providerEmailId: RECEIVED_EMAIL_ID,
-    status: "RECEIVED",
-    threadId: THREAD_ID,
-    chatMessageId: null,
   };
   m.roomId.mockReset().mockResolvedValue(ROOM_ID);
   m.post.mockReset().mockResolvedValue({
@@ -164,8 +120,7 @@ beforeEach(() => {
 
 describe("a routed email in Cuso's room", () => {
   it("posts the thread's first email as the sender's top-level message", async () => {
-    await expect(postCusoInboundEmail("message-1", email())).resolves.toEqual({
-      threadId: THREAD_ID,
+    await expect(postCusoInboundEmail(THREAD_ID, email())).resolves.toEqual({
       chatMessageId: "chat-1",
     });
 
@@ -175,16 +130,15 @@ describe("a routed email in Cuso's room", () => {
       content: "Subject: Next week's posts\n\nCan you plan next week's posts?",
       source: "email",
       clientMessageId: `email:${RECEIVED_EMAIL_ID}`,
-      metadata: { email_thread_id: THREAD_ID },
+      metadata: {
+        email_thread_id: THREAD_ID,
+        resend_email_id: RECEIVED_EMAIL_ID,
+      },
       parentMessageId: null,
     });
     expect(m.thread).toMatchObject({
       roomId: ROOM_ID,
       rootChatMessageId: "chat-1",
-    });
-    expect(m.message).toMatchObject({
-      status: "POSTED",
-      chatMessageId: "chat-1",
     });
   });
 
@@ -194,7 +148,7 @@ describe("a routed email in Cuso's room", () => {
       rootChatMessageId: "chat-root",
     });
 
-    await postCusoInboundEmail("message-1", email());
+    await postCusoInboundEmail(THREAD_ID, email());
 
     expect(m.post).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -211,7 +165,7 @@ describe("a routed email in Cuso's room", () => {
       rootChatMessageId: "chat-root",
     });
 
-    await postCusoInboundEmail("message-1", email());
+    await postCusoInboundEmail(THREAD_ID, email());
 
     expect(m.post).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -241,7 +195,7 @@ describe("a routed email in Cuso's room", () => {
       }),
     ]);
 
-    await postCusoInboundEmail("message-1", email({ attachmentCount: 3 }));
+    await postCusoInboundEmail(THREAD_ID, email({ attachmentCount: 3 }));
 
     expect(m.listAttachments).toHaveBeenCalledWith(RECEIVED_EMAIL_ID);
     expect(m.upload).toHaveBeenCalledExactlyOnceWith(USER_ID, ROOM_ID, {
@@ -261,7 +215,7 @@ describe("a routed email in Cuso's room", () => {
   });
 
   it("asks Resend for files only when the email has some", async () => {
-    await postCusoInboundEmail("message-1", email());
+    await postCusoInboundEmail(THREAD_ID, email());
 
     expect(m.listAttachments).not.toHaveBeenCalled();
   });
@@ -271,28 +225,16 @@ describe("a routed email in Cuso's room", () => {
     m.listAttachments.mockResolvedValue([file()]);
     m.upload.mockRejectedValue(new Error("Blob storage is not configured"));
 
-    await postCusoInboundEmail("message-1", email({ attachmentCount: 1 }));
+    await postCusoInboundEmail(THREAD_ID, email({ attachmentCount: 1 }));
 
     const [{ content }] = m.post.mock.calls[0] ?? [{}];
     expect(content).toMatch(/Not attached: brief\.pdf$/);
-    expect(m.message?.status).toBe("POSTED");
-  });
-
-  it("posts nothing for an email that is not waiting to be posted", async () => {
-    Object.assign(m.message ?? {}, { status: "POSTED" });
-
-    await expect(
-      postCusoInboundEmail("message-1", email()),
-    ).resolves.toBeNull();
-    expect(m.post).not.toHaveBeenCalled();
   });
 
   it("posts nothing while the thread waits for the sender's choice", async () => {
     Object.assign(m.thread ?? {}, { state: "NEEDS_CHOICE", sokoBotId: null });
 
-    await expect(
-      postCusoInboundEmail("message-1", email()),
-    ).resolves.toBeNull();
+    await expect(postCusoInboundEmail(THREAD_ID, email())).resolves.toBeNull();
     expect(m.post).not.toHaveBeenCalled();
   });
 });

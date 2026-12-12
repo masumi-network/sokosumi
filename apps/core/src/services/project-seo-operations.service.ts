@@ -3,18 +3,17 @@ import type {
   ProjectSeoActionTask,
   ProjectSeoObservation,
 } from "@sokosumi/database";
-import {
-  CORE_API_ERROR_KINDS,
-  seasonalUpdateHasPassed,
-  seoTaskDescription,
-} from "@sokosumi/utils";
+import { CORE_API_ERROR_KINDS, seoTaskDescription } from "@sokosumi/utils";
 import { badRequest, conflict, notFound } from "@/helpers/error";
 import {
   publicDecisionAction,
   readPublicSeoDecisions,
 } from "@/helpers/project-seo-decisions";
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
-import { seasonalPayloadActions } from "@/helpers/project-seo-seasonal";
+import {
+  seasonalIdeaHasPassed,
+  seasonalPayloadActions,
+} from "@/helpers/project-seo-seasonal";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
   type SeoAnalysisBatch,
@@ -76,6 +75,11 @@ import {
   assertAuditSearchConsoleCurrent,
   checkAuditSearchConsole,
 } from "./seo-audit-search-console";
+import { findDerivedOpportunity } from "./seo-derived-reads";
+import {
+  resolveSiteIndexAction,
+  sameSiteIndexLink,
+} from "./seo-site-search-console";
 import { createTaskForActor } from "./task-domain.service";
 
 async function requireSeoTaskProject(
@@ -431,7 +435,8 @@ async function canReadSeoMetricsSource(
 /**
  * A Task source is a public report action, or an opportunity recomputed from a
  * stored Search Console observation the actor may read, or a Google indexing fix
- * from the actor's own private result of the audit. Client text is never used.
+ * from the actor's own private result of the audit, or the site index Action from
+ * the actor's own private Search Console sections of the audit. Client text is never used.
  */
 export async function resolveSeoActionSource(
   tx: Prisma.TransactionClient,
@@ -495,6 +500,18 @@ export async function resolveSeoActionSource(
         decision: undefined,
         googleIndex: indexAction.inspectedUrl,
       };
+    const siteIndex =
+      !strategy && !seasonal && !indexAction
+        ? await resolveSiteIndexAction(tx, actor, observation, input.actionId)
+        : null;
+    if (siteIndex)
+      return {
+        observation,
+        action: siteIndex.action,
+        evidence: siteIndex.action.evidence,
+        decision: undefined,
+        siteIndex: siteIndex.property,
+      };
     if (!strategy) throw notFound("SEO recommendation not found");
     return {
       observation,
@@ -511,18 +528,28 @@ export async function resolveSeoActionSource(
   const parsed = nativeSeoMetricsSchema.safeParse(observation.payload);
   if (!parsed.success || parsed.data.provider !== "search_console")
     throw badRequest("The source observation has no Search Console rows");
-  const action = searchOpportunities({
-    propertyId: parsed.data.propertyId,
-    from: parsed.data.from,
-    to: parsed.data.to,
-    rows: parsed.data.queries?.rows ?? [],
-  }).find((row) => row.id === input.actionId);
+  const derived = await findDerivedOpportunity(
+    tx,
+    observation.id,
+    input.actionId,
+  );
+  const action =
+    derived === null
+      ? // Legacy: syncs from before seo-bot derived Search Console (masumi-network/seo-bot#679). Remove when no shown sync predates it.
+        searchOpportunities({
+          propertyId: parsed.data.propertyId,
+          from: parsed.data.from,
+          to: parsed.data.to,
+          rows: parsed.data.queries?.rows ?? [],
+        }).find((row) => row.id === input.actionId)
+      : derived;
   if (!action) throw notFound("SEO recommendation not found");
   return {
     observation,
     action,
     evidence: action.evidence,
     decision: undefined,
+    aliasIds: derived?.aliasIds,
   };
 }
 
@@ -544,7 +571,15 @@ export async function createProjectSeoActionTask(
       if (
         link.idempotencyKey === input.idempotencyKey &&
         (link.observationId !== input.observationId ||
-          link.actionId !== input.actionId)
+          (link.actionId !== input.actionId &&
+            // A request by a folded variant's id is stored under seo-bot's opportunity id.
+            (
+              await findDerivedOpportunity(
+                tx,
+                input.observationId,
+                input.actionId,
+              )
+            )?.id !== link.actionId))
       )
         throw conflict(
           "This action key was already used for another recommendation",
@@ -584,15 +619,26 @@ export async function createProjectSeoActionTask(
       seasonalIdea,
       rankMarket,
       googleIndex,
+      siteIndex,
+      aliasIds,
     } = await resolveSeoActionSource(tx, actor, input);
     // Stable opportunity IDs refer to the same work across later audits and Search Console syncs.
-    const sameOpportunity = evidence.length
-      ? await tx.projectSeoActionTask.findFirst({
-          where: { ...seoOwnerWhere(actor), actionId: action.id },
-        })
-      : null;
+    // seo-bot folds query variants into one opportunity: a Task linked by any of their ids covers it.
+    // seo-bot's opportunity ids are stable even without evidence lines.
+    const sameOpportunity = siteIndex
+      ? await sameSiteIndexLink(tx, actor, action.id, siteIndex)
+      : evidence.length || aliasIds
+        ? await tx.projectSeoActionTask.findFirst({
+            where: {
+              ...seoOwnerWhere(actor),
+              actionId: {
+                in: [action.id, ...(aliasIds ?? [])],
+              },
+            },
+          })
+        : null;
     if (sameOpportunity) return existingTask(sameOpportunity);
-    if (rankMarket) {
+    if (rankMarket && "pageUrl" in action) {
       const target = await tx.projectSeoPage.findFirst({
         where: {
           ...seoOwnerWhere(actor),
@@ -630,7 +676,7 @@ export async function createProjectSeoActionTask(
           "The page or its latest audit has changed. Open the current recommendation to create a Task.",
         );
     }
-    if (seasonalIdea && seasonalUpdateHasPassed(seasonalIdea, new Date()))
+    if (seasonalIdea && seasonalIdeaHasPassed(seasonalIdea, new Date()))
       throw conflict(
         "This seasonal window has passed. Run a new audit to find the next opportunity.",
       );
@@ -653,7 +699,7 @@ export async function createProjectSeoActionTask(
         workspaceId: actor.workspaceId,
         projectId: await requireSeoTaskProject(actor, tx),
         name: action.title,
-        description: `Page: ${googleIndex ?? action.pageUrl}\n\n${action.why}\n\n${decision ? `Alternative: ${decision.alternative}\n\nNext check: ${decision.nextCheck}` : `Expected effect (hypothesis): ${action.expectedEffect}`}${proposedEdit}${proposedOpening}${evidence.length ? `\n\nMeasured evidence:\n${evidence.map((line) => `- ${line}`).join("\n")}` : ""}\n\n${!decision && !seasonalIdea && !googleIndex && evidence.length ? "Compare a later Search Console period before calling this an improvement." : "Implementation needs a fresh check before it is verified."}`,
+        description: `${siteIndex ? `Site: ${siteIndex}` : `Page: ${googleIndex ?? ("pageUrl" in action ? action.pageUrl : "")}`}\n\n${action.why}\n\n${decision ? `Alternative: ${decision.alternative}\n\nNext check: ${decision.nextCheck}` : `Expected effect (hypothesis): ${action.expectedEffect}`}${proposedEdit}${proposedOpening}${evidence.length ? `\n\nMeasured evidence:\n${evidence.map((line) => `- ${line}`).join("\n")}` : ""}\n\n${!decision && !seasonalIdea && !googleIndex && !siteIndex && evidence.length ? "Compare a later Search Console period before calling this an improvement." : "Implementation needs a fresh check before it is verified."}`,
         status: "DRAFT",
         visibility: "PUBLIC",
       },

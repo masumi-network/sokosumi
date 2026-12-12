@@ -5,6 +5,7 @@ import {
   seoAuditPlanInsightSchema,
   seoAuditPlanKinds,
   seoAuditPlanLeverSchema,
+  seoAuditPlanLevers,
   seoAuditPlanMonth,
   seoAuditPlanPriority,
   seoAuditPlanSchema,
@@ -37,6 +38,7 @@ const MAX_LINKS = 3;
 const workerStep = z.object({
   pageUrl: part(seoUrlSchema),
   kind: part(z.enum(seoAuditPlanKinds)),
+  lever: part(z.enum(seoAuditPlanLevers)),
   priority: part(seoAuditPlanPriority),
   action: words(limits.action),
   why: words(limits.why),
@@ -97,6 +99,8 @@ const defined = <T extends Record<string, unknown>>(row: T) =>
  * The worker's plan for a full audit, bound to the audit's own pages and actions. A step keeps a page only when the
  * audit holds it, and an action only when the payload holds one for the cited findings. No plan when the first
  * step is not readable or names no audited page, except a site-wide off-site lead. The steps end before the first later step that is not readable.
+ * A focused result's plan (seo-bot focusedRecommendation) binds the same way once its lead carries a lever: an
+ * older result's one-step plan names no action, so its report keeps Core's plan candidates.
  */
 export function readAuditPlan(
   raw: unknown,
@@ -104,13 +108,20 @@ export function readAuditPlan(
 ): SeoAuditPlan | undefined {
   const report = reportObject(raw);
   const lead = workerPlan.safeParse(report?.recommendedPlan);
-  if (!report || payload.kind !== "audit_full" || !lead.success) return;
+  const focused =
+    report?.schema === "sokosumi.seo-result/1" && !!lead.data?.lever;
+  if (!report || (payload.kind !== "audit_full" && !focused) || !lead.success)
+    return;
   const audited = new Map(
     payload.pageUrls.map((url) => [auditedSeoPageKey(url), url]),
   );
   // A site report prefixes the ids of each page's findings and actions with the page's index.
   const prefixes = new Map<string, string>();
-  if (report.kind !== "site")
+  // A focused result names its findings by their stored ids, on any page of its scope.
+  if (focused)
+    for (const url of payload.pageUrls)
+      prefixes.set(auditedSeoPageKey(url), "");
+  else if (report.kind !== "site")
     prefixes.set(auditedSeoPageKey(payload.pageUrls[0]!), "");
   else if (Array.isArray(report.pages))
     report.pages.forEach((page, index) => {
@@ -129,7 +140,7 @@ export function readAuditPlan(
       const cited = new Set(link.findings.map((id) => prefix + id));
       const action = payload.actions.find((item) =>
         item.findingIds.some((id) =>
-          cited.has(id.slice(0, id.lastIndexOf(":"))),
+          cited.has(focused ? id : id.slice(0, id.lastIndexOf(":"))),
         ),
       );
       if (action && !actionIds.includes(action.id)) actionIds.push(action.id);

@@ -3,27 +3,38 @@ import type { Prisma } from "@sokosumi/database";
 import {
   downloadReceivedEmailRaw,
   getReceivedEmail,
+  type InboxThreadEmail,
+  listInboxThreadEmails,
   type ReceivedEmail,
 } from "@/clients/email.client";
-import { getEnv } from "@/config/env";
+import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { parseAddress } from "@/lib/contacts/capture-provider";
 import { newEmailText } from "@/lib/cuso-email/body";
 import { businessChoices, pickBusiness } from "@/lib/cuso-email/choice";
-import { type CusoEmailConfig, cusoEmailConfig } from "@/lib/cuso-email/config";
+import type { CusoEmailConfig } from "@/lib/cuso-email/config";
 import {
   type AlignedDkimResult,
   verifyAlignedDkim,
 } from "@/lib/cuso-email/dkim";
+import {
+  CusoEmailRetryLater,
+  cusoEmailFailure,
+} from "@/lib/cuso-email/failure";
 import { type LoopGuardReason, loopGuardReason } from "@/lib/cuso-email/guards";
 import {
+  type CusoEmailLabel,
+  labelThread,
+  unlabelThread,
+} from "@/lib/cuso-email/labels";
+import {
   type CusoFixedReplyKind,
+  claimChoiceQuestion,
   claimFixedReply,
-  type InboundRateLimitScope,
   inboundRateLimitScope,
 } from "@/lib/cuso-email/limits";
-import { threadIdFromReplyAddress } from "@/lib/cuso-email/reply-token";
 import prisma from "@/lib/db/prisma";
-import { createCoreLogger, emitCoreError, emitCoreWarning } from "@/lib/evlog";
+import { recordCoreError, recordCoreWarning, tryUseLogger } from "@/lib/evlog";
+import { getErrorStatusCode } from "@/lib/external-service-errors";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   type CusoListItem,
@@ -36,87 +47,282 @@ import {
   sendCusoFixedReply,
 } from "@/services/cuso-email-fixed-reply.service";
 
-/** A drop that earns a fixed reply when today's slot is free. */
-type RepliedDropReason =
-  | "unknown_sender"
-  | "unverified_sender"
-  | "dkim_fail"
-  | "not_member";
+/** One `inbox.email.received` event for Cuso's inbox (ADR 0094). */
+export interface CusoInboundEvent {
+  inboxId: string;
+  /** Resend's thread id. */
+  threadId: string;
+  emailId: string;
+  /** Resend's last retry: the event is more than a day old. */
+  lastAttempt: boolean;
+}
 
-export type CusoInboundDropReason =
-  | LoopGuardReason
-  | RepliedDropReason
-  /**
-   * It earned a fixed reply, but the daily cap had already spent today's
-   * slot for that kind and address: Core chose not to answer. Kept apart
-   * from a drop that never earned one (no DKIM pass), which ops can't trust.
-   */
-  | `${RepliedDropReason}_reply_capped`
-  | `rate_limited_${Exclude<InboundRateLimitScope, "unavailable">}`
-  | "empty"
-  | "rate_limit_unavailable"
-  | "retry_exhausted"
-  /** The member's answer to "which business?": it routed the thread. */
-  | "business_chosen";
+/** How the webhook answers: 5xx for `retry`, 200 for the rest. */
+export type CusoInboundResult = "done" | "retry" | "gave_up";
 
-export type CusoInboundOutcome =
-  | { outcome: "skipped" }
-  | { outcome: "retry" }
+type Outcome =
+  | { outcome: "posted"; threadId: string; chatMessageId: string }
+  | { outcome: "held"; threadId: string }
+  | { outcome: "chose"; threadId: string; posted: number }
   | {
       outcome: "dropped";
-      reason: CusoInboundDropReason;
-      /** The fixed reply this email earned and claimed; Core tried to send it. */
+      labels: CusoEmailLabel[];
       fixedReply: CusoFixedReplyKind | null;
-    }
-  | {
-      /** Held in a thread that asks which business (ADR 0093 decision 4). */
-      outcome: "awaiting_choice";
-      threadId: string;
-      fixedReply: null;
-    }
-  | {
-      /** The sender's member message in Cuso's room, which runs his turn. */
-      outcome: "posted";
-      threadId: string;
-      chatMessageId: string;
-      fixedReply: null;
     };
 
-/** An email no attempt has decided yet. */
-const UNDECIDED = { status: "RECEIVED", threadId: null } as const;
+const GUARD_LABEL: Record<LoopGuardReason, CusoEmailLabel> = {
+  auto_reply: "dropped-auto-reply",
+  bulk: "dropped-bulk",
+  automated_sender: "dropped-automated-sender",
+  own_address: "dropped-own-address",
+};
+
+interface Drop {
+  label: CusoEmailLabel;
+  /** The fixed reply it earns when today's slot is free. */
+  fixedReply?: CusoFixedReplyKind | null;
+  sender: string;
+}
+
+interface Checked {
+  sender: string;
+  userId: string;
+  cusos: CusoListItem[];
+  dkim: AlignedDkimResult["verdict"];
+}
+
+const THREAD_SELECT = {
+  id: true,
+  userId: true,
+  sokoBotId: true,
+  state: true,
+  choiceEmailId: true,
+  user: { select: { email: true } },
+} as const satisfies Prisma.CusoEmailThreadSelect;
+
+type ThreadRow = Prisma.CusoEmailThreadGetPayload<{
+  select: typeof THREAD_SELECT;
+}>;
+
 /**
- * An email still to settle: undecided, or routed to a Cuso (thread set) and
- * not yet posted to his room.
+ * Handles one email to Cuso inside the webhook request (ADR 0094): checks
+ * it, routes it to its Email thread, posts it to Cuso's room or holds it for
+ * the business choice, and marks every other outcome as a label on the
+ * Resend thread. `retry` for a temporary failure, which Resend retries;
+ * `gave_up` for any other failure or the last attempt's, labelled `gave-up`.
  */
-const UNSETTLED = { status: "RECEIVED" } as const;
-
-/** Another attempt decided the email first; this one writes nothing. */
-class AlreadyDecidedError extends Error {
-  override name = "AlreadyDecidedError";
+export async function handleCusoInboundEmail(
+  event: CusoInboundEvent,
+  config: CusoEmailConfig,
+): Promise<CusoInboundResult> {
+  const context = {
+    operation: "cuso_email_inbound",
+    cusoEmail: { emailId: event.emailId, resendThreadId: event.threadId },
+  };
+  try {
+    const outcome = await processEmail(event, config);
+    tryUseLogger()?.set({ cusoEmail: { ...context.cusoEmail, ...outcome } });
+    return "done";
+  } catch (error) {
+    const fields = { failure: messageSafeErrorFields(error) };
+    const failure = cusoEmailFailure(error);
+    if (failure === "gone") {
+      recordCoreWarning(
+        context,
+        {
+          message: "An email to Cuso is no longer in Resend",
+          why: "Resend answered 404 for the email or its thread",
+          fix: "None needed: there is nothing left to answer.",
+        },
+        fields,
+      );
+      return "done";
+    }
+    if (failure === "retry" && !event.lastAttempt) {
+      recordCoreWarning(
+        context,
+        {
+          message: "Could not handle an email to Cuso yet",
+          why: "Resend, Redis or Postgres did not answer, or posting to Cuso's room failed",
+          fix: "None needed: Resend retries the webhook for about a day.",
+        },
+        fields,
+      );
+      return "retry";
+    }
+    recordCoreError(
+      context,
+      {
+        message: "Gave up on an email to Cuso",
+        why:
+          failure === "retry"
+            ? "Resend's last retry failed too"
+            : "Handling it failed in a way a retry cannot fix",
+        fix: "Find the thread labelled gave-up in Cuso's Resend inbox, fix the cause, then replay the event from Resend's webhook page.",
+      },
+      fields,
+    );
+    await labelThread(event.inboxId, event.threadId, ["gave-up"]).catch(
+      (labelError: unknown) =>
+        recordCoreWarning(
+          context,
+          {
+            message: "Could not label an email to Cuso gave-up",
+            why: "Resend refused the label",
+            fix: "The error log still names the email.",
+          },
+          { failure: messageSafeErrorFields(labelError) },
+        ),
+    );
+    return "gave_up";
+  }
 }
 
-/** The limiter cannot count; a later attempt checks again. */
-class RateLimitUnavailableError extends Error {
-  override name = "RateLimitUnavailableError";
+async function processEmail(
+  event: CusoInboundEvent,
+  config: CusoEmailConfig,
+): Promise<Outcome> {
+  const email = await getReceivedEmail(event.emailId);
+  let row = await findThread(event);
+  const checked = await checkEmail(email, config, event.lastAttempt);
+  if ("label" in checked) {
+    // Only the thread's member gets answers: a colleague's reply-all to it
+    // is marked, never refused (ADR 0094).
+    const otherSender =
+      row !== null &&
+      !checked.label.startsWith("dropped-") &&
+      checked.sender !== row.user.email;
+    return dropEmail(
+      event,
+      otherSender ? { label: "other-sender", sender: checked.sender } : checked,
+    );
+  }
+
+  if (!row && header(email, "in-reply-to"))
+    row = await threadOfAnsweredAsk(event);
+  if (row && row.userId !== checked.userId)
+    return dropEmail(event, { label: "other-sender", sender: checked.sender });
+
+  const cusoIds = checked.cusos.map((cuso) => cuso.sokoBotId);
+  const routedCuso =
+    row?.state === "ROUTED" && row.sokoBotId && cusoIds.includes(row.sokoBotId)
+      ? row.sokoBotId
+      : null;
+  const [onlyCuso, ...otherCusos] = cusoIds;
+  const route =
+    row?.state === "NEEDS_CHOICE"
+      ? { state: "NEEDS_CHOICE" as const, sokoBotId: null }
+      : routedCuso
+        ? { state: "ROUTED" as const, sokoBotId: routedCuso }
+        : onlyCuso && otherCusos.length === 0
+          ? { state: "ROUTED" as const, sokoBotId: onlyCuso }
+          : { state: "NEEDS_CHOICE" as const, sokoBotId: null };
+
+  const limited = await inboundRateLimitScope({
+    sender: checked.sender,
+    sokoBotId: route.sokoBotId,
+    emailId: event.emailId,
+  });
+  if (limited) {
+    tryUseLogger()?.set({ cusoEmail: { rateLimitBudget: limited } });
+    return dropEmail(event, { label: "rate-limited", sender: checked.sender });
+  }
+
+  const answersQuestion = row?.state === "NEEDS_CHOICE";
+  if (!row) {
+    row = await createThread(event, checked.userId, route);
+  } else if (
+    row.state === "ROUTED" &&
+    row.sokoBotId !== route.sokoBotId &&
+    row.choiceEmailId !== event.emailId
+  ) {
+    // The member no longer works with the thread's Cuso: route it again.
+    await prisma.cusoEmailThread.updateMany({
+      where: { id: row.id, state: "ROUTED", sokoBotId: row.sokoBotId },
+      data: { ...route, choiceEmailId: null },
+    });
+    row = await requireThread(row.id);
+  }
+  // A row another email of a new thread made first may be someone else's.
+  if (row.userId !== checked.userId)
+    return dropEmail(event, { label: "other-sender", sender: checked.sender });
+
+  if (row.state === "ROUTED") {
+    if (row.choiceEmailId === event.emailId) {
+      // A retry of the answer: the first attempt may have stopped before
+      // the label came off.
+      await unlabelThread(event.inboxId, event.threadId, "needs-choice");
+      return {
+        outcome: "chose",
+        threadId: row.id,
+        posted: await postHeldEmails(event, config, row),
+      };
+    }
+    return postEmail(row.id, email);
+  }
+  if (answersQuestion)
+    return chooseBusiness(event, config, row, email, checked);
+  return holdEmail(event, row, email, checked, { firstQuestion: true });
 }
 
-/** Resend has the email but no raw MIME yet; a later attempt asks again. */
-class RawEmailUnavailableError extends Error {
-  override name = "RawEmailUnavailableError";
-}
+/**
+ * The checks of ADR 0093 that need no thread: loop guards, aligned DKIM, a
+ * verified user, a member of a business with a Cuso, and new text.
+ */
+async function checkEmail(
+  email: ReceivedEmail,
+  config: CusoEmailConfig,
+  lastAttempt: boolean,
+): Promise<Drop | Checked> {
+  const headers = lowercaseKeys(email.headers);
+  const guard = (from: string) =>
+    loopGuardReason({
+      from,
+      subject: email.subject,
+      headers,
+      ownAddress: config.fromAddress,
+    });
 
-const MESSAGE_ID = /<[^<>\s]+>/g;
+  const headerFrom = addressOf(email.from);
+  const unverifiedGuard = guard(headerFrom);
+  if (unverifiedGuard)
+    return { label: GUARD_LABEL[unverifiedGuard], sender: headerFrom };
 
-function messageIds(value: string | undefined): string[] {
-  return value?.match(MESSAGE_ID) ?? [];
-}
+  const dkim = await verifySender(email, lastAttempt);
+  const sender = dkim.from ?? headerFrom;
+  tryUseLogger()?.set({
+    cusoEmail: {
+      dkim: { verdict: dkim.verdict, signingDomains: dkim.signingDomains },
+      resendVerdict: email.authentication,
+    },
+  });
+  // Resend's `from` and the signed From header can differ.
+  const verifiedGuard = sender === headerFrom ? null : guard(sender);
+  if (verifiedGuard) return { label: GUARD_LABEL[verifiedGuard], sender };
 
-function lowercaseKeys(
-  headers: Record<string, string>,
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]),
-  );
+  // Better Auth stores emails lowercased; `sender` is lowercased too.
+  const user = await prisma.user.findUnique({
+    where: { email: sender },
+    select: { id: true, emailVerified: true },
+  });
+  if (!user?.emailVerified)
+    return {
+      label: user ? "email-not-verified" : "unknown-sender",
+      fixedReply: dkim.verdict === "PASS" ? "unknown_sender" : null,
+      sender,
+    };
+  const cusos = await listCusosForUser(user.id);
+  if (dkim.verdict === "FAIL")
+    return {
+      label: "dkim-fail",
+      fixedReply: cusos.length > 0 ? "unverified_mail" : null,
+      sender,
+    };
+  if (cusos.length === 0)
+    return { label: "no-cuso", fixedReply: "no_cuso", sender };
+  if (!newEmailText(email.text, email.html))
+    return { label: "dropped-empty", sender };
+  return { sender, userId: user.id, cusos, dkim: dkim.verdict };
 }
 
 async function verifySender(
@@ -131,624 +337,334 @@ async function verifySender(
   };
   if (!email.rawDownloadUrl) {
     if (lastAttempt) return unverified;
-    throw new RawEmailUnavailableError("Resend returned no raw MIME");
+    throw new CusoEmailRetryLater("Resend returned no raw MIME yet");
   }
   let raw: Buffer;
   try {
     raw = await downloadReceivedEmailRaw(email.rawDownloadUrl);
   } catch (error) {
     if (lastAttempt) return unverified;
-    throw error;
+    throw new CusoEmailRetryLater("The raw MIME download failed", {
+      cause: error,
+    });
   }
   return verifyAlignedDkim(raw);
 }
 
-const THREAD_SELECT = {
-  id: true,
-  userId: true,
-  sokoBotId: true,
-  state: true,
-} as const;
-
-interface ThreadRoute {
-  existingThreadId: string | null;
-  sokoBotId: string | null;
-  state: "ROUTED" | "NEEDS_CHOICE";
+/**
+ * Labels the thread with the email's outcome and sends the fixed reply it
+ * earned, when today's is still free; a taken one adds `reply-capped`.
+ */
+async function dropEmail(
+  event: CusoInboundEvent,
+  drop: Drop,
+): Promise<Outcome> {
+  const claimed = drop.fixedReply
+    ? await claimFixedReply(drop.fixedReply, drop.sender, event.emailId)
+    : null;
+  const labels: CusoEmailLabel[] =
+    claimed === false ? [drop.label, "reply-capped"] : [drop.label];
+  await labelThread(event.inboxId, event.threadId, labels);
+  const fixedReply = claimed && drop.fixedReply ? drop.fixedReply : null;
+  if (fixedReply)
+    await sendRefusal({ kind: fixedReply }, inbound(event, drop.sender));
+  return { outcome: "dropped", labels, fixedReply };
 }
 
 /**
- * The member's thread this email continues, found by the signed Reply-To
- * token, then by `In-Reply-To`/`References`; null for a new thread. A thread
- * only matches its own user: the token routes, it never identifies.
+ * A refusal is a courtesy that silence may replace: Resend refusing it is
+ * logged, not retried. Resend not answering is retried like any call.
  */
-async function findThread(
-  userId: string,
-  email: ReceivedEmail,
-  headers: Record<string, string>,
-  config: CusoEmailConfig,
-) {
-  for (const address of [...email.receivedFor, ...email.to]) {
-    const threadId = threadIdFromReplyAddress(address, {
-      domain: config.replyDomain,
-      secret: config.replySecret,
-    });
-    if (!threadId) continue;
-    const thread = await prisma.cusoEmailThread.findUnique({
-      where: { id: threadId },
-      select: THREAD_SELECT,
-    });
-    if (thread?.userId === userId) return thread;
+async function sendRefusal(
+  reply: CusoFixedReply,
+  to: CusoFixedReplyInbound,
+): Promise<void> {
+  try {
+    await sendCusoFixedReply(reply, to);
+  } catch (error) {
+    if (cusoEmailFailure(error) !== "give_up") throw error;
+    recordCoreWarning(
+      {
+        operation: "cuso_email_fixed_reply",
+        cusoEmail: { emailId: to.emailId, fixedReply: reply.kind },
+      },
+      {
+        message: "Resend refused a fixed reply to an email to Cuso",
+        why: "Resend rejected the reply request",
+        fix: "None needed: the sender gets no reply this time, and silence is the safe side.",
+      },
+      {
+        failure: messageSafeErrorFields(error),
+        statusCode: getErrorStatusCode(error),
+      },
+    );
   }
-  const ids = [
-    ...messageIds(headers["in-reply-to"]),
-    ...messageIds(headers.references),
-  ];
-  if (ids.length === 0) return null;
-  const earlier = await prisma.cusoEmailMessage.findFirst({
-    where: {
-      messageIdHeader: { in: ids },
-      threadId: { not: null },
-      thread: { userId },
-    },
-    select: { threadId: true },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-  });
-  if (!earlier?.threadId) return null;
+}
+
+function inbound(
+  event: CusoInboundEvent,
+  fromAddress: string,
+): CusoFixedReplyInbound {
+  return {
+    inboxId: event.inboxId,
+    threadId: event.threadId,
+    emailId: event.emailId,
+    fromAddress,
+  };
+}
+
+function findThread(event: CusoInboundEvent): Promise<ThreadRow | null> {
   return prisma.cusoEmailThread.findUnique({
-    where: { id: earlier.threadId },
+    where: {
+      resendInboxId_resendThreadId: {
+        resendInboxId: event.inboxId,
+        resendThreadId: event.threadId,
+      },
+    },
+    select: THREAD_SELECT,
+  });
+}
+
+async function requireThread(id: string): Promise<ThreadRow> {
+  return prisma.cusoEmailThread.findUniqueOrThrow({
+    where: { id },
     select: THREAD_SELECT,
   });
 }
 
 /**
- * Where the email goes: its thread while that thread still has a Cuso the
- * member works with (or still waits for their choice), else a new thread for
- * their one Cuso, or one that asks which business (ADR 0093 decision 4).
+ * The ask this email answers, when the thread is new to Core: the send
+ * result of an ask names no thread, so the member's first reply tells Core
+ * (ADR 0094). Lists the thread once and fills in that row's thread.
  */
-function routeThread(
-  thread: Awaited<ReturnType<typeof findThread>>,
-  cusoIds: string[],
-): ThreadRoute {
-  if (thread?.state === "NEEDS_CHOICE")
-    return {
-      existingThreadId: thread.id,
-      sokoBotId: null,
-      state: "NEEDS_CHOICE",
-    };
-  if (
-    thread?.state === "ROUTED" &&
-    thread.sokoBotId &&
-    cusoIds.includes(thread.sokoBotId)
-  )
-    return {
-      existingThreadId: thread.id,
-      sokoBotId: thread.sokoBotId,
-      state: "ROUTED",
-    };
-  const [only, ...others] = cusoIds;
-  return only && others.length === 0
-    ? { existingThreadId: null, sokoBotId: only, state: "ROUTED" }
-    : { existingThreadId: null, sokoBotId: null, state: "NEEDS_CHOICE" };
-}
-
-interface Drop {
-  reason: CusoInboundDropReason;
-  fixedReply?: CusoFixedReplyKind | null;
-}
-
-/**
- * Checks an inbound email stored by the Resend webhook and records the
- * outcome on its `CusoEmailMessage` (ADR 0093): DROPPED or REFUSED with a
- * reason, AWAITING_CHOICE in a thread that asks which business, or routed
- * into its Email thread and POSTED to its Cuso's room. Never throws: an
- * attempt that fails leaves the row unsettled for the next attempt, and the
- * last attempt drops it.
- */
-export async function processCusoInboundEmail(
-  providerEmailId: string,
-  options: { lastAttempt?: boolean } = {},
-): Promise<CusoInboundOutcome> {
-  const config = cusoEmailConfig(getEnv());
-  if (!config) return { outcome: "skipped" };
-  const row = await prisma.cusoEmailMessage.findUnique({
-    where: { providerEmailId },
-    select: { id: true, status: true, threadId: true, messageIdHeader: true },
+async function threadOfAnsweredAsk(
+  event: CusoInboundEvent,
+): Promise<ThreadRow | null> {
+  const emails = await listInboxThreadEmails(event.inboxId, event.threadId);
+  const ask = await prisma.cusoEmailThread.findFirst({
+    where: {
+      resendInboxId: event.inboxId,
+      askEmailId: { in: emails.map((email) => email.id) },
+    },
+    select: { id: true },
   });
-  if (row?.status !== UNSETTLED.status) return { outcome: "skipped" };
-
-  const context = {
-    operation: "cuso_email_inbound",
-    cusoEmail: { id: row.id, providerEmailId },
-  };
-  const lastAttempt = options.lastAttempt ?? false;
+  if (!ask) return null;
   try {
-    const result =
-      row.threadId === null
-        ? await decide(row, providerEmailId, config, lastAttempt)
-        : await postRoutedEmail(
-            row.id,
-            await getReceivedEmail(providerEmailId),
-            {},
-          );
-    const log = createCoreLogger(context);
-    log.set({ cusoEmail: { id: row.id, providerEmailId, ...result.log } });
-    log.emit();
-    return result.outcome;
-  } catch (error) {
-    const fields = { failure: messageSafeErrorFields(error) };
-    // ADR 0093: the limiter fails closed. Say so on the row and in the log
-    // so a Redis outage shows instead of a silent day of retries.
-    const waitsForLimiter = error instanceof RateLimitUnavailableError;
-    if (waitsForLimiter && !lastAttempt) {
-      await prisma.cusoEmailMessage.updateMany({
-        where: { id: row.id, ...UNDECIDED },
-        data: { reason: "rate_limit_unavailable" },
-      });
-      emitCoreWarning(
-        {
-          ...context,
-          cusoEmail: { ...context.cusoEmail, reason: "rate_limit_unavailable" },
-        },
-        {
-          message: "An inbound Cuso email waits for the rate limiter",
-          why: "Redis did not answer, and inbound email fails closed without a count (ADR 0093)",
-          fix: "Check REDIS_URL and Redis health; the cuso-email-inbound cron retries it for a day.",
-        },
-        fields,
-      );
-      return { outcome: "retry" };
-    }
-    if (!lastAttempt) {
-      emitCoreWarning(
-        context,
-        {
-          message: "Could not process an inbound Cuso email",
-          why: "Reading the email from Resend, recording its outcome or posting it to Cuso's room failed",
-          fix: "The cuso-email-inbound cron retries it for a day.",
-        },
-        fields,
-      );
-      return { outcome: "retry" };
-    }
-    emitCoreError(
-      context,
-      {
-        message: "Gave up on an inbound Cuso email",
-        why: "Every attempt for a day failed to read or record the email",
-        fix: "Look up the email in Resend by providerEmailId; the sender got no answer.",
-      },
-      fields,
-    );
-    return recordDrop(
-      row.id,
-      {
-        reason: waitsForLimiter ? "rate_limit_unavailable" : "retry_exhausted",
-      },
-      {},
-      null,
-      UNSETTLED,
-    );
-  }
-}
-
-async function decide(
-  stored: { id: string; messageIdHeader: string | null },
-  providerEmailId: string,
-  config: CusoEmailConfig,
-  lastAttempt: boolean,
-): Promise<{ outcome: CusoInboundOutcome; log: Record<string, unknown> }> {
-  const messageId = stored.id;
-  const email = await getReceivedEmail(providerEmailId);
-  const headers = lowercaseKeys(email.headers);
-  const threading = {
-    inReplyTo: messageIds(headers["in-reply-to"])[0] ?? null,
-    references: messageIds(headers.references),
-    // Cuso's reply threads on this; the webhook payload may lack it.
-    ...(stored.messageIdHeader
-      ? {}
-      : {
-          messageIdHeader:
-            email.messageId ?? messageIds(headers["message-id"])[0] ?? null,
-        }),
-  };
-  const ownAddresses = new Set([
-    config.fromAddress,
-    `cuso@${config.replyDomain}`,
-  ]);
-  const guard = (from: string) =>
-    loopGuardReason({ from, subject: email.subject, headers, ownAddresses });
-  const log: Record<string, unknown> = {
-    resendVerdict: email.authentication,
-  };
-  const answering = (sender: string): CusoFixedReplyInbound => ({
-    id: messageId,
-    fromAddress: sender,
-    subject: email.subject,
-    messageIdHeader: email.messageId,
-    references: threading.references,
-  });
-  const dropped = async (
-    sender: string,
-    drop: Drop,
-    fields: Prisma.CusoEmailMessageUpdateManyMutationInput,
-  ) => {
-    const recorded = await recordDrop(
-      messageId,
-      drop,
-      { ...threading, ...fields },
-      sender,
-    );
-    if (recorded.outcome === "dropped" && recorded.fixedReply)
-      await sendFixedReply({ kind: recorded.fixedReply }, answering(sender));
-    return {
-      outcome: recorded,
-      log: {
-        ...log,
-        outcome:
-          recorded.outcome === "dropped" && recorded.fixedReply
-            ? "refused"
-            : recorded.outcome,
-        reason: drop.reason,
-      },
-    };
-  };
-
-  const headerFrom = addressOf(email.from);
-  const unverifiedGuard = guard(headerFrom);
-  if (unverifiedGuard)
-    return dropped(headerFrom, { reason: unverifiedGuard }, {});
-
-  const dkim = await verifySender(email, lastAttempt);
-  const sender = dkim.from ?? headerFrom;
-  log.dkim = { verdict: dkim.verdict, signingDomains: dkim.signingDomains };
-  const verified = { authVerdict: dkim.verdict, fromAddress: sender } as const;
-  // Resend's `from` and the signed From header can differ.
-  const verifiedGuard = sender === headerFrom ? null : guard(sender);
-  if (verifiedGuard)
-    return dropped(sender, { reason: verifiedGuard }, verified);
-
-  // Better Auth stores emails lowercased; `sender` is lowercased too.
-  const user = await prisma.user.findUnique({
-    where: { email: sender },
-    select: { id: true, emailVerified: true },
-  });
-  if (!user?.emailVerified) {
-    return dropped(
-      sender,
-      {
-        reason: user ? "unverified_sender" : "unknown_sender",
-        fixedReply: dkim.verdict === "PASS" ? "unknown_sender" : null,
-      },
-      verified,
-    );
-  }
-  const cusos = await listCusosForUser(user.id);
-  const cusoIds = cusos.map((cuso) => cuso.sokoBotId);
-  if (dkim.verdict === "FAIL") {
-    return dropped(
-      sender,
-      {
-        reason: "dkim_fail",
-        fixedReply: cusoIds.length > 0 ? "unverified_mail" : null,
-      },
-      verified,
-    );
-  }
-  if (cusoIds.length === 0) {
-    return dropped(
-      sender,
-      { reason: "not_member", fixedReply: "no_cuso" },
-      verified,
-    );
-  }
-  if (!newEmailText(email.text, email.html))
-    return dropped(sender, { reason: "empty" }, verified);
-
-  const route = routeThread(
-    await findThread(user.id, email, headers, config),
-    cusoIds,
-  );
-  const limited = await inboundRateLimitScope({
-    sender,
-    sokoBotId: route.sokoBotId,
-  });
-  if (limited === "unavailable")
-    throw new RateLimitUnavailableError("Redis cannot count inbound email");
-  if (limited)
-    return dropped(sender, { reason: `rate_limited_${limited}` }, verified);
-  if (route.existingThreadId && route.state === "NEEDS_CHOICE")
-    return chooseBusiness({
-      messageId,
-      threadId: route.existingThreadId,
-      email,
-      cusos,
-      fields: { ...threading, ...verified },
-      inbound: answering(sender),
-      log,
-    });
-
-  let threadId: string;
-  try {
-    threadId = await prisma.$transaction(async (tx) => {
-      const id =
-        route.existingThreadId ??
-        (
-          await tx.cusoEmailThread.create({
-            data: {
-              userId: user.id,
-              sokoBotId: route.sokoBotId,
-              subject: email.subject,
-              state: route.state,
-            },
-            select: { id: true },
-          })
-        ).id;
-      const { count } = await tx.cusoEmailMessage.updateMany({
-        where: { id: messageId, ...UNDECIDED },
-        data: {
-          ...threading,
-          ...verified,
-          threadId: id,
-          status:
-            route.state === "NEEDS_CHOICE" ? "AWAITING_CHOICE" : "RECEIVED",
-          reason: null,
-        },
-      });
-      // Rolls back the new thread too.
-      if (count === 0) throw new AlreadyDecidedError();
-      return id;
+    await prisma.cusoEmailThread.updateMany({
+      where: { id: ask.id, resendThreadId: null },
+      data: { resendThreadId: event.threadId },
     });
   } catch (error) {
-    if (error instanceof AlreadyDecidedError)
-      return { outcome: { outcome: "skipped" }, log: {} };
-    throw error;
+    // Another email of the thread made a row for it first.
+    if (!isPrismaUniqueViolation(error)) throw error;
   }
-  const routed = {
-    ...log,
-    threadId,
-    threadState: route.state,
-    newThread: route.existingThreadId === null,
-  };
-  if (route.state === "ROUTED")
-    return postRoutedEmail(messageId, email, routed);
-  if (route.existingThreadId === null)
-    await sendFixedReply(
-      { kind: "choose_business", threadId },
-      answering(sender),
-    );
-  return {
-    outcome: { outcome: "awaiting_choice", threadId, fixedReply: null },
-    log: { ...routed, outcome: "awaiting_choice" },
-  };
+  return findThread(event);
 }
 
-/**
- * An email in a thread that asks which business (ADR 0093 decision 4). One
- * that names a business routes the thread to that Cuso and posts the emails
- * it held, oldest first; it is never posted itself: it only chose. Any other
- * is held too, as it may be a real message, and the question goes again.
- */
-async function chooseBusiness(input: {
-  messageId: string;
-  threadId: string;
-  email: ReceivedEmail;
-  cusos: CusoListItem[];
-  fields: Prisma.CusoEmailMessageUpdateManyMutationInput;
-  inbound: CusoFixedReplyInbound;
-  log: Record<string, unknown>;
-}): Promise<{ outcome: CusoInboundOutcome; log: Record<string, unknown> }> {
-  const { messageId, threadId } = input;
-  const log = { ...input.log, threadId, threadState: "NEEDS_CHOICE" };
-  const picked = pickBusiness(
-    newEmailText(input.email.text, input.email.html),
-    businessChoices(input.cusos),
-  );
-  if (!picked) {
-    const { count } = await prisma.cusoEmailMessage.updateMany({
-      where: { id: messageId, ...UNDECIDED },
+/** A new thread's row. A race with another email of it reads that one's. */
+async function createThread(
+  event: CusoInboundEvent,
+  userId: string,
+  route: Pick<ThreadRow, "state" | "sokoBotId">,
+): Promise<ThreadRow> {
+  try {
+    return await prisma.cusoEmailThread.create({
       data: {
-        ...input.fields,
-        threadId,
-        status: "AWAITING_CHOICE",
-        reason: "choice_unclear",
+        resendInboxId: event.inboxId,
+        resendThreadId: event.threadId,
+        userId,
+        ...route,
       },
-    });
-    if (count === 0) return { outcome: { outcome: "skipped" }, log: {} };
-    await sendFixedReply({ kind: "choose_business", threadId }, input.inbound);
-    return {
-      outcome: { outcome: "awaiting_choice", threadId, fixedReply: null },
-      log: { ...log, outcome: "awaiting_choice", reason: "choice_unclear" },
-    };
-  }
-
-  try {
-    await prisma.$transaction(async (tx) => {
-      const { count } = await tx.cusoEmailMessage.updateMany({
-        where: { id: messageId, ...UNDECIDED },
-        data: {
-          ...input.fields,
-          threadId,
-          status: "DROPPED",
-          reason: "business_chosen",
-        },
-      });
-      if (count === 0) throw new AlreadyDecidedError();
-      // A thread another answer routed first keeps its Cuso.
-      await tx.cusoEmailThread.updateMany({
-        where: { id: threadId, state: "NEEDS_CHOICE" },
-        data: { state: "ROUTED", sokoBotId: picked.sokoBotId },
-      });
-      await tx.cusoEmailMessage.updateMany({
-        where: { threadId, direction: "IN", status: "AWAITING_CHOICE" },
-        data: { status: "RECEIVED", reason: null },
-      });
+      select: THREAD_SELECT,
     });
   } catch (error) {
-    if (error instanceof AlreadyDecidedError)
-      return { outcome: { outcome: "skipped" }, log: {} };
-    throw error;
-  }
-
-  // Posted here, or by the retry cron if this attempt stops: they are
-  // RECEIVED in a routed thread now.
-  const held = await prisma.cusoEmailMessage.findMany({
-    where: { threadId, direction: "IN", status: "RECEIVED" },
-    select: { id: true, providerEmailId: true },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
-  const chosen = { ...log, sokoBotId: picked.sokoBotId };
-  let result: { outcome: CusoInboundOutcome; log: Record<string, unknown> } = {
-    outcome: {
-      outcome: "dropped",
-      reason: "business_chosen",
-      fixedReply: null,
-    },
-    log: { ...chosen, outcome: "business_chosen" },
-  };
-  for (const row of held) {
-    result = await postRoutedEmail(
-      row.id,
-      await getReceivedEmail(row.providerEmailId),
-      chosen,
-    );
-  }
-  return result;
-}
-
-/**
- * Sends a fixed reply the email earned. A failure is logged, not thrown: the
- * email's outcome is already recorded, a refusal is a courtesy that silence
- * may replace, and the retry cron asks a question that never went out.
- */
-async function sendFixedReply(
-  reply: CusoFixedReply,
-  inbound: CusoFixedReplyInbound,
-): Promise<void> {
-  try {
-    await sendCusoFixedReply(reply, inbound);
-  } catch (error) {
-    emitCoreWarning(
-      {
-        operation: "cuso_email_fixed_reply",
-        cusoEmail: { id: inbound.id, fixedReply: reply.kind },
-      },
-      {
-        message: "Could not send a fixed reply to an email to Cuso",
-        why: "Resend refused it or Core could not record it",
-        fix:
-          reply.kind === "choose_business"
-            ? "The cuso-email-inbound cron asks a thread's first question again for a day."
-            : "None needed: the sender gets no reply this time, and silence is the safe side.",
-      },
-      { failure: messageSafeErrorFields(error) },
-    );
+    if (!isPrismaUniqueViolation(error)) throw error;
+    const row = await findThread(event);
+    if (!row) throw error;
+    return row;
   }
 }
 
-async function postRoutedEmail(
-  messageId: string,
+async function postEmail(
+  threadId: string,
   email: ReceivedEmail,
-  log: Record<string, unknown>,
-): Promise<{ outcome: CusoInboundOutcome; log: Record<string, unknown> }> {
-  const posted = await postCusoInboundEmail(messageId, email);
-  if (!posted) return { outcome: { outcome: "skipped" }, log: {} };
+): Promise<Outcome> {
+  const posted = await postToRoom(threadId, email);
+  if (!posted) return { outcome: "held", threadId };
+  return { outcome: "posted", threadId, chatMessageId: posted.chatMessageId };
+}
+
+/** ADR 0094: a failed post is temporary; the room message is idempotent. */
+async function postToRoom(threadId: string, email: ReceivedEmail) {
+  try {
+    return await postCusoInboundEmail(threadId, email);
+  } catch (error) {
+    throw new CusoEmailRetryLater("Posting to Cuso's room failed", {
+      cause: error,
+    });
+  }
+}
+
+/**
+ * Holds an email while its thread asks "Which business?" (ADR 0093 decision
+ * 4): Resend keeps it, and the question goes as a reply to it, at most three
+ * times a thread. If an answer routed the thread meanwhile, it posts itself.
+ */
+async function holdEmail(
+  event: CusoInboundEvent,
+  row: ThreadRow,
+  email: ReceivedEmail,
+  checked: Checked,
+  options: { firstQuestion: boolean },
+): Promise<Outcome> {
+  if (options.firstQuestion)
+    await labelThread(event.inboxId, event.threadId, ["needs-choice"]);
+  if (await claimChoiceQuestion(row.id, event.emailId)) {
+    try {
+      await sendCusoFixedReply(
+        { kind: "choose_business", userId: row.userId },
+        inbound(event, checked.sender),
+      );
+    } catch (error) {
+      if (cusoEmailFailure(error) === "give_up") throw error;
+      throw new CusoEmailRetryLater("The business question was not sent", {
+        cause: error,
+      });
+    }
+  }
+  const now = await requireThread(row.id);
+  if (now.state === "ROUTED" && now.choiceEmailId !== event.emailId)
+    return postEmail(now.id, email);
+  return { outcome: "held", threadId: row.id };
+}
+
+/**
+ * An email in a thread that asks which business. One that names a business
+ * routes the thread to that Cuso and posts the emails it held, oldest first;
+ * it is never posted itself: it only chose. Any other is held too, as it may
+ * be a real message, and the question goes again.
+ */
+async function chooseBusiness(
+  event: CusoInboundEvent,
+  config: CusoEmailConfig,
+  row: ThreadRow,
+  email: ReceivedEmail,
+  checked: Checked,
+): Promise<Outcome> {
+  const picked = pickBusiness(
+    newEmailText(email.text, email.html),
+    businessChoices(checked.cusos),
+  );
+  if (!picked)
+    return holdEmail(event, row, email, checked, { firstQuestion: false });
+  // An answer comes after a question. The thread's first email, retried
+  // after its question failed, may name a business but is a message.
+  const emails = await listInboxThreadEmails(event.inboxId, event.threadId);
+  const received = emails.find((item) => item.id === event.emailId);
+  const asked = emails.some(
+    (item) =>
+      item.direction === "outbound" &&
+      received !== undefined &&
+      item.receivedAt < received.receivedAt,
+  );
+  if (!asked)
+    return holdEmail(event, row, email, checked, { firstQuestion: true });
+  const { count } = await prisma.cusoEmailThread.updateMany({
+    where: { id: row.id, state: "NEEDS_CHOICE" },
+    data: {
+      state: "ROUTED",
+      sokoBotId: picked.sokoBotId,
+      choiceEmailId: event.emailId,
+    },
+  });
+  // Another answer routed the thread first: this one is a plain email now.
+  if (count === 0) return postEmail(row.id, email);
+  await unlabelThread(event.inboxId, event.threadId, "needs-choice");
   return {
-    outcome: { outcome: "posted", ...posted, fixedReply: null },
-    log: { ...log, ...posted, outcome: "posted" },
+    outcome: "chose",
+    threadId: row.id,
+    posted: await postHeldEmails(
+      event,
+      config,
+      await requireThread(row.id),
+      emails,
+    ),
   };
 }
 
 /**
- * Records a drop unless another attempt already settled this email (where
- * `pending` says what still counts as unsettled). An
- * email that earned a fixed reply and got today's slot is REFUSED (its
- * caller sends the reply); one whose slot was taken is DROPPED with its
- * reason marked `_reply_capped`.
+ * Posts the thread's other inbound emails that pass the checks again and
+ * were never posted, oldest first, without labels or replies. Posting is idempotent, so a retry of the
+ * choosing email runs the same list again.
  */
-async function recordDrop(
-  messageId: string,
-  drop: Drop,
-  fields: Prisma.CusoEmailMessageUncheckedUpdateManyInput,
-  sender: string | null,
-  pending: typeof UNDECIDED | typeof UNSETTLED = UNDECIDED,
-): Promise<Extract<CusoInboundOutcome, { outcome: "dropped" | "skipped" }>> {
-  const claimed =
-    drop.fixedReply && sender
-      ? await claimFixedReply(drop.fixedReply, sender)
-      : null;
-  const fixedReply = claimed ? (drop.fixedReply ?? null) : null;
-  const reason = claimed === false ? cappedReason(drop.reason) : drop.reason;
-  const { count } = await prisma.cusoEmailMessage.updateMany({
-    where: { id: messageId, ...pending },
-    data: {
-      ...fields,
-      status: fixedReply ? "REFUSED" : "DROPPED",
-      reason,
-    },
-  });
-  if (count === 0) return { outcome: "skipped" };
-  return { outcome: "dropped", reason, fixedReply };
+async function postHeldEmails(
+  event: CusoInboundEvent,
+  config: CusoEmailConfig,
+  row: ThreadRow,
+  listed?: InboxThreadEmail[],
+): Promise<number> {
+  if (!row.sokoBotId) return 0;
+  const emails = (
+    listed ?? (await listInboxThreadEmails(event.inboxId, event.threadId))
+  )
+    .filter(
+      (email) =>
+        email.direction === "inbound" && email.id !== row.choiceEmailId,
+    )
+    .map((email) => email.id);
+  // Any room: a thread routed again after its Cuso left keeps the emails
+  // that Cuso already answered where they are.
+  const posted = new Set(
+    (
+      await prisma.chatRoomMessage.findMany({
+        where: {
+          senderUserId: row.userId,
+          clientMessageId: { in: emails.map((id) => `email:${id}`) },
+        },
+        select: { clientMessageId: true },
+      })
+    ).map((message) => message.clientMessageId),
+  );
+  let count = 0;
+  for (const emailId of emails) {
+    if (posted.has(`email:${emailId}`)) continue;
+    let email: ReceivedEmail;
+    try {
+      email = await getReceivedEmail(emailId);
+    } catch (error) {
+      if (cusoEmailFailure(error) === "gone") continue;
+      throw error;
+    }
+    const checked = await checkEmail(email, config, event.lastAttempt);
+    if (
+      "label" in checked ||
+      checked.userId !== row.userId ||
+      !checked.cusos.some((cuso) => cuso.sokoBotId === row.sokoBotId) ||
+      (await inboundRateLimitScope({
+        sender: checked.sender,
+        sokoBotId: row.sokoBotId,
+        emailId,
+      }))
+    )
+      continue;
+    if (await postToRoom(row.id, email)) count += 1;
+  }
+  return count;
 }
 
-/** The reason for a drop whose fixed reply the daily cap held back. */
-function cappedReason(reason: CusoInboundDropReason): CusoInboundDropReason {
-  switch (reason) {
-    case "unknown_sender":
-    case "unverified_sender":
-    case "dkim_fail":
-    case "not_member":
-      return `${reason}_reply_capped`;
-    default:
-      return reason;
-  }
+function lowercaseKeys(
+  headers: Record<string, string>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]),
+  );
+}
+
+function header(email: ReceivedEmail, name: string): string | undefined {
+  return lowercaseKeys(email.headers)[name]?.trim() || undefined;
 }
 
 /** The bare, lowercased address of a header value such as `Name <a@b.c>`. */
 function addressOf(value: string): string {
   return parseAddress(value, "invitation")?.email ?? value.trim().toLowerCase();
-}
-
-/** Leaves the webhook's own background run time to finish first. */
-const RETRY_AFTER_MS = 2 * 60_000;
-/** ADR 0093's raw MIME retries end here; the last attempt decides. */
-const GIVE_UP_AFTER_MS = 24 * 60 * 60_000;
-const RETRY_BATCH = 25;
-
-/**
- * Runs inbound emails still unsettled after the webhook's attempt again,
- * oldest first; one older than a day gets its last attempt.
- */
-export async function retryCusoInboundEmails(input: {
-  shouldContinue: () => boolean;
-  now?: Date;
-}): Promise<Record<CusoInboundOutcome["outcome"], number>> {
-  const counts = {
-    skipped: 0,
-    retry: 0,
-    dropped: 0,
-    awaiting_choice: 0,
-    posted: 0,
-  };
-  if (!cusoEmailConfig(getEnv())) return counts;
-  const now = input.now ?? new Date();
-  const rows = await prisma.cusoEmailMessage.findMany({
-    where: {
-      direction: "IN",
-      ...UNSETTLED,
-      createdAt: { lt: new Date(now.getTime() - RETRY_AFTER_MS) },
-    },
-    select: { providerEmailId: true, createdAt: true },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    take: RETRY_BATCH,
-  });
-  for (const row of rows) {
-    if (!input.shouldContinue()) break;
-    const lastAttempt =
-      now.getTime() - row.createdAt.getTime() >= GIVE_UP_AFTER_MS;
-    const { outcome } = await processCusoInboundEmail(row.providerEmailId, {
-      lastAttempt,
-    });
-    counts[outcome] += 1;
-  }
-  return counts;
 }

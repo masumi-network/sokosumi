@@ -3,9 +3,8 @@ import { Link, Markdown, Section, Text } from "react-email";
 
 import { CMO_PRODUCT_NAME, EmailShell } from "../components/email-shell.js";
 import { createEmailTranslator } from "../i18n/translate.js";
-import { toSingleLineSubject } from "../subject-line.js";
 import { DARK_CLASS, LIGHT_PALETTE, SPACE, TEXT } from "../theme/index.js";
-import type { CusoReplyEmailProps, RenderedEmailWithText } from "../types.js";
+import type { CusoReplyEmailProps, RenderedReplyBody } from "../types.js";
 
 const SCOPE = "cusoReply";
 const PREVIEW_LENGTH = 140;
@@ -41,30 +40,19 @@ function withoutRawHtml(markdown: string): string {
   return out;
 }
 
-/** The thread's subject as a reply: `Re:` once, or a name for an empty one. */
-export function replySubject(threadSubject: string, fallback: string): string {
-  const subject = toSingleLineSubject(threadSubject);
-  if (!subject) return `Re: ${fallback}`;
-  return /^re:/i.test(subject) ? subject : `Re: ${subject}`;
-}
-
 /**
  * Cuso's answer to a member's email, as the reply in that thread. It is from
  * CMO.XYZ: nothing in it names or links Sokosumi.
  */
 export async function renderCusoReplyEmail(
   props: CusoReplyEmailProps,
-): Promise<RenderedEmailWithText> {
+): Promise<RenderedReplyBody> {
   const { locale: lang, t } = createEmailTranslator(props.locale);
   const product = CMO_PRODUCT_NAME;
   const answer =
     props.failure === undefined
       ? props.answer
       : t(`${SCOPE}.failure.${props.failure}`);
-  const subject = replySubject(
-    props.threadSubject,
-    t(`${SCOPE}.subjectFallback`),
-  );
   const footer = t(`${SCOPE}.footer`, { product });
   const preview = answer.replace(/\s+/g, " ").trim().slice(0, PREVIEW_LENGTH);
 
@@ -75,7 +63,7 @@ export async function renderCusoReplyEmail(
       lang={lang}
       preview={preview}
       showTitle={false}
-      title={subject}
+      title={t(`${SCOPE}.title`)}
     >
       {/* The answer inherits its colour, so dark mode recolours all of it. */}
       <Section
@@ -103,5 +91,5 @@ export async function renderCusoReplyEmail(
     </EmailShell>,
   );
 
-  return { subject, html, text: toPlainText(html) };
+  return { html, text: toPlainText(html) };
 }

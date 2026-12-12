@@ -507,6 +507,7 @@ function makeOverview(overrides: Record<string, unknown> = {}) {
     upgrade: null,
     routines: [],
     timeZone: "UTC",
+    emailAsks: { available: false, enabled: false },
     roomId: "77777777-7777-4777-8777-777777777777",
     subscriptionActive: true,
     viewerCanApprove: true,
@@ -885,7 +886,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     expect(toolsText).not.toContain("—");
     expect(toolsText).not.toContain("–");
     const toolNames = toolsJson.result.tools.map((tool) => tool.name);
-    expect(toolNames).toHaveLength(33);
+    expect(toolNames).toHaveLength(34);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "cuso_plans",
@@ -900,6 +901,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         "cuso_strategy_approve",
         "cuso_ads_budget",
         "cuso_channel_mode",
+        "cuso_email_asks",
         "cuso_presenter",
         "cuso_get_checkout_link",
         "cuso_connect_channel",

@@ -285,6 +285,9 @@ const mockPrisma = vi.hoisted(() => ({
       }),
     ),
   },
+  cusoEmailAskOptIn: {
+    findUnique: vi.fn(async () => trackDb(async () => null)),
+  },
   sokoBotSchedule: {
     findMany: vi.fn(async (args?: { where?: { sokoBotId?: string } }) =>
       trackDb(async () => {

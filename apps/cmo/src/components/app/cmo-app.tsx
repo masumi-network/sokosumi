@@ -205,6 +205,8 @@ export interface CmoAppActions
   startOver: () => Promise<string | null>;
   /** Moves Cuso's routines to this time zone; a refusal comes back as text. */
   setTimeZone: (timeZone: string) => Promise<string | null>;
+  /** Turns this member's asks by email on or off; a refusal comes back as text. */
+  setEmailAsks: (enabled: boolean) => Promise<string | null>;
   /** Uploads the owner's consented selfie to front talking videos. */
   setPresenter?: (photo: string) => Promise<{ error: string | null }>;
   /** Removes the owner's presenter photo so stock presenters speak again. */
@@ -405,10 +407,10 @@ export function CmoApp({
       if (wanted.current === next) show();
     });
   }, []);
-  // Another page fades in over the old one inside the main column only, so
-  // the sidebar stays live; staying on the same page changes nothing. Once a
-  // page has turned, pages arrive whole: their own entrance is for the first
-  // load only, or it plays on after the fade.
+  // Another page steps in in place of the old one, in the main column only,
+  // so the sidebar stays live; staying on the same page changes nothing. Once
+  // a page has turned, pages arrive whole: their own entrance is for the first
+  // load only, or it plays on after the turn.
   const mainRef = useRef<HTMLElement>(null);
   const turnPage = useCallback(
     (next: View, update: () => void) => {
@@ -1158,6 +1160,7 @@ export function CmoApp({
                       startOver={actions.startOver}
                       mayHire={mayHire}
                       setTimeZone={actions.setTimeZone}
+                      setEmailAsks={actions.setEmailAsks}
                       signOut={actions.signOut}
                       topUp={topUp}
                       plans={plans}

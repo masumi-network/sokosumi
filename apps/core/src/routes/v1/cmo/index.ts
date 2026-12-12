@@ -39,6 +39,7 @@ import mountApproveCmoDraftForProject from "./projects/[projectId]/drafts/[postI
 import mountDeclineCmoDraftForProject from "./projects/[projectId]/drafts/[postId]/decline/post.js";
 import mountEditCmoDraftForProject from "./projects/[projectId]/drafts/[postId]/patch.js";
 import mountReadCmoTikTokCreatorForDraft from "./projects/[projectId]/drafts/[postId]/tiktok/get.js";
+import mountSetCmoEmailAsksForProject from "./projects/[projectId]/email-asks/put.js";
 import mountGetCmoOverviewForProject from "./projects/[projectId]/get.js";
 import mountAnswerCmoMarketingStrategyQuestionForProject from "./projects/[projectId]/marketing-strategies/[strategyId]/answers/post.js";
 import mountApproveCmoMarketingStrategyForProject from "./projects/[projectId]/marketing-strategies/[strategyId]/approve/post.js";
@@ -170,6 +171,7 @@ mountOpenCmoCustomerPortalForProject(app);
 mountStartCmoOverForProject(app);
 mountCheckCmoTestCopyForProject(app);
 mountTearDownCmoTestCopyForProject(app);
+mountSetCmoEmailAsksForProject(app);
 mountSetCmoTimeZoneForProject(app);
 mountMarkCmoUpgradeSeenForProject(app);
 mountGetCmoResultsForProject(app);

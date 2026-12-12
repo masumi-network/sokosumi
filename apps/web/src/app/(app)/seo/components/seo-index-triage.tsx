@@ -46,7 +46,7 @@ export function SeoIndexNote({
   const result = useSeoResultTranslations("App.Seo.indexReview");
   const tIndex = useSeoResultTranslations("App.Seo.index");
   const state = seoIndexReviewState(assessment);
-  const google = seoIndexEvidence(assessment.evidence);
+  const google = seoIndexEvidence(assessment);
   // Google's status was read on a later day than the review: the day says the note may describe an older result.
   // Calendar days in UTC: a sync seconds after the review comes from another writer and is not a newer result.
   const older =

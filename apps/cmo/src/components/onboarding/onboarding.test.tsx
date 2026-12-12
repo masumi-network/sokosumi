@@ -222,11 +222,11 @@ describe("Site while Cuso reads", () => {
 
   it("says what happens once every section is in, before the Brand Brain lands", () => {
     const html = site(
-      reading({ work: work("research", { sectionsSaved: 16 }) }),
+      reading({ work: work("research", { sectionsSaved: 19 }) }),
     );
-    expect(html).toContain("Now I&#x27;m putting your 16 sections together");
+    expect(html).toContain("Now I&#x27;m putting your 19 sections together");
     expect(html).not.toContain("What I found so far");
-    expect(html).not.toContain("All 16 sections are in.");
+    expect(html).not.toContain("All 19 sections are in.");
     expect(html).not.toContain("ob-skeleton");
     expect(html).not.toContain("questions come when the read lands");
   });

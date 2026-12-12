@@ -11,6 +11,7 @@ import type { LabScenario } from "@/services/soko-bot-lab-scenario.service";
 import { CHAT_IDENTITY_SCENARIO } from "./eval-chat-identity";
 import {
   CMO_COMMENT_SCENARIO,
+  CMO_EMAIL_SCENARIOS,
   CMO_EVAL_CASES,
   type CmoChatSetup,
   type CmoEvalCase,
@@ -308,6 +309,9 @@ export const EVAL_CASES: readonly EvalCase[] = [
               ),
   ),
   scenarioCase(CMO_COMMENT_SCENARIO, "cmo", "Replies", "cmo-comments"),
+  ...CMO_EMAIL_SCENARIOS.map((scenario) =>
+    scenarioCase(scenario, "cmo", "Email", "cmo-weekly-review"),
+  ),
   ...[
     ...OWNER_JOURNEYS.map((journey) => ({ journey, area: "Owner bench" })),
     // Loaded from a file outside the repository when a run names one.

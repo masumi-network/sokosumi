@@ -22,6 +22,10 @@ import {
   connectionVersion,
   resolveSeoStatisticsIntegration,
 } from "./seo-connections.service";
+import {
+  derivedSearchOpportunity,
+  loadSearchDerivations,
+} from "./seo-derived-reads";
 
 function totals(data: NativeSeoMetrics, previous = false) {
   function value(key: string) {
@@ -85,8 +89,16 @@ export async function readAuditPerformanceSummaries(
       source: "search_console",
       sourceTaskId: { in: taskIds },
     },
-    select: { id: true, sourceTaskId: true, ownerId: true, payload: true },
+    select: {
+      id: true,
+      sourceTaskId: true,
+      ownerId: true,
+      source: true,
+      payload: true,
+      observedAt: true,
+    },
   });
+  const derivations = await loadSearchDerivations(observations);
   // A retry also reads each page's daily rows. A page whose read failed has no impact until then.
   const series = retry.size
     ? await prisma.projectSeoObservation.findMany({
@@ -147,6 +159,7 @@ export async function readAuditPerformanceSummaries(
       retry.delete(row.sourceTaskId);
     const requester = row.ownerId === actor.userId;
     const earlier = data.metrics.find((metric) => metric.previous)?.previous;
+    const derived = derivations.get(row.id);
     return [
       {
         taskId: row.sourceTaskId,
@@ -160,12 +173,20 @@ export async function readAuditPerformanceSummaries(
         from: data.from,
         to: data.to,
         measuredPages: data.auditMeasuredPages,
-        opportunities: searchOpportunities({
-          propertyId: data.propertyId,
-          from: data.from,
-          to: data.to,
-          rows: data.queries?.rows ?? [],
-        }).map(({ id, title, why, pageUrl, expectedEffect, evidence }) => ({
+        // An audit's sync is updated in place and keeps its last result, so only
+        // its own result counts: another audit of the same pages is another run.
+        opportunities: (derived
+          ? derived.observationId === row.id && derived.result
+            ? derived.result.opportunities.map(derivedSearchOpportunity)
+            : []
+          : // Legacy: syncs from before seo-bot derived Search Console (masumi-network/seo-bot#679). Remove when no shown sync predates it.
+            searchOpportunities({
+              propertyId: data.propertyId,
+              from: data.from,
+              to: data.to,
+              rows: data.queries?.rows ?? [],
+            })
+        ).map(({ id, title, why, pageUrl, expectedEffect, evidence }) => ({
           id,
           title,
           why,

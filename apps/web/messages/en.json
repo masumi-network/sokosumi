@@ -15588,6 +15588,7 @@
           "difficultyUnknown": "Difficulty has not been measured.",
           "competition": "Competition is too high for a recommendation.",
           "gainUnknown": "There is no click estimate for position 3.",
+          "rankUnknown": "The current position is not known, so the gain at position 3 is not known.",
           "noGain": "Reaching position 3 would add no estimated clicks.",
           "smallGain": "Position 3 would add fewer than {min, number} clicks/month.",
           "gainCondition": "Estimated gains assume the page reaches the position shown.",
@@ -17147,7 +17148,11 @@
         },
         "lastCrawl": "Last crawl:",
         "otherCanonical": "Google chose another canonical page:",
-        "unanswered": "{count, plural, one {No index status yet for # page in view.} other {No index status yet for # pages in view.}}"
+        "unanswered": "{count, plural, one {No index status yet for # page in view.} other {No index status yet for # pages in view.}}",
+        "siteAction": {
+          "urls": "{count, plural, one {# URL} other {# URLs}}",
+          "reason": "Google: {reason}"
+        }
       },
       "setup": {
         "pausedStart": "Start audit",

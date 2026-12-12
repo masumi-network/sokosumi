@@ -491,7 +491,7 @@ export async function reviewCmoPlan(
   // cmo-v21: every pillar is an industry topic resting on the research.
   const topics =
     rules.industryTopics && plan.planSent && bot?.projectId
-      ? await cmoIndustryPillarProblems(bot.projectId, strategy).catch(
+      ? await cmoIndustryPillarProblems(bot.projectId, strategy, brain).catch(
           planCheckSkipped(null, authorized.turn.id, "industry_pillars"),
         )
       : null;

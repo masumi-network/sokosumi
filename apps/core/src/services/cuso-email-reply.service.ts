@@ -3,10 +3,10 @@ import type { CusoReplyFailure } from "@sokosumi/email";
 import { withoutSokosumiLinks } from "@sokosumi/utils";
 import { z } from "zod";
 
-import { sendEmail } from "@/clients/email.client";
+import { replyInInboxThread } from "@/clients/email.client";
 import { getEnv, getWebAppBaseUrl } from "@/config/env";
 import { cusoEmailConfig } from "@/lib/cuso-email/config";
-import { replyAddress } from "@/lib/cuso-email/reply-token";
+import { claimEmailReply } from "@/lib/cuso-email/limits";
 import prisma from "@/lib/db/prisma";
 import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { runInEvalWorld } from "@/lib/evals/eval-world-context";
@@ -17,15 +17,11 @@ import { runInEvalWorld } from "@/lib/evals/eval-world-context";
  * row once the answer is published in the room; it owns retries.
  */
 
-/** A thread gets at most this many replies an hour, so no loop runs away. */
-export const CUSO_EMAIL_REPLIES_PER_HOUR = 10;
-const HOUR_MS = 3_600_000;
-/** Enough of the chain for any client to thread; RFC 5322 lets us trim it. */
-const REFERENCES_KEPT = 20;
-
 const emailMentionSchema = z.object({
   source: z.literal("email"),
   email_thread_id: z.uuid(),
+  /** The Resend email Cuso's answer replies to (ADR 0094). */
+  resend_email_id: z.string().min(1).optional(),
 });
 
 /**
@@ -78,6 +74,13 @@ function replyBody(message: { content: string; metadata: unknown }) {
   return { answer: withoutSokosumiLinks(message.content, getWebAppBaseUrl()) };
 }
 
+/**
+ * Sends Cuso's answer as a reply to the member's email in its Resend thread
+ * (ADR 0094). Resend threads it and sends it from the inbox; the delivery id
+ * is the idempotency key, so the outbox's retries send it once. Throws when
+ * Resend refuses or Redis cannot count the thread's replies: the outbox
+ * tries again.
+ */
 export async function sendCusoEmailReply(input: {
   deliveryId: string;
   threadId: string;
@@ -90,18 +93,8 @@ export async function sendCusoEmailReply(input: {
   };
 }): Promise<CusoEmailReplyOutcome> {
   const env = getEnv();
-  const config = cusoEmailConfig(env);
-  if (!config) return { status: "suppressed", reason: "CHANNEL_OFF" };
-  // Written only after Resend accepted it: this answer already went out.
-  const sent = await prisma.cusoEmailMessage.findFirst({
-    where: {
-      threadId: input.threadId,
-      direction: "OUT",
-      chatMessageId: input.answerMessageId,
-    },
-    select: { id: true },
-  });
-  if (sent) return { status: "sent" };
+  if (!cusoEmailConfig(env))
+    return { status: "suppressed", reason: "CHANNEL_OFF" };
 
   const answer = await prisma.chatRoomMessage.findUnique({
     where: { id: input.answerMessageId },
@@ -113,34 +106,19 @@ export async function sendCusoEmailReply(input: {
   const mention = input.turn.chatMentionId
     ? await prisma.chatRoomMention.findUnique({
         where: { id: input.turn.chatMentionId },
-        select: { messageId: true },
+        select: { message: { select: { metadata: true } } },
       })
     : null;
-  const inbound = mention
-    ? await prisma.cusoEmailMessage.findFirst({
-        where: {
-          threadId: input.threadId,
-          direction: "IN",
-          chatMessageId: mention.messageId,
-        },
-        select: { messageIdHeader: true, references: true, fromAddress: true },
-      })
-    : null;
+  const emailId = emailMentionSchema.safeParse(mention?.message.metadata).data
+    ?.resend_email_id;
   const thread = await prisma.cusoEmailThread.findUnique({
     where: { id: input.threadId },
-    select: { subject: true },
+    select: { resendInboxId: true, resendThreadId: true },
   });
-  if (!inbound || !thread)
+  if (!emailId || !thread?.resendThreadId)
     return { status: "suppressed", reason: "NO_INBOUND_EMAIL" };
 
-  const repliesThisHour = await prisma.cusoEmailMessage.count({
-    where: {
-      threadId: input.threadId,
-      direction: "OUT",
-      createdAt: { gte: new Date(Date.now() - HOUR_MS) },
-    },
-  });
-  if (repliesThisHour >= CUSO_EMAIL_REPLIES_PER_HOUR)
+  if (!(await claimEmailReply(input.threadId, input.deliveryId)))
     return { status: "suppressed", reason: "REPLY_CAP" };
 
   const bot = await prisma.sokoBot.findUnique({
@@ -150,67 +128,28 @@ export async function sendCusoEmailReply(input: {
   const appUrl = new URL("/chat", env.CMO_APP_BASE_URL);
   if (bot?.projectId) appUrl.searchParams.set("project", bot.projectId);
 
-  const inReplyTo = inbound.messageIdHeader;
-  const chain = [
-    ...new Set([...inbound.references, ...(inReplyTo ? [inReplyTo] : [])]),
-  ];
-  // Trimmed in the middle: clients thread on the first (the thread's root)
-  // and the last ids.
-  const references =
-    chain.length > REFERENCES_KEPT
-      ? [...chain.slice(0, 1), ...chain.slice(1 - REFERENCES_KEPT)]
-      : chain;
   const { renderCusoReplyEmail } = await import("@sokosumi/email");
   const rendered = await renderCusoReplyEmail({
     ...replyBody(answer),
     appUrl: appUrl.toString(),
-    threadSubject: thread.subject,
   });
-
+  const { resendInboxId, resendThreadId } = thread;
   const send = () =>
-    sendEmail({
-      // The sender and Reply-To are the one place the sokosumi.com domain
-      // shows until the address moves to cmo.xyz (SOKD-719); both come from env.
-      from: `Cuso <${config.fromAddress}>`,
-      to: inbound.fromAddress,
-      replyTo: replyAddress(input.threadId, {
-        domain: config.replyDomain,
-        secret: config.replySecret,
-      }),
-      subject: rendered.subject,
+    replyInInboxThread({
+      inboxId: resendInboxId,
+      threadId: resendThreadId,
+      emailId,
       html: rendered.html,
       text: rendered.text,
       headers: {
-        ...(inReplyTo ? { "In-Reply-To": inReplyTo } : {}),
-        ...(references.length ? { References: references.join(" ") } : {}),
         "Auto-Submitted": "auto-replied",
         "X-Auto-Response-Suppress": "OOF, AutoReply",
       },
-      tag: "cuso_email_reply",
       idempotencyKey: input.deliveryId,
     });
   // Delivery runs outside the turn, so an eval lane's reply is marked here.
-  const { id } = (await isEvalWorkspaceNow(prisma, input.turn.workspaceId))
-    ? await runInEvalWorld(input.turn.workspaceId, send)
-    : await send();
-
-  await prisma.cusoEmailMessage.upsert({
-    where: { providerEmailId: id },
-    create: {
-      threadId: input.threadId,
-      direction: "OUT",
-      providerEmailId: id,
-      // Resend replaces any Message-ID Core sets with its own, which the send
-      // response does not return. Replies find their thread by the signed
-      // Reply-To, or by the member's own ids in References.
-      messageIdHeader: null,
-      inReplyTo,
-      references,
-      fromAddress: config.fromAddress,
-      chatMessageId: input.answerMessageId,
-      status: "SENT",
-    },
-    update: {},
-  });
+  if (await isEvalWorkspaceNow(prisma, input.turn.workspaceId))
+    await runInEvalWorld(input.turn.workspaceId, send);
+  else await send();
   return { status: "sent" };
 }

@@ -324,7 +324,7 @@
     }
   },
   "cusoReply": {
-    "subjectFallback": "Deine Nachricht an Cuso",
+    "title": "Deine Nachricht an Cuso",
     "openInApp": "In {product} öffnen",
     "footer": "Antworte auf diese E-Mail, um mit Cuso weiterzuschreiben. {product} von Sumico, Inc.",
     "failure": {
@@ -355,6 +355,18 @@
     "inviteOnly": {
       "body": "{product} ist im Moment nur mit Einladung nutzbar. Sobald du eingeladen bist, stell mich in {product} ein, dann beantworte ich auch deine E-Mails.",
       "link": "{product} öffnen"
+    }
+  },
+  "cusoAsk": {
+    "strategy": {
+      "subject": "Deine Strategie für {business} ist fertig",
+      "body": "Ich habe deine Strategie für {business} geschrieben. Gib sie frei, dann mache ich den Monat. Nichts geht raus, bevor du freigibst. Antworte auf diese E-Mail, wenn ich etwas ändern soll.",
+      "link": "Strategie ansehen"
+    },
+    "drafts": {
+      "subject": "{count, plural, one {# Beitrag für {business} wartet} other {# Beiträge für {business} warten}} auf dein OK",
+      "body": "{count, plural, one {# Beitrag, den ich für {business} gemacht habe, wartet} other {# Beiträge, die ich für {business} gemacht habe, warten}} auf dein OK. Nichts geht raus, bevor du freigibst. Antworte auf diese E-Mail, wenn ich etwas ändern soll.",
+      "link": "Beiträge ansehen"
     }
   }
 }

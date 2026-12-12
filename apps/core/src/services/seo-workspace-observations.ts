@@ -9,6 +9,7 @@ import {
   seoOwnerWhere,
 } from "./project-seo-store";
 import { projectLegacyIndexingProvenance } from "./seo-indexing-provenance";
+import { PRIVATE_AUDIT_KINDS } from "./seo-site-search-console";
 import { loadTaskSearchPlans } from "./seo-task-search-plan";
 
 /** Native metric snapshots: the newest syncs the workspace shows. */
@@ -63,7 +64,7 @@ export async function loadSeoWorkspaceObservations(
       ? await prisma.projectSeoObservation.findMany({
           where: {
             ...where,
-            kind: { in: ["index_triage", "site_evidence", "index_inspection"] },
+            kind: { in: [...PRIVATE_AUDIT_KINDS] },
             ownerId: actor.userId,
             visibility: "PRIVATE",
             sourceTaskId: { in: taskIds },
@@ -74,7 +75,7 @@ export async function loadSeoWorkspaceObservations(
             { id: "desc" },
           ],
           distinct: ["sourceTaskId", "kind"],
-          take: SEO_WORKSPACE_EVIDENCE_LIMIT * 3,
+          take: SEO_WORKSPACE_EVIDENCE_LIMIT * 4,
         })
       : [];
   const plans: Awaited<ReturnType<typeof loadTaskSearchPlans>> =

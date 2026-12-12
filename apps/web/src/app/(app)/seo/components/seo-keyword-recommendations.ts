@@ -1,11 +1,33 @@
+import type { SeoKeywordGroup } from "./seo-keyword-rows-model";
+
 export const MEDIUM_DIFFICULTY_FROM = 30;
 
 interface KeywordSignals {
   conversion?: "high" | "medium" | "low" | null;
   difficulty: number | null;
+  rows?: SeoKeywordGroup["rows"];
+}
+
+/**
+ * The SEO bot's decision on an idea, from the idea's rows in its newest check: the opportunity row's, else the gap
+ * row's (the SEO bot makes them agree). Null when that check is from before the SEO bot sent one.
+ */
+export function seoIdeaRecommendation(group: Pick<SeoKeywordGroup, "rows">) {
+  const latest = group.rows.find((row) => row.observationId);
+  if (!latest) return null;
+  const rows = group.rows.filter(
+    (row) => row.observationId === latest.observationId && row.recommendation,
+  );
+  return (
+    (rows.find((row) => row.source === "opportunity") ?? rows[0])
+      ?.recommendation ?? null
+  );
 }
 
 export function recommendation(row: KeywordSignals) {
+  const decided = row.rows && seoIdeaRecommendation({ rows: row.rows });
+  if (decided) return decided.recommended ? "both" : null;
+  // Legacy: reports from before seo-bot recommendation (masumi-network/seo-bot#677). Remove when no shown report predates it.
   if (!row.conversion) return null;
   const easy =
     row.difficulty !== null && row.difficulty < MEDIUM_DIFFICULTY_FROM;

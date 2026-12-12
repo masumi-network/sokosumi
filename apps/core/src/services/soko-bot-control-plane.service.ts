@@ -3893,6 +3893,7 @@ export class SokoBotControlPlane {
         : {}),
       extraHints: accountQuestion ? [accountQuestionHint(accountQuestion)] : [],
       capturedPreference,
+      ...(input.chat?.viaEmail ? { viaEmail: true } : {}),
       turnMessage: input.chat?.said ?? input.chat?.classifyMessage ?? message,
       previousReply:
         previousTurn?.status === "COMPLETED" ? previousTurn.finalAnswer : null,
@@ -4065,6 +4066,7 @@ export class SokoBotControlPlane {
           version,
           clientTurnId,
           preset: input.presetRoute !== undefined,
+          presetSystemKey: input.presetRoute?.systemKey ?? null,
           background: input.background !== undefined,
           ownerChat:
             personAsked &&

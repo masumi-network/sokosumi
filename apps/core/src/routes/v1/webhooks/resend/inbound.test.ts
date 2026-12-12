@@ -4,7 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
-import { RECEIVED_EMAIL_ID, receivedEmailEvent } from "@/test/cuso-email";
+import { expectCoreLog } from "@/test/core-log";
+import {
+  CUSO_INBOX_ID,
+  inboxEmailReceivedEvent,
+  RECEIVED_EMAIL_ID,
+  RESEND_THREAD_ID,
+} from "@/test/cuso-email";
 import router from "../index";
 
 const SECRET = "whsec_aW5ib3VuZC13ZWJob29rLXRlc3Qtc2VjcmV0";
@@ -12,10 +18,9 @@ const URL = "http://localhost/v1/webhooks/resend/inbound";
 
 const m = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
-  stored: new Set<string>(),
-  createMany: vi.fn(),
-  process: vi.fn(),
-  waitUntil: vi.fn((_promise: Promise<unknown>) => {}),
+  deliveries: new Map<string, string>(),
+  redisDown: false,
+  handle: vi.fn(),
 }));
 
 vi.mock("@/config/env", async (importOriginal) => {
@@ -25,12 +30,23 @@ vi.mock("@/config/env", async (importOriginal) => {
 vi.mock("@/lib/auth", () => ({
   auth: { api: { getSession: vi.fn(), verifyApiKey: vi.fn() } },
 }));
-vi.mock("@/lib/db/prisma", () => ({
-  default: { cusoEmailMessage: { createMany: m.createMany } },
+vi.mock("@/lib/cuso-email/redis", () => ({
+  claimDelivery: vi.fn(async (id: string) => {
+    if (m.redisDown) throw new Error("Redis did not answer");
+    const state = m.deliveries.get(id);
+    if (state) return state;
+    m.deliveries.set(id, "running");
+    return "claimed";
+  }),
+  finishDelivery: vi.fn(async (id: string) => {
+    m.deliveries.set(id, "done");
+  }),
+  releaseDelivery: vi.fn(async (id: string) => {
+    m.deliveries.delete(id);
+  }),
 }));
-vi.mock("@vercel/functions", () => ({ waitUntil: m.waitUntil }));
 vi.mock("@/services/cuso-email-inbound.service", () => ({
-  processCusoInboundEmail: m.process,
+  handleCusoInboundEmail: m.handle,
 }));
 
 function signedRequest(
@@ -72,107 +88,216 @@ function app() {
 beforeEach(() => {
   m.env = {
     RESEND_INBOUND_WEBHOOK_SECRET: SECRET,
-    CUSO_EMAIL_FROM: "cuso@sokosumi.com",
-    CUSO_EMAIL_REPLY_DOMAIN: "reply.sokosumi.com",
-    CUSO_EMAIL_REPLY_SECRET: "r".repeat(32),
+    CUSO_EMAIL_FROM: "cuso@sandbox.cmo.xyz",
+    CUSO_EMAIL_INBOX_ID: CUSO_INBOX_ID,
   };
-  m.stored.clear();
-  m.createMany.mockImplementation(
-    async ({ data }: { data: { providerEmailId: string } }) => {
-      if (m.stored.has(data.providerEmailId)) return { count: 0 };
-      m.stored.add(data.providerEmailId);
-      return { count: 1 };
-    },
-  );
-  m.process.mockResolvedValue(undefined);
+  m.deliveries.clear();
+  m.redisDown = false;
+  m.handle.mockReset().mockResolvedValue("done");
 });
 
-const event = () =>
-  receivedEmailEvent({ received_for: ["cuso@reply.sokosumi.com"] });
-
 describe("POST /v1/webhooks/resend/inbound", () => {
-  it("stores the email as received and processes it after answering", async () => {
-    const response = await app().request(URL, signedRequest(event()));
+  it("handles the email before it answers", async () => {
+    const response = await app().request(
+      URL,
+      signedRequest(inboxEmailReceivedEvent()),
+    );
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ data: { received: true } });
-    expect(m.createMany).toHaveBeenCalledWith({
-      data: {
-        direction: "IN",
-        providerEmailId: RECEIVED_EMAIL_ID,
-        messageIdHeader: "<CAF=m1@mail.gmail.com>",
-        fromAddress: "ada@acme.com",
-        status: "RECEIVED",
+    expect(m.handle).toHaveBeenCalledExactlyOnceWith(
+      {
+        inboxId: CUSO_INBOX_ID,
+        threadId: RESEND_THREAD_ID,
+        emailId: RECEIVED_EMAIL_ID,
+        lastAttempt: false,
       },
-      skipDuplicates: true,
-    });
-    expect(m.waitUntil).toHaveBeenCalledTimes(1);
-    expect(m.process).toHaveBeenCalledWith(RECEIVED_EMAIL_ID);
+      expect.objectContaining({ inboxId: CUSO_INBOX_ID }),
+    );
+    expect(m.deliveries.get("msg_inbound")).toBe("done");
   });
 
-  it("keeps one row and one processing run for a repeated event", async () => {
-    await app().request(URL, signedRequest(event()));
+  it("does nothing for a retry of an event it finished", async () => {
+    await app().request(URL, signedRequest(inboxEmailReceivedEvent()));
     const repeat = await app().request(
       URL,
-      signedRequest(event(), { id: "msg_inbound_retry" }),
+      signedRequest(inboxEmailReceivedEvent()),
     );
 
     expect(repeat.status).toBe(200);
-    expect(m.stored.size).toBe(1);
-    expect(m.process).toHaveBeenCalledTimes(1);
+    expect(m.handle).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers 503 for a retry while the first delivery still runs", async () => {
+    expectCoreLog("warn", "An email to Cuso is still being handled");
+    m.deliveries.set("msg_inbound", "running");
+
+    const response = await app().request(
+      URL,
+      signedRequest(inboxEmailReceivedEvent()),
+    );
+
+    expect(response.status).toBe(503);
+    expect(m.handle).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 and lets the retry run again after a temporary failure", async () => {
+    m.handle.mockResolvedValue("retry");
+
+    const response = await app().request(
+      URL,
+      signedRequest(inboxEmailReceivedEvent()),
+    );
+
+    expect(response.status).toBe(503);
+    expect(m.deliveries.has("msg_inbound")).toBe(false);
+  });
+
+  it("answers 200 after giving up and keeps the event replayable", async () => {
+    m.handle.mockResolvedValue("gave_up");
+
+    const response = await app().request(
+      URL,
+      signedRequest(inboxEmailReceivedEvent()),
+    );
+
+    expect(response.status).toBe(200);
+    expect(m.deliveries.has("msg_inbound")).toBe(false);
+  });
+
+  it("answers 503 when Redis cannot claim the event", async () => {
+    expectCoreLog("warn", "Could not handle an email to Cuso yet");
+    m.redisDown = true;
+
+    const response = await app().request(
+      URL,
+      signedRequest(inboxEmailReceivedEvent()),
+    );
+
+    expect(response.status).toBe(503);
+    expect(m.handle).not.toHaveBeenCalled();
+  });
+
+  it("handles the last attempt without a claim when Redis cannot answer", async () => {
+    m.redisDown = true;
+
+    const response = await app().request(
+      URL,
+      signedRequest(
+        inboxEmailReceivedEvent(
+          {},
+          new Date(Date.now() - 25 * 3_600_000).toISOString(),
+        ),
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(m.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ lastAttempt: true }),
+      expect.anything(),
+    );
+  });
+
+  it("leaves the last attempt to a delivery still running", async () => {
+    m.deliveries.set("msg_inbound", "running");
+
+    const response = await app().request(
+      URL,
+      signedRequest(
+        inboxEmailReceivedEvent(
+          {},
+          new Date(Date.now() - 25 * 3_600_000).toISOString(),
+        ),
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(m.handle).not.toHaveBeenCalled();
+  });
+
+  it("marks an event over a day old as Resend's last attempt", async () => {
+    await app().request(
+      URL,
+      signedRequest(
+        inboxEmailReceivedEvent(
+          {},
+          new Date(Date.now() - 25 * 3_600_000).toISOString(),
+        ),
+      ),
+    );
+
+    expect(m.handle).toHaveBeenCalledWith(
+      expect.objectContaining({ lastAttempt: true }),
+      expect.anything(),
+    );
   });
 
   it("rejects a bad signature", async () => {
     const response = await app().request(
       URL,
-      signedRequest(event(), { secret: "whsec_d3Jvbmctc2VjcmV0" }),
+      signedRequest(inboxEmailReceivedEvent(), {
+        secret: "whsec_d3Jvbmctc2VjcmV0",
+      }),
     );
 
     expect(response.status).toBe(401);
-    expect(m.createMany).not.toHaveBeenCalled();
+    expect(m.handle).not.toHaveBeenCalled();
   });
 
   it.each([
     "RESEND_INBOUND_WEBHOOK_SECRET",
     "CUSO_EMAIL_FROM",
-    "CUSO_EMAIL_REPLY_DOMAIN",
-    "CUSO_EMAIL_REPLY_SECRET",
-  ])("answers 503 while %s is unset", async (name) => {
+    "CUSO_EMAIL_INBOX_ID",
+  ])("acknowledges and reads nothing while %s is unset", async (name) => {
     m.env[name] = undefined;
+    const logs = expectCoreLog(
+      "warn",
+      "Ignored an inbound Cuso email: Cuso email is off",
+    );
 
-    const response = await app().request(URL, signedRequest(event()));
-
-    expect(response.status).toBe(503);
-    expect(m.createMany).not.toHaveBeenCalled();
-  });
-
-  it("ignores mail Resend delivered to another deployment", async () => {
     const response = await app().request(
       URL,
-      signedRequest(
-        receivedEmailEvent({
-          received_for: ["cuso@reply-preview.sokosumi.com"],
-          to: ["cuso@sokosumi.com"],
-        }),
-      ),
+      signedRequest(inboxEmailReceivedEvent()),
+    );
+
+    // Resend disables a webhook that keeps failing (SOKOSUMI-CORE-63).
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      data: { received: false },
+    });
+    expect(m.handle).not.toHaveBeenCalled();
+    expect(JSON.stringify(logs)).not.toContain(RECEIVED_EMAIL_ID);
+  });
+
+  it("ignores another inbox, an outbound email and other events", async () => {
+    for (const [index, body] of [
+      inboxEmailReceivedEvent({ inbox_id: "another-inbox" }),
+      inboxEmailReceivedEvent({
+        email: { id: RECEIVED_EMAIL_ID, direction: "outbound" },
+      }),
+      { type: "email.received", created_at: "x", data: {} },
+    ].entries()) {
+      const response = await app().request(
+        URL,
+        signedRequest(body, { id: `msg_ignored_${index}` }),
+      );
+      expect(response.status).toBe(200);
+    }
+    expect(m.handle).not.toHaveBeenCalled();
+  });
+
+  it("answers 200 and logs an error for an event that does not parse", async () => {
+    expectCoreLog(
+      "error",
+      "Ignored an inbound Cuso email event that does not parse",
+    );
+
+    const response = await app().request(
+      URL,
+      signedRequest({ type: "inbox.email.received", data: { email_id: "" } }),
     );
 
     expect(response.status).toBe(200);
-    expect(m.createMany).not.toHaveBeenCalled();
-  });
-
-  it("ignores other event types and rejects a malformed email event", async () => {
-    const other = await app().request(
-      URL,
-      signedRequest({ type: "email.sent", created_at: "x", data: {} }),
-    );
-    const malformed = await app().request(
-      URL,
-      signedRequest({ type: "email.received", data: { email_id: "" } }),
-    );
-
-    expect(other.status).toBe(200);
-    expect(malformed.status).toBe(422);
-    expect(m.createMany).not.toHaveBeenCalled();
+    expect(m.handle).not.toHaveBeenCalled();
   });
 });
