@@ -2,7 +2,7 @@
 
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 import { overview } from "../../app/design-system/app/fixtures";
 import { CalendarPage } from "./calendar-page";
@@ -75,6 +75,47 @@ async function render(actions: DraftActions, onConnect = vi.fn()) {
   return onConnect;
 }
 
+it.each(["running", "ready"] as const)(
+  "shows approvals alongside publishing and keeps progress while making posts (%s)",
+  async (state) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const production = {
+      ...overview.production,
+      state,
+      publishing: {
+        scheduled: 0,
+        scheduledChannels: [],
+        written: 0,
+        waitingChannels: [],
+        paused: 0,
+        pausedChannels: [],
+        draftId: null,
+        needsApproval: 2,
+      },
+    };
+    await act(async () =>
+      root.render(
+        <CalendarPage
+          overview={{ ...overview, production }}
+          drafts={drafts()}
+          onAsk={async () => {}}
+          onConnect={vi.fn()}
+        />,
+      ),
+    );
+    const header = container.querySelector(".cal-head")!;
+    expect(header.textContent).toContain("2 to approve");
+    expect(header.textContent).toContain("You decide whether to publish.");
+    if (state === "running")
+      expect(header.textContent).toMatch(/\d+ ready · \d+ being made/);
+    else expect(header.textContent).not.toMatch(/\d+ ready/);
+  },
+);
+
 it("says a written post waits for its network, with the way to connect it", async () => {
   const onConnect = await render(drafts());
   // Facebook is not connected in the fixture; its post is written.
@@ -85,7 +126,7 @@ it("says a written post waits for its network, with the way to connect it", asyn
   expect(card?.textContent).not.toContain("Written");
   // One line for every network posts wait for, and one way to Channels.
   expect(container.querySelectorAll(".cal-waits")).toHaveLength(1);
-  expect(text()).toContain("1 post waits for Facebook.");
+  expect(text()).toContain("2 posts wait for Instagram and Facebook.");
   await press("Connect");
   expect(onConnect).toHaveBeenCalled();
 });

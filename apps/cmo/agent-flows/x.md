@@ -2,7 +2,7 @@
 
 **Cuso does**
 
-- About three posts a day from the month's themes; one in three with a picture. From cmo-v14: six a day at the top plan, at least one in two with a picture (Starter makes three a day, Growth four), written and scheduled on a rolling 7-day window refilled daily.
+- About two to five posts a day from the month's themes; at least one in two with a picture. From cmo-v14: five a day at the top plan, at least one in two with a picture (Starter makes two a day, Growth three), written and scheduled on a rolling 7-day window refilled daily.
 - Same-day reactions to pre-fetched verified industry news or a competitor's move: mixes self-contained community news-share alerts (`NEWS:`, `BREAKING:`) and news-plus-take posts (added directly on X with the verified source link in the first comment) plus Meme Composer graphics for industry humor.
 - Daily mentions round via Composio (`TWITTER_GET_USER_MENTIONS` -> replies up to 280 chars): answers simple mentions in the brand's voice within the 20/day guardrail and leaves leads, pricing questions, or complaints on Today.
 - Turns a post that did well into a thread, or into a LinkedIn post.

@@ -44,6 +44,7 @@ import { ChannelIcon } from "../channel-icon";
 import { LocalStamp } from "../local-day";
 import { MonthStatusLine } from "../month-progress-status";
 import { DailyAutopilotCard } from "./daily-autopilot-card";
+import { PublishingStatus } from "./publishing-status";
 import { viewIntent } from "./view-chunks";
 
 type Entry = ReturnType<typeof monthEntries>[number];
@@ -97,6 +98,7 @@ export function TodayPage({
   const needs = needsYou(overview);
   const entries = monthEntries(overview, now);
   const parkedChannels = parkedByChannel(overview);
+  const publishing = overview.production.publishing;
   const parkedNote = parkedPostsNote(overview);
   const upcomingCount = upcomingEntryIds(overview).size;
   const upcomingNote = upcomingHorizonNote(overview);
@@ -124,11 +126,15 @@ export function TodayPage({
         <p className="today-says">{todayLine(overview, needs.length)}</p>
       </header>
 
-      {month !== null || entries.length > 0 ? (
+      {publishing || month !== null || entries.length > 0 ? (
         <section className="card today-month" aria-labelledby="today-month">
           <div className="today-section-head">
             <h2 id="today-month">
-              {upcomingCount > 0 ? `Next ${horizonDays} days` : "This month"}
+              {publishing
+                ? "Upcoming social posts"
+                : upcomingCount > 0
+                  ? `Next ${horizonDays} days`
+                  : "This month"}
             </h2>
             <button
               type="button"
@@ -140,7 +146,18 @@ export function TodayPage({
             </button>
           </div>
           {planning ? <p className="month-lead muted">{planning}</p> : null}
-          {showBar ? (
+          {publishing ? (
+            <>
+              <PublishingStatus
+                status={publishing}
+                connect={() => open("channels")}
+                openDraft={setSheetId}
+              />
+              {upcomingNote ? (
+                <p className="note month-upcoming-note">{upcomingNote}</p>
+              ) : null}
+            </>
+          ) : showBar ? (
             <MonthBar
               entries={entries}
               media={media}

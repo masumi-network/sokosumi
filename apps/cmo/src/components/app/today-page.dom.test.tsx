@@ -286,7 +286,7 @@ it("shows the full live creation card inside This month and updates empty upcomi
       withoutPicture: [],
       retryAt: null,
       writerFailed: false,
-      floor: { promised: 896, made: 0 },
+      floor: { promised: 660, made: 0 },
     },
   });
   await act(async () =>
@@ -306,7 +306,7 @@ it("shows the full live creation card inside This month and updates empty upcomi
   expect(planning?.textContent).toContain(
     "Planning your month, topic by topic",
   );
-  expect(planning?.textContent).toContain("at least 196 posts");
+  expect(planning?.textContent).toContain("at least 160 posts");
   // One line says it: no stage steps and no second bar.
   expect(monthCard?.querySelector(".live-gen-stages")).toBeNull();
   expect(monthCard?.querySelector('[role="progressbar"]')).toBeNull();
@@ -723,3 +723,59 @@ it("still offers See all comments when no comments came in the last 3 days but o
   expect(container.querySelectorAll(".cmts-row")).toHaveLength(1);
   expect(container.textContent).toContain("Great walkthrough!");
 });
+
+it.each([false, true])(
+  "opens the copyable post from the publishing counts (connected X %s)",
+  async (connected) => {
+    const draft = {
+      ...cmoStrategy.calendar[0]!,
+      id: "sample",
+      date: "2026-11-10",
+      draft: "Copy this sample",
+    };
+    const plan = { ...cmoStrategy, calendar: [draft] };
+    const data = cmoOverview({
+      ...cmoStrategyVersion(new Date("2026-11-01")),
+      strategy: plan,
+      production: {
+        ...overview.production,
+        state: "ready",
+        publishing: {
+          needsApproval: 0,
+          scheduled: connected ? 2 : 0,
+          scheduledChannels: connected ? ["x"] : [],
+          written: 1,
+          waitingChannels: ["linkedin"],
+          paused: 5,
+          pausedChannels: ["instagram"],
+          draftId: draft.id,
+        },
+      },
+    });
+    await act(async () =>
+      root.render(
+        <TodayPage
+          overview={data}
+          firstName="Alice"
+          open={vi.fn()}
+          openEntry={vi.fn()}
+        />,
+      ),
+    );
+    const summary = container.querySelector(".publishing")!;
+    expect(summary.textContent).toContain(
+      connected ? "2 scheduled" : "0 scheduled",
+    );
+    expect(summary.textContent).toContain("1 written");
+    expect(summary.textContent).toContain("5 paused");
+    expect(summary.textContent).toContain("LinkedIn");
+    await act(async () =>
+      [...summary.querySelectorAll("button")]
+        .find((b) => b.textContent === "View draft")!
+        .click(),
+    );
+    expect(container.querySelector(".sheet")?.textContent).toContain(
+      "Copy this sample",
+    );
+  },
+);

@@ -1,50 +1,80 @@
 (() => {
-  // ---- 1. User-flow phase tabs (progressive enhancement with beforematch + arrow keys) ----
-  const tablist = document.querySelector("[data-flow-tablist]");
-  const tabs = Array.from(document.querySelectorAll("[data-flow-tab]"));
-  const panels = Array.from(document.querySelectorAll("[data-flow-panel]"));
+  // Accessible multi-tablist controller with arrow keys, beforematch, and URL hash sync
+  const groups = Array.from(document.querySelectorAll("[data-tab-group]"));
+  const controllers = [];
 
-  function activateFlow(flowId, { focusTab = false, scrollTab = true } = {}) {
-    if (!tabs.length || !panels.length) return;
-    const match = tabs.find((tab) => tab.dataset.flowTab === flowId) || tabs[0];
-    const activeId = match.dataset.flowTab;
+  for (const group of groups) {
+    const tabs = Array.from(group.querySelectorAll('[role="tab"][data-tab]'));
+    const panels = Array.from(
+      group.querySelectorAll('[role="tabpanel"][data-tab-panel]'),
+    );
+    if (!tabs.length || !panels.length) continue;
 
-    for (const tab of tabs) {
-      const isSelected = tab.dataset.flowTab === activeId;
-      tab.setAttribute("aria-selected", isSelected ? "true" : "false");
-      tab.setAttribute("tabindex", isSelected ? "0" : "-1");
-      if (isSelected && focusTab && typeof tab.focus === "function") {
-        tab.focus();
+    function activate(
+      tabKey,
+      { focusTab = false, scrollTab = true, updateHash = false } = {},
+    ) {
+      const match = tabs.find((tab) => tab.dataset.tab === tabKey) || tabs[0];
+      const activeKey = match.dataset.tab;
+      let activePanelId = "";
+
+      for (const tab of tabs) {
+        const isSelected = tab.dataset.tab === activeKey;
+        tab.setAttribute("aria-selected", isSelected ? "true" : "false");
+        tab.setAttribute("tabindex", isSelected ? "0" : "-1");
+        if (isSelected && focusTab && typeof tab.focus === "function") {
+          tab.focus();
+        }
+        if (
+          isSelected &&
+          scrollTab &&
+          typeof tab.scrollIntoView === "function"
+        ) {
+          try {
+            tab.scrollIntoView({
+              block: "nearest",
+              inline: "nearest",
+              container: "nearest",
+            });
+          } catch {
+            tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+          }
+        }
       }
-      if (isSelected && scrollTab && typeof tab.scrollIntoView === "function") {
+
+      for (const panel of panels) {
+        const isSelected = panel.dataset.tabPanel === activeKey;
+        if (isSelected) {
+          activePanelId = panel.id || "";
+          panel.removeAttribute("hidden");
+          panel.hidden = false;
+        } else {
+          panel.hidden = "until-found";
+          panel.setAttribute("hidden", "until-found");
+        }
+      }
+
+      if (
+        updateHash &&
+        activePanelId &&
+        typeof history !== "undefined" &&
+        typeof history.replaceState === "function"
+      ) {
         try {
-          tab.scrollIntoView({
-            block: "nearest",
-            inline: "nearest",
-            container: "nearest",
-          });
+          history.replaceState(null, "", `#${activePanelId}`);
         } catch {
-          tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+          // Ignore restricted history contexts (e.g. opaque origins)
         }
       }
     }
 
-    for (const panel of panels) {
-      const isSelected = panel.dataset.flowPanel === activeId;
-      if (isSelected) {
-        panel.removeAttribute("hidden");
-        panel.hidden = false;
-      } else {
-        panel.hidden = "until-found";
-        panel.setAttribute("hidden", "until-found");
-      }
-    }
-  }
-
-  if (tabs.length && panels.length) {
     for (const tab of tabs) {
       tab.addEventListener("click", () => {
-        activateFlow(tab.dataset.flowTab, { focusTab: false, scrollTab: true });
+        activate(tab.dataset.tab, {
+          focusTab: false,
+          scrollTab: true,
+          updateHash: true,
+        });
       });
 
       tab.addEventListener("keydown", (event) => {
@@ -58,86 +88,81 @@
         else if (event.key === "End") nextIdx = tabs.length - 1;
         if (nextIdx === null) return;
         event.preventDefault();
-        activateFlow(tabs[nextIdx].dataset.flowTab, {
+        activate(tabs[nextIdx].dataset.tab, {
           focusTab: true,
           scrollTab: true,
+          updateHash: true,
         });
       });
     }
 
-    // Sync tab selection when browser Find-in-page reveals a hidden="until-found" panel
+    // Sync active tab when browser Find-in-page reveals a hidden="until-found" panel
     for (const panel of panels) {
       panel.addEventListener("beforematch", () => {
-        activateFlow(panel.dataset.flowPanel, {
+        activate(panel.dataset.tabPanel, {
           focusTab: false,
           scrollTab: true,
+          updateHash: false,
         });
       });
     }
 
     const initialTab =
       tabs.find((t) => t.getAttribute("aria-selected") === "true") || tabs[0];
-    activateFlow(initialTab.dataset.flowTab, {
+    activate(initialTab.dataset.tab, {
       focusTab: false,
       scrollTab: false,
+      updateHash: false,
+    });
+
+    controllers.push({ tabs, panels, activate });
+  }
+
+  // Open collapsible full channel reference when navigating to #channel-reference
+  const channelDetails = document.getElementById("channel-reference-details");
+  const openChannelTriggers = Array.from(
+    document.querySelectorAll("[data-open-channel-ref]"),
+  );
+  for (const trigger of openChannelTriggers) {
+    trigger.addEventListener("click", () => {
+      if (channelDetails) channelDetails.open = true;
     });
   }
 
-  // ---- 2. Scrollspy jump nav (native scroll-target-group + IntersectionObserver fallback) ----
-  const jumpNav = document.querySelector("[data-jump-nav]");
-  const jumpLinks = jumpNav
-    ? Array.from(jumpNav.querySelectorAll('a[href^="#"]'))
-    : [];
+  // Deep-link URL hash support for both tab groups and channel reference
+  function syncFromHash() {
+    if (typeof location === "undefined" || !location.hash) return;
+    const raw = location.hash.slice(1).toLowerCase();
+    if (!raw) return;
 
-  if (jumpNav && jumpLinks.length) {
-    const supportsScrollTargetGroup =
-      typeof CSS !== "undefined" &&
-      typeof CSS.supports === "function" &&
-      CSS.supports("scroll-target-group: auto");
-
-    if (supportsScrollTargetGroup) {
-      const syncAriaCurrent = () => {
-        const current = jumpNav.querySelector("a:target-current");
-        for (const link of jumpLinks) {
-          link.setAttribute(
-            "aria-current",
-            link === current ? "true" : "false",
-          );
-        }
-      };
-      syncAriaCurrent();
-      document.addEventListener("scrollend", syncAriaCurrent);
-    } else if (typeof IntersectionObserver !== "undefined") {
-      const sections = jumpLinks
-        .map((link) => {
-          const id = (link.getAttribute("href") || "").slice(1);
-          return id ? document.getElementById(id) : null;
-        })
-        .filter(Boolean);
-
-      const setCurrent = (activeId) => {
-        for (const link of jumpLinks) {
-          const isActive = link.getAttribute("href") === `#${activeId}`;
-          link.classList.toggle("target-current", isActive);
-          link.setAttribute("aria-current", isActive ? "true" : "false");
-        }
-      };
-
-      const observer = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            if (entry.isIntersecting && entry.target.id) {
-              setCurrent(entry.target.id);
-            }
-          }
-        },
-        { rootMargin: "-25% 0px -65% 0px", threshold: 0 },
-      );
-
-      for (const section of sections) {
-        observer.observe(section);
-      }
-      if (sections[0]?.id) setCurrent(sections[0].id);
+    if (
+      channelDetails &&
+      (raw === "channel-reference" || raw === "channel-reference-details")
+    ) {
+      channelDetails.open = true;
+      return;
     }
+
+    for (const ctrl of controllers) {
+      const matchPanel = ctrl.panels.find(
+        (panel) =>
+          (panel.id && panel.id.toLowerCase() === raw) ||
+          (panel.dataset.tabPanel &&
+            panel.dataset.tabPanel.toLowerCase() === raw),
+      );
+      if (matchPanel) {
+        ctrl.activate(matchPanel.dataset.tabPanel, {
+          focusTab: false,
+          scrollTab: true,
+          updateHash: false,
+        });
+        return;
+      }
+    }
+  }
+
+  syncFromHash();
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("hashchange", syncFromHash);
   }
 })();

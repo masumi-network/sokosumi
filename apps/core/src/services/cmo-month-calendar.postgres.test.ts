@@ -16,6 +16,7 @@ import {
   type CmoMonthWriter,
   marketingStrategyPlanSchema,
 } from "@sokosumi/soko-bot";
+import { cmoMonthFloor } from "@sokosumi/utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const generateText = vi.hoisted(() => vi.fn());
@@ -109,6 +110,11 @@ function examples(): CmoCalendarEntry[] {
   })) as CmoCalendarEntry[];
 }
 
+const TEST_CHANNELS = [
+  { channel: "x", cadence: "5 a day" },
+  { channel: "linkedin", cadence: "5 a week" },
+];
+
 function plan(byCore: boolean) {
   return marketingStrategyPlanSchema.parse({
     month: tomorrow().slice(0, 7),
@@ -123,10 +129,7 @@ function plan(byCore: boolean) {
       { approach: "educational", share: 70, why: "Help with launches" },
       { approach: "promotional", share: 30, why: "The free account" },
     ],
-    channels: [
-      { channel: "x", cadence: "6 a day" },
-      { channel: "linkedin", cadence: "1 a day" },
-    ],
+    channels: TEST_CHANNELS,
     calendar: examples(),
     contentLanguage: "English",
     ...(byCore ? { monthWriter: { state: "examples", attempts: 0 } } : {}),
@@ -277,8 +280,10 @@ const production = (
     now: new Date(),
   });
 
-/** Starter on X and LinkedIn: 84 X posts and 20 LinkedIn posts. */
-const STARTER_POSTS = 84 + 20;
+/** Starter on X and LinkedIn: derived from cmoMonthFloor (56 X + 16 LinkedIn = 72). */
+const STARTER_POSTS = cmoMonthFloor(TEST_CHANNELS, "steady").total;
+/** Scale on X and LinkedIn: derived from cmoMonthFloor (140 X + 20 LinkedIn = 160). */
+const SCALE_POSTS = cmoMonthFloor(TEST_CHANNELS, "all_in").total;
 
 beforeEach(() => {
   generateText.mockReset();
@@ -883,8 +888,7 @@ describe.skipIf(!enabled)(
       expect(
         await runCmoMonthCalendar(hire.cuso, hire.versionId, "all_in"),
       ).toBe(true);
-      // Scale on X and LinkedIn: 168 X posts and 28 LinkedIn posts.
-      expect(await posts(hire.versionId)).toBe(168 + 28);
+      expect(await posts(hire.versionId)).toBe(SCALE_POSTS);
     });
 
     // Local e2e, 2026-11-25: the plan ended between production's two reads

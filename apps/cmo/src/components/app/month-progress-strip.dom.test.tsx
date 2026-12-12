@@ -181,8 +181,8 @@ it("follows the approved strategy while a newer draft waits", () => {
     approvedStrategy: {
       ...cmoStrategy,
       channels: [
-        { channel: "x", cadence: "6 a day" },
-        { channel: "linkedin", cadence: "1 a day" },
+        { channel: "x", cadence: "5 a day" },
+        { channel: "linkedin", cadence: "5 a week" },
       ],
       monthWriter: { state: "examples", attempts: 0 },
     },
@@ -191,7 +191,7 @@ it("follows the approved strategy while a newer draft waits", () => {
   render(overview);
   const strip = host.querySelector(".month-strip");
   expect(strip?.textContent).toContain("Planning your month, topic by topic");
-  expect(strip?.textContent).toContain("At least 196 posts");
+  expect(strip?.textContent).toContain("At least 160 posts");
 });
 
 it("says Scheduling, not Making visuals, when the only picture left was given up", () => {

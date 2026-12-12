@@ -116,7 +116,7 @@ describe("cmoPlanMonthSlots", () => {
       const talking = slots.filter((slot) =>
         isCmoTalkingFormat(slot.channel, slot.format),
       );
-      const shortsPerMonth = { steady: 68, active: 112, all_in: 196 }[level];
+      const shortsPerMonth = { steady: 52, active: 84, all_in: 140 }[level];
       expect(talking).toHaveLength(
         Math.floor(shortsPerMonth / CMO_TALKING_EVERY_SHORT),
       );
@@ -225,7 +225,7 @@ describe("cmoPlanMonthSlots", () => {
     const talking = slotsAt("steady").filter((slot) =>
       isCmoTalkingFormat(slot.channel, slot.format),
     );
-    expect(shorts.length + talking.length).toBe(17 * 4);
+    expect(shorts.length + talking.length).toBe(13 * 4);
     for (const short of shorts) {
       expect(short.alsoOn).toHaveLength(2);
       expect(short.alsoOn).not.toContain(short.channel);
@@ -605,9 +605,11 @@ describe("cmoMonthChunks", () => {
       expect(chunk.length).toBeLessThanOrEqual(24);
       expect(new Set(chunk.map((slot) => slot.channel)).size).toBe(1);
     }
-    // X at the top plan: 42 a week in two calls of 21.
+    // X at the top plan: 35 a week in two calls of 18 and 17.
     const x = chunks.filter((chunk) => chunk[0]?.channel === "x");
-    expect(x.map((chunk) => chunk.length)).toEqual(Array(8).fill(21));
+    expect(x.map((chunk) => chunk.length)).toEqual([
+      18, 17, 18, 17, 18, 17, 18, 17,
+    ]);
   });
 });
 
@@ -705,10 +707,10 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
     // Weekly networks still keep their full monthly quota.
     expect(
       slots.filter((slot) => cmoSlotNetworks(slot).includes("linkedin")).length,
-    ).toBe(20 + 4);
+    ).toBe(16 + 4);
     expect(
       slots.filter((slot) => cmoSlotNetworks(slot).includes("facebook")).length,
-    ).toBe(20);
+    ).toBe(16);
     // Every planned slot remains within cmoMonthAtLevel.
     const entries = asEntries(slots);
     expect(cmoMonthAtLevel(entries, "steady", START).made.size).toBe(
@@ -843,7 +845,7 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
       ],
     });
     const day = refill.filter((slot) => slot.date === START);
-    expect(day).toHaveLength(5);
+    expect(day).toHaveLength(4);
     expect(day.map((slot) => slot.time)).not.toContain("08:30");
   });
 
@@ -1009,7 +1011,7 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
   it("keeps an owner's weekly X quota within daily production caps and computes quiet-day floor shortfall", () => {
     const base = {
       ...plan({
-        channels: [{ channel: "x", cadence: "20 a week", setByOwner: true }],
+        channels: [{ channel: "x", cadence: "13 a week", setByOwner: true }],
       }),
       start: {
         working: [{ text: "No posts on Dec 8.", basis: "fact" as const }],
@@ -1022,9 +1024,9 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
     );
     const eligible = cmoMonthAtLevel(items, "steady", START);
     expect(eligible.made.size).toBe(items.length);
-    // 20/wk capped at 3/day over 6 open days in week 2 leaves a 2-post quiet shortfall.
-    expect(cmoQuietDayShortfall(base, "steady", START)).toBe(2);
-    // Default daily X (3/day on steady) with 1 quiet day has a 3-post quiet shortfall.
+    // 13/wk capped at 2/day over 6 open days in week 2 leaves a 1-post quiet shortfall.
+    expect(cmoQuietDayShortfall(base, "steady", START)).toBe(1);
+    // Default daily X (2/day on steady) with 1 quiet day has a 2-post quiet shortfall.
     expect(
       cmoQuietDayShortfall(
         {
@@ -1034,7 +1036,7 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
         "steady",
         START,
       ),
-    ).toBe(3);
+    ).toBe(2);
   });
 
   it.each([

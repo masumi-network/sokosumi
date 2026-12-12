@@ -3,7 +3,7 @@
 - Date: 2026-12-12
 - Run: `01a26941-e0ab-761f-b9f6-48abcb27ba68` (manual, completed)
 - Environment: local-chatgpt-plan (isolated local Postgres database, in-process runtime, stand-in Jev via `SOKO_BOT_PLAN_REAL_JEV=0`, `SOKO_BOT_ENABLED=true`, local blob store + enforcing outbound guard with 0 disallowed host calls)
-- Commit: uncommitted promotion changes on `feat/promote-cmo-v35-default` (base `3b104e38e3`)
+- Commit: `a3fed3b128` feat(soko-bot): promote cmo-v35 as default CMO version, PR #9508 (base `3b104e38e3`)
 - Bots: Soko Bot v42 (`openai/gpt-6-luna`), Cuso cmo-v35 (`openai/gpt-6-luna`, resolved from default `CMO_SOKO_BOT_VERSION_ID` without `--cuso-version` override; owner chat on `openai/gpt-6.2-sol`)
 - Judge: `chatgpt-plan:gpt-6.2-astra`
 - Repeats: 1
@@ -48,6 +48,7 @@ Ship the promotion of `CMO_SOKO_BOT_VERSION_ID` from `cmo-v32` to `cmo-v35`. Res
 
 ## Links
 
+- PR #9508
 - [Video architecture and costs](../../cmo-video-and-ads-architecture.md)
 - [cmo-v33 eval summary](2026-12-08-sokd-684-cuso-v33.md)
 - [cmo-v34 eval summary](2026-12-10-sokd-705-cuso-v34.md)

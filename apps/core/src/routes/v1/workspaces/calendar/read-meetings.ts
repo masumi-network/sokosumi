@@ -1,12 +1,13 @@
 import { CalendarVisibility } from "@sokosumi/database";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
+import { waitUntil } from "@vercel/functions";
 
 import { forbidden } from "@/helpers/error";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { escapeLikeText } from "@/helpers/query-params";
 import prisma from "@/lib/db/prisma";
-import { recordCoreWarning } from "@/lib/evlog";
+import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { getRedisClient } from "@/lib/redis";
 import {
   type MeetingCalendarItem,
@@ -53,10 +54,41 @@ interface CachedEvents {
   events: SokoBotCalendarEvent[];
 }
 
-const eventCache = new Map<
-  string,
-  { expiresAt: number; events: Promise<SokoBotCalendarEvent[]> }
->();
+interface CacheEntry {
+  expiresAt: number;
+  events: Promise<SokoBotCalendarEvent[]>;
+  /** Set once a background refresh of this entry has started. */
+  refreshing?: boolean;
+}
+
+const eventCache = new Map<string, CacheEntry>();
+/** Ranges kept per instance: about a month of navigation across ten calendars. */
+export const EVENT_CACHE_SIZE = 500;
+
+/** Keeps `entry`, dropping expired ones, then the oldest past the bound. */
+function rememberEvents(key: string, entry: CacheEntry) {
+  const now = Date.now();
+  for (const [cachedKey, cached] of eventCache) {
+    if (cached.expiresAt <= now) eventCache.delete(cachedKey);
+  }
+  eventCache.delete(key);
+  while (eventCache.size >= EVENT_CACHE_SIZE) {
+    eventCache.delete(eventCache.keys().next().value as string);
+  }
+  eventCache.set(key, entry);
+}
+
+/** How many ranges this instance holds (tests). */
+export function meetingsCacheSize() {
+  return eventCache.size;
+}
+
+/**
+ * A read in an entry's last two minutes refreshes it in the background, so a
+ * Calendar kept open (it re-reads on focus and on every invalidation) never
+ * waits for the provider; a miss waits for the slowest connected calendar.
+ */
+const REFRESH_AHEAD_MS = 2 * 60 * 1000;
 
 /** Forget what was read, for one connection after a write or for all. */
 export function clearMeetingsCache(connectionId?: string) {
@@ -151,6 +183,36 @@ interface CalendarConnectionSqlRow extends CalendarConnectionRow {
   ownerImage: string | null;
 }
 
+/** The provider's events, stamped before the request so the window never outlasts its answer. */
+async function fetchIntoRedis(
+  integration: ActiveIntegration,
+  from: Date,
+  to: Date,
+  redisKey: string,
+): Promise<CachedEvents> {
+  const expiresAt = Date.now() + CACHE_TTL_MS;
+  const events = await fetchCalendarEvents(integration, {
+    from,
+    to,
+    limit: EVENTS_PER_READ,
+    pages: PROVIDER_PAGES,
+  });
+  await writeCachedEventsToRedis(redisKey, { expiresAt, events });
+  return { expiresAt, events };
+}
+
+function warnCalendarUnread(connectionId: string, error: unknown) {
+  recordCoreWarning(
+    { operation: "calendar_meetings_read", connectionId },
+    {
+      message: "A connected calendar could not be read for the Calendar",
+      why: "The provider refused or did not answer the events request",
+      fix: "Reconnect the calendar in Settings if it keeps failing",
+      cause: error,
+    },
+  );
+}
+
 /** One connection's events in the range, read at most once per five minutes. */
 function cachedEvents(
   row: CalendarConnectionRow,
@@ -160,8 +222,6 @@ function cachedEvents(
   // The row's updatedAt is in the key: a write touches the row, so every
   // Core instance reads fresh, not only the one whose cache was cleared.
   const key = `${row.id}:${row.updatedAt.getTime()}:${from.toISOString()}:${to.toISOString()}`;
-  const hit = eventCache.get(key);
-  if (hit && Date.now() < hit.expiresAt) return hit.events;
   const redisKey = `${REDIS_KEY_PREFIX}${key}`;
   const integration: ActiveIntegration = {
     id: row.id,
@@ -171,43 +231,58 @@ function cachedEvents(
     connectorUserId: row.connectorUserId,
     cursor: row.cursor,
   };
+  const refreshAhead = (entry: CacheEntry) => {
+    if (entry.refreshing || entry.expiresAt - Date.now() >= REFRESH_AHEAD_MS)
+      return;
+    entry.refreshing = true;
+    const refresh = runAsBackgroundWork(async () => {
+      try {
+        // Another instance may have refreshed the shared copy already.
+        const shared = await readCachedEventsFromRedis(redisKey);
+        const fresh =
+          shared && shared.expiresAt - Date.now() >= REFRESH_AHEAD_MS
+            ? shared
+            : await fetchIntoRedis(integration, from, to, redisKey);
+        if (eventCache.get(key) === entry) {
+          rememberEvents(key, {
+            expiresAt: fresh.expiresAt,
+            events: Promise.resolve(fresh.events),
+          });
+        }
+      } catch (error) {
+        // The entry keeps serving until it expires; then a read fetches.
+        warnCalendarUnread(row.id, error);
+      }
+    });
+    if (process.env.VERCEL) waitUntil(refresh);
+  };
+  const hit = eventCache.get(key);
+  if (hit && Date.now() < hit.expiresAt) {
+    refreshAhead(hit);
+    return hit.events;
+  }
   // Provisional until we know which fetch the events come from.
-  const entry = {
+  const entry: CacheEntry = {
     expiresAt: Date.now() + CACHE_TTL_MS,
-    events: Promise.resolve([] as SokoBotCalendarEvent[]),
+    events: Promise.resolve([]),
   };
   entry.events = readCachedEventsFromRedis(redisKey)
     .then(async (shared) => {
       if (shared) {
         entry.expiresAt = shared.expiresAt;
+        refreshAhead(entry);
         return shared.events;
       }
-      // Stamped before the request, so the window never outlasts the provider's answer.
-      const expiresAt = Date.now() + CACHE_TTL_MS;
-      const fetched = await fetchCalendarEvents(integration, {
-        from,
-        to,
-        limit: EVENTS_PER_READ,
-        pages: PROVIDER_PAGES,
-      });
-      entry.expiresAt = expiresAt;
-      await writeCachedEventsToRedis(redisKey, { expiresAt, events: fetched });
-      return fetched;
+      const fetched = await fetchIntoRedis(integration, from, to, redisKey);
+      entry.expiresAt = fetched.expiresAt;
+      return fetched.events;
     })
     .catch((error: unknown) => {
       if (eventCache.get(key) === entry) eventCache.delete(key);
-      recordCoreWarning(
-        { operation: "calendar_meetings_read", connectionId: row.id },
-        {
-          message: "A connected calendar could not be read for the Calendar",
-          why: "The provider refused or did not answer the events request",
-          fix: "Reconnect the calendar in Settings if it keeps failing",
-          cause: error,
-        },
-      );
+      warnCalendarUnread(row.id, error);
       return [] as SokoBotCalendarEvent[];
     });
-  eventCache.set(key, entry);
+  rememberEvents(key, entry);
   return entry.events;
 }
 
