@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { test } from "vitest";
-import pricingPage from "../public/pricing/index.html?raw";
 import pricingSource from "../public/pricing.js?raw";
+
+const pricingPage = readFileSync(new URL("../public/pricing/index.html", import.meta.url), "utf8");
 
 test("prices individual Muse generations, including versions and slides", () => {
   assert.match(pricingPage, /1 credit per Muse image/);

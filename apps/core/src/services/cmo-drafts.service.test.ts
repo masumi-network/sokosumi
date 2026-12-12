@@ -544,6 +544,7 @@ describe("declineCmoDraft and editCmoDraft", () => {
   it("changes the words alone", async () => {
     await editCmoDraft({ ...target, text: "New words" });
     expect(mocks.updateSocialPost).toHaveBeenCalledWith({
+      cmo: true,
       projectId: "project-1",
       workspaceId: "ws-1",
       organizationId: "org-1",

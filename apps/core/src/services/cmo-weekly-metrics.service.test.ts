@@ -469,6 +469,33 @@ describe("cmo-weekly-metrics.service", () => {
     ).toBe(false);
   });
 
+  it("ignores stale clicks when ranking conversions with failed statistics", () => {
+    const rollup = computeWeeklyPerformanceRollup({
+      now: NOW,
+      posts: [
+        makePost({
+          id: "stale",
+          statsError: "Refresh failed",
+          clicks: 100,
+          signups: 1,
+          likes: 1,
+          impressions: 100,
+        }),
+        makePost({
+          id: "other",
+          clicks: 0,
+          signups: 1,
+          likes: 10,
+          impressions: 100,
+        }),
+      ],
+    });
+    expect(rollup.conversionsWithoutClicks.map((item) => item.postId)).toEqual([
+      "other",
+      "stale",
+    ]);
+  });
+
   it("keeps conversions without clicks separate and never crowns a zero-click or missing-click post", () => {
     const rollup = computeWeeklyPerformanceRollup({
       now: NOW,

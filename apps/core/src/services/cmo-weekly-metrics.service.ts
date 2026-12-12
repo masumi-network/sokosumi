@@ -861,7 +861,11 @@ export function computeWeeklyPerformanceRollup(
   const demand = allWeekPublished
     .filter((item) => item.clicks || hasConversion(item.post))
     .sort(
-      (a, b) => compareDemand(a.post, b.post) || compareHighlightsDesc(a, b),
+      (a, b) =>
+        compareDemand(
+          { ...a.post, clicks: a.clicks },
+          { ...b.post, clicks: b.clicks },
+        ) || compareHighlightsDesc(a, b),
     );
   const topWinners = demand
     .filter((item) => item.clicks)

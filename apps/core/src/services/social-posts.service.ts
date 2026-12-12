@@ -1342,26 +1342,28 @@ function normalizeThreadParts(
   });
 }
 
-function requireStoredThreadParts(
+function storedThreadChanges(
   post: SocialPostRecord,
   provider: SocialPostProvider,
+  tag: (text: string, placement: string) => string,
   subscriptionType?: string | null,
-): void {
+): Prisma.SocialPostUpdateInput["threadParts"] {
+  const update: Prisma.SocialPostThreadPartUpdateWithWhereUniqueWithoutPostInput[] =
+    [];
   requireThreadPartsAllowed(provider, post.threadParts.length);
-  for (const part of post.threadParts) {
+  for (const [index, part] of post.threadParts.entries()) {
     if (part.externalPostId) continue;
     const media = parseSocialPostMedia(part.media, part.id);
-    requireTextWithinLimit(
-      part.text,
-      provider,
-      media.length > 0,
-      subscriptionType,
-    );
+    const text = tag(part.text, `thread${index + 1}`);
+    requireTextWithinLimit(text, provider, media.length > 0, subscriptionType);
+    if (text !== part.text)
+      update.push({ where: { id: part.id }, data: { text } });
     const validation = validateSocialPostMedia(provider, media);
     if (!validation.ok) {
       throw badRequest(mediaValidationMessage(provider, validation.reason));
     }
   }
+  return update.length ? { update } : undefined;
 }
 
 function hasStartedThread(post: SocialPostRecord): boolean {
@@ -1621,6 +1623,7 @@ async function writeWithRevision(
   data: Prisma.SocialPostUncheckedUpdateManyInput,
   tx: Prisma.TransactionClient,
   expectedMarketingStrategyId?: string,
+  threadParts?: Prisma.SocialPostUpdateInput["threadParts"],
 ): Promise<SocialPostRecord> {
   const result = await tx.socialPost.updateMany({
     where: {
@@ -1637,6 +1640,16 @@ async function writeWithRevision(
       kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
     });
   }
+  if (threadParts)
+    return tx.socialPost.update({
+      where: {
+        id: input.postId,
+        projectId: input.projectId,
+        workspaceId: input.workspaceId,
+      },
+      data: { threadParts },
+      include: socialPostInclude,
+    });
   return requireScopedPost(input, tx);
 }
 
@@ -2241,8 +2254,10 @@ export async function updateSocialPost(
           subscriptionType,
         })
       : undefined;
-  if (threadParts === undefined)
-    requireStoredThreadParts(post, provider, subscriptionType);
+  const threadChanges =
+    threadParts === undefined
+      ? storedThreadChanges(post, provider, tag, subscriptionType)
+      : { deleteMany: {}, create: threadParts };
   if (
     input.sokoBotId &&
     (input.text !== undefined ||
@@ -2344,20 +2359,8 @@ export async function updateSocialPost(
     },
     tx,
     pinnedStrategyId,
+    threadChanges,
   );
-  if (threadParts !== undefined) {
-    return {
-      ...mapSocialPost(
-        await tx.socialPost.update({
-          where: { id: post.id },
-          data: { threadParts: { deleteMany: {}, create: threadParts } },
-          include: socialPostInclude,
-        }),
-      ),
-      movedQuotes,
-    };
-  }
-
   return { ...mapSocialPost(updated), movedQuotes };
 }
 
@@ -2440,13 +2443,18 @@ export async function scheduleSocialPost(
   );
   const provider = requireProvider(connection.provider);
   requirePreparedSocialPostProvider(media, provider);
-  requireStoredThreadParts(post, provider, connection.subscriptionType);
   const tag = await cmoLinkTags(
     tx,
     { ...post, scheduledAt: input.scheduledAt },
     provider,
     !post.publishedExternalId &&
       Boolean(post.marketingStrategyId || trackedPostLinks(post).length),
+  );
+  const threadChanges = storedThreadChanges(
+    post,
+    provider,
+    tag,
+    connection.subscriptionType,
   );
   let resolvedOnSchedule:
     | ReturnType<typeof resolveSocialPostTextAndPlanning>
@@ -2532,6 +2540,7 @@ export async function scheduleSocialPost(
         },
         tx,
         pinnedStrategyId,
+        threadChanges,
       ),
     ),
     movedQuotes,

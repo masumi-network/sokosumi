@@ -511,6 +511,18 @@ function planConnections(db: Prisma.TransactionClient, projectId: string) {
   });
 }
 
+async function draftLinkTagger(
+  db: Prisma.TransactionClient,
+  projectId: string,
+  entries: readonly CmoCalendarEntry[],
+) {
+  const site = entries.some((entry) => entry.draft?.includes("://"))
+    ? await cmoLinkSite(db, projectId)
+    : null;
+  return (text: string, id: string, provider: string, at: Date) =>
+    postLinkTagger(site?.siteUrl, id, provider, at, site?.offers)(text);
+}
+
 const pieceIntent = socialPostPlanningSchema.omit({
   id: true,
   title: true,
@@ -604,6 +616,9 @@ export async function carryOverMadePieces(
   const shapes = input.entries.some((entry) => entry.alsoOn?.length)
     ? await cusoPostsVideoShapes(input.projectId, tx)
     : false;
+  const tagDraft = await draftLinkTagger(tx, input.projectId, [
+    ...unchanged.values(),
+  ]);
   const moved = posts.filter((post) => {
     const planning = parseSocialPostPlanning(post.planning);
     if (!planning) return false;
@@ -664,16 +679,19 @@ export async function carryOverMadePieces(
       !sameTitle(entry.title, planning.title) ||
       !instant ||
       post.scheduledAt?.getTime() !== instant.getTime() ||
-      (!draft && entry.brief !== undefined && entry.brief !== planning.brief) ||
-      (!draft &&
-        entryDraft &&
-        clipText(
-          entryDraft,
-          post.provider,
-          boundConnection?.subscriptionType,
-        ) !== post.text)
+      (!draft && entry.brief !== undefined && entry.brief !== planning.brief)
     )
       return false;
+    if (!draft && entryDraft) {
+      const clip = (text: string) =>
+        clipText(text, post.provider, boundConnection?.subscriptionType);
+      if (
+        clip(entryDraft) !== post.text &&
+        clip(tagDraft(entryDraft, post.id, post.provider, instant)) !==
+          post.text
+      )
+        return false;
+    }
     // Production writes finished briefs to the post. Omitted fields on both
     // plans keep that work, while explicit instructions must still match it.
     const intended = withoutUndefined(pieceIntent.parse(entry));
@@ -1221,9 +1239,7 @@ export async function planMarketingStrategyPosts(
   }
   const now = new Date();
   const drafts: Prisma.SocialPostCreateManyInput[] = [];
-  const site = input.entries.some((entry) => entry.draft?.includes("://"))
-    ? await cmoLinkSite(db, version.projectId)
-    : null;
+  const tagDraft = await draftLinkTagger(db, version.projectId, input.entries);
   function trackedDraft(
     id: string,
     text: string,
@@ -1231,13 +1247,12 @@ export async function planMarketingStrategyPosts(
     entry: CmoCalendarEntry,
     subscription?: string | null,
   ) {
-    const tagged = postLinkTagger(
-      site?.siteUrl,
+    const tagged = tagDraft(
+      text,
       id,
       provider,
       plannedAt(entry, timeZone) ?? now,
-      site?.offers,
-    )(text);
+    );
     const clipped = clipText(tagged, provider, subscription);
     if (tagged !== text && clipped !== tagged)
       throw unprocessableEntity("Shorten the post to fit its tracked link.");
@@ -1981,23 +1996,24 @@ export async function planMarketingStrategyPosts(
       ) {
         continue;
       }
-      const id = randomUUID();
+      const id = entryDraft ? randomUUID() : undefined;
       drafts.push({
-        id,
+        ...(id ? { id } : {}),
         projectId: version.projectId,
         workspaceId: input.workspaceId,
         marketingStrategyId: version.id,
         provider,
         socialConnectionId: connection?.id ?? null,
-        text: entryDraft
-          ? trackedDraft(
-              id,
-              entryDraft,
-              provider,
-              entry,
-              connection?.subscriptionType,
-            )
-          : placeholderText(entry, provider),
+        text:
+          entryDraft && id
+            ? trackedDraft(
+                id,
+                entryDraft,
+                provider,
+                entry,
+                connection?.subscriptionType,
+              )
+            : placeholderText(entry, provider),
         status: "DRAFT",
         scheduledAt: plannedAt(entry, timeZone),
         timezone: timeZone,

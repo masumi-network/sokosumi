@@ -783,15 +783,28 @@ function PostPreview({
           <div className="post-text txt">{entry.firstComment}</div>
         </section>
       ) : null}
-      {entry.trackedLinks?.map((link, index) => (
-        <div key={link.utmContent} className="post-foot">
-          <span className="note">
-            {placementLabel(link.placement, channel)} · Link {index + 1}
-          </span>
-          <span className="sp" />
-          <CopyButton text={link.url} label="Copy tracked link" />
-        </div>
-      ))}
+      {entry.trackedLinks?.map((link, index) => {
+        const placement = placementLabel(link.placement, channel);
+        return (
+          <div key={link.utmContent} className="stack-sm">
+            <div className="post-foot">
+              <span className="note">
+                {placement} · Link {index + 1}
+              </span>
+              <span className="sp" />
+              <CopyButton
+                key={link.url}
+                text={link.url}
+                label="Copy tracked link"
+                detail={`${index + 1} for ${placement}`}
+              />
+            </div>
+            {link.placement === "bio" ? (
+              <div className="post-text note">{link.url}</div>
+            ) : null}
+          </div>
+        );
+      })}
       {onRegenerateVisual && supportsRegenNote && regenNoteOpen && !editing ? (
         <form
           className="sheet-change"

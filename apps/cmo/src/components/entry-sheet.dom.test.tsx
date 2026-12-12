@@ -61,6 +61,33 @@ function setNativeTextareaValue(textarea: HTMLTextAreaElement, value: string) {
 }
 
 describe("EntrySheet PostPreview", () => {
+  it("names each tracked placement and keeps a selectable bio URL for manual copying", async () => {
+    const url = "https://example.org/?utm_content=post_cal-1_bio_1";
+    const trackedLinks = ["body", "body", "bio"].map((placement, i) => ({
+      placement,
+      utmContent: `tag_${i}`,
+      url: placement === "bio" ? url : `https://example.org/${i}`,
+    }));
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={{ ...baseEntry, channel: "instagram", trackedLinks }}
+          overview={cmoOverview()}
+          onClose={() => {}}
+        />,
+      );
+    });
+    const names = Array.from(host.querySelectorAll("button"))
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent)
+      .filter((name) => name?.startsWith("Copy tracked link"));
+    expect(names).toEqual([
+      "Copy tracked link 1 for Post",
+      "Copy tracked link 2 for Post",
+      "Copy tracked link 3 for Profile link",
+    ]);
+    expect(host.querySelector(".post-text.note")?.textContent).toBe(url);
+  });
+
   it("keeps the video element mounted when saving edited post copy", async () => {
     const overview = cmoOverview();
     function Harness() {
