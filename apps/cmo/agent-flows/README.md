@@ -1,5 +1,10 @@
 # Cuso's own flows
 
+| Writing check                         | State (2026-12-12)                                                   |
+| ------------------------------------- | -------------------------------------------------------------------- |
+| [Monthly drafts](making-the-month.md) | The writer sends clear pillar swaps back for revision before review. |
+| [Single X posts](x.md)                | The writer and editor check a limit of 255 weighted characters.      |
+
 What Cuso does without being asked, per channel, and what the owner should see come out of it. Rough steps, not a script. With [user flows](../user-flows/README.md) they are the spec for CMO's daily flow tests.
 
 | Flow                                            | Channel                           | State (2026-12-12)                                                                                                                                                                                                                                                                                                  |

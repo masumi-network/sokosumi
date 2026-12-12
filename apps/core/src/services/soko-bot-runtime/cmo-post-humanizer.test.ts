@@ -75,6 +75,32 @@ describe("cmo-post-humanizer", () => {
     expect(cmoHumanizerVoiceForChannel("youtube")).toBe("casual");
   });
 
+  it("preserves a concise X original if the edit consumes the link reserve", async () => {
+    const original = piece();
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: original.id,
+            draft: "界".repeat(128),
+            script: null,
+            selfAudit: "edited",
+          },
+        ],
+      },
+    });
+    const result = await humanizeCmoWrittenPieces({
+      pieces: [original],
+      contexts: [ctx({ channel: "X" })],
+      businessName: "Studio",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+    expect(result.pieces[0]?.draft).toBe(original.draft);
+    expect(result.humanizedCount).toBe(0);
+  });
+
   it("rewrites drafts and scripts cleanly while preserving metadata and invoking onCall", async () => {
     const generate = vi.fn().mockResolvedValue({
       output: {

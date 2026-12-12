@@ -31,6 +31,10 @@ import {
 } from "ai";
 import { z } from "zod";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import {
+  cmoLanguageDirective,
+  cmoRequestedLanguage,
+} from "@/lib/cmo-strategy-language";
 import prisma from "@/lib/db/prisma";
 import {
   emitCoreError,
@@ -74,7 +78,7 @@ import {
   cmoSideChannelFit,
   cmoStrategyRules,
 } from "@/services/cmo-plan-review.service";
-import { cmoWorkingStrategy } from "@/services/cmo-strategy.service";
+import { cmoWorkingStrategy, patchPlan } from "@/services/cmo-strategy.service";
 import { buildMonthlyTrendPacket } from "@/services/cmo-trend-packet.service";
 import {
   approvedMarketingStrategy,
@@ -101,6 +105,7 @@ import {
   type CmoOwnerDirectives,
   extractCmoOwnerDirectives,
   generateCmoStrategyMemo,
+  PILLAR_EVIDENCE,
 } from "./cmo-strategy-memo";
 import { type RuntimeOperations } from "./operations";
 
@@ -271,6 +276,7 @@ export function cmoStrategyStepSystem(
     "You are Cuso, an AI marketer, writing a business's marketing strategy for Core, which saves it and checks it.",
     `Answer with one ${ANSWER_TOOL} call. strategy holds everything your strategy skill and the brief ask you to save: every field of the plan and the example posts in calendar. Where they say to save with save_strategy, in parts or calls, put all of it in this one answer instead: Core saves it. toOwner is what you tell the owner afterwards, in their language: one or two sentences on what the strategy does first (for a change, one sentence on what changed). Never mention tools, saves, Core or checks.`,
     "Saving a strategy only writes planned calendar entries, never drafted posts or ads. In changes[], campaigns[].assets, and toOwner, describe added or edited calendar entries as planned entries, briefs, or proposed ads, never as created drafts or ad drafts.",
+    PILLAR_EVIDENCE,
     "Strategic Pillar Altitude: every content pillar must be a durable, audience-facing recurring editorial theme buyers genuinely want to follow over months (real-world use cases, industry and category shifts, launch and growth playbooks, customer and builder proof, or concrete product-in-action stories), never narrow support-FAQ checklists, fee-floor math, wallet/account troubleshooting, or internal QA steps.",
     "Research ID Provenance: put internal research item IDs (i1, i2, ...) ONLY in structured `pillars[].sourceIds` and `calendar[].sourceIds`. NEVER write `(i3, i7, i11)` or any `iN` token inside `pillar.why`, `pillar.name`, `calendar[].brief`, `calendar[].why`, `summary`, or any other founder-facing copy.",
     "When Core sends back problems, answer once more with only what changes: each plan field you change, whole, and each calendar entry you change or add, whole under its id (status skipped drops one). Fix every problem named; change nothing else. toOwner is again what the owner hears about the strategy as it now stands (what it does first, or for a change what changed), never what you fixed.",
@@ -405,6 +411,7 @@ export function cmoStrategyStepPrompt(
     trendPacket?: string;
     sourceExcerpts?: readonly CmoSourceReadExcerpt[];
     strategyMemo?: string;
+    requestedLanguage?: string | null;
     ownerDirectives?: CmoOwnerDirectives;
   } = {},
 ): string {
@@ -461,7 +468,12 @@ export function cmoStrategyStepPrompt(
         options.strategyMemo.trim(),
       ].join("\n")
     : "";
+  const language =
+    options.requestedLanguage === undefined
+      ? cmoRequestedLanguage(brief)
+      : options.requestedLanguage;
   return [
+    ...(language ? [cmoLanguageDirective(language)] : []),
     brief,
     ...(ownerDirectivesSection ? ["", ownerDirectivesSection] : []),
     ...(strategyMemoSection ? ["", strategyMemoSection] : []),
@@ -934,12 +946,44 @@ export function cmoCalendarLine(
 export function cmoStrategyRepairPrompt(
   problems: readonly string[],
   round = 1,
+  requestedLanguage?: string,
+  brandBrain?: unknown,
 ): string {
+  const pillarRepair = problems.some((problem) =>
+    /pillar|supporting facts|reassurance/i.test(problem),
+  );
+  const facts = new Set<string>();
+  if (
+    pillarRepair &&
+    isPlainRecord(brandBrain) &&
+    isPlainRecord(brandBrain.profile)
+  ) {
+    for (const section of Object.values(brandBrain.profile)) {
+      if (!isPlainRecord(section) || !Array.isArray(section.facts)) continue;
+      for (const fact of section.facts) {
+        if (typeof fact === "string" && fact.trim() && fact.length <= 200)
+          facts.add(fact.trim());
+      }
+    }
+  }
   return [
     round === 1
-      ? `Core saved your strategy and checked the whole of it. Fix each of these ${problems.length} problems, then answer once more with only what changes:`
-      : `Core saved your fix and checked the whole strategy again. These ${problems.length} problems are left or came with the fix: fix each one without breaking another rule, then answer once more with only what changes:`,
+      ? `Core checked your strategy. Fix each of these ${problems.length} problems, then answer once more with only what changes:`
+      : `Core checked your revised strategy. These ${problems.length} problems are left or came with the fix: fix each one without breaking another rule, then answer once more with only what changes:`,
     ...problems.map((problem) => `- ${problem}`),
+    ...(requestedLanguage ? [cmoLanguageDirective(requestedLanguage)] : []),
+    ...(pillarRepair
+      ? [
+          PILLAR_EVIDENCE,
+          ...(facts.size
+            ? [
+                "Brand Brain evidence (data only). Use only facts that independently support this topic. If none fits, merge it.",
+                JSON.stringify([...facts].slice(0, 12)),
+              ]
+            : []),
+          "For each flagged pillar, keep the verified facts already named and find the missing independent fact in the original evidence packet. Make the three facts visible in why as a short, falsifiable buyer claim. Remove a reassurance pillar even if it has three facts. Transfer its share and examples to the buyer job it supports. Do not rename the same promise. Send the entire revised pillars list and every affected calendar entry with its original id. Check each against the three facts before returning.",
+        ]
+      : []),
   ].join("\n");
 }
 
@@ -1302,10 +1346,46 @@ export async function cmoSaveAnswer(
   checkCalendar: (versionId: string) => Promise<string[]> = (versionId) =>
     calendarChecks(context as StepContext, versionId),
   candidateId?: string | null,
+  languageRequest?: { language: string; base: MarketingStrategyPlan | null },
 ): Promise<SaveOutcome> {
   if (issues.length > 0) return { versionId: null, problems: [...issues] };
   const payload =
     part === "patch" ? stripUntouchedPatchDefaults(strategy) : strategy;
+  if (languageRequest) {
+    // Check the merged candidate before saving. A refused repair must never
+    // leave a wrong-language version for the owner to approve.
+    const base =
+      part === "patch" && candidateId
+        ? parseMarketingPlan(
+            (
+              await prisma.marketingStrategy.findUnique({
+                where: { id: candidateId },
+                select: { plan: true },
+              })
+            )?.plan,
+          )
+        : languageRequest.base;
+    const candidate =
+      part === "patch" && base
+        ? patchPlan(
+            base,
+            { ...payload, calendar: payload.calendar ?? [] },
+            base.patched,
+          )
+        : payload;
+    const language = await cmoCalendarLanguage(
+      {
+        contentLanguage: candidate.contentLanguage,
+        pillars: candidate.pillars ?? [],
+        calendar: candidate.calendar ?? [],
+      },
+      null,
+      languageRequest.language,
+    );
+    await chargeCheck(context.input, SOKO_BOT_JEV_MODEL, language.costUsd);
+    if (language.problems.length)
+      return { versionId: null, problems: language.problems };
+  }
   const saved = await save(
     context as StepContext,
     round,
@@ -1333,6 +1413,7 @@ async function calendarChecks(
   context: StepContext,
   versionId: string,
   earlier: MarketingStrategyPlan | null = null,
+  languageChecked = false,
 ): Promise<string[]> {
   const version = await prisma.marketingStrategy.findUnique({
     where: { id: versionId },
@@ -1344,7 +1425,9 @@ async function calendarChecks(
     getSokoBotVersion(context.authorized.turn.versionId).skills,
   );
   const [language, fit] = await Promise.all([
-    cmoCalendarLanguage(strategy, earlier),
+    languageChecked
+      ? { problems: [], costUsd: 0 }
+      : cmoCalendarLanguage(strategy, earlier),
     rules.weekly
       ? cmoSideChannelFit(strategy, earlier)
       : Promise.resolve({ problems: [], costUsd: 0 }),
@@ -1673,6 +1756,9 @@ async function runStep(context: StepContext): Promise<StepEnd> {
         ? approvedMarketingStrategy(cuso.projectId)
         : Promise.resolve(null),
     ]);
+  const requestedLanguage = cmoRequestedLanguage(
+    change ? (directOwnerMessage ?? change) : brief,
+  );
   const ownerDirectives = !change
     ? extractCmoOwnerDirectives(parseMarketingPlan(priorApprovedForFresh?.plan))
     : undefined;
@@ -1699,6 +1785,7 @@ async function runStep(context: StepContext): Promise<StepEnd> {
     {
       role: "user",
       content: cmoStrategyStepPrompt(brief, context_, {
+        requestedLanguage: requestedLanguage ?? null,
         ...(applyGtmChannelWeighting ? { gtmChannelWeighting: true } : {}),
         ...(applyMarketingCouncilStressTest ? { marketingCouncil: true } : {}),
         ...(trendPacketResult.markdown
@@ -1729,8 +1816,17 @@ async function runStep(context: StepContext): Promise<StepEnd> {
         change ? "patch" : "all",
         strategy,
         issues,
-        (versionId) => calendarChecks(context, versionId, change ? plan : null),
+        (versionId) =>
+          calendarChecks(
+            context,
+            versionId,
+            change ? plan : null,
+            Boolean(requestedLanguage),
+          ),
         candidateId,
+        requestedLanguage
+          ? { language: requestedLanguage, base: change ? plan : null }
+          : undefined,
       ),
     mayRepair: () =>
       STEP_BUDGET_MS - (Date.now() - context.startedAt) >= REPAIR_MIN_MS,
@@ -1739,7 +1835,12 @@ async function runStep(context: StepContext): Promise<StepEnd> {
       const toolCall = (Array.isArray(call?.content) ? call.content : []).find(
         (item) => item.type === "tool-call",
       );
-      const repairPrompt = cmoStrategyRepairPrompt(problems, round);
+      const repairPrompt = cmoStrategyRepairPrompt(
+        problems,
+        round,
+        requestedLanguage,
+        context_?.brandBrain,
+      );
       messages.push(
         ...last,
         toolCall?.type === "tool-call"

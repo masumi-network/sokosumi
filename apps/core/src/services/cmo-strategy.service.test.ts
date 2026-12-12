@@ -1265,6 +1265,19 @@ describe("the plan starts when the research ends", () => {
 });
 
 describe("saving versions", () => {
+  it("also blocks a direct save that contradicts the brief after the writer falls back", async () => {
+    cusoFind.mockResolvedValue(HIRE);
+    seedStrategy({ ...strategy, contentLanguage: "German" });
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: "bot-1" },
+        { summary: "A new headline." },
+        { turnId: "turn-1", requestedLanguage: "English" },
+      ),
+    ).rejects.toThrow("set contentLanguage to English");
+    expect(strategyRows).toHaveLength(1);
+  });
+
   it("adds a version per turn and completes it with the turn's later saves", async () => {
     cusoFind.mockResolvedValue(HIRE);
     const running = seedStrategy(strategy, {

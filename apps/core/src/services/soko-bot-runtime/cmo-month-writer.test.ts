@@ -95,7 +95,8 @@ vi.mock("@/services/reference-library.service", async (original) => ({
   findStyleReferences: m.findStyleReferences,
   referenceLibraryAvailable: () => m.styles.on,
 }));
-vi.mock("@/services/cmo-plan-review.service", () => ({
+vi.mock("@/services/cmo-plan-review.service", async (original) => ({
+  ...(await original<typeof import("@/services/cmo-plan-review.service")>()),
   cmoDraftProblems: m.draftProblems,
 }));
 vi.mock("./cmo", () => ({
@@ -1679,7 +1680,87 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     ]);
   });
 
-  it("pre-validates over-length X drafts against account limits and honors existing post.firstComment on offer pieces", async () => {
+  it("returns a sibling pillar's copy to the writer with the original proof before any post write", async () => {
+    const checkout = piece("checkout", {
+      channel: "linkedin",
+      pillar: "Checkout reliability",
+      title: "Test card retries",
+      claim: "Card retries restore interrupted payments",
+      angle: "contrarian",
+      brief: "Show a payment retry.",
+    });
+    const other = piece("other", {
+      channel: "linkedin",
+      pillar: "Warehouse safety",
+      title: "Safe forklift inspections",
+      claim: "Check forklift brakes before each shift",
+    });
+    const calendar = [checkout, other];
+    const plan = {
+      ...month,
+      calendar,
+      pillars: [
+        { name: checkout.pillar, share: 50 },
+        { name: other.pillar, share: 50 },
+      ],
+    };
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: plan,
+        pending: calendar,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: plan,
+        pending: [],
+        failedMedia: new Set(),
+      });
+    const drift =
+      "Are the forklift brakes working? Check them before each shift.";
+    const correct =
+      "A dropped signal interrupted the payment. Our card retries restored it.";
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("checkout", { draft: drift }),
+            written("other", {
+              draft: "Inspect the forklift brakes before the shift.",
+            }),
+          ],
+        },
+        usage,
+      })
+      .mockResolvedValueOnce({
+        output: { pieces: [written("checkout", { draft: correct })] },
+        usage,
+      });
+    const rt = runtime();
+    const result = await writeCmoMonthPieces(writerRuntime(rt), input, v17);
+    expect(result.refused).toEqual([]);
+    const prompts = m.generateText.mock.calls.map(([call]) =>
+      String(call.prompt),
+    );
+    expect(prompts).toHaveLength(2);
+    for (const prompt of prompts) {
+      expect(prompt).toContain('Assigned pillar: "Checkout reliability"');
+      expect(prompt).toContain(
+        "Proof anchor: Card retries restore interrupted payments",
+      );
+      expect(prompt).toContain("contrarian");
+    }
+    expect(prompts[0]).toContain('Assigned pillar: "Warehouse safety"');
+    expect(prompts[1]).toContain("off pillar");
+    const saved = rt.executeTool.mock.calls.flatMap(([call]) =>
+      call.capability === "update_social_post" ? [call.input.text] : [],
+    );
+    expect(saved).toEqual([
+      "Inspect the forklift brakes before the shift.",
+      correct,
+    ]);
+  });
+
+  it("holds standard and Premium X singles to 255 weighted characters and preserves existing offer replies", async () => {
     const overLongX = piece("p-long-x", {
       channel: "x",
       claim: "Studio runs with zero monthly fee",
@@ -1695,8 +1776,8 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
       approach: "promotional",
       claim: "Studio starts free",
     });
-    const longDraft = "Studio keeps every workflow clear. ".repeat(10).trim();
-    expect(longDraft.length).toBeGreaterThan(280);
+    const longDraft = "界".repeat(156);
+    expect(longDraft.length).toBe(156);
 
     m.getSocialPost.mockImplementation(
       async ({ postId }: { postId: string }) => {
@@ -1742,7 +1823,7 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
               draft: longDraft,
               firstComment: "https://nmkr.io/studio",
             }),
-            written("p-premium-x", { draft: longDraft }),
+            written("p-premium-x", { draft: "A".repeat(256) }),
             // Offer piece omits firstComment in output, satisfied by existing post.firstComment.
             written("p-existing-comment", {
               draft: "Studio starts free with zero monthly fee.",
@@ -1755,6 +1836,7 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
       .mockResolvedValueOnce({
         output: {
           pieces: [
+            written("p-premium-x", { draft: "A".repeat(255) }),
             written("p-long-x", {
               draft: "Start a Studio project without a monthly subscription.",
               firstComment: "https://nmkr.io/studio",
@@ -1773,15 +1855,20 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     );
     expect(prompts).toHaveLength(2);
     expect(prompts[1]).toMatch(/p-long-x .*at most 280 characters/);
-    expect(prompts[1]).not.toContain("p-premium-x");
+    expect(prompts[0]).toContain("255");
+    expect(prompts[1]).toContain("312/280");
+    expect(prompts[1]).toContain("32 over");
+    expect(prompts[1]).toContain("cut at least 57");
+    expect(prompts[1]).toContain("concrete fact");
+    expect(prompts[1]).toMatch(/p-premium-x .*256.*cut at least 1/);
     expect(prompts[1]).not.toContain("p-existing-comment");
     const postCalls = rt.executeTool.mock.calls
       .map(([call]) => call)
       .filter((call) => call.capability === "update_social_post");
     // Over-length p-long-x never called update_social_post before repair.
     expect(postCalls.map((call) => call.input.postId)).toEqual([
-      "p-premium-x",
       "p-existing-comment",
+      "p-premium-x",
       "p-long-x",
     ]);
   });

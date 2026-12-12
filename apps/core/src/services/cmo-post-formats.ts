@@ -5,6 +5,9 @@ import {
   seedTokens,
 } from "@/services/cmo-month-slots";
 
+export const X_SINGLE_POST_TARGET = 255;
+export const X_SINGLE_POST_GUIDE = `X single post: at most ${X_SINGLE_POST_TARGET} weighted characters including tags. Leave room for a link. Keep the concrete fact and cut the setup first.`;
+
 export type CmoPostFormatChannel =
   | "x"
   | "linkedin"
@@ -2363,6 +2366,7 @@ export function formatBlueprintDirective(
       "Educational purity: standalone audience/industry insight with ZERO brand, product, pricing, or waitlist pitch.",
     );
   }
+  if (isX) parts.push(X_SINGLE_POST_GUIDE);
   if (isX && options?.hasOfferLink) {
     parts.push(
       'X link phrasing: say "link in the reply" or "reply below", NEVER "first comment".',

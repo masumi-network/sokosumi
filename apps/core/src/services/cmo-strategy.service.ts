@@ -85,6 +85,7 @@ import {
   cmoCalendarWeeks,
   cmoFitMonthToCalendar,
   cmoFollowCadenceChange,
+  cmoLanguageProblem,
   cmoMonthShortfall,
   cmoPillarFactProblems,
   cmoPillarFacts,
@@ -1978,6 +1979,7 @@ export async function saveCmoStrategy(
   where: CusoTarget | { sokoBotId: string },
   save: CmoStrategySave,
   options: {
+    requestedLanguage?: string;
     turnId?: string;
     now?: Date;
     /**
@@ -2373,6 +2375,14 @@ export async function saveCmoStrategy(
     throw unprocessableEntity(
       `The talking video ${unscripted.id} has no script. Give it script (the spoken words: a hook first, one point, one next step, 150 to 400 characters, never as a customer), presenter and voice, then save again.`,
     );
+  if (options.requestedLanguage) {
+    const problem = cmoLanguageProblem(
+      stored.contentLanguage,
+      options.requestedLanguage,
+    );
+    if (problem)
+      throw unprocessableEntity(`save_strategy saved nothing: ${problem}`);
+  }
   if (options.rules) {
     // A plan part saved before its calendar is checked with the calendar.
     const sendsCalendar =

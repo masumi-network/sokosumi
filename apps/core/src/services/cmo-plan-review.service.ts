@@ -23,8 +23,8 @@ import {
   cmoShortVideoFormat,
   isCmoShortVideoFormat,
 } from "@sokosumi/utils";
-
 import { z } from "zod";
+import { cmoLanguageName } from "@/lib/cmo-strategy-language";
 
 import {
   type AskCompetitorModel,
@@ -2055,6 +2055,19 @@ export async function cmoSideChannelFit(
   }
 }
 
+export function cmoLanguageProblem(
+  actual: string | undefined,
+  required: string,
+): string | null {
+  if (
+    actual &&
+    (cmoLanguageName(actual) ?? actual.trim()).toLowerCase() ===
+      (cmoLanguageName(required) ?? required).toLowerCase()
+  )
+    return null;
+  return `The brief requires ${required}, but contentLanguage is ${actual || "missing"}. Set the text first: rewrite the pillar names, titles, briefs, claims, stories and offer action in ${required}, then set contentLanguage to ${required}.`;
+}
+
 /** Titles Jev reads to tell a calendar's language. */
 const LANGUAGE_TITLES_READ = 20;
 
@@ -2066,10 +2079,21 @@ const LANGUAGE_TITLES_READ = 20;
  * month. A failed check is no finding.
  */
 export async function cmoCalendarLanguage(
-  strategy: MarketingStrategyPlan,
+  strategy: Pick<
+    MarketingStrategyPlan,
+    "contentLanguage" | "calendar" | "pillars"
+  >,
   earlier: MarketingStrategyPlan | null,
+  requestedLanguage?: string,
 ): Promise<{ problems: string[]; costUsd: number }> {
-  const language = strategy.contentLanguage?.trim();
+  if (requestedLanguage) {
+    const mismatch = cmoLanguageProblem(
+      strategy.contentLanguage,
+      requestedLanguage,
+    );
+    if (mismatch) return { problems: [mismatch], costUsd: 0 };
+  }
+  const language = requestedLanguage ?? strategy.contentLanguage?.trim();
   const earlierLanguage = earlier?.contentLanguage?.trim();
   const languageChanged = Boolean(
     language &&
@@ -2085,11 +2109,17 @@ export async function cmoCalendarLanguage(
     .filter(
       (entry) =>
         entry.status !== "skipped" &&
-        (languageChanged || earlierTitles.get(entry.id) !== entry.title.trim()),
+        (requestedLanguage ||
+          languageChanged ||
+          earlierTitles.get(entry.id) !== entry.title.trim()),
     )
     .slice(0, LANGUAGE_TITLES_READ)
     .map((entry) => entry.title);
-  if (!language || titles.length === 0) return { problems: [], costUsd: 0 };
+  if (
+    !language ||
+    (!titles.length && !(requestedLanguage && strategy.pillars.length))
+  )
+    return { problems: [], costUsd: 0 };
   const pillars = strategy.pillars.map((pillar) => pillar.name);
   try {
     const { answers, costUsd } = await evaluateWithJev({

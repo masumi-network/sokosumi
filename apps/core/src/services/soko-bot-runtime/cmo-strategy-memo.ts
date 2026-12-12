@@ -1,6 +1,10 @@
 import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
 import { generateText } from "ai";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import {
+  cmoLanguageDirective,
+  cmoRequestedLanguage,
+} from "@/lib/cmo-strategy-language";
 import { emitCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
@@ -195,7 +199,7 @@ export function distillCmoStrategyDossier(
         if (!section || typeof section !== "object") continue;
         const head = section.headline ? `${section.headline}:` : "";
         const ans = section.answer ?? "";
-        const facts = (section.facts ?? []).filter(
+        const facts = [...new Set(section.facts ?? [])].filter(
           (fact) => fact && fact !== ans && fact !== section.headline,
         );
         const urls = (section.findings ?? [])
@@ -203,7 +207,7 @@ export function distillCmoStrategyDossier(
           .filter(Boolean)
           .slice(0, 2);
         if (head || ans || facts.length) {
-          const detail = [head, facts[0], ans, ...facts.slice(1)]
+          const detail = [head, ...facts.slice(0, 3), ans, ...facts.slice(3)]
             .filter(Boolean)
             .join(" ")
             .slice(0, 360);
@@ -266,6 +270,9 @@ export function distillCmoStrategyDossier(
 
   return lines.join("\n\n");
 }
+
+export const PILLAR_EVIDENCE =
+  "For each pillar, identify three distinct supporting facts from the Brand Brain or verified research before naming it. Three phrasings of one fact count once. Tie each fact to a concrete buyer decision or result someone can check. A promise about safety, control, privacy or approval is a supporting detail only. Name the recurring job the buyer gets done and the observable result. If a third fact is missing, broaden or merge the pillar, rebalance shares to 100% and reassign its calendar examples. Never invent proof.";
 
 export const CMO_STRATEGIST_SYSTEM = `You are a world-class VP of Marketing writing a sharp, opinionated 30-day marketing strategy memo for one specific business.
 
@@ -355,7 +362,14 @@ export async function generateCmoStrategyMemo(input: {
       ? `## Hard Owner Directives (MUST OBEY, NEVER OVERRIDE)\n${input.ownerDirectives.bullets.map((b) => `- ${b}`).join("\n")}`
       : "## Hard Owner Directives\nNone beyond standard organic-first unless ads are approved.";
 
+  const language = cmoRequestedLanguage(input.brief);
+  const requirements = [
+    ...(language ? [cmoLanguageDirective(language)] : []),
+    PILLAR_EVIDENCE,
+  ];
   const stage1Prompt = [
+    ...requirements,
+    "For each pillar show its three facts in the memo so the compiler can check them against the dossier.",
     input.brief.trim(),
     "",
     directivesBlock,
@@ -412,6 +426,8 @@ export async function generateCmoStrategyMemo(input: {
     if (remainingBeforeStage2 < CRITIC_MIN_REMAINING_MS) return draft;
 
     const stage2Prompt = [
+      ...requirements,
+      "Verify each fact against the dossier. Keep the three independent facts beside the buyer claim when you return the revised memo.",
       directivesBlock,
       "",
       "## Verified Facts Dossier (for strict grounding check)",
