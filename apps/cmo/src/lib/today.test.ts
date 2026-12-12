@@ -530,7 +530,7 @@ describe("todayLine", () => {
 
   it("says nothing needs the owner only once the month is made", () => {
     expect(todayLine(at("ready"), 0)).toBe(
-      "Nothing needs you. Everything goes out on its day.",
+      "Check Calendar to see what’s scheduled.",
     );
   });
 });

@@ -85,7 +85,7 @@ it("says a written post waits for its network, with the way to connect it", asyn
   expect(card?.textContent).not.toContain("Written");
   // One line for every network posts wait for, and one way to Channels.
   expect(container.querySelectorAll(".cal-waits")).toHaveLength(1);
-  expect(text()).toContain("1 post waits for Facebook.");
+  expect(text()).toContain("2 posts wait for Instagram and Facebook.");
   await press("Connect");
   expect(onConnect).toHaveBeenCalled();
 });

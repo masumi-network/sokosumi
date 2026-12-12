@@ -51,6 +51,7 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { getSeoAnalysisExecution } from "@/lib/seo/analysis-executor-config";
 import { evaluateWithJev } from "@/lib/soko-bot/jev";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
+import type { CmoPublishing } from "@/schemas/cmo.schema";
 import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
 import { cmoPlanLevel, isCmoSubscribed } from "@/services/cmo-billing.service";
 import { scheduleMissingCmoBrandIndex } from "@/services/cmo-brand-media.service";
@@ -483,7 +484,111 @@ export function cmoPartitionProductionPieces(
   return { active, parked, upcoming };
 }
 
+export function cmoProductionQueue(
+  strategy: MarketingStrategyPlan,
+  posts: MarketingStrategyPost[],
+  timeZone: string,
+  connected: ReadonlySet<string>,
+  level: CmoVolumeLevel,
+  now: Date,
+  videoSettings?: CmoVideoSettings,
+  scope?: {
+    ids: readonly string[];
+    pieceEntryIds: ReadonlyMap<string, string>;
+  },
+) {
+  const inPlan = cmoMonthAtLevel(
+    strategy.calendar,
+    level,
+    strategy.monthWriter?.start,
+  );
+  const beyondPlan = strategy.calendar
+    .filter(
+      (entry) =>
+        !inPlan.made.has(entry.id) &&
+        entry.status !== "skipped" &&
+        entry.status !== "published",
+    )
+    .map((entry) => entry.id);
+  const allInPlanPieces = cmoProductionPieces(
+    posts,
+    now,
+    strategy.calendar,
+    timeZone,
+    videoSettings,
+  ).filter((piece) => inPlan.made.has(piece.id));
+  const forceActiveIds = scope?.ids?.length
+    ? new Set(
+        allInPlanPieces
+          .filter((piece) =>
+            matchesCmoProductionEntryScope(
+              piece,
+              new Set(scope?.ids),
+              scope?.pieceEntryIds,
+            ),
+          )
+          .map((piece) => piece.id),
+      )
+    : undefined;
+  const today = toLocalDateKey(now, timeZone);
+  const horizonUntil = addCmoLocalDays(today, CMO_PRODUCTION_HORIZON_DAYS);
+  const queue = cmoPartitionProductionPieces(allInPlanPieces, connected, {
+    manualChannels: strategy.manualChannels,
+    dismissedChannels: strategy.dismissedChannels,
+    planChannels: strategy.channels,
+    forceActiveIds,
+    horizonUntil,
+  });
+  return { ...queue, inPlan, beyondPlan, horizonUntil };
+}
+
+export function cmoPublishingStatus(
+  active: readonly CmoPiece[],
+  parked: readonly CmoPiece[],
+  connected: ReadonlySet<string>,
+): CmoPublishing | undefined {
+  const social = active.filter((piece) => !isMarketingFilePiece(piece));
+  if (!social.length && !parked.length) return undefined;
+  const scheduled = social.filter(
+    (piece) =>
+      piece.status === "scheduled" &&
+      connected.has(piece.channel) &&
+      !piece.notSent,
+  );
+  const written = social.filter(
+    (piece) =>
+      (piece.status === "draft" || piece.status === "scheduled") &&
+      !connected.has(piece.channel) &&
+      !piece.notSent &&
+      piece.draft?.trim() &&
+      cmoPieceReady(piece, connected),
+  );
+  const needsApproval = social.filter(
+    (piece) =>
+      connected.has(piece.channel) &&
+      piece.status === "draft" &&
+      !piece.notSent &&
+      (piece.socialPostStatus === "NEEDS_APPROVAL" ||
+        isCmoOwnerConfirmedChannel(piece.channel)) &&
+      cmoPieceReady(piece, connected),
+  );
+  const channels = (pieces: readonly CmoPiece[]) => [
+    ...new Set(pieces.map((piece) => piece.channel)),
+  ];
+  return {
+    scheduled: scheduled.length,
+    scheduledChannels: channels(scheduled),
+    written: written.length,
+    waitingChannels: channels(written),
+    needsApproval: needsApproval.length,
+    draftId: written[0]?.id ?? null,
+    paused: parked.length,
+    pausedChannels: channels(parked),
+  };
+}
+
 export interface CmoProductionStatus {
+  publishing?: CmoPublishing;
   /**
    * waiting: not approved and paid yet; planning: paid, and Core is writing
    * the month's calendar (cmo-v22); starting: approved, no run working yet
@@ -1415,54 +1520,28 @@ export async function readCmoProduction(
     withSocialPostCalendar(plan, posts),
     files,
   );
-  const inPlan = cmoMonthAtLevel(
-    strategy.calendar,
-    level,
-    byCore ? plan.monthWriter?.start : undefined,
-  );
-  const beyondPlan = strategy.calendar
-    .filter(
-      (entry) =>
-        !inPlan.made.has(entry.id) &&
-        entry.status !== "skipped" &&
-        entry.status !== "published",
-    )
-    .map((entry) => entry.id);
-  const allInPlanPieces = cmoProductionPieces(
-    posts,
-    now,
-    strategy.calendar,
-    timeZone,
-    videoSettings,
-  ).filter((piece) => inPlan.made.has(piece.id));
-  const forceActiveIds = context.onlyForEntryIds?.length
-    ? new Set(
-        allInPlanPieces
-          .filter((piece) =>
-            matchesCmoProductionEntryScope(
-              piece,
-              new Set(context.onlyForEntryIds),
-              pieceEntryIds,
-            ),
-          )
-          .map((piece) => piece.id),
-      )
-    : undefined;
-  const today = toLocalDateKey(now, timeZone);
-  const horizonUntil = addCmoLocalDays(today, CMO_PRODUCTION_HORIZON_DAYS);
   const {
     active: pieces,
     parked,
     upcoming,
-  } = cmoPartitionProductionPieces(allInPlanPieces, connected, {
-    manualChannels: plan.manualChannels,
-    dismissedChannels: plan.dismissedChannels,
-    planChannels: strategy.channels,
-    forceActiveIds,
+    inPlan,
+    beyondPlan,
     horizonUntil,
-  });
+  } = cmoProductionQueue(
+    strategy,
+    posts,
+    timeZone,
+    connected,
+    level,
+    now,
+    videoSettings,
+    context.onlyForEntryIds
+      ? { ids: context.onlyForEntryIds, pieceEntryIds }
+      : undefined,
+  );
   const parkedForChannel = parked.map((piece) => piece.id);
   const upcomingForHorizon = upcoming.map((piece) => piece.id);
+  const publishing = cmoPublishingStatus(pieces, parked, connected);
   const ready = cmoReadyPieceIds(pieces, connected);
   const unready = pieces.filter((piece) => !ready.has(piece.id));
   const media = new Map(
@@ -1547,6 +1626,9 @@ export async function readCmoProduction(
   ): ProductionRead => ({
     status: {
       state,
+      ...(publishing && state !== "planning" && state !== "waiting"
+        ? { publishing }
+        : {}),
       ready: ready.size,
       total: pieces.length,
       ...steps,

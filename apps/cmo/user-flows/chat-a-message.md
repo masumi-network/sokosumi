@@ -5,6 +5,8 @@
 3. Once Core has it, "Sending…" goes and Cuso's working row shows under it, then his step as he works.
 4. His reply lands in the thread on the next read, without a reload. Bold, links (also inside bold) and lists ("- ", "1. ") show as such, never as raw Markdown.
 
+Ask what will publish automatically. Check the same scheduled, written and paused counts in Chat, Today and Calendar. With no connected account, Chat says "Nothing will post automatically." Choose "View draft" to copy a written post or "Connect channels" to set up publishing.
+
 After Cuso reads an X post, ask him to turn it into a LinkedIn post in the owner's voice. The reply should contain the full first-person draft, ready to copy. The calendar stays unchanged unless the owner asks to save or schedule it.
 
 If the message does not send, it leaves the thread, goes back to the box and "Your message didn't send. Try again." shows. The working row gives up after a minute when Cuso neither starts nor answers.

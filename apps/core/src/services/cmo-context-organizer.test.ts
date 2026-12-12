@@ -22,7 +22,7 @@ vi.mock("@/lib/db/prisma", () => ({
   default: { sokoBotSchedule: { findUnique: scheduleFind } },
 }));
 vi.mock("@/services/cmo-billing.service", () => ({
-  cmoPlanLevel: vi.fn(async () => "growth"),
+  cmoPlanLevel: vi.fn(async () => "all_in"),
 }));
 const emitted = vi.hoisted(() => [] as Record<string, unknown>[]);
 vi.mock("@/lib/evlog", () => ({
@@ -1028,3 +1028,54 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
     expect(log.picked.map((pick) => pick.id)).toContain("sitePages");
   });
 });
+
+it.each([false, true])(
+  "uses the approved calendar in Chat even when a newer strategy is pending (X active %s)",
+  async (active) => {
+    const approved = bigPlan(8);
+    approved.calendar = approved.calendar.map((entry, i) => ({
+      ...entry,
+      channel: i < 2 ? "x" : i === 2 ? "linkedin" : "instagram",
+      status:
+        i < 2
+          ? active
+            ? "scheduled"
+            : "draft"
+          : active && i === 2
+            ? "draft"
+            : "idea",
+      draft: i < 2 || (active && i === 2) ? "Post" : undefined,
+    }));
+    const context = await organizeCmoContext({
+      sources: sources({
+        strategy: bigPlan(4),
+        strategyVersion: null,
+        channels: sources().channels.map((c) => ({
+          ...c,
+          status: c.provider === "x" && active ? "ACTIVE" : "DISCONNECTED",
+        })),
+        publishingCalendar: {
+          strategy: approved,
+          posts: approved.calendar.map((entry) => ({
+            entry,
+            entryId: entry.id,
+            revision: 1,
+            media: [],
+          })),
+          timeZone: "UTC",
+        },
+      }),
+      turn: chat("What will go live on its own?"),
+      now: NOW,
+      picker: async () => new Map(),
+    });
+    expect(context.core).toMatchObject({
+      publishing: {
+        scheduled: active ? 2 : 0,
+        written: active ? 1 : 2,
+        paused: active ? 5 : 6,
+        waitingChannels: [active ? "linkedin" : "x"],
+      },
+    });
+  },
+);

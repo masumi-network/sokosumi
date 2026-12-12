@@ -39,6 +39,7 @@ import { ChannelIcon } from "../channel-icon";
 import { EntrySheet } from "../entry-sheet";
 import { StatusDisc } from "../status";
 import { type DraftActions, DraftPost } from "./draft-post";
+import { PublishingStatus } from "./publishing-status";
 import { XPostThumb } from "./x-post-thumb";
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
@@ -303,7 +304,8 @@ export function CalendarPage({
   const firstUpcomingWeekIndex = weeks.findIndex((week) =>
     shown.some((entry) => week.days.includes(entry.date) && isUpcoming(entry)),
   );
-  const waits = waitingLine(overview);
+  const publishing = overview.production.publishing;
+  const waits = publishing ? null : waitingLine(overview);
   const liveProgress = liveMonthGeneration(overview);
   const planning = planningLine(overview.production);
   // Posts only, the count Today and the chat say; ads are counted apart.
@@ -314,15 +316,17 @@ export function CalendarPage({
       ? liveProgress
         ? []
         : [planning]
-      : [
-          `${ready} ready${ready < total ? ` · ${total - ready} being made` : ""}`,
-        ]),
+      : publishing
+        ? []
+        : [
+            `${ready} ready${ready < total ? ` · ${total - ready} being made` : ""}`,
+          ]),
     ...(upcomingTotal > 0
       ? [
           `${upcomingTotal} planned ahead (generated automatically ${horizonDays} days before going out)`,
         ]
       : []),
-    ...(parkedTotal > 0
+    ...(!publishing && parkedTotal > 0
       ? [`${parkedTotal} paused until channels connect (no credits spent yet)`]
       : []),
     ...(ads > 0 ? [ads === 1 ? "1 ad" : `${ads} ads`] : []),
@@ -364,6 +368,18 @@ export function CalendarPage({
     <div className="cal">
       {waiting}
       <div className="card cal-head">
+        {publishing ? (
+          <PublishingStatus
+            status={publishing}
+            connect={onConnect}
+            openDraft={(id) => {
+              setShowParked(true);
+              setChannel(null);
+              setPillar(null);
+              setOpenId(id);
+            }}
+          />
+        ) : null}
         {headNotes.length > 0 ? (
           <p className="note num">{headNotes.join(" · ")}</p>
         ) : null}

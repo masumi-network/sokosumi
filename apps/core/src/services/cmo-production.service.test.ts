@@ -224,6 +224,7 @@ import {
   cmoProductionPieces,
   cmoProductionSteps,
   cmoProofPoints,
+  cmoPublishingStatus,
   cmoReadyPieceIds,
   cmoSyncOrder,
   kickCmoProduction,
@@ -3170,5 +3171,63 @@ describe("rolling 7-day production horizon", () => {
     ]);
     expect(result.upcoming.map((p) => p.id)).toEqual(["later-day-20"]);
     expect(result.parked).toEqual([]);
+  });
+});
+
+describe("social publishing status", () => {
+  const x = piece({
+    channel: "x",
+    status: "draft",
+    draft: "A preview",
+    format: "post",
+  });
+  const paused = piece({ channel: "instagram", format: "image" });
+  it("separates the two samples from unwritten posts before connection", () => {
+    expect(cmoPublishingStatus([x, x], [paused], new Set())).toMatchObject({
+      scheduled: 0,
+      written: 2,
+      waitingChannels: ["x"],
+      paused: 1,
+      draftId: x.id,
+    });
+  });
+  it("counts only scheduled posts on active networks, including when a connection lapses", () => {
+    const active = [
+      { ...x, status: "scheduled" as const },
+      piece({ id: "li", status: "scheduled", draft: "Reconnect" }),
+      piece({ status: "draft", draft: "Missed", notSent: "Too late" }),
+      piece({
+        channel: "instagram",
+        format: "image",
+        status: "draft",
+        draft: "Still rendering",
+      }),
+      piece({
+        channel: "newsletter",
+        format: "newsletter",
+        status: "draft",
+        draft: "Email",
+      }),
+      piece(
+        {
+          channel: "tiktok",
+          format: "video",
+          status: "draft",
+          draft: "Approval",
+        },
+        ["clip"],
+      ),
+    ];
+    expect(
+      cmoPublishingStatus(active, [paused], new Set(["x", "tiktok"])),
+    ).toMatchObject({
+      scheduled: 1,
+      scheduledChannels: ["x"],
+      written: 1,
+      waitingChannels: ["linkedin"],
+      paused: 1,
+      needsApproval: 1,
+      draftId: "li",
+    });
   });
 });

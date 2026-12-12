@@ -8,7 +8,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { fixtureActions } from "../../app/design-system/app/fixture-app";
 import type { CusoMessage } from "../../lib/chat-messages";
-import { cmoOverview } from "../../test-fixtures/cmo";
+import { cmoOverview, cmoStrategyVersion } from "../../test-fixtures/cmo";
 import { CmoApp, type CmoAppActions } from "./cmo-app";
 import { preloadViewsInTurn } from "./view-chunks";
 
@@ -51,7 +51,7 @@ function later<T>() {
 function render(
   overview: CmoOverview,
   actions: Partial<CmoAppActions>,
-  initialView: "calendar" | "chat" = "chat",
+  initialView: "today" | "calendar" | "chat" = "chat",
 ) {
   act(() =>
     root.render(
@@ -200,3 +200,42 @@ it("replays an in-flight Chat refresh interrupted by sending a message", async (
   expect(thread()).toContain(stored.content);
   expect(thread()).not.toContain("Stale thread snapshot");
 });
+
+it.each(["today", "calendar", "chat"] as const)(
+  "uses Core’s counts on %s even when production calls all active work ready",
+  (view) => {
+    const data = cmoOverview(cmoStrategyVersion(new Date("2026-11-01")));
+    render(
+      {
+        ...data,
+        production: {
+          ...data.production,
+          state: "ready",
+          ready: 2,
+          total: 2,
+          publishing: {
+            scheduled: 0,
+            scheduledChannels: [],
+            written: 2,
+            waitingChannels: ["x"],
+            draftId: "a",
+            paused: 6,
+            pausedChannels: ["instagram", "linkedin"],
+            needsApproval: 0,
+          },
+        },
+      },
+      {},
+      view,
+    );
+    const status = host.querySelector(".publishing")!;
+    expect(
+      [...status.querySelectorAll("dt")].map((dt) => dt.textContent),
+    ).toEqual(["0 scheduled", "2 written", "6 paused"]);
+    expect(status.textContent).toContain("Nothing will post automatically.");
+    expect(status.textContent).toContain("Copy now or connect X.");
+    expect(host.textContent).not.toMatch(
+      /2 of 2 ready|Your month is ready|each one on its day|Each goes out/,
+    );
+  },
+);

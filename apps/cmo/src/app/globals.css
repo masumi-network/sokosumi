@@ -4317,6 +4317,29 @@ video.draft-media {
   margin: 0;
 }
 
+.publishing {
+  width: 100%;
+}
+.publishing dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px 16px;
+  margin: 0;
+}
+.publishing dt {
+  font-weight: 600;
+}
+.publishing dd {
+  margin: 0;
+}
+.publishing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 .cal-filters {
   display: flex;
   flex-wrap: wrap;

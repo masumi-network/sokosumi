@@ -4,6 +4,7 @@ import type {
   LoadCommentsOptions,
   LoadCommentsResult,
 } from "../../app/cmo-actions";
+import { PublishingStatus } from "./publishing-status";
 import type { SeoActions } from "./seo-page";
 import "../onboarding/onboarding.css";
 
@@ -818,7 +819,7 @@ export function CmoApp({
                       overview={overview}
                       actions={cardActions}
                       name={name || email}
-                      openCalendar={() => go("calendar")}
+                      openCalendar={(id) => go("calendar", id)}
                       openSeo={() => go("seo")}
                       openSettings={() => go("settings")}
                       loadText={actions.loadChatWorkText}
@@ -1269,7 +1270,7 @@ function ThreadEntry({
   overview: CmoOverview;
   actions: CardActions;
   name: string;
-  openCalendar: () => void;
+  openCalendar: (id?: string) => void;
   openSeo: () => void;
   openSettings: () => void;
   loadText: (id: string) => Promise<string | null>;
@@ -1303,9 +1304,8 @@ function ThreadEntry({
       return (
         <CusoSays at={item.at}>
           <p className="txt">
-            Your strategy is ready. I'm making this month's posts now and
-            publish each one on its day; the Calendar shows every post. Ask me
-            anything here, or tell me what to change.
+            Your strategy is ready. Open Calendar to review your posts, or tell
+            me here what you'd like to change.
           </p>
         </CusoSays>
       );
@@ -1333,6 +1333,7 @@ function ThreadEntry({
       card = (
         <ProductionCard
           production={overview.production}
+          connect={() => actions.open("channels")}
           month={monthMade(overview)}
           timeZone={overview.timeZone}
           billing={overview.billing}
@@ -1400,6 +1401,7 @@ function ApproveDraft({ approve }: { approve: () => Promise<void> }) {
  */
 function ProductionCard({
   production,
+  connect,
   month,
   timeZone,
   billing,
@@ -1411,9 +1413,11 @@ function ProductionCard({
   month: { ready: number; total: number };
   timeZone: string;
   billing: CmoOverview["billing"];
-  openCalendar: () => void;
+  openCalendar: (id?: string) => void;
+  connect: () => void;
   openSettings: () => void;
 }) {
+  const publishing = production.publishing;
   const noPicture = withoutPictureLine(production);
   const ready = production.state === "ready";
   // cmo-v22: Core plans every post of the paid month before any is made.
@@ -1434,7 +1438,9 @@ function ProductionCard({
         ) : null}
         <b>
           {ready
-            ? "Your month is ready"
+            ? publishing
+              ? "Upcoming social posts"
+              : "Your latest drafts"
             : planning
               ? `${AGENT_NAME} is planning your month`
               : production.state === "stuck"
@@ -1447,40 +1453,50 @@ function ProductionCard({
                     ? `${AGENT_NAME} is about to make your month`
                     : `${AGENT_NAME} is making your month`}
         </b>
-        {planning ? null : (
+        {planning || publishing ? null : (
           <span className="note num">
             {month.ready} of {month.total} ready
           </span>
         )}
       </p>
-      <span
-        className="uprogress"
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={share}
-        aria-label="Month made"
-      >
-        <span style={{ width: `${share}%` }} />
-      </span>
-      <p className="note">
-        {ready
-          ? (noPicture ??
-            "Every post, picture, article and email is made. Each goes out on its day.")
-          : planning
-            ? "He plans every post your plan makes, topic by topic, then makes them. This takes a few minutes."
-            : production.state === "stuck"
-              ? stoppedNote(production, month.total, timeZone)
-              : production.state === "blocked"
-                ? hasProgress
-                  ? "Something on our side keeps him from resuming. He tries again every ten minutes."
-                  : "Something on our side keeps him from starting. He tries again every ten minutes."
-                : notStarted
-                  ? "He starts shortly: first every post's words, then the pictures."
-                  : production.state === "starting"
-                    ? `${productionSteps(production, month.total)}. He makes the rest shortly.`
-                    : `${productionSteps(production, month.total)}. First the words, then the pictures.`}
-      </p>
+      {publishing ? (
+        <PublishingStatus
+          status={publishing}
+          openDraft={openCalendar}
+          connect={connect}
+        />
+      ) : null}
+      {ready && publishing ? null : (
+        <span
+          className="uprogress"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={share}
+          aria-label="Month made"
+        >
+          <span style={{ width: `${share}%` }} />
+        </span>
+      )}
+      {ready && publishing && !noPicture ? null : (
+        <p className="note">
+          {ready
+            ? (noPicture ?? "Check Calendar for the status of each post.")
+            : planning
+              ? "He plans every post your plan makes, topic by topic, then makes them. This takes a few minutes."
+              : production.state === "stuck"
+                ? stoppedNote(production, month.total, timeZone)
+                : production.state === "blocked"
+                  ? hasProgress
+                    ? "Something on our side keeps him from resuming. He tries again every ten minutes."
+                    : "Something on our side keeps him from starting. He tries again every ten minutes."
+                  : notStarted
+                    ? "He starts shortly: first every post's words, then the pictures."
+                    : production.state === "starting"
+                      ? `${productionSteps(production, month.total)}. He makes the rest shortly.`
+                      : `${productionSteps(production, month.total)}. First the words, then the pictures.`}
+        </p>
+      )}
       {spend ? (
         <p className="note num">
           {spend.headline}
@@ -1491,7 +1507,7 @@ function ProductionCard({
         <button
           type="button"
           className="button button-secondary button-small"
-          onClick={openCalendar}
+          onClick={() => openCalendar()}
         >
           <CalendarDays size={14} aria-hidden="true" />
           See your calendar
