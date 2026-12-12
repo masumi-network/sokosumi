@@ -17,15 +17,12 @@ import {
   useSeoResultFormatter,
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
+import { SeoPeriod } from "./seo-date";
 import { SeoFold } from "./seo-fold";
+import { seoFoldCount } from "./seo-list-model";
 import { SEO_UNKNOWN_COUNTRY, seoCountryRegion } from "./seo-markets-model";
 import { hiddenImpressions } from "./seo-search-model";
-import {
-  SEO_STACKED_TABLE_CLASS,
-  SeoPeriod,
-  SeoShowMore,
-  seoFoldCount,
-} from "./seo-shared";
+import { SEO_STACKED_TABLE_CLASS, SeoShowMore } from "./seo-shared";
 import { seoQueryPeriod } from "./seo-statistics-model";
 import { seoBreakdownShown } from "./seo-traffic-overview-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";

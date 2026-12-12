@@ -10,12 +10,7 @@ import {
   SOKO_BOT_CAPABILITIES,
 } from "@sokosumi/soko-bot";
 import { describe, expect, it } from "vitest";
-import {
-  EVAL_CASES,
-  isJudgedEvalCase,
-  OWNER_BENCH_CASE_IDS,
-  selectEvalCases,
-} from "./eval-cases";
+import { EVAL_CASES, isJudgedEvalCase, selectEvalCases } from "./eval-cases";
 import { CMO_EMAIL_SCENARIOS } from "./eval-cmo-cases";
 
 /** The tools a case checks the bot calls, or does not call. */
@@ -298,7 +293,6 @@ describe("CMO chat setup", () => {
     const publicJourneys = EVAL_CASES.filter(
       (entry) => entry.kind === "journey" && entry.area === "Owner bench",
     );
-    expect(OWNER_BENCH_CASE_IDS).toHaveLength(18);
     expect(publicJourneys).toHaveLength(18);
     expect(
       publicJourneys.filter((entry) => entry.suite === "soko-bot"),

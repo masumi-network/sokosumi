@@ -85,7 +85,6 @@ import {
 import { emitStoredRouteDecisionReceipt } from "./decision-receipts";
 import type { PreparedDeferredTools } from "./deferred-tools";
 import { evaluationBinding } from "./evaluation-dispatch";
-import { SOKO_BOT_ARCHIVE_GUIDANCE } from "./evaluation-preparation";
 import type { ReasoningEffort } from "./reasoning-effort";
 import {
   type ChainPlan,
@@ -95,6 +94,9 @@ import {
 import { fitToolResult, TOOL_RESULT_SHORTENED_EVENT } from "./tool-result-fit";
 import { modelContextBlock, modelContextParts } from "./turn-model-context";
 import type { TurnPart } from "./turn-parts";
+
+const SOKO_BOT_ARCHIVE_GUIDANCE =
+  'Archiving: when the owner asks you to archive Tasks, archive them with archive_task; several in one turn is fine, and "all my X tasks" means finding them with list_tasks and archiving each. Ask in chat only when it is unclear which Tasks they mean. Read each Task first and pass its exact updatedAt. Archiving hides a Task from the board and keeps its history; it does not cancel work. A Task that is running or waiting for input cannot be archived as it is: when the owner wants it gone, cancel it with reply_to_task status CANCELED, the comment saying why, then archive it. Say a Task was archived only after archive_task succeeded.';
 
 /**
  * The parts of a turn every runtime shares, whether the loop runs inside Core

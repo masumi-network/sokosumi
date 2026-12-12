@@ -1,6 +1,7 @@
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { SeoDate, SeoPeriod } from "./seo-date";
 import { seoPageKey } from "./seo-serp-features-model";
-import { SeoDate, SeoFoldSummary, SeoPeriod } from "./seo-shared";
+import { SeoFoldSummary } from "./seo-shared";
 import {
   isSeoVital,
   SEO_VITAL_LIMITS,

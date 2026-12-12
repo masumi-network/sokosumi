@@ -23,6 +23,7 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoDate } from "./seo-date";
 import { seoDaySpan } from "./seo-day-span";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoKeywordsExport, seoKeywordsTableExport } from "./seo-export-model";
@@ -50,6 +51,7 @@ import {
   type SeoKeywordStatusFilter,
 } from "./seo-keyword-sort";
 import { SeoKeywordSuggestions } from "./seo-keyword-suggestions";
+import { SEO_LIST_PAGE_SIZE } from "./seo-list-model";
 import { seoOpenFixes, seoOverviewModel } from "./seo-overview-model";
 import { SeoQueryFilter } from "./seo-query-filter";
 import { seoRunsNameSpan } from "./seo-runs-model";
@@ -60,10 +62,8 @@ import {
 } from "./seo-search-model";
 import {
   SEO_COMPACT_ROWS_CLASS,
-  SEO_LIST_PAGE_SIZE,
   SEO_SEARCH_MIN_ROWS,
   SeoAddButton,
-  SeoDate,
   SeoEmpty,
   SeoMetaLine,
   SeoNextStepRow,

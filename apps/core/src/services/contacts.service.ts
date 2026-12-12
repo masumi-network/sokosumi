@@ -999,18 +999,16 @@ export async function removeContactChannel(
  */
 async function refreshDerivedFields(tx: Tx, contactId: string) {
   await refreshContactFamiliarity(tx, { contactId });
-  const [aggregate, inbound] = await Promise.all([
-    tx.contactInteraction.aggregate({
-      where: { contactId },
-      _min: { occurredAt: true },
-      _max: { occurredAt: true },
-      _count: { _all: true },
-    }),
-    tx.contactInteraction.aggregate({
-      where: { contactId, direction: { in: ["IN", "BOTH"] } },
-      _max: { occurredAt: true },
-    }),
-  ]);
+  const aggregate = await tx.contactInteraction.aggregate({
+    where: { contactId },
+    _min: { occurredAt: true },
+    _max: { occurredAt: true },
+    _count: { _all: true },
+  });
+  const inbound = await tx.contactInteraction.aggregate({
+    where: { contactId, direction: { in: ["IN", "BOTH"] } },
+    _max: { occurredAt: true },
+  });
   const lastInboundAt = inbound._max.occurredAt;
   const waiting = await tx.contactInteraction.aggregate({
     where: {

@@ -2,7 +2,8 @@ import { useLocale, useTranslations } from "next-intl";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
-import { SeoDate, SeoFoldSummary, SeoPageLink, SeoSection } from "./seo-shared";
+import { SeoDate } from "./seo-date";
+import { SeoFoldSummary, SeoPageLink, SeoSection } from "./seo-shared";
 import {
   SEO_STRATEGY_VERDICTS,
   seoStrategyKey,

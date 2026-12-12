@@ -8,8 +8,9 @@ import {
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoChecklistDetails } from "./seo-audit-coverage";
+import { SeoDate } from "./seo-date";
 import { seoRunsDateCheck } from "./seo-runs-model";
-import { SeoDate, SeoSource } from "./seo-shared";
+import { SeoSource } from "./seo-shared";
 import { seoSummary } from "./seo-summary-model";
 
 /**
