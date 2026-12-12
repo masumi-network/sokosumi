@@ -80,8 +80,33 @@ Chat now opens with “Your strategy is ready. Open Calendar to review your post
 
 Each screen offered **Connect channels** and **View draft**. In all six checks, **View draft** opened the expected X or LinkedIn post and **Copy post** showed **Copied**. We captured the six before views, six after views and six copy confirmations in Chrome. Core's overview and Cuso's Chat context matched in both setups. Posts awaiting owner approval count separately. We did not publish to a provider, time a founder or measure conversions.
 
+## Cycle 3 · 12 December 2026
+
+### Does the offer reach the live post?
+
+In the archive, 11 of 13 action posts put the offer in a reply or comment. Previously, a failed send left a published post and a server warning. The owner saw no way to recover the offer.
+
+With a signed-in test owner, we put a failed reply on a published X post titled “Starter pricing”. Today showed **X post live · First reply failed**. **View post** opened the matching Calendar card with the saved pricing link and **Copy reply**. **Retry reply** produced **First reply sent for Starter pricing.** The post stayed published with the same external ID. Its revision moved from 4 to 6, once to claim the retry and once to record delivery.
+
+The account simulated the network. Provider tests cover a receipt, refusal, a missing target and an uncertain outcome. Only a confirmed failure offers a retry. A timeout asks the owner to check the live post before copying anything. Older posts without a receipt stay unclassified. A separate race with two simultaneous retries accepted one request and rejected the other as stale. The parent had no new publishing attempt. Continued visibility, clicks and signups remain unmeasured.
+
+Results now leaves disconnected channels and posts with delivery warnings out of the coming week.
+
+### Does each post earn its place?
+
+We ran the month writer and its repair prompt with a fictional print shop on the local ChatGPT plan. These examples use supplied facts. The photo was a stand-in for checking the rendered captions.
+
+| Check     | Before                                                                              | After                                                                                                                                                                   |
+| --------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Meme      | No caption. The composer printed “Final final V7” from the title.                   | “The print file is approved.” / “One more edit, please.” The composer rejects missing lines.                                                                            |
+| LinkedIn  | The opening repeated the X joke about one more edit after approval.                 | The check rejected the original and a close paraphrase. A second fixture rewrite opened “Two PDFs in the job folder.” It asked which PDF the approval record points to. |
+| Instagram | The pickup change was news without a decision.                                      | The draft asks which job moves up when pickup changes from 4 pm to 2 pm. Check client approval first, then file readiness.                                              |
+| TikTok    | The archived payment script began “A repeated payment notice needs an order check”. | That line now fails the opening check. The new print-shop fixture opens on “Two PDFs. One approved version.” The viewer must choose what goes to press.                 |
+
+The planner reserves a proof point across X, Instagram and LinkedIn for seven days. The writer checks claims, openings and supporting lines before saving, alongside the existing semantic review. The archived “bring in traffic within hours” and “start bringing traffic within hours” pair is a regression test. Phrase overlap can miss paraphrases. A failed repair stays flagged. The [calendar recall eval](evals/runs/2026-12-12-cmo-live-replies.md) passed separately.
+
 ### Next in the queue
 
-3. **Which posts created demand?** Separate reactions from clicks in weekly winners. Trace an offer through reply delivery and click reporting. Distinguish missing data from zero clicks and offer a recovery step for a failed reply.
-4. **Does each post earn its place?** Compare a week's hooks and proof across networks. Give readers one practical next step on news posts.
+3. **Which posts created demand?** Separate reactions from clicks in weekly winners. Trace a confirmed reply through click reporting. Distinguish missing data from zero clicks.
+4. **Does each post earn its place?** Measure how often the repaired copy earns a click. Check whether each news post gives readers a practical next step.
 5. **Does the visual show the point?** Check the first frame muted, each carousel slide alone and whether the meme shows the client request that makes the joke land.

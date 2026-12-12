@@ -1756,7 +1756,7 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
         output: {
           pieces: [
             written("p-long-x", {
-              draft: "Studio keeps every workflow clear under 280 chars.",
+              draft: "Start a Studio project without a monthly subscription.",
               firstComment: "https://nmkr.io/studio",
             }),
           ],
@@ -3185,7 +3185,10 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       draft:
         "Our studio prints on paper made from cotton. A visit to the kiln.",
     });
-    const targets = Array.from({ length: 6 }, (_, i) => piece(`p${i + 1}`));
+    // Isolate the semantic repair cap from the weekly feed check.
+    const targets = Array.from({ length: 6 }, (_, i) =>
+      piece(`p${i + 1}`, { channel: "facebook" }),
+    );
     const first = (id: string) =>
       `Our studio prints on recycled pulp for ${id}.`;
     const fixed = (id: string) =>

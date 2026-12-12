@@ -88,6 +88,23 @@ export function monthMade(
   };
 }
 
+export function missingComment(entry: Entry): boolean {
+  return (
+    entry.status === "published" &&
+    Boolean(entry.firstComment) &&
+    Boolean(entry.firstCommentStatus) &&
+    entry.firstCommentStatus !== "sent"
+  );
+}
+
+export function todayAttention(overview: CmoOverview) {
+  const needs = needsYou(overview);
+  const calendar =
+    (overview.approvedStrategy ?? overview.strategy)?.calendar ?? [];
+  const missing = calendar.filter(missingComment);
+  return { needs, missing, count: needs.length + missing.length };
+}
+
 /** Failed or missed its time: written, with Core's reason why it did not go out. */
 function didNotGoOut(entry: Entry): boolean {
   return entry.status === "draft" && Boolean(entry.notSent);
