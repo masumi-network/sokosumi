@@ -7,7 +7,7 @@
 - Daily mentions round via Composio (`TWITTER_GET_USER_MENTIONS` -> replies up to 280 chars): answers simple mentions in the brand's voice within the 20/day guardrail and leaves leads, pricing questions, or complaints on Today.
 - Turns a post that did well into a thread, or into a LinkedIn post.
 
-**The owner should see:** a steady rolling 7-day stream on the Calendar, no two posts alike, no reused pictures, and handled mentions in Today's expandable Comments list.
+**The owner should see:** a steady rolling 7-day stream on the Calendar, no two posts alike, no reused pictures, and handled mentions in Today's expandable Comments list. When Cuso saves a first reply, the post preview shows it separately, including the link. This shows the saved text even when X is disconnected.
 
 If X pauses our posting (our X app's monthly spend cap, ours to raise, never the owner's), a due post moves an hour on and tries again until posting works, for a day at most. The owner sees it as "Retrying" with "X paused our posting for now; Cuso will try again."; we get the `x_posting_paused` error event. After a day it fails and says so, again without the cap.
 

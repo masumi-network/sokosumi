@@ -25,6 +25,7 @@ import { channelLabel, formatDay, isSocialProvider } from "../lib/calendar";
 import { formatHasImage, formatHasVideo, formatName } from "../lib/channels";
 import { BusinessMark, businessDisplayName, handleOf } from "./business-mark";
 import { ChannelIcon } from "./channel-icon";
+import { CopyButton } from "./copy-button";
 import { DraftText } from "./draft-text";
 import { withoutLabel } from "./showcases";
 
@@ -696,6 +697,7 @@ function PostPreview({
           </>
         ) : (
           <>
+            <CopyButton key={text} text={text} label="Copy post" />
             {savedText === text.trim() ? (
               <span className="note" role="status">
                 Saved.
@@ -762,6 +764,20 @@ function PostPreview({
           </>
         )}
       </div>
+      {entry.firstComment ? (
+        <section className="post">
+          <div className="post-foot">
+            <b>{channel === "x" ? "First reply" : "First comment"}</b>
+            <span className="sp" />
+            <CopyButton
+              key={entry.firstComment}
+              label={channel === "x" ? "Copy reply" : "Copy comment"}
+              text={entry.firstComment}
+            />
+          </div>
+          <div className="post-text txt">{entry.firstComment}</div>
+        </section>
+      ) : null}
       {onRegenerateVisual && supportsRegenNote && regenNoteOpen && !editing ? (
         <form
           className="sheet-change"

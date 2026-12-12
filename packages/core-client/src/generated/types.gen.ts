@@ -17620,6 +17620,10 @@ export type CmoPlan = {
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         mediaRegenVersion?: number;
         mediaRegenNote?: string;
+        /**
+         * The first comment saved with the social post, including any offer or source link.
+         */
+        firstComment?: string;
     }>;
     previews?: Array<{
         kind: 'post' | 'ad' | 'seo' | 'newsletter';

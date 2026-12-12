@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import {
   CMO_BRAND_SECTION_KEYS,
   CMO_GTM_MODELS,
+  cmoCalendarEntrySchema,
   cmoReportUpdateInputSchema,
   cmoVideoSettingsSchema,
   marketingStrategyPlanSchema,
@@ -156,7 +157,20 @@ export const cmoMeasurementSchema = z
   .openapi("CmoMeasurement");
 
 /** A plan, named once: the overview carries the newest and the approved one. */
-export const cmoPlanSchema = marketingStrategyPlanSchema.openapi("CmoPlan");
+export const cmoPlanSchema = marketingStrategyPlanSchema
+  .extend({
+    calendar: z.array(
+      cmoCalendarEntrySchema.extend({
+        firstComment: z
+          .string()
+          .optional()
+          .describe(
+            "The first comment saved with the social post, including any offer or source link.",
+          ),
+      }),
+    ),
+  })
+  .openapi("CmoPlan");
 
 export const cmoProductionSchema = z
   .object({

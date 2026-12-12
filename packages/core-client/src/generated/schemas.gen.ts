@@ -74944,6 +74944,10 @@ export const CmoPlanSchema = {
                         type: 'string',
                         minLength: 1,
                         maxLength: 400
+                    },
+                    firstComment: {
+                        type: 'string',
+                        description: 'The first comment saved with the social post, including any offer or source link.'
                     }
                 },
                 required: [
