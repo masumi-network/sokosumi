@@ -326,7 +326,8 @@ model ProjectSeoDerivation {
   id            String                @id @default(uuid(7)) @db.Uuid
   observationId String                @db.Uuid
   observation   ProjectSeoObservation @relation(fields: [observationId], references: [id], onDelete: Cascade)
-  /// search_console
+  /// search_console | audit_discovery | site_evidence | index_inspection, or ga4_followup:<pageId> for one page of a
+  /// GA4 sync
   feed          String
   /// pending | derived | failed. A sync changed in place goes back to pending and keeps its last result meanwhile.
   state         String                @default("pending")
