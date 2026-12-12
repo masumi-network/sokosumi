@@ -10,6 +10,7 @@ import {
 import path from "node:path";
 import { SOKO_BOT_WORKSPACE_UPLOAD_MAX_BYTES } from "@sokosumi/soko-bot";
 import { z } from "zod";
+import { type ExtractedPageLink, extractPageLinks } from "../lib/site-links";
 import { urlsIn } from "../lib/soko-bot/citations";
 
 /**
@@ -314,6 +315,7 @@ export async function fetchWebPage(input: {
   contentType: string;
   text: string;
   profiles?: string[];
+  links?: ExtractedPageLink[];
 }> {
   const url = new URL(input.url);
   if (url.protocol !== "https:" && url.protocol !== "http:")
@@ -341,16 +343,19 @@ export async function fetchWebPage(input: {
   const raw = Buffer.concat(chunks).toString("utf8");
   const contentType = response.headers.get("content-type") ?? "";
   const html = contentType.includes("html");
+  const finalUrl = response.url || url.href;
   const profiles = html ? socialLinks(raw) : [];
+  const links = html ? extractPageLinks(raw, finalUrl) : [];
   const fullText = html ? htmlToText(raw) : raw;
   const maxChars = input.maxChars ?? DEFAULT_FETCH_CHARS;
   const textTruncated = fullText.length > maxChars;
   return {
-    url: response.url,
+    url: finalUrl,
     status: response.status,
     contentType,
     text: clip(fullText, maxChars),
     ...(profiles.length > 0 ? { profiles } : {}),
+    ...(links.length > 0 ? { links } : {}),
     ...(bodyTruncated || textTruncated ? { truncated: true } : {}),
   };
 }

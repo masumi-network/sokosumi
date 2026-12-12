@@ -42,6 +42,16 @@ export const CMO_BRAND_SECTIONS: Record<
     covers:
       "what they sell, categories, main features, included services, flagship offering, use cases, integrations, requirements to use it",
   },
+  useCases: {
+    title: "Use cases and workflows",
+    covers:
+      "concrete customer workflows, vertical playbooks, end-to-end jobs completed with the product, before-and-after scenarios, deployment patterns",
+  },
+  technology: {
+    title: "Architecture and integrations",
+    covers:
+      "how the product works under the hood, APIs and SDKs, supported platforms/chains/ecosystems, third-party integrations, security/compliance/SLAs, technical differentiators and hard limits",
+  },
   problems: {
     title: "Customer problems",
     covers:
@@ -102,6 +112,11 @@ export const CMO_BRAND_SECTIONS: Record<
     covers:
       "visual identity, personality, perceived expertise, press, community, public sentiment, trust signals such as certifications or awards",
   },
+  team: {
+    title: "Founders and story",
+    covers:
+      "founders and leadership background, origin story, mission and core beliefs, contrarian industry viewpoints, company culture, public founder voice and recurring themes",
+  },
   momentum: {
     title: "Strategy and momentum",
     covers:
@@ -127,7 +142,7 @@ export const CMO_RESEARCH_GROUPS: readonly {
   {
     key: "website",
     label: "Website",
-    sections: ["company", "offer", "pricing"],
+    sections: ["company", "offer", "useCases", "technology", "pricing"],
   },
   {
     key: "buyers",
@@ -148,7 +163,7 @@ export const CMO_RESEARCH_GROUPS: readonly {
   {
     key: "news",
     label: "News and people",
-    sections: ["momentum", "opportunities"],
+    sections: ["team", "momentum", "opportunities"],
   },
 ];
 

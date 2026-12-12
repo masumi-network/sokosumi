@@ -73,7 +73,7 @@ import {
   seoCostPlusPriceSchema,
   seoFullAuditLimitsSchema,
 } from "./seo-audit-price.schema";
-import { seoMetricDerivedFields } from "./seo-derived.schema";
+import { seoWorkspaceDerived } from "./seo-derived.schema";
 import { seoEditorialKeywordSchema } from "./seo-editorial-keyword.schema";
 import {
   seoContentPlanSchema,
@@ -530,7 +530,7 @@ export const seoMetricSchema = z
     previous: seoPreviousPeriodSchema.optional(),
     /** The Search Console search type. Absent for Google Analytics. */
     searchType: seoSearchTypeSchema.optional(),
-    ...seoMetricDerivedFields,
+    ...seoWorkspaceDerived.metric,
   })
   .openapi("ProjectSeoMetric");
 export const SEO_KEYWORD_SERIES_ROW_LIMIT = 10_000;
@@ -598,7 +598,7 @@ export const seoIndexStatusSchema = z
   .object({
     /** The newest verdict per selected page, each with the time its sync ran. */
     pages: z
-      .array(seoIndexedPageSchema.extend({ checkedAt: dateTimeSchema }))
+      .array(seoIndexedPageSchema.extend(seoWorkspaceDerived.indexStatusPage))
       .max(SEO_MAX_PAGES),
   })
   .openapi("ProjectSeoIndexStatus");

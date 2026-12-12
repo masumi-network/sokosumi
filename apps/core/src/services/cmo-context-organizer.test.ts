@@ -998,4 +998,33 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
       versionOverride.current = null;
     }
   });
+
+  it("includes crawled sitePages in brand refresh context picks", async () => {
+    scheduleFind.mockResolvedValueOnce({ systemKey: "cmo-brand-refresh" });
+    const context = await organizeCmoContext({
+      sources: sources({
+        sitePages: {
+          pages: [
+            {
+              url: "https://example.com/pricing",
+              title: "Pricing",
+              summary: "Starter and Pro tiers with transparent API pricing.",
+              facts: ["Starter is $49/month"],
+            },
+          ],
+          summary: "Starter and Pro tiers with transparent API pricing.",
+        } as never,
+      }),
+      turn: {
+        source: "SCHEDULE",
+        clientTurnId:
+          "schedule:0195a7a0-0000-7000-8000-000000000002:2026-12-01T09:00:00.000Z",
+        message: "Refresh the Brand Brain.",
+      },
+      now: NOW,
+    });
+    const log = logOf(context);
+    expect(log.kind).toBe("brand");
+    expect(log.picked.map((pick) => pick.id)).toContain("sitePages");
+  });
 });

@@ -18,12 +18,16 @@ import {
 } from "@/schemas/project-seo-native-metrics.schema";
 import {
   AUDIT_DISCOVERY_FEED,
+  GA4_FOLLOWUP_FEED,
+  INDEX_INSPECTION_FEED,
   SEARCH_CONSOLE_FEED,
   SEO_DERIVED_FEEDS,
   SEO_DERIVED_INPUT_SCHEMA,
   SEO_DERIVED_MAX_BRAND_NAME_CHARS,
   SEO_DERIVED_MAX_BRAND_NAMES,
+  type SeoDerivedFeed,
   type SeoDerivedResult,
+  SITE_EVIDENCE_FEED,
   seoDerivedInputSchema,
 } from "@/schemas/seo-derived.schema";
 import type { SeoPageDiscovery } from "@/schemas/seo-page-discovery.schema";
@@ -135,19 +139,31 @@ export async function queueSearchConsoleDerivation(
 }
 
 /**
+ * The stored feed column: the feed, and for a feed with several derivations of
+ * one observation (one per page of a GA4 sync), the subject after a colon.
+ */
+export const seoDerivationFeedKey = (feed: SeoDerivedFeed, subject?: string) =>
+  subject ? `${feed}:${subject}` : feed;
+const feedOf = (stored: string) => stored.split(":")[0];
+
+/**
  * Queues one feed's derivation of a stored observation, or queues it again
  * when its input changed. A queued row keeps its last result, so reads show it
  * until the new one comes. An input the worker would refuse fails the row at
- * once: no claim is spent on it.
+ * once: no claim is spent on it. Site evidence, index and GA4 follow-up reads
+ * show only derived rows whose input still matches, so they read Core's own
+ * compute meanwhile.
  */
 export async function queueSeoDerivation(
   client: Prisma.TransactionClient,
   observationId: string,
-  feed: (typeof SEO_DERIVED_FEEDS)[number],
+  feed: SeoDerivedFeed,
   build: (derivationId: string) => unknown,
+  subject?: string,
 ) {
+  const key = seoDerivationFeedKey(feed, subject);
   const existing = await client.projectSeoDerivation.findUnique({
-    where: { observationId_feed: { observationId, feed } },
+    where: { observationId_feed: { observationId, feed: key } },
     select: { id: true, input: true },
   });
   const id = existing?.id ?? randomUUID();
@@ -159,7 +175,7 @@ export async function queueSeoDerivation(
     : { state: "failed", reason: "input_invalid", input: Prisma.DbNull };
   if (!existing) {
     await client.projectSeoDerivation.create({
-      data: { id, observationId, feed, ...next },
+      data: { id, observationId, feed: key, ...next },
     });
     return;
   }
@@ -181,7 +197,12 @@ const claimable = (
   feeds: string[],
 ): Prisma.ProjectSeoDerivationWhereInput => ({
   ...unclaimed(now),
-  feed: { in: feeds },
+  AND: {
+    OR: [
+      { feed: { in: feeds } },
+      ...feeds.map((feed) => ({ feed: { startsWith: `${feed}:` } })),
+    ],
+  },
   attempts: { lt: SEO_DERIVED_MAX_CLAIMS },
 });
 
@@ -239,6 +260,32 @@ export async function claimSeoDerived(
       };
   }
   return null;
+}
+
+/** A result names the same windows, targets or pages as the input it answers, in its order. */
+function answersInput(
+  result: SeoDerivedResult,
+  input: ReturnType<typeof seoDerivedInputSchema.parse>,
+) {
+  const same = (a: string[], b: string[]) => isDeepStrictEqual(a, b);
+  if (result.feed === AUDIT_DISCOVERY_FEED && input.feed === result.feed)
+    return isDeepStrictEqual(
+      [result.discovery.recent, result.discovery.previous],
+      [input.recent, input.previous],
+    );
+  if (result.feed === SITE_EVIDENCE_FEED && input.feed === result.feed)
+    return same(
+      result.targets.map((t) => t.targetUrl),
+      input.targets.map((t) => t.targetUrl),
+    );
+  if (result.feed === INDEX_INSPECTION_FEED && input.feed === result.feed)
+    return same(
+      result.pages.map((p) => p.pageUrl),
+      input.pages.map((p) => p.pageUrl),
+    );
+  if (result.feed === GA4_FOLLOWUP_FEED && input.feed === result.feed)
+    return result.pageUrl === input.pageUrl;
+  return result.feed === SEARCH_CONSOLE_FEED;
 }
 
 /** Rolls a result transaction back when its derivation was not written. */
@@ -316,14 +363,9 @@ export async function recordSeoDerivedResult(
     throw conflict("The derivation's input changed: claim it again");
   if (
     result.derivationId !== row.id ||
-    result.feed !== row.feed ||
+    result.feed !== feedOf(row.feed) ||
     result.observedAt !== input.data.observedAt ||
-    (result.feed === AUDIT_DISCOVERY_FEED &&
-      input.data.feed === AUDIT_DISCOVERY_FEED &&
-      !isDeepStrictEqual(
-        [result.discovery.recent, result.discovery.previous],
-        [input.data.recent, input.data.previous],
-      ))
+    !answersInput(result, input.data)
   )
     throw unprocessableEntity("The result answers another input");
   const count = await prisma

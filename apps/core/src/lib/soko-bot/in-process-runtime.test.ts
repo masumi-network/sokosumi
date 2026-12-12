@@ -403,7 +403,7 @@ describe("InProcessSokoBotRuntime", () => {
     expect(calls).toHaveLength(3);
     expect(most).toBe(2);
     // Parts get a short step cap; the turn keeps its own.
-    expect(calls[0].stopWhen[0]).toBe(12);
+    expect(calls[0].stopWhen[0]).toBe(16);
     // A part never gets the turn's outward tools.
     expect(Object.keys(calls[0].tools)).toEqual([]);
     expect(Object.keys(calls[2].tools)).toEqual(["create_task"]);

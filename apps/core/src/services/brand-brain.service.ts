@@ -7,6 +7,7 @@ import {
   type BrandBrain,
   brandBrainSchema,
   CMO_BRAND_SECTION_KEYS,
+  CMO_BRAND_SECTIONS,
   type CmoBrandAnswer,
   type CmoBrandFinding,
   type CmoBrandProfile,
@@ -572,7 +573,7 @@ export async function answerBrandBrainQuestion(
       ...(section?.findings ?? []).filter(
         (candidate) => !earlier.includes(candidate.point),
       ),
-    ].slice(0, 6);
+    ].slice(0, 10);
     const updatedSection = section
       ? { ...section, findings }
       : finding
@@ -643,18 +644,41 @@ function storedBrandBrain(value: unknown): { profile: CmoBrandProfile } {
   return { ...record, profile: profile.success ? profile.data : {} };
 }
 
-/** Key business sections whose concrete findings stay in the compact packet. */
-const KEY_FINDING_SECTIONS: ReadonlySet<CmoBrandSectionKey> = new Set([
+/** Core business/product/proof sections that keep up to 4 verified findings in compact packets. */
+const CORE_KEY_FINDING_SECTIONS: ReadonlySet<CmoBrandSectionKey> = new Set([
+  "company",
   "offer",
+  "useCases",
+  "technology",
   "pricing",
   "problems",
   "value",
   "positioning",
-  "company",
   "sales",
+  "proof",
 ]);
-/** Non-owner key findings kept per key section so the packet stays bounded. */
-const MAX_KEY_FINDING_POINTS = 4;
+/** Secondary high-signal sections that keep up to 3 verified findings in compact packets. */
+const SECONDARY_KEY_FINDING_SECTIONS: ReadonlySet<CmoBrandSectionKey> = new Set(
+  ["customers", "buyers", "competition", "team"],
+);
+/** Key business sections whose concrete findings stay in the compact packet. */
+const KEY_FINDING_SECTIONS: ReadonlySet<CmoBrandSectionKey> = new Set([
+  ...CORE_KEY_FINDING_SECTIONS,
+  ...SECONDARY_KEY_FINDING_SECTIONS,
+]);
+/** Non-owner key findings kept per core/secondary section so packets stay bounded. */
+const MAX_CORE_KEY_FINDING_POINTS = 4;
+const MAX_SECONDARY_KEY_FINDING_POINTS = 3;
+
+function maxKeyFindingPointsFor(sectionKey: CmoBrandSectionKey): number {
+  if (CORE_KEY_FINDING_SECTIONS.has(sectionKey)) {
+    return MAX_CORE_KEY_FINDING_POINTS;
+  }
+  if (SECONDARY_KEY_FINDING_SECTIONS.has(sectionKey)) {
+    return MAX_SECONDARY_KEY_FINDING_POINTS;
+  }
+  return 0;
+}
 
 /**
  * Owner-confirmed facts: answers from `answerBrandBrainQuestion` and facts
@@ -723,10 +747,11 @@ export function compactBrandBrain(
       for (const point of answered) addFact(ownerFacts, point);
 
       const facts = [...ownerFacts];
-      if (KEY_FINDING_SECTIONS.has(sectionKey)) {
+      const sectionCap = maxKeyFindingPointsFor(sectionKey);
+      if (sectionCap > 0 && KEY_FINDING_SECTIONS.has(sectionKey)) {
         let added = 0;
         for (const finding of findings) {
-          if (added >= MAX_KEY_FINDING_POINTS) break;
+          if (added >= sectionCap) break;
           if (finding.evidence !== "fact" || finding.confidence === "low")
             continue;
           const point = finding.point?.trim();
@@ -767,4 +792,663 @@ export function compactBrandBrain(
     ...essentials
   } = brain as StoredBrandBrainBody;
   return { ...essentials, profile, questions };
+}
+
+/** Default strict budget for the writer's shared Brand Brain system block. */
+export const WRITER_BRAND_BRAIN_MAX_CHARS = 7_500;
+/** Default strict budget for per-chunk relevance-selected Brand Brain findings. */
+export const WRITER_CHUNK_BRAND_FINDINGS_MAX_CHARS = 2_400;
+
+const WRITER_CORE_SECTIONS: readonly CmoBrandSectionKey[] = [
+  "company",
+  "offer",
+  "useCases",
+  "technology",
+  "pricing",
+  "problems",
+  "value",
+  "positioning",
+  "proof",
+  "team",
+];
+
+const WRITER_SECONDARY_SECTIONS: readonly CmoBrandSectionKey[] = [
+  "customers",
+  "buyers",
+  "competition",
+  "sales",
+];
+
+function clipSentence(text: string | undefined, max: number): string {
+  if (!text) return "";
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, max - 1).trimEnd()}…`;
+}
+
+function normalizeFactKey(text: string): string {
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function ownerAnsweredMap(brain: BrandBrain): {
+  answeredPoints: Set<string>;
+  answeredBySection: Map<CmoBrandSectionKey, string[]>;
+} {
+  const superseded = new Set(
+    (brain as StoredBrandBrainBody).supersededQuestionIds ?? [],
+  );
+  const answeredPoints = new Set<string>();
+  const answeredBySection = new Map<CmoBrandSectionKey, string[]>();
+  for (const question of brain.questions ?? []) {
+    if (!question.answer || superseded.has(question.id)) continue;
+    const point = answerFinding(question)?.point?.trim();
+    if (!point) continue;
+    answeredPoints.add(point);
+    const list = answeredBySection.get(question.section) ?? [];
+    if (!list.includes(point)) list.push(point);
+    answeredBySection.set(question.section, list);
+  }
+  return { answeredPoints, answeredBySection };
+}
+
+/** Sections whose findings require praise-gating before entering post-writer prompts. */
+const WRITER_PROOF_GATED_SECTIONS = new Set<CmoBrandSectionKey>([
+  "proof",
+  "customers",
+]);
+
+/** Sections quarantined from per-chunk post-writer finding injection (complaints / negative reviews). */
+const WRITER_EXCLUDED_CHUNK_SECTIONS = new Set<CmoBrandSectionKey>([
+  "reputation",
+]);
+
+export interface WriterBrandBrainOptions {
+  /**
+   * When provided (from `cmoPraiseOnly(cmoProofPoints(brain))`), findings from
+   * `proof` and `customers` are filtered to this approved set so complaints
+   * never leak into post-writer prompts.
+   */
+  approvedProofPoints?: ReadonlySet<string>;
+}
+
+function normalizeApprovedProofSet(
+  approved?: ReadonlySet<string>,
+): ReadonlySet<string> | undefined {
+  if (!approved) return undefined;
+  return new Set([...approved].map((point) => normalizeFactKey(point)));
+}
+
+function writerSectionSummary(
+  brain: BrandBrain,
+  key: CmoBrandSectionKey,
+  maxFacts: number,
+  maxAnswerChars: number,
+  answeredPoints: ReadonlySet<string>,
+  answeredBySection: ReadonlyMap<CmoBrandSectionKey, string[]>,
+  approvedProofSet?: ReadonlySet<string>,
+): { headline?: string; answer: string; facts?: string[] } | null {
+  const section = brain.profile?.[key];
+  const answered = answeredBySection.get(key) ?? [];
+  if (!section && answered.length === 0) return null;
+  const gateProof =
+    approvedProofSet !== undefined && WRITER_PROOF_GATED_SECTIONS.has(key);
+  const findings = section?.findings ?? [];
+  const facts: string[] = [];
+  const pushFact = (raw: string | undefined) => {
+    const clean = clipSentence(raw, 180);
+    if (!clean) return;
+    if (gateProof && !approvedProofSet.has(normalizeFactKey(raw ?? clean))) {
+      return;
+    }
+    if (
+      facts.some((item) => normalizeFactKey(item) === normalizeFactKey(clean))
+    ) {
+      return;
+    }
+    facts.push(clean);
+  };
+  for (const finding of findings) {
+    if (facts.length >= maxFacts) break;
+    if (isOwnerConfirmedFinding(finding, answeredPoints)) {
+      pushFact(finding.point);
+    }
+  }
+  for (const point of answered) {
+    if (facts.length >= maxFacts) break;
+    pushFact(point);
+  }
+  for (const finding of findings) {
+    if (facts.length >= maxFacts) break;
+    if (finding.evidence !== "fact" || finding.confidence === "low") continue;
+    pushFact(finding.point);
+  }
+  const answer = clipSentence(
+    section?.answer ?? facts[0] ?? "",
+    maxAnswerChars,
+  );
+  const headline = section?.headline
+    ? clipSentence(section.headline, 80)
+    : undefined;
+  return {
+    ...(headline ? { headline } : {}),
+    answer,
+    ...(facts.length > 0 ? { facts } : {}),
+  };
+}
+
+function buildWriterBrandBrainCandidate(
+  brain: BrandBrain,
+  tier: "full" | "medium" | "compact" | "minimal",
+  approvedProofSet?: ReadonlySet<string>,
+): Record<string, unknown> {
+  const { answeredPoints, answeredBySection } = ownerAnsweredMap(brain);
+  const voice = brain.voice;
+  const voiceExamplesCap =
+    tier === "full" ? 4 : tier === "medium" ? 3 : tier === "compact" ? 1 : 0;
+  const voiceRulesCap = tier === "minimal" ? 3 : 6;
+  const offersCap =
+    tier === "full" ? 12 : tier === "medium" ? 8 : tier === "compact" ? 5 : 3;
+  const productsCap =
+    tier === "full" ? 16 : tier === "medium" ? 12 : tier === "compact" ? 8 : 5;
+  const competitorsCap =
+    tier === "full" ? 6 : tier === "medium" ? 4 : tier === "compact" ? 0 : 0;
+  const vocCap =
+    tier === "full" ? 6 : tier === "medium" ? 4 : tier === "compact" ? 0 : 0;
+  const coreFactsCap =
+    tier === "full" ? 3 : tier === "medium" ? 2 : tier === "compact" ? 1 : 0;
+  const secondaryFactsCap = tier === "full" ? 2 : tier === "medium" ? 1 : 0;
+  const maxAnswerChars = tier === "full" ? 220 : tier === "medium" ? 160 : 120;
+
+  const profileEntries: [string, unknown][] = [];
+  if (tier !== "minimal") {
+    for (const key of WRITER_CORE_SECTIONS) {
+      const entry = writerSectionSummary(
+        brain,
+        key,
+        coreFactsCap,
+        maxAnswerChars,
+        answeredPoints,
+        answeredBySection,
+        approvedProofSet,
+      );
+      if (entry) profileEntries.push([key, entry]);
+    }
+    if (tier === "full" || tier === "medium") {
+      for (const key of WRITER_SECONDARY_SECTIONS) {
+        const entry = writerSectionSummary(
+          brain,
+          key,
+          secondaryFactsCap,
+          maxAnswerChars,
+          answeredPoints,
+          answeredBySection,
+          approvedProofSet,
+        );
+        if (entry) profileEntries.push([key, entry]);
+      }
+    }
+  }
+
+  const offers = (brain.offers ?? []).slice(0, offersCap).map((offer) => ({
+    name: clipSentence(offer.name, 80),
+    what: clipSentence(offer.what, tier === "minimal" ? 80 : 130),
+    price: clipSentence(offer.price, 60),
+    ...(offer.forWhom && tier === "full"
+      ? { forWhom: clipSentence(offer.forWhom, 80) }
+      : {}),
+  }));
+
+  const competitors =
+    competitorsCap > 0
+      ? (brain.competitors ?? []).slice(0, competitorsCap).map((rival) => ({
+          name: clipSentence(rival.name, 60),
+          ...(rival.promise
+            ? { promise: clipSentence(rival.promise, 100) }
+            : {}),
+          ...(rival.price ? { price: clipSentence(rival.price, 40) } : {}),
+          ...(rival.weakness
+            ? { weakness: clipSentence(rival.weakness, 100) }
+            : {}),
+        }))
+      : [];
+
+  const voiceOfCustomer =
+    vocCap > 0
+      ? (brain.voiceOfCustomer ?? []).slice(0, vocCap).map((entry) => ({
+          kind: entry.kind,
+          quote: clipSentence(entry.quote, 140),
+        }))
+      : [];
+
+  const summary = clipSentence(brain.summary, tier === "minimal" ? 240 : 500);
+  const voiceTone = clipSentence(voice?.tone, 180);
+  const voiceDo = (voice?.do ?? [])
+    .slice(0, voiceRulesCap)
+    .map((rule) => clipSentence(rule, 110))
+    .filter(Boolean);
+  const voiceDont = (voice?.dont ?? [])
+    .slice(0, voiceRulesCap)
+    .map((rule) => clipSentence(rule, 110))
+    .filter(Boolean);
+  const voiceExamples =
+    voiceExamplesCap > 0
+      ? (voice?.examples ?? [])
+          .slice(0, voiceExamplesCap)
+          .map((line) => clipSentence(line, 160))
+          .filter(Boolean)
+      : [];
+  const hasVoice =
+    Boolean(voiceTone) ||
+    voiceDo.length > 0 ||
+    voiceDont.length > 0 ||
+    voiceExamples.length > 0;
+  const audience = (brain.audience ?? [])
+    .slice(0, tier === "minimal" ? 4 : 8)
+    .map((item) => clipSentence(item, 100))
+    .filter(Boolean);
+  const products = (brain.products ?? [])
+    .slice(0, productsCap)
+    .map((item) => clipSentence(item, 90))
+    .filter(Boolean);
+
+  return {
+    ...(summary ? { summary } : {}),
+    ...(brain.reveal?.positioning
+      ? { positioning: clipSentence(brain.reveal.positioning, 120) }
+      : {}),
+    ...(brain.gtmModel ? { gtmModel: brain.gtmModel } : {}),
+    ...(brain.salesMotion ? { salesMotion: brain.salesMotion } : {}),
+    ...(brain.priceTier ? { priceTier: brain.priceTier } : {}),
+    ...(hasVoice
+      ? {
+          voice: {
+            ...(voiceTone ? { tone: voiceTone } : {}),
+            ...(voiceDo.length > 0 ? { do: voiceDo } : {}),
+            ...(voiceDont.length > 0 ? { dont: voiceDont } : {}),
+            ...(voiceExamples.length > 0 ? { examples: voiceExamples } : {}),
+          },
+        }
+      : {}),
+    ...(audience.length > 0 ? { audience } : {}),
+    ...(products.length > 0 ? { products } : {}),
+    ...(offers.length > 0 ? { offers } : {}),
+    ...(competitors.length > 0 ? { competitors } : {}),
+    ...(voiceOfCustomer.length > 0 ? { voiceOfCustomer } : {}),
+    ...(profileEntries.length > 0
+      ? { profile: Object.fromEntries(profileEntries) }
+      : {}),
+  };
+}
+
+/**
+ * Bounded Brand Brain summary for `cmo-month-writer.ts`'s shared system prompt.
+ * Keeps essential voice, positioning, audience, offers, products, and concise
+ * 1-line headline + answer + top 2-3 facts per core section while dropping
+ * `openQuestions`, `findingsStored`, and duplicate `soWhat` noise, guaranteed
+ * to fit strictly within `maxChars` (default 7,500 chars) even for rich 19-section
+ * Brand Brains.
+ */
+export function compactBrandBrainForWriter(
+  brain: BrandBrain | null,
+  maxChars = WRITER_BRAND_BRAIN_MAX_CHARS,
+  options?: WriterBrandBrainOptions,
+): Record<string, unknown> | null {
+  if (!brain) return null;
+  const approvedProofSet = normalizeApprovedProofSet(
+    options?.approvedProofPoints,
+  );
+  const tiers = ["full", "medium", "compact", "minimal"] as const;
+  for (const tier of tiers) {
+    const candidate = buildWriterBrandBrainCandidate(
+      brain,
+      tier,
+      approvedProofSet,
+    );
+    if (JSON.stringify(candidate).length <= maxChars) return candidate;
+  }
+  // Backstop: shed largest optional keys until strictly within maxChars.
+  const trimmed = buildWriterBrandBrainCandidate(
+    brain,
+    "minimal",
+    approvedProofSet,
+  );
+  const shedOrder = [
+    "profile",
+    "voiceOfCustomer",
+    "competitors",
+    "offers",
+    "products",
+    "audience",
+  ] as const;
+  for (const key of shedOrder) {
+    if (JSON.stringify(trimmed).length <= maxChars) return trimmed;
+    delete trimmed[key];
+  }
+  if (JSON.stringify(trimmed).length > maxChars) {
+    const voice = trimmed.voice as { tone?: string } | undefined;
+    const minimal: Record<string, unknown> = {
+      summary: clipSentence(
+        brain.summary,
+        Math.max(80, Math.floor(maxChars / 2)),
+      ),
+      ...(voice?.tone
+        ? {
+            voice: {
+              tone: clipSentence(
+                voice.tone,
+                Math.max(40, Math.floor(maxChars / 4)),
+              ),
+            },
+          }
+        : {}),
+    };
+    while (
+      JSON.stringify(minimal).length > maxChars &&
+      typeof minimal.summary === "string" &&
+      minimal.summary.length > 20
+    ) {
+      minimal.summary = clipSentence(
+        minimal.summary,
+        Math.floor(minimal.summary.length * 0.7),
+      );
+    }
+    return minimal;
+  }
+  return trimmed;
+}
+
+export interface BrandBrainChunkEntry {
+  pillar?: string | null;
+  title?: string | null;
+  claim?: string | null;
+  brief?: string | null;
+  approach?: string | null;
+  angle?: string | null;
+  story?: string | null;
+}
+
+const CHUNK_QUERY_STOP_WORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "from",
+  "that",
+  "this",
+  "your",
+  "their",
+  "they",
+  "have",
+  "will",
+  "about",
+  "into",
+  "over",
+  "more",
+  "most",
+  "than",
+  "what",
+  "when",
+  "where",
+  "which",
+  "while",
+  "also",
+  "only",
+  "just",
+  "some",
+  "each",
+  "every",
+  "very",
+  "post",
+  "posts",
+  "show",
+  "walk",
+  "open",
+  "before",
+  "after",
+  "without",
+  "through",
+  "against",
+  "how",
+  "why",
+  "who",
+  "our",
+  "you",
+  "are",
+  "not",
+  "but",
+  "can",
+]);
+
+const APPROACH_SECTION_AFFINITY: Readonly<
+  Record<string, readonly CmoBrandSectionKey[]>
+> = {
+  "product-led": ["offer", "useCases", "technology"],
+  "social-proof": ["proof", "customers", "reputation"],
+  "people-led": ["team", "company", "momentum"],
+  "problem-solution": ["problems", "buyers", "useCases", "customers"],
+  promotional: ["pricing", "offer", "value", "sales"],
+  "thought-leadership": ["competition", "positioning", "team", "opportunities"],
+  educational: ["useCases", "technology", "problems", "content"],
+  "research-led": ["technology", "proof", "opportunities", "competition"],
+  "community-led": ["reputation", "customers", "team"],
+  entertainment: ["problems", "team", "reputation"],
+};
+
+const ANGLE_SECTION_AFFINITY: Readonly<
+  Record<string, readonly CmoBrandSectionKey[]>
+> = {
+  walkthrough: ["useCases", "technology", "offer"],
+  receipt: ["proof", "customers", "pricing"],
+  founder_pov: ["team", "company", "positioning"],
+  teardown: ["technology", "competition", "useCases"],
+  contrarian: ["competition", "positioning", "team", "opportunities"],
+  myth_buster: ["problems", "technology", "competition", "value"],
+  relatable_hook: ["problems", "buyers", "customers"],
+  industry_humor: ["problems", "buyers", "team"],
+};
+
+function chunkTokens(text: string): Set<string> {
+  return new Set(
+    [
+      ...text
+        .toLowerCase()
+        .normalize("NFKD")
+        .replace(/\p{Diacritic}/gu, "")
+        .matchAll(/[\p{L}\p{N}]+/gu),
+    ]
+      .map((match) => match[0])
+      .filter((tok) => tok.length >= 3 && !CHUNK_QUERY_STOP_WORDS.has(tok)),
+  );
+}
+
+function collectWriterIncludedFacts(
+  writerBrain: Record<string, unknown> | null,
+): Set<string> {
+  const included = new Set<string>();
+  if (!writerBrain) return included;
+  const profile = writerBrain.profile as
+    | Record<string, { answer?: string; facts?: string[] }>
+    | undefined;
+  if (!profile || typeof profile !== "object") return included;
+  for (const section of Object.values(profile)) {
+    if (!section || typeof section !== "object") continue;
+    if (typeof section.answer === "string") {
+      included.add(normalizeFactKey(section.answer));
+    }
+    for (const fact of section.facts ?? []) {
+      included.add(normalizeFactKey(fact));
+    }
+  }
+  return included;
+}
+
+/**
+ * Deterministically scores and selects deeper findings from ALL 19 Brand Brain
+ * sections relevant to the current chunk's pieces (`pillar`, `title`, `claim`,
+ * `brief`, `approach`, `angle`, `story`), deduplicated against what
+ * `compactBrandBrainForWriter` already included in the base system prompt and
+ * strictly bounded to `<= maxChars` (default 2,400 chars).
+ */
+export function selectBrandBrainFindingsForChunk(
+  brain: BrandBrain | null,
+  entries: readonly BrandBrainChunkEntry[],
+  maxChars = WRITER_CHUNK_BRAND_FINDINGS_MAX_CHARS,
+  options?: WriterBrandBrainOptions,
+): string {
+  if (!brain || entries.length === 0 || maxChars <= 0) return "";
+  const profile = brain.profile;
+  if (!profile) return "";
+  const approvedProofSet = normalizeApprovedProofSet(
+    options?.approvedProofPoints,
+  );
+
+  const queryText = entries
+    .flatMap((entry) => [
+      entry.pillar ?? "",
+      entry.title ?? "",
+      entry.claim ?? "",
+      entry.brief ?? "",
+      entry.story ?? "",
+    ])
+    .filter(Boolean)
+    .join(" ");
+  const queryTokenSet = chunkTokens(queryText);
+
+  const boostedSections = new Set<CmoBrandSectionKey>();
+  for (const entry of entries) {
+    if (entry.approach) {
+      for (const sec of APPROACH_SECTION_AFFINITY[entry.approach] ?? []) {
+        boostedSections.add(sec);
+      }
+    }
+    if (entry.angle) {
+      for (const sec of ANGLE_SECTION_AFFINITY[entry.angle] ?? []) {
+        boostedSections.add(sec);
+      }
+    }
+  }
+
+  const alreadyIncluded = collectWriterIncludedFacts(
+    compactBrandBrainForWriter(brain, undefined, options),
+  );
+
+  interface CandidateFinding {
+    section: CmoBrandSectionKey;
+    label: string;
+    point: string;
+    score: number;
+    sectionOrder: number;
+    findingOrder: number;
+  }
+
+  const candidates: CandidateFinding[] = [];
+  const seenPoints = new Set<string>(alreadyIncluded);
+
+  CMO_BRAND_SECTION_KEYS.forEach((sectionKey, sectionOrder) => {
+    if (WRITER_EXCLUDED_CHUNK_SECTIONS.has(sectionKey)) return;
+    const section = profile[sectionKey];
+    if (!section) return;
+    const gateProof =
+      approvedProofSet !== undefined &&
+      WRITER_PROOF_GATED_SECTIONS.has(sectionKey);
+    const label = CMO_BRAND_SECTIONS[sectionKey].title;
+    const sectionTokens = chunkTokens(
+      `${label} ${section.headline ?? ""} ${section.answer}`,
+    );
+    const hasAffinity = boostedSections.has(sectionKey);
+
+    let sectionOverlap = 0;
+    for (const tok of queryTokenSet) {
+      if (sectionTokens.has(tok)) sectionOverlap += 1;
+    }
+
+    (section.findings ?? []).forEach((finding, findingOrder) => {
+      const point = finding.point?.replace(/\s+/g, " ").trim();
+      if (!point) return;
+      const normKey = normalizeFactKey(point);
+      if (gateProof && !approvedProofSet.has(normKey)) return;
+      if (seenPoints.has(normKey)) return;
+
+      const findingTokens = chunkTokens(
+        `${point} ${finding.implication ?? ""}`,
+      );
+      let directHits = 0;
+      for (const tok of queryTokenSet) {
+        if (findingTokens.has(tok)) directHits += 1;
+      }
+
+      if (
+        directHits === 0 &&
+        !(
+          hasAffinity &&
+          finding.evidence !== "inference" &&
+          finding.confidence !== "low"
+        ) &&
+        !(
+          sectionOverlap >= 2 &&
+          finding.evidence === "fact" &&
+          finding.confidence !== "low"
+        )
+      ) {
+        return;
+      }
+
+      const evidenceScore =
+        finding.evidence === "fact" ? 3 : finding.evidence === "claim" ? 1 : 0;
+      const confidenceScore =
+        finding.confidence === "high"
+          ? 2
+          : finding.confidence === "medium"
+            ? 1
+            : 0;
+      const densityBonus =
+        directHits > 0 && findingTokens.size > 0
+          ? directHits / Math.sqrt(findingTokens.size)
+          : 0;
+      const score =
+        directHits * 12 +
+        densityBonus * 4 +
+        (hasAffinity ? 6 : 0) +
+        Math.min(sectionOverlap, 3) * 2 +
+        evidenceScore +
+        confidenceScore;
+
+      seenPoints.add(normKey);
+      candidates.push({
+        section: sectionKey,
+        label,
+        point: clipSentence(point, 260),
+        score,
+        sectionOrder,
+        findingOrder,
+      });
+    });
+  });
+
+  if (candidates.length === 0) return "";
+
+  candidates.sort(
+    (a, b) =>
+      b.score - a.score ||
+      a.sectionOrder - b.sectionOrder ||
+      a.findingOrder - b.findingOrder,
+  );
+
+  const lines: string[] = [];
+  const perSection = new Map<CmoBrandSectionKey, number>();
+  let used = 0;
+
+  for (const candidate of candidates) {
+    const sectionCount = perSection.get(candidate.section) ?? 0;
+    if (sectionCount >= 3) continue;
+    const line = `- [${candidate.label}] ${candidate.point}`;
+    const cost = line.length + (lines.length > 0 ? 1 : 0);
+    if (used + cost > maxChars) continue;
+    lines.push(line);
+    perSection.set(candidate.section, sectionCount + 1);
+    used += cost;
+    if (used >= maxChars - 60) break;
+  }
+
+  return lines.join("\n").slice(0, maxChars);
 }
