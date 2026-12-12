@@ -44,13 +44,7 @@ CREATE TYPE "ContactSuggestionStatus" AS ENUM ('SUGGESTED', 'ADDED', 'DISMISSED'
 
 CREATE TYPE "CoworkerWorkspaceAccessStatus" AS ENUM ('PENDING', 'GRANTED', 'DENIED', 'REVOKED');
 
-CREATE TYPE "CusoEmailAuthVerdict" AS ENUM ('PASS', 'FAIL');
-
-CREATE TYPE "CusoEmailDirection" AS ENUM ('IN', 'OUT');
-
-CREATE TYPE "CusoEmailMessageStatus" AS ENUM ('RECEIVED', 'AWAITING_CHOICE', 'POSTED', 'REFUSED', 'DROPPED', 'SENT');
-
-CREATE TYPE "CusoEmailThreadState" AS ENUM ('ROUTED', 'NEEDS_CHOICE', 'REFUSED');
+CREATE TYPE "CusoEmailThreadState" AS ENUM ('ROUTED', 'NEEDS_CHOICE');
 
 CREATE TYPE "DataRoomEventKind" AS ENUM ('ENTER', 'VIEW', 'DOWNLOAD', 'DOWNLOAD_ALL', 'ASK');
 
@@ -1011,21 +1005,10 @@ CREATE TABLE "coworker_workspace_access" (
   "resolvedById" text
 );
 
-CREATE TABLE "cuso_email_message" (
-  "id" uuid NOT NULL,
-  "threadId" uuid,
-  "direction" "CusoEmailDirection" NOT NULL,
-  "providerEmailId" text NOT NULL,
-  "messageIdHeader" text,
-  "inReplyTo" text,
-  "references" text[] DEFAULT ARRAY[]::text[],
-  "fromAddress" text NOT NULL,
-  "chatMessageId" uuid,
-  "authVerdict" "CusoEmailAuthVerdict",
-  "status" "CusoEmailMessageStatus" NOT NULL,
-  "reason" text,
-  "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-  "updatedAt" timestamp(3) without time zone NOT NULL
+CREATE TABLE "cuso_email_ask_opt_in" (
+  "userId" text NOT NULL,
+  "sokoBotId" uuid NOT NULL,
+  "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 CREATE TABLE "cuso_email_thread" (
@@ -1034,10 +1017,14 @@ CREATE TABLE "cuso_email_thread" (
   "sokoBotId" uuid,
   "roomId" uuid,
   "rootChatMessageId" uuid,
-  "subject" text NOT NULL,
   "state" "CusoEmailThreadState" NOT NULL,
   "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-  "updatedAt" timestamp(3) without time zone NOT NULL
+  "updatedAt" timestamp(3) without time zone NOT NULL,
+  "askKey" text,
+  "askEmailId" text,
+  "choiceEmailId" text,
+  "resendInboxId" text NOT NULL,
+  "resendThreadId" text
 );
 
 CREATE TABLE "data_room" (
@@ -2330,6 +2317,23 @@ CREATE TABLE "project_seo_competitor" (
   "version" integer DEFAULT 1 NOT NULL,
   "updatedAt" timestamp(3) without time zone NOT NULL,
   "auditId" uuid
+);
+
+CREATE TABLE "project_seo_derivation" (
+  "id" uuid NOT NULL,
+  "observationId" uuid NOT NULL,
+  "feed" text NOT NULL,
+  "state" text DEFAULT 'pending'::text NOT NULL,
+  "reason" text,
+  "attempts" integer DEFAULT 0 NOT NULL,
+  "claimId" uuid,
+  "claimedUntil" timestamp(3) without time zone,
+  "input" jsonb,
+  "result" jsonb,
+  "resultAt" timestamp(3) without time zone,
+  "rulesVersion" integer,
+  "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+  "updatedAt" timestamp(3) without time zone NOT NULL
 );
 
 CREATE TABLE "project_seo_impact_verdict" (
@@ -5935,7 +5939,7 @@ ALTER TABLE "coworker_assignment" ADD CONSTRAINT "coworker_assignment_pkey" PRIM
 
 ALTER TABLE "coworker_workspace_access" ADD CONSTRAINT "coworker_workspace_access_pkey" PRIMARY KEY (id);
 
-ALTER TABLE "cuso_email_message" ADD CONSTRAINT "cuso_email_message_pkey" PRIMARY KEY (id);
+ALTER TABLE "cuso_email_ask_opt_in" ADD CONSTRAINT "cuso_email_ask_opt_in_pkey" PRIMARY KEY ("userId", "sokoBotId");
 
 ALTER TABLE "cuso_email_thread" ADD CONSTRAINT "cuso_email_thread_pkey" PRIMARY KEY (id);
 
@@ -6138,6 +6142,8 @@ ALTER TABLE "project_seo_audit_action_status" ADD CONSTRAINT "project_seo_audit_
 ALTER TABLE "project_seo_competitor" ADD CONSTRAINT "project_seo_competitor_owner_check" CHECK (("projectId" IS NOT NULL) <> ("auditId" IS NOT NULL));
 
 ALTER TABLE "project_seo_competitor" ADD CONSTRAINT "project_seo_competitor_pkey" PRIMARY KEY (id);
+
+ALTER TABLE "project_seo_derivation" ADD CONSTRAINT "project_seo_derivation_pkey" PRIMARY KEY (id);
 
 ALTER TABLE "project_seo_impact_verdict" ADD CONSTRAINT "project_seo_impact_verdict_pkey" PRIMARY KEY (id);
 
@@ -6765,21 +6771,19 @@ CREATE UNIQUE INDEX "coworker_workspace_access_coworkerId_workspaceId_key" ON co
 
 CREATE INDEX "coworker_workspace_access_workspaceId_status_idx" ON coworker_workspace_access USING btree ("workspaceId", status);
 
-CREATE INDEX "cuso_email_message_chatMessageId_idx" ON cuso_email_message USING btree ("chatMessageId");
+CREATE INDEX "cuso_email_ask_opt_in_sokoBotId_idx" ON cuso_email_ask_opt_in USING btree ("sokoBotId");
 
-CREATE INDEX "cuso_email_message_messageIdHeader_idx" ON cuso_email_message USING btree ("messageIdHeader");
+CREATE UNIQUE INDEX "cuso_email_thread_askEmailId_key" ON cuso_email_thread USING btree ("askEmailId");
 
-CREATE UNIQUE INDEX "cuso_email_message_providerEmailId_key" ON cuso_email_message USING btree ("providerEmailId");
-
-CREATE INDEX "cuso_email_message_status_createdAt_idx" ON cuso_email_message USING btree (status, "createdAt");
-
-CREATE INDEX "cuso_email_message_threadId_createdAt_idx" ON cuso_email_message USING btree ("threadId", "createdAt");
+CREATE UNIQUE INDEX "cuso_email_thread_resendInboxId_resendThreadId_key" ON cuso_email_thread USING btree ("resendInboxId", "resendThreadId");
 
 CREATE INDEX "cuso_email_thread_roomId_idx" ON cuso_email_thread USING btree ("roomId");
 
 CREATE INDEX "cuso_email_thread_rootChatMessageId_idx" ON cuso_email_thread USING btree ("rootChatMessageId");
 
 CREATE INDEX "cuso_email_thread_sokoBotId_idx" ON cuso_email_thread USING btree ("sokoBotId");
+
+CREATE UNIQUE INDEX "cuso_email_thread_userId_askKey_key" ON cuso_email_thread USING btree ("userId", "askKey");
 
 CREATE INDEX "cuso_email_thread_userId_createdAt_idx" ON cuso_email_thread USING btree ("userId", "createdAt");
 
@@ -7234,6 +7238,12 @@ CREATE UNIQUE INDEX "project_seo_audit_action_status_observationId_actionId_key"
 CREATE UNIQUE INDEX "project_seo_competitor_auditId_url_key" ON project_seo_competitor USING btree ("auditId", url);
 
 CREATE UNIQUE INDEX "project_seo_competitor_projectId_url_key" ON project_seo_competitor USING btree ("projectId", url);
+
+CREATE UNIQUE INDEX "project_seo_derivation_claimId_key" ON project_seo_derivation USING btree ("claimId");
+
+CREATE UNIQUE INDEX "project_seo_derivation_observationId_feed_key" ON project_seo_derivation USING btree ("observationId", feed);
+
+CREATE INDEX project_seo_derivation_state_feed_idx ON project_seo_derivation USING btree (state, feed);
 
 CREATE UNIQUE INDEX "project_seo_impact_verdict_claimId_key" ON project_seo_impact_verdict USING btree ("claimId");
 
@@ -8051,9 +8061,9 @@ ALTER TABLE "coworker_workspace_access" ADD CONSTRAINT "coworker_workspace_acces
 
 ALTER TABLE "coworker_workspace_access" ADD CONSTRAINT "coworker_workspace_access_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES workspace(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
-ALTER TABLE "cuso_email_message" ADD CONSTRAINT "cuso_email_message_chatMessageId_fkey" FOREIGN KEY ("chatMessageId") REFERENCES chat_room_message(id) ON UPDATE CASCADE ON DELETE SET NULL;
+ALTER TABLE "cuso_email_ask_opt_in" ADD CONSTRAINT "cuso_email_ask_opt_in_sokoBotId_fkey" FOREIGN KEY ("sokoBotId") REFERENCES soko_bot(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
-ALTER TABLE "cuso_email_message" ADD CONSTRAINT "cuso_email_message_threadId_fkey" FOREIGN KEY ("threadId") REFERENCES cuso_email_thread(id) ON UPDATE CASCADE ON DELETE CASCADE;
+ALTER TABLE "cuso_email_ask_opt_in" ADD CONSTRAINT "cuso_email_ask_opt_in_userId_fkey" FOREIGN KEY ("userId") REFERENCES "user"(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 ALTER TABLE "cuso_email_thread" ADD CONSTRAINT "cuso_email_thread_roomId_fkey" FOREIGN KEY ("roomId") REFERENCES chat_room(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
@@ -8340,6 +8350,8 @@ ALTER TABLE "project_seo_audit_action_status" ADD CONSTRAINT "project_seo_audit_
 ALTER TABLE "project_seo_competitor" ADD CONSTRAINT "project_seo_competitor_auditId_fkey" FOREIGN KEY ("auditId") REFERENCES seo_audit(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 ALTER TABLE "project_seo_competitor" ADD CONSTRAINT "project_seo_competitor_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES project(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+ALTER TABLE "project_seo_derivation" ADD CONSTRAINT "project_seo_derivation_observationId_fkey" FOREIGN KEY ("observationId") REFERENCES project_seo_observation(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 ALTER TABLE "project_seo_impact_verdict" ADD CONSTRAINT "project_seo_impact_verdict_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES project(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
