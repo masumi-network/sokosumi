@@ -771,6 +771,7 @@ export function CmoApp({
           signOut={actions.signOut}
           onShare={openShare}
           onConnectAgent={() => setConnectAgentOpen(true)}
+          topUp={topUp}
         />
 
         <main

@@ -7,7 +7,7 @@
 - Adds, edits or removes a competitor (up to 5) in "Who I watch", first on the Competitors tab, or on the Brand Brain's Competitors tile.
 - Opens Settings from their avatar at the top of the sidebar (More on a phone).
 - Reads the CMO Terms, Privacy Policy, DPA and Imprint beside the subscription in Settings.
-- Changes the plan, checks credit usage and the per-category breakdown (writing, pictures, short videos, talking videos, SEO audits) in Settings or via "See breakdown" from Chat and Results, tops up credits, opens billing.
+- Changes the plan, checks remaining credits and the per-category breakdown (writing, pictures, short videos, talking videos, SEO audits) from the circular credits ring in the sidebar footer, in Settings, or via "See breakdown" from Chat and Results, tops up credits, opens billing.
 - Changes the time zone.
 - Updates talking and short video preferences under "Video and presenter" in Settings (upload or remove a consented selfie, toggle background music and hook B-roll, choose a default presenter and voice).
 - Opens any unsent piece on the Calendar to click "Regenerate visual" for a fresh image or video, or click "Edit text" to edit non-social Markdown pieces (articles, newsletters, landing copy) inline.
