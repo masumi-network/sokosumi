@@ -996,6 +996,50 @@ describe("writeCmoMonthPieces", () => {
     expect(cmoMonthWriterBudgetMs()).toBe(100_000);
   });
 
+  it("assigns a treatment when the hydrated calendar uses the Social post id", async () => {
+    m.styles.on = false;
+    const post = piece("post-row", {
+      format: "image",
+      claim: "Print from the studio",
+    });
+    m.readCmoProduction.mockResolvedValueOnce({
+      strategy: { ...strategy, calendar: [post] },
+      pending: [post],
+      failedMedia: new Set(),
+      pieceEntryIds: new Map([[post.id, "calendar-entry"]]),
+    });
+    m.generateText.mockResolvedValue({
+      output: {
+        pieces: [
+          written(post.id, {
+            visual: "A printer weighs ink on a worn bench",
+            slides: ["First", "Second"],
+            slideHeadlines: ["First title", "Second title"],
+            headline: "In the studio",
+          }),
+        ],
+      },
+      usage: { inputTokens: 1000, outputTokens: 200 },
+    });
+    const tools = runtime();
+    await writeCmoMonthPieces(writerRuntime(tools), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v11" },
+    } as never);
+    const save = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .find((call) => call.capability === "save_strategy");
+    expect(save?.input.strategy.calendar[0]).not.toHaveProperty("slides");
+    expect(save?.input.strategy.calendar[0]).not.toHaveProperty(
+      "slideHeadlines",
+    );
+    expect(save?.input.strategy.calendar[0]).toMatchObject({
+      id: post.id,
+      imageTreatment: "photo",
+      pictureKind: "photographic scene",
+      headline: "In the studio",
+    });
+  });
+
   it("leaves pictures to the brand's own pictures where no library is set up", async () => {
     m.styles.on = false;
     m.readCmoProduction

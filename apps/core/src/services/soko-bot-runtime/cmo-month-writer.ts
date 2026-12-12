@@ -92,6 +92,7 @@ import {
   cmoPieceIsTalking,
   cmoPieceIsVideo,
   cmoPieceNeedsMedia,
+  cmoPieceSlides,
   cmoPieceTakesStyle,
   cmoWritesSceneVisuals,
   cmoWritesShorts,
@@ -136,6 +137,11 @@ import {
 } from "@/services/cmo-story-bank.service";
 import { parseCmoProductionTurnApprovedAtMs } from "@/services/cmo-strategy.service";
 import { buildChannelTrendFormatMap } from "@/services/cmo-trend-packet.service";
+import {
+  chooseFeedImage,
+  feedImageDirection,
+  planFeedImages,
+} from "@/services/cmo-visual-mix";
 import {
   findStyleReferences,
   infographicSuits,
@@ -549,7 +555,9 @@ export function cmoWriterSystem(input: {
       ? "Pictures here borrow an old print's layout and are drawn in the brand's own look: give every piece with a picture a styleLook (the composition), a pictureKind, and a headline or slideHeadlines. Leave pictureKind null for any other piece."
       : input.styles
         ? "Pictures here take an old print's style: give every piece with a picture a styleLook, and a headline or slideHeadlines."
-        : "Pictures here are made from the brand's own pictures: leave styleLook, headline and slideHeadlines null.",
+        : input.picked
+          ? "Leave styleLook null. For assigned feed pictures supply a short headline, or a standalone slideHeadline per slide, each at most 60 characters."
+          : "Pictures here are made from the brand's own pictures: leave styleLook, headline and slideHeadlines null.",
     input.shorts
       ? `${shortsGuide}${input.shorts.website ? "" : "\nThis brand has no website: never site_tour."}`
       : "Leave shortFormat and hookLine null.",
@@ -812,7 +820,7 @@ const CMO_COMPACT_OUTPUT_GUIDE = [
   "- onlyUs: on product-led, social-proof, and promotional pieces, name the concrete verified product, plan, feature, price, or customer fact anchoring the post. Set onlyUs: null on pure educational pieces.",
   "- draft & firstComment: put URLs in firstComment, never in draft. Only include a CTA or offer link when marked `offer piece:`. When sharing or reacting to verified news or a study, assume the reader has NOT seen the story yet: explain plainly who announced, launched, or changed what in the first 1-2 lines (crisp NEWS: or BREAKING: leads are encouraged on news_share/breaking_news slots for non-formal voices) before giving your takeaway, and put the verified source URL in firstComment on X/LinkedIn/Facebook.",
   "- visual & visualFileIds: for picture/video formats, describe one sharp focal scene in 1-3 sentences (no collages, no stock cliches, no real named people unless ownerPresenter). On `industry_humor` or `entertainment` posts with a picture, design a crisp editorial visual meme, deadpan 2-panel comparison, or satirical diagram (minimalist magazine-cartoon or clean graphic aesthetic, never blurry stock meme templates). Carousels get `slides` (one concise line per slide matching the hook's count). Use `visualFileIds` (1-3 Brand picture fileIds) only when showing a real brand page/screen/product; empty list otherwise.",
-  "- styleLook, pictureKind, purpose, headline/slideHeadlines: where styled pictures are enabled, set styleLook (subject + composition), pictureKind (flat illustration, bold graphic, photographic scene, isometric illustration), purpose (scene, product, data, comparison, quote), and headline/slideHeadlines (at most 6 words; never render unverified numbers).",
+  "- styleLook, pictureKind, purpose, headline/slideHeadlines: where styled pictures are enabled, set styleLook (subject + composition), pictureKind (flat illustration, bold graphic, photographic scene, isometric illustration), purpose (story, people, product, data, comparison, how-to, quote), and headline/slideHeadlines (at most 6 words; never render unverified numbers).",
   "- talking video & videoOf: talking videos get no visual; write a natural spoken script (150-400 chars, founder rhythm, no bullet fragments), presenter ('owner' if ownerPresenter else maya/jonas/aisha/leo/elena/david/mei/omar), voice, and 2-letter languageCode. A videoOf cross-post gets only its native caption. On YouTube, line 1 is a 40-70 char searchable title.",
 ].join("\n");
 
@@ -1575,15 +1583,25 @@ export async function writeCmoMonthPieces(
       hookOpenerByEntryId.get(
         readResult.pieceEntryIds?.get(piece.id) ?? piece.id,
       ) ?? hookOpenerByEntryId.get(piece.id);
+    const feedImages = planFeedImages(
+      picksPictures ? strategy.calendar.filter(cmoPieceTakesStyle) : [],
+    );
+    const imageFor = (piece: CmoPiece) =>
+      feedImages.get(piece.id) ??
+      feedImages.get(readResult.pieceEntryIds?.get(piece.id) ?? piece.id);
     const formatDirectivesOf = (
       chunk: readonly CmoPiece[],
     ): string[] | undefined => {
-      if (!editorialCraft) return undefined;
       const lines = chunk.flatMap((piece) => {
         if (piece.videoOf) return [];
         const bp = formatForPiece(piece);
-        if (!bp) return [];
+        const image = imageFor(piece);
+        const direction = image
+          ? [`- ${piece.id}: ${feedImageDirection(image)}`]
+          : [];
+        if (!bp) return direction;
         return [
+          ...direction,
           `- ${piece.id} (${piece.channel}/${piece.approach ?? "educational"}): ${formatBlueprintDirective(
             bp,
             {
@@ -2125,33 +2143,53 @@ export async function writeCmoMonthPieces(
             });
           }
         }
-        const pictureKind =
-          picksPictures && styleReferenceId
-            ? cmoNeighbourlyKind(
-                written.pictureKind,
-                piece,
-                strategy.calendar,
-                pictureKinds,
-              )
+        const preferred = imageFor(piece);
+        const slideCount = cmoPieceSlides({
+          ...piece,
+          slides: written.slides ?? undefined,
+        });
+        const imageTreatment =
+          preferred &&
+          cmoPieceTakesStyle(piece) &&
+          piece.angle !== "industry_humor"
+            ? chooseFeedImage(preferred, written, piece.format, slideCount)
             : undefined;
+        const lettered =
+          styleReferenceId ||
+          imageTreatment === "photo" ||
+          imageTreatment === "card";
+        const pictureKind =
+          imageTreatment === "photo"
+            ? "photographic scene"
+            : imageTreatment === "card"
+              ? "bold graphic"
+              : picksPictures && styleReferenceId
+                ? cmoNeighbourlyKind(
+                    written.pictureKind,
+                    piece,
+                    strategy.calendar,
+                    pictureKinds,
+                  )
+                : undefined;
         if (pictureKind) pictureKinds.set(piece.id, pictureKind);
         entries.push({
           ...pieceEntry(piece),
           visual: plan.visual,
           visualFileIds: (written.visualFileIds ?? []).slice(0, 3),
           ...(plan.short ?? {}),
+          ...(imageTreatment ? { imageTreatment } : {}),
           ...(pictureKind ? { pictureKind } : {}),
-          ...(written.slides?.length
-            ? { slides: written.slides.slice(0, 10) }
+          ...(slideCount && written.slides?.length
+            ? { slides: written.slides.slice(0, slideCount) }
             : {}),
           ...(styleReferenceId ? { styleReferenceId } : {}),
-          ...(styleReferenceId && written.headline
+          ...(lettered && written.headline
             ? { headline: written.headline.slice(0, 60) }
             : {}),
-          ...(styleReferenceId && written.slideHeadlines?.length
+          ...(slideCount && lettered && written.slideHeadlines?.length
             ? {
                 slideHeadlines: written.slideHeadlines
-                  .slice(0, 10)
+                  .slice(0, slideCount)
                   .map((line) => line.slice(0, 60)),
               }
             : {}),

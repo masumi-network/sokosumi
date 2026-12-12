@@ -10758,6 +10758,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             visualFileIds?: Array<string>;
             styleReferenceId?: string;
             pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+            imageTreatment?: 'card' | 'photo' | 'template';
             headline?: string;
             slides?: Array<string>;
             slideHeadlines?: Array<string>;
@@ -10960,6 +10961,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 visualFileIds?: Array<string>;
                 styleReferenceId?: string;
                 pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+                imageTreatment?: 'card' | 'photo' | 'template';
                 headline?: string;
                 slides?: Array<string>;
                 slideHeadlines?: Array<string>;
@@ -11244,6 +11246,7 @@ export type MarketingStrategyRequest = {
             visualFileIds?: Array<string>;
             styleReferenceId?: string;
             pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+            imageTreatment?: 'card' | 'photo' | 'template';
             headline?: string;
             slides?: Array<string>;
             slideHeadlines?: Array<string>;
@@ -11446,6 +11449,7 @@ export type MarketingStrategyRequest = {
                 visualFileIds?: Array<string>;
                 styleReferenceId?: string;
                 pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+                imageTreatment?: 'card' | 'photo' | 'template';
                 headline?: string;
                 slides?: Array<string>;
                 slideHeadlines?: Array<string>;
@@ -13331,6 +13335,7 @@ export type SocialPost = {
         visualFileIds?: Array<string>;
         styleReferenceId?: string;
         pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+        imageTreatment?: 'card' | 'photo' | 'template';
         headline?: string;
         slides?: Array<string>;
         slideHeadlines?: Array<string>;
@@ -17558,6 +17563,7 @@ export type CmoPlan = {
         visualFileIds?: Array<string>;
         styleReferenceId?: string;
         pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+        imageTreatment?: 'card' | 'photo' | 'template';
         headline?: string;
         slides?: Array<string>;
         slideHeadlines?: Array<string>;
@@ -17760,6 +17766,7 @@ export type CmoPlan = {
             visualFileIds?: Array<string>;
             styleReferenceId?: string;
             pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+            imageTreatment?: 'card' | 'photo' | 'template';
             headline?: string;
             slides?: Array<string>;
             slideHeadlines?: Array<string>;
