@@ -23,7 +23,7 @@
     "@sokosumi/lazy-chunk": "workspace:*",
     "@sokosumi/utils": "workspace:*",
     "@vercel/related-projects": "1.1.1",
-    "better-auth": "1.7.28",
+    "better-auth": "1.7.30",
     "lucide-react": "1.81.0",
     "motion": "14.14.0",
     "next": "16.5.1",
