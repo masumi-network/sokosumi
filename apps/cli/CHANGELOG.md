@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.3.0](https://github.com/masumi-network/sokosumi/compare/cli-v2.2.1...cli-v2.3.0) (2026-12-12)
+
+
+### Features
+
+* **cli:** hire x402 agents and list every agent page ([#9272](https://github.com/masumi-network/sokosumi/issues/9272)) ([060f449](https://github.com/masumi-network/sokosumi/commit/060f449a0aeca4301e71f0131d73aa344787a8a2))
+* **cmo:** add weekly commercial drafts and upgrade short video editing ([#9489](https://github.com/masumi-network/sokosumi/issues/9489)) ([8bce013](https://github.com/masumi-network/sokosumi/commit/8bce0135102c640fa55f3e7cf9a3f79d09c4d67a))
+* **cmo:** add weekly Google Ads tuning and turnkey Meta Ads setup ([#9509](https://github.com/masumi-network/sokosumi/issues/9509)) ([2d02839](https://github.com/masumi-network/sokosumi/commit/2d028399e790fd54e6867667ffe21962a7bd276f))
+* **connections:** add Connections tab listing every connectable account and where it is used ([#8874](https://github.com/masumi-network/sokosumi/issues/8874)) ([e0afb61](https://github.com/masumi-network/sokosumi/commit/e0afb6184419beef6c451ed5efd5d1a812fe06e9))
+* **search:** find your Calendar events in Search ([#9147](https://github.com/masumi-network/sokosumi/issues/9147)) ([670b4b6](https://github.com/masumi-network/sokosumi/commit/670b4b6ae14c1c833928fb4fab26726616a2cf3b))
+* **uploads:** allow HTML and source files stored safely as plain text ([#9385](https://github.com/masumi-network/sokosumi/issues/9385)) ([d6254f4](https://github.com/masumi-network/sokosumi/commit/d6254f4806b1c6e060176c9aceec76572e1ea71f))
+
+
+### Bug Fixes
+
+* **core:** refund x402 Jobs whose payment was never settled ([#9309](https://github.com/masumi-network/sokosumi/issues/9309)) ([0f2ed46](https://github.com/masumi-network/sokosumi/commit/0f2ed4685da945ee1e86c0ca90dcd4753e4a75a8))
+
+
+### Performance
+
+* **calendar:** read the month in one Core request ([#9116](https://github.com/masumi-network/sokosumi/issues/9116)) ([283df38](https://github.com/masumi-network/sokosumi/commit/283df38ede90625a5c19ab53cde0d49198d75608))
+* **core:** skip coworker event totals when polling ([#8975](https://github.com/masumi-network/sokosumi/issues/8975)) ([2aa907f](https://github.com/masumi-network/sokosumi/commit/2aa907f415af32fc1466ceff03d38e8144c0a96c))
+
 ## [2.2.1](https://github.com/masumi-network/sokosumi/compare/cli-v2.2.0...cli-v2.2.1) (2026-12-02)
 
 
