@@ -76,7 +76,10 @@ import {
   socialPostQuoteSelect,
 } from "@/helpers/social-post-quote";
 import { summarizeSocialPostThread } from "@/helpers/social-post-thread";
-import { requiresChannelReview } from "@/lib/cmo-channel-reviews";
+import {
+  readChannelReviews,
+  requiresChannelReview,
+} from "@/lib/cmo-channel-reviews";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { EmbedTexts } from "@/lib/embeddings";
@@ -2466,7 +2469,7 @@ export async function scheduleSocialPost(
             post.status === "NEEDS_APPROVAL" ||
             (post.marketingStrategyId &&
               requiresChannelReview(
-                project.cmoChannelReviews,
+                await readChannelReviews(tx, input.projectId),
                 provider,
                 input.scheduledAt,
               ))

@@ -402,7 +402,7 @@ export async function listProjectAdAccounts(
  * provider. With `onlyProvider`, an account of another provider is 404 with
  * that message, before the connection is checked.
  */
-async function requireActiveAdAccount(
+export async function requireActiveAdAccount(
   input: ProjectScope & { accountId: string },
   onlyProvider?: { provider: ProjectAdProvider; notFound: string },
 ) {

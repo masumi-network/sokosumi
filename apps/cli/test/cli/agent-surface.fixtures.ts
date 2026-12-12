@@ -556,6 +556,12 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "GET /image-studio/recent-projects": {
     argv: [...API, "image-studio", "recent-projects"],
   },
+  "GET /cmo/projects/{projectId}/ads/tuning": {
+    argv: [...API, "projects", "ads-tuning", "p-1"],
+  },
+  "GET /cmo/projects/{projectId}/ads/meta": {
+    argv: [...API, "projects", "ads-meta", "p-1", "--query", "entryId=m1"],
+  },
   "GET /projects/{id}/ads/accounts": {
     argv: [...API, "projects", "ads-accounts", "p-1"],
   },

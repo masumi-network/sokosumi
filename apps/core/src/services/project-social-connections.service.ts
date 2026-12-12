@@ -315,7 +315,6 @@ export async function requireScopedProject(
       closingAt: true,
       closedAt: true,
       testCopyOfProjectId: true,
-      cmoChannelReviews: true,
       ...socialProviderProjectSelect,
     },
   });

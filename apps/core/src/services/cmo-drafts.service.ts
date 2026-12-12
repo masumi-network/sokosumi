@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { TikTokPostSettings } from "@/clients/social-post-providers/types";
 import { getZernioTikTokCreatorInfo } from "@/clients/social-post-providers/zernio-tiktok";
 import { getZernioAccountId } from "@/clients/zernio.client";
+import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import prisma from "@/lib/db/prisma";
 import { publicDriveUrl } from "@/lib/drive-blob";
@@ -18,13 +19,14 @@ import {
 } from "@/lib/evals/eval-social-account";
 import {
   CmoConflictError,
+  CmoForbiddenError,
   CmoNotFoundError,
   type CusoTarget,
+  findCusoOverviewForMember,
   requireCuso,
 } from "@/services/cmo-cuso.service";
 import { loadLiveResources } from "@/services/file-search.service";
 import {
-  isTestCopyProject,
   scheduleLeadMs,
   TEST_COPY_NOTHING_AT_ONCE,
 } from "@/services/project-test-copy";
@@ -352,7 +354,9 @@ export async function approveCmoDraft(
     tikTokSettings?: TikTokPostSettings | undefined;
   },
 ): Promise<void> {
-  const cuso = await requireCuso(input);
+  const found = await findCusoOverviewForMember(input);
+  if (!found) throw new CmoNotFoundError("Cuso is not hired yet");
+  const { cuso, project, memberRole } = found;
   const scope = {
     projectId: cuso.projectId,
     workspaceId: cuso.workspaceId,
@@ -364,7 +368,11 @@ export async function approveCmoDraft(
     throw new CmoConflictError("This post no longer waits for approval.");
   if (post.revision !== input.revision)
     throw new CmoConflictError("This post changed. Look at it again.");
-  const testCopy = await isTestCopyProject(cuso.projectId);
+  if (post.marketingStrategyId && !isOrganizationOwnerOrAdmin(memberRole))
+    throw new CmoForbiddenError(
+      "Only an owner or admin can approve a strategy post.",
+    );
+  const testCopy = Boolean(project.testCopyOfProjectId);
   if (post.provider === "tiktok") {
     await postToTikTok(scope, post.revision, testCopy, input.tikTokSettings);
     return;
@@ -372,11 +380,7 @@ export async function approveCmoDraft(
   const planned =
     post.scheduledAt !== null &&
     post.scheduledAt.getTime() >
-      Date.now() +
-        scheduleLeadMs(
-          { testCopyOfProjectId: testCopy ? cuso.projectId : null },
-          SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
-        );
+      Date.now() + scheduleLeadMs(project, SOCIAL_POST_MIN_SCHEDULE_LEAD_MS);
   // Approving a draft without a time sends it two minutes later.
   if (!planned && testCopy) {
     throw new CmoConflictError(

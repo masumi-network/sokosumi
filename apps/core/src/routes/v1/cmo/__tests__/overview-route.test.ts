@@ -18,6 +18,16 @@ vi.mock("@vercel/functions", () => ({
 const PROJECT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-000000000010";
 const WORKSPACE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-000000000010";
 const BOT_ID = "cccccccc-cccc-4ccc-8ccc-000000000010";
+const draftWrites = vi.hoisted(() => ({
+  getSocialPost: vi.fn(),
+  approveSocialPost: vi.fn(),
+  scheduleSocialPost: vi.fn(),
+}));
+vi.mock("@/services/social-posts.service", async (original) => ({
+  ...(await original<typeof import("@/services/social-posts.service")>()),
+  ...draftWrites,
+}));
+
 const STRATEGY_ID = "dddddddd-dddd-4ddd-8ddd-000000000010";
 const POST_ID = "eeeeeeee-eeee-4eee-8eee-000000000010";
 const ROOM_ID = "ffffffff-ffff-4fff-8fff-000000000010";
@@ -416,7 +426,8 @@ vi.mock("@/services/cmo-media.service", async (importOriginal) => {
   };
 });
 
-vi.mock("@/services/cmo-drafts.service", () => ({
+vi.mock("@/services/cmo-drafts.service", async (original) => ({
+  ...(await original<typeof import("@/services/cmo-drafts.service")>()),
   listCmoDrafts: vi.fn(async () => trackDb(async () => [])),
   cmoReportAttachments: vi.fn(async () => trackDb(async () => new Map())),
 }));
@@ -510,6 +521,45 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     state.onStrategiesResolve = null;
   });
 
+  it("ignores malformed channel review settings without losing the overview", async () => {
+    state.channelReviews = { linkedin: "invalid-date" };
+    const response = await createApp().request(`/projects/${PROJECT_ID}`);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.channelReviews).toEqual({});
+  });
+
+  it.each([
+    ["member", 403],
+    ["owner", 200],
+    ["admin", 200],
+  ] as const)(
+    "checks the %s role before approving a held strategy post (HTTP %i)",
+    async (role, status) => {
+      state.memberRole = role;
+      state.channelReviews = { linkedin: "always" };
+      draftWrites.getSocialPost.mockResolvedValue({
+        status: "NEEDS_APPROVAL",
+        provider: "linkedin",
+        revision: 7,
+        marketingStrategyId: STRATEGY_ID,
+        scheduledAt: new Date(Date.now() + 86_400_000),
+      });
+      const response = await createApp().request(
+        `/projects/${PROJECT_ID}/drafts/${POST_ID}/approve`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ revision: 7 }),
+        },
+      );
+      expect(response.status).toBe(status);
+      expect(draftWrites.approveSocialPost).toHaveBeenCalledTimes(
+        status === 200 ? 1 : 0,
+      );
+      expect(draftWrites.scheduleSocialPost).not.toHaveBeenCalled();
+    },
+  );
+
   const posting = (mode: string, network = "LinkedIn") =>
     createApp().request(`/projects/${PROJECT_ID}/channels/${network}/mode`, {
       method: "POST",
@@ -535,8 +585,8 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
       const tx = {
         $queryRaw: async () => [{ id: PROJECT_ID }],
         project: {
-          findFirst: async () => ({
-            id: PROJECT_ID,
+          findFirst: async () => ({ id: PROJECT_ID }),
+          findUniqueOrThrow: async () => ({
             cmoChannelReviews: state.channelReviews,
           }),
           update: async ({

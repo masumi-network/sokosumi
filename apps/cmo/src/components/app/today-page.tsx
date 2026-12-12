@@ -160,6 +160,7 @@ export function TodayPage({
           {publishing ? (
             <>
               <PublishingStatus
+                canApprove={overview.viewerCanApprove}
                 status={publishing}
                 connect={() => open("channels")}
                 openDraft={setSheetId}

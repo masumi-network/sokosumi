@@ -30,7 +30,7 @@ import { badRequest, unprocessableEntity } from "@/helpers/error";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { jsonInput } from "@/helpers/prisma-json";
 import { keepAnswers, sameQuestion } from "@/helpers/question-answers";
-import { channelReviews } from "@/lib/cmo-channel-reviews";
+import { readChannelReviews } from "@/lib/cmo-channel-reviews";
 import {
   createNetworkScope,
   type NetworkDb,
@@ -3193,11 +3193,11 @@ async function setChannelReview(
     throw badRequest("This network does not support automatic publishing.");
   const { projectId, workspaceId } = found.cuso;
   await prisma.$transaction(async (tx) => {
-    const project = await requireLockedOpenProject(tx, {
+    await requireLockedOpenProject(tx, {
       projectId,
       workspaceId,
     });
-    const reviews = channelReviews(project.cmoChannelReviews);
+    const reviews = await readChannelReviews(tx, projectId);
     const until =
       mode === "review-week" ? new Date(Date.now() + 7 * 86_400_000) : null;
     if (mode === "auto") delete reviews[provider];

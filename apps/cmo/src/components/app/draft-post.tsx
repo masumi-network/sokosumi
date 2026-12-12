@@ -66,22 +66,58 @@ export function MadeMedia({ media }: { media: MediaItem }) {
   );
 }
 
+function DraftTime({
+  at,
+  timeZone,
+}: {
+  at: string;
+  timeZone: string | undefined;
+}) {
+  if (!timeZone) return <LocalStamp at={at} />;
+  return (
+    <time dateTime={at}>
+      {new Date(at).toLocaleString("en-US", {
+        timeZone,
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZoneName: "short",
+      })}
+    </time>
+  );
+}
+
 /** Where the post stands, in words beside a small mark. */
-function DraftState({ draft }: { draft: Draft }) {
+function DraftState({
+  draft,
+  canApprove,
+  timeZone,
+}: {
+  draft: Draft;
+  canApprove: boolean;
+  timeZone: string | undefined;
+}) {
   const at = draft.scheduledAt ? new Date(draft.scheduledAt) : null;
   switch (draft.status) {
     case "NEEDS_APPROVAL":
       return (
         <span className="state">
           <StatusDisc status="warn" decorative />
-          Waiting for you
+          {canApprove ? "Waiting for you" : "Needs approval"}
         </span>
       );
     case "SCHEDULED":
       return (
         <span className="state">
           <Clock size={13} aria-hidden="true" />
-          Goes out {at ? <LocalStamp at={at.toISOString()} /> : "soon"}
+          Goes out{" "}
+          {at ? (
+            <DraftTime at={at.toISOString()} timeZone={timeZone} />
+          ) : (
+            "soon"
+          )}
         </span>
       );
     case "PUBLISHING":
@@ -250,8 +286,10 @@ function TikTokConfirm({
 export function DraftPost({
   draft,
   actions,
+  canApprove = true,
   timeZone,
 }: {
+  canApprove?: boolean;
   timeZone?: string;
   draft: Draft;
   actions: DraftActions;
@@ -286,7 +324,7 @@ export function DraftPost({
         <ChannelIcon channel={draft.provider} size={14} />
         <b>Post for {network}</b>
         <span className="sp" />
-        <DraftState draft={draft} />
+        <DraftState draft={draft} canApprove={canApprove} timeZone={timeZone} />
       </div>
       <div className="cb">
         {draft.media.map((media) => (
@@ -312,10 +350,10 @@ export function DraftPost({
           <CusoPicture className="draft-done-cuso" art="correct" size={48} />
           <span>
             <b>Approved.</b>{" "}
-            {draft.scheduledAt ? (
+            {planned ? (
               <>
                 It goes out on {network}{" "}
-                <LocalStamp at={new Date(draft.scheduledAt).toISOString()} />.
+                <DraftTime at={planned} timeZone={timeZone} />.
               </>
             ) : (
               `It goes out on ${network} in about two minutes.`
@@ -350,6 +388,8 @@ export function DraftPost({
             Cancel
           </button>
         </div>
+      ) : waiting && !canApprove ? (
+        <p className="cf note">An owner or admin must approve this post.</p>
       ) : waiting ? (
         <div className="cf">
           {tikTok ? (
@@ -403,22 +443,7 @@ export function DraftPost({
               {planned ? (
                 <>
                   Once you approve, it goes out on {network}{" "}
-                  {timeZone ? (
-                    <time dateTime={planned}>
-                      {new Date(planned).toLocaleString("en-US", {
-                        timeZone,
-                        weekday: "short",
-                        day: "numeric",
-                        month: "short",
-                        hour: "numeric",
-                        minute: "2-digit",
-                        timeZoneName: "short",
-                      })}
-                    </time>
-                  ) : (
-                    <LocalStamp at={planned} />
-                  )}
-                  .
+                  <DraftTime at={planned} timeZone={timeZone} />.
                 </>
               ) : (
                 `It goes out on ${network} two minutes after you approve.`

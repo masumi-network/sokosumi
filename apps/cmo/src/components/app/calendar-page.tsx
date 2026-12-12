@@ -266,7 +266,9 @@ export function CalendarPage({
     overview.drafts.length > 0 ? (
       <section className="cal-week" aria-labelledby="cal-waiting">
         <h2 className="cal-week-head" id="cal-waiting">
-          Waiting for you
+          {overview.viewerCanApprove
+            ? "Waiting for you"
+            : "Waiting for approval"}
           <span className="note num">
             {overview.drafts.length === 1
               ? "1 post"
@@ -279,6 +281,7 @@ export function CalendarPage({
               key={draft.id}
               draft={draft}
               actions={drafts}
+              canApprove={overview.viewerCanApprove}
               timeZone={overview.timeZone}
             />
           ))}
@@ -377,6 +380,7 @@ export function CalendarPage({
       <div className="card cal-head">
         {publishing ? (
           <PublishingStatus
+            canApprove={overview.viewerCanApprove}
             status={publishing}
             connect={onConnect}
             openDraft={(id) => {

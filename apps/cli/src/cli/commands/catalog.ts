@@ -429,6 +429,16 @@ export const CLI_COMMAND_CATALOG = [
   },
   { command: "jobs files", usage: "JOB_ID", operation: "GET /jobs/{id}/files" },
   { command: "jobs links", usage: "JOB_ID", operation: "GET /jobs/{id}/links" },
+  {
+    command: "projects ads-tuning",
+    usage: "PROJECT_ID",
+    operation: "GET /cmo/projects/{projectId}/ads/tuning",
+  },
+  {
+    command: "projects ads-meta",
+    usage: "PROJECT_ID --query entryId=ID",
+    operation: "GET /cmo/projects/{projectId}/ads/meta",
+  },
   // SOKD-378: ads, image-studio, social and calendar reads.
   {
     command: "image-studio catalog",

@@ -44,7 +44,12 @@ import { buildThread, type ThreadItem } from "../../lib/thread";
 import { monthMade, needsYou } from "../../lib/today";
 import type { TrendActions } from "../../lib/trends";
 import { cusoPath, type View, viewFromPath } from "../../lib/views";
-import { type AdActions, MetaAdControl, SearchAdControl } from "../ads";
+import {
+  type AdActions,
+  MetaAdControl,
+  SearchAdControl,
+  WeeklySearch,
+} from "../ads";
 import type { SetChannelMode } from "../channel-review";
 import { ChunkBoundary } from "../chunk-boundary";
 import { CusoFace } from "../cuso";
@@ -911,41 +916,48 @@ export function CmoApp({
                     </PageLead>
                   ) : null}
                   {view === "today" ? (
-                    <TodayPage
-                      approve={draftActions.approve}
-                      overview={overview}
-                      firstName={name.trim().split(/\s+/)[0] ?? ""}
-                      open={go}
-                      openEntry={openOnCalendar}
-                      loadText={actions.loadPieceText}
-                      loadComments={actions.loadComments}
-                      onConnectChannel={async (channel) => {
-                        const key = channel.toLowerCase();
-                        if (isSocialProvider(key)) {
-                          const result = await actions.connectChannel(key);
-                          if (result.url) {
-                            window.location.assign(result.url);
-                            return null;
-                          }
-                          if (result.error) return result.error;
-                        }
-                        go("channels");
-                        return null;
-                      }}
-                      onSetChannelMode={
-                        actions.setChannelMode
-                          ? async (channel, mode) => {
-                              const result = await actions.setChannelMode?.(
-                                channel,
-                                mode,
-                              );
-                              if (result?.overview)
-                                setOverview(result.overview);
-                              return result?.error ?? null;
+                    <>
+                      <WeeklySearch
+                        overview={overview}
+                        actions={actions}
+                        pendingOnly
+                      />
+                      <TodayPage
+                        approve={draftActions.approve}
+                        overview={overview}
+                        firstName={name.trim().split(/\s+/)[0] ?? ""}
+                        open={go}
+                        openEntry={openOnCalendar}
+                        loadText={actions.loadPieceText}
+                        loadComments={actions.loadComments}
+                        onConnectChannel={async (channel) => {
+                          const key = channel.toLowerCase();
+                          if (isSocialProvider(key)) {
+                            const result = await actions.connectChannel(key);
+                            if (result.url) {
+                              window.location.assign(result.url);
+                              return null;
                             }
-                          : undefined
-                      }
-                    />
+                            if (result.error) return result.error;
+                          }
+                          go("channels");
+                          return null;
+                        }}
+                        onSetChannelMode={
+                          actions.setChannelMode
+                            ? async (channel, mode) => {
+                                const result = await actions.setChannelMode?.(
+                                  channel,
+                                  mode,
+                                );
+                                if (result?.overview)
+                                  setOverview(result.overview);
+                                return result?.error ?? null;
+                              }
+                            : undefined
+                        }
+                      />
+                    </>
                   ) : view === "calendar" ? (
                     <CalendarPage
                       overview={overview}
@@ -1332,6 +1344,7 @@ function ThreadEntry({
     case "production":
       card = (
         <ProductionCard
+          canApprove={overview.viewerCanApprove}
           production={overview.production}
           connect={() => actions.open("channels")}
           month={monthMade(overview)}
@@ -1400,6 +1413,7 @@ function ApproveDraft({ approve }: { approve: () => Promise<void> }) {
  * Core, and the owner sees how far the month is and where to read it.
  */
 function ProductionCard({
+  canApprove,
   production,
   connect,
   month,
@@ -1408,6 +1422,7 @@ function ProductionCard({
   openCalendar,
   openSettings,
 }: {
+  canApprove: boolean;
   production: CmoOverview["production"];
   /** The month's posts and how many are made, as Today and the Calendar say. */
   month: { ready: number; total: number };
@@ -1461,6 +1476,7 @@ function ProductionCard({
       </p>
       {publishing ? (
         <PublishingStatus
+          canApprove={canApprove}
           status={publishing}
           openDraft={openCalendar}
           connect={connect}

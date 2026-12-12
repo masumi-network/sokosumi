@@ -176,6 +176,8 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   image_studio_catalog: {},
   image_studio_state: {},
   image_studio_recent_projects: {},
+  cmo_ads_tuning: { projectId: "p-1" },
+  cmo_ads_meta: { projectId: "p-1", entryId: "m1" },
   projects_ads_accounts: { id: "p-1" },
   projects_ads_campaigns: { id: "p-1", accountId: "acc-1" },
   projects_ads_campaign: { id: "p-1", accountId: "acc-1", campaignId: "42" },

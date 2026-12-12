@@ -127,7 +127,7 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
   },
   "cmo-meta-ads": {
     useWhen:
-      "planning, drafting, or saving Facebook or Instagram paid ads (Meta Ads) for the owner to create paused campaign shells from CMO.",
+      "planning, drafting, or saving Facebook or Instagram paid ads (Meta Ads) for the owner to review targeting and create paused ads in CMO.",
     requiresTools: ["save_strategy"],
   },
   "cmo-trend-watchlist": {

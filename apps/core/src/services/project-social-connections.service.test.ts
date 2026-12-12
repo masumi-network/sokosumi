@@ -1367,7 +1367,6 @@ describe("project social connections service", () => {
         closingAt: true,
         closedAt: true,
         testCopyOfProjectId: true,
-        cmoChannelReviews: true,
         workspace: {
           select: {
             organization: { select: { slug: true } },

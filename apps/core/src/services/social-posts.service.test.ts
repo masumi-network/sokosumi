@@ -18,6 +18,7 @@ import { expectCoreLogWhys } from "@/test/core-log";
 
 const {
   projectFindFirstMock,
+  projectReviewMock,
   workspaceFindUniqueOrThrowMock,
   socialConnectionFindFirstMock,
   socialAccountPostFindFirstMock,
@@ -36,6 +37,7 @@ const {
   recordAdEventsMock,
 } = vi.hoisted(() => ({
   projectFindFirstMock: vi.fn(),
+  projectReviewMock: vi.fn(),
   workspaceFindUniqueOrThrowMock: vi.fn(),
   socialConnectionFindFirstMock: vi.fn(),
   socialAccountPostFindFirstMock: vi.fn(),
@@ -77,6 +79,7 @@ vi.mock("@/lib/db/prisma", () => ({
     $queryRaw: queryRawMock,
     project: {
       findFirst: projectFindFirstMock,
+      findUniqueOrThrow: projectReviewMock,
       findUnique: vi.fn().mockResolvedValue({ websiteUrl: null }),
     },
     projectSocialConnection: { findFirst: socialConnectionFindFirstMock },
@@ -354,10 +357,7 @@ describe("social posts service", () => {
     "checks the locked Project's review rule %j for %s",
     async (cmoChannelReviews, marketingStrategyId, status) => {
       const { scheduleSocialPost } = await loadService();
-      projectFindFirstMock.mockResolvedValue({
-        id: PROJECT_ID,
-        cmoChannelReviews,
-      });
+      projectReviewMock.mockResolvedValue({ cmoChannelReviews });
       const post = {
         ...draftPost,
         marketingStrategyId,
@@ -374,6 +374,9 @@ describe("social posts service", () => {
         revision: 0,
         socialConnectionId: SOCIAL_CONNECTION_ID,
       });
+      expect(projectReviewMock).toHaveBeenCalledTimes(
+        marketingStrategyId ? 1 : 0,
+      );
       expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({ status, scheduledAt: FUTURE }),
@@ -1858,7 +1861,6 @@ describe("social posts service", () => {
         closingAt: true,
         closedAt: true,
         testCopyOfProjectId: true,
-        cmoChannelReviews: true,
         workspace: {
           select: {
             organization: { select: { slug: true } },
@@ -4954,7 +4956,6 @@ describe("social posts service", () => {
           closingAt: true,
           closedAt: true,
           testCopyOfProjectId: true,
-          cmoChannelReviews: true,
           workspace: {
             select: {
               organization: { select: { slug: true } },

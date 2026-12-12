@@ -8,10 +8,12 @@ function networks(channels: string[]) {
 
 export function PublishingStatus({
   status,
+  canApprove,
   openDraft,
   connect,
 }: {
   status: CmoPublishing;
+  canApprove: boolean;
   openDraft: (id: string) => void;
   connect?: () => void;
 }) {
@@ -53,7 +55,11 @@ export function PublishingStatus({
         {needsApproval ? (
           <>
             <dt className="num">{needsApproval} to approve</dt>
-            <dd>You decide whether to publish.</dd>
+            <dd>
+              {canApprove
+                ? "You decide whether to publish."
+                : "An owner or admin decides whether to publish."}
+            </dd>
           </>
         ) : null}
       </dl>
