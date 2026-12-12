@@ -9,7 +9,7 @@ After Cuso reads an X post, ask him to turn it into a LinkedIn post in the owner
 
 If the message does not send, it leaves the thread, goes back to the box and "Your message didn't send. Try again." shows. The working row gives up after a minute when Cuso neither starts nor answers.
 
-**Expected:** the owner never wonders whether the message went: something changes the moment they press Enter. Any member of the business may ask, and Cuso answers them as the person he works for (`cmo-v33`): he does what they ask in this chat and never tells them to ask their owner or to use another chat.
+**Expected:** the owner never wonders whether the message went: something changes the moment they press Enter. Any member of the business may ask, and Cuso answers them as the person he works for (`cmo-v33` and later, including `cmo-v35` live default): he does what they ask in this chat and never tells them to ask their owner or to use another chat.
 
 If the owner sends while Chat is refreshing, the new message stays on screen and Chat retries the interrupted refresh.
 
