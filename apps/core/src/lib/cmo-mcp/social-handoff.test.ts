@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PROJECT_SOCIAL_PROVIDERS } from "@/config/social-providers";
 
 /**
  * End-to-end offline social provider handoff tests for CMO MCP (Codex #9 / Neon #1).
@@ -19,6 +20,7 @@ interface IntentRow {
   socialConnectionId: string | null;
   connectionId: string;
   authConfigId: string;
+  zernioConnectionId?: string;
   expiresAt: Date;
   callbackRedeemedAt: Date | null;
 }
@@ -233,199 +235,223 @@ describe("Real Composio and Zernio social OAuth handoffs via CMO MCP callbacks",
     h.scheduleSocialAccountRefresh.mockResolvedValue(undefined);
   });
 
-  it("completes a real Composio X callback through completeComposioCallback -> finalizeProjectSocialConnection", async () => {
-    h.intents.push({
-      id: "intent-x-1",
-      projectId: PROJECT_ID,
-      workspaceId: WORKSPACE_ID,
-      initiatingUserId: USER_ID,
-      provider: "x",
-      action: "connect",
-      socialConnectionId: null,
-      connectionId: "ca_x_live_1",
-      authConfigId: "ac_twitter_1",
-      expiresAt: new Date(Date.now() + 10 * 60_000),
-      callbackRedeemedAt: null,
-    });
-    h.completeComposioAuth.mockResolvedValue({
-      connectedAccountId: "ca_x_live_1",
-      toolkitSlug: "twitter",
-    });
-    h.getComposioConnectedAccount.mockResolvedValue({
-      id: "ca_x_live_1",
-      toolkitSlug: "twitter",
-      authConfigId: "ac_twitter_1",
-      connectorUserId: `sokosumi:user:${USER_ID}`,
-      status: "ACTIVE",
-    });
-    h.getConnectedSocialIdentity.mockResolvedValue({
-      id: "tw-12345",
-      handle: "acmehq",
-      displayName: "Acme HQ",
-      avatarUrl: null,
-      subscriptionType: null,
-    });
+  it.each(["x", "instagram", "facebook", "youtube"] as const)(
+    "redeems and finalizes the Composio %s callback",
+    async (provider) => {
+      const { name, toolkitSlug } = PROJECT_SOCIAL_PROVIDERS[provider];
+      const accountId = `ca_${provider}_live_1`;
+      const authConfigId = `ac_${toolkitSlug}_1`;
+      h.intents.push({
+        id: `intent-${provider}-1`,
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        initiatingUserId: USER_ID,
+        provider,
+        action: "connect",
+        socialConnectionId: null,
+        connectionId: accountId,
+        authConfigId,
+        expiresAt: new Date(Date.now() + 10 * 60_000),
+        callbackRedeemedAt: null,
+      });
+      h.completeComposioAuth.mockResolvedValue({
+        connectedAccountId: accountId,
+        toolkitSlug,
+      });
+      h.getComposioConnectedAccount.mockResolvedValue({
+        id: accountId,
+        toolkitSlug,
+        authConfigId,
+        connectorUserId: `sokosumi:user:${USER_ID}`,
+        status: "ACTIVE",
+      });
+      h.getConnectedSocialIdentity.mockResolvedValue({
+        id: `${provider}-12345`,
+        handle: "acmehq",
+        displayName: "Acme HQ",
+        avatarUrl: null,
+        subscriptionType: null,
+      });
 
-    const state = signCmoSocialCallbackState({
-      userId: USER_ID,
-      projectId: PROJECT_ID,
-      workspaceId: WORKSPACE_ID,
-      provider: "x",
-    });
-    const app = createCmoMcpCallbacksRouter();
+      const state = signCmoSocialCallbackState({
+        userId: USER_ID,
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        provider,
+      });
+      const app = createCmoMcpCallbacksRouter();
 
-    const response = await app.request(
-      `https://mcp.cmo.xyz/social?state=${encodeURIComponent(state)}&connectedAccountId=ca_x_live_1&session_uri=one-use-session-uri`,
-    );
-    const html = await response.text();
+      const response = await app.request(
+        `https://mcp.cmo.xyz/social?state=${encodeURIComponent(state)}&connectedAccountId=${accountId}&session_uri=one-use-session-uri`,
+      );
+      const html = await response.text();
 
-    expect(response.status).toBe(200);
-    expect(html).toContain("X connected");
-    expect(html).not.toMatch(/sokosumi/i);
-    // Real completeComposioCallback redeemed the intent, then real
-    // finalizeProjectSocialConnection verified callbackRedeemedAt, deleted the intent,
-    // and persisted the active connection + audit row!
-    expect(h.intents).toHaveLength(0);
-    expect(h.connections).toHaveLength(1);
-    expect(h.connections[0]).toMatchObject({
-      projectId: PROJECT_ID,
-      provider: "x",
-      composioConnectedAccountId: "ca_x_live_1",
-      externalHandle: "acmehq",
-      status: "active",
-    });
-    expect(h.audits).toHaveLength(1);
-  });
+      expect(response.status).toBe(200);
+      expect(html).toContain(`${name} connected`);
+      expect(html).not.toMatch(/sokosumi/i);
+      // Real completeComposioCallback redeemed the intent, then real
+      // finalizeProjectSocialConnection verified callbackRedeemedAt, deleted the intent,
+      // and persisted the active connection + audit row!
+      expect(h.intents).toHaveLength(0);
+      expect(h.connections).toHaveLength(1);
+      expect(h.connections[0]).toMatchObject({
+        projectId: PROJECT_ID,
+        provider,
+        composioConnectedAccountId: accountId,
+        externalHandle: "acmehq",
+        status: "active",
+      });
+      expect(h.zernioRequest).not.toHaveBeenCalled();
+      expect(h.audits).toHaveLength(1);
+    },
+  );
 
-  it("preserves CMO MCP callback path + state in real createZernioIntent and completes LinkedIn Page choice end-to-end", async () => {
-    h.zernioRequest.mockImplementation(
-      async (path: string, init?: { method?: string }) => {
-        if (path === "/profiles" && init?.method === "POST") {
-          return { profile: { _id: ZERNIO_PROFILE_ID } };
-        }
-        if (path.startsWith("/connect/pending-data")) {
-          return {
+  it.each([
+    "&connectionId=conn_live_1&connection_status=awaiting_selection",
+    "&connection_status=awaiting_selection",
+    "",
+  ])(
+    "completes LinkedIn Page choice through the signed callback with %s",
+    async (query) => {
+      h.zernioRequest.mockImplementation(
+        async (path: string, init?: { method?: string }) => {
+          if (path === "/profiles" && init?.method === "POST") {
+            return { id: ZERNIO_PROFILE_ID };
+          }
+          const pending = {
+            id: "conn_live_1",
             platform: "linkedin",
             profileId: ZERNIO_PROFILE_ID,
-            tempToken: "li-temp-token",
-            userProfile: {
-              id: "urn:li:person:founder",
-              username: "founder",
-              displayName: "Founder",
-            },
-            organizations: [
+            status: "awaiting_selection",
+            accountIds: [],
+            options: [
               {
-                id: "org-li-1",
-                urn: "urn:li:organization:101",
-                name: "Acme Corp",
-                vanityName: "acme-corp",
+                id: "founder",
+                name: "Founder",
+                kind: "member",
+                detail: null,
               },
               {
-                id: "org-li-2",
-                urn: "urn:li:organization:202",
+                id: "101",
+                name: "Acme Corp",
+                kind: "organization",
+                detail: "acme-corp",
+              },
+              {
+                id: "202",
                 name: "Acme Labs",
-                vanityName: "acme-labs",
+                kind: "organization",
+                detail: "acme-labs",
               },
             ],
           };
-        }
-        if (path === "/connect/linkedin/select-organization") {
-          return {
-            account: {
-              accountId: ZERNIO_ACCOUNT_ID,
+          if (path === "/connections/conn_live_1") return pending;
+          if (path === "/connections/conn_live_1/complete") {
+            return {
+              ...pending,
+              status: "connected",
+              accountIds: [ZERNIO_ACCOUNT_ID],
+              options: null,
+            };
+          }
+          if (path === `/accounts/${ZERNIO_ACCOUNT_ID}`) {
+            return {
+              id: ZERNIO_ACCOUNT_ID,
+              platform: "linkedin",
+              profileId: ZERNIO_PROFILE_ID,
+              status: "connected",
+              platformUserId: "101",
               username: "acme-corp",
               displayName: "Acme Corp",
               profilePicture: null,
-            },
-          };
-        }
-        throw new Error(`Unexpected Zernio request: ${path}`);
-      },
-    );
+            };
+          }
+          throw new Error(`Unexpected Zernio request: ${path}`);
+        },
+      );
 
-    const state = signCmoSocialCallbackState({
-      userId: USER_ID,
-      projectId: PROJECT_ID,
-      workspaceId: WORKSPACE_ID,
-      provider: "linkedin",
-    });
-    const mcpReturnTo = `https://mcp.cmo.xyz/callbacks/social?state=${encodeURIComponent(state)}`;
-    const intentData = await createZernioIntent(mcpReturnTo, "LinkedIn");
+      const state = signCmoSocialCallbackState({
+        userId: USER_ID,
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        provider: "linkedin",
+      });
+      const mcpReturnTo = `https://mcp.cmo.xyz/callbacks/social?state=${encodeURIComponent(state)}`;
+      const intentData = await createZernioIntent(mcpReturnTo, "LinkedIn");
 
-    // Verify real createZernioIntent preserved `/callbacks/social` + `state`!
-    expect(intentData.callback.origin).toBe("https://mcp.cmo.xyz");
-    expect(intentData.callback.pathname).toBe("/callbacks/social");
-    expect(intentData.callback.searchParams.get("state")).toBe(state);
-    expect(intentData.callback.searchParams.get("pendingDataOnly")).toBe(
-      "true",
-    );
-    expect(intentData.callback.searchParams.get("connection")).toBe(
-      `zernio:${ZERNIO_PROFILE_ID}`,
-    );
-    const proof = intentData.callback.searchParams.get("proof") ?? "";
-    expect(proof.length).toBeGreaterThan(10);
+      // Verify real createZernioIntent preserved `/callbacks/social` + `state`!
+      expect(intentData.callback.origin).toBe("https://mcp.cmo.xyz");
+      expect(intentData.callback.pathname).toBe("/callbacks/social");
+      expect(intentData.callback.searchParams.get("state")).toBe(state);
+      expect(intentData.callback.searchParams.get("connection")).toBe(
+        `zernio:${ZERNIO_PROFILE_ID}`,
+      );
+      const proof = intentData.callback.searchParams.get("proof") ?? "";
+      expect(proof.length).toBeGreaterThan(10);
 
-    // Also verify existing app.cmo.xyz callback path stays unchanged at `/zernio/callback`
-    const webIntent = await createZernioIntent(
-      `https://app.cmo.xyz/setup?project=${PROJECT_ID}&from=onboarding`,
-      "TikTok",
-    );
-    expect(webIntent.callback.pathname).toBe("/zernio/callback");
-    expect(webIntent.callback.searchParams.get("project")).toBe(PROJECT_ID);
-    expect(webIntent.callback.searchParams.get("from")).toBe("onboarding");
+      // Also verify existing app.cmo.xyz callback path stays unchanged at `/zernio/callback`
+      const webIntent = await createZernioIntent(
+        `https://app.cmo.xyz/setup?project=${PROJECT_ID}&from=onboarding`,
+        "TikTok",
+      );
+      expect(webIntent.callback.pathname).toBe("/zernio/callback");
+      expect(webIntent.callback.searchParams.get("project")).toBe(PROJECT_ID);
+      expect(webIntent.callback.searchParams.get("from")).toBe("onboarding");
 
-    // Persist intent row matching real initiateProjectSocialConnection
-    h.intents.push({
-      id: "intent-li-1",
-      projectId: PROJECT_ID,
-      workspaceId: WORKSPACE_ID,
-      initiatingUserId: USER_ID,
-      provider: "linkedin",
-      action: "connect",
-      socialConnectionId: null,
-      connectionId: intentData.connectionId,
-      authConfigId: intentData.authConfigId,
-      expiresAt: new Date(Date.now() + 10 * 60_000),
-      callbackRedeemedAt: null,
-    });
+      // Persist intent row matching real initiateProjectSocialConnection
+      h.intents.push({
+        id: "intent-li-1",
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        initiatingUserId: USER_ID,
+        provider: "linkedin",
+        action: "connect",
+        socialConnectionId: null,
+        connectionId: intentData.connectionId,
+        authConfigId: intentData.authConfigId,
+        zernioConnectionId: "conn_live_1",
+        expiresAt: new Date(Date.now() + 10 * 60_000),
+        callbackRedeemedAt: null,
+      });
 
-    // Simulate Zernio returning to the exact callback URL it built (mounted at `/social` on callbacks router)
-    const app = createCmoMcpCallbacksRouter();
-    const callbackPathWithQuery = `/social${intentData.callback.search}&pendingDataToken=pdt_live_1&connect_token=ct_live_1`;
-    const pickerRes = await app.request(
-      `https://mcp.cmo.xyz${callbackPathWithQuery}`,
-    );
-    const pickerHtml = await pickerRes.text();
-    expect(pickerRes.status).toBe(200);
-    expect(pickerHtml).toContain("Acme Corp");
-    expect(pickerHtml).toContain("Acme Labs");
-    expect(h.intents).toHaveLength(1);
+      // Simulate Zernio returning to the exact callback URL it built (mounted at `/social` on callbacks router)
+      const app = createCmoMcpCallbacksRouter();
+      const callbackPathWithQuery = `/social${intentData.callback.search}${query}`;
+      const pickerRes = await app.request(
+        `https://mcp.cmo.xyz${callbackPathWithQuery}`,
+      );
+      const pickerHtml = await pickerRes.text();
+      expect(pickerRes.status).toBe(200);
+      expect(pickerHtml).toContain("Acme Corp");
+      expect(pickerHtml).toContain("Acme Labs");
+      expect(h.intents).toHaveLength(1);
 
-    const tokenMatch = /name="choiceToken" value="([^"]+)"/.exec(pickerHtml);
-    const choiceMatch = /name="accountChoiceId" value="([^"]+)"/.exec(
-      pickerHtml,
-    );
-    expect(tokenMatch?.[1]).toBeTruthy();
-    expect(choiceMatch?.[1]).toBeTruthy();
+      const tokenMatch = /name="choiceToken" value="([^"]+)"/.exec(pickerHtml);
+      const choiceMatch = /name="accountChoiceId" value="([^"]+)"/.exec(
+        pickerHtml,
+      );
+      expect(tokenMatch?.[1]).toBeTruthy();
+      expect(choiceMatch?.[1]).toBeTruthy();
 
-    const submitRes = await app.request("https://mcp.cmo.xyz/social/choose", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        choiceToken: tokenMatch?.[1] ?? "",
-        accountChoiceId: choiceMatch?.[1] ?? "",
-      }).toString(),
-    });
-    expect(submitRes.status).toBe(200);
-    expect(await submitRes.text()).toContain("LinkedIn connected");
-    expect(h.intents).toHaveLength(0);
-    expect(h.connections).toHaveLength(1);
-    expect(h.connections[0]).toMatchObject({
-      projectId: PROJECT_ID,
-      provider: "linkedin",
-      externalHandle: "acme-corp",
-      status: "active",
-    });
-    expect(h.audits).toHaveLength(1);
-  });
+      const submitRes = await app.request("https://mcp.cmo.xyz/social/choose", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          choiceToken: tokenMatch?.[1] ?? "",
+          accountChoiceId: choiceMatch?.[1] ?? "",
+        }).toString(),
+      });
+      expect(submitRes.status).toBe(200);
+      expect(await submitRes.text()).toContain("LinkedIn connected");
+      expect(h.intents).toHaveLength(0);
+      expect(h.connections).toHaveLength(1);
+      expect(h.connections[0]).toMatchObject({
+        projectId: PROJECT_ID,
+        provider: "linkedin",
+        externalHandle: "acme-corp",
+        status: "active",
+      });
+      expect(h.audits).toHaveLength(1);
+    },
+  );
 });
