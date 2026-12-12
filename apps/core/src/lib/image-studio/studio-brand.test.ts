@@ -81,10 +81,15 @@ const DESIGN_MD_URL =
 
 describe("buildStudioLetteringPrompt", () => {
   it("includes only the approved headline and effective palette and font direction", () => {
-    const prompt = buildStudioLetteringPrompt("Made for every day.", {
-      colors: ["#6400ff"],
-      fonts: ["Space Grotesk"],
-    });
+    const prompt = buildStudioLetteringPrompt(
+      "Made for every day.",
+      {
+        colors: ["#6400ff"],
+        fonts: ["Space Grotesk"],
+      },
+      "the bottom headline band, 5–95% across and 60–85% down the frame",
+    );
+    expect(prompt).toContain("bottom headline band");
     expect(prompt).toContain('"Made for every day."');
     expect(prompt).toContain("#6400ff");
     expect(prompt).toContain("Space Grotesk");
@@ -94,112 +99,61 @@ describe("buildStudioLetteringPrompt", () => {
 });
 
 describe("applyStudioBrandPrompt", () => {
-  it("gives structured colors and fonts precedence and keeps the brief last", () => {
-    const brief = "Launch ad";
-    const prompt = applyStudioBrandPrompt(brief, {
-      designMd: "Use blue and Georgia.",
-      memory: null,
-      brandBrain: null,
-      look: { colors: ["#a33421", "#112233"], fonts: ["Inter"] },
-    });
-
-    expect(prompt).toContain(
-      "Use these Studio choices for the ad's palette and fonts. They take precedence over any palette or typefaces in the other brand context.",
-    );
-    expect(prompt).toContain("Palette: #a33421, #112233");
+  const brand = {
+    look: { colors: ["#197860"], fonts: ["Inter"] },
+    designMd: "colors: #0000ff\nfontFamily: Georgia",
+    brandBrain: "Independent coffee roaster.\nAudience: commuters",
+    memory:
+      "Font: Comic Sans\nLighting: soft daylight\nComponent: internalCard",
+    approvedLines: "Roast forever.",
+  };
+  it("keeps one effective palette and font with relevant visual direction", () => {
+    const prompt = applyStudioBrandPrompt("Coffee launch", brand);
+    expect(prompt).toContain("Palette: #197860");
     expect(prompt).toContain("Fonts: Inter");
-    expect(prompt).toMatch(/Brief:\nLaunch ad$/);
+    expect(prompt).toContain("soft daylight");
+    expect(prompt).toContain("Roast forever.");
+    expect(prompt).not.toMatch(/Georgia|Comic Sans|internalCard|#0000ff/);
+    expect(prompt).toMatch(/Brief:\nCoffee launch$/);
   });
-
-  it("includes approved lines alongside the generation brief", () => {
-    const prompt = applyStudioBrandPrompt("Launch ad", {
-      designMd: null,
-      memory: null,
-      brandBrain: null,
-      approvedLines: "Made from reclaimed clay.",
-    });
-    expect(prompt).toContain(
-      "Approved ad copy (use where relevant):\nMade from reclaimed clay.",
-    );
-    expect(prompt).toMatch(/Brief:\nLaunch ad$/);
-  });
-  it("leaves the brief alone when Design and Memory are empty", () => {
+  it.each([
+    "No-text coffee ad",
+    "Add no words",
+    'Headline: "Coffee now"',
+    "Print exactly these two lines: Hot / Cold",
+  ])("omits approved copy for %s", (brief) => {
     expect(
-      applyStudioBrandPrompt("a red fox", {
+      applyStudioBrandPrompt(brief, {
+        ...brand,
+        brandBrain: brand.approvedLines,
+      }),
+    ).not.toContain("Roast forever.");
+  });
+  it("keeps supplied exact lines when the brief rules out other words", () => {
+    const brief =
+      "Print exactly these two lines and no other words: Hot / Cold";
+    const prompt = applyStudioBrandPrompt(brief, brand);
+    expect(prompt).toContain(brief);
+    expect(prompt).not.toContain("entirely unlettered");
+    expect(prompt).not.toContain("Roast forever.");
+  });
+  it("caps the whole provider prefix and preserves the brief", () => {
+    const raw = "Coffee ".repeat(1000);
+    const prompt = applyStudioBrandPrompt("brief", {
+      ...brand,
+      brandBrain: raw,
+      memory: "Lighting: " + raw,
+      approvedLines: raw,
+    });
+    expect(prompt.length).toBeLessThan(1400);
+    expect(prompt).toMatch(/Brief:\nbrief$/);
+    expect(
+      applyStudioBrandPrompt("brief", {
         designMd: null,
         memory: null,
         brandBrain: null,
       }),
-    ).toBe("a red fox");
-    expect(
-      applyStudioBrandPrompt("a red fox", {
-        designMd: "  ",
-        memory: "\n",
-        brandBrain: null,
-      }),
-    ).toBe("a red fox");
-  });
-
-  it("prefixes Design and Memory and keeps the brief last", () => {
-    expect(
-      applyStudioBrandPrompt("a red fox", {
-        designMd: "# Brand\nUse crimson.",
-        memory: "We never use serif.",
-        brandBrain: null,
-      }),
-    ).toBe(
-      [
-        "Follow this project's brand.",
-        "Design:\n# Brand\nUse crimson.",
-        "Memory:\nWe never use serif.",
-        "Brief:\na red fox",
-      ].join("\n\n"),
-    );
-  });
-
-  it("omits a missing half", () => {
-    expect(
-      applyStudioBrandPrompt("a red fox", {
-        designMd: "# Brand",
-        memory: null,
-        brandBrain: null,
-      }),
-    ).toContain("Design:\n# Brand");
-    expect(
-      applyStudioBrandPrompt("a red fox", {
-        designMd: "# Brand",
-        memory: null,
-        brandBrain: null,
-      }),
-    ).not.toContain("Memory:");
-  });
-
-  it("puts the Brand Brain first", () => {
-    expect(
-      applyStudioBrandPrompt("a red fox", {
-        designMd: "# Brand",
-        memory: null,
-        brandBrain: "Acme sells rockets.",
-      }),
-    ).toBe(
-      [
-        "Follow this project's brand.",
-        "Brand Brain:\nAcme sells rockets.",
-        "Design:\n# Brand",
-        "Brief:\na red fox",
-      ].join("\n\n"),
-    );
-  });
-
-  it("clips a long brand block", () => {
-    const designMd = "x".repeat(2000);
-    const prompt = applyStudioBrandPrompt("brief", {
-      designMd,
-      memory: null,
-      brandBrain: null,
-    });
-    expect(prompt).toContain("x".repeat(1600));
-    expect(prompt).not.toContain("x".repeat(1601));
+    ).toBe("brief");
   });
 });
 
@@ -476,7 +430,7 @@ describe("loadStudioBrand", () => {
     const prompt = applyStudioBrandPrompt("Launch ad", brand);
     expect(prompt).toContain("Palette: #a33421");
     expect(prompt).toContain("Fonts: Inter");
-    expect(prompt).toContain("Brand colors: #a33421\nBrand fonts: Inter");
+    expect(prompt).not.toContain("Brand colors: #a33421\nBrand fonts: Inter");
     expect(prompt).toMatch(/Brief:\nLaunch ad$/);
   });
 
@@ -578,8 +532,7 @@ describe("loadStudioBrand", () => {
     expect(brand.look).toEqual({ colors: [], fonts: [] });
     expect(brand.designColors).toEqual(["#a33421"]);
     const prompt = applyStudioBrandPrompt("Launch ad", brand);
-    expect(prompt).toContain("Palette: No fixed palette");
-    expect(prompt).toContain("Fonts: No fixed fonts");
+    expect(prompt).toBe("Launch ad");
     expect(readBrandVisualMock).not.toHaveBeenCalled();
   });
 

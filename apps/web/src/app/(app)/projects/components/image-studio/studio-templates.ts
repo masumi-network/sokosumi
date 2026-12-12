@@ -24,7 +24,7 @@ export const STUDIO_TEMPLATES = [
     id: "product-announcement",
     aspectRatio: "16:9",
     prompt:
-      "Create a launch ad for [product]. Show the product on the right with clean studio lighting and room on the left for [headline]. Keep the reference packaging and logo intact. Use only the launch details and claims I provide.",
+      "Create a launch ad for [product]. Show the launch subject on the right with directional light and room on the left for [headline]. Preserve identifying details from any supplied reference. Use only the launch details and claims I provide.",
   },
   {
     id: "ad",

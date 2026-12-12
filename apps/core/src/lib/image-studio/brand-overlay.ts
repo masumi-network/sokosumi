@@ -1,3 +1,4 @@
+import { studioHeadlineRect } from "@sokosumi/utils";
 import type {
   StudioAdPlacementRatio,
   StudioLogoPosition,
@@ -55,6 +56,7 @@ export async function flattenSurfaceColor(
 export async function renderStudioPng(
   image: Uint8Array,
   options: {
+    headlineBand?: "top" | "bottom";
     placement?: StudioAdPlacementRatio;
     logo?: { bytes: Uint8Array; position: StudioLogoPosition };
   },
@@ -102,16 +104,77 @@ export async function renderStudioPng(
     .png()
     .toBuffer({ resolveWithObject: true });
 
-  return await source
-    .composite([
-      {
-        input: data,
-        left: position.endsWith("right") ? width - inset - info.width : inset,
-        top: position.startsWith("bottom")
-          ? height - inset - info.height
-          : inset,
-      },
-    ])
-    .png()
+  const left = position.endsWith("right") ? width - inset - info.width : inset;
+  const bottom = options.headlineBand
+    ? options.headlineBand === "top"
+    : position.startsWith("bottom");
+  const verticalInset = Math.max(
+    inset,
+    studioHeadlineRect(width, height, "top").y,
+  );
+  const top = bottom ? height - verticalInset - info.height : verticalInset;
+  const base = await source.png().toBuffer();
+  const destination = await sharp(base)
+    .extract({ left, top, width: info.width, height: info.height })
+    .removeAlpha()
+    .toColourspace("srgb")
+    .raw()
     .toBuffer();
+  const mark = await sharp(data)
+    .toColourspace("srgb")
+    .ensureAlpha()
+    .raw()
+    .toBuffer();
+  let foreground = 0;
+  let background = 0;
+  let weight = 0;
+  function luma(rgb: Buffer, at: number) {
+    return 0.2126 * rgb[at]! + 0.7152 * rgb[at + 1]! + 0.0722 * rgb[at + 2]!;
+  }
+  for (let i = 0; i < info.width * info.height; i++) {
+    const alpha = mark[i * 4 + 3]! / 255;
+    weight += alpha;
+    foreground += alpha * luma(mark, i * 4);
+    background += alpha * luma(destination, i * 3);
+  }
+  const overlays = [];
+  if (weight && Math.abs(foreground - background) / weight < 85) {
+    const radius = Math.max(
+      1,
+      Math.min(inset, Math.round(Math.min(info.width, info.height) * 0.12)),
+    );
+    const glow = await sharp(data)
+      .ensureAlpha()
+      .extractChannel("alpha")
+      .extend({
+        top: radius,
+        bottom: radius,
+        left: radius,
+        right: radius,
+        background: { r: 0, g: 0, b: 0, alpha: 0 },
+      })
+      .blur(Math.max(0.5, radius / 2))
+      .raw()
+      .toBuffer();
+    const backing = await sharp({
+      create: {
+        width: info.width + 2 * radius,
+        height: info.height + 2 * radius,
+        channels: 3,
+        background: foreground / weight > 140 ? "#161616" : "#ffffff",
+      },
+    })
+      .joinChannel(glow, {
+        raw: {
+          width: info.width + 2 * radius,
+          height: info.height + 2 * radius,
+          channels: 1,
+        },
+      })
+      .png()
+      .toBuffer();
+    overlays.push({ input: backing, left: left - radius, top: top - radius });
+  }
+  overlays.push({ input: data, left, top });
+  return sharp(base).composite(overlays).png().toBuffer();
 }

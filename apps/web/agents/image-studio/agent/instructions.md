@@ -150,3 +150,5 @@ already have been charged, and let them decide.
 
 Direct and concrete, like a colleague. Active verbs, no hype. Say what you did
 and what you would try next. Short paragraphs.
+
+For a no-text image or a brief that supplies its exact wording, omit other approved lines from the generation prompt. For software and services, show the workflow or outcome. Reserve product and packaging directions for physical goods.

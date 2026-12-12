@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { fetchStudioAd } from "@/app/projects/components/image-studio/studio-ad-download";
+import { fetchStudioHeadlineSource } from "@/app/projects/components/image-studio/studio-ad-download";
 import {
   renderStudioHeadline,
   type StudioHeadlineLook,
@@ -10,7 +10,7 @@ import {
 import { useStudioHeadlineImage } from "./use-studio-headline-image";
 
 vi.mock("@/app/projects/components/image-studio/studio-ad-download", () => ({
-  fetchStudioAd: vi.fn(),
+  fetchStudioHeadlineSource: vi.fn(),
 }));
 vi.mock("@/app/projects/components/image-studio/studio-ad-headline", () => ({
   renderStudioHeadline: vi.fn(),
@@ -21,7 +21,10 @@ const LOOK = { colors: ["#A33421", "#F5EBDD"], fonts: ["Playfair Display"] };
 
 describe("useStudioHeadlineImage", () => {
   beforeEach(() => {
-    vi.mocked(fetchStudioAd).mockImplementation(async () => new Response("ad"));
+    vi.mocked(fetchStudioHeadlineSource).mockImplementation(async () => ({
+      source: new Blob(["ad"]),
+      logo: undefined,
+    }));
     vi.mocked(renderStudioHeadline).mockResolvedValue(new Blob(["rendered"]));
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:headline");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
@@ -81,9 +84,9 @@ describe("useStudioHeadlineImage", () => {
   });
 
   it("reports an error and retries when retry() is called", async () => {
-    vi.mocked(fetchStudioAd)
+    vi.mocked(fetchStudioHeadlineSource)
       .mockRejectedValueOnce(new Error("network"))
-      .mockResolvedValueOnce(new Response("ad"));
+      .mockResolvedValueOnce({ source: new Blob(["ad"]), logo: undefined });
 
     const { result } = renderHook(() =>
       useStudioHeadlineImage(ASSET, "1:1", undefined, "Retry me"),
@@ -96,16 +99,21 @@ describe("useStudioHeadlineImage", () => {
     });
 
     await waitFor(() => expect(result.current.result?.status).toBe("ready"));
-    expect(fetchStudioAd).toHaveBeenCalledTimes(2);
+    expect(fetchStudioHeadlineSource).toHaveBeenCalledTimes(2);
   });
 
   it("aborts an in-flight render on unmount without creating an object URL", async () => {
     let capturedSignal: AbortSignal | undefined;
-    const pending = Promise.withResolvers<Response>();
-    vi.mocked(fetchStudioAd).mockImplementation((_asset, _opts, signal) => {
-      capturedSignal = signal;
-      return pending.promise;
-    });
+    const pending =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof fetchStudioHeadlineSource>>
+      >();
+    vi.mocked(fetchStudioHeadlineSource).mockImplementation(
+      (_asset, _opts, signal) => {
+        capturedSignal = signal;
+        return pending.promise;
+      },
+    );
 
     const { unmount } = renderHook(() =>
       useStudioHeadlineImage(ASSET, "1:1", undefined, "Abort me"),
@@ -116,7 +124,7 @@ describe("useStudioHeadlineImage", () => {
     expect(capturedSignal?.aborted).toBe(true);
 
     await act(async () => {
-      pending.resolve(new Response("ad"));
+      pending.resolve({ source: new Blob(["ad"]), logo: undefined });
       await pending.promise;
     });
     expect(URL.createObjectURL).not.toHaveBeenCalled();

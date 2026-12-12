@@ -12,11 +12,14 @@ import {
   convertCreditsToCents,
   createImageDimensionReader,
   DEFAULT_VIDEO_SHAPE,
+  enrichStudioAdBrief,
   readImageDimensionsFromBytes,
   SHORT_VIDEO_MAX_PICTURES,
   SHORT_VIDEO_TEXT_FORMATS,
   type ShortVideoFormat,
   sniffImageMimeFromBytes,
+  studioAdVariationIndex,
+  studioHeadlineArea,
   talkingVideoQuotedSeconds,
   VIDEO_SHAPE_FRAMES,
   type VideoShape,
@@ -2713,12 +2716,13 @@ async function sendClaimedJob(
       job.exportHeadline || job.useProductCutout
         ? { ...brand, approvedLines: undefined }
         : brand;
+    const brief =
+      job.variationIndex != null && studioAdVariationIndex(job.prompt) == null
+        ? enrichStudioAdBrief(job.prompt, job.variationIndex)
+        : job.prompt;
     const prompt =
       letteringEdit && job.exportHeadline
-        ? buildStudioLetteringPrompt(
-            job.exportHeadline,
-            await readStudioBrandKit(job.projectId),
-          )
+        ? ""
         : isRealisticRender(job)
           ? `Regenerate the supplied image as a finished illustration or photograph according to the original brief. Preserve the composition, layout, placement, proportions and shapes exactly. Keep every word, spelling and text position exactly as shown. Do not add, remove or rewrite text.\n\nOriginal brief:\n${job.prompt}`
           : styled
@@ -2728,7 +2732,7 @@ async function sendClaimedJob(
                   ? backdropInstruction +
                       " Leave a surface in the lower center for a product cutout. Keep the central area clear. Leave products, people, promotional text, and logos out of the artwork. Use the brief for the setting, palette, and lighting only.\n\n" +
                       job.prompt
-                  : job.prompt,
+                  : brief,
                 promptBrand,
                 job.model === RECRAFT_VECTOR_ENDPOINT,
               );
@@ -2754,12 +2758,20 @@ async function sendClaimedJob(
       const productPhotoGuidance = photoCount
         ? `\n\nUse the ${photoCount === 1 ? "last reference image" : `last ${photoCount} reference images`} for the advertised product's appearance. Keep its shape, colors, materials, packaging, and any legible label text unless the brief explicitly asks to change them.`
         : "";
+      const [ratioWidth, ratioHeight] = settings.aspectRatio
+        .split(":")
+        .map(Number);
+      const preferredArea = studioHeadlineArea(
+        (ratioWidth || 1) * 100,
+        (ratioHeight || 1) * 100,
+        "top",
+      );
       const headlineGuidance =
         job.exportHeadline && makeRealistic
           ? "\n\nInclude this headline exactly as written: " +
             JSON.stringify(job.exportHeadline)
           : job.exportHeadline && !letteringEdit
-            ? "\n\nStudio adds the approved headline after generation. Keep the upper area clear for the headline and leave marketing text out of the artwork. Preserve text printed on the product and its packaging."
+            ? `\n\nStudio adds the approved headline after generation. Prefer empty space in ${preferredArea}. If the subject occupies it, leave ${studioHeadlineArea((ratioWidth || 1) * 100, (ratioHeight || 1) * 100, "bottom")} clear instead. In either case, leave marketing text out of the artwork. Preserve text printed on the product and its packaging.`
             : "";
       let maskUrl: string | undefined;
       if (letteringEdit) {
@@ -2774,6 +2786,22 @@ async function sendClaimedJob(
           LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES,
         );
         const mask = await renderHeadlineMask(backdrop.bytes);
+        if (job.exportHeadline)
+          finalPrompt = buildStudioLetteringPrompt(
+            job.exportHeadline,
+            await readStudioBrandKit(job.projectId),
+            studioHeadlineArea(mask.width, mask.height, mask.band),
+          );
+        await prisma.projectImageJob.update({
+          where: { id: job.id },
+          data: {
+            settings: jsonInput({
+              ...readSettingsRecord(job.settings),
+              headlineBand: mask.band,
+            }),
+          },
+          select: { id: true },
+        });
         maskUrl = await uploadReference({
           bytes: mask.bytes,
           contentType: "image/png",
@@ -2802,7 +2830,7 @@ async function sendClaimedJob(
         typeof input.prompt === "string" ? input.prompt : finalPrompt,
       brandContextHash: crypto
         .createHash("sha256")
-        .update(studioBrandPromptBlock(promptBrand))
+        .update(studioBrandPromptBlock(promptBrand, job.prompt))
         .digest("hex"),
       brandLook: brand.look ? jsonInput(brand.look) : Prisma.DbNull,
       route: readImageStudioRoute(job.settings) ?? null,
