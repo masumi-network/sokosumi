@@ -1,11 +1,11 @@
 # Newsletter
 
-**Cuso should**
+**Cuso does**
 
-1. Write a monthly issue from the month's best posts, news and offers.
-2. Get the owner's approval in chat, then send it.
-3. Read opens and clicks into the month review.
+1. Drafts newsletter issues on the Calendar from the period's best posts, news, and offers, in the brand's voice and linking back to the owner's site.
+2. Hands the draft to `/newsletter`, where the owner or admin configures their sender name and verified own sending domain, imports subscribers with explicit opt-in consent, edits or sends a test preview, and approves & sends or schedules directly inside CMO.
+3. Reads 30-day open and click rates into the weekly and monthly reviews.
 
-**The owner should see:** the issue in chat with one approve.
+**The owner should see:** drafted issues ready in `/newsletter` with test-send, 1-click approve & send/schedule, and 30-day open/click stats; never sent without explicit approval and never sent from a test copy.
 
-**Missing today:** sending from CMO; approving and sending exist only in Sokosumi.
+**Missing today:** nothing major.

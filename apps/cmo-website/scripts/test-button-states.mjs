@@ -9,12 +9,21 @@ const PUBLIC_DIR = path.resolve(
   "../public",
 );
 
-const CSS_FILES = readdirSync(PUBLIC_DIR)
-  .filter((name) => name.endsWith(".css"))
-  .map((name) => ({
-    name,
-    text: readFileSync(path.join(PUBLIC_DIR, name), "utf8"),
-  }));
+function collectCssFiles(dir, prefix = "") {
+  const files = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectCssFiles(full, rel));
+    } else if (entry.name.endsWith(".css")) {
+      files.push({ name: rel, text: readFileSync(full, "utf8") });
+    }
+  }
+  return files;
+}
+
+const CSS_FILES = collectCssFiles(PUBLIC_DIR);
 
 function rulesOf(css) {
   const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");

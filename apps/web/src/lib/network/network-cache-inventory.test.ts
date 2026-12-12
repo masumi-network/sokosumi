@@ -545,6 +545,7 @@ src/app/(app)/components/sidebar/components/feature-badges.tsx#MarkSeenOnOpen|qu
 src/app/(app)/components/sidebar/components/feature-badges.tsx#useCampaigns|query|useQuery|1
 src/app/(app)/components/sidebar/components/feature-badges.tsx#useNewBadgeState|query-wrapper|useCampaigns|1
 src/app/(app)/components/sidebar/components/order-sidebar-projects.ts#orderSidebarProjects|map|Map|1
+src/app/(app)/components/use-calendar-event-search-group.ts#useCalendarEventSearchGroup|query|useQuery|1
 src/app/(app)/components/use-contact-search-group.ts#useContactSearchGroup|query|useQuery|1
 src/app/(app)/components/use-file-search-group.ts#useFileSearchGroup|query|useQuery|1
 src/app/(app)/account/components/authorized-clients.tsx#OAuthAuthorizedClients/handleRevoke|query-client|cancelQueries|1

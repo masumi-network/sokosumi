@@ -3504,7 +3504,14 @@ export async function reconcileJob(
   }
   // A benchmark lane's stub job: fal never saw it, so it's never asked.
   if (isEvalStubRequest(job.falRequestId)) {
-    await settleWithMedia(scope, job.id, EVAL_STUB_SOURCE);
+    await settleWithMedia(
+      scope,
+      job.id,
+      EVAL_STUB_SOURCE,
+      undefined,
+      undefined,
+      { fromReconcile: true },
+    );
     return;
   }
 
@@ -3614,6 +3621,7 @@ export async function reconcileJob(
     produced.url,
     produced,
     job.falRequestId,
+    { fromReconcile: true },
   );
 }
 
@@ -3846,7 +3854,7 @@ async function markImageJobFailed(
       },
     );
   }
-  await finishWithoutAsset(
+  const finished = await finishWithoutAsset(
     job,
     {
       id: jobId,
@@ -3855,7 +3863,7 @@ async function markImageJobFailed(
     ProjectImageJobStatus.FAILED,
     reason,
   );
-  nudgeCmoMonth(jobId);
+  if ((finished?.count ?? 1) > 0) nudgeCmoMonth(jobId);
 }
 
 /**
@@ -3911,6 +3919,35 @@ interface StudioMediaRequests {
   requestId?: string | undefined;
   /** A shape job's source request, whose cut-out its site shots read. */
   sourceRequestId?: string;
+  /** True when invoked from reconcileJob or settleVideoShapeJob so deferrals log telemetry. */
+  fromReconcile?: boolean;
+}
+
+type SettlementDeferReason =
+  | "lease_busy"
+  | "qa_deferred"
+  | "download_unreachable"
+  | "storage_unreachable"
+  | "access_unavailable"
+  | "asset_already_attached";
+
+function warnSettlementDeferred(
+  jobId: string,
+  reason: SettlementDeferReason,
+  fromReconcile: boolean | undefined,
+): void {
+  if (!fromReconcile) return;
+  recordCoreWarning(
+    {
+      operation: "image_job_settle",
+      imageJobs: [{ id: jobId, reason }],
+    },
+    {
+      message: "Deferred settling an image job",
+      why: "Settlement could not finish during reconciliation and left the job live",
+      fix: "Check the reason on imageJobs to see why the job did not settle.",
+    },
+  );
 }
 
 /**
@@ -3927,10 +3964,14 @@ export async function settleWithMedia(
   mediaInfo?: StudioMediaInfo,
   /** The provider request this media answers. */
   requestId?: string,
+  options?: { fromReconcile?: boolean },
 ): Promise<void> {
   if (await startTalkingVideoSecondStep(jobId, sourceUrl, requestId)) return;
-  await storeMedia(scope, jobId, sourceUrl, mediaInfo, { requestId });
-  nudgeCmoMonth(jobId);
+  const settled = await storeMedia(scope, jobId, sourceUrl, mediaInfo, {
+    requestId,
+    fromReconcile: options?.fromReconcile,
+  });
+  if (settled) nudgeCmoMonth(jobId);
 }
 
 /**
@@ -4065,8 +4106,9 @@ async function deliverUncaptionedTalkingVideo(
       fix: "The video was kept as its presenter model made it. If this repeats, check the caption endpoint and its input.",
     },
   );
-  await storeMedia(scope, job.id, job.pendingMediaUrl);
-  nudgeCmoMonth(job.id);
+  if (await storeMedia(scope, job.id, job.pendingMediaUrl)) {
+    nudgeCmoMonth(job.id);
+  }
   return true;
 }
 
@@ -4245,30 +4287,64 @@ async function storeMedia(
    */
   mediaInfo?: StudioMediaInfo,
   requests?: StudioMediaRequests,
-): Promise<void> {
+): Promise<boolean> {
   const job = await prisma.projectImageJob.findUnique({
     where: { id: jobId },
     include: { asset: { select: { id: true } } },
   });
-  if (!job || job.asset) return;
+  if (!job) return false;
+  if (job.asset) {
+    if ((LIVE_STATUSES as readonly string[]).includes(job.status)) {
+      const repaired = await prisma.projectImageJob.updateMany({
+        where: { id: job.id, status: { in: [...LIVE_STATUSES] } },
+        data: {
+          status: ProjectImageJobStatus.SUCCEEDED,
+          settledAt: new Date(),
+          error: null,
+          failureReason: null,
+          settleLeaseAt: null,
+          settleLeaseOwner: null,
+          statusUnreachableSince: null,
+          resultUnreachableSince: null,
+          authUnreachableSince: null,
+          unreachableSource: null,
+        },
+      });
+      recordCoreWarning(
+        {
+          operation: "image_job_settle",
+          imageJobs: [{ id: job.id, reason: "asset_already_attached" }],
+        },
+        {
+          message: "Repaired a live image job that already had an asset",
+          why: "The job row stayed in a live status even though its ProjectImageAsset already existed",
+          fix: "The job status was moved to SUCCEEDED so reconciliation stops revisiting it.",
+        },
+      );
+      return (repaired?.count ?? 0) > 0;
+    }
+    return false;
+  }
   // An uncertain job is still settleable. The callback that arrives after an
   // outage is exactly the case this has to accept, and it is the one the
   // webhook takes.
   if (!(LIVE_STATUSES as readonly string[]).includes(job.status)) {
-    return;
+    return false;
   }
 
   const settle = () =>
     storeLiveMedia(scope, job, sourceUrl, mediaInfo, requests);
   if (job.kind !== ProjectImageJobKind.TALKING_VIDEO) {
-    await settle();
-    return;
+    return await settle();
   }
 
   // Talking-video settlement buffers media and can run a memory-heavy FFmpeg
   // edit. Keep one in flight per instance and let fal retry before we take a
   // lease, so a burst never waits in this invocation holding media or a lease.
-  if (activeTalkingVideoJobId === job.id) return;
+  if (activeTalkingVideoJobId === job.id) {
+    warnSettlementDeferred(job.id, "lease_busy", requests?.fromReconcile);
+    return false;
+  }
   if (activeTalkingVideoJobId !== null) {
     throw serviceUnavailable(
       "Talking video settlement is busy. Please retry.",
@@ -4280,7 +4356,7 @@ async function storeMedia(
   }
   activeTalkingVideoJobId = job.id;
   try {
-    await settle();
+    return await settle();
   } finally {
     activeTalkingVideoJobId = null;
   }
@@ -4421,7 +4497,7 @@ async function storeLiveMedia(
   sourceUrl: string,
   mediaInfo?: StudioMediaInfo,
   requests?: StudioMediaRequests,
-): Promise<void> {
+): Promise<boolean> {
   // One settler does the paid work. A webhook, a page load and the cron can
   // all arrive together, and the unique index on `jobId` deduplicates the
   // *row* — but only after each of them has already downloaded the image and
@@ -4432,13 +4508,19 @@ async function storeLiveMedia(
     candidate.id,
     talkingVideo ? requests?.requestId : undefined,
   );
-  if (!lease) return;
+  if (!lease) {
+    warnSettlementDeferred(candidate.id, "lease_busy", requests?.fromReconcile);
+    return false;
+  }
   const job = talkingVideo
     ? await prisma.projectImageJob.findUnique({
         where: { id: candidate.id, settleLeaseOwner: lease },
       })
     : candidate;
-  if (!job) return;
+  if (!job) {
+    warnSettlementDeferred(candidate.id, "lease_busy", requests?.fromReconcile);
+    return false;
+  }
   const video = isVideoKind(job.kind);
 
   // Re-check the destination *and* the person who asked for this, at the
@@ -4478,7 +4560,12 @@ async function storeLiveMedia(
         error instanceof Error ? error.message : "access check unavailable",
         "authorization",
       );
-      return;
+      warnSettlementDeferred(
+        job.id,
+        "access_unavailable",
+        requests?.fromReconcile,
+      );
+      return false;
     }
     // A real refusal: the project is gone, or the requester no longer has
     // access to it. Nothing is downloaded and nothing is stored.
@@ -4491,7 +4578,7 @@ async function storeLiveMedia(
     );
     // The person keeps nothing and pays nothing: the charge only happens when an
     // asset is written, and none was.
-    return;
+    return false;
   }
 
   // The studio's private store, and only it. A job can outlive the
@@ -4521,7 +4608,7 @@ async function storeLiveMedia(
     // an image that already exists. Left live, the configuration can be fixed
     // and the next reconcile settles the image that was already paid for.
     await noteUnreachable(job.id, "image storage is not configured", "storage");
-    return;
+    return false;
   }
 
   if (
@@ -4543,7 +4630,8 @@ async function storeLiveMedia(
     });
     if (!chosen) {
       await releaseSettlementLease(job.id, lease);
-      return;
+      warnSettlementDeferred(job.id, "qa_deferred", requests?.fromReconcile);
+      return false;
     }
     sourceUrl = chosen.url;
     mediaInfo = chosen;
@@ -4567,7 +4655,7 @@ async function storeLiveMedia(
       "unknown",
     );
     await releaseSettlementLease(job.id, lease);
-    if (updated.count) nudgeCmoMonth(job.id);
+    return updated.count > 0;
   };
   let film: Film | null = null;
   if (talking && "commercialBrief" in readSettingsRecord(job.settings)) {
@@ -4636,12 +4724,18 @@ async function storeLiveMedia(
     // live so a later reconcile or the webhook can fetch it again rather than
     // offering the person another paid generation.
     await releaseSettlementLease(job.id, lease);
+    const storageError = error instanceof StudioRasterStorageError;
     await noteUnreachable(
       job.id,
       error instanceof Error ? error.message : "image download failed",
-      error instanceof StudioRasterStorageError ? "storage" : "result",
+      storageError ? "storage" : "result",
     );
-    return;
+    warnSettlementDeferred(
+      job.id,
+      storageError ? "storage_unreachable" : "download_unreachable",
+      requests?.fromReconcile,
+    );
+    return false;
   }
 
   if (isRender && "bytes" in downloaded) {
@@ -4654,7 +4748,7 @@ async function storeLiveMedia(
         .stats();
     } catch {
       await failImageJob(scope, job.id, "provider_error");
-      return;
+      return false;
     }
     downloaded.contentType = "image/png";
   }
@@ -4677,7 +4771,7 @@ async function storeLiveMedia(
       downloaded = { bytes, contentType: "image/png" };
     } catch {
       await failImageJob(scope, job.id, "invalid_vector_image");
-      return;
+      return false;
     }
   }
 
@@ -4687,7 +4781,7 @@ async function storeLiveMedia(
     try {
       if (film && job.model !== TALKING_VIDEO_MUSIC_ENDPOINT) {
         await continueCommercial(job, film, lease, downloaded.bytes);
-        return;
+        return false;
       }
       const made = film
         ? await finishCommercial(job, short, film, downloaded.bytes)
@@ -4715,13 +4809,13 @@ async function storeLiveMedia(
       if (film) return failCommercial();
       await releaseSettlementLease(job.id, lease);
       await failImageJob(scope, job.id, "unknown");
-      return;
+      return false;
     }
   } else if (talking && !edits && onlyEdited(talking)) {
     // Its words were never timed, so Core cannot cut it in its shape.
     await releaseSettlementLease(job.id, lease);
     await markImageJobFailed(job.id, "unknown");
-    return;
+    return false;
   } else if (talking && edits && "bytes" in downloaded) {
     // An edit that runs the instance out of memory never reaches the catch
     // below (SOKOSUMI-CORE-5Z). So every attempt first records when the edit
@@ -4741,7 +4835,10 @@ async function storeLiveMedia(
       },
     });
     // The lease expired and another settler took it: that one settles.
-    if (checkpoint.count === 0) return;
+    if (checkpoint.count === 0) {
+      warnSettlementDeferred(job.id, "lease_busy", requests?.fromReconcile);
+      return false;
+    }
     try {
       if (editRetriesSpent(clock)) {
         throw new Error("The edit kept failing past its retry window.");
@@ -4830,7 +4927,7 @@ async function storeLiveMedia(
         );
         await releaseSettlementLease(job.id, lease);
         await markImageJobFailed(job.id, "unknown");
-        return;
+        return false;
       }
       // An edit that threw is often transient (memory pressure): leave the
       // job live for the cron to settle again, and ship the clip only once
@@ -4864,7 +4961,7 @@ async function storeLiveMedia(
             settleLeaseOwner: null,
           },
         });
-        return;
+        return false;
       }
       // ffmpeg's output can name a caption, which is the script's words.
       recordCoreWarning(
@@ -4934,8 +5031,13 @@ async function storeLiveMedia(
           "Could not finish the product composition",
           "storage",
         );
+        warnSettlementDeferred(
+          job.id,
+          "storage_unreachable",
+          requests?.fromReconcile,
+        );
       }
-      return;
+      return false;
     }
   }
 
@@ -5052,7 +5154,12 @@ async function storeLiveMedia(
       error instanceof Error ? error.message : "image storage write failed",
       "storage",
     );
-    return;
+    warnSettlementDeferred(
+      job.id,
+      "storage_unreachable",
+      requests?.fromReconcile,
+    );
+    return false;
   }
 
   const startsRender =
@@ -5113,11 +5220,11 @@ async function storeLiveMedia(
         : {}),
     });
   } catch (error) {
-    if (isPrismaUniqueViolation(error)) return; // Another settler won; its asset stands.
+    if (isPrismaUniqueViolation(error)) return false; // Another settler won; its asset stands.
     await releaseSettlementLease(job.id, lease);
     throw error;
   }
-  if (!delivered) return;
+  if (!delivered) return false;
   // The next paid request is already durable. A crash here leaves a normal
   // PENDING row for recoverUnclaimedReservations, with the original quote.
   if (
@@ -5126,7 +5233,7 @@ async function storeLiveMedia(
   ) {
     await sendClaimedJob(delivered.followUpJobId, project.organizationId);
   }
-  if (startsRender) return;
+  if (startsRender) return false;
   if (job.batchSlotId && delivered.version !== null) {
     const replaced = await prisma.projectImageAsset
       .findFirst({
@@ -5170,6 +5277,7 @@ async function storeLiveMedia(
   });
   // The outage this dependency was in ends here, not earlier: publishing the
   // asset clears every clock in the same transaction that records the success.
+  return delivered.version !== null;
 }
 
 /**
@@ -5371,7 +5479,6 @@ async function settleVideoShapeJob(
       !(LIVE_STATUSES as readonly string[]).includes(source.status)
     ) {
       await markImageJobFailed(job.id, "unknown");
-      nudgeCmoMonth(job.id);
     }
     return;
   }
@@ -5387,17 +5494,28 @@ async function settleVideoShapeJob(
   if (result.kind === "error") {
     // The source's last request was an optional step (its cut-out) that
     // failed; it was delivered from its presenter clip, and so is this.
-    if (source.pendingMediaUrl)
-      await storeMedia(scope, job.id, source.pendingMediaUrl);
-    else await markImageJobFailed(job.id, "provider_error", result.message);
-    // Either way the month moves on: with this cut, or with the source.
-    nudgeCmoMonth(job.id);
+    if (source.pendingMediaUrl) {
+      if (
+        await storeMedia(scope, job.id, source.pendingMediaUrl, undefined, {
+          fromReconcile: true,
+        })
+      ) {
+        // Either way the month moves on: with this cut, or with the source.
+        nudgeCmoMonth(job.id);
+      }
+    } else {
+      await markImageJobFailed(job.id, "provider_error", result.message);
+    }
     return;
   }
-  await storeMedia(scope, job.id, result.media[0]!.url, undefined, {
-    sourceRequestId: source.falRequestId,
-  });
-  nudgeCmoMonth(job.id);
+  if (
+    await storeMedia(scope, job.id, result.media[0]!.url, undefined, {
+      sourceRequestId: source.falRequestId,
+      fromReconcile: true,
+    })
+  ) {
+    nudgeCmoMonth(job.id);
+  }
 }
 
 /**

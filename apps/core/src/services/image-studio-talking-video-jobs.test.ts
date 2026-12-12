@@ -1251,6 +1251,7 @@ describe("the presenter model's video arriving with word timings", () => {
       bytes: new Uint8Array([7]),
       durationSeconds: 7,
     });
+    putMock.mockImplementation(async (pathname: string) => ({ pathname }));
 
     await reconcileJob(scope, "job-2");
 

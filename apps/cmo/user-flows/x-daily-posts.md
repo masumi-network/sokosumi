@@ -5,9 +5,10 @@
 **Steps**
 
 1. Connects X.
-2. Lets Cuso post about three times a day from the month's themes; about one in three has a picture.
-3. Mostly doesn't look. Now and then opens the Calendar to see what's coming.
-4. When something happens ("we shipped dark mode", "jump on this news"), says so in chat; Cuso drafts a post, shows it in the chat, and the owner approves it.
+2. Lets Cuso keep the next 7 days written, visual-ready, and scheduled on a rolling daily window (3 to 6 posts a day depending on plan, at least half with visuals or Meme Composer graphics), automatically refilling one day ahead every morning.
+3. Lets Cuso add timely same-day industry news-share alerts (`NEWS:`, `BREAKING:`) or news-plus-take reactions directly on X with the verified source link in the first comment, and answer simple mentions daily while flagging leads or complaints on Today.
+4. Mostly doesn't look. Now and then opens the Calendar to see what's coming, or expands Comments on Today to check handled replies.
+5. When something happens ("we shipped dark mode", "jump on this news"), says so in chat; Cuso drafts a post, shows it in the chat, and the owner approves it.
 
 **They expect**
 

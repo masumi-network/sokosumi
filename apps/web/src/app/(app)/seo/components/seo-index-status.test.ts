@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { seoOtherCanonical } from "./seo-index-status";
+import { seoIndexPageFine, seoOtherCanonical } from "./seo-index-status";
 
 const page = {
   pageUrl: "https://example.com/a",
@@ -27,5 +27,22 @@ describe("seoOtherCanonical", () => {
       }),
     ).toBeNull();
     expect(seoOtherCanonical({ ...page, googleCanonical: other })).toBe(other);
+  });
+});
+
+describe("seoIndexPageFine", () => {
+  it("takes seo-bot's answer only for a page the audit did not review", () => {
+    const noindex = {
+      ...page,
+      verdict: "NEUTRAL" as const,
+      coverageState: "Excluded by 'noindex' tag",
+      derived: { fine: true },
+    } as Parameters<typeof seoIndexPageFine>[0];
+    const issue = { status: "issue", evidence: [] } as unknown as Parameters<
+      typeof seoIndexPageFine
+    >[1][number];
+    expect(seoIndexPageFine(noindex, [])).toBe(true);
+    // seo-bot never sees the audit's note that the page should be indexed.
+    expect(seoIndexPageFine(noindex, [issue])).toBe(false);
   });
 });

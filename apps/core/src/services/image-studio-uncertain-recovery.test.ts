@@ -103,6 +103,7 @@ import {
   reconcileJob,
   settleWithMedia,
 } from "@/services/image-studio-jobs.service";
+import { expectCoreLog } from "@/test/core-log";
 import { pngBytes } from "@/test/image-bytes";
 
 /** The charge's Network, handed down as the entry point would. */
@@ -252,8 +253,13 @@ describe("the grace period", () => {
     jobUpdateMock.mockResolvedValue({
       resultUnreachableSince: new Date(Date.now() - 7 * 60 * 60 * 1000),
     });
+    const deferred = expectCoreLog("warn", "Deferred settling an image job");
 
     await reconcileJob(scope, "job-1");
+
+    expect(deferred[0]?.event).toMatchObject({
+      imageJobs: [{ id: "job-1", reason: "download_unreachable" }],
+    });
 
     const written = jobUpdateManyMock.mock.calls.map((call) => call[0].data);
     expect(written.some((data) => data.resultUnreachableSince === null)).toBe(
