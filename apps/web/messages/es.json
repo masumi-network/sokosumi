@@ -18145,6 +18145,28 @@
         "auditWaiting": "Esperando a que comience la primera comprobación.",
         "auditFailed": "La última comprobación falló antes de completarse.",
         "auditLate": "La última comprobación está tardando más de lo habitual."
+      },
+      "siteSearch": {
+        "refreshQueue": {
+          "title": "Cola de actualización de contenido",
+          "description": "Clics de Search Console de {after} frente a {before} y frente a las mismas semanas un año antes ({yearAfter}). Un orden de revisión, no un fallo.",
+          "clicks": "Clics: {before} antes, {after} después, {yearAfter} un año antes",
+          "cause": {
+            "fewerImpressions": "Menos impresiones",
+            "lowerPosition": "Peor posición",
+            "fewerClicksPerImpression": "Menos clics por impresión"
+          },
+          "explanations": "Otras explicaciones",
+          "more": "{count, plural, one {Mostrar # página más} other {Mostrar # páginas más}}"
+        },
+        "cannibalization": {
+          "title": "Búsquedas que comparten varias páginas",
+          "description": "Search Console, {period}. Contexto de búsqueda para elegir una página por intención, no un fallo.",
+          "impressions": "{count, plural, one {# impresión} other {# impresiones}}",
+          "share": "{share} de las impresiones",
+          "clicks": "{count, plural, one {# clic} other {# clics}}",
+          "more": "{count, plural, one {Mostrar # búsqueda más} other {Mostrar # búsquedas más}}"
+        }
       }
     },
     "AdDataConsent": {

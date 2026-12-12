@@ -56009,12 +56009,12 @@ export const ProjectSeoWorkspaceSchema = {
                             readerTask: {
                                 type: 'string',
                                 minLength: 8,
-                                maxLength: 180
+                                maxLength: 500
                             },
                             passage: {
                                 type: 'string',
                                 minLength: 8,
-                                maxLength: 180
+                                maxLength: 400
                             },
                             experiment: {
                                 type: [
@@ -56025,7 +56025,7 @@ export const ProjectSeoWorkspaceSchema = {
                                     hypothesis: {
                                         type: 'string',
                                         minLength: 8,
-                                        maxLength: 180
+                                        maxLength: 500
                                     },
                                     targetQueries: {
                                         type: 'array',
@@ -56040,7 +56040,7 @@ export const ProjectSeoWorkspaceSchema = {
                                     successCheck: {
                                         type: 'string',
                                         minLength: 8,
-                                        maxLength: 180
+                                        maxLength: 500
                                     }
                                 },
                                 required: [
@@ -56052,7 +56052,7 @@ export const ProjectSeoWorkspaceSchema = {
                             nextStep: {
                                 type: 'string',
                                 minLength: 8,
-                                maxLength: 180
+                                maxLength: 500
                             }
                         },
                         required: [
@@ -64472,7 +64472,7 @@ export const ProjectSeoSiteSearchConsoleSchema = {
                                     'string',
                                     'null'
                                 ],
-                                maxLength: 500
+                                format: 'date-time'
                             },
                             googleCanonical: {
                                 type: [
@@ -64618,7 +64618,7 @@ export const ProjectSeoSiteSearchConsoleSchema = {
                                             'string',
                                             'null'
                                         ],
-                                        maxLength: 500
+                                        format: 'date-time'
                                     }
                                 },
                                 required: [

@@ -9,6 +9,10 @@ const chronological = (periods: string[]) =>
   periods.every((value, index) => index === 0 || periods[index - 1] < value);
 /** DataForSEO keeps up to three years of monthly history for a query. */
 export const MAX_SEASONAL_HISTORY_MONTHS = 36;
+/** The SEO bot's ceiling for a reviewer's own sentence. The Action title and expected effect take two of them and stop at 500. */
+const MAX_PLAN_SENTENCE = 500;
+/** The SEO bot's ceiling for a passage copied from the page. */
+const MAX_PLAN_PASSAGE = 400;
 
 const historicalCycle = z.object({
   historicalPeriod: period,
@@ -47,15 +51,15 @@ export const seoSeasonalIdeaSchema = z.object({
   contentPlan: z
     .object({
       disposition: z.enum(["clarify", "keep", "inspect"]),
-      readerTask: z.string().trim().min(8).max(180),
-      passage: z.string().trim().min(8).max(180),
+      readerTask: z.string().trim().min(8).max(MAX_PLAN_SENTENCE),
+      passage: z.string().trim().min(8).max(MAX_PLAN_PASSAGE),
       experiment: z
         .object({
           hypothesis: z
             .string()
             .trim()
             .min(8)
-            .max(180)
+            .max(MAX_PLAN_SENTENCE)
             .refine(publicExplorationText),
           targetQueries: z
             .array(
@@ -67,12 +71,12 @@ export const seoSeasonalIdeaSchema = z.object({
             .string()
             .trim()
             .min(8)
-            .max(180)
+            .max(MAX_PLAN_SENTENCE)
             .refine(publicExplorationText),
         })
         .nullable()
         .optional(),
-      nextStep: z.string().trim().min(8).max(180),
+      nextStep: z.string().trim().min(8).max(MAX_PLAN_SENTENCE),
     })
     .optional(),
   limitations: z

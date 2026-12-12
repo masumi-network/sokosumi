@@ -18145,6 +18145,28 @@
         "auditWaiting": "Wartet auf den Start der ersten Prüfung.",
         "auditFailed": "Die letzte Prüfung ist vor dem Abschluss fehlgeschlagen.",
         "auditLate": "Die aktuelle Prüfung dauert länger als üblich."
+      },
+      "siteSearch": {
+        "refreshQueue": {
+          "title": "Warteschlange für Inhaltsaktualisierungen",
+          "description": "Search-Console-Klicks von {after} gegenüber {before} und gegenüber denselben Wochen ein Jahr zuvor ({yearAfter}). Eine Prüfreihenfolge, kein Fehler.",
+          "clicks": "Klicks: {before} vorher, {after} nachher, {yearAfter} ein Jahr zuvor",
+          "cause": {
+            "fewerImpressions": "Weniger Impressionen",
+            "lowerPosition": "Schlechtere Position",
+            "fewerClicksPerImpression": "Weniger Klicks pro Impression"
+          },
+          "explanations": "Weitere Erklärungen",
+          "more": "{count, plural, one {# weitere Seite anzeigen} other {# weitere Seiten anzeigen}}"
+        },
+        "cannibalization": {
+          "title": "Suchanfragen, die sich mehrere Seiten teilen",
+          "description": "Search Console, {period}. Suchkontext, um eine Seite pro Suchabsicht zu wählen, kein Fehler.",
+          "impressions": "{count, plural, one {# Impression} other {# Impressionen}}",
+          "share": "{share} der Impressionen",
+          "clicks": "{count, plural, one {# Klick} other {# Klicks}}",
+          "more": "{count, plural, one {# weitere Suchanfrage anzeigen} other {# weitere Suchanfragen anzeigen}}"
+        }
       }
     },
     "AdDataConsent": {

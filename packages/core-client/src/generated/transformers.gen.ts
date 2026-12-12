@@ -5359,6 +5359,22 @@ const projectSeoSiteSpeedSchemaResponseTransformer = (data: any) => {
 
 const projectSeoSiteSearchConsoleSchemaResponseTransformer = (data: any) => {
     data.observedAt = new Date(data.observedAt);
+    if (data.indexCoverage) {
+        data.indexCoverage.rows = data.indexCoverage.rows.map((item: any) => {
+            if (item.lastCrawlTime) {
+                item.lastCrawlTime = new Date(item.lastCrawlTime);
+            }
+            return item;
+        });
+        if (data.indexCoverage.action) {
+            data.indexCoverage.action.urls = data.indexCoverage.action.urls.map((item: any) => {
+                if (item.lastCrawlTime) {
+                    item.lastCrawlTime = new Date(item.lastCrawlTime);
+                }
+                return item;
+            });
+        }
+    }
     if (data.refreshQueue) {
         data.refreshQueue.before.first = new Date(data.refreshQueue.before.first);
         data.refreshQueue.before.last = new Date(data.refreshQueue.before.last);

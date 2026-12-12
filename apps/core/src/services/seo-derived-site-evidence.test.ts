@@ -3,6 +3,7 @@
  * test/fixtures/derived-site-evidence.json (masumi-network/seo-bot#680): Core
  * must build its exact input from the stored rows, and show its result.
  */
+import { isDeepStrictEqual } from "node:util";
 import type { Prisma, ProjectSeoObservation } from "@sokosumi/database";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +15,7 @@ import {
   seoDerivedSiteEvidenceResultSchema,
 } from "@/schemas/seo-derived.schema";
 import type { SeoSiteEvidence } from "@/schemas/seo-site-evidence.schema";
+import { expectCoreLog } from "@/test/core-log";
 import fixture from "@/test-fixtures/seo-derived-site-evidence.json";
 
 import { projectSiteEvidence } from "./project-seo-site-evidence";
@@ -324,6 +326,129 @@ describe("site evidence derivation", () => {
     const bare = trimSiteEvidenceInput(input, bytes(daily) - 1);
     expect(bare.targets.every((target) => !target.earlier)).toBe(true);
     expect(trimSiteEvidenceInput(input)).toEqual(input);
+  });
+
+  it("reads the newest same-sample readings when more than the read limit of other and larger samples follow them, also when a sampled URL is spelled another way", async () => {
+    type JsonFilter = {
+      path: string[];
+      equals?: unknown;
+      array_contains?: unknown[];
+    };
+    const valueAt = (payload: unknown, path: string[]) =>
+      path.reduce<unknown>(
+        (value, step) => (value as Record<string, unknown> | null)?.[step],
+        payload,
+      );
+    const holds = (payload: unknown, filter: JsonFilter) => {
+      const value = valueAt(payload, filter.path);
+      return filter.array_contains
+        ? Array.isArray(value) &&
+            filter.array_contains.every((item) => value.includes(item))
+        : isDeepStrictEqual(value, filter.equals);
+    };
+    // Every other one a larger sample that holds this one: containment alone would match it.
+    const otherSample = Array.from({ length: 250 }, (_, index) =>
+      row(new Date(Date.UTC(2026, 11, 8, 12, 0, index)).toISOString(), {
+        payload: {
+          auditPageUrl: kettle,
+          targetUrls: [kettle],
+          evidence: {
+            version: 1,
+            complete: true,
+            sampledPages: index % 2 ? [...sampledPages, tea] : [home],
+            observations: [],
+          },
+        },
+      }),
+    ).reverse();
+    // The same sample, its host spelled in capitals: the same page keys.
+    const respelled = earlier("2026-12-07T09:00:00.000Z", [home]);
+    const respelledPayload = respelled.payload as {
+      evidence: SeoSiteEvidence;
+    };
+    respelledPayload.evidence.sampledPages = sampledPages.map((url) =>
+      url.replace("https://shop.example/", "https://SHOP.example/"),
+    );
+    expect(respelledPayload.evidence.sampledPages).not.toEqual(sampledPages);
+    const rows = [...otherSample, respelled];
+    const database = client(rows);
+    // A store that applies the query's JSON filters and limit, newest first.
+    database.projectSeoObservation.findMany = vi.fn(
+      async ({
+        where,
+        take,
+        cursor,
+        skip = 0,
+      }: {
+        where?: { payload?: JsonFilter; AND?: { payload?: JsonFilter }[] };
+        take?: number;
+        cursor?: { id: string };
+        skip?: number;
+      }) => {
+        const filters = [
+          where?.payload,
+          ...[where?.AND ?? []].flat().map((part) => part.payload),
+        ].filter(Boolean) as JsonFilter[];
+        const matching = rows.filter((past) =>
+          filters.every((filter) => holds(past.payload, filter)),
+        );
+        const from = cursor
+          ? matching.findIndex((past) => past.id === cursor.id) + skip
+          : 0;
+        return matching.slice(
+          from,
+          take === undefined ? undefined : from + take,
+        );
+      },
+    ) as never;
+
+    const input = await siteEvidenceDerivedInput(
+      database,
+      fixture.input.derivationId,
+      current,
+    );
+    // A later page starts after its cursor row, or that row is read twice.
+    expect(database.projectSeoObservation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ cursor: expect.anything(), skip: 1 }),
+    );
+
+    expect(input?.targets[1]?.earlier).toEqual([
+      { at: "2026-12-07T09:00:00.000Z", donorUrls: [home] },
+    ]);
+  });
+
+  it("fails an evidence whose input stays over the budget without earlier readings, and logs it", async () => {
+    // A stored URL may hold control characters; JSON spells each in six bytes.
+    const long = (path: string) =>
+      `https://shop.example/${path}/${"\u0001".repeat(4000)}`;
+    const donors = Array.from({ length: 10 }, (_, i) => long(`donor-${i}`));
+    const targets = Array.from({ length: 10 }, (_, i) => long(`target-${i}`));
+    const huge = row(fixture.input.observedAt, {
+      payload: {
+        auditPageUrl: targets[0],
+        targetUrls: targets,
+        evidence: {
+          version: 1,
+          complete: true,
+          sampledPages: donors,
+          observations: targets.flatMap((target) =>
+            donors.map((donor) => link(donor, target)),
+          ),
+        } satisfies SeoSiteEvidence,
+      },
+    });
+    const queued = client([]);
+    expectCoreLog("warn", "Site evidence is too large for seo-bot");
+
+    await queueSiteEvidenceDerivation(queued, huge);
+
+    expect(queued.projectSeoDerivation.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        observationId: huge.id,
+        state: "failed",
+        reason: "input_invalid",
+      }),
+    });
   });
 
   it("queues nothing while the dispatch is off, and Core computes as before", async () => {

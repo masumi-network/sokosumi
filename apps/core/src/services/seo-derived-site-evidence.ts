@@ -1,6 +1,9 @@
 import type { Prisma, ProjectSeoObservation } from "@sokosumi/database";
 
 import { getEnv } from "@/config/env";
+import { serializableTransaction } from "@/lib/db/transaction";
+import { recordCoreWarning } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { seoPageComparisonKey as key } from "@/lib/seo/related-page-selection";
 import {
   SEO_DERIVED_INPUT_SCHEMA,
@@ -23,8 +26,10 @@ import {
 import { AUDIT_DISCOVERY_INPUT_BUDGET } from "./seo-derived-audit-discovery";
 import { queueSeoDerivation } from "./seo-derived-claims";
 
-/** Earlier readings read per evidence: enough to find the newest same-sample ones among other samples. */
+/** Earlier readings read per page of history: enough to find the newest same-sample ones among other samples. */
 const HISTORY_ROWS = 200;
+/** Pages of HISTORY_ROWS read at most while fewer than HISTORY_ROWS same-sample readings are found. */
+const HISTORY_PAGES = 5;
 
 const inputBytes = (input: SeoDerivedSiteEvidenceInput) =>
   Buffer.byteLength(JSON.stringify(input), "utf8");
@@ -115,38 +120,52 @@ export async function siteEvidenceDerivedInput(
     },
     orderBy: order,
   });
-  const history = sampled
-    ? await client.projectSeoObservation.findMany({
-        where: {
-          ...where,
-          kind: "site_evidence",
-          source: "seo_worker",
-          observedAt: { lt: row.observedAt },
-          payload: { path: ["auditPageUrl"], equals: auditPageUrl },
-        },
-        orderBy: order,
-        take: HISTORY_ROWS,
-      })
-    : [];
   const sample = cohort(evidence.sampledPages);
-  const earlier = history
-    .flatMap((past) => {
-      const data = storedSiteEvidenceSchema.safeParse(past.payload).data;
-      return data?.evidence.complete &&
-        data.evidence.sampledPages.length &&
-        data.auditPageUrl === auditPageUrl &&
-        sameScope(past, row) &&
-        cohort(data.evidence.sampledPages) === sample
-        ? [
-            {
-              at: past.observedAt.toISOString(),
-              targets: new Set(data.targetUrls.map(key)),
-              evidence: data.evidence,
-            },
-          ]
-        : [];
-    })
-    .reverse();
+  const sameSample = (past: ProjectSeoObservation) => {
+    const data = storedSiteEvidenceSchema.safeParse(past.payload).data;
+    return data?.evidence.complete &&
+      data.evidence.sampledPages.length &&
+      data.auditPageUrl === auditPageUrl &&
+      sameScope(past, row) &&
+      cohort(data.evidence.sampledPages) === sample
+      ? [
+          {
+            at: past.observedAt.toISOString(),
+            targets: new Set(data.targetUrls.map(key)),
+            evidence: data.evidence,
+          },
+        ]
+      : [];
+  };
+  // Newest first, page by page, so newer readings of other samples cannot fill the limit. The sample is compared by
+  // page keys here, not in the query, so a sampled URL spelled another way still matches.
+  const found: ReturnType<typeof sameSample> = [];
+  let cursor: string | undefined;
+  for (
+    let page = 0;
+    sampled && page < HISTORY_PAGES && found.length < HISTORY_ROWS;
+    page += 1
+  ) {
+    const rows = await client.projectSeoObservation.findMany({
+      where: {
+        ...where,
+        kind: "site_evidence",
+        source: "seo_worker",
+        observedAt: { lt: row.observedAt },
+        AND: [
+          { payload: { path: ["auditPageUrl"], equals: auditPageUrl } },
+          { payload: { path: ["evidence", "complete"], equals: true } },
+        ],
+      },
+      orderBy: order,
+      take: HISTORY_ROWS,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+    found.push(...rows.flatMap(sameSample));
+    if (rows.length < HISTORY_ROWS) break;
+    cursor = rows.at(-1)?.id;
+  }
+  const earlier = found.slice(0, HISTORY_ROWS).reverse();
   const receipt = siteEvidenceReceipt(
     row,
     receiptRow ?? undefined,
@@ -168,7 +187,7 @@ export async function siteEvidenceDerivedInput(
       }),
     };
   });
-  return trimSiteEvidenceInput({
+  const input = trimSiteEvidenceInput({
     schema: SEO_DERIVED_INPUT_SCHEMA,
     feed: SITE_EVIDENCE_FEED,
     derivationId,
@@ -177,6 +196,19 @@ export async function siteEvidenceDerivedInput(
     sampledPages: evidence.sampledPages,
     targets,
   });
+  // Without any earlier reading the targets' own URLs can still exceed the budget; the worker would refuse it.
+  if (inputBytes(input) > AUDIT_DISCOVERY_INPUT_BUDGET) {
+    recordCoreWarning(
+      { operation: "seo_derived_queue", observationId: row.id },
+      {
+        message: "Site evidence is too large for seo-bot",
+        why: "Its input exceeds the claim's size budget even without earlier readings.",
+      },
+      { bytes: inputBytes(input), budget: AUDIT_DISCOVERY_INPUT_BUDGET },
+    );
+    return null;
+  }
+  return input;
 }
 
 /**
@@ -206,4 +238,36 @@ export async function queueSiteEvidenceDerivation(
   await queueSeoDerivation(client, row.id, SITE_EVIDENCE_FEED, (id) =>
     build ? { ...build, derivationId: id } : null,
   );
+}
+
+/**
+ * Queues a saved site evidence once the transaction that saved it committed,
+ * so its history read stays out of that transaction. Its own serializable
+ * transaction retries a concurrent queue of the same evidence on fresh rows.
+ * A failure is logged and the save stands: the Task's URL Inspection queues
+ * the evidence again, and reads show Core's own compute meanwhile.
+ */
+export async function queueSavedSiteEvidenceDerivation(
+  where: Prisma.ProjectSeoObservationWhereUniqueInput,
+) {
+  if (!getEnv().SEO_DERIVED_DISPATCH_ENABLED) return;
+  try {
+    await serializableTransaction(
+      async (tx) =>
+        queueSiteEvidenceDerivation(
+          tx,
+          await tx.projectSeoObservation.findUnique({ where }),
+        ),
+      "The site evidence derivation changed. Please retry.",
+    );
+  } catch (error) {
+    recordCoreWarning(
+      { operation: "seo_derived_queue" },
+      {
+        message: "Could not queue seo-bot's site evidence",
+        why: "The evidence is saved, but its derivation was not queued.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+  }
 }

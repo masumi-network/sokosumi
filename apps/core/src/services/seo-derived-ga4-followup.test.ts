@@ -14,6 +14,7 @@ import {
   seoDerivedInputSchema,
 } from "@/schemas/seo-derived.schema";
 import fixture from "@/test-fixtures/seo-derived-ga4-followup.json";
+import { connectionVersion } from "./seo-connections.service";
 
 const mocks = vi.hoisted(() => ({
   later: vi.fn(),
@@ -160,17 +161,145 @@ describe("GA4 follow-up derivation", () => {
     ).toBeUndefined();
   });
 
-  it("reads the old way where the stored input is not the page's periods now, or a later sync follows a past view", async () => {
+  it("reads the old way where the stored input is not the page's periods now", async () => {
     const range = engagement.ranges.find((r) => r.review)!;
     stored({ ...fixture.input, samples: fixture.input.samples.slice(1) });
     expect(await reviewOn(range.fromDay!)).toEqual(range.review);
+  });
+
+  it("shows seo-bot's review in a past view after a later sync, from the derivation of the view's own newest sync", async () => {
+    const range = engagement.ranges.find((r) => r.review)!;
     stored();
-    mocks.derivations.mockClear();
+    // A GA4 sync after the view's last day.
     mocks.later.mockResolvedValue({ id: "later" });
-    expect(await reviewOn(range.fromDay!, { to: "2026-12-08" })).toEqual(
-      range.review,
-    );
-    expect(mocks.derivations).not.toHaveBeenCalled();
+    expect(await reviewOn(range.fromDay!, { to: "2026-12-08" })).toMatchObject({
+      kind: "engagement_changed",
+      after: -1,
+    });
+    expect(mocks.derivations).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        OR: [{ observationId: newest, feed: `ga4_followup:${page.id}` }],
+      }),
+      select: expect.any(Object),
+    });
+  });
+
+  it("reads a page's periods from its own newest syncs, whichever pages are read with it", async () => {
+    const { loadGa4PageSeries } = await vi.importActual<
+      typeof import("./seo-derived-ga4-followup")
+    >("./seo-derived-ga4-followup");
+    const account = {
+      composioAccountId: "account",
+      entityId: "entity",
+      connectionRevision: "revision",
+    } as Parameters<typeof queueGa4FollowupDerivations>[2] & object;
+    const busy = { id: "busy", url: "https://shop.example/busy" };
+    const metricRow = (
+      id: string,
+      synced: (typeof page)[],
+      from: string,
+      to: string,
+      at: string,
+    ) => ({
+      id,
+      kind: "metrics",
+      observedAt: new Date(at),
+      pageIds: synced.map((p) => p.id),
+      payload: {
+        provider: "ga4",
+        propertyId: "properties/42",
+        pageUrls: synced.map((p) => p.url),
+        channel: "organic",
+        from,
+        to,
+        timeZone: "UTC",
+        observedAt: at,
+        coverage: "complete",
+        notes: [],
+        metrics: [],
+        landingEngagementEvidence: {
+          connectionVersion: connectionVersion(account),
+        },
+        landingPages: {
+          channel: "organic",
+          verifiedHost: "shop.example",
+          timeZone: "UTC",
+          rows: synced.map((p) => ({
+            pageUrl: p.url,
+            sessions: 10,
+            engagementSeconds: 100,
+            views: 20,
+            keyEvents: 0,
+          })),
+        },
+      },
+    });
+    // Newest first: a hundred syncs of the busy page follow the kettle's two.
+    const rows = [
+      ...Array.from({ length: 100 }, (_, index) =>
+        metricRow(
+          `busy-${index}`,
+          [busy],
+          "2026-11-16",
+          "2026-11-22",
+          new Date(Date.UTC(2026, 10, 25, 12, 100 - index)).toISOString(),
+        ),
+      ),
+      metricRow(
+        "week-2",
+        [page],
+        "2026-11-09",
+        "2026-11-15",
+        "2026-11-17T12:00:00.000Z",
+      ),
+      metricRow(
+        "week-1",
+        [page],
+        "2026-11-02",
+        "2026-11-08",
+        "2026-11-10T12:00:00.000Z",
+      ),
+    ];
+    type Where = {
+      kind?: string;
+      id?: { in: string[] };
+      pageIds?: { has?: string; hasSome?: string[] };
+    };
+    const client = {
+      projectSeoObservation: {
+        findMany: vi.fn(
+          async ({ where, take }: { where: Where; take?: number }) =>
+            rows
+              .filter(
+                (row) =>
+                  row.kind === where.kind &&
+                  (!where.id || where.id.in.includes(row.id)) &&
+                  (!where.pageIds?.has ||
+                    row.pageIds.includes(where.pageIds.has)) &&
+                  (!where.pageIds?.hasSome ||
+                    row.pageIds.some((id) =>
+                      where.pageIds?.hasSome?.includes(id),
+                    )),
+              )
+              .slice(0, take),
+        ),
+      },
+    } as never;
+    const periodsOf = async (pages: (typeof page)[]) =>
+      (
+        await loadGa4PageSeries(
+          client,
+          actor,
+          pages,
+          new Date("2026-12-01T00:00:00.000Z"),
+          async () => account,
+        )
+      )
+        ?.get(pageUrl)
+        ?.samples.map((sample) => sample.id);
+
+    expect(await periodsOf([page])).toEqual(["week-1", "week-2"]);
+    expect(await periodsOf([page, busy])).toEqual(["week-1", "week-2"]);
   });
 
   it("queues nothing while the dispatch is off, and reviews come from Core's rules", async () => {

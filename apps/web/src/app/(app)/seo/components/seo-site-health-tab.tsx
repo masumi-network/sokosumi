@@ -20,6 +20,7 @@ import { SeoEmpty } from "./seo-shared";
 import { SeoSiteCrawl } from "./seo-site-crawl";
 import { SeoCrawlNextButton } from "./seo-site-crawl-next";
 import { SeoSiteIndexAction } from "./seo-site-index-action";
+import { SeoCannibalization, SeoRefreshQueue } from "./seo-site-search-extra";
 import { SeoSiteSpeed } from "./seo-site-speed";
 import {
   SeoStrategicPlanning,
@@ -143,7 +144,13 @@ export function SeoSiteHealthTab({
         />
       </>
     ),
-    content: <SeoArticleDates workspace={model.data} />,
+    content: (
+      <>
+        <SeoArticleDates workspace={model.data} />
+        <SeoRefreshQueue workspace={model.data} />
+        <SeoCannibalization workspace={model.data} />
+      </>
+    ),
   };
   const labels: Record<SeoAdvancedView, string> = {
     crawl: t("health.views.crawl"),
