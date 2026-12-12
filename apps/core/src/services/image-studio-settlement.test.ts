@@ -393,6 +393,10 @@ describe("automatic ad eval enqueue", () => {
   });
 
   it("does not enqueue a job that already has an asset", async () => {
+    expectCoreLog(
+      "warn",
+      "Repaired a live image job that already had an asset",
+    );
     jobFindUniqueMock.mockResolvedValue({
       ...JOB,
       asset: { id: "existing-asset" },

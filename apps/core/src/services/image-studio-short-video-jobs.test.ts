@@ -758,8 +758,13 @@ describe("a short in several shapes", () => {
       durationSeconds: 9.2,
     });
     putMock.mockRejectedValue(new Error("stop at the upload"));
+    const deferred = expectCoreLog("warn", "Deferred settling an image job");
 
     await reconcileJob(scope, "job-2");
+
+    expect(deferred[0]?.event).toMatchObject({
+      imageJobs: [{ id: "job-2", reason: "storage_unreachable" }],
+    });
 
     expect(fetchQueueResultMock).toHaveBeenCalledWith({
       model: "fal-ai/lyria2",
