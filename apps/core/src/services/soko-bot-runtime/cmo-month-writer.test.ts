@@ -8,6 +8,7 @@ import {
 } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import { type CmoPiece } from "@/services/cmo-production.service";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 
@@ -943,10 +944,20 @@ describe("writeCmoMonthPieces", () => {
     );
 
     expect(m.generateText).toHaveBeenCalledTimes(2);
+    expect(
+      m.generateText.mock.calls.map(
+        ([call]) => call.providerOptions.openai.reasoningEffort,
+      ),
+    ).toEqual(["low", "high"]);
     expect(result).toMatchObject({ written: 1, refused: [], left: 0 });
   });
 
-  it("leaves a chunk that ran out its time to the next call", async () => {
+  it.each([
+    new AiGatewayBudgetError(),
+    Object.assign(new Error("The operation was aborted due to timeout"), {
+      name: "TimeoutError",
+    }),
+  ])("does not retry a chunk after %s", async (error) => {
     m.readCmoProduction.mockResolvedValue({
       strategy,
       pending: [piece("p1")],
@@ -954,11 +965,7 @@ describe("writeCmoMonthPieces", () => {
     });
     m.draftProblems.mockResolvedValue({ problems: [], costUsd: 0 });
     m.loadCmoProductionTurnSnapshot.mockResolvedValue(null);
-    m.generateText.mockRejectedValue(
-      Object.assign(new Error("The operation was aborted due to timeout"), {
-        name: "TimeoutError",
-      }),
-    );
+    m.generateText.mockRejectedValue(error);
     expectCoreLog("warn", "A chunk of the month wrote nothing");
     expectCoreLog("error", "Core's month writer wrote nothing");
     await writeCmoMonthPieces(runtime() as never, input, authorized);
@@ -994,6 +1001,50 @@ describe("writeCmoMonthPieces", () => {
     expect(cmoWriterModelTimeoutMs(100_000, 50_000)).toBe(35_000);
     expect(cmoWriterModelTimeoutMs(100_000, 90_000)).toBe(0);
     expect(cmoMonthWriterBudgetMs()).toBe(100_000);
+  });
+
+  it("assigns a treatment when the hydrated calendar uses the Social post id", async () => {
+    m.styles.on = false;
+    const post = piece("post-row", {
+      format: "image",
+      claim: "Print from the studio",
+    });
+    m.readCmoProduction.mockResolvedValueOnce({
+      strategy: { ...strategy, calendar: [post] },
+      pending: [post],
+      failedMedia: new Set(),
+      pieceEntryIds: new Map([[post.id, "calendar-entry"]]),
+    });
+    m.generateText.mockResolvedValue({
+      output: {
+        pieces: [
+          written(post.id, {
+            visual: "A printer weighs ink on a worn bench",
+            slides: ["First", "Second"],
+            slideHeadlines: ["First title", "Second title"],
+            headline: "In the studio",
+          }),
+        ],
+      },
+      usage: { inputTokens: 1000, outputTokens: 200 },
+    });
+    const tools = runtime();
+    await writeCmoMonthPieces(writerRuntime(tools), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v11" },
+    } as never);
+    const save = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .find((call) => call.capability === "save_strategy");
+    expect(save?.input.strategy.calendar[0]).not.toHaveProperty("slides");
+    expect(save?.input.strategy.calendar[0]).not.toHaveProperty(
+      "slideHeadlines",
+    );
+    expect(save?.input.strategy.calendar[0]).toMatchObject({
+      id: post.id,
+      imageTreatment: "photo",
+      pictureKind: "photographic scene",
+      headline: "In the studio",
+    });
   });
 
   it("leaves pictures to the brand's own pictures where no library is set up", async () => {
@@ -1705,7 +1756,7 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
         output: {
           pieces: [
             written("p-long-x", {
-              draft: "Studio keeps every workflow clear under 280 chars.",
+              draft: "Start a Studio project without a monthly subscription.",
               firstComment: "https://nmkr.io/studio",
             }),
           ],
@@ -2133,6 +2184,11 @@ describe("a cmo-v20 short video", () => {
 
     expect(result.refused).toEqual([]);
     expect(result.written).toBe(1);
+    expect(
+      m.generateText.mock.calls.map(
+        ([call]) => call.providerOptions.openai.reasoningEffort,
+      ),
+    ).toEqual(["high", "high"]);
     const repairPrompt = m.generateText.mock.calls[1]![0].prompt as string;
     expect(repairPrompt).toContain("Short video needs shortFormat");
     const postUpdates = tools.executeTool.mock.calls
@@ -2312,6 +2368,11 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       only: new Set(["p1", "p2"]),
     });
     expect(m.generateText).toHaveBeenCalledTimes(2);
+    expect(
+      m.generateText.mock.calls.map(
+        ([call]) => call.providerOptions.openai.reasoningEffort,
+      ),
+    ).toEqual(["low", "high"]);
     const repairPrompt = m.generateText.mock.calls[1]![0].prompt as string;
     expect(repairPrompt).toContain(
       "Book.io sold over 130,000 NFT books with NMKR.",
@@ -3124,7 +3185,10 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       draft:
         "Our studio prints on paper made from cotton. A visit to the kiln.",
     });
-    const targets = Array.from({ length: 6 }, (_, i) => piece(`p${i + 1}`));
+    // Isolate the semantic repair cap from the weekly feed check.
+    const targets = Array.from({ length: 6 }, (_, i) =>
+      piece(`p${i + 1}`, { channel: "facebook" }),
+    );
     const first = (id: string) =>
       `Our studio prints on recycled pulp for ${id}.`;
     const fixed = (id: string) =>
@@ -3422,7 +3486,7 @@ describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
     }
   });
 
-  it("prefers postWriterModel across all channel roles and keeps low reasoningEffort for plan stand-ins", async () => {
+  it("prefers postWriterModel across all channel roles and omits unsupported effort on DeepSeek", async () => {
     const version = {
       profile: "cmo" as const,
       model: "openai/gpt-6-luna",
@@ -3493,9 +3557,7 @@ describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
         }),
       );
       const chunkCall = m.generateText.mock.calls.at(-1)?.[0];
-      expect(chunkCall?.providerOptions?.openai).toEqual({
-        reasoningEffort: "low",
-      });
+      expect(chunkCall?.providerOptions?.openai).toBeUndefined();
       expect(m.append).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "step.completed",
@@ -4144,6 +4206,20 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
     const compacted = compactSystemSitePageLines(verboseSitePages, 6_000);
     // Every page keeps its path, summary, and (shot ...) ID; later pages strip Facts: ...
     expect(compacted).toHaveLength(40);
+    expect(
+      compacted.map((line) => `- ${line}`).join("\n\n").length,
+    ).toBeLessThanOrEqual(6000);
+    const longSummaries = compactSystemSitePageLines(
+      Array.from(
+        { length: 40 },
+        (_, id) => `/page-${id}: ${"x".repeat(160)} (shot photo-${id})`,
+      ),
+    );
+    expect(longSummaries).toHaveLength(40);
+    expect(longSummaries[39]).toContain("(shot photo-39)");
+    expect(
+      longSummaries.map((line) => `- ${line}`).join("\n\n").length,
+    ).toBeLessThanOrEqual(6000);
     expect(compacted[0]).toContain("Facts:");
     expect(compacted[0]).toContain("(shot shot-file-0)");
     expect(compacted[39]).toContain("/page-39: Summary for page 39.");

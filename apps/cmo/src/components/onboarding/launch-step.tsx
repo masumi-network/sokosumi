@@ -25,6 +25,7 @@ import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
 import type { AdActions } from "../ads";
 import { cmoPause } from "../app/paused";
 import { ChannelIcon } from "../channel-icon";
+import { ChannelReview, type SetChannelMode } from "../channel-review";
 import { type CusoArt, type CusoClip } from "../cuso";
 import { CusoVideo } from "../cuso-video";
 import { MonthProgressBox } from "../month-progress-status";
@@ -116,6 +117,8 @@ const isAds = (key: string): key is "google_ads" | "meta_ads" =>
   key === "google_ads" || key === "meta_ads";
 
 interface LaunchStepProps {
+  setChannelMode?: SetChannelMode;
+  onChange?: (overview: CmoOverview) => void;
   overview: CmoOverview;
   onConnect: (
     provider: SocialProvider | "tiktok",
@@ -314,6 +317,8 @@ function launchCelebrationCopy(
  * app.
  */
 export function LaunchStep({
+  setChannelMode,
+  onChange,
   overview,
   onConnect,
   onConnectAds,
@@ -564,7 +569,7 @@ export function LaunchStep({
         </h1>
         <p className="muted">
           {accounts
-            ? "Connect the channels you want active. I only generate posts for connected channels, so you save credits on the rest."
+            ? "Choose how I post before you connect. You can also skip this step and make drafts in Calendar."
             : "I'm making your month now."}
         </p>
       </div>
@@ -598,6 +603,34 @@ export function LaunchStep({
                               ? `At least ${plannedCount} posts paused until connected (no credits spent)`
                               : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} paused until connected (no credits spent)`}
                     </p>
+                    {isSocialProvider(key) && setChannelMode ? (
+                      <ChannelReview
+                        provider={key}
+                        overview={overview}
+                        busy={pending !== null || openingToday}
+                        save={(mode) => {
+                          setPending("review");
+                          setError(null);
+                          startTransition(async () => {
+                            try {
+                              const result = await setChannelMode(key, mode);
+                              if (result.overview) onChange?.(result.overview);
+                              else
+                                setError(
+                                  result.error ??
+                                    "Could not save your choice. Try again.",
+                                );
+                            } catch {
+                              setError(
+                                "Could not save your choice. Try again.",
+                              );
+                            } finally {
+                              setPending(null);
+                            }
+                          });
+                        }}
+                      />
+                    ) : null}
                   </div>
                   {key === "seo" ? (
                     <span className="ob-small muted">Nothing to connect</span>

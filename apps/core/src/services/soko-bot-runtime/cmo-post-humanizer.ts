@@ -16,7 +16,9 @@ import {
   socialPostFormattingError,
   stackedCaveatsProblem,
 } from "@/lib/social-post-writing";
+import { urlsIn } from "@/lib/soko-bot/citations";
 import type { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import {
   type CmoHookOpener,
   type CmoPostFormatBlueprint,
@@ -32,7 +34,11 @@ export const CMO_POST_HUMANIZER_MIN_REMAINING_MS = 25_000;
 export const CMO_POST_HUMANIZER_TIMEOUT_MS = 40_000;
 
 const DASH_RE = /[\u2014\u2013]/;
-const URL_RE = /https?:\/\/\S+/i;
+
+function addsUrl(original: string, edited: string): boolean {
+  const allowed = new Set(urlsIn(original));
+  return urlsIn(edited).some((url) => !allowed.has(url));
+}
 const VALID_PROVIDERS = new Set<SocialPostProvider>([
   "x",
   "linkedin",
@@ -146,7 +152,7 @@ function validateHumanizedDraft(input: {
   if (DASH_RE.test(nextDraft)) return "dash_in_draft";
   if (bannedCopyProblems(nextDraft).length > 0) return "banned_copy";
   if (stackedCaveatsProblem(nextDraft)) return "stacked_caveats";
-  if (!URL_RE.test(original.draft) && URL_RE.test(nextDraft)) {
+  if (addsUrl(original.draft, nextDraft)) {
     return "injected_url_in_body";
   }
   if (provider) {
@@ -178,6 +184,7 @@ function validateHumanizedScript(input: {
   const origScript = original.script.trim();
   const nextScript = script.trim();
   if (!nextScript) return "empty_script";
+  if (addsUrl(origScript, nextScript)) return "injected_url_in_script";
   if (DASH_RE.test(nextScript)) return "dash_in_script";
   if (bannedCopyProblems(nextScript).length > 0) return "banned_script";
   const enforcesSpokenBounds =
@@ -332,10 +339,11 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
     const call = await runGenerate({
       ...options.request,
       telemetry: { functionId: "cmo-post-humanizer" },
-      providerOptions: {
-        ...options.request.providerOptions,
-        openai: { reasoningEffort: "low" },
-      },
+      providerOptions: reasoningOptions(
+        CMO_POST_HUMANIZER_MODEL,
+        "low",
+        options.request.providerOptions,
+      ),
       system: [
         CMO_POST_HUMANIZER_SYSTEM,
         `Brand: ${options.businessName}.${options.voice?.trim() ? ` Brand voice: ${options.voice.trim()}` : ""}`,

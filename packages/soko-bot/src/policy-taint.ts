@@ -42,6 +42,7 @@ export const SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES = [
   "update_newsletter_subscriber",
   "remove_newsletter_subscriber",
   "generate_video",
+  "generate_edited_video",
   "generate_talking_video",
   // Spends the owner's money on words a page could have written.
   "generate_voiceover",

@@ -158,8 +158,9 @@ describe("feature toolsets", () => {
 
   it("puts Project features in their own toolsets", () => {
     expect(names("ads")).toEqual(
-      MCP_TOOLS.map((tool) => tool.name).filter((name) =>
-        name.startsWith("projects_ads_"),
+      MCP_TOOLS.map((tool) => tool.name).filter(
+        (name) =>
+          name.startsWith("projects_ads_") || name.startsWith("cmo_ads_"),
       ),
     );
     expect(names("social")).toEqual(
@@ -207,6 +208,7 @@ describe("tools that spend credits", () => {
     for (const kind of [
       "jobs",
       "video-jobs",
+      "commercial-video-jobs",
       "short-video-jobs",
       "talking-video-jobs",
     ]) {

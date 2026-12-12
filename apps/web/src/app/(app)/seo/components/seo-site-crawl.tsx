@@ -5,11 +5,11 @@ import { type ReactNode, useState } from "react";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoCopyButton } from "./seo-action-copy";
+import { SeoDate } from "./seo-date";
 import { seoPageKey } from "./seo-serp-features-model";
 import {
   SEO_ROW_LIST_CLASS,
   SEO_SEVERITY_MARK_CLASS,
-  SeoDate,
   SeoFoldSummary,
   SeoMetaLine,
   SeoSection,

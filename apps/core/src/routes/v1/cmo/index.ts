@@ -1,7 +1,5 @@
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
-
 import { cmoClientCheck } from "./cmo-client-check.js";
-
 import mountListCmoCusos from "./cusos/get.js";
 import mountStartCmoOnboarding from "./onboarding/post.js";
 import mountListCmoPlans from "./plans/get.js";
@@ -12,7 +10,10 @@ import mountSetCmoAdCampaignStatusForProject from "./projects/[projectId]/ads/ca
 import mountListCmoAdChoicesForProject from "./projects/[projectId]/ads/connections/[adConnectionId]/choices/get.js";
 import mountFinalizeCmoAdsForProject from "./projects/[projectId]/ads/finalize/post.js";
 import mountLaunchCmoSearchAdForProject from "./projects/[projectId]/ads/launch/post.js";
+import mountPreviewCmoMetaAd from "./projects/[projectId]/ads/meta/get.js";
 import mountCreateCmoMetaCampaignForProject from "./projects/[projectId]/ads/meta/post.js";
+import mountListCmoAdReviews from "./projects/[projectId]/ads/tuning/get.js";
+import mountDecideCmoAdChange from "./projects/[projectId]/ads/tuning/post.js";
 import mountFixCmoBrandSectionForProject from "./projects/[projectId]/brand/fix/post.js";
 import mountAnswerCmoBrandBrainQuestionForProject from "./projects/[projectId]/brand-brain/answers/post.js";
 import mountConfirmCmoBrandBrainForProject from "./projects/[projectId]/brand-brain/confirm/post.js";
@@ -21,6 +22,7 @@ import mountGetCmoBrandMediaForProject from "./projects/[projectId]/brand-media/
 import mountGenerateCmoCalendarEntryForProject from "./projects/[projectId]/calendar/[id]/generate/post.js";
 import mountPauseCmoCalendarEntryForProject from "./projects/[projectId]/calendar/[id]/pause/post.js";
 import mountRegenerateCmoCalendarEntryVisualForProject from "./projects/[projectId]/calendar/[id]/regenerate-visual/post.js";
+import mountRetryCmoFirstCommentForProject from "./projects/[projectId]/calendar/[id]/retry-first-comment/post.js";
 import mountGetCmoCalendarEntryTextForProject from "./projects/[projectId]/calendar/[id]/text/get.js";
 import mountUpdateCmoCalendarEntryTextForProject from "./projects/[projectId]/calendar/[id]/text/patch.js";
 import mountGetCmoCalendarForProject from "./projects/[projectId]/calendar/get.js";
@@ -124,8 +126,12 @@ mountListCmoAdChoicesForProject(app);
 mountFinalizeCmoAdsForProject(app);
 mountLaunchCmoSearchAdForProject(app);
 mountCreateCmoMetaCampaignForProject(app);
+mountPreviewCmoMetaAd(app);
+mountDecideCmoAdChange(app);
+mountListCmoAdReviews(app);
 mountGenerateCmoCalendarEntryForProject(app);
 mountPauseCmoCalendarEntryForProject(app);
+mountRetryCmoFirstCommentForProject(app);
 mountGetCmoCalendarEntryTextForProject(app);
 mountSetCmoChannelProductionModeForProject(app);
 mountGetCmoOverviewForProject(app);

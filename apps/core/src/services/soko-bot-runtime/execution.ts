@@ -732,6 +732,7 @@ export async function executeTool(
   if (
     input.capability === "generate_image" ||
     input.capability === "generate_video" ||
+    input.capability === "generate_edited_video" ||
     input.capability === "generate_talking_video"
   ) {
     try {
@@ -758,6 +759,12 @@ export async function executeTool(
             },
           };
         }
+      } else if (input.capability === "generate_edited_video") {
+        await runtime.checkEditedVideoRequest(
+          authorized,
+          input.input,
+          input.toolCallId,
+        );
       } else if (input.capability === "generate_video") {
         const checked = await runtime.checkVideoRequest(
           authorized,

@@ -5,6 +5,7 @@ import {
   cmoOfferLinkProblem,
   cmoOfferPieceIds,
   cmoPointCap,
+  cmoPointsPrompt,
   cmoSourcedPoints,
 } from "./cmo-month-points";
 
@@ -33,6 +34,21 @@ const funnel = [
   { stage: "action", goal: "g", owner: "cuso", channels: ["x"], plays: [] },
 ] as never;
 
+it("keeps unapproved customer claims out of the monthly points prompt", () => {
+  const { prompt } = cmoPointsPrompt(
+    { calendar: [entry("a")] } as never,
+    {
+      summary: "Calendar app",
+      profile: {
+        customers: { answer: "Unverified company endorsement", findings: [] },
+      },
+    } as never,
+    ["Confirmed case study"],
+    new Set(["a"]),
+  );
+  expect(prompt).toContain("Confirmed case study");
+  expect(prompt).not.toContain("Unverified company endorsement");
+});
 describe("cmoOfferPieceIds", () => {
   it("marks one piece a week on each action network, promotional and product pieces first", () => {
     const calendar = [
@@ -166,7 +182,9 @@ describe("cmoOfferLinkProblem", () => {
 
 describe("cmoCapPoints", () => {
   it("holds one point to its cap per network and moves the rest to the pillar's least used point", () => {
-    const calendar = Array.from({ length: 6 }, (_, n) => entry(`p${n}`));
+    const calendar = Array.from({ length: 6 }, (_, n) =>
+      entry(`p${n}`, { date: n < 3 ? "2026-11-02" : "2026-11-09" }),
+    );
     const claims = cmoCapPoints({
       calendar: [
         ...calendar,
@@ -249,7 +267,37 @@ describe("cmoCapPoints", () => {
     expect(claims.get("x1")).toBe("Angle one");
     expect(claims.get("x2")).not.toBe("Angle one");
     expect(claims.get("li1")).not.toBe(claims.get("li2"));
-    expect(new Set(claims.values()).size).toBeGreaterThanOrEqual(3);
+    expect(new Set(claims.values()).size).toBe(4);
+  });
+
+  it("leaves a slot open when a different angle still rests on the same fact", () => {
+    const claims = cmoCapPoints({
+      calendar: [
+        entry("x", { date: "2026-11-01", claim: "Owners approve changes" }),
+        entry("ig", { channel: "instagram", date: "2026-11-07" }),
+        entry("li", { channel: "linkedin", date: "2026-11-08" }),
+      ],
+      points: [
+        {
+          id: "a",
+          pillar: "Control",
+          factId: "1",
+          point: "Owners approve changes",
+        },
+        {
+          id: "b",
+          pillar: "Control",
+          factId: "1",
+          point: "Your sign-off comes first",
+        },
+      ],
+      picks: new Map([
+        ["ig", "b"],
+        ["li", "b"],
+      ]),
+    });
+    expect(claims.has("ig")).toBe(false);
+    expect(claims.get("li")).toBe("Your sign-off comes first");
   });
 });
 

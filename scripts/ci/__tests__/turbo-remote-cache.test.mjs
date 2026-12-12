@@ -121,7 +121,10 @@ describe("GitHub OIDC remote cache wiring", () => {
       "action.yml",
     );
     assert.match(setup, /turbo_team:/);
-    assert.match(setup, /vercel\/setup-turborepo-remote-cache-action@v1\.0\.0/);
+    assert.match(
+      setup,
+      /^[ \t]+uses: vercel\/setup-turborepo-remote-cache-action@v\d+\.\d+\.\d+$/m,
+    );
     assert.match(setup, /continue-on-error:\s*true/);
   });
 

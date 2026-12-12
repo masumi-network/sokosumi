@@ -4,6 +4,7 @@ import type {
   LoadCommentsOptions,
   LoadCommentsResult,
 } from "../../app/cmo-actions";
+import { PublishingStatus } from "./publishing-status";
 import type { SeoActions } from "./seo-page";
 import "../onboarding/onboarding.css";
 
@@ -40,10 +41,16 @@ import {
 import { withPageTurn } from "../../lib/scoped-transition";
 import { strategyApproved } from "../../lib/strategy";
 import { buildThread, type ThreadItem } from "../../lib/thread";
-import { monthMade, needsYou } from "../../lib/today";
+import { monthMade, todayAttention } from "../../lib/today";
 import type { TrendActions } from "../../lib/trends";
 import { cusoPath, type View, viewFromPath } from "../../lib/views";
-import { type AdActions, MetaAdControl, SearchAdControl } from "../ads";
+import {
+  type AdActions,
+  MetaAdControl,
+  SearchAdControl,
+  WeeklySearch,
+} from "../ads";
+import type { SetChannelMode } from "../channel-review";
 import { ChunkBoundary } from "../chunk-boundary";
 import { CusoFace } from "../cuso";
 import { HowIGotHere, Working } from "../cuso-trace";
@@ -170,11 +177,9 @@ export interface CmoAppActions
     error: string | null;
   }>;
   pauseEntry: (id: string) => Promise<CmoOverview>;
+  retryFirstComment?: (id: string, revision: number) => Promise<DraftResult>;
   /** Sets how an unconnected social channel produces posts: manual, dismissed, or parked. */
-  setChannelMode?: (
-    channel: string,
-    mode: "manual" | "dismissed" | "parked",
-  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
+  setChannelMode?: SetChannelMode;
   /** Approve, decline or rewrite a post Cuso made outside the month. */
   approveDraft: (
     postId: string,
@@ -635,6 +640,10 @@ export function CmoApp({
     else await refresh();
     return error;
   };
+  const retryComment = actions.retryFirstComment;
+  const onRetryComment = retryComment
+    ? (id: string, revision: number) => settleDraft(retryComment(id, revision))
+    : undefined;
   const draftActions: DraftActions = {
     approve: (postId, revision, tikTokSettings) =>
       settleDraft(actions.approveDraft(postId, revision, tikTokSettings)),
@@ -771,6 +780,7 @@ export function CmoApp({
           signOut={actions.signOut}
           onShare={openShare}
           onConnectAgent={() => setConnectAgentOpen(true)}
+          topUp={topUp}
         />
 
         <main
@@ -817,7 +827,7 @@ export function CmoApp({
                       overview={overview}
                       actions={cardActions}
                       name={name || email}
-                      openCalendar={() => go("calendar")}
+                      openCalendar={(id) => go("calendar", id)}
                       openSeo={() => go("seo")}
                       openSettings={() => go("settings")}
                       loadText={actions.loadChatWorkText}
@@ -911,42 +921,52 @@ export function CmoApp({
                     </PageLead>
                   ) : null}
                   {view === "today" ? (
-                    <TodayPage
-                      overview={overview}
-                      firstName={name.trim().split(/\s+/)[0] ?? ""}
-                      open={go}
-                      openEntry={openOnCalendar}
-                      loadText={actions.loadPieceText}
-                      loadComments={actions.loadComments}
-                      onConnectChannel={async (channel) => {
-                        const key = channel.toLowerCase();
-                        if (isSocialProvider(key)) {
-                          const result = await actions.connectChannel(key);
-                          if (result.url) {
-                            window.location.assign(result.url);
-                            return null;
-                          }
-                          if (result.error) return result.error;
-                        }
-                        go("channels");
-                        return null;
-                      }}
-                      onSetChannelMode={
-                        actions.setChannelMode
-                          ? async (channel, mode) => {
-                              const result = await actions.setChannelMode?.(
-                                channel,
-                                mode,
-                              );
-                              if (result?.overview)
-                                setOverview(result.overview);
-                              return result?.error ?? null;
+                    <>
+                      <WeeklySearch
+                        overview={overview}
+                        actions={actions}
+                        pendingOnly
+                      />
+                      <TodayPage
+                        approve={draftActions.approve}
+                        onRetryComment={onRetryComment}
+                        overview={overview}
+                        firstName={name.trim().split(/\s+/)[0] ?? ""}
+                        open={go}
+                        openEntry={openOnCalendar}
+                        loadText={actions.loadPieceText}
+                        loadComments={actions.loadComments}
+                        onConnectChannel={async (channel) => {
+                          const key = channel.toLowerCase();
+                          if (isSocialProvider(key)) {
+                            const result = await actions.connectChannel(key);
+                            if (result.url) {
+                              window.location.assign(result.url);
+                              return null;
                             }
-                          : undefined
-                      }
-                    />
+                            if (result.error) return result.error;
+                          }
+                          go("channels");
+                          return null;
+                        }}
+                        onSetChannelMode={
+                          actions.setChannelMode
+                            ? async (channel, mode) => {
+                                const result = await actions.setChannelMode?.(
+                                  channel,
+                                  mode,
+                                );
+                                if (result?.overview)
+                                  setOverview(result.overview);
+                                return result?.error ?? null;
+                              }
+                            : undefined
+                        }
+                      />
+                    </>
                   ) : view === "calendar" ? (
                     <CalendarPage
+                      onRetryComment={onRetryComment}
                       overview={overview}
                       initialOpenId={focusEntry}
                       drafts={draftActions}
@@ -1153,6 +1173,7 @@ export function CmoApp({
                     />
                   ) : (
                     <SettingsPage
+                      setChannelMode={actions.setChannelMode}
                       overview={overview}
                       compose={compose}
                       name={name}
@@ -1205,7 +1226,7 @@ export function CmoApp({
         <TabBar
           view={view}
           onSelect={go}
-          needs={needsYou(overview).length}
+          needs={todayAttention(overview).count}
           manyCusos={manyCusos}
           signOut={actions.signOut}
         />
@@ -1268,7 +1289,7 @@ function ThreadEntry({
   overview: CmoOverview;
   actions: CardActions;
   name: string;
-  openCalendar: () => void;
+  openCalendar: (id?: string) => void;
   openSeo: () => void;
   openSettings: () => void;
   loadText: (id: string) => Promise<string | null>;
@@ -1302,9 +1323,8 @@ function ThreadEntry({
       return (
         <CusoSays at={item.at}>
           <p className="txt">
-            Your strategy is ready. I'm making this month's posts now and
-            publish each one on its day; the Calendar shows every post. Ask me
-            anything here, or tell me what to change.
+            Your strategy is ready. Open Calendar to review your posts, or tell
+            me here what you'd like to change.
           </p>
         </CusoSays>
       );
@@ -1331,7 +1351,9 @@ function ThreadEntry({
     case "production":
       card = (
         <ProductionCard
+          canApprove={overview.viewerCanApprove}
           production={overview.production}
+          connect={() => actions.open("channels")}
           month={monthMade(overview)}
           timeZone={overview.timeZone}
           billing={overview.billing}
@@ -1398,21 +1420,26 @@ function ApproveDraft({ approve }: { approve: () => Promise<void> }) {
  * Core, and the owner sees how far the month is and where to read it.
  */
 function ProductionCard({
+  canApprove,
   production,
+  connect,
   month,
   timeZone,
   billing,
   openCalendar,
   openSettings,
 }: {
+  canApprove: boolean;
   production: CmoOverview["production"];
   /** The month's posts and how many are made, as Today and the Calendar say. */
   month: { ready: number; total: number };
   timeZone: string;
   billing: CmoOverview["billing"];
-  openCalendar: () => void;
+  openCalendar: (id?: string) => void;
+  connect: () => void;
   openSettings: () => void;
 }) {
+  const publishing = production.publishing;
   const noPicture = withoutPictureLine(production);
   const ready = production.state === "ready";
   // cmo-v22: Core plans every post of the paid month before any is made.
@@ -1433,7 +1460,9 @@ function ProductionCard({
         ) : null}
         <b>
           {ready
-            ? "Your month is ready"
+            ? publishing
+              ? "Upcoming social posts"
+              : "Your latest drafts"
             : planning
               ? `${AGENT_NAME} is planning your month`
               : production.state === "stuck"
@@ -1446,40 +1475,51 @@ function ProductionCard({
                     ? `${AGENT_NAME} is about to make your month`
                     : `${AGENT_NAME} is making your month`}
         </b>
-        {planning ? null : (
+        {planning || publishing ? null : (
           <span className="note num">
             {month.ready} of {month.total} ready
           </span>
         )}
       </p>
-      <span
-        className="uprogress"
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={share}
-        aria-label="Month made"
-      >
-        <span style={{ width: `${share}%` }} />
-      </span>
-      <p className="note">
-        {ready
-          ? (noPicture ??
-            "Every post, picture, article and email is made. Each goes out on its day.")
-          : planning
-            ? "He plans every post your plan makes, topic by topic, then makes them. This takes a few minutes."
-            : production.state === "stuck"
-              ? stoppedNote(production, month.total, timeZone)
-              : production.state === "blocked"
-                ? hasProgress
-                  ? "Something on our side keeps him from resuming. He tries again every ten minutes."
-                  : "Something on our side keeps him from starting. He tries again every ten minutes."
-                : notStarted
-                  ? "He starts shortly: first every post's words, then the pictures."
-                  : production.state === "starting"
-                    ? `${productionSteps(production, month.total)}. He makes the rest shortly.`
-                    : `${productionSteps(production, month.total)}. First the words, then the pictures.`}
-      </p>
+      {publishing ? (
+        <PublishingStatus
+          canApprove={canApprove}
+          status={publishing}
+          openDraft={openCalendar}
+          connect={connect}
+        />
+      ) : null}
+      {ready && publishing ? null : (
+        <span
+          className="uprogress"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={share}
+          aria-label="Month made"
+        >
+          <span style={{ width: `${share}%` }} />
+        </span>
+      )}
+      {ready && publishing && !noPicture ? null : (
+        <p className="note">
+          {ready
+            ? (noPicture ?? "Check Calendar for the status of each post.")
+            : planning
+              ? "He plans every post your plan makes, topic by topic, then makes them. This takes a few minutes."
+              : production.state === "stuck"
+                ? stoppedNote(production, month.total, timeZone)
+                : production.state === "blocked"
+                  ? hasProgress
+                    ? "Something on our side keeps him from resuming. He tries again every ten minutes."
+                    : "Something on our side keeps him from starting. He tries again every ten minutes."
+                  : notStarted
+                    ? "He starts shortly: first every post's words, then the pictures."
+                    : production.state === "starting"
+                      ? `${productionSteps(production, month.total)}. He makes the rest shortly.`
+                      : `${productionSteps(production, month.total)}. First the words, then the pictures.`}
+        </p>
+      )}
       {spend ? (
         <p className="note num">
           {spend.headline}
@@ -1490,7 +1530,7 @@ function ProductionCard({
         <button
           type="button"
           className="button button-secondary button-small"
-          onClick={openCalendar}
+          onClick={() => openCalendar()}
         >
           <CalendarDays size={14} aria-hidden="true" />
           See your calendar

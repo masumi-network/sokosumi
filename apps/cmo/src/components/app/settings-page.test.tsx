@@ -291,3 +291,24 @@ describe("Settings: connect your agent (MCP)", () => {
     expect(html).toContain("Check my Cuso status for Acme");
   });
 });
+
+it("shows per-network review, the legacy default and TikTok's required confirmation", () => {
+  const html = markup(
+    {},
+    false,
+    cmoOverview({
+      channelReviews: { linkedin: "always" },
+      tiktokEnabled: true,
+    }),
+  );
+  expect(html).toContain("Posting permissions");
+  expect(html).not.toContain("Full autopilot");
+  expect(html).toMatch(
+    /Posting on LinkedIn"[^>]*><option value="review" selected/,
+  );
+  expect(html).toMatch(
+    /Posting on X"[^<]*(?:(?!<\/select>).)*value="auto" selected/,
+  );
+  expect(html).toContain("Confirm each video");
+  expect(html).not.toContain("Posting on TikTok");
+});

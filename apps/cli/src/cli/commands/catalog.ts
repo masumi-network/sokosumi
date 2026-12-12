@@ -429,6 +429,16 @@ export const CLI_COMMAND_CATALOG = [
   },
   { command: "jobs files", usage: "JOB_ID", operation: "GET /jobs/{id}/files" },
   { command: "jobs links", usage: "JOB_ID", operation: "GET /jobs/{id}/links" },
+  {
+    command: "projects ads-tuning",
+    usage: "PROJECT_ID",
+    operation: "GET /cmo/projects/{projectId}/ads/tuning",
+  },
+  {
+    command: "projects ads-meta",
+    usage: "PROJECT_ID --query entryId=ID",
+    operation: "GET /cmo/projects/{projectId}/ads/meta",
+  },
   // SOKD-378: ads, image-studio, social and calendar reads.
   {
     command: "image-studio catalog",
@@ -607,6 +617,12 @@ export const CLI_COMMAND_CATALOG = [
     usage:
       'CONNECTION_ID --input-json \'{"eventId":"EVENT_ID"}\' [--organization-slug WORKSPACE_SLUG]',
     operation: "POST /workspaces/calendar/connections/{id}/hide",
+  },
+  {
+    command: "workspaces search-calendar-events",
+    usage:
+      "--query q=TEXT [--query limit=5] [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /workspaces/calendar/events",
   },
   {
     command: "workspaces create-calendar-event",
@@ -954,6 +970,11 @@ export const CLI_COMMAND_CATALOG = [
     command: "projects image-studio-video",
     usage: `PROJECT_ID --input-json '{"prompt":"...","idempotencyKey":"..."}'`,
     operation: "POST /projects/{id}/image-studio/video-jobs",
+  },
+  {
+    command: "projects image-studio-commercial-video",
+    usage: `PROJECT_ID --input-json '{"prompt":"Show a late diner finding a table","durationSeconds":15,"aspectRatio":"9:16","idempotencyKey":"dinner-01"}'`,
+    operation: "POST /projects/{id}/image-studio/commercial-video-jobs",
   },
   {
     command: "projects image-studio-short-video",

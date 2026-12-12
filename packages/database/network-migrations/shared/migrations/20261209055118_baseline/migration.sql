@@ -1584,7 +1584,9 @@ CREATE TABLE "marketing_strategy_file" (
   "mediaFileIds" text[] DEFAULT ARRAY[]::text[],
   "adAccountId" uuid,
   "adCampaignId" text,
-  "searchAd" jsonb
+  "searchAd" jsonb,
+  "adReview" jsonb,
+  "metaPackage" jsonb
 );
 
 CREATE TABLE "member" (
@@ -2037,7 +2039,8 @@ CREATE TABLE "project" (
   "cmoPictureStyle" text,
   "cmoPictureStyleSource" text,
   "studioBrandAssets" jsonb,
-  "cmoVideoSettings" jsonb
+  "cmoVideoSettings" jsonb,
+  "cmoChannelReviews" jsonb
 );
 
 CREATE TABLE "project_ad_account" (
@@ -2523,7 +2526,8 @@ CREATE TABLE "project_social_connection_intent" (
   "expiresAt" timestamp(3) without time zone NOT NULL,
   "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
   "authConfigId" text NOT NULL,
-  "callbackRedeemedAt" timestamp(3) without time zone
+  "callbackRedeemedAt" timestamp(3) without time zone,
+  "zernioConnectionId" text
 );
 
 CREATE TABLE "project_social_queue_slot" (
@@ -2811,7 +2815,8 @@ CREATE TABLE "social_post" (
   "quotedPostId" uuid,
   "needsAttentionReason" text,
   "marketingStrategyId" uuid,
-  "planning" jsonb
+  "planning" jsonb,
+  "firstCommentStatus" text
 );
 
 CREATE TABLE "social_post_publish_attempt" (

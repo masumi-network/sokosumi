@@ -76,6 +76,8 @@ const labels = {
   tasksSeeAll: (query: string) => `Search tasks and results for ${query}`,
   filesFilenameMatch: "Filename match",
   peopleGroup: "People",
+  eventsGroup: "Events",
+  eventAllDay: "All day",
   copyEmail: (email: string) => `Copy ${email}`,
   emailCopied: "Email copied",
   emailCopyFailed: "Failed to copy email",

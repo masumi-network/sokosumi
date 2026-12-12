@@ -151,6 +151,26 @@ describe("extractCmoOwnerDirectives", () => {
 });
 
 describe("distillCmoStrategyDossier", () => {
+  it("passes owner facts from the compact profile to the strategist without repeating answers", () => {
+    const dossier = distillCmoStrategyDossier({
+      brandBrain: {
+        profile: {
+          pricing: {
+            answer: "Paid annually.",
+            facts: [
+              "Paid annually.",
+              "The owner confirmed the minimum is ten seats.",
+            ],
+            openQuestions: ["Maybe the fee changes soon?"],
+          },
+        },
+      },
+    });
+    expect(dossier).toContain("The owner confirmed the minimum is ten seats.");
+    expect(dossier.split("Paid annually.")).toHaveLength(2);
+    expect(dossier).not.toContain("Maybe");
+  });
+
   it("keeps core facts and strips verbose reveal cards", () => {
     const dossier = distillCmoStrategyDossier({
       businessName: "CMO.XYZ",
@@ -174,6 +194,9 @@ describe("distillCmoStrategyDossier", () => {
     expect(dossier).toContain("CMO.XYZ");
     expect(dossier).toContain("$0 first month, then $200/month");
     expect(dossier).toContain("https://cmo.xyz/pricing");
+    expect(dossier).toContain(
+      "Waitlist first: Starter opens after waitlist admission.",
+    );
     expect(dossier).not.toContain("giantCardDump");
     expect(dossier.length).toBeLessThan(3_000);
   });
@@ -217,7 +240,7 @@ describe("distillCmoStrategyDossier", () => {
 });
 
 describe("generateCmoStrategyMemo", () => {
-  it("runs Stage 1 Strategist and Stage 2 Critic at medium reasoning and returns sharpened memo", async () => {
+  it("keeps the strategist and critic at medium within their 4,000-token budgets", async () => {
     const runGenerate = vi
       .fn()
       .mockResolvedValueOnce({
@@ -249,12 +272,11 @@ describe("generateCmoStrategyMemo", () => {
     });
 
     expect(runGenerate).toHaveBeenCalledTimes(2);
-    expect(runGenerate.mock.calls[0]?.[0]?.providerOptions?.openai).toEqual({
-      reasoningEffort: "medium",
-    });
-    expect(runGenerate.mock.calls[1]?.[0]?.providerOptions?.openai).toEqual({
-      reasoningEffort: "medium",
-    });
+    for (const [call] of runGenerate.mock.calls)
+      expect(call).toMatchObject({
+        maxOutputTokens: 4_000,
+        providerOptions: { openai: { reasoningEffort: "medium" } },
+      });
     expect(result).toEqual({
       memo: "## 1. Unfair Wedge\nSharpened memo v2",
       stage1Chars: "## 1. Unfair Wedge\nDraft memo v1".length,
@@ -279,6 +301,29 @@ describe("generateCmoStrategyMemo", () => {
 
     expect(result).toBeNull();
     expect(runGenerate).not.toHaveBeenCalled();
+  });
+
+  it("retains the strategist's work if only the critic times out", async () => {
+    const runGenerate = vi
+      .fn()
+      .mockResolvedValueOnce({ text: "First draft", usage: {} })
+      .mockRejectedValueOnce(new Error("timeout"));
+    const result = await generateCmoStrategyMemo({
+      brief: "Write a strategy.",
+      context: { businessName: "Acme" },
+      ownerDirectives: { bullets: [], ownerLeftOut: [] },
+      startedAt: Date.now(),
+      stepBudgetMs: 250_000,
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      runGenerate: runGenerate as never,
+    });
+    expect(result).toEqual({
+      memo: "First draft",
+      stage1Chars: 11,
+      stage2Chars: 0,
+      usedCritic: false,
+    });
   });
 
   it("fails open to null when strategist throws", async () => {

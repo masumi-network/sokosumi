@@ -11,7 +11,7 @@ import type {
   LoadCommentsResult,
 } from "../../app/cmo-actions";
 import { AGENT_NAME } from "../../lib/agent";
-import { channelLabel, formatDay } from "../../lib/calendar";
+import { channelLabel, formatDay, wholeWords } from "../../lib/calendar";
 import { channelTone, formatName } from "../../lib/channels";
 import {
   type ParkedChannelSummary,
@@ -35,8 +35,9 @@ import {
   monthEntries,
   monthProgress,
   type NeedsYou,
-  needsYou,
+  todayAttention,
   todayLine,
+  tomorrowPosts,
   weekOf,
 } from "../../lib/today";
 import type { View } from "../../lib/views";
@@ -44,6 +45,9 @@ import { ChannelIcon } from "../channel-icon";
 import { LocalStamp } from "../local-day";
 import { MonthStatusLine } from "../month-progress-status";
 import { DailyAutopilotCard } from "./daily-autopilot-card";
+import type { DraftActions } from "./draft-post";
+import { FirstCommentAlert, type RetryComment } from "./first-comment-alert";
+import { PublishingStatus } from "./publishing-status";
 import { viewIntent } from "./view-chunks";
 
 type Entry = ReturnType<typeof monthEntries>[number];
@@ -57,8 +61,10 @@ const entrySheet = lazyChunk(
 );
 
 interface TodayPageProps {
+  approve?: DraftActions["approve"];
   overview: CmoOverview;
   firstName: string;
+  onRetryComment?: RetryComment;
   open: (view: View) => void;
   /** Opens one post of the month on the Calendar. */
   openEntry: (entryId: string) => void;
@@ -82,8 +88,10 @@ interface TodayPageProps {
  * need the owner, parked channels, and recent comments.
  */
 export function TodayPage({
+  approve,
   overview,
   firstName,
+  onRetryComment,
   open,
   openEntry,
   loadText,
@@ -94,9 +102,16 @@ export function TodayPage({
 }: TodayPageProps) {
   const [sheetId, setSheetId] = useState<string | null>(null);
   usePreloadWhenIdle(entrySheet.preload);
-  const needs = needsYou(overview);
+  const { needs, missing, count } = todayAttention(overview);
+  const [retried, setRetried] = useState<string | null>(null);
+  const calendar =
+    (overview.approvedStrategy ?? overview.strategy)?.calendar ?? [];
+  const sent = calendar.find(
+    (entry) => entry.id === retried && entry.firstCommentStatus === "sent",
+  );
   const entries = monthEntries(overview, now);
   const parkedChannels = parkedByChannel(overview);
+  const publishing = overview.production.publishing;
   const parkedNote = parkedPostsNote(overview);
   const upcomingCount = upcomingEntryIds(overview).size;
   const upcomingNote = upcomingHorizonNote(overview);
@@ -121,14 +136,42 @@ export function TodayPage({
           {greeting(overview.timeZone, now)}
           {firstName ? `, ${firstName}` : ""}.
         </h1>
-        <p className="today-says">{todayLine(overview, needs.length)}</p>
+        <p className="today-says">{todayLine(overview, count)}</p>
       </header>
+      {sent ? <FirstCommentAlert entry={sent} overview={overview} /> : null}
+      {missing.map((entry) => (
+        <FirstCommentAlert
+          key={entry.id}
+          entry={entry}
+          overview={overview}
+          retry={
+            onRetryComment
+              ? (id, revision) => {
+                  setRetried(id);
+                  return onRetryComment(id, revision);
+                }
+              : undefined
+          }
+          view={() => openEntry(entry.id)}
+        />
+      ))}
 
-      {month !== null || entries.length > 0 ? (
+      <TomorrowPreview
+        overview={overview}
+        posts={tomorrowPosts(overview, now, entries)}
+        openEntry={openEntry}
+        approve={approve}
+      />
+
+      {publishing || month !== null || entries.length > 0 ? (
         <section className="card today-month" aria-labelledby="today-month">
           <div className="today-section-head">
             <h2 id="today-month">
-              {upcomingCount > 0 ? `Next ${horizonDays} days` : "This month"}
+              {publishing
+                ? "Upcoming social posts"
+                : upcomingCount > 0
+                  ? `Next ${horizonDays} days`
+                  : "This month"}
             </h2>
             <button
               type="button"
@@ -140,7 +183,19 @@ export function TodayPage({
             </button>
           </div>
           {planning ? <p className="month-lead muted">{planning}</p> : null}
-          {showBar ? (
+          {publishing ? (
+            <>
+              <PublishingStatus
+                canApprove={overview.viewerCanApprove}
+                status={publishing}
+                connect={() => open("channels")}
+                openDraft={setSheetId}
+              />
+              {upcomingNote ? (
+                <p className="note month-upcoming-note">{upcomingNote}</p>
+              ) : null}
+            </>
+          ) : showBar ? (
             <MonthBar
               entries={entries}
               media={media}
@@ -227,6 +282,112 @@ export function TodayPage({
         ) : null}
       </AnimatePresence>
     </div>
+  );
+}
+
+function TomorrowPreview({
+  overview,
+  posts,
+  openEntry,
+  approve,
+}: Pick<TodayPageProps, "overview" | "openEntry" | "approve"> & {
+  posts: ReturnType<typeof tomorrowPosts>;
+}) {
+  const [saving, setSaving] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (!posts.length) return null;
+  return (
+    <section className="card today-month" aria-labelledby="tomorrow-title">
+      <div className="today-section-head setting-row">
+        <h2 id="tomorrow-title">Going live tomorrow</h2>
+        <span className="note muted">{overview.timeZone}</span>
+      </div>
+      <ul className="list">
+        {posts.map(({ entry, at, waiting, postId }) => {
+          const media = overview.media.find(
+            (item) => item.entryId === entry.id,
+          );
+          const revision = overview.postRevisions[postId];
+          return (
+            <li className="li tomorrow-row" key={postId}>
+              {media?.kind === "video" ? (
+                <video
+                  muted
+                  playsInline
+                  preload="metadata"
+                  src={media.url + "#t=0.1"}
+                />
+              ) : media ? (
+                <img
+                  alt=""
+                  src={media.slides?.[0] ?? media.url}
+                  loading="lazy"
+                />
+              ) : null}
+              <div className="grow">
+                <div className="tomorrow-meta">
+                  <ChannelIcon channel={entry.channel} size={16} />
+                  <b>{channelLabel(entry.channel)}</b>
+                  <time dateTime={at.toISOString()}>
+                    {at.toLocaleTimeString("en-US", {
+                      timeZone: overview.timeZone,
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </time>
+                  <span className="note">
+                    {waiting ? "Needs approval" : "Scheduled"}
+                  </span>
+                </div>
+                <p>
+                  {wholeWords(
+                    entry.draft?.trim().split("\n")[0] || entry.title,
+                    100,
+                  )}
+                </p>
+              </div>
+              <div className="tomorrow-actions">
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  onClick={() => openEntry(entry.id)}
+                >
+                  Open
+                </button>
+                {waiting &&
+                approve &&
+                revision !== undefined &&
+                overview.viewerCanApprove ? (
+                  <button
+                    type="button"
+                    className="button button-small"
+                    disabled={saving !== null}
+                    onClick={async () => {
+                      setError(null);
+                      setSaving(postId);
+                      try {
+                        setError(await approve(postId, revision));
+                      } catch {
+                        setError("Could not approve this post. Try again.");
+                      } finally {
+                        setSaving(null);
+                      }
+                    }}
+                  >
+                    {saving === postId ? "Approving…" : "Approve"}
+                  </button>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {error ? (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
   );
 }
 

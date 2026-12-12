@@ -1,0 +1,239 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import sharp from "sharp";
+import { expect, it, vi } from "vitest";
+
+import { runFfmpeg } from "@/lib/ffmpeg";
+import {
+  editShortVideo,
+  planShortVideo,
+  readingTimings,
+  talkingVideoEditArgs,
+  talkingVideoSubtitles,
+  videoMusicMix,
+} from "./talking-video-edit";
+import { VIDEO_LAYOUTS } from "./video-layout";
+
+const { fonts } = vi.hoisted(() => ({ fonts: vi.fn() }));
+vi.mock("@/lib/ffmpeg", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ffmpeg")>()),
+  captionFontsDir: fonts,
+}));
+
+it.runIf(process.env.FFMPEG_PATH)(
+  "cuts real frames to the narration clock, with timed titles, a site and a ducked score",
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "short-smoke-"));
+    try {
+      const fontDir = join(dir, "fonts");
+      await mkdir(fontDir);
+      fonts.mockResolvedValue(process.env.VIDEO_REVIEW_FONTS ?? fontDir);
+      const words = readingTimings(
+        "Missed the train? One tap. Catch the next one.",
+      );
+      const seconds = words.at(-1)!.end;
+      await runFfmpeg(
+        [
+          "-f",
+          "lavfi",
+          "-i",
+          `sine=frequency=620:duration=${seconds}`,
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=frequency=220:duration=1",
+          "-map",
+          "0:a",
+          "voice.mp3",
+          "-map",
+          "1:a",
+          "bed.wav",
+        ],
+        { cwd: dir, timeoutMs: 10_000 },
+      );
+      const picture = await sharp(
+        Buffer.from(
+          '<svg width="1080" height="1920"><rect width="1080" height="1920" fill="#224450"/><circle cx="540" cy="860" r="210" fill="#45c3b4"/></svg>',
+        ),
+      )
+        .jpeg()
+        .toBuffer();
+      const page = await sharp(
+        Buffer.from(
+          '<svg width="1080" height="3200"><rect width="1080" height="3200" fill="white"/><rect x="140" y="740" width="670" height="180" rx="50" fill="#12686a"/></svg>',
+        ),
+      )
+        .jpeg()
+        .toBuffer();
+      const result = await editShortVideo({
+        words,
+        seconds,
+        voice: await readFile(join(dir, "voice.mp3")),
+        music: await readFile(join(dir, "bed.wav")),
+        pictures: [picture],
+        page,
+        hookLine: "A faster way home",
+        format: "voiceover",
+      });
+      expect(result!.durationSeconds).toBeCloseTo(seconds);
+      expect(Buffer.from(result!.bytes.subarray(4, 8)).toString("ascii")).toBe(
+        "ftyp",
+      );
+      await writeFile(join(dir, "short.mp4"), result!.bytes);
+      if (process.env.VIDEO_REVIEW_DIR)
+        await writeFile(
+          join(process.env.VIDEO_REVIEW_DIR, "short.mp4"),
+          result!.bytes,
+        );
+      await runFfmpeg(
+        [
+          "-i",
+          "short.mp4",
+          "-vf",
+          "fps=2,scale=108:192,format=gray",
+          "-an",
+          "-f",
+          "rawvideo",
+          "samples.gray",
+        ],
+        { cwd: dir, timeoutMs: 10_000 },
+      );
+      const frames = await readFile(join(dir, "samples.gray"));
+      const pixel = (sample: number, x: number, y: number) =>
+        frames[sample * 108 * 192 + y * 108 + x]!;
+      // The circle travels up before the cut to the white page. On return, its radius grows.
+      expect(pixel(0, 54, 63)).toBeLessThan(pixel(2, 54, 63));
+      expect(pixel(4, 5, 50)).toBeGreaterThan(230);
+      expect(pixel(6, 32, 86)).toBeLessThan(pixel(9, 32, 86));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
+
+it.runIf(process.env.FFMPEG_PATH)(
+  "keeps the last syllable on the caption clock across fractional-frame cuts",
+  async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "sync-smoke-"));
+    try {
+      // Each of twelve 620 ms cuts lands between frames at 30 fps.
+      const words = Array.from({ length: 12 }, (_, i) => ({
+        text: "Cut.",
+        start: i * 0.62,
+        end: (i + 1) * 0.62,
+      }));
+      const plan = planShortVideo(words, 7.44, {
+        format: "voiceover",
+        pictures: 0,
+        page: false,
+        endCard: false,
+      })!;
+      await runFfmpeg(
+        [
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=frequency=880:duration=0.08,adelay=7310,apad=whole_dur=7.44",
+          "voice.wav",
+        ],
+        { cwd, timeoutMs: 10000 },
+      );
+      await writeFile(
+        join(cwd, "titles.ass"),
+        talkingVideoSubtitles(plan, null),
+      );
+      await mkdir(join(cwd, "fonts"));
+      await runFfmpeg(
+        talkingVideoEditArgs(
+          plan,
+          {
+            subtitles: "titles.ass",
+            fontsDir: "fonts",
+            voice: "voice.wav",
+            output: "sync.mp4",
+          },
+          { ...VIDEO_LAYOUTS["9:16"], frame: { width: 108, height: 192 } },
+        ),
+        { cwd, timeoutMs: 10000 },
+      );
+      await runFfmpeg(
+        [
+          "-i",
+          "sync.mp4",
+          "-vn",
+          "-ac",
+          "1",
+          "-ar",
+          "8000",
+          "-f",
+          "s16le",
+          "sync.pcm",
+        ],
+        { cwd, timeoutMs: 10000 },
+      );
+      const samples = await readFile(join(cwd, "sync.pcm"));
+      const first = samples.findIndex(
+        (_, i) => i % 2 === 0 && Math.abs(samples.readInt16LE(i)) > 200,
+      );
+      expect(first / 16000).toBeCloseTo(7.31, 1);
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  },
+  30000,
+);
+
+it.runIf(process.env.FFMPEG_PATH)(
+  "ducks the music during speech and restores it before the fade",
+  async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "duck-smoke-"));
+    try {
+      const mix = videoMusicMix({
+        voice: "0:a",
+        music: "1:a",
+        seconds: 4,
+        hasVoice: true,
+      });
+      // Remove the key's DC step in the measurement so only the bed remains.
+      await runFfmpeg(
+        [
+          "-f",
+          "lavfi",
+          "-i",
+          "aevalsrc='if(between(t,1,2),0.25,0)':d=4",
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=frequency=440:duration=0.5",
+          "-filter_complex",
+          [...mix, "[mix]highpass=f=100[scoreOnly]"].join(";"),
+          "-map",
+          "[scoreOnly]",
+          "-ac",
+          "1",
+          "-ar",
+          "8000",
+          "-f",
+          "s16le",
+          "score.pcm",
+        ],
+        { cwd, timeoutMs: 10000 },
+      );
+      const samples = await readFile(join(cwd, "score.pcm"));
+      const peak = (seconds: number) => {
+        let largest = 0;
+        for (let i = seconds * 8000; i < (seconds + 0.25) * 8000; i++)
+          largest = Math.max(largest, Math.abs(samples.readInt16LE(2 * i)));
+        return largest;
+      };
+      expect(peak(0.5)).toBeGreaterThan(500);
+      expect(peak(1.5)).toBeLessThan(peak(0.5) / 2);
+      expect(peak(3)).toBeGreaterThan(peak(0.5) * 0.9);
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  },
+  15000,
+);

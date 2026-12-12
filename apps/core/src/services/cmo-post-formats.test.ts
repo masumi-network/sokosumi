@@ -7,6 +7,9 @@ import {
   CMO_POST_FORMATS,
   formatBlueprintDirective,
   isCmoNewsSlot,
+  memeLines,
+  shortOpeningProblem,
+  weeklyCopyProblem,
 } from "./cmo-post-formats";
 
 describe("cmo-post-formats", () => {
@@ -645,5 +648,125 @@ describe("cmo-post-formats", () => {
     );
     expect(withHook).toContain("Never repeat or stack another label after it.");
     expect(withHook).not.toMatch(/[\u2014\u2013]/);
+  });
+});
+
+describe("weekly proof and openings", () => {
+  const original = {
+    id: "a",
+    date: "2026-12-10",
+    channel: "linkedin",
+    status: "draft" as const,
+    claim: "A late approval costs the shop a print slot",
+    draft:
+      "Your approved PDF is missing. Two clients missed the Friday pickup deadline.",
+  };
+  const next = {
+    id: "b",
+    date: "2026-12-15",
+    channel: "instagram",
+    status: "draft" as const,
+    draft: "A courier just moved pickup forward. Move the signed job up.",
+  };
+  it("refuses the same point, first line or supporting fact even with another caption and channel", () => {
+    expect(
+      weeklyCopyProblem({ ...next, claim: original.claim }, [original]),
+    ).toContain("claim from linkedin");
+    expect(
+      weeklyCopyProblem(
+        { ...next, draft: "Your approved PDF is missing. Who has it?" },
+        [original],
+      ),
+    ).toContain("opening from linkedin");
+    expect(
+      weeklyCopyProblem(
+        {
+          ...next,
+          draft: "Pickup moved. Two clients missed Friday's pickup deadline.",
+        },
+        [original],
+      ),
+    ).toContain("proof from linkedin");
+  });
+  it("catches the archived ad hook and short numeric proof under changed openings", () => {
+    expect(
+      weeklyCopyProblem(
+        {
+          ...next,
+          draft:
+            "An approved Google Search ad can start bringing traffic within hours.",
+        },
+        [
+          {
+            ...original,
+            draft:
+              "An approved Google Search ad can bring in traffic within hours.",
+          },
+        ],
+      ),
+    ).toContain("opening");
+    expect(
+      weeklyCopyProblem({ ...next, draft: "How fast? 42% fewer revisions." }, [
+        { ...original, draft: "The shop tested it. 42% fewer revisions." },
+      ]),
+    ).toContain("proof");
+  });
+  it("catches the same generated X joke in a LinkedIn lead", () => {
+    expect(
+      weeklyCopyProblem(
+        {
+          ...next,
+          channel: "linkedin",
+          draft:
+            "A printer got a request for one more edit just after the customer approved the print file.",
+        },
+        [
+          {
+            ...original,
+            channel: "x",
+            draft: "The print file is approved.\nOne more edit, please.",
+          },
+        ],
+      ),
+    ).toContain("opening from x");
+  });
+  it("allows distinct proof, deliberate video cuts, skipped drafts and a new week", () => {
+    expect(weeklyCopyProblem(next, [original])).toBeNull();
+    const copy = { ...next, draft: original.draft };
+    expect(weeklyCopyProblem({ ...copy, videoOf: "a" }, [original])).toBeNull();
+    expect(
+      weeklyCopyProblem(copy, [{ ...original, status: "skipped" }]),
+    ).toBeNull();
+    expect(
+      weeklyCopyProblem({ ...copy, date: "2026-12-17" }, [original]),
+    ).toBeNull();
+  });
+  it.each([
+    "A repeated payment notice needs an order check before another token goes out.",
+    "Hey everyone!",
+    "In this video we'll look at proofs.",
+    "The future of print is here.",
+    "Stop scrolling!",
+    "Are you ready for faster approvals?",
+  ])("returns a repair for %s on the soundtrack or the overlay", (intro) => {
+    const concrete = "Two PDFs say approved. Which one goes to press?";
+    expect(shortOpeningProblem(intro, concrete)).toContain("specific");
+    expect(shortOpeningProblem(concrete, intro)).toContain("specific");
+    expect(
+      shortOpeningProblem(concrete, "The old PDF just went to press."),
+    ).toBeNull();
+  });
+  it("requires an actual meme setup and payoff", () => {
+    for (const draft of [
+      null,
+      "",
+      "Final final V7",
+      "Final final V7\nPlease approve",
+      "A new proof\nhttps://example.org",
+    ])
+      expect(memeLines(draft)).toEqual([]);
+    expect(
+      memeLines("The print file is approved.\nOne more edit, please."),
+    ).toHaveLength(2);
   });
 });

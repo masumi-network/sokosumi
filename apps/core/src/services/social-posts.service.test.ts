@@ -18,6 +18,7 @@ import { expectCoreLogWhys } from "@/test/core-log";
 
 const {
   projectFindFirstMock,
+  projectReviewMock,
   workspaceFindUniqueOrThrowMock,
   socialConnectionFindFirstMock,
   socialAccountPostFindFirstMock,
@@ -36,6 +37,7 @@ const {
   recordAdEventsMock,
 } = vi.hoisted(() => ({
   projectFindFirstMock: vi.fn(),
+  projectReviewMock: vi.fn(),
   workspaceFindUniqueOrThrowMock: vi.fn(),
   socialConnectionFindFirstMock: vi.fn(),
   socialAccountPostFindFirstMock: vi.fn(),
@@ -77,6 +79,7 @@ vi.mock("@/lib/db/prisma", () => ({
     $queryRaw: queryRawMock,
     project: {
       findFirst: projectFindFirstMock,
+      findUniqueOrThrow: projectReviewMock,
       findUnique: vi.fn().mockResolvedValue({ websiteUrl: null }),
     },
     projectSocialConnection: { findFirst: socialConnectionFindFirstMock },
@@ -338,6 +341,49 @@ describe("social posts service", () => {
     ).resolves.toMatchObject({ id: POST_ID });
     expect(recordAdEventsMock).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [null, "strategy", "SCHEDULED"],
+    [{ x: "always" }, "strategy", "NEEDS_APPROVAL"],
+    [
+      { x: new Date(FUTURE.getTime() + 1).toISOString() },
+      "strategy",
+      "NEEDS_APPROVAL",
+    ],
+    [{ x: FUTURE.toISOString() }, "strategy", "SCHEDULED"],
+    [{ linkedin: "always" }, "strategy", "SCHEDULED"],
+    [{ x: "always" }, null, "SCHEDULED"],
+  ] as const)(
+    "checks the locked Project's review rule %j for %s",
+    async (cmoChannelReviews, marketingStrategyId, status) => {
+      const { scheduleSocialPost } = await loadService();
+      projectReviewMock.mockResolvedValue({ cmoChannelReviews });
+      const post = {
+        ...draftPost,
+        marketingStrategyId,
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+      };
+      socialPostFindFirstMock.mockResolvedValue(post);
+      socialPostFindUniqueMock.mockResolvedValue(post);
+      await scheduleSocialPost({
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        userId: USER_ID,
+        postId: POST_ID,
+        scheduledAt: FUTURE,
+        revision: 0,
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+      });
+      expect(projectReviewMock).toHaveBeenCalledTimes(
+        marketingStrategyId ? 1 : 0,
+      );
+      expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status, scheduledAt: FUTURE }),
+        }),
+      );
+    },
+  );
 
   it("does not count a draft awaiting approval as scheduled", async () => {
     const { scheduleSocialPost } = await loadService();

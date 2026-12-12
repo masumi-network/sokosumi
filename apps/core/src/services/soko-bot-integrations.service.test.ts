@@ -388,6 +388,71 @@ describe("ordinary calendar reads", () => {
   });
 });
 
+describe("calendar reads across provider pages", () => {
+  const start = { dateTime: "2026-11-19T15:00:00Z" };
+  const page = (ids: string[], nextPageToken?: string) => ({
+    ok: true,
+    json: async () => ({
+      successful: true,
+      data: {
+        items: ids.map((id) => ({ id, summary: id, start })),
+        ...(nextPageToken ? { nextPageToken } : {}),
+      },
+    }),
+  });
+  const range = {
+    from: new Date("2026-11-19T00:00:00Z"),
+    to: new Date("2026-11-20T00:00:00Z"),
+    limit: 1,
+  };
+
+  beforeEach(() => {
+    mocks.findMany.mockResolvedValue([
+      { ...existing, provider: "googlecalendar" },
+    ]);
+  });
+
+  it("follows the provider's next page when asked for more pages", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(page(["first"], "page-2"))
+      .mockResolvedValueOnce(page(["second"]));
+    vi.stubGlobal("fetch", fetch);
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    const events = await fetchCalendarEvents(integration, {
+      ...range,
+      pages: 4,
+    });
+    expect(events.map((event) => event.id)).toEqual(["first", "second"]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(String(fetch.mock.calls[1]![1].body)).toContain("page-2");
+  });
+
+  it("keeps the pages already read when a later page fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(page(["first"], "page-2"))
+        .mockRejectedValueOnce(new Error("provider down")),
+    );
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    const events = await fetchCalendarEvents(integration, {
+      ...range,
+      pages: 4,
+    });
+    expect(events.map((event) => event.id)).toEqual(["first"]);
+  });
+
+  it("reads one page by default", async () => {
+    const fetch = vi.fn().mockResolvedValue(page(["first"], "page-2"));
+    vi.stubGlobal("fetch", fetch);
+    const [integration] = await activeIntegrationsForBot("bot", "calendar");
+    await fetchCalendarEvents(integration, range);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Soko Bot OAuth replacement", () => {
   it("starts OAuth despite an existing active account and preserves its selection until completion", async () => {
     await expect(connectSokoBotIntegration(input)).resolves.toEqual({

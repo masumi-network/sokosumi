@@ -87,7 +87,13 @@ export function buildThread(
   // Hired, the month runs on the approved plan even while a newer version
   // waits for approval: the connect and production cards stay.
   const approvedAt = hired ?? iso(overview.strategyVersion?.approvedAt);
-  if (approvedAt && overview.channels.length === 0) {
+  if (
+    approvedAt &&
+    !overview.production.publishing &&
+    !overview.channels.some(
+      (channel) => channel.status.toUpperCase() === "ACTIVE",
+    )
+  ) {
     items.push({ kind: "connect", at: approvedAt });
   }
   // Making the month shows as one progress card, not Cuso's own reports on
@@ -97,7 +103,9 @@ export function buildThread(
   );
   if (
     approvedAt &&
-    (overview.production.total > 0 || overview.production.state === "planning")
+    (overview.production.publishing ||
+      overview.production.total > 0 ||
+      overview.production.state === "planning")
   ) {
     const latest = production.map((update) => iso(update.at) ?? created).sort();
     items.push({ kind: "production", at: latest.at(-1) ?? approvedAt });

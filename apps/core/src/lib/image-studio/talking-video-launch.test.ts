@@ -2,10 +2,12 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { renderVideoCards, runFfmpeg } = vi.hoisted(() => ({
+const { renderVideoCards, runFfmpeg, verifyVideoMaster } = vi.hoisted(() => ({
   renderVideoCards: vi.fn(),
   runFfmpeg: vi.fn(),
+  verifyVideoMaster: vi.fn(),
 }));
+vi.mock("./video-review", () => ({ verifyVideoMaster }));
 vi.mock("./video-cards", () => ({ renderVideoCards }));
 vi.mock("@/lib/ffmpeg", () => ({
   CAPTION_FONT_FAMILY: "Montserrat Black",
@@ -36,6 +38,7 @@ beforeEach(() => {
   seen = null;
   renderVideoCards.mockReset();
   runFfmpeg.mockReset();
+  verifyVideoMaster.mockReset().mockResolvedValue(undefined);
   runFfmpeg.mockImplementation(
     async (args: string[], { cwd }: { cwd: string }) => {
       const { readdir } = await import("node:fs/promises");
@@ -121,6 +124,24 @@ describe("a launch short", () => {
     expect(seen!.files).not.toContain("card-0.png");
     expect(seen!.captions).toContain(",Hook,,0,0,0,,New winter menu");
     expect(seen!.captions).toContain("menu.");
+  });
+
+  it("withholds a broken master even when ffmpeg produced bytes", async () => {
+    verifyVideoMaster.mockRejectedValueOnce(new Error("Silent video master"));
+    await expect(launch()).rejects.toThrow("Silent video master");
+    expect(verifyVideoMaster).toHaveBeenCalledWith(
+      expect.stringMatching(/edited\.mp4$/),
+      expect.any(Number),
+      30,
+    );
+  });
+
+  it("refuses a blank or music-only substitution for a narrated short", async () => {
+    await expect(launch({ pictures: [] })).rejects.toThrow("no real pictures");
+    await expect(launch({ voice: undefined })).rejects.toThrow(
+      "missing its narration",
+    );
+    expect(runFfmpeg).not.toHaveBeenCalled();
   });
 
   it("draws no card for any other format", async () => {

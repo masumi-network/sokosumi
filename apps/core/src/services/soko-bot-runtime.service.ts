@@ -11,6 +11,7 @@ import {
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { DetachedTurnProvenance } from "@/lib/soko-bot/detached-network";
+import type { ReasoningEffort } from "@/lib/soko-bot/reasoning-effort";
 import * as ads from "./soko-bot-runtime/ads";
 import * as authorization from "./soko-bot-runtime/authorization";
 import * as chatOpen from "./soko-bot-runtime/chat-open";
@@ -121,6 +122,7 @@ export interface SokoBotActionContext {
     source: string | null;
     /** Idempotency key for this turn (e.g. `watch:<id>`, `schedule:<id>:<slot>`, `admin-retry:<id>:<op>`). */
     clientTurnId?: string | null;
+    presetSystemKey?: string;
     /** Bot-to-bot hops behind this turn; see lib/soko-bot/chat-chain.ts. */
     chainDepth: number;
     intentId?: string | null;
@@ -130,13 +132,13 @@ export interface SokoBotActionContext {
 }
 
 export interface AuthorizedSokoBotRuntime extends SokoBotActionContext {
+  ownerRequest?: string;
   meetingPrep?: true;
   grant: SokoBotTurnGrantClaims;
   toolCallLimit: number;
   askedByKind?: SokoBotPacketAudience;
   reader: SokoBotTurnReader;
-  /** Jev's complexity label for a chat turn; Core-started turns have none. */
-  complexity?: string;
+  reasoningEffort?: ReasoningEffort;
 }
 
 /**
@@ -241,6 +243,8 @@ export class SokoBotRuntimeService {
     generateImage: (...args) => this.generateImage(...args),
     checkVideoRequest: (...args) => this.checkVideoRequest(...args),
     generateVideo: (...args) => this.generateVideo(...args),
+    checkEditedVideoRequest: (...args) => this.checkEditedVideoRequest(...args),
+    generateEditedVideo: (...args) => this.generateEditedVideo(...args),
     checkTalkingVideoRequest: (...args) =>
       this.checkTalkingVideoRequest(...args),
     generateTalkingVideo: (...args) => this.generateTalkingVideo(...args),
@@ -428,6 +432,18 @@ export class SokoBotRuntimeService {
   private generateVideo = (
     ...args: RuntimeOperationArguments<typeof mediaGeneration.generateVideo>
   ) => mediaGeneration.generateVideo(this.operations, ...args);
+
+  private checkEditedVideoRequest = (
+    ...args: RuntimeOperationArguments<
+      typeof mediaChecks.checkEditedVideoRequest
+    >
+  ) => mediaChecks.checkEditedVideoRequest(this.operations, ...args);
+
+  private generateEditedVideo = (
+    ...args: RuntimeOperationArguments<
+      typeof mediaGeneration.generateEditedVideo
+    >
+  ) => mediaGeneration.generateEditedVideo(this.operations, ...args);
 
   private checkTalkingVideoRequest = (
     ...args: RuntimeOperationArguments<

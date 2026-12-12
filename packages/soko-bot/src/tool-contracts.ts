@@ -19,6 +19,9 @@ import {
   newsletterColumnsBlockSchema,
   newsletterDraftInputSchema,
   newsletterImageBlockSchema,
+  SHORT_VIDEO_FORMATS,
+  SHORT_VIDEO_LAUNCH_DATE_MAX_LENGTH,
+  SHORT_VIDEO_MAX_PICTURES,
   SOCIAL_POST_FIRST_COMMENT_MAX,
   SOCIAL_POST_MEDIA_MAX,
   SOCIAL_POST_TEXT_LIMITS,
@@ -29,6 +32,8 @@ import {
   TALKING_VIDEO_PLANNED_CREDITS,
   TALKING_VIDEO_PLANNED_SCRIPT,
   TALKING_VIDEO_PRICE,
+  TALKING_VIDEO_SCRIPT_MAX_LENGTH,
+  TALKING_VIDEO_SCRIPT_MIN_LENGTH,
   tableBatchSchema,
   tableMutationSchema,
   tableQuerySchema,
@@ -551,6 +556,47 @@ export const sokoBotGenerateVoiceoverInputSchema = z.object({
   folder: z.string().trim().min(1).max(200).optional(),
   /** Also put the mp3 at this path in your workspace, to cut it into a video. */
   workspacePath: z.string().trim().min(1).max(500).optional(),
+});
+
+export const commercialVideoBriefSchema = z.strictObject({
+  prompt: z.string().trim().min(1).max(1200),
+  product: z.string().trim().min(1).max(100).optional(),
+  angle: z.string().trim().min(1).max(300).optional(),
+  cta: z.string().trim().min(1).max(48).optional(),
+  durationSeconds: z.union([z.literal(15), z.literal(30)]).optional(),
+  aspectRatio: z.enum(["9:16", "16:9"]).optional(),
+  assetIds: z.array(z.uuid()).max(4).optional(),
+});
+
+export const sokoBotGenerateEditedVideoInputSchema = z.strictObject({
+  projectId: z.string().min(1),
+  maxCredits: z.number().positive().max(10_000),
+  edit: z.discriminatedUnion("kind", [
+    commercialVideoBriefSchema.extend({ kind: z.literal("commercial") }),
+    z.strictObject({
+      kind: z.literal("short"),
+      format: z.enum(SHORT_VIDEO_FORMATS),
+      script: z
+        .string()
+        .trim()
+        .min(TALKING_VIDEO_SCRIPT_MIN_LENGTH)
+        .max(TALKING_VIDEO_SCRIPT_MAX_LENGTH),
+      hookLine: z.string().trim().min(1).max(48).optional(),
+      launchDate: z
+        .string()
+        .trim()
+        .min(1)
+        .max(SHORT_VIDEO_LAUNCH_DATE_MAX_LENGTH)
+        .optional(),
+      voice: z.enum(SOKO_BOT_VOICEOVER_VOICES).optional(),
+      languageCode: z
+        .string()
+        .trim()
+        .regex(/^[a-z]{2}$/)
+        .optional(),
+      assetIds: z.array(z.uuid()).max(SHORT_VIDEO_MAX_PICTURES).optional(),
+    }),
+  ]),
 });
 
 export const sokoBotGenerateTalkingVideoInputSchema = z
@@ -2119,6 +2165,7 @@ export const SOKO_BOT_TOOL_INPUT_SCHEMAS = {
   get_image: sokoBotGetImageInputSchema,
   generate_video: sokoBotGenerateVideoInputSchema,
   get_video: sokoBotGetVideoInputSchema,
+  generate_edited_video: sokoBotGenerateEditedVideoInputSchema,
   generate_talking_video: sokoBotGenerateTalkingVideoInputSchema,
   generate_voiceover: sokoBotGenerateVoiceoverInputSchema,
   workspace_import_file: sokoBotWorkspaceImportFileInputSchema,
@@ -2431,6 +2478,7 @@ export const SOKO_BOT_TOOL_DESCRIPTIONS = {
     "Check an image started with generate_image: its status and, once it is ready, a link to it in Content Studio and a copy in the owner's Files (fileId, link). Use that fileId as media in create_social_post or update_social_post. A variation or edit is a new generate_image with a new prompt; there is no in-place edit.",
   generate_video:
     "Generate a short video (5, 10 or 15 seconds; 9:16 by default for Reels, Shorts and TikTok) in a Project's Content Studio from a prompt, or animate a finished image by passing its generate_image jobId as imageJobId. It spends the owner's credits: set maxCredits, and it refuses when the video would cost more. Only for a request the owner made in this chat. Generation takes a few minutes: to act on the result, call wait_for with its jobId and end your turn; get_video tells you where it stands now.",
+  generate_edited_video: `Make a multi-shot product ad or a TikTok short without a presenter. This spends credits. Use only when someone asks directly in this chat to make a draft now. A plan change or a request for ideas gives no permission to spend. Respect the agreed maxCredits. For a commercial use edit.kind commercial. In prompt name the person, obstacle, product action and visible payoff. Add a real CTA, 15 or 30 seconds, 9:16 or 16:9. For TikTok, Reels or Shorts use edit.kind short, format voiceover, a ${TALKING_VIDEO_SCRIPT_MIN_LENGTH} to ${TALKING_VIDEO_SCRIPT_MAX_LENGTH} character script and short hookLine. Open on tension in two seconds, show one verified change and end on one next step. Use real image assetIds or omit them for automatic captures of the Project website. Only promise what those visuals actually show. A public page cannot demonstrate a private workflow. Never invent results. This does not post or start a campaign. If refused before submission, stop. Say that video generation did not start and why. Keep any proposed script in chat. Do not upload files or try another generator. If submission is uncertain, do not retry. With a jobId, call wait_for then get_video.`,
   generate_talking_video:
     'Make a talking video for TikTok, Reels, Shorts or LinkedIn: a generated presenter speaks the script to camera, with captions, 9:16, in a Project\'s Content Studio. Write the script yourself in the brand\'s voice: one hook sentence first, then one point and one next step, 150 to 400 characters for 15 to 30 seconds. Never as a customer: no "I bought", "I tried", "as a customer" or invented results; Core refuses such a script. presenter is \"owner\" when your context says the owner gave a photo for their videos (ownerPresenter), which then fronts it; otherwise a stock presenter id: maya, jonas, aisha, leo, elena, david, mei or omar (all generated, no real person). Pick one that fits the audience and a matching voice. It spends the owner\'s credits, about ' +
     TALKING_VIDEO_COST.perCharacter +

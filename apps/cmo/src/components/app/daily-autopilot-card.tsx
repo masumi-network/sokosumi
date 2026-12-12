@@ -96,7 +96,7 @@ export function DailyAutopilotCard({
         nextBatch.postDate,
         { day: "numeric", month: "short" },
       )}) · ${upcomingCount} planned ahead`
-    : "All planned posts for this month are already in the active queue.";
+    : "Calendar shows which posts are scheduled and which are waiting.";
 
   const dailyReactiveStatus = latestDaily
     ? `Latest daily check: ${latestDaily.headline}`

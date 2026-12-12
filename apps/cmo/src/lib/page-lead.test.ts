@@ -165,12 +165,12 @@ describe("pageLead", () => {
       production: {
         ...overview.production,
         state: "planning" as const,
-        floor: { promised: 356, made: 0 },
+        floor: { promised: 264, made: 0 },
       },
     };
     expect(pageLead("calendar", planning, NOW)).toEqual({
       kicker: "Calendar · November",
-      title: "At least 356 posts are being planned.",
+      title: "At least 264 posts are being planned.",
     });
   });
 

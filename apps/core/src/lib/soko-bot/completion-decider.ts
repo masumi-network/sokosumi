@@ -11,6 +11,7 @@ import {
 } from "@/lib/soko-bot/jev";
 import type { ChainPlan, PlanStep } from "@/lib/soko-bot/request-chain";
 import { UNSENT_DRAFT_REPLY_REMINDER } from "@/soko-bot-runner/rounds";
+import { boundedExcerpt } from "./well-formed";
 
 export { UNSENT_DRAFT_REPLY_REMINDER };
 
@@ -401,22 +402,21 @@ export function buildCompletionState(ctx: CompletionDeciderContext): JevState {
   return {
     turnSource: ctx.turnSource,
     isFollowUpWake: ctx.isFollowUpWake,
-    request: ctx.request.slice(0, MAX_REQUEST_CHARS),
+    request: boundedExcerpt(ctx.request, MAX_REQUEST_CHARS),
     ...(ctx.rootRequest
       ? {
-          originatingOwnerRequest: ctx.rootRequest.slice(
-            0,
+          originatingOwnerRequest: boundedExcerpt(
+            ctx.rootRequest,
             MAX_ROOT_REQUEST_CHARS,
           ),
         }
       : {}),
     draftKind: draft.kind,
     draftAsksQuestion: draft.asksOwner,
-    draftReply: (
-      draft.text ||
-      ctx.draft.trim() ||
-      "(silent — empty reply)"
-    ).slice(0, MAX_DRAFT_CHARS),
+    draftReply: boundedExcerpt(
+      draft.text || ctx.draft.trim() || "(silent, empty reply)",
+      MAX_DRAFT_CHARS,
+    ),
     plan: ctx.plan
       ? {
           revision: ctx.plan.revision,

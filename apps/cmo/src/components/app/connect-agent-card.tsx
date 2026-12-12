@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
 import { useTimeout } from "../../hooks/effects/use-timeout";
 import { AGENT_NAME } from "../../lib/agent";
+import { writeClipboard } from "../../lib/clipboard";
 import {
   buildMcpStarterPrompt,
   CMO_MCP_ENDPOINT,
@@ -20,37 +21,6 @@ const COPIED_STATUS: Record<CopyKey, string> = {
   snippet: "Setup snippet copied.",
   prompt: "Starter prompt copied.",
 };
-
-async function writeClipboard(text: string): Promise<boolean> {
-  if (
-    typeof navigator !== "undefined" &&
-    navigator.clipboard &&
-    typeof navigator.clipboard.writeText === "function"
-  ) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall through to execCommand fallback.
-    }
-  }
-  if (typeof document === "undefined") return false;
-  const helper = document.createElement("textarea");
-  helper.value = text;
-  helper.setAttribute("readonly", "");
-  helper.className = "sr-only";
-  document.body.appendChild(helper);
-  helper.select();
-  helper.setSelectionRange(0, text.length);
-  let ok = false;
-  try {
-    ok = document.execCommand("copy");
-  } catch {
-    ok = false;
-  }
-  helper.remove();
-  return ok;
-}
 
 /**
  * Settings card for connecting Claude, Cursor, Codex, OpenClaw, or any

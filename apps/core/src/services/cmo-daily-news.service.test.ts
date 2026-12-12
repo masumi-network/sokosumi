@@ -6,6 +6,7 @@ import {
   CMO_DAILY_NEWS_GROUNDING_MAX_AGE_MS,
   filterDailyNewsCandidates,
   formatDailyNewsPacket,
+  readRecentCmoDailyNewsFacts,
   readRecentCmoDailyNewsLines,
 } from "./cmo-daily-news.service";
 
@@ -106,6 +107,71 @@ describe("cmo-daily-news.service", () => {
       sourceTitle: "coindesk.com",
       date: "2026-12-07",
     });
+  });
+
+  it("never dates unknown, impossible, future or expired stories as fresh news", () => {
+    const candidates = [
+      undefined,
+      "invalid",
+      "2026-02-30",
+      "2026-03-04",
+      "2026-02-27",
+      "2026-03-02",
+    ].map((publishedDate, index) => ({
+      title: "Latest product launch " + index,
+      url: "https://reuters.com/story/" + index,
+      passages: [],
+      publishedDate,
+    }));
+    expect(
+      filterDailyNewsCandidates(
+        candidates,
+        new Date("2026-03-03T10:00:00Z"),
+      ).map((item) => item.date),
+    ).toEqual(["2026-03-02"]);
+  });
+
+  it("checks individual article ages in a recently refreshed snapshot for both writer and reviewer", async () => {
+    const now = new Date("2026-12-08T10:00:00Z");
+    const data = {
+      fetchedAt: now.toISOString(),
+      items: ["2026-11-30", "2026-12-07", "2026-12-09", "bad"].map(
+        (date, i) => ({
+          id: "dn" + i,
+          date,
+          headline: "Launch",
+          fact: "A new tool launched.",
+          sourceTitle: "Publisher",
+          sourceUrl: "https://reuters.com/story/" + i,
+        }),
+      ),
+    };
+    hoisted.readCmoResearchJson
+      .mockResolvedValueOnce({ data })
+      .mockResolvedValueOnce({ data });
+    expect(
+      (await readRecentCmoDailyNewsFacts("proj", now)).map((fact) => fact.id),
+    ).toEqual(["dn1"]);
+    expect(await readRecentCmoDailyNewsLines("proj", now)).toEqual([
+      expect.stringContaining("dn1 · news"),
+    ]);
+  });
+
+  it("keeps usable news when the first URL exceeds the entire packet budget", () => {
+    const item = {
+      id: "dn1",
+      date: "2026-12-07",
+      headline: "Launch",
+      fact: "A new tool launched.",
+      sourceTitle: "Publisher",
+      sourceUrl: "https://reuters.com/story",
+    };
+    const packet = formatDailyNewsPacket([
+      { ...item, id: "huge", sourceUrl: item.sourceUrl + "a".repeat(2000) },
+      item,
+    ]);
+    expect(packet).toContain("[dn1]");
+    expect(packet.length).toBeLessThanOrEqual(1800);
   });
 
   it("formats a bounded untainted Markdown packet with no em dashes", () => {

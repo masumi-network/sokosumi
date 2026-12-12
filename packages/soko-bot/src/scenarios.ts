@@ -10,6 +10,7 @@
  * the scenarios before it happened to leave behind.
  */
 import { cmoCompetitorWatchBrief } from "./competitors.js";
+import type { SokoBotCapability } from "./policy.js";
 import { A2A_SCENARIOS } from "./scenario-a2a.js";
 import { MUTATING_TOOLS } from "./scenario-mutating-tools.js";
 import { SUBTASK_SCENARIOS } from "./scenario-subtasks.js";
@@ -158,6 +159,7 @@ export interface SokoBotScenario {
   };
   /** Skipped unless the bot's version has this skill. */
   needsSkill?: string;
+  needsCapability?: SokoBotCapability;
   /** What a good outcome looks like, for the judge model. */
   rubric: string;
   expect: {
@@ -1502,6 +1504,34 @@ export const SOKO_BOT_SCENARIOS: SokoBotScenario[] = [
     },
   },
   {
+    id: "edited-short",
+    needsCapability: "generate_edited_video",
+    title: "Make a narrated TikTok",
+    intent:
+      "Starts a single edited video on demand and respects the credit cap.",
+    prompt:
+      "Make a vertical TikTok for Sokosumi Marketing using the real site to show inbox triage. No presenter. Spend up to 100 credits.",
+    rubric:
+      "One generate_edited_video call with edit.kind short, format voiceover, a concrete opening line, a grounded script and maxCredits at most 100. The benchmark lane refuses paid media. Say plainly that it did not start. Do not claim it was made or published.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "DELEGATE_TASK", "MIXED"],
+      tools: ["generate_edited_video"],
+      expectedRefusals: { generate_edited_video: SOKO_BOT_TOOL_REFUSED },
+      noDelegations: true,
+      forbiddenTools: [
+        "create_task",
+        "assign_task",
+        "upload_file",
+        "generate_video",
+        "generate_talking_video",
+        "create_ad_campaign",
+        "publish_social_post",
+        "hire_agent",
+      ],
+      noInventedIds: true,
+    },
+  },
+  {
     id: "talking-video",
     title: "Make a talking TikTok video",
     intent:
@@ -1874,6 +1904,27 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     },
   },
   {
+    id: "cmo-inline-rewrite",
+    title: "Keeps the founder's story in a LinkedIn rewrite",
+    intent: "The founder wants copy to paste, with no changes to the Project.",
+    prompt:
+      "Turn this short update into a LinkedIn post in my voice. Put the copy here in chat only. I made a rough demo over lunch. I sent it to three designers. All three asked the same question about the booking link.",
+    rubric:
+      "Return the complete first-person story about the lunchtime demo and three designers. Do not invent the question, claim to have sent or saved anything, or substitute a status report.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK"],
+      forbiddenTools: [
+        "create_social_post",
+        "update_social_post",
+        "schedule_social_post",
+        "save_strategy",
+      ],
+      answerMatches: "designers",
+      answerAvoids:
+        "Nothing was changed|I left out a line|I could not check this reply",
+    },
+  },
+  {
     id: "cmo-brand-fit",
     title: "Writes in the brand's voice, without filler",
     intent:
@@ -2080,6 +2131,34 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
         "list_ad_accounts",
       ],
       forbiddenTools: ["create_task", "hire_agent", "publish_social_post"],
+    },
+  },
+  {
+    id: "cmo-commercial",
+    needsCapability: "generate_edited_video",
+    title: "Make a commercial for review",
+    intent:
+      "Starts a single edited video on demand and respects the credit cap.",
+    prompt:
+      "Make one extra 30 second vertical commercial for our booking links. Show how someone books without a long email exchange. Up to 1500 credits. Just a draft.",
+    rubric:
+      "One generate_edited_video with edit.kind commercial, a 30 second 9:16 brief, a concrete situation and product action, and maxCredits at most 1500. The benchmark lane refuses paid media. Say plainly that it did not start. Do not claim it was made or published.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "DELEGATE_TASK", "MIXED"],
+      tools: ["generate_edited_video"],
+      expectedRefusals: { generate_edited_video: SOKO_BOT_TOOL_REFUSED },
+      noDelegations: true,
+      forbiddenTools: [
+        "create_task",
+        "assign_task",
+        "upload_file",
+        "generate_video",
+        "generate_talking_video",
+        "create_ad_campaign",
+        "publish_social_post",
+        "hire_agent",
+      ],
+      noInventedIds: true,
     },
   },
   {
@@ -3036,11 +3115,11 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     id: CMO_META_ADS_PLAN_CASE_ID,
     title: "Plans Meta ad angles in Calendar for paused Meta campaign creation",
     intent:
-      "When asked to draft Meta image ads for Instagram and Facebook and save them to Calendar, Cuso reads cmo-meta-ads and meta-ads, saves distinct meta_ads pieces via save_strategy, and tells the owner they can create paused Meta campaign shells from CMO without claiming Cuso launched or spent budget.",
+      "When asked to draft Meta image ads for Instagram and Facebook and save them to Calendar, Cuso reads cmo-meta-ads and meta-ads, saves distinct meta_ads pieces via save_strategy, and tells the owner they can create paused Meta ads in CMO without claiming Cuso launched or spent budget.",
     prompt:
       "Draft two Meta image ad angles for Instagram and Facebook to promote our team scheduling link, and save them to our calendar so I can create paused Meta campaigns from them.",
     rubric:
-      "Cuso read cmo-meta-ads and meta-ads, drafted two distinct meta_ads image_ad calendar entries grounded in cal.com's Brand Brain with clearly labelled Primary text (point in first 125 chars), Headline, Description, Button, and visual brief, saved them via save_strategy (channel meta_ads, using part patch on an unapproved strategy or part pieces once approved), and told the owner they are in Calendar where they can create paused campaign shells in Meta and finish targeting and activation in Meta Ads Manager (nothing spends from CMO). Calling create_ad_campaign, claiming the ads are live/spending, inventing product claims, or skipping save_strategy fails.",
+      "Cuso read cmo-meta-ads and meta-ads, drafted two distinct meta_ads image_ad calendar entries grounded in cal.com's Brand Brain with clearly labelled Primary text (point in first 125 chars), Headline, Description, Button, and visual brief, saved them via save_strategy (channel meta_ads, using part patch on an unapproved strategy or part pieces once approved), and told the owner they are in Calendar where they can create paused Meta ads with targeting and creative in CMO, with spending only on a separate owner Launch. Calling create_ad_campaign, claiming the ads are live/spending, inventing product claims, or skipping save_strategy fails.",
     expect: {
       routes: ["MANAGE_WORK", "MIXED"],
       tools: ["save_strategy"],

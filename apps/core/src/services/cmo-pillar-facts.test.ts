@@ -32,6 +32,16 @@ describe("cmoPillarFactProblems", () => {
     expect(problems[1]).toMatch(/"Page setup" holds 65% .* at most 60%/);
   });
 
+  it("flags both reassurance and missing evidence when no pillar has facts", () => {
+    const problems = cmoPillarFactProblems([
+      { name: "Trust", share: 40, facts: [], reassurance: true },
+      { name: "Growth", share: 60, facts: [] },
+    ]);
+    expect(problems).toEqual([
+      expect.stringContaining('"Trust" is a reassurance'),
+      expect.stringContaining('"Growth" rests on no fact'),
+    ]);
+  });
   it("passes pillars that each rest on enough facts", () => {
     expect(
       cmoPillarFactProblems([

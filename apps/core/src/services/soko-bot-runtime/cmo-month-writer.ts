@@ -43,7 +43,10 @@ import {
 } from "@sokosumi/utils";
 import { generateText, Output } from "ai";
 import { z } from "zod";
-import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import {
+  AiGatewayBudgetError,
+  rethrowAiGatewayFailure,
+} from "@/lib/ai-gateway-budget";
 import { sokoBotTurnPurpose } from "@/lib/ai-gateway-purpose";
 import prisma from "@/lib/db/prisma";
 import { EMBEDDING_MODEL } from "@/lib/embeddings";
@@ -61,6 +64,10 @@ import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
 import { SOKO_BOT_JEV_MODEL } from "@/lib/soko-bot/jev";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import {
+  type ReasoningEffort,
+  reasoningOptions,
+} from "@/lib/soko-bot/reasoning-effort";
 import {
   RuntimeEventLog,
   runtimeEvent,
@@ -92,9 +99,11 @@ import {
   cmoPieceIsTalking,
   cmoPieceIsVideo,
   cmoPieceNeedsMedia,
+  cmoPieceSlides,
   cmoPieceTakesStyle,
   cmoWritesSceneVisuals,
   cmoWritesShorts,
+  isCmoMemePiece,
   LAYOUT_KINDS,
   sanitizeCmoSceneVisual,
 } from "@/services/cmo-media-maker.service";
@@ -106,6 +115,10 @@ import {
   type CmoHookOpener,
   type CmoPostFormatBlueprint,
   formatBlueprintDirective,
+  memeLines,
+  shortOpeningProblem,
+  weeklyCopyProblem,
+  weeklyFeedChannel,
 } from "@/services/cmo-post-formats";
 import { hasConsentedCmoPresenter } from "@/services/cmo-presenter.service";
 import {
@@ -136,6 +149,11 @@ import {
 } from "@/services/cmo-story-bank.service";
 import { parseCmoProductionTurnApprovedAtMs } from "@/services/cmo-strategy.service";
 import { buildChannelTrendFormatMap } from "@/services/cmo-trend-packet.service";
+import {
+  chooseFeedImage,
+  feedImageDirection,
+  planFeedImages,
+} from "@/services/cmo-visual-mix";
 import {
   findStyleReferences,
   infographicSuits,
@@ -549,7 +567,9 @@ export function cmoWriterSystem(input: {
       ? "Pictures here borrow an old print's layout and are drawn in the brand's own look: give every piece with a picture a styleLook (the composition), a pictureKind, and a headline or slideHeadlines. Leave pictureKind null for any other piece."
       : input.styles
         ? "Pictures here take an old print's style: give every piece with a picture a styleLook, and a headline or slideHeadlines."
-        : "Pictures here are made from the brand's own pictures: leave styleLook, headline and slideHeadlines null.",
+        : input.picked
+          ? "Leave styleLook null. For assigned feed pictures supply a short headline, or a standalone slideHeadline per slide, each at most 60 characters."
+          : "Pictures here are made from the brand's own pictures: leave styleLook, headline and slideHeadlines null.",
     input.shorts
       ? `${shortsGuide}${input.shorts.website ? "" : "\nThis brand has no website: never site_tour."}`
       : "Leave shortFormat and hookLine null.",
@@ -637,26 +657,34 @@ const MAX_SYSTEM_INDUSTRY_ITEMS = 30;
 const SITE_PAGE_FACTS_SEGMENT_RE = /\s+Facts:\s.*?(?=\s+\(shot\s+[^)]+\)$|$)/;
 
 /**
- * Keeps every site page's `path: summary (shot fileId)` in the writer system
- * prompt so visualFileIds and site_tour shorts never lose shot IDs, and strips
- * only `Facts: ...` from later pages once cumulative size exceeds `maxChars`.
+ * Reserves paths and screenshot IDs in page order until the next label would
+ * exceed `maxChars`. Uses the remaining space for summaries first, then facts,
+ * keeping each addition whole and counting list markers and separators.
  */
 export function compactSystemSitePageLines(
   lines: readonly string[],
   maxChars = MAX_SYSTEM_SITE_PAGES_CHARS,
 ): string[] {
+  const summaries = lines.map((line) =>
+    line.replace(SITE_PAGE_FACTS_SEGMENT_RE, ""),
+  );
   const result: string[] = [];
-  let used = 0;
-  for (const line of lines) {
-    const cost = line.length + (result.length > 0 ? 3 : 2);
-    if (used + cost <= maxChars) {
-      result.push(line);
-      used += cost;
-      continue;
+  let remaining = maxChars;
+  // Reserve paths and screenshot IDs before spending the budget on summaries or facts.
+  for (const summary of summaries) {
+    const label = summary.replace(/: .*?(?= \(shot [^)]+\)$|$)/s, "");
+    const cost = label.length + (result.length ? 4 : 2);
+    if (cost > remaining) break;
+    result.push(label);
+    remaining -= cost;
+  }
+  for (const candidates of [summaries, lines]) {
+    for (let index = 0; index < result.length; index++) {
+      const extra = candidates[index]!.length - result[index]!.length;
+      if (extra > remaining) continue;
+      result[index] = candidates[index]!;
+      remaining -= extra;
     }
-    const compact = line.replace(SITE_PAGE_FACTS_SEGMENT_RE, "");
-    result.push(compact);
-    used += compact.length + (result.length > 1 ? 3 : 2);
   }
   return result;
 }
@@ -719,6 +747,18 @@ export function cmoChunkPrompt(
 ): string {
   return [
     extras.skill ?? "",
+    "Across networks this week, each post needs a different claim and different proof. Name one verified detail the reader can see or check. A new format or reworded hook does not count. Never invent proof.",
+    chunk.some(isCmoMemePiece)
+      ? "For every industry_humor image supply draft as two short lines, at most 135 characters combined. Line one shows a real buyer frustration from the brief or Brand Brain. Line two delivers the surprising request or consequence. Use the buyer's actual vocabulary. A title, file name or scene alone is not a joke."
+      : "",
+    chunk.some(
+      (piece) =>
+        cmoPieceIsVideo(piece) ||
+        cmoPieceIsTalking(piece) ||
+        piece.channel === "tiktok",
+    )
+      ? "Short video: the first two seconds must show the specific buyer problem. Start the script and on-screen hook with a visible event in six words or fewer, then force a choice. Show the object or screen in frame one. No hello, teaser or abstract explanation."
+      : "",
     extras.gtmGuidance ?? "",
     extras.trendGuidance ?? "",
     extras.productContext ?? "",
@@ -804,7 +844,7 @@ const CMO_COMPACT_OUTPUT_GUIDE = [
   "- onlyUs: on product-led, social-proof, and promotional pieces, name the concrete verified product, plan, feature, price, or customer fact anchoring the post. Set onlyUs: null on pure educational pieces.",
   "- draft & firstComment: put URLs in firstComment, never in draft. Only include a CTA or offer link when marked `offer piece:`. When sharing or reacting to verified news or a study, assume the reader has NOT seen the story yet: explain plainly who announced, launched, or changed what in the first 1-2 lines (crisp NEWS: or BREAKING: leads are encouraged on news_share/breaking_news slots for non-formal voices) before giving your takeaway, and put the verified source URL in firstComment on X/LinkedIn/Facebook.",
   "- visual & visualFileIds: for picture/video formats, describe one sharp focal scene in 1-3 sentences (no collages, no stock cliches, no real named people unless ownerPresenter). On `industry_humor` or `entertainment` posts with a picture, design a crisp editorial visual meme, deadpan 2-panel comparison, or satirical diagram (minimalist magazine-cartoon or clean graphic aesthetic, never blurry stock meme templates). Carousels get `slides` (one concise line per slide matching the hook's count). Use `visualFileIds` (1-3 Brand picture fileIds) only when showing a real brand page/screen/product; empty list otherwise.",
-  "- styleLook, pictureKind, purpose, headline/slideHeadlines: where styled pictures are enabled, set styleLook (subject + composition), pictureKind (flat illustration, bold graphic, photographic scene, isometric illustration), purpose (scene, product, data, comparison, quote), and headline/slideHeadlines (at most 6 words; never render unverified numbers).",
+  "- styleLook, pictureKind, purpose, headline/slideHeadlines: where styled pictures are enabled, set styleLook (subject + composition), pictureKind (flat illustration, bold graphic, photographic scene, isometric illustration), purpose (story, people, product, data, comparison, how-to, quote), and headline/slideHeadlines (at most 6 words; never render unverified numbers).",
   "- talking video & videoOf: talking videos get no visual; write a natural spoken script (150-400 chars, founder rhythm, no bullet fragments), presenter ('owner' if ownerPresenter else maya/jonas/aisha/leo/elena/david/mei/omar), voice, and 2-letter languageCode. A videoOf cross-post gets only its native caption. On YouTube, line 1 is a 40-70 char searchable title.",
 ].join("\n");
 
@@ -955,7 +995,7 @@ async function writeChunk(
   prompt: string,
   deadline: number,
   options: {
-    reasoningEffort: "low" | "medium";
+    reasoningEffort: ReasoningEffort;
     chunkTimeoutMs: number;
   },
 ): Promise<WrittenPiece[]> {
@@ -967,15 +1007,13 @@ async function writeChunk(
   if (timeoutMs <= 0) return [];
   const result = await generateText({
     ...request,
-    // Frozen versions run low (3-piece chunks reasoned up to 10,500 tokens at
-    // default on Luna); opted-in strongPostWriter versions run medium on Sol.
-    // Kept unconditional so `evals:local --plan`'s Luna stand-in for non-OpenAI
-    // postWriterModel still receives `low`; non-OpenAI Gateway providers ignore
-    // `providerOptions.openai`.
-    providerOptions: {
-      ...request.providerOptions,
-      openai: { reasoningEffort: options.reasoningEffort },
-    },
+    // Bulk drafts use low or medium. Original video, retries and repairs use
+    // high where supported. DeepSeek keeps its defaults on the Gateway.
+    providerOptions: reasoningOptions(
+      modelId,
+      options.reasoningEffort,
+      request.providerOptions,
+    ),
     system,
     prompt,
     output: Output.object({ schema: cmoWrittenChunkSchema }),
@@ -983,7 +1021,7 @@ async function writeChunk(
     abortSignal: AbortSignal.timeout(timeoutMs),
     telemetry: modelCallTelemetryFor("cmo-month-writer"),
   }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
-  await chargeWriterCall(input, modelId, result);
+  await chargeWriterCall(input, modelId, result, options.reasoningEffort);
   return cmoWrittenChunkSchema.parse(result.output).pieces;
 }
 
@@ -1005,14 +1043,18 @@ async function writeChunkWithRetry(
   try {
     return await writeChunk(...args);
   } catch (error) {
-    if (timedOut(error)) throw error;
+    if (error instanceof AiGatewayBudgetError || timedOut(error)) throw error;
     await sleep(RETRY_BACKOFF_MS);
+    const [input, request, modelId, system, prompt, deadline, options] = args;
     if (
-      cmoWriterModelTimeoutMs(args[5], Date.now(), args[6].chunkTimeoutMs) <
+      cmoWriterModelTimeoutMs(deadline, Date.now(), options.chunkTimeoutMs) <
       RETRY_MIN_MS
     )
       throw error;
-    return writeChunk(...args);
+    return writeChunk(input, request, modelId, system, prompt, deadline, {
+      ...options,
+      reasoningEffort: "high",
+    });
   }
 }
 
@@ -1021,10 +1063,11 @@ async function chargeWriterCall(
   input: ExecuteSokoBotToolInput,
   modelId: string,
   result: Parameters<typeof gatewayCallUsage>[0],
+  reasoningEffort: ReasoningEffort,
 ): Promise<void> {
   const usage = gatewayCallUsage(result);
   await new RuntimeEventLog(input.turnId, input.sessionId).append(
-    runtimeEvent("step.completed", { modelId, usage }),
+    runtimeEvent("step.completed", { modelId, usage, reasoningEffort }),
   );
 }
 
@@ -1567,15 +1610,25 @@ export async function writeCmoMonthPieces(
       hookOpenerByEntryId.get(
         readResult.pieceEntryIds?.get(piece.id) ?? piece.id,
       ) ?? hookOpenerByEntryId.get(piece.id);
+    const feedImages = planFeedImages(
+      picksPictures ? strategy.calendar.filter(cmoPieceTakesStyle) : [],
+    );
+    const imageFor = (piece: CmoPiece) =>
+      feedImages.get(piece.id) ??
+      feedImages.get(readResult.pieceEntryIds?.get(piece.id) ?? piece.id);
     const formatDirectivesOf = (
       chunk: readonly CmoPiece[],
     ): string[] | undefined => {
-      if (!editorialCraft) return undefined;
       const lines = chunk.flatMap((piece) => {
         if (piece.videoOf) return [];
         const bp = formatForPiece(piece);
-        if (!bp) return [];
+        const image = imageFor(piece);
+        const direction = image
+          ? [`- ${piece.id}: ${feedImageDirection(image)}`]
+          : [];
+        if (!bp) return direction;
         return [
+          ...direction,
           `- ${piece.id} (${piece.channel}/${piece.approach ?? "educational"}): ${formatBlueprintDirective(
             bp,
             {
@@ -1724,11 +1777,13 @@ export async function writeCmoMonthPieces(
                 Date.now(),
                 chunkTimeoutMs,
               ),
-              industry: industry?.items ?? [],
-              ...(reasoningEffort === "medium" ? { reasoningEffort } : {}),
+              industry: selectedIndustryItems,
+              modelId,
+              reasoningEffort,
             })
               .then(async ({ claims, call }) => {
-                if (call) await chargeWriterCall(input, modelId, call);
+                if (call)
+                  await chargeWriterCall(input, modelId, call, reasoningEffort);
                 return claims;
               })
               .catch(
@@ -1885,6 +1940,23 @@ export async function writeCmoMonthPieces(
       piece: CmoPiece,
       written: WrittenPiece,
     ): PreparedEntryWork => {
+      if (
+        !piece.videoOf &&
+        (cmoPieceIsVideo(piece) || cmoPieceIsTalking(piece))
+      ) {
+        const problem = shortOpeningProblem(written.script, written.hookLine);
+        if (problem) return { kind: "refused", reason: problem };
+      }
+      if (
+        isCmoMemePiece(piece) &&
+        !memeLines(written.draft || piece.draft).length
+      ) {
+        return {
+          kind: "refused",
+          reason:
+            "Write the missing meme draft as two short lines under 95 characters each. Give the real buyer situation and its unexpected payoff. Never use the calendar title as the caption.",
+        };
+      }
       const talking = cmoPieceIsTalking(piece) && !piece.videoOf;
       if (talking)
         return {
@@ -2117,33 +2189,53 @@ export async function writeCmoMonthPieces(
             });
           }
         }
-        const pictureKind =
-          picksPictures && styleReferenceId
-            ? cmoNeighbourlyKind(
-                written.pictureKind,
-                piece,
-                strategy.calendar,
-                pictureKinds,
-              )
+        const preferred = imageFor(piece);
+        const slideCount = cmoPieceSlides({
+          ...piece,
+          slides: written.slides ?? undefined,
+        });
+        const imageTreatment =
+          preferred &&
+          cmoPieceTakesStyle(piece) &&
+          piece.angle !== "industry_humor"
+            ? chooseFeedImage(preferred, written, piece.format, slideCount)
             : undefined;
+        const lettered =
+          styleReferenceId ||
+          imageTreatment === "photo" ||
+          imageTreatment === "card";
+        const pictureKind =
+          imageTreatment === "photo"
+            ? "photographic scene"
+            : imageTreatment === "card"
+              ? "bold graphic"
+              : picksPictures && styleReferenceId
+                ? cmoNeighbourlyKind(
+                    written.pictureKind,
+                    piece,
+                    strategy.calendar,
+                    pictureKinds,
+                  )
+                : undefined;
         if (pictureKind) pictureKinds.set(piece.id, pictureKind);
         entries.push({
           ...pieceEntry(piece),
           visual: plan.visual,
           visualFileIds: (written.visualFileIds ?? []).slice(0, 3),
           ...(plan.short ?? {}),
+          ...(imageTreatment ? { imageTreatment } : {}),
           ...(pictureKind ? { pictureKind } : {}),
-          ...(written.slides?.length
-            ? { slides: written.slides.slice(0, 10) }
+          ...(slideCount && written.slides?.length
+            ? { slides: written.slides.slice(0, slideCount) }
             : {}),
           ...(styleReferenceId ? { styleReferenceId } : {}),
-          ...(styleReferenceId && written.headline
+          ...(lettered && written.headline
             ? { headline: written.headline.slice(0, 60) }
             : {}),
-          ...(styleReferenceId && written.slideHeadlines?.length
+          ...(slideCount && lettered && written.slideHeadlines?.length
             ? {
                 slideHeadlines: written.slideHeadlines
-                  .slice(0, 10)
+                  .slice(0, slideCount)
                   .map((line) => line.slice(0, 60)),
               }
             : {}),
@@ -2291,6 +2383,19 @@ export async function writeCmoMonthPieces(
                   post.socialConnection?.subscriptionType ?? null,
                 offerLineRequired: offers.has(piece.id),
               });
+              const repeated = weeklyCopyProblem(
+                { ...piece, draft },
+                strategy.calendar.map((entry) =>
+                  savedDraftById.has(entry.id)
+                    ? { ...entry, draft: savedDraftById.get(entry.id) }
+                    : entry,
+                ),
+              );
+              if (repeated) preflight.push(repeated);
+              if (isCmoMemePiece(piece) && !memeLines(draft).length)
+                preflight.push(
+                  "Give the meme a buyer setup and punchline on separate lines.",
+                );
               if (preflight.length > 0) {
                 refused.set(piece.id, {
                   draft: written.draft,
@@ -2340,7 +2445,16 @@ export async function writeCmoMonthPieces(
     const saidForChannel = (
       calendarEntries: readonly Pick<CmoCalendarEntry, "draft" | "channel">[],
       channel: string,
-    ) => cmoSaidLines(calendarEntries, channel);
+    ) => {
+      const local = cmoSaidLines(calendarEntries, channel);
+      const other = cmoSaidLines(
+        calendarEntries.filter(
+          (entry) =>
+            entry.channel !== channel && weeklyFeedChannel(entry.channel),
+        ),
+      );
+      return [...new Set([...local, ...other.slice(-12)])];
+    };
     const refused = new Map<string, WriterRefusal>();
     getRefusedCount = () => refused.size;
     // Each chunk is saved as soon as it is written, one save at a time, so
@@ -2438,7 +2552,12 @@ export async function writeCmoMonthPieces(
         deadline,
         turnId: input.turnId,
         onCall: (call) =>
-          chargeWriterCall(input, CMO_POST_HUMANIZER_MODEL, call as never),
+          chargeWriterCall(
+            input,
+            CMO_POST_HUMANIZER_MODEL,
+            call as never,
+            "low",
+          ),
       });
       return humanized.pieces;
     };
@@ -2474,7 +2593,13 @@ export async function writeCmoMonthPieces(
           ),
           deadline,
           {
-            reasoningEffort: chunkModel.reasoningEffort,
+            reasoningEffort: chunk.some(
+              (piece) =>
+                !piece.videoOf &&
+                (cmoPieceIsVideo(piece) || cmoPieceIsTalking(piece)),
+            )
+              ? "high"
+              : chunkModel.reasoningEffort,
             chunkTimeoutMs: chunkModel.chunkTimeoutMs,
           },
         )
@@ -2645,7 +2770,7 @@ export async function writeCmoMonthPieces(
             ),
             deadline,
             {
-              reasoningEffort: chunkModel.reasoningEffort,
+              reasoningEffort: "high",
               chunkTimeoutMs: chunkModel.chunkTimeoutMs,
             },
           )

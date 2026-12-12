@@ -50,6 +50,11 @@ import { isMarketingFilePiece } from "@/services/marketing-strategy.service";
 import { readMarketingPieceText } from "@/services/marketing-strategy-files.service";
 import { otherClaimArgued } from "@/services/social-posts.service";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
+import {
+  memeLines,
+  shortOpeningProblem,
+  weeklyCopyProblem,
+} from "./cmo-post-formats";
 
 /**
  * Once the month is made, Jev, a separate evaluation model, reads every
@@ -484,7 +489,7 @@ async function madePieces(
     }
   }
   const pieces = await Promise.all(
-    made.map(async (entry): Promise<CmoMadePiece | null> => {
+    made.map(async (entry, index): Promise<CmoMadePiece | null> => {
       const text = isMarketingFilePiece(entry)
         ? await readMarketingPieceText(version, entry.id).catch(() => null)
         : (entry.draft ?? null);
@@ -536,6 +541,17 @@ async function madePieces(
         ...(entry.videoOf ? { videoOf: entry.videoOf, skipPillar: true } : {}),
         problems: [
           ...cmoCountedProblems(entry.channel, entry.format, text),
+          ...[
+            weeklyCopyProblem(entry, made.slice(0, index)),
+            !entry.videoOf && (script || hookLine)
+              ? shortOpeningProblem(script, hookLine)
+              : null,
+            entry.angle === "industry_humor" &&
+            entry.format === "image" &&
+            !memeLines(text).length
+              ? "Write the buyer situation and meme punchline on separate lines."
+              : null,
+          ].filter((problem): problem is string => !!problem),
           ...extraCopyProblems({
             script,
             hookLine,

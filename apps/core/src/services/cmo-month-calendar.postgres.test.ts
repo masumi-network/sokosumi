@@ -10,11 +10,13 @@
  *     pnpm --filter core test src/services/cmo-month-calendar.postgres.test.ts
  */
 import { randomUUID } from "node:crypto";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   type CmoCalendarEntry,
   type CmoMonthWriter,
   marketingStrategyPlanSchema,
 } from "@sokosumi/soko-bot";
+import { cmoMonthFloor } from "@sokosumi/utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const generateText = vi.hoisted(() => vi.fn());
@@ -51,6 +53,10 @@ import {
   stopCmoMonthCalendar,
 } from "@/services/cmo-month-calendar.service";
 import { readCmoProduction } from "@/services/cmo-production.service";
+import {
+  clearDismissedCmoChannel,
+  setCmoChannelProductionMode,
+} from "@/services/cmo-strategy.service";
 import {
   approveMarketingStrategy,
   parseMarketingPlan,
@@ -104,6 +110,11 @@ function examples(): CmoCalendarEntry[] {
   })) as CmoCalendarEntry[];
 }
 
+const TEST_CHANNELS = [
+  { channel: "x", cadence: "5 a day" },
+  { channel: "linkedin", cadence: "5 a week" },
+];
+
 function plan(byCore: boolean) {
   return marketingStrategyPlanSchema.parse({
     month: tomorrow().slice(0, 7),
@@ -118,10 +129,7 @@ function plan(byCore: boolean) {
       { approach: "educational", share: 70, why: "Help with launches" },
       { approach: "promotional", share: 30, why: "The free account" },
     ],
-    channels: [
-      { channel: "x", cadence: "6 a day" },
-      { channel: "linkedin", cadence: "1 a day" },
-    ],
+    channels: TEST_CHANNELS,
     calendar: examples(),
     contentLanguage: "English",
     ...(byCore ? { monthWriter: { state: "examples", attempts: 0 } } : {}),
@@ -272,8 +280,10 @@ const production = (
     now: new Date(),
   });
 
-/** Starter on X and LinkedIn: 84 X posts and 20 LinkedIn posts. */
-const STARTER_POSTS = 84 + 20;
+/** Starter on X and LinkedIn: derived from cmoMonthFloor (56 X + 16 LinkedIn = 72). */
+const STARTER_POSTS = cmoMonthFloor(TEST_CHANNELS, "steady").total;
+/** Scale on X and LinkedIn: derived from cmoMonthFloor (140 X + 20 LinkedIn = 160). */
+const SCALE_POSTS = cmoMonthFloor(TEST_CHANNELS, "all_in").total;
 
 beforeEach(() => {
   generateText.mockReset();
@@ -302,11 +312,376 @@ afterEach(async () => {
   }
 });
 
+function connectLinkedIn(hire: Seeded, status: string, createdAt = new Date()) {
+  return prisma.projectSocialConnection.create({
+    data: {
+      projectId: hire.projectId,
+      provider: "linkedin",
+      connectorUserId: hire.userId,
+      composioConnectedAccountId: randomUUID(),
+      externalAccountId: randomUUID(),
+      status,
+      createdAt,
+    },
+  });
+}
+
+async function reapprove(hire: Seeded, next: ReturnType<typeof plan>) {
+  const version = await prisma.marketingStrategy.create({
+    data: {
+      projectId: hire.projectId,
+      plan: jsonInput(next),
+      authorSokoBotId: hire.sokoBotId,
+    },
+  });
+  return approveMarketingStrategy({
+    projectId: hire.projectId,
+    userId: hire.userId,
+    workspaceId: hire.workspaceId,
+    strategyId: version.id,
+  });
+}
+
 // Each case seeds a Cuso and writes a whole month: a cold first case passes 5 s.
 describe.skipIf(!enabled)(
   "Core's month calendar (cmo-v22)",
   { timeout: 30_000 },
   () => {
+    it("cancels a changed schedule and only carries unchanged posts into approval", async () => {
+      const hire = await seedCuso({ byCore: false });
+      const next = await stored(hire.versionId);
+      const old = await prisma.socialPost.findFirstOrThrow({
+        where: { marketingStrategyId: hire.versionId, provider: "linkedin" },
+      });
+      await prisma.socialPost.update({
+        where: { id: old.id },
+        data: { status: "SCHEDULED", text: "Old caption" },
+      });
+      const entry = next.calendar[0]!;
+      entry.channel = "x";
+      entry.time = "18:00";
+      const approved = await reapprove(hire, next);
+      expect(
+        await prisma.socialPost.findUniqueOrThrow({ where: { id: old.id } }),
+      ).toMatchObject({
+        status: "CANCELED",
+        marketingStrategyId: hire.versionId,
+      });
+      const replanned = await prisma.socialPost.findMany({
+        where: { marketingStrategyId: approved.id },
+      });
+      expect(replanned).toHaveLength(3);
+      expect(replanned).toContainEqual(
+        expect.objectContaining({
+          provider: "x",
+          status: "DRAFT",
+          scheduledAt: new Date(`${entry.date}T18:00:00Z`),
+          text: expect.not.stringContaining("Old caption"),
+        }),
+      );
+      expect(await posts(hire.versionId)).toBe(1);
+    });
+
+    it("updates the copy and brief of a calendar draft in place on approval", async () => {
+      const hire = await seedCuso({ byCore: false });
+      const next = await stored(hire.versionId);
+      const original = await prisma.socialPost.findFirstOrThrow({
+        where: { marketingStrategyId: hire.versionId, provider: "linkedin" },
+      });
+      const entry = next.calendar[0]!;
+      entry.brief = "Explain the new launch date.";
+      entry.draft = "We launch on Friday.";
+      const approved = await reapprove(hire, next);
+      expect(
+        await prisma.socialPost.findMany({
+          where: { marketingStrategyId: approved.id, provider: "linkedin" },
+        }),
+      ).toMatchObject([
+        {
+          id: original.id,
+          status: "DRAFT",
+          text: entry.draft,
+          planning: { brief: entry.brief, textAuthored: true },
+        },
+      ]);
+    });
+
+    it("does not restore copy removed from a draft on approval", async () => {
+      const hire = await seedCuso({ byCore: false });
+      const next = await stored(hire.versionId);
+      const entry = next.calendar[0]!;
+      entry.draft = "An offer that expired.";
+      await reapprove(hire, next);
+      delete entry.draft;
+      const approved = await reapprove(hire, next);
+      const post = await prisma.socialPost.findFirstOrThrow({
+        where: { marketingStrategyId: approved.id, provider: "linkedin" },
+      });
+      expect(post.text).toBe(entry.brief);
+    });
+
+    it.each([
+      { time: "12:00" },
+      { format: "post" },
+      { draft: "An updated caption" },
+      { brief: "A revised brief" },
+      { visual: "A new product photo" },
+    ])("replans a scheduled post when approval changes %o", async (change) => {
+      const hire = await seedCuso({ byCore: false });
+      const next = await stored(hire.versionId);
+      const where = {
+        marketingStrategyId: hire.versionId,
+        provider: "linkedin",
+      };
+      await prisma.socialPost.updateMany({
+        where,
+        data: { status: "SCHEDULED", text: "Old caption" },
+      });
+      Object.assign(next.calendar[0]!, change);
+      const approved = await reapprove(hire, next);
+      expect(await prisma.socialPost.findFirstOrThrow({ where })).toMatchObject(
+        { status: "CANCELED" },
+      );
+      expect(
+        await prisma.socialPost.findFirstOrThrow({
+          where: { ...where, marketingStrategyId: approved.id },
+        }),
+      ).toMatchObject({
+        status: "DRAFT",
+        text:
+          next.calendar[0]!.draft ?? expect.not.stringContaining("Old caption"),
+      });
+    });
+
+    it("replans for the newly active account instead of carrying a retired binding", async () => {
+      const hire = await seedCuso({ byCore: false });
+      const retired = await connectLinkedIn(hire, "disconnected");
+      const active = await connectLinkedIn(hire, "active");
+      const where = {
+        marketingStrategyId: hire.versionId,
+        provider: "linkedin",
+      };
+      await prisma.socialPost.updateMany({
+        where,
+        data: { status: "SCHEDULED", socialConnectionId: retired.id },
+      });
+      const approved = await reapprove(hire, await stored(hire.versionId));
+      expect(await prisma.socialPost.findFirstOrThrow({ where })).toMatchObject(
+        { status: "CANCELED" },
+      );
+      expect(
+        await prisma.socialPost.findFirstOrThrow({
+          where: { ...where, marketingStrategyId: approved.id },
+        }),
+      ).toMatchObject({
+        status: "DRAFT",
+        socialConnectionId: active.id,
+      });
+    });
+
+    it.each([
+      { status: "SCHEDULED", bound: true },
+      { status: "DRAFT", bound: false },
+      { status: "SCHEDULED", bound: false },
+    ] as const)(
+      "checks the actual LinkedIn binding for $status (bound=$bound)",
+      async ({ status, bound }) => {
+        const hire = await seedCuso({ byCore: false });
+        const where = {
+          marketingStrategyId: hire.versionId,
+          provider: "linkedin",
+        };
+        const original = await prisma.socialPost.findFirstOrThrow({ where });
+        await connectLinkedIn(hire, "active", new Date(Date.now() - DAY));
+        const newer = await connectLinkedIn(hire, "active");
+        const socialConnectionId = bound ? newer.id : null;
+        const text = "Finished caption";
+        await prisma.socialPost.updateMany({
+          where,
+          data: { status, text, socialConnectionId },
+        });
+        const approved = await reapprove(hire, await stored(hire.versionId));
+        const post = await prisma.socialPost.findFirstOrThrow({
+          where: { ...where, marketingStrategyId: approved.id },
+        });
+        if (!bound && status === "SCHEDULED") {
+          expect(post.id).not.toBe(original.id);
+          expect(post).toMatchObject({
+            status: "DRAFT",
+            socialConnectionId: expect.any(String),
+          });
+        } else {
+          expect(post).toMatchObject({
+            id: original.id,
+            text,
+            status,
+            socialConnectionId,
+          });
+        }
+      },
+    );
+
+    it("keeps the scheduled X post when its unchanged draft was clipped", async () => {
+      const hire = await seedCuso({ byCore: false });
+      const next = await stored(hire.versionId);
+      const draft = "a".repeat(350);
+      next.calendar.find((entry) => entry.id === "ex-3")!.draft = draft;
+      const initial = await reapprove(hire, next);
+      const clipped = await prisma.socialPost.findFirstOrThrow({
+        where: {
+          marketingStrategyId: initial.id,
+          provider: "x",
+          text: { startsWith: "aaaaa" },
+        },
+      });
+      expect(clipped.text.length).toBeLessThan(draft.length);
+      const where = { id: clipped.id };
+      await prisma.socialPost.update({ where, data: { status: "SCHEDULED" } });
+      const approved = await reapprove(hire, next);
+      expect(
+        await prisma.socialPost.findUniqueOrThrow({ where }),
+      ).toMatchObject({
+        marketingStrategyId: approved.id,
+        status: "SCHEDULED",
+        text: clipped.text,
+      });
+    });
+
+    it("keeps only destinations still requested for a shared video", async () => {
+      const hire = await seedCuso({ byCore: false });
+      const next = await stored(hire.versionId);
+      const video = next.calendar[0]!;
+      video.channel = "instagram";
+      video.format = "reel";
+      video.alsoOn = ["tiktok", "youtube"];
+      const shared = await reapprove(hire, next);
+      await prisma.socialPost.updateMany({
+        where: {
+          marketingStrategyId: shared.id,
+          provider: { in: ["tiktok", "youtube"] },
+        },
+        data: { status: "SCHEDULED" },
+      });
+      const primary = await prisma.socialPost.findFirstOrThrow({
+        where: { marketingStrategyId: shared.id, provider: "instagram" },
+      });
+      const rendered = {
+        status: "SCHEDULED",
+        text: "Finished reel",
+        media: [
+          {
+            kind: "video",
+            name: "reel.mp4",
+            size: 1,
+            fileUrl: "https://blob.example/reel.mp4",
+            mimeType: "video/mp4",
+            pathname: "drive/reel.mp4",
+          },
+        ],
+      } as const;
+      await prisma.socialPost.update({
+        where: { id: primary.id },
+        data: rendered,
+      });
+      video.alsoOn = ["youtube"];
+      const approved = await reapprove(hire, next);
+      expect(
+        await prisma.socialPost.findFirstOrThrow({
+          where: { marketingStrategyId: shared.id, provider: "tiktok" },
+        }),
+      ).toMatchObject({ status: "CANCELED" });
+      const posts = await prisma.socialPost.findMany({
+        where: { marketingStrategyId: approved.id },
+      });
+      expect(posts.find((post) => post.id === primary.id)).toMatchObject({
+        ...rendered,
+        scheduledAt: primary.scheduledAt,
+        planning: { alsoOn: ["youtube"] },
+      });
+      expect(posts.some((post) => post.provider === "tiktok")).toBe(false);
+      expect(posts).toContainEqual(
+        expect.objectContaining({ provider: "youtube", status: "SCHEDULED" }),
+      );
+      delete video.alsoOn;
+      const single = await reapprove(hire, next);
+      expect(
+        await prisma.socialPost.findUniqueOrThrow({
+          where: { id: primary.id },
+        }),
+      ).toMatchObject({
+        ...rendered,
+        marketingStrategyId: single.id,
+        planning: { alsoOn: [] },
+      });
+      expect(
+        await prisma.socialPost.count({
+          where: { marketingStrategyId: single.id, provider: "youtube" },
+        }),
+      ).toBe(0);
+    });
+
+    it.each(["reconnect", "manual"] as const)(
+      "keeps a concurrent calendar addition on %s",
+      async (mode) => {
+        const hire = await seedCuso({ byCore: true });
+        const before = {
+          ...(await stored(hire.versionId)),
+          dismissedChannels: ["x", "linkedin"],
+        };
+        const where = { id: hire.versionId };
+        await prisma.marketingStrategy.update({
+          where,
+          data: { plan: jsonInput(before) },
+        });
+        const calendar = [
+          ...before.calendar,
+          { ...before.calendar[0]!, id: "four" },
+        ];
+        let changing: Promise<void> | undefined;
+        try {
+          await prisma.$transaction(
+            async (tx) => {
+              await tx.marketingStrategy.update({
+                where,
+                data: { plan: jsonInput({ ...before, calendar }) },
+              });
+              changing =
+                mode === "reconnect"
+                  ? clearDismissedCmoChannel(hire.projectId, "X")
+                  : setCmoChannelProductionMode({
+                      projectId: hire.projectId,
+                      userId: hire.userId,
+                      channel: "X",
+                      mode,
+                    });
+              await vi.waitFor(
+                async () => {
+                  const rows = await tx.$queryRaw<{ pid: number }[]>`
+                    SELECT pid FROM pg_locks
+                    WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+                  `;
+                  expect(rows.length).toBeGreaterThan(0);
+                },
+                { timeout: 5000, interval: 20 },
+              );
+              await tx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${hire.projectId}::uuid FOR KEY SHARE NOWAIT`;
+            },
+            { timeout: 10000 },
+          );
+        } finally {
+          await changing?.catch(() => undefined);
+        }
+        await changing;
+        const after = await stored(hire.versionId);
+        expect(after.calendar).toEqual(calendar);
+        expect(after.dismissedChannels).toEqual(["linkedin"]);
+        if (mode === "manual") {
+          expect(after.manualChannels).toEqual(["x"]);
+          expect(kickCmoProduction).toHaveBeenCalledWith(hire.sokoBotId);
+        }
+      },
+    );
+
     it("waits for payment, plans the paid month, and production then makes all of it", async () => {
       const hire = await seedCuso({ byCore: true });
       expect((await production(hire.cuso, false)).status.state).toBe("waiting");
@@ -513,8 +888,7 @@ describe.skipIf(!enabled)(
       expect(
         await runCmoMonthCalendar(hire.cuso, hire.versionId, "all_in"),
       ).toBe(true);
-      // Scale on X and LinkedIn: 168 X posts and 28 LinkedIn posts.
-      expect(await posts(hire.versionId)).toBe(168 + 28);
+      expect(await posts(hire.versionId)).toBe(SCALE_POSTS);
     });
 
     // Local e2e, 2026-11-25: the plan ended between production's two reads

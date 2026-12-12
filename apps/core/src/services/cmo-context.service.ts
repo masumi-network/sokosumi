@@ -30,6 +30,7 @@ import { isCmoSubscribed } from "@/services/cmo-billing.service";
 import { listCmoBrandPictures } from "@/services/cmo-brand-media.service";
 import {
   type CmoTurn,
+  cmoTurnKind,
   organizeCmoContext,
 } from "@/services/cmo-context-organizer";
 import {
@@ -71,8 +72,12 @@ import { recentCompetitorMoves } from "@/services/competitor-feed.service";
 import {
   approvedMarketingStrategy,
   newestMarketingStrategy,
+  parseMarketingPlan,
   readMarketingPlan,
+  withMarketingFiles,
+  withSocialPostCalendar,
 } from "@/services/marketing-strategy.service";
+import { weeklySearchPacket } from "./cmo-ad-tuning.service";
 
 function calendarWindow(
   strategy: MarketingStrategyPlan,
@@ -89,6 +94,10 @@ function calendarWindow(
 export interface CmoContextSources {
   cuso: Cuso;
   versionId: string | null;
+  publishingCalendar?: Pick<
+    import("./cmo-production.service").CmoProductionCalendar,
+    "posts" | "timeZone"
+  > & { strategy: MarketingStrategyPlan };
   strategyVersion: MarketingStrategy | null;
   /** The plan with its Social posts under their ids (ADR 0062). */
   strategy: MarketingStrategyPlan | null;
@@ -110,6 +119,23 @@ export interface CmoContextSources {
   industry: Awaited<ReturnType<typeof readCmoIndustry>> | null;
 }
 
+async function readPublishingCalendar(newest: MarketingStrategy) {
+  const version = newest.approvedAt
+    ? newest
+    : await approvedMarketingStrategy(newest.projectId);
+  const plan = parseMarketingPlan(version?.plan);
+  if (!version || !plan) return null;
+  const { readCmoProductionCalendar } = await import(
+    "./cmo-production.service"
+  );
+  const { posts, files, timeZone } = await readCmoProductionCalendar(version);
+  return {
+    posts,
+    timeZone,
+    strategy: withMarketingFiles(withSocialPostCalendar(plan, posts), files),
+  };
+}
+
 /**
  * Reads what Cuso's context is built from. Rhythms and production
  * (`executing`) read only the approved version; other turns the newest. Null
@@ -118,7 +144,7 @@ export interface CmoContextSources {
 export async function readCmoContextSources(
   sokoBotId: string,
   now: Date,
-  options: { executing?: boolean } = {},
+  options: { executing?: boolean; turn?: CmoTurn } = {},
 ): Promise<CmoContextSources | null> {
   const cuso = await findCusoForBot(sokoBotId);
   if (!cuso) return null;
@@ -126,8 +152,15 @@ export async function readCmoContextSources(
     cuso.projectId,
     options.executing ?? false,
   );
+  const publishingRead =
+    options.turn &&
+    cmoTurnKind(options.turn, null) === "chat" &&
+    strategyVersion
+      ? readPublishingCalendar(strategyVersion)
+      : null;
   const [
     strategy,
+    publishingCalendar,
     project,
     brandPictures,
     reports,
@@ -137,7 +170,10 @@ export async function readCmoContextSources(
     subscriptionActive,
     bot,
   ] = await Promise.all([
-    readMarketingPlan(strategyVersion),
+    publishingRead && strategyVersion?.approvedAt
+      ? publishingRead.then((calendar) => calendar?.strategy ?? null)
+      : readMarketingPlan(strategyVersion),
+    publishingRead,
     prisma.project.findUnique({
       where: { id: cuso.projectId },
       select: {
@@ -171,6 +207,7 @@ export async function readCmoContextSources(
   return {
     cuso,
     versionId,
+    ...(publishingCalendar ? { publishingCalendar } : {}),
     strategyVersion,
     strategy,
     brandBrain: parseBrandBrain(cuso.brandBrain),
@@ -858,6 +895,17 @@ export async function buildCmoBeatPacket(
       })
     : [];
   const adaptationSections: string[] = [];
+  if (
+    lastWeek &&
+    approvedShown &&
+    sources.subscriptionActive &&
+    sources.strategy?.ads
+  ) {
+    const search = await weeklySearchPacket(cuso, now).catch(
+      () => "Google Search results unavailable. Do not infer results.",
+    );
+    if (search) adaptationSections.push("", search);
+  }
   if (cmoUsesWeeklyMetricsAdaptation(version)) {
     if (key === "cmo-weekly-review") {
       const performance = await buildWeeklyPerformancePacket({

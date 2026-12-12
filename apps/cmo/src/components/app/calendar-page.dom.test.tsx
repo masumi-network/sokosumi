@@ -2,7 +2,7 @@
 
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 import { overview } from "../../app/design-system/app/fixtures";
 import { CalendarPage } from "./calendar-page";
@@ -39,6 +39,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const text = () => container.textContent ?? "";
@@ -74,6 +75,55 @@ async function render(actions: DraftActions, onConnect = vi.fn()) {
   return onConnect;
 }
 
+it.each([
+  ["running", true],
+  ["ready", true],
+  ["ready", false],
+] as const)(
+  "shows approvals and progress for %s production (can approve %s)",
+  async (state, viewerCanApprove) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const production = {
+      ...overview.production,
+      state,
+      publishing: {
+        scheduled: 0,
+        scheduledChannels: [],
+        written: 0,
+        waitingChannels: [],
+        paused: 0,
+        pausedChannels: [],
+        draftId: null,
+        needsApproval: 2,
+      },
+    };
+    await act(async () =>
+      root.render(
+        <CalendarPage
+          overview={{ ...overview, production, viewerCanApprove }}
+          drafts={drafts()}
+          onAsk={async () => {}}
+          onConnect={vi.fn()}
+        />,
+      ),
+    );
+    const header = container.querySelector(".cal-head")!;
+    expect(header.textContent).toContain("2 to approve");
+    expect(header.textContent).toContain(
+      viewerCanApprove
+        ? "You decide whether to publish."
+        : "An owner or admin decides whether to publish.",
+    );
+    if (state === "running")
+      expect(header.textContent).toMatch(/\d+ ready · \d+ being made/);
+    else expect(header.textContent).not.toMatch(/\d+ ready/);
+  },
+);
+
 it("says a written post waits for its network, with the way to connect it", async () => {
   const onConnect = await render(drafts());
   // Facebook is not connected in the fixture; its post is written.
@@ -84,7 +134,7 @@ it("says a written post waits for its network, with the way to connect it", asyn
   expect(card?.textContent).not.toContain("Written");
   // One line for every network posts wait for, and one way to Channels.
   expect(container.querySelectorAll(".cal-waits")).toHaveLength(1);
-  expect(text()).toContain("1 post waits for Facebook.");
+  expect(text()).toContain("2 posts wait for Instagram and Facebook.");
   await press("Connect");
   expect(onConnect).toHaveBeenCalled();
 });
@@ -437,4 +487,233 @@ it("renders planned rolling-horizon cards with their generation date and support
       card.textContent?.includes("Future rolling-window post"),
     ),
   ).toBeUndefined();
+});
+
+it("hides both parked placeholders and already-made posts waiting on unconnected channels when clicking Hide unconnected", async () => {
+  const tiktokEntry = {
+    id: "e15-tiktok",
+    socialPostId: "e15-tiktok",
+    date: "2026-11-15",
+    time: "14:00",
+    channel: "tiktok",
+    format: "talking_video",
+    title: "60-second rocket demo",
+    draft: "Watch our full engine burn in 60 seconds.",
+    status: "draft" as const,
+  };
+  const baseStrategy = overview.approvedStrategy ?? overview.strategy!;
+  const nextStrategy = {
+    ...baseStrategy,
+    calendar: [...baseStrategy.calendar, tiktokEntry],
+  };
+  const testOverview = {
+    ...overview,
+    strategy: nextStrategy,
+    approvedStrategy: nextStrategy,
+    media: [
+      ...overview.media,
+      {
+        entryId: tiktokEntry.id,
+        kind: "video" as const,
+        url: "/cuso/anim/cuso-idle.webm",
+      },
+    ],
+  };
+
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={testOverview}
+        drafts={drafts()}
+        onAsk={async () => {}}
+      />,
+    ),
+  );
+
+  const cardByTitle = (title: string) =>
+    [...container.querySelectorAll("button.cal-card")].find((button) =>
+      button.textContent?.includes(title),
+    );
+
+  // Before hiding: already-made Facebook and TikTok drafts wait for connection,
+  // and parked placeholders render alongside connected posts.
+  expect(cardByTitle("Meet the crew")?.textContent).toContain(
+    "Waiting for Facebook",
+  );
+  expect(cardByTitle("60-second rocket demo")?.textContent).toContain(
+    "Waiting for TikTok",
+  );
+  expect(cardByTitle("Why launches slip")).toBeTruthy();
+  expect(cardByTitle("Inside the test stand")).toBeTruthy();
+
+  // Filter to an unconnected channel that has only an already-made post (not parked).
+  const networkFilters = container.querySelector('[aria-label="Network"]');
+  if (!networkFilters) throw new Error("No network filter group");
+  await press("TikTok", networkFilters);
+  expect(cardByTitle("60-second rocket demo")).toBeTruthy();
+  expect(cardByTitle("Inside the test stand")).toBeUndefined();
+
+  // Clicking "Hide unconnected" clears the unconnected channel filter and hides
+  // parked placeholders, already-made Waiting for <Channel> posts, and unconnected scheduled posts.
+  await press("Hide unconnected");
+  expect(cardByTitle("Meet the crew")).toBeUndefined();
+  expect(cardByTitle("60-second rocket demo")).toBeUndefined();
+  expect(cardByTitle("Why launches slip")).toBeUndefined();
+  expect(cardByTitle("60-second test burn walkthrough")).toBeUndefined();
+  expect(cardByTitle("Three, two, one")).toBeUndefined();
+
+  // Connected channels and non-social pieces remain visible.
+  expect(cardByTitle("Inside the test stand")).toBeTruthy();
+  expect(cardByTitle("Launch day countdown")).toBeTruthy();
+  expect(cardByTitle("November launches")).toBeTruthy();
+
+  // Count matches all hidden unconnected entries (3 parked + Facebook draft + TikTok draft + Instagram scheduled = 6).
+  expect(text()).toContain("Show unconnected (6)");
+
+  // Toggling back restores both parked placeholders and already-made waiting posts.
+  await press("Show unconnected (6)");
+  expect(cardByTitle("Meet the crew")).toBeTruthy();
+  expect(cardByTitle("60-second rocket demo")).toBeTruthy();
+  expect(cardByTitle("Why launches slip")).toBeTruthy();
+});
+
+it("shows Hide unconnected even when no entries are parked and only already-made unconnected posts exist", async () => {
+  const tiktokDraft = {
+    id: "e15-tiktok",
+    socialPostId: "e15-tiktok",
+    date: "2026-11-15",
+    time: "14:00",
+    channel: "tiktok",
+    format: "talking_video",
+    title: "Unconnected TikTok draft",
+    draft: "Quick burn walkthrough.",
+    status: "draft" as const,
+  };
+  const tiktokPublished = {
+    id: "e3-tiktok",
+    socialPostId: "e3-tiktok",
+    date: "2026-11-03",
+    time: "14:00",
+    channel: "tiktok",
+    format: "talking_video",
+    title: "Published TikTok clip",
+    draft: "Already went live.",
+    status: "published" as const,
+  };
+  const linkedinScheduled = {
+    id: "e6-linkedin",
+    socialPostId: "e6-linkedin",
+    date: "2026-11-06",
+    time: "09:00",
+    channel: "linkedin",
+    format: "post",
+    title: "Connected LinkedIn post",
+    draft: "Going out on LinkedIn.",
+    status: "scheduled" as const,
+  };
+  const baseStrategy = overview.approvedStrategy ?? overview.strategy!;
+  const nextStrategy = {
+    ...baseStrategy,
+    calendar: [tiktokPublished, linkedinScheduled, tiktokDraft],
+  };
+  const noParkedOverview = {
+    ...overview,
+    strategy: nextStrategy,
+    approvedStrategy: nextStrategy,
+    media: [
+      {
+        entryId: tiktokDraft.id,
+        kind: "video" as const,
+        url: "/cuso/anim/cuso-idle.webm",
+      },
+      {
+        entryId: tiktokPublished.id,
+        kind: "video" as const,
+        url: "/cuso/anim/cuso-idle.webm",
+      },
+    ],
+    production: {
+      ...overview.production,
+      beyondPlan: [],
+      parkedForChannel: [],
+    },
+  };
+
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={noParkedOverview}
+        drafts={drafts()}
+        onAsk={async () => {}}
+      />,
+    ),
+  );
+
+  const cardByTitle = (title: string) =>
+    [...container.querySelectorAll("button.cal-card")].find((button) =>
+      button.textContent?.includes(title),
+    );
+
+  expect(cardByTitle("Unconnected TikTok draft")?.textContent).toContain(
+    "Waiting for TikTok",
+  );
+  await press("Hide unconnected");
+
+  expect(cardByTitle("Unconnected TikTok draft")).toBeUndefined();
+  expect(cardByTitle("Connected LinkedIn post")).toBeTruthy();
+  expect(cardByTitle("Published TikTok clip")).toBeTruthy();
+  expect(text()).toContain("Show unconnected (1)");
+});
+
+it("keeps an offer link in its own reply when the owner copies a post", async () => {
+  const writeText = vi
+    .fn<(value: string) => Promise<void>>()
+    .mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const draft = "Ready to launch?\n\nSee pricing in our reply.";
+  const firstComment =
+    "Starter pricing\nhttps://example.com/pricing?via=x&plan=starter";
+  const plan = overview.strategy!;
+  const strategy = {
+    ...plan,
+    calendar: plan.calendar.map((entry) =>
+      entry.id === "e11-x"
+        ? { ...entry, draft, firstComment }
+        : entry.id === "e6-linkedin"
+          ? { ...entry, firstComment }
+          : entry,
+    ),
+  };
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={{ ...overview, strategy, approvedStrategy: strategy }}
+        drafts={drafts()}
+        onAsk={async () => {}}
+      />,
+    ),
+  );
+  await press("What a slipped launch costs");
+  const sheet = container.querySelector(".sheet")!;
+  expect(sheet.textContent).toContain("First reply");
+  expect(sheet.textContent).toContain(firstComment);
+  await press("Copy post", sheet);
+  await press("Copy reply", sheet);
+  expect(writeText.mock.calls).toEqual([[draft], [firstComment]]);
+  await act(async () =>
+    sheet.querySelector<HTMLButtonElement>('[aria-label="Next post"]')?.click(),
+  );
+  expect(sheet.textContent).not.toContain(firstComment);
+  expect(sheet.textContent).not.toContain("Copy reply");
+  expect(sheet.textContent).not.toContain("Copied");
+
+  await act(async () =>
+    sheet.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.click(),
+  );
+  await press("Inside the test stand");
+  expect(text()).toContain("First comment");
+  writeText.mockRejectedValueOnce(new Error("Clipboard unavailable"));
+  await press("Copy comment");
+  expect(text()).toContain("Select the text and copy it manually.");
+  expect(text()).toContain(firstComment);
 });

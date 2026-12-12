@@ -134,13 +134,9 @@ export const finalizeProjectSocialConnectionRequestSchema = z
       description: "Proof returned with a Zernio connection callback.",
     }),
     connectionId: z.string().min(1).openapi({ example: "ca_123" }),
-    pendingDataToken: z.string().min(1).max(512).optional().openapi({
+    zernioConnectionId: z.string().min(1).max(64).optional().openapi({
       description:
-        "Returned with a LinkedIn sign-in that waits for its account: names the Pages it reaches.",
-    }),
-    connectToken: z.string().min(1).max(4096).optional().openapi({
-      description:
-        "Returned with a LinkedIn sign-in that waits for its account: lets Core finish it.",
+        "Zernio connection ID returned by the provider. When omitted, Core uses the ID saved at sign-in.",
     }),
     accountChoiceId: z.string().min(1).max(64).optional().openapi({
       description:
