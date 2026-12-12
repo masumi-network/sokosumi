@@ -1438,6 +1438,43 @@ describe("saving versions", () => {
       ).rejects.toThrow("p2 and p1 use the same style reference");
     });
 
+    it("allows cross-post siblings sharing a style reference in stored posts without blocking other pieces", async () => {
+      postFindMany.mockResolvedValue([
+        {
+          id: "01a10b97-d4d3-7264-b4d5-0a396e87c0a1",
+          status: "DRAFT",
+          planning: {
+            id: "m-tiktok-20261214-1",
+            title: "Shared video",
+            format: "video",
+            channel: "tiktok",
+            styleReferenceId: STYLE_B,
+          },
+        },
+        {
+          id: "01a10b97-d4d3-7264-b4d5-0a396e87c0a2",
+          status: "DRAFT",
+          planning: {
+            id: "m-tiktok-20261214-1@instagram",
+            videoOf: "m-tiktok-20261214-1",
+            title: "Shared video",
+            format: "reel",
+            channel: "instagram",
+            styleReferenceId: STYLE_B,
+          },
+        },
+      ]);
+
+      await expect(
+        savePieces([picture({ id: "p1", styleReferenceId: STYLE_A })]),
+      ).resolves.toBeDefined();
+      await expect(
+        savePieces([picture({ id: "p2", styleReferenceId: STYLE_B })]),
+      ).rejects.toThrow(
+        "p2 and m-tiktok-20261214-1 use the same style reference",
+      );
+    });
+
     // cmo-v9 (2026-11-21): NMKR's visuals named "cream paper, dark ink, one
     // green accent" and "no extra text", and the look overrode the print's.
     it("refuses a cmo-v9 styled visual that names its own look, and keeps a scene", async () => {

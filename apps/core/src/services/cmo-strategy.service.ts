@@ -1918,6 +1918,7 @@ async function pictureStyleProblem(
       ...entry,
       // The post's own id names the same piece as its plan entry's.
       id: before?.id ?? entry.id,
+      videoOf: entry.videoOf ?? before?.videoOf,
       styleReferenceId: entry.styleReferenceId ?? before?.styleReferenceId,
       slides: entry.slides ?? before?.slides,
       slideHeadlines: entry.slideHeadlines ?? before?.slideHeadlines,
@@ -1933,6 +1934,7 @@ async function pictureStyleProblem(
                 entry.id,
                 {
                   id: entry.id,
+                  videoOf: entry.videoOf,
                   styleReferenceId: entry.styleReferenceId,
                   channel: entry.channel,
                   date: entry.date,
