@@ -2,7 +2,11 @@ import { z } from "@hono/zod-openapi";
 
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { AD_RANGES, type AdRange } from "@/lib/ads/campaigns";
-import { requireOverview, rethrow } from "@/routes/v1/cmo/helpers";
+import {
+  type OverviewViewerOptions,
+  requireOverview,
+  rethrow,
+} from "@/routes/v1/cmo/helpers";
 import { mapAdsServiceError } from "@/routes/v1/projects/[id]/ads/route-helpers";
 import { cmoOverviewSchema } from "@/schemas/cmo.schema";
 import {
@@ -264,16 +268,21 @@ export const adsActions = {
   choose: async (
     target: CusoTarget,
     body: { adConnectionId: string; externalAccountId: string },
+    options?: OverviewViewerOptions,
   ) => {
     await chooseCmoAdAccount({ ...target, ...body }).catch(rethrowAds);
-    return requireOverview(target);
+    return requireOverview(target, options);
   },
   campaigns: async (target: CusoTarget, range: AdRange) => ({
     accounts: await listCmoAdCampaigns({ ...target, range }).catch(rethrowAds),
   }),
-  launch: async (target: CusoTarget, entryId: string) => {
+  launch: async (
+    target: CusoTarget,
+    entryId: string,
+    options?: OverviewViewerOptions,
+  ) => {
     await launchCmoSearchAd({ ...target, entryId }).catch(rethrowAds);
-    return requireOverview(target);
+    return requireOverview(target, options);
   },
   createMeta: async (
     target: CusoTarget,
@@ -283,9 +292,10 @@ export const adsActions = {
       dailyBudget: number;
       entryId: string;
     },
+    options?: OverviewViewerOptions,
   ) => {
     await createCmoMetaCampaign({ ...target, ...body }).catch(rethrowAds);
-    return requireOverview(target);
+    return requireOverview(target, options);
   },
   status: async (
     target: CusoTarget,
@@ -294,9 +304,10 @@ export const adsActions = {
       campaignId: string;
       status: "ACTIVE" | "PAUSED";
     },
+    options?: OverviewViewerOptions,
   ) => {
     await setCmoAdCampaignStatus({ ...target, ...body }).catch(rethrowAds);
-    return requireOverview(target);
+    return requireOverview(target, options);
   },
 };
 

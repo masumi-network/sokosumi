@@ -791,6 +791,32 @@ export async function requireCuso(
 }
 
 /**
+ * Memory revision source written by `resetForInPlaceRestart` so post-restart
+ * onboarding, strategy, and hire-time queries ignore pre-restart turns without
+ * colliding with a regular memory-only `admin_reset`.
+ */
+export const CMO_ADMIN_RESTART_MEMORY_SOURCE = "cmo_admin_restart";
+
+/**
+ * When an admin last restarted this Cuso in place, or `null` if never.
+ * Queries that read onboarding, strategy, or hire turns filter to
+ * `createdAt >= lastCmoAdminRestartAt` so pre-restart runs never mask a fresh
+ * restart.
+ */
+export async function lastCmoAdminRestartAt(
+  sokoBotId: string,
+  db: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<Date | null> {
+  if (typeof db.sokoBotMemoryRevision?.findFirst !== "function") return null;
+  const row = await db.sokoBotMemoryRevision.findFirst({
+    where: { sokoBotId, source: CMO_ADMIN_RESTART_MEMORY_SOURCE },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  return row?.createdAt ?? null;
+}
+
+/**
  * The business's social accounts, from Project Social: one per network, the
  * newest active one, else the newest. Replacing an account (a LinkedIn Page
  * for the profile) leaves the old row disconnected.

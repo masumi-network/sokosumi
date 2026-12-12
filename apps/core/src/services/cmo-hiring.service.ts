@@ -67,6 +67,7 @@ import {
   findCusoForBot,
   findLiveCusoByProjectId,
   LIVE_CUSO_WHERE,
+  lastCmoAdminRestartAt,
   ONBOARDING_TURN_PREFIX,
   requireCuso,
   startCmoTurn,
@@ -332,11 +333,14 @@ export async function cmoTurnParts(turnId: string): Promise<TurnPart[]> {
     : pending;
 }
 
-function newestResearchTurn(sokoBotId: string) {
+async function newestResearchTurn(sokoBotId: string, since?: Date | null) {
+  const restartAt =
+    since === undefined ? await lastCmoAdminRestartAt(sokoBotId) : since;
   return prisma.sokoBotTurn.findFirst({
     where: {
       sokoBotId,
       clientTurnId: { startsWith: ONBOARDING_TURN_PREFIX },
+      ...(restartAt ? { createdAt: { gte: restartAt } } : {}),
     },
     orderBy: { createdAt: "desc" },
     select: TURN_ROW_SELECT,
@@ -345,9 +349,10 @@ function newestResearchTurn(sokoBotId: string) {
 
 export async function cmoLearningState(
   cuso: Pick<Cuso, "sokoBotId" | "brandBrain">,
+  since?: Date | null,
 ): Promise<CmoLearningState> {
   if (parseBrandBrain(cuso.brandBrain)) return "done";
-  const turn = await newestResearchTurn(cuso.sokoBotId);
+  const turn = await newestResearchTurn(cuso.sokoBotId, since);
   // Cuso can finish without a Brand Brain on purpose: it asked questions.
   return turn ? settledTurnStatus(turn) : "failed";
 }
@@ -495,10 +500,14 @@ export function describeCmoStep(
 /** Cuso's latest research or strategy turn, step by step. */
 export async function cmoWork(
   cuso: Pick<Cuso, "sokoBotId" | "websiteUrl" | "brandBrain">,
+  since?: Date | null,
 ): Promise<CmoWork | null> {
+  const restartAt =
+    since === undefined ? await lastCmoAdminRestartAt(cuso.sokoBotId) : since;
   const turn = await prisma.sokoBotTurn.findFirst({
     where: {
       sokoBotId: cuso.sokoBotId,
+      ...(restartAt ? { createdAt: { gte: restartAt } } : {}),
       OR: [
         { clientTurnId: { startsWith: ONBOARDING_TURN_PREFIX } },
         { clientTurnId: { startsWith: STRATEGY_TURN_PREFIX } },
@@ -734,41 +743,43 @@ export async function restartCmoInPlace(input: {
   const { sokoBotControlPlane } = await import(
     "@/services/soko-bot-control-plane.service"
   );
-  const { canceledTurns } = await sokoBotControlPlane.resetForInPlaceRestart(
-    cuso.sokoBotId,
-    "CMO onboarding restarted in place by an administrator",
-  );
-
-  const canceledPosts = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`
-      SELECT 1
-      FROM ${sharedTable("project")}
-      WHERE "id" = ${cuso.projectId}::uuid
-      FOR NO KEY UPDATE
-    `;
-    const canceled = await cancelUnpublishedSocialPosts(
-      tx,
-      { projectId: cuso.projectId },
-      UNPUBLISHED_SOCIAL_POST_STATUSES,
-    );
-    await tx.brandBrain.deleteMany({
-      where: { projectId: cuso.projectId },
-    });
-    await tx.marketingStrategy.deleteMany({
-      where: { projectId: cuso.projectId },
-    });
-    await tx.project.update({
-      where: { id: cuso.projectId },
-      data: {
-        cmoPendingAdBudget: Prisma.DbNull,
-        designMdUrl: null,
-        designMdExtractionId: null,
-        cmoPictureStyle: null,
-        cmoPictureStyleSource: null,
+  const { canceledTurns, resetResult: canceledPosts } =
+    await sokoBotControlPlane.resetForInPlaceRestart(
+      cuso.sokoBotId,
+      "CMO onboarding restarted in place by an administrator",
+      {
+        onLockedReset: async (tx) => {
+          await tx.$executeRaw`
+            SELECT 1
+            FROM ${sharedTable("project")}
+            WHERE "id" = ${cuso.projectId}::uuid
+            FOR NO KEY UPDATE
+          `;
+          const canceled = await cancelUnpublishedSocialPosts(
+            tx,
+            { projectId: cuso.projectId },
+            UNPUBLISHED_SOCIAL_POST_STATUSES,
+          );
+          await tx.brandBrain.deleteMany({
+            where: { projectId: cuso.projectId },
+          });
+          await tx.marketingStrategy.deleteMany({
+            where: { projectId: cuso.projectId },
+          });
+          await tx.project.update({
+            where: { id: cuso.projectId },
+            data: {
+              cmoPendingAdBudget: Prisma.DbNull,
+              designMdUrl: null,
+              designMdExtractionId: null,
+              cmoPictureStyle: null,
+              cmoPictureStyleSource: null,
+            },
+          });
+          return canceled;
+        },
       },
-    });
-    return canceled;
-  });
+    );
 
   const logger = tryUseLogger();
   logger?.set({
@@ -810,6 +821,27 @@ export async function restartCmoInPlace(input: {
           },
         );
       }),
+    ),
+  );
+  waitUntil(
+    runAsBackgroundWork(() =>
+      captureCmoHomepage(freshCuso)
+        .then(() => documentCmoSitePages(freshCuso.sokoBotId))
+        .catch((error) => {
+          emitCoreWarning(
+            {
+              operation: "cmo_homepage_capture",
+              sokoBot: { id: freshCuso.sokoBotId },
+              failure: messageSafeErrorFields(error),
+            },
+            {
+              message:
+                "Could not capture the brand's homepage after an admin in-place restart",
+              why: "The homepage screenshot capture threw",
+              fix: "The Brand Brain waits for the full capture after research instead.",
+            },
+          );
+        }),
     ),
   );
 

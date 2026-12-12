@@ -14,11 +14,16 @@ const mocks = vi.hoisted(() => ({
   cmoRunnerUserId: vi.fn(),
   startCmoTurn: vi.fn(),
   learnCmoBrandVisual: vi.fn(),
+  captureCmoHomepage: vi.fn(),
+  documentCmoSitePages: vi.fn(),
   resetForInPlaceRestart: vi.fn(),
   archive: vi.fn(),
   cancelUnpublishedSocialPosts: vi.fn(),
   memberFindFirst: vi.fn(),
   sokoBotFindUnique: vi.fn(),
+  sokoBotMemoryRevisionFindFirst: vi.fn(),
+  sokoBotTurnFindFirst: vi.fn(),
+  sokoBotToolCallFindMany: vi.fn(),
   txExecuteRaw: vi.fn(),
   txBrandBrainDeleteMany: vi.fn(),
   txMarketingStrategyDeleteMany: vi.fn(),
@@ -48,6 +53,17 @@ vi.mock("@/services/cmo-brand-visual.service", () => ({
   learnCmoBrandVisual: mocks.learnCmoBrandVisual,
 }));
 
+vi.mock("@/services/cmo-brand-media.service", () => ({
+  captureCmoHomepage: mocks.captureCmoHomepage,
+}));
+
+vi.mock("@/services/cmo-site-pages.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/cmo-site-pages.service")
+  >()),
+  documentCmoSitePages: mocks.documentCmoSitePages,
+}));
+
 vi.mock("@/services/soko-bot-control-plane.service", () => ({
   sokoBotControlPlane: {
     resetForInPlaceRestart: mocks.resetForInPlaceRestart,
@@ -67,22 +83,22 @@ vi.mock("@/lib/db/prisma", () => ({
   default: {
     member: { findFirst: mocks.memberFindFirst },
     sokoBot: { findUnique: mocks.sokoBotFindUnique },
-    $transaction: vi.fn(async (run: (tx: unknown) => Promise<unknown>) =>
-      run({
-        $executeRaw: mocks.txExecuteRaw,
-        brandBrain: { deleteMany: mocks.txBrandBrainDeleteMany },
-        marketingStrategy: { deleteMany: mocks.txMarketingStrategyDeleteMany },
-        project: { update: mocks.txProjectUpdate },
-      }),
-    ),
+    sokoBotMemoryRevision: { findFirst: mocks.sokoBotMemoryRevisionFindFirst },
+    sokoBotTurn: { findFirst: mocks.sokoBotTurnFindFirst },
+    sokoBotToolCall: { findMany: mocks.sokoBotToolCallFindMany },
   },
 }));
 
 import {
+  CMO_ADMIN_RESTART_MEMORY_SOURCE,
   CmoConflictError,
   CmoNotFoundError,
 } from "@/services/cmo-cuso.service";
-import { restartCmoInPlace } from "@/services/cmo-hiring.service";
+import {
+  cmoLearningState,
+  cmoWork,
+  restartCmoInPlace,
+} from "@/services/cmo-hiring.service";
 
 function liveCuso() {
   return {
@@ -114,10 +130,31 @@ describe("restartCmoInPlace", () => {
     });
     mocks.memberFindFirst.mockResolvedValue({ userId: "admin-1" });
     mocks.cmoRunnerUserId.mockResolvedValue("owner-1");
-    mocks.resetForInPlaceRestart.mockResolvedValue({ canceledTurns: 1 });
+    mocks.resetForInPlaceRestart.mockImplementation(
+      async (
+        _sokoBotId: string,
+        _reason: string,
+        options?: { onLockedReset?: (tx: unknown) => Promise<unknown> },
+      ) => {
+        const resetResult = await options?.onLockedReset?.({
+          $executeRaw: mocks.txExecuteRaw,
+          brandBrain: { deleteMany: mocks.txBrandBrainDeleteMany },
+          marketingStrategy: {
+            deleteMany: mocks.txMarketingStrategyDeleteMany,
+          },
+          project: { update: mocks.txProjectUpdate },
+        });
+        return { canceledTurns: 1, resetResult };
+      },
+    );
     mocks.cancelUnpublishedSocialPosts.mockResolvedValue(4);
     mocks.sokoBotFindUnique.mockResolvedValue({ versionId: "cmo-v35" });
+    mocks.sokoBotMemoryRevisionFindFirst.mockResolvedValue(null);
+    mocks.sokoBotTurnFindFirst.mockResolvedValue(null);
+    mocks.sokoBotToolCallFindMany.mockResolvedValue([]);
     mocks.learnCmoBrandVisual.mockResolvedValue(undefined);
+    mocks.captureCmoHomepage.mockResolvedValue(undefined);
+    mocks.documentCmoSitePages.mockResolvedValue(undefined);
     mocks.startCmoTurn.mockResolvedValue({ turnId: "turn-fresh-1" });
   });
 
@@ -132,10 +169,11 @@ describe("restartCmoInPlace", () => {
     // Never archives the bot (so billing, credits, version, room, and connections stay intact).
     expect(mocks.archive).not.toHaveBeenCalled();
 
-    // Resets active turns, runtime session, and memory on the existing bot.
+    // Resets active turns, runtime session, and memory on the existing bot, running Project cleanup inside the lock.
     expect(mocks.resetForInPlaceRestart).toHaveBeenCalledExactlyOnceWith(
       BOT_ID,
       "CMO onboarding restarted in place by an administrator",
+      expect.objectContaining({ onLockedReset: expect.any(Function) }),
     );
 
     // Cancels only unpublished social posts (never touches PUBLISHED or PUBLISHING).
@@ -178,8 +216,13 @@ describe("restartCmoInPlace", () => {
       outcome: "success",
     });
 
-    // Kicks off fresh visual learning in background and fresh Brand Brain research (NOT resuming).
-    expect(mocks.waitUntil).toHaveBeenCalledOnce();
+    // Kicks off fresh visual learning, homepage capture, and Brand Brain research (NOT resuming).
+    expect(mocks.waitUntil).toHaveBeenCalledTimes(2);
+    await Promise.all(
+      mocks.waitUntil.mock.calls.map(
+        ([promise]) => promise as Promise<unknown>,
+      ),
+    );
     expect(mocks.learnCmoBrandVisual).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId: PROJECT_ID,
@@ -187,6 +230,14 @@ describe("restartCmoInPlace", () => {
         brandBrainConfirmedAt: null,
       }),
     );
+    expect(mocks.captureCmoHomepage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: PROJECT_ID,
+        brandBrain: null,
+        brandBrainConfirmedAt: null,
+      }),
+    );
+    expect(mocks.documentCmoSitePages).toHaveBeenCalledWith(BOT_ID);
     expect(mocks.startCmoTurn).toHaveBeenCalledWith(
       expect.objectContaining({
         sokoBotId: BOT_ID,
@@ -241,5 +292,47 @@ describe("restartCmoInPlace", () => {
 
     expect(result).toEqual({ restarted: true, turnId: null });
     expect(mocks.txBrandBrainDeleteMany).toHaveBeenCalledOnce();
+  });
+
+  it("ignores pre-restart COMPLETED turns in cmoLearningState and cmoWork when research failed to start after restart", async () => {
+    const restartedAt = new Date("2026-10-05T12:00:00Z");
+    const preRestartTurn = {
+      id: "turn-pre-restart",
+      status: "COMPLETED",
+      clientTurnId: `cmo:onboarding:${BOT_ID}`,
+      eveSessionId: "sess-old",
+      createdAt: new Date("2026-10-01T10:00:00Z"),
+    };
+    mocks.sokoBotMemoryRevisionFindFirst.mockResolvedValue({
+      createdAt: restartedAt,
+    });
+    mocks.sokoBotTurnFindFirst.mockImplementation(
+      async (args?: { where?: { createdAt?: { gte?: Date } } }) => {
+        if (
+          args?.where?.createdAt?.gte &&
+          preRestartTurn.createdAt < args.where.createdAt.gte
+        ) {
+          return null;
+        }
+        return preRestartTurn;
+      },
+    );
+
+    const freshCuso = {
+      sokoBotId: BOT_ID,
+      websiteUrl: "https://acme.io",
+      brandBrain: null,
+    };
+
+    expect(await cmoLearningState(freshCuso)).toBe("failed");
+    expect(await cmoWork(freshCuso)).toBeNull();
+    expect(mocks.sokoBotMemoryRevisionFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          sokoBotId: BOT_ID,
+          source: CMO_ADMIN_RESTART_MEMORY_SOURCE,
+        },
+      }),
+    );
   });
 });

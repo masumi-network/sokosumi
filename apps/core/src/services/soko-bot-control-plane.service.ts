@@ -215,6 +215,7 @@ import type {
 } from "@/lib/soko-bot/turn-start";
 import { ownerPrivateRoom } from "@/lib/soko-bot/x-inbox";
 import {
+  CMO_ADMIN_RESTART_MEMORY_SOURCE,
   LIVE_CUSO_WHERE,
   ONBOARDING_TURN_PREFIX,
   requireNotCuso,
@@ -7048,97 +7049,19 @@ export class SokoBotControlPlane {
    * Cancels all active turns, resets the runtime session, and clears memory for
    * a live Soko Bot without archiving it or touching its version, room,
    * schedules, billing, or connections. Used by CMO admin in-place restart.
+   *
+   * Fences the bot in `PAUSED` before cancelling turns or calling the runtime
+   * so neither `settleTurn` nor a concurrent `startTurn` can interleave before
+   * `onLockedReset` and the memory reset commit under `FOR UPDATE`.
    */
-  async resetForInPlaceRestart(
+  async resetForInPlaceRestart<T = void>(
     sokoBotId: string,
     reason: string,
-  ): Promise<{ canceledTurns: number }> {
-    const activeTurns = await prisma.sokoBotTurn.findMany({
-      where: {
-        sokoBotId,
-        status: { in: [...ACTIVE_TURN_STATUSES] },
-      },
-      orderBy: { createdAt: "asc" },
-      select: {
-        id: true,
-        requestedByUserId: true,
-        sokoBotId: true,
-        workspaceId: true,
-        eveSessionId: true,
-        eveTurnId: true,
-      },
-    });
-
-    let canceledTurns = 0;
-    for (const turn of activeTurns) {
-      if (turn.eveSessionId && turn.eveTurnId) {
-        try {
-          await this.deliverRuntimeCancellation(turn);
-        } catch (error) {
-          recordCoreWarning(
-            TURN_LOG,
-            {
-              message:
-                "Could not cancel a restarted Soko Bot's running turn at the runtime",
-              why: "The runtime refused the cancel",
-              fix: "The turn is still settled as cancelled and its session is cleared so the restart proceeds cleanly.",
-            },
-            {
-              sokoBot: { id: turn.sokoBotId },
-              turn: { id: turn.id },
-              failure: messageSafeErrorFields(error),
-            },
-          );
-        }
-      }
-      const settled = await this.settleTurn({
-        turnId: turn.id,
-        status: "CANCELLED",
-        errorKind: "admin_restart",
-        errorDetail: reason,
-        clearSession: true,
-      });
-      if (settled) canceledTurns += 1;
-    }
-
-    const currentBot = await prisma.sokoBot.findUnique({
-      where: { id: sokoBotId },
-      select: {
-        id: true,
-        eveSessionId: true,
-        archivedAt: true,
-        deletedAt: true,
-      },
-    });
-    if (!currentBot || currentBot.archivedAt || currentBot.deletedAt) {
-      throw new SokoBotNotFoundError("Soko Bot not found");
-    }
-    if (currentBot.eveSessionId) {
-      try {
-        await this.runtime.resetSession({
-          sessionId: currentBot.eveSessionId,
-          reason,
-        });
-      } catch (error) {
-        recordCoreWarning(
-          TURN_LOG,
-          {
-            message:
-              "Could not reset a restarted Soko Bot's session at the runtime",
-            why: "The runtime refused the session reset",
-            fix: "Core still clears eveSessionId so the next turn starts a fresh runtime session.",
-          },
-          {
-            sokoBot: { id: sokoBotId },
-            failure: messageSafeErrorFields(error),
-          },
-        );
-      }
-    }
-
-    const markdown = renderSokoBotMemory(createEmptySokoBotMemory());
-    const hash = memoryHash(markdown);
-    await serializableTransaction(async (tx) => {
+    options?: {
+      onLockedReset?: (tx: Prisma.TransactionClient) => Promise<T>;
+    },
+  ): Promise<{ canceledTurns: number; resetResult: T }> {
+    const fenced = await serializableTransaction(async (tx) => {
       await tx.$queryRaw`
         SELECT "id"
         FROM ${sharedTable("soko_bot")}
@@ -7147,32 +7070,171 @@ export class SokoBotControlPlane {
       `;
       const current = await tx.sokoBot.findUnique({
         where: { id: sokoBotId },
+        select: {
+          id: true,
+          status: true,
+          adminPausedAt: true,
+          eveSessionId: true,
+          archivedAt: true,
+          deletedAt: true,
+        },
       });
       if (!current || current.archivedAt || current.deletedAt) {
         throw new SokoBotNotFoundError("Soko Bot not found");
       }
-      const version = current.memoryVersion + 1;
-      await tx.sokoBotMemoryRevision.create({
-        data: {
-          sokoBotId: current.id,
-          version,
-          hash,
-          markdown,
-          source: "admin_reset",
-        },
-      });
-      await tx.sokoBot.update({
-        where: { id: current.id },
-        data: {
-          status: "IDLE",
-          eveSessionId: null,
-          memoryVersion: version,
-          memoryHash: hash,
-        },
-      });
+      const needsFence = current.status !== "PAUSED";
+      if (needsFence) {
+        await tx.sokoBot.update({
+          where: { id: current.id },
+          data: { status: "PAUSED" },
+        });
+      }
+      return {
+        eveSessionId: current.eveSessionId,
+        fencedToPaused: needsFence && current.adminPausedAt === null,
+      };
     }, "Soko Bot in-place restart collided with active work");
 
-    return { canceledTurns };
+    try {
+      const activeTurns = await prisma.sokoBotTurn.findMany({
+        where: {
+          sokoBotId,
+          status: { in: [...ACTIVE_TURN_STATUSES] },
+        },
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          requestedByUserId: true,
+          sokoBotId: true,
+          workspaceId: true,
+          eveSessionId: true,
+          eveTurnId: true,
+        },
+      });
+
+      let canceledTurns = 0;
+      for (const turn of activeTurns) {
+        if (turn.eveSessionId && turn.eveTurnId) {
+          try {
+            await this.deliverRuntimeCancellation(turn);
+          } catch (error) {
+            recordCoreWarning(
+              TURN_LOG,
+              {
+                message:
+                  "Could not cancel a restarted Soko Bot's running turn at the runtime",
+                why: "The runtime refused the cancel",
+                fix: "The turn is still settled as cancelled and its session is cleared so the restart proceeds cleanly.",
+              },
+              {
+                sokoBot: { id: turn.sokoBotId },
+                turn: { id: turn.id },
+                failure: messageSafeErrorFields(error),
+              },
+            );
+          }
+        }
+        const settled = await this.settleTurn({
+          turnId: turn.id,
+          status: "CANCELLED",
+          errorKind: "admin_restart",
+          errorDetail: reason,
+          clearSession: true,
+        });
+        if (settled) canceledTurns += 1;
+      }
+
+      if (fenced.eveSessionId) {
+        try {
+          await this.runtime.resetSession({
+            sessionId: fenced.eveSessionId,
+            reason,
+          });
+        } catch (error) {
+          recordCoreWarning(
+            TURN_LOG,
+            {
+              message:
+                "Could not reset a restarted Soko Bot's session at the runtime",
+              why: "The runtime refused the session reset",
+              fix: "Core still clears eveSessionId so the next turn starts a fresh runtime session.",
+            },
+            {
+              sokoBot: { id: sokoBotId },
+              failure: messageSafeErrorFields(error),
+            },
+          );
+        }
+      }
+
+      const markdown = renderSokoBotMemory(createEmptySokoBotMemory());
+      const hash = memoryHash(markdown);
+      const resetResult = await serializableTransaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT "id"
+          FROM ${sharedTable("soko_bot")}
+          WHERE "id" = ${sokoBotId}::uuid
+          FOR UPDATE
+        `;
+        const current = await tx.sokoBot.findUnique({
+          where: { id: sokoBotId },
+        });
+        if (!current || current.archivedAt || current.deletedAt) {
+          throw new SokoBotNotFoundError("Soko Bot not found");
+        }
+        const remainingActive = await tx.sokoBotTurn.findFirst({
+          where: {
+            sokoBotId: current.id,
+            status: { in: [...ACTIVE_TURN_STATUSES] },
+          },
+          select: { id: true },
+        });
+        if (remainingActive) {
+          throw new SokoBotBusyError(
+            "Soko Bot has active work that could not be cleared for restart",
+          );
+        }
+        const callbackResult = (await options?.onLockedReset?.(tx)) as T;
+        const version = current.memoryVersion + 1;
+        await tx.sokoBotMemoryRevision.create({
+          data: {
+            sokoBotId: current.id,
+            version,
+            hash,
+            markdown,
+            source: CMO_ADMIN_RESTART_MEMORY_SOURCE,
+          },
+        });
+        await tx.sokoBot.update({
+          where: { id: current.id },
+          data: {
+            status: current.adminPausedAt ? "PAUSED" : "IDLE",
+            eveSessionId: null,
+            memoryVersion: version,
+            memoryHash: hash,
+          },
+        });
+        return callbackResult;
+      }, "Soko Bot in-place restart collided with active work");
+
+      return { canceledTurns, resetResult };
+    } catch (error) {
+      if (fenced.fencedToPaused) {
+        await prisma.sokoBot
+          .updateMany({
+            where: {
+              id: sokoBotId,
+              status: "PAUSED",
+              adminPausedAt: null,
+              archivedAt: null,
+              deletedAt: null,
+            },
+            data: { status: "IDLE" },
+          })
+          .catch(() => undefined);
+      }
+      throw error;
+    }
   }
 }
 

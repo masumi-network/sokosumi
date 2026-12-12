@@ -357,7 +357,9 @@ export function OnboardingFlow({
             onUpdate={async () => settle(await actions.applyPlanAnswers())}
             onApprove={async () => {
               const next = await actions.approveStrategy();
-              if (next.onboardingStep === "done") {
+              // Already subscribed and connected (for example after an admin
+              // in-place restart): skip Subscribe and Launch straight to Today.
+              if (next.onboardingStep === "done" && next.channels.length > 0) {
                 window.location.assign(cusoPath("today", next.projectId));
                 return;
               }

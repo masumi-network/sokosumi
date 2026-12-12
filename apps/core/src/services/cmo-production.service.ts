@@ -60,6 +60,7 @@ import {
   type Cuso,
   cmoRunnerUserId,
   findCusoForBot,
+  lastCmoAdminRestartAt,
   listCmoChannels,
   listCusosWithApprovedStrategy,
 } from "@/services/cmo-cuso.service";
@@ -1013,10 +1014,17 @@ function approvalRunPrefix(sokoBotId: string, approvedAt: Date): string {
 export async function cmoHiredAt(
   sokoBotId: string,
   approvedAt: Date | null,
+  since?: Date | null,
 ): Promise<Date | null> {
+  const restartAt =
+    since === undefined ? await lastCmoAdminRestartAt(sokoBotId) : since;
   const prefix = `${CMO_PRODUCTION_TURN_PREFIX}${sokoBotId}:`;
   const first = await prisma.sokoBotTurn.findFirst({
-    where: { sokoBotId, clientTurnId: { startsWith: prefix } },
+    where: {
+      sokoBotId,
+      clientTurnId: { startsWith: prefix },
+      ...(restartAt ? { createdAt: { gte: restartAt } } : {}),
+    },
     orderBy: { createdAt: "asc" },
     select: { clientTurnId: true },
   });

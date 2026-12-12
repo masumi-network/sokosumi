@@ -26,6 +26,7 @@ export const projectFindUnique = vi.fn();
 export const projectFindFirst = vi.fn();
 export const projectUpdate = vi.fn();
 export const turnFindFirst = vi.fn();
+export const memoryRevisionFindFirst = vi.fn();
 /** Recent turns for the finish resume; none unless a test seeds them. */
 export const turnFindMany = vi.fn(async (): Promise<unknown[]> => []);
 /** The turn a save runs in; null unless a test gives its message. */
@@ -307,6 +308,7 @@ const client = {
     update: subscriptionUpdate,
   },
   workspace: { findUnique: workspaceFindUnique },
+  sokoBotMemoryRevision: { findFirst: memoryRevisionFindFirst },
   sokoBotTurn: {
     findFirst: turnFindFirst,
     findUnique: turnFindUnique,
@@ -439,6 +441,7 @@ export function resetCmoServiceMocks(): void {
   }
   envOverrides.CMO_HIRE_ALLOWLIST = ["lena@harborbikes.com"];
   expireTurn.mockResolvedValue(true);
+  memoryRevisionFindFirst.mockResolvedValue(null);
   polarSubscriptionFindFirst.mockResolvedValue(null);
   creditBucketFindFirst.mockResolvedValue(null);
   creditBucketFindMany.mockResolvedValue([]);
