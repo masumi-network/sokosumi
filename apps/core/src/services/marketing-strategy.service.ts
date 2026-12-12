@@ -2334,6 +2334,7 @@ export async function listMarketingStrategyPosts(
       firstComment: true,
       project: { select: { websiteUrl: true } },
       threadParts: { orderBy: { position: "asc" }, select: { text: true } },
+      socialConnectionId: true,
       firstCommentStatus: true,
       publishedUrl: true,
       media: true,
@@ -2383,6 +2384,17 @@ export async function listMarketingStrategyPosts(
         id: post.id,
         socialPostId: post.id,
         ...(trackedLinks.length ? { trackedLinks } : {}),
+        ...(post.scheduledAt &&
+        post.socialConnectionId &&
+        (post.status === "NEEDS_APPROVAL" || post.status === "SCHEDULED")
+          ? {
+              delivery: {
+                status: post.status,
+                scheduledAt: post.scheduledAt.toISOString(),
+                connectionId: post.socialConnectionId,
+              },
+            }
+          : {}),
         ...(videoOf ? { videoOf } : {}),
         channel: post.provider,
         title,

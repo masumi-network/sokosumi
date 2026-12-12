@@ -389,6 +389,7 @@ export async function Home({ searchParams, view }: HomeProps) {
           applyPlanAnswers: applyPlanAnswers.bind(null, projectId),
           skipBrandQuestions: skipBrandQuestions.bind(null, projectId),
           finishAccounts: finishAccounts.bind(null, projectId),
+          setChannelMode: setChannelMode.bind(null, projectId),
           connectChannel: connectSetupChannel.bind(null, projectId),
           connectMeasurement: connectMeasurement.bind(null, projectId),
           connectAds: connectAds.bind(null, projectId),

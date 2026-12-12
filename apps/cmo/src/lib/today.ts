@@ -234,6 +234,53 @@ export function dayIn(timeZone: string, now: Date = new Date()): string {
   }
 }
 
+/** Tomorrow is a calendar day in the Project's zone, even across a clock change. */
+export function tomorrowPosts(
+  overview: CmoOverview,
+  now: Date,
+  entries = monthEntries(overview, now),
+) {
+  if (!overview.subscriptionActive) return [];
+  const next = new Date(dayIn(overview.timeZone, now) + "T00:00:00Z");
+  next.setUTCDate(next.getUTCDate() + 1);
+  const tomorrow = next.toISOString().slice(0, 10);
+  return entries
+    .flatMap((entry) => {
+      const delivery = entry.delivery;
+      if (
+        !delivery ||
+        entry.notSent ||
+        !entry.socialPostId ||
+        entry.channel.toLowerCase() === "tiktok" ||
+        (delivery.status === "SCHEDULED"
+          ? entry.status !== "scheduled"
+          : entry.status !== "draft") ||
+        !overview.channels.some(
+          (channel) =>
+            channel.id === delivery.connectionId &&
+            channel.status.toUpperCase() === "ACTIVE" &&
+            channel.provider.toLowerCase() === entry.channel.toLowerCase(),
+        )
+      )
+        return [];
+      const at = new Date(delivery.scheduledAt);
+      if (
+        !Number.isFinite(at.getTime()) ||
+        dayIn(overview.timeZone, at) !== tomorrow
+      )
+        return [];
+      return [
+        {
+          entry,
+          at,
+          postId: entry.socialPostId,
+          waiting: delivery.status === "NEEDS_APPROVAL",
+        },
+      ];
+    })
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
 /** The Monday-first week holding `day`. */
 export function weekOf(day: string): string[] {
   const date = new Date(`${day}T00:00:00Z`);

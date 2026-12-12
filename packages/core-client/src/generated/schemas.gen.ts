@@ -74969,6 +74969,30 @@ export const CmoPlanSchema = {
                             ]
                         }
                     },
+                    delivery: {
+                        type: 'object',
+                        properties: {
+                            status: {
+                                type: 'string',
+                                enum: [
+                                    'SCHEDULED',
+                                    'NEEDS_APPROVAL'
+                                ]
+                            },
+                            scheduledAt: {
+                                type: 'string',
+                                format: 'date-time'
+                            },
+                            connectionId: {
+                                type: 'string'
+                            }
+                        },
+                        required: [
+                            'status',
+                            'scheduledAt',
+                            'connectionId'
+                        ]
+                    },
                     firstCommentStatus: {
                         type: 'string',
                         enum: [
@@ -76921,6 +76945,24 @@ export const CmoOverviewSchema = {
                     default: null
                 }
             }
+        },
+        channelReviews: {
+            type: 'object',
+            additionalProperties: {
+                anyOf: [
+                    {
+                        type: 'string',
+                        enum: [
+                            'always'
+                        ]
+                    },
+                    {
+                        type: 'string',
+                        format: 'date-time'
+                    }
+                ]
+            },
+            description: 'Per network, review every strategy post or posts scheduled before this instant. Absent means auto-publish.'
         },
         upgrade: {
             anyOf: [
@@ -82225,9 +82267,12 @@ export const CmoChannelModeRequestSchema = {
             enum: [
                 'manual',
                 'dismissed',
-                'parked'
+                'parked',
+                'review',
+                'review-week',
+                'auto'
             ],
-            description: 'manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders.'
+            description: 'manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders. Owners and admins can require review always (review), for posts due within seven days (review-week), or auto-publish new posts (auto).'
         }
     },
     required: [
@@ -82363,6 +82408,24 @@ export const CmoOverviewShellSchema = {
                     default: null
                 }
             }
+        },
+        channelReviews: {
+            type: 'object',
+            additionalProperties: {
+                anyOf: [
+                    {
+                        type: 'string',
+                        enum: [
+                            'always'
+                        ]
+                    },
+                    {
+                        type: 'string',
+                        format: 'date-time'
+                    }
+                ]
+            },
+            description: 'Per network, review every strategy post or posts scheduled before this instant. Absent means auto-publish.'
         },
         upgrade: {
             anyOf: [

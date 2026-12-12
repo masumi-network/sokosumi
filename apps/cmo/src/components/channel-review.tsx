@@ -1,0 +1,59 @@
+import type { CmoChannelModeRequest, CmoOverview } from "@sokosumi/core-client";
+import { channelLabel } from "../lib/calendar";
+
+export type SetChannelMode = (
+  channel: string,
+  mode: CmoChannelModeRequest["mode"],
+) => Promise<{ overview: CmoOverview | null; error: string | null }>;
+
+export function ChannelReview({
+  provider,
+  overview,
+  busy,
+  save,
+}: {
+  provider: string;
+  overview: CmoOverview;
+  busy: boolean;
+  save?: (mode: "review" | "review-week" | "auto") => void;
+}) {
+  const rule = overview.channelReviews?.[provider];
+  const week =
+    rule && rule !== "always" && new Date(rule).getTime() > Date.now();
+  const mode = rule === "always" ? "review" : week ? "review-week" : "auto";
+  if (provider === "tiktok")
+    return <span className="note">Confirm each video</span>;
+  return (
+    <div>
+      <select
+        className="video-setting-select"
+        aria-label={`Posting on ${channelLabel(provider)}`}
+        disabled={!save || !overview.viewerCanApprove || busy}
+        value={mode}
+        onChange={(event) => {
+          const value = event.currentTarget.value;
+          if (value === "auto" || value === "review" || value === "review-week")
+            save?.(value);
+        }}
+      >
+        <option value="review">Review every post</option>
+        <option value="review-week">Review for 7 days</option>
+        <option value="auto">Auto-publish</option>
+      </select>
+      {week ? (
+        <p className="note muted">
+          Auto-publish resumes{" "}
+          {new Date(rule).toLocaleString("en-US", {
+            timeZone: overview.timeZone,
+            month: "short",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+            timeZoneName: "short",
+          })}
+          .
+        </p>
+      ) : null}
+    </div>
+  );
+}

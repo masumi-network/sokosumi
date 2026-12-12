@@ -61,11 +61,13 @@ const STATUS: Record<Entry["status"], string> = {
  */
 export function PieceState({
   status,
+  needsApproval,
   waitsFor = null,
   notSent,
   why = false,
 }: {
   status: Entry["status"];
+  needsApproval?: boolean;
   waitsFor?: string | null;
   /** Why it did not go out, when it failed or missed its time. */
   notSent?: string;
@@ -106,7 +108,7 @@ export function PieceState({
       ) : status === "draft" ? (
         <PenLine size={13} aria-hidden="true" />
       ) : null}
-      {STATUS[status]}
+      {needsApproval ? "Needs approval" : STATUS[status]}
     </span>
   );
 }
@@ -267,7 +269,9 @@ export function CalendarPage({
     overview.drafts.length > 0 ? (
       <section className="cal-week" aria-labelledby="cal-waiting">
         <h2 className="cal-week-head" id="cal-waiting">
-          Waiting for you
+          {overview.viewerCanApprove
+            ? "Waiting for you"
+            : "Waiting for approval"}
           <span className="note num">
             {overview.drafts.length === 1
               ? "1 post"
@@ -276,7 +280,13 @@ export function CalendarPage({
         </h2>
         <div className="cal-waiting">
           {overview.drafts.map((draft) => (
-            <DraftPost key={draft.id} draft={draft} actions={drafts} />
+            <DraftPost
+              key={draft.id}
+              draft={draft}
+              actions={drafts}
+              canApprove={overview.viewerCanApprove}
+              timeZone={overview.timeZone}
+            />
           ))}
         </div>
       </section>
@@ -373,6 +383,7 @@ export function CalendarPage({
       <div className="card cal-head">
         {publishing ? (
           <PublishingStatus
+            canApprove={overview.viewerCanApprove}
             status={publishing}
             connect={onConnect}
             openDraft={(id) => {
@@ -575,6 +586,7 @@ export function CalendarPage({
               openParked || openUpcoming ? undefined : (
                 <PieceState
                   status={open.status}
+                  needsApproval={open.delivery?.status === "NEEDS_APPROVAL"}
                   waitsFor={waitsForNetwork(open, connected)}
                   notSent={open.notSent}
                   why
@@ -927,6 +939,7 @@ function PieceCard({
         ) : (
           <PieceState
             status={entry.status}
+            needsApproval={entry.delivery?.status === "NEEDS_APPROVAL"}
             waitsFor={waitsFor}
             notSent={entry.notSent}
           />

@@ -109,6 +109,8 @@ describe("CheckoutStep", () => {
     await render();
     expect(button("Monthly").getAttribute("aria-pressed")).toBe("true");
     expect(button("Start Growth for $500 a month")).toBeTruthy();
+    expect(text()).toContain("manual drafts on any network");
+    expect(text()).toContain("Nothing posts until you connect an account.");
     await press("Yearly");
     expect(button("Yearly").getAttribute("aria-pressed")).toBe("true");
     expect(button("Start Growth for $5,000 a year")).toBeTruthy();

@@ -70,6 +70,7 @@ function mapShellFields(overview: CmoOverview | CmoOverviewShell) {
     projectLogo: overview.projectLogo,
     presenterSet: overview.presenterSet,
     videoSettings: overview.videoSettings,
+    channelReviews: overview.channelReviews,
     upgrade: overview.upgrade,
     onboardingStep: overview.onboardingStep,
     routines: overview.routines,

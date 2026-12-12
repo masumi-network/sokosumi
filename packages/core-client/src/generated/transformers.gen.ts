@@ -6272,8 +6272,19 @@ export const postShareRoomsByTokenQuestionsResponseTransformer = async (data: an
     return data;
 };
 
+const cmoPlanSchemaResponseTransformer = (data: any) => {
+    data.calendar = data.calendar.map((item: any) => {
+        if (item.delivery) {
+            item.delivery.scheduledAt = new Date(item.delivery.scheduledAt);
+        }
+        return item;
+    });
+    return data;
+};
+
 const sharedCmoStrategySchemaResponseTransformer = (data: any) => {
     data.createdAt = new Date(data.createdAt);
+    data.strategy = cmoPlanSchemaResponseTransformer(data.strategy);
     return data;
 };
 
@@ -6353,6 +6364,12 @@ const cmoOverviewSchemaResponseTransformer = (data: any) => {
     }
     if (data.brandBrainConfirmedAt) {
         data.brandBrainConfirmedAt = new Date(data.brandBrainConfirmedAt);
+    }
+    if (data.strategy) {
+        data.strategy = cmoPlanSchemaResponseTransformer(data.strategy);
+    }
+    if (data.approvedStrategy) {
+        data.approvedStrategy = cmoPlanSchemaResponseTransformer(data.approvedStrategy);
     }
     if (data.strategyVersion) {
         data.strategyVersion = marketingStrategyVersionSchemaResponseTransformer(data.strategyVersion);
@@ -6532,6 +6549,12 @@ export const getCmoOverviewShellForProjectResponseTransformer = async (data: any
 };
 
 const cmoCalendarSchemaResponseTransformer = (data: any) => {
+    if (data.strategy) {
+        data.strategy = cmoPlanSchemaResponseTransformer(data.strategy);
+    }
+    if (data.approvedStrategy) {
+        data.approvedStrategy = cmoPlanSchemaResponseTransformer(data.approvedStrategy);
+    }
     if (data.strategyVersion) {
         data.strategyVersion = marketingStrategyVersionSchemaResponseTransformer(data.strategyVersion);
     }
