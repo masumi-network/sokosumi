@@ -1,17 +1,19 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { ZernioApiError, zernioRequest } from "@/clients/zernio.client";
+import {
+  waitForZernioJob,
+  ZernioApiError,
+  zernioRequest,
+} from "@/clients/zernio.client";
 import { conflict } from "@/helpers/error";
 
 const objectId = z.string().regex(/^[0-9a-f]{24}$/i);
-const profile = z.object({ _id: objectId });
 const account = z.object({
-  _id: objectId,
+  id: objectId,
   platform: z.string(),
-  profileId: z.union([objectId, profile.transform((value) => value._id)]),
-  isActive: z.boolean(),
-  needsReconnection: z.boolean().optional(),
-  platformUserId: z.string().min(1).optional(),
+  profileId: objectId,
+  status: z.enum(["connected", "disconnected", "parked"]),
+  platformUserId: z.string().min(1),
   username: z.string().nullish(),
   displayName: z.string().nullish(),
   profilePicture: z.string().nullish(),
@@ -38,7 +40,7 @@ export async function createZernioIntent(
     body: { name: `Sokosumi ${network} ${attempt}` },
     idempotencyKey: attempt,
   });
-  const profileId = z.object({ profile }).parse(result).profile._id;
+  const profileId = z.object({ id: objectId }).parse(result).id;
   const proof = randomBytes(32).toString("base64url");
   const connectionId = `zernio:${profileId}`;
   const parsedReturn = new URL(returnTo);
@@ -57,10 +59,6 @@ export async function createZernioIntent(
       if (value) callback.searchParams.set(name, value);
     }
   }
-  // Keeps LinkedIn's token and Page list out of the address it returns to.
-  if (network === "LinkedIn") {
-    callback.searchParams.set("pendingDataOnly", "true");
-  }
   callback.searchParams.set("connection", connectionId);
   callback.searchParams.set("proof", proof);
   return {
@@ -76,16 +74,18 @@ export async function getZernioAuthUrl(
   profileId: string,
   callback: URL,
 ) {
-  const params = new URLSearchParams({
-    profileId,
-    redirect_url: callback.href,
-    // LinkedIn comes back with the Pages to pick from instead of Zernio's picker.
-    ...(platform === "linkedin" && {
-      headless: "true",
-      scopes: "posting,analytics,comments",
-    }),
+  const result = await zernioRequest("/connections", {
+    method: "POST",
+    body: {
+      platform,
+      profileId,
+      redirectUrl: callback.href,
+      // LinkedIn comes back awaiting a pick among the member and their Pages.
+      ...(platform === "linkedin" && {
+        scopes: ["posting", "analytics", "comments"],
+      }),
+    },
   });
-  const result = await zernioRequest(`/connect/${platform}?${params}`);
   return z.object({ authUrl: z.url({ protocol: /^https$/ }) }).parse(result)
     .authUrl;
 }
@@ -93,8 +93,8 @@ export async function getZernioAuthUrl(
 /** Every account on one of our profiles; each profile holds one connection. */
 async function zernioProfileAccounts(profileId: string, signal?: AbortSignal) {
   const params = new URLSearchParams({ profileId, includeOverLimit: "true" });
-  const { accounts } = z
-    .object({ accounts: z.array(account) })
+  const { data: accounts } = z
+    .object({ data: z.array(account) })
     .parse(await zernioRequest(`/accounts?${params}`, { signal }));
   if (
     accounts.length > 1 ||
@@ -114,18 +114,13 @@ export async function getZernioProfileIdentity(
   platform: "tiktok" | "linkedin",
 ) {
   const [entry] = await zernioProfileAccounts(profileId);
-  if (
-    entry?.platform !== platform ||
-    !entry.isActive ||
-    entry.needsReconnection ||
-    !entry.platformUserId
-  ) {
+  if (entry?.platform !== platform || entry.status !== "connected") {
     throw conflict(
       `${platform === "tiktok" ? "TikTok" : "LinkedIn"} connection is not active`,
     );
   }
   return {
-    connectedAccountId: `zernio:${entry._id}`,
+    connectedAccountId: `zernio:${entry.id}`,
     identity: {
       id: entry.platformUserId,
       handle: entry.username ?? null,
@@ -136,12 +131,21 @@ export async function getZernioProfileIdentity(
   };
 }
 
+/** v2 deletes in a job; the profile delete is refused until its accounts are gone. */
 async function deleteZernioResource(path: string, signal?: AbortSignal) {
+  let job: unknown;
   try {
-    await zernioRequest(path, { method: "DELETE", signal });
+    job = await zernioRequest(path, {
+      method: "DELETE",
+      // A fresh key: a fixed one would replay a failed job on every retry.
+      idempotencyKey: randomUUID(),
+      signal,
+    });
   } catch (error) {
-    if (!(error instanceof ZernioApiError && error.status === 404)) throw error;
+    if (error instanceof ZernioApiError && error.status === 404) return;
+    throw error;
   }
+  await waitForZernioJob(job, signal);
 }
 
 /** Zernio requires active accounts to be disconnected before deleting their profile. */
@@ -158,7 +162,7 @@ export async function deleteZernioProfile(
   } else {
     const entries = await zernioProfileAccounts(profileId, signal);
     for (const entry of entries) {
-      await deleteZernioResource(`/accounts/${entry._id}`, signal);
+      await deleteZernioResource(`/accounts/${entry.id}`, signal);
     }
   }
   await deleteZernioResource(`/profiles/${objectId.parse(profileId)}`, signal);

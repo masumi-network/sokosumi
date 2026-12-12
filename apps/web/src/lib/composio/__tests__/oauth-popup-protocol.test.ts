@@ -529,7 +529,7 @@ describe("Zernio TikTok popup", () => {
 
 describe("Zernio LinkedIn popup", () => {
   const waiting =
-    "profileId=p1&platform=linkedin&step=select_organization&pendingDataToken=pending&connect_token=connect&connection=zernio:p1&proof=secret";
+    "connection=zernio:p1&proof=secret&connectionId=conn_1&connection_status=awaiting_selection";
   const kept =
     "connected=linkedin&profileId=p1&accountId=a1&connection=zernio:p1&proof=secret";
 
@@ -549,39 +549,43 @@ describe("Zernio LinkedIn popup", () => {
     return postMessage.mock.calls[0]?.[0];
   }
 
-  it("hands a sign-in that waits for its account to the page with Zernio's handles", () => {
+  it("hands a sign-in that waits for its account to the page with Zernio's connection", () => {
     expect(run(waiting)).toMatchObject({
       status: "success",
       connectionId: "zernio:p1",
       callbackProof: "secret",
-      pendingDataToken: "pending",
-      connectToken: "connect",
+      zernioConnectionId: "conn_1",
     });
   });
 
-  it("finishes a sign-in Zernio kept at once, with no handles", () => {
+  it("finishes a sign-in Zernio kept at once, with no connection to pick on", () => {
     expect(run(kept)).toMatchObject({
       status: "success",
       callbackProof: "secret",
-      pendingDataToken: undefined,
-      connectToken: undefined,
+      zernioConnectionId: undefined,
     });
   });
 
   it.each([
     [waiting + "&error=oauth_denied", "a denied sign-in"],
-    [waiting.replace("connect_token=connect&", ""), "no connect token"],
+    [waiting.replace("connectionId=conn_1&", ""), "no Zernio connection"],
     [
-      waiting.replace("platform=linkedin", "platform=twitter"),
-      "another network",
+      waiting.replace(
+        "connection_status=awaiting_selection",
+        "connection_status=connected",
+      ),
+      "not waiting for a pick",
     ],
-    [waiting.replace("profileId=p1", "profileId=p2"), "another profile"],
+    [
+      waiting.replace("connection=zernio:p1", "connection=ca_1"),
+      "not a Zernio sign-in",
+    ],
+    [kept.replace("profileId=p1", "profileId=p2"), "another profile"],
   ])("refuses %s (%s)", (search) => {
     expect(run(search)).toMatchObject({
       status: "error",
       callbackProof: undefined,
-      pendingDataToken: undefined,
-      connectToken: undefined,
+      zernioConnectionId: undefined,
     });
   });
 });

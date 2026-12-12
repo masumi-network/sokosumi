@@ -586,8 +586,7 @@ describe("ProjectSocialAccounts", () => {
     ];
     const signIn = {
       callbackProof: "proof",
-      pendingDataToken: "pending",
-      connectToken: "connect",
+      zernioConnectionId: "conn_1",
     };
 
     async function signInToLinkedIn(user: ReturnType<typeof userEvent.setup>) {
@@ -1321,8 +1320,7 @@ describe("ProjectSocialAccounts", () => {
           projectId: PROJECT_ID,
           connectionId: "ca_known",
           callbackProof: undefined,
-          pendingDataToken: undefined,
-          connectToken: undefined,
+          zernioConnectionId: undefined,
           offerChoice: true,
         });
       });
@@ -1406,8 +1404,7 @@ describe("ProjectSocialAccounts", () => {
         projectId: PROJECT_ID,
         connectionId: "ca_known",
         callbackProof: undefined,
-        pendingDataToken: undefined,
-        connectToken: undefined,
+        zernioConnectionId: undefined,
         offerChoice: true,
       });
     });

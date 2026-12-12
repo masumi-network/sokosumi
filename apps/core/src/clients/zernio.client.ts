@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
 import { getEnv } from "@/config/env";
 import { integrationNotConfigured } from "@/helpers/error";
 import {
@@ -5,7 +7,7 @@ import {
   refuseEvalSocialAccountInPath,
 } from "@/lib/evals/eval-social-account";
 
-const API_BASE = "https://zernio.com/api/v1";
+const API_BASE = "https://api.zernio.com/v2";
 
 export function getZernioAccountId(connectedAccountId: string): string | null {
   return connectedAccountId.startsWith("zernio:")
@@ -14,8 +16,12 @@ export function getZernioAccountId(connectedAccountId: string): string | null {
 }
 
 export class ZernioApiError extends Error {
-  constructor(readonly status: number) {
-    super(`Zernio returned HTTP ${status}`);
+  constructor(
+    readonly status: number,
+    /** v2's `error.code`, such as `post_not_found` or `invalid_resource_state`. */
+    readonly code: string | null = null,
+  ) {
+    super(`Zernio returned HTTP ${status}${code ? ` (${code})` : ""}`);
     this.name = "ZernioApiError";
   }
 }
@@ -36,15 +42,25 @@ function zernioAccountIds(body: unknown): string[] {
   ].filter((id): id is string => typeof id === "string");
 }
 
+const errorEnvelope = z.object({ error: z.object({ code: z.string() }) });
+
+async function errorCodeOf(response: Response): Promise<string | null> {
+  try {
+    const parsed = errorEnvelope.safeParse(await response.json());
+    return parsed.success ? parsed.data.error.code : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function zernioRequest(
   path: string,
   options: {
     method?: "GET" | "POST" | "DELETE";
     body?: unknown;
     signal?: AbortSignal;
+    /** Required by v2 on every create and delete; reuse it on a retry. */
     idempotencyKey?: string;
-    /** Extra headers, such as the connect token of a sign-in in progress. */
-    headers?: Record<string, string>;
   } = {},
 ): Promise<unknown> {
   refuseEvalSocialAccountInPath("Zernio", path);
@@ -60,13 +76,47 @@ export async function zernioRequest(
       ...(options.idempotencyKey && {
         "Idempotency-Key": options.idempotencyKey,
       }),
-      ...options.headers,
     },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     signal: options.signal ?? AbortSignal.timeout(30_000),
   });
-  if (!response.ok) throw new ZernioApiError(response.status);
+  if (!response.ok)
+    throw new ZernioApiError(response.status, await errorCodeOf(response));
   if (response.status === 204) return null;
   const text = await response.text();
   return text ? JSON.parse(text) : null;
+}
+
+const job = z.object({
+  id: z.string().min(1),
+  status: z.enum(["queued", "running", "succeeded", "failed"]),
+});
+
+export class ZernioJobFailedError extends Error {
+  constructor(readonly jobId: string) {
+    super(`Zernio job ${jobId} failed`);
+    this.name = "ZernioJobFailedError";
+  }
+}
+
+/** Follows a 202 job answer until it ends; throws when it failed. */
+export async function waitForZernioJob(
+  answer: unknown,
+  signal?: AbortSignal,
+): Promise<void> {
+  let current = job.parse(answer);
+  for (
+    let polls = 0;
+    current.status === "queued" || current.status === "running";
+    polls++
+  ) {
+    if (polls === 60) throw new ZernioJobFailedError(current.id);
+    await delay(2_000, undefined, { signal });
+    current = job.parse(
+      await zernioRequest(`/jobs/${encodeURIComponent(current.id)}`, {
+        signal,
+      }),
+    );
+  }
+  if (current.status === "failed") throw new ZernioJobFailedError(current.id);
 }

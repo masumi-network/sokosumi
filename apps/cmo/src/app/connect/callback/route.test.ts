@@ -27,8 +27,7 @@ describe("connect callback", () => {
       connectionId: "ca_1",
       sessionUri: "s_1",
       callbackProof: null,
-      pendingDataToken: null,
-      connectToken: null,
+      zernioConnectionId: null,
     });
     expect(response.headers.get("location")).toBe(
       "http://localhost:3110/?step=connect&from=onboarding&project=project-2",
@@ -47,8 +46,7 @@ describe("connect callback", () => {
       connectionId: "zernio:0123456789abcdef01234567",
       sessionUri: null,
       callbackProof: "one-use",
-      pendingDataToken: null,
-      connectToken: null,
+      zernioConnectionId: null,
     });
     expect(response.headers.get("location")).toBe(
       "http://localhost:3110/?step=connect&from=app&project=project-2",
@@ -68,7 +66,7 @@ describe("connect callback", () => {
     const { GET: zernio } = await import("../../zernio/callback/route");
     const response = await zernio(
       new NextRequest(
-        "http://localhost:3110/zernio/callback?project=project-2&from=app&connection=zernio:p1&proof=one-use&pendingDataToken=pending&connect_token=connect&session_uri=s_1",
+        "http://localhost:3110/zernio/callback?project=project-2&from=app&connection=zernio:p1&proof=one-use&connectionId=conn_1&connection_status=awaiting_selection&session_uri=s_1",
       ),
     );
     expect(response.headers.get("location")).toBe(
@@ -81,8 +79,7 @@ describe("connect callback", () => {
         connectionId: "zernio:p1",
         sessionUri: null,
         callbackProof: "one-use",
-        pendingDataToken: "pending",
-        connectToken: "connect",
+        zernioConnectionId: "conn_1",
       },
     });
   });
