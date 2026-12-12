@@ -46,6 +46,8 @@ const basePlan = {
 };
 
 const state = vi.hoisted(() => ({
+  memberRole: "owner",
+  channelReviews: {} as Record<string, string>,
   queryDelayMs: 0,
   inFlight: 0,
   maxInFlight: 0,
@@ -126,6 +128,7 @@ function sqlText(first: unknown): string {
 }
 
 const mockPrisma = vi.hoisted(() => ({
+  $transaction: vi.fn(),
   $queryRaw: vi.fn(async (first: unknown) => {
     const sql = sqlText(first);
     // `findCusoOverviewForMember` runs before the bounded fan-out phase.
@@ -153,7 +156,8 @@ const mockPrisma = vi.hoisted(() => ({
           testCopyOfProjectId: null,
           organizationId: "org-1",
           organizationSlug: "acme",
-          memberRole: "owner",
+          memberRole: state.memberRole,
+          cmoChannelReviews: state.channelReviews,
           brandBrainBody: null,
           brandBrainUpdatedAt: null,
           brandBrainConfirmedAt: new Date("2026-01-02T09:00:00.000Z"),
@@ -472,6 +476,8 @@ function createApp() {
 describe("GET /v1/cmo/projects/:projectId overview route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    state.memberRole = "owner";
+    state.channelReviews = {};
     state.queryDelayMs = 0;
     state.inFlight = 0;
     state.maxInFlight = 0;
@@ -503,6 +509,71 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
   afterEach(() => {
     state.onStrategiesResolve = null;
   });
+
+  const posting = (mode: string, network = "LinkedIn") =>
+    createApp().request(`/projects/${PROJECT_ID}/channels/${network}/mode`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mode }),
+    });
+
+  it("checks membership and mandatory confirmation before changing publishing permissions", async () => {
+    state.memberRole = "member";
+    expect((await posting("auto")).status).toBe(403);
+    state.memberRole = "owner";
+    expect((await posting("auto", "tiktok")).status).toBe(400);
+    expect((await posting("review", "unknown")).status).toBe(400);
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it.each(["admin", "owner"])(
+    "lets an %s hold only matching scheduled posts and never bulk approves",
+    async (role) => {
+      state.memberRole = role;
+      state.channelReviews = { x: "always" };
+      const updateMany = vi.fn();
+      const tx = {
+        $queryRaw: async () => [{ id: PROJECT_ID }],
+        project: {
+          findFirst: async () => ({
+            id: PROJECT_ID,
+            cmoChannelReviews: state.channelReviews,
+          }),
+          update: async ({
+            data,
+          }: {
+            data: { cmoChannelReviews: Record<string, string> };
+          }) => {
+            state.channelReviews = data.cmoChannelReviews;
+          },
+        },
+        socialPost: { updateMany },
+      };
+      mockPrisma.$transaction.mockImplementation(async (run) => run(tx));
+      const now = Date.now();
+      const response = await posting("review-week");
+      expect(response.status).toBe(200);
+      const { data } = await response.json();
+      const until = new Date(data.channelReviews.linkedin);
+      expect(until.getTime()).toBeGreaterThanOrEqual(now + 7 * 86_400_000);
+      expect(until.getTime()).toBeLessThanOrEqual(Date.now() + 7 * 86_400_000);
+      expect(updateMany).toHaveBeenCalledWith({
+        where: {
+          projectId: PROJECT_ID,
+          marketingStrategyId: { not: null },
+          provider: { equals: "linkedin", mode: "insensitive" },
+          status: "SCHEDULED",
+          scheduledAt: { lt: until },
+        },
+        data: { status: "NEEDS_APPROVAL", revision: { increment: 1 } },
+      });
+      expect((await posting("review")).status).toBe(200);
+      expect(state.channelReviews).toEqual({ x: "always", linkedin: "always" });
+      expect((await posting("auto")).status).toBe(200);
+      expect(state.channelReviews).toEqual({ x: "always" });
+      expect(updateMany).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("returns populated overview including joined comments, post revisions, and billing", async () => {
     state.postRevision = 2;
@@ -598,6 +669,18 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
 
     expect(state.postsReadBeforeStrategyResolved).toBe(false);
     expect(data.postRevisions).toEqual({ [POST_ID]: 1 });
+  });
+
+  it("uses the hiring zone for both the preview and Calendar before any rhythm exists", async () => {
+    state.botSchedules = [];
+    state.projectSchedules = [];
+    const response = await createApp().request(`/projects/${PROJECT_ID}`);
+    const { data } = await response.json();
+    expect(data.timeZone).toBe("America/Los_Angeles");
+    expect(data.strategy.calendar[0]).toMatchObject({
+      date: "2026-01-07",
+      time: "17:00",
+    });
   });
 
   it("keeps project-wide timezone resolution when only a prior bot has a project rhythm", async () => {

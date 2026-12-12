@@ -161,6 +161,13 @@ export const cmoPlanSchema = marketingStrategyPlanSchema
   .extend({
     calendar: z.array(
       cmoCalendarEntrySchema.extend({
+        delivery: z
+          .object({
+            status: z.enum(["SCHEDULED", "NEEDS_APPROVAL"]),
+            scheduledAt: z.iso.datetime(),
+            connectionId: z.string(),
+          })
+          .optional(),
         firstComment: z
           .string()
           .optional()
@@ -319,9 +326,9 @@ export const cmoChannelParamsSchema = z.object({
 export const cmoChannelModeRequestSchema = z
   .object({
     mode: z
-      .enum(["manual", "dismissed", "parked"])
+      .enum(["manual", "dismissed", "parked", "review", "review-week", "auto"])
       .describe(
-        "manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders.",
+        "manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders. Owners and admins can require review always (review), for posts due within seven days (review-week), or auto-publish new posts (auto).",
       ),
   })
   .openapi("CmoChannelModeRequest");
@@ -1037,6 +1044,12 @@ export const cmoOverviewSchema = z
     presenterSet: z.boolean(),
     /** Owner defaults for talking and short videos (music, B-roll, presenter, voice). */
     videoSettings: cmoVideoSettingsSchema.optional(),
+    channelReviews: z
+      .record(z.string(), z.union([z.literal("always"), z.iso.datetime()]))
+      .optional()
+      .describe(
+        "Per network, review every strategy post or posts scheduled before this instant. Absent means auto-publish.",
+      ),
     upgrade: z
       .union([
         z.object({

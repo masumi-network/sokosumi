@@ -103,6 +103,11 @@ export function cmoDraftsWhere(projectId: string) {
     OR: [
       { marketingStrategyId: null },
       { provider: { in: [...CMO_OWNER_CONFIRMED_CHANNELS] } },
+      {
+        marketingStrategy: { approvedAt: { not: null } },
+        socialConnection: { status: "active" },
+        scheduledAt: { not: null },
+      },
     ],
   } satisfies Prisma.SocialPostWhereInput;
 }

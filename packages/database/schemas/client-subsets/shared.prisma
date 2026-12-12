@@ -2886,6 +2886,8 @@ model Project {
   /// Owner preferences for Cuso's talking and short videos:
   /// `{ music, broll, defaultPresenter, defaultVoice }`. Null uses defaults.
   cmoVideoSettings        Json?
+  /// Provider to "always" or an exclusive UTC deadline for manual review of strategy posts.
+  cmoChannelReviews       Json?
   /// The ad budget the owner set while Cuso was busy, as
   /// `{ monthly, currency, userId }`: Cuso plans it when his turn ends.
   cmoPendingAdBudget      Json?

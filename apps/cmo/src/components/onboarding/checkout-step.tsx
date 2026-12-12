@@ -331,7 +331,10 @@ export function CheckoutStep({
           className="ob-subscribe-cuso"
         />
         <h1 className="ob-h1">Your strategy is ready.</h1>
-        <p className="muted">Pick a plan and I start right away.</p>
+        <p className="muted">
+          You can make manual drafts on any network or review posts before they
+          go live. Nothing posts until you connect an account.
+        </p>
         <ul
           className="ob-networks-row"
           aria-label={`Posts on ${networks.map(channelLabel).join(", ")}`}

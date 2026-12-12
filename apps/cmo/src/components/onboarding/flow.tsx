@@ -384,6 +384,8 @@ export function OnboardingFlow({
           />
         ) : (
           <LaunchStep
+            setChannelMode={actions.setChannelMode}
+            onChange={setOverview}
             overview={overview}
             onConnect={actions.connectChannel}
             onConnectAds={actions.connectAds}

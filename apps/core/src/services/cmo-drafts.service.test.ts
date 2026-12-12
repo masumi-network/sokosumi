@@ -419,7 +419,15 @@ describe("listCmoDrafts", () => {
         where: {
           projectId: "project-1",
           status: "NEEDS_APPROVAL",
-          OR: [{ marketingStrategyId: null }, { provider: { in: ["tiktok"] } }],
+          OR: [
+            { marketingStrategyId: null },
+            { provider: { in: ["tiktok"] } },
+            {
+              marketingStrategy: { approvedAt: { not: null } },
+              socialConnection: { status: "active" },
+              scheduledAt: { not: null },
+            },
+          ],
         },
       }),
     );

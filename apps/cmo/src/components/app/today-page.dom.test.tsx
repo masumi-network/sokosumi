@@ -779,3 +779,76 @@ it.each([false, true])(
     );
   },
 );
+
+it("opens tomorrow's post or approves its exact revision in the Project's time zone", async () => {
+  const openEntry = vi.fn();
+  const approve = vi.fn(async () => null);
+  const entry = {
+    ...cmoStrategy.calendar[0]!,
+    id: "a",
+    socialPostId: "a",
+    draft: "A better first demo.\nThe rest",
+    date: "2026-11-10",
+    delivery: {
+      status: "NEEDS_APPROVAL" as const,
+      connectionId: "li",
+      scheduledAt: new Date("2026-11-09T23:30Z"),
+    },
+  };
+  const scheduled = {
+    ...entry,
+    id: "b",
+    socialPostId: "b",
+    status: "scheduled" as const,
+    draft: "A scheduled post",
+    delivery: {
+      ...entry.delivery,
+      status: "SCHEDULED" as const,
+      scheduledAt: new Date("2026-11-10T16:00Z"),
+    },
+  };
+  const overview = cmoOverview({
+    timeZone: "Europe/Berlin",
+    channels: [
+      {
+        provider: "LinkedIn",
+        status: "ACTIVE",
+        id: "li",
+        handle: null,
+        displayName: null,
+        personalProfile: true,
+      },
+    ],
+    approvedStrategy: { ...cmoStrategy, calendar: [scheduled, entry] },
+    postRevisions: { a: 7, b: 9 },
+    media: [
+      { kind: "image", entryId: "a", url: "https://example.com/demo.jpg" },
+    ],
+  });
+  await act(async () =>
+    root.render(
+      <TodayPage
+        overview={overview}
+        firstName="Pat"
+        open={() => {}}
+        openEntry={openEntry}
+        approve={approve}
+      />,
+    ),
+  );
+  const rows = container.querySelectorAll(".tomorrow-row");
+  expect(rows).toHaveLength(2);
+  const row = rows[0]!;
+  expect(row.textContent).toContain("LinkedIn");
+  expect(row.textContent).toContain("12:30 AM");
+  expect(row.textContent).toContain("A better first demo.");
+  expect(row.textContent).toContain("Needs approval");
+  expect(row.querySelector("img")?.src).toBe("https://example.com/demo.jpg");
+  expect(rows[1]?.textContent).toContain("Scheduled");
+  expect(rows[1]?.querySelectorAll("button")).toHaveLength(1);
+  const buttons = row.querySelectorAll("button");
+  await act(async () => buttons[0]!.click());
+  expect(openEntry).toHaveBeenCalledWith("a");
+  await act(async () => buttons[1]!.click());
+  expect(approve).toHaveBeenCalledWith("a", 7);
+});

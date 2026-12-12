@@ -45,6 +45,7 @@ import { monthMade, needsYou } from "../../lib/today";
 import type { TrendActions } from "../../lib/trends";
 import { cusoPath, type View, viewFromPath } from "../../lib/views";
 import { type AdActions, MetaAdControl, SearchAdControl } from "../ads";
+import type { SetChannelMode } from "../channel-review";
 import { ChunkBoundary } from "../chunk-boundary";
 import { CusoFace } from "../cuso";
 import { HowIGotHere, Working } from "../cuso-trace";
@@ -172,10 +173,7 @@ export interface CmoAppActions
   }>;
   pauseEntry: (id: string) => Promise<CmoOverview>;
   /** Sets how an unconnected social channel produces posts: manual, dismissed, or parked. */
-  setChannelMode?: (
-    channel: string,
-    mode: "manual" | "dismissed" | "parked",
-  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
+  setChannelMode?: SetChannelMode;
   /** Approve, decline or rewrite a post Cuso made outside the month. */
   approveDraft: (
     postId: string,
@@ -914,6 +912,7 @@ export function CmoApp({
                   ) : null}
                   {view === "today" ? (
                     <TodayPage
+                      approve={draftActions.approve}
                       overview={overview}
                       firstName={name.trim().split(/\s+/)[0] ?? ""}
                       open={go}
@@ -1155,6 +1154,7 @@ export function CmoApp({
                     />
                   ) : (
                     <SettingsPage
+                      setChannelMode={actions.setChannelMode}
                       overview={overview}
                       compose={compose}
                       name={name}

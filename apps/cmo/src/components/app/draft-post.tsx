@@ -250,7 +250,9 @@ function TikTokConfirm({
 export function DraftPost({
   draft,
   actions,
+  timeZone,
 }: {
+  timeZone?: string;
   draft: Draft;
   actions: DraftActions;
 }) {
@@ -401,7 +403,22 @@ export function DraftPost({
               {planned ? (
                 <>
                   Once you approve, it goes out on {network}{" "}
-                  <LocalStamp at={planned} />.
+                  {timeZone ? (
+                    <time dateTime={planned}>
+                      {new Date(planned).toLocaleString("en-US", {
+                        timeZone,
+                        weekday: "short",
+                        day: "numeric",
+                        month: "short",
+                        hour: "numeric",
+                        minute: "2-digit",
+                        timeZoneName: "short",
+                      })}
+                    </time>
+                  ) : (
+                    <LocalStamp at={planned} />
+                  )}
+                  .
                 </>
               ) : (
                 `It goes out on ${network} two minutes after you approve.`

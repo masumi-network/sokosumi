@@ -1,5 +1,22 @@
 # CMO outcomes loop
 
+## Cycle 4 · 12 December 2026
+
+**A founder wanted to try drafts before trusting Cuso with a personal LinkedIn profile.** Checkout now explains the manual option. At Launch, owners can require review before connecting. Settings lets them change one network without touching the rest. The seven-day option holds posts due before the cutoff. Waiting posts stay on hold until someone approves them.
+
+### Signed-in browser check
+
+I used the local test account with a project with tester credits, simulated social connections and a Berlin calendar. No provider received a post.
+
+| Action                                           | Observed result                                                                                                                                                       |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Open Today                                       | Tomorrow showed X at 10 am and LinkedIn at 4 pm. The disconnected Instagram post stayed out.                                                                          |
+| Choose seven days of LinkedIn review in Settings | The already scheduled LinkedIn post moved to Needs approval. X stayed scheduled. The new state survived a reload.                                                     |
+| Open the LinkedIn post                           | The sheet offered Edit text and Pause this post. Today, the sheet and the approval card agreed on 4 pm in Berlin after a fix for projects without scheduled routines. |
+| Approve on Today                                 | LinkedIn returned to Scheduled at the same time. The narrow layout kept both opening lines and Open buttons visible.                                                  |
+
+The first browser run exposed three clocks for one post. Calendar used UTC before the first routine and the approval card used the browser clock. Both now use the project's time zone. The preview matches the exact active connection and excludes retries, expired accounts, unpublished ideas and posts outside the active calendar. This verifies control over the queue. Conversion and first-week retention still need production data.
+
 ## Cycle 1 · 11 December 2026
 
 **A founder copying a post could leave the offer behind.** In an archived CMO.XYZ calendar, 11 of 13 action posts sent readers to a reply or first comment for pricing or access. Eight were on X and three on LinkedIn. The signed-in preview showed only the post. Owners can now review and copy both parts separately in Today and Calendar.

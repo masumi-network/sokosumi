@@ -12,6 +12,7 @@ import {
   monthProgress,
   needsYou,
   todayLine,
+  tomorrowPosts,
   waitingLine,
   weekOf,
 } from "./today";
@@ -555,4 +556,84 @@ describe("todayLine", () => {
       "Check Calendar to see what's scheduled.",
     );
   });
+});
+
+it("shows only tomorrow's active account deliveries across the spring clock change", () => {
+  const now = new Date("2026-03-28T22:45:00Z");
+  const delivery = {
+    status: "SCHEDULED" as const,
+    connectionId: "current",
+    scheduledAt: new Date("2026-03-29T21:59Z"),
+  };
+  const entry = {
+    ...cmoStrategy.calendar[0]!,
+    socialPostId: "a",
+    date: "2026-03-29",
+    status: "scheduled" as const,
+    delivery,
+  };
+  const overview = cmoOverview({
+    channels: [
+      {
+        id: "current",
+        status: "ACTIVE",
+        provider: "LinkedIn",
+        handle: null,
+        displayName: null,
+        personalProfile: true,
+      },
+      {
+        id: "old",
+        status: "EXPIRED",
+        provider: "linkedin",
+        handle: null,
+        displayName: null,
+        personalProfile: true,
+      },
+    ],
+    timeZone: "Europe/Berlin",
+    approvedStrategy: {
+      ...cmoStrategy,
+      calendar: [
+        entry,
+        {
+          ...entry,
+          id: "expired",
+          delivery: { ...delivery, connectionId: "old" },
+        },
+        {
+          ...entry,
+          id: "stale",
+          delivery: { ...delivery, connectionId: "deleted" },
+        },
+        {
+          ...entry,
+          id: "today",
+          delivery: { ...delivery, scheduledAt: new Date("2026-03-28T22:59Z") },
+        },
+        {
+          ...entry,
+          id: "later",
+          delivery: { ...delivery, scheduledAt: new Date("2026-03-29T22:00Z") },
+        },
+        { ...entry, id: "missed", notSent: "Disconnected" },
+        { ...entry, id: "draft", status: "draft" },
+        { ...entry, id: "skipped", status: "skipped" },
+        { ...entry, id: "beyond" },
+        { ...entry, id: "parked" },
+        { ...entry, id: "other", channel: "x" },
+      ],
+    },
+    production: {
+      ...cmoOverview().production,
+      beyondPlan: ["beyond"],
+      parkedForChannel: ["parked"],
+    },
+  });
+  expect(tomorrowPosts(overview, now).map((post) => post.entry.id)).toEqual([
+    "a",
+  ]);
+  expect(
+    tomorrowPosts({ ...overview, subscriptionActive: false }, now),
+  ).toEqual([]);
 });

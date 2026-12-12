@@ -20,13 +20,17 @@ import {
 import {
   extractCmoResearchIds,
   isCmoChannelFormat,
+  isCmoOwnerConfirmedChannel,
   isCmoShortVideoFormat,
   isCmoTalkingFormat,
   stripCmoInternalIds,
 } from "@sokosumi/utils";
-import { unprocessableEntity } from "@/helpers/error";
+import { isProjectSocialProvider } from "@/config/social-providers";
+import { badRequest, unprocessableEntity } from "@/helpers/error";
+import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { jsonInput } from "@/helpers/prisma-json";
 import { keepAnswers, sameQuestion } from "@/helpers/question-answers";
+import { channelReviews } from "@/lib/cmo-channel-reviews";
 import {
   createNetworkScope,
   type NetworkDb,
@@ -62,6 +66,7 @@ import {
   type CusoTarget,
   cmoRunnerUserId,
   findCusoForBot,
+  findCusoOverviewForMember,
   ONBOARDING_TURN_PREFIX,
   requireCuso,
   startCmoProduction,
@@ -126,6 +131,7 @@ import {
   readMarketingPieceText,
   writeMarketingStrategyFiles,
 } from "@/services/marketing-strategy-files.service";
+import { requireLockedOpenProject } from "@/services/project-social-connections.service";
 import { referenceLibraryAvailable } from "@/services/reference-library.service";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 import {
@@ -3166,6 +3172,56 @@ export async function pauseCmoCalendarEntry(
   });
 }
 
+type ReviewMode = "review" | "review-week" | "auto";
+
+async function setChannelReview(
+  target: CusoTarget,
+  channel: string,
+  mode: ReviewMode,
+): Promise<void> {
+  const found = await findCusoOverviewForMember(target);
+  if (!found) throw new CmoNotFoundError("Cuso is not hired yet");
+  if (!isOrganizationOwnerOrAdmin(found.memberRole))
+    throw new CmoForbiddenError(
+      "Only an owner or admin can change publishing permissions.",
+    );
+  const provider = channel.trim().toLowerCase();
+  if (
+    !isProjectSocialProvider(provider) ||
+    isCmoOwnerConfirmedChannel(provider)
+  )
+    throw badRequest("This network does not support automatic publishing.");
+  const { projectId, workspaceId } = found.cuso;
+  await prisma.$transaction(async (tx) => {
+    const project = await requireLockedOpenProject(tx, {
+      projectId,
+      workspaceId,
+    });
+    const reviews = channelReviews(project.cmoChannelReviews);
+    const until =
+      mode === "review-week" ? new Date(Date.now() + 7 * 86_400_000) : null;
+    if (mode === "auto") delete reviews[provider];
+    else reviews[provider] = until?.toISOString() ?? "always";
+    await tx.project.update({
+      where: { id: projectId },
+      data: { cmoChannelReviews: reviews },
+    });
+    // The scheduler takes the same Project lock. A switch to auto never approves a waiting post.
+    if (mode !== "auto") {
+      await tx.socialPost.updateMany({
+        where: {
+          projectId,
+          marketingStrategyId: { not: null },
+          provider: { equals: provider, mode: "insensitive" },
+          status: "SCHEDULED",
+          ...(until ? { scheduledAt: { lt: until } } : {}),
+        },
+        data: { status: "NEEDS_APPROVAL", revision: { increment: 1 } },
+      });
+    }
+  });
+}
+
 type ChannelProductionMode = "manual" | "dismissed" | "parked";
 
 async function updateChannelMode(
@@ -3217,9 +3273,15 @@ async function updateChannelMode(
 export async function setCmoChannelProductionMode(
   input: CusoTarget & {
     channel: string;
-    mode: ChannelProductionMode;
+    mode: ChannelProductionMode | ReviewMode;
   },
 ): Promise<void> {
+  if (
+    input.mode === "auto" ||
+    input.mode === "review" ||
+    input.mode === "review-week"
+  )
+    return setChannelReview(input, input.channel, input.mode);
   const cuso = await requireCuso(input);
   await updateChannelMode(cuso.projectId, input.channel, input.mode);
 

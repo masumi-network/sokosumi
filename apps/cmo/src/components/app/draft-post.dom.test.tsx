@@ -45,6 +45,20 @@ function draft(patch: Partial<Draft> = {}): Draft {
   };
 }
 
+it("shows the same Berlin posting time on the approval card as Today", async () => {
+  const scheduledAt = new Date("2035-12-13T15:00:00Z");
+  await act(async () =>
+    root.render(
+      <DraftPost
+        actions={actions()}
+        draft={draft({ scheduledAt })}
+        timeZone="Europe/Berlin"
+      />,
+    ),
+  );
+  expect(host.querySelector("time")?.textContent).toContain("4:00 PM");
+});
+
 function actions(patch: Partial<DraftActions> = {}): DraftActions {
   return {
     approve: vi.fn(async () => null),

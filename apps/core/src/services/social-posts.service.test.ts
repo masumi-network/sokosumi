@@ -339,6 +339,49 @@ describe("social posts service", () => {
     expect(recordAdEventsMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [null, "strategy", "SCHEDULED"],
+    [{ x: "always" }, "strategy", "NEEDS_APPROVAL"],
+    [
+      { x: new Date(FUTURE.getTime() + 1).toISOString() },
+      "strategy",
+      "NEEDS_APPROVAL",
+    ],
+    [{ x: FUTURE.toISOString() }, "strategy", "SCHEDULED"],
+    [{ linkedin: "always" }, "strategy", "SCHEDULED"],
+    [{ x: "always" }, null, "SCHEDULED"],
+  ] as const)(
+    "checks the locked Project's review rule %j for %s",
+    async (cmoChannelReviews, marketingStrategyId, status) => {
+      const { scheduleSocialPost } = await loadService();
+      projectFindFirstMock.mockResolvedValue({
+        id: PROJECT_ID,
+        cmoChannelReviews,
+      });
+      const post = {
+        ...draftPost,
+        marketingStrategyId,
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+      };
+      socialPostFindFirstMock.mockResolvedValue(post);
+      socialPostFindUniqueMock.mockResolvedValue(post);
+      await scheduleSocialPost({
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        userId: USER_ID,
+        postId: POST_ID,
+        scheduledAt: FUTURE,
+        revision: 0,
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+      });
+      expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status, scheduledAt: FUTURE }),
+        }),
+      );
+    },
+  );
+
   it("does not count a draft awaiting approval as scheduled", async () => {
     const { scheduleSocialPost } = await loadService();
     transactionMock.mockResolvedValueOnce({
@@ -1815,6 +1858,7 @@ describe("social posts service", () => {
         closingAt: true,
         closedAt: true,
         testCopyOfProjectId: true,
+        cmoChannelReviews: true,
         workspace: {
           select: {
             organization: { select: { slug: true } },
@@ -4910,6 +4954,7 @@ describe("social posts service", () => {
           closingAt: true,
           closedAt: true,
           testCopyOfProjectId: true,
+          cmoChannelReviews: true,
           workspace: {
             select: {
               organization: { select: { slug: true } },
