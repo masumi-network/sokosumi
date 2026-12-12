@@ -512,6 +512,7 @@ function planConnections(db: Prisma.TransactionClient, projectId: string) {
 const pieceIntent = socialPostPlanningSchema.omit({
   id: true,
   title: true,
+  brief: true,
   format: true,
   videoOf: true,
   videoOfTalking: true,
@@ -521,7 +522,7 @@ const pieceIntent = socialPostPlanningSchema.omit({
   applyCreateOpId: true,
 });
 
-function samePieceIntent(
+function samePieceExceptCopy(
   previous: CmoCalendarEntry,
   next: CmoCalendarEntry,
 ): boolean {
@@ -531,7 +532,6 @@ function samePieceIntent(
     previous.videoOfTalking === next.videoOfTalking &&
     previous.format === next.format &&
     sameTitle(previous.title, next.title) &&
-    previous.draft === next.draft &&
     previous.imageFileId === next.imageFileId &&
     isDeepStrictEqual(previous.slideFileIds, next.slideFileIds) &&
     isDeepStrictEqual(
@@ -564,13 +564,24 @@ export async function carryOverMadePieces(
       entry,
     ]),
   );
+  const drafts = new Map<string, CmoCalendarEntry>();
   const unchanged = new Map<string, CmoCalendarEntry>();
   for (const entry of input.entries) {
     const previous = before.get(entry.id);
-    if (previous && samePieceIntent(previous, entry))
-      unchanged.set(entry.id, entry);
+    if (previous) {
+      if (!samePieceExceptCopy(previous, entry)) continue;
+      // The planner preserves omitted fields, so removals need a fresh draft.
+      if ((previous.draft && !entry.draft) || (previous.brief && !entry.brief))
+        continue;
+      if (previous.draft === entry.draft && previous.brief === entry.brief)
+        unchanged.set(entry.id, entry);
+    } else if (entry.imageFileId || entry.slideFileIds?.length) {
+      // A Social-only draft has no calendar file IDs to compare.
+      continue;
+    }
+    drafts.set(entry.id, entry);
   }
-  if (!unchanged.size) return;
+  if (!drafts.size) return;
   const posts = await tx.socialPost.findMany({
     where: {
       marketingStrategyId: input.from.id,
@@ -594,7 +605,10 @@ export async function carryOverMadePieces(
   const moved = posts.filter((post) => {
     const planning = parseSocialPostPlanning(post.planning);
     if (!planning) return false;
-    const parent = unchanged.get(planning.videoOf ?? planning.id);
+    // The planner can rewrite a draft's caption and brief in place after transfer.
+    const draft = post.status === "DRAFT";
+    const candidates = draft ? drafts : unchanged;
+    const parent = candidates.get(planning.videoOf ?? planning.id);
     if (!parent || parent.videoOf) return false;
     const providerConnections = connections.filter(
       (item) => item.provider === post.provider,
@@ -622,7 +636,7 @@ export async function carryOverMadePieces(
       );
       if (
         explicit &&
-        (!unchanged.has(explicit.id) ||
+        (!candidates.has(explicit.id) ||
           explicit.channel !== target.channel ||
           explicit.format !== target.format)
       )
@@ -648,7 +662,9 @@ export async function carryOverMadePieces(
       !sameTitle(entry.title, planning.title) ||
       !instant ||
       post.scheduledAt?.getTime() !== instant.getTime() ||
-      (entryDraft &&
+      (!draft && entry.brief !== undefined && entry.brief !== planning.brief) ||
+      (!draft &&
+        entryDraft &&
         clipText(
           entryDraft,
           post.provider,
@@ -673,6 +689,7 @@ export async function carryOverMadePieces(
     if (result.count !== moved.length)
       throw conflict("A post changed during approval. Retry approval.");
   }
+  if (!unchanged.size) return;
   const files = await tx.marketingStrategyFile.findMany({
     where: {
       marketingStrategyId: input.from.id,

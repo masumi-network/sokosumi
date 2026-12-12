@@ -377,10 +377,49 @@ describe.skipIf(!enabled)(
       expect(await posts(hire.versionId)).toBe(1);
     });
 
+    it("updates the copy and brief of a calendar draft in place on approval", async () => {
+      const hire = await seedCuso({ byCore: false });
+      const next = await stored(hire.versionId);
+      const original = await prisma.socialPost.findFirstOrThrow({
+        where: { marketingStrategyId: hire.versionId, provider: "linkedin" },
+      });
+      const entry = next.calendar[0]!;
+      entry.brief = "Explain the new launch date.";
+      entry.draft = "We launch on Friday.";
+      const approved = await reapprove(hire, next);
+      expect(
+        await prisma.socialPost.findMany({
+          where: { marketingStrategyId: approved.id, provider: "linkedin" },
+        }),
+      ).toMatchObject([
+        {
+          id: original.id,
+          status: "DRAFT",
+          text: entry.draft,
+          planning: { brief: entry.brief, textAuthored: true },
+        },
+      ]);
+    });
+
+    it("does not restore copy removed from a draft on approval", async () => {
+      const hire = await seedCuso({ byCore: false });
+      const next = await stored(hire.versionId);
+      const entry = next.calendar[0]!;
+      entry.draft = "An offer that expired.";
+      await reapprove(hire, next);
+      delete entry.draft;
+      const approved = await reapprove(hire, next);
+      const post = await prisma.socialPost.findFirstOrThrow({
+        where: { marketingStrategyId: approved.id, provider: "linkedin" },
+      });
+      expect(post.text).toBe(entry.brief);
+    });
+
     it.each([
       { time: "12:00" },
       { format: "post" },
       { draft: "An updated caption" },
+      { brief: "A revised brief" },
       { visual: "A new product photo" },
     ])("replans a scheduled post when approval changes %o", async (change) => {
       const hire = await seedCuso({ byCore: false });
