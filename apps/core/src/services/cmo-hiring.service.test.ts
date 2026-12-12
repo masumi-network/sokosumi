@@ -134,7 +134,7 @@ vi.mock("@/services/cmo-site-pages.service", () => ({
 }));
 vi.mock("@/lib/evals/eval-guard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/evals/eval-guard")>()),
-  isEvalWorkspaceNow: vi.fn(async () => false),
+  isEvalWorkspaceNow: vi.fn(),
 }));
 vi.mock("@/config/env", async (importOriginal) =>
   (await import("@/test-fixtures/cmo-service")).cmoServiceMocks.env(
@@ -163,7 +163,10 @@ import {
 } from "./cmo-hiring.service";
 import { preCrawlCmoSiteDigest } from "./cmo-site-pages.service";
 
-beforeEach(resetCmoServiceMocks);
+beforeEach(() => {
+  resetCmoServiceMocks();
+  vi.mocked(isEvalWorkspaceNow).mockReset().mockResolvedValue(false);
+});
 
 describe("learning state", () => {
   const workspace = {

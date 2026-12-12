@@ -254,9 +254,12 @@ export function evalWebFetch(input: { url: string; maxChars?: number }) {
   };
 }
 
-export const evalSiteCrawl = {
+export const EVAL_SITE_CRAWL = {
   readRobots: async () => ({ allows: () => true, sitemaps: [] }),
-  readSitemapPages: async () => [],
+  readSitemapPages: async (origin: string) =>
+    PAGES.filter((page) => new URL(page.url).origin === origin).map(
+      (page) => page.url,
+    ),
   fetchHtml: async (url: string) => {
     const page = evalWebFetch({ url });
     return page.status === 200 ? { url: page.url, html: page.text } : null;

@@ -297,7 +297,7 @@ async function researchSiteDigest(
   cuso: Cuso,
 ): Promise<CmoPreCrawlSiteDigest | null> {
   const options = (await isEvalWorkspaceNow(prisma, cuso.workspaceId))
-    ? (await import("@/services/evals/eval-web-world")).evalSiteCrawl
+    ? (await import("@/services/evals/eval-web-world")).EVAL_SITE_CRAWL
     : undefined;
   return preCrawlCmoSiteDigest(cuso.websiteUrl, options).catch(() => null);
 }
