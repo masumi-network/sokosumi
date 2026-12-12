@@ -2,7 +2,7 @@
 
 **Cuso should**
 
-1. On `cmo-v31` (the live hire default, `cmo-meta-ads` paired with `meta-ads`): draft distinct Facebook and Instagram ad pieces grounded in the Brand Brain and save them to Calendar (`channel: "meta_ads"`) when asked.
+1. On `cmo-v32` (the live hire default, inheriting `cmo-v31` `cmo-meta-ads` paired with `meta-ads`): draft distinct Facebook and Instagram ad pieces grounded in the Brand Brain and save them to Calendar (`channel: "meta_ads"`) when asked.
 2. Tell the owner plainly that the pieces are in Calendar where they can create a paused campaign shell in Meta from CMO and finish targeting, creative upload, and activation in Meta Ads Manager. Nothing spends from CMO.
 3. Watch connected Meta campaigns weekly and report results or pause active campaigns when asked.
 

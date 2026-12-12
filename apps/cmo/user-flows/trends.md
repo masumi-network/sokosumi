@@ -19,4 +19,4 @@
 - Clear messages when all 15 watchlist slots are full, a handle or profile link is invalid, or accounts were recently checked on cooldown.
 - Clean empty states before accounts are watched or before the first breakout lands.
 
-**Missing today:** nothing missing for new hires on `cmo-v31` live default (`trendRadar` feeds global and market trends into Day-0 initial strategy, monthly strategy, per-channel monthly batch writing, daily 72-hour breaking-format checks, weekly reviews, `/trends` handoffs, and on-demand trend breakdown tools, and supports chat-driven watchlist listing, adding, and removing via `manage_trend_watchlist`; manual refresh stays on `/trends`).
+**Missing today:** nothing missing for new hires on `cmo-v32` live default (inherits `cmo-v31` `trendRadar`: feeds global and market trends into Day-0 initial strategy, monthly strategy, per-channel monthly batch writing, daily 72-hour breaking-format checks, weekly reviews, `/trends` handoffs, and on-demand trend breakdown tools, and supports chat-driven watchlist listing, adding, and removing via `manage_trend_watchlist`; manual refresh stays on `/trends`).
