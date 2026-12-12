@@ -431,8 +431,8 @@ async function launchSearch(
   input: CusoTarget & {
     entryId: string;
   },
+  cuso: Cuso,
 ): Promise<void> {
-  const cuso = await requireAdsOwner(input);
   const scope = scopeOf(cuso);
   const budget = await dailyAdBudget(cuso);
   const files = await listMarketingStrategyFiles(budget.approved);
@@ -442,12 +442,15 @@ async function launchSearch(
     throw new CmoNotFoundError("That ad is not written yet");
   }
   if (piece.adCampaign) {
-    await changeStatus({
-      userId: input.userId,
-      projectId: input.projectId,
-      ...piece.adCampaign,
-      status: "ACTIVE",
-    });
+    await changeStatus(
+      {
+        userId: input.userId,
+        projectId: input.projectId,
+        ...piece.adCampaign,
+        status: "ACTIVE",
+      },
+      cuso,
+    );
     return;
   }
   const account = (await listProjectAdAccounts(scope)).find(
@@ -520,8 +523,7 @@ async function launchSearch(
 
 const META_AD_CHANNELS = new Set(["meta_ads", "meta", "ads"]);
 
-async function metaDraft(target: CusoTarget, entryId: string) {
-  const cuso = await requireAdsOwner(target);
+async function metaDraft(cuso: Cuso, entryId: string) {
   const scope = scopeOf(cuso);
   const budget = await dailyAdBudget(cuso);
   const account = (await listProjectAdAccounts(scope)).find(
@@ -569,20 +571,23 @@ function metaCopy(
 ) {
   const fields = new Map<string, string>();
   let key = "";
-  for (const line of text.replaceAll("**", "").split("\n")) {
-    const match =
-      /^\s*(?:[-*]\s*)?(primary text|headline|description|button|cta|destination(?: url)?|url|visual(?: brief)?):\s*(.*)$/i.exec(
-        line,
-      );
-    if (match) key = match[1].toLowerCase();
-    if (key)
-      fields.set(
-        key,
-        [fields.get(key), match ? match[2] : line]
-          .filter(Boolean)
-          .join("\n")
-          .trim(),
-      );
+  for (const raw of text.split(/\r?\n/)) {
+    if (/^\s*(?:#|(?:-\s*){3,}$|(?:\*\s*){3,}$|(?:_\s*){3,}$)/.test(raw)) {
+      key = "";
+      continue;
+    }
+    const line = raw.replaceAll("**", "").trim();
+    const match = /^(?:[-*]\s*)?([\p{L}][^:]*):\s*(.*)$/u.exec(line);
+    if (match) {
+      key = match[1].trim().toLowerCase();
+      fields.set(key, match[2]);
+      if (
+        !["primary text", "description", "visual", "visual brief"].includes(key)
+      )
+        key = "";
+    } else if (key && line) {
+      fields.set(key, [fields.get(key), line].filter(Boolean).join("\n"));
+    }
   }
   const headline = fields.get("headline");
   const primary = fields.get("primary text");
@@ -713,7 +718,8 @@ async function buildPreview(
 }
 
 export async function previewCmoMetaAd(target: CusoTarget, entryId: string) {
-  const draft = await metaDraft(target, entryId);
+  const cuso = await requireAdsOwner(target);
+  const draft = await metaDraft(cuso, entryId);
   const linked = draft.piece.adCampaign;
   if (!linked)
     return {
@@ -766,8 +772,9 @@ async function createMeta(
     pageId: string;
     revision: string;
   },
+  cuso: Cuso,
 ) {
-  const draft = await metaDraft(input, input.entryId);
+  const draft = await metaDraft(cuso, input.entryId);
   if (!(input.dailyBudget > 0 && input.dailyBudget <= draft.budget.perDay))
     throw new CmoConflictError("That exceeds your strategy's daily budget.");
   if (draft.piece.adCampaign)
@@ -821,8 +828,8 @@ async function changeStatus(
     campaignId: string;
     status: "ACTIVE" | "PAUSED";
   },
+  cuso: Cuso,
 ): Promise<void> {
-  const cuso = await requireAdsOwner(input);
   const scope = scopeOf(cuso);
   if (input.status === "ACTIVE") {
     const account = (await listProjectAdAccounts(scope)).find(
@@ -905,14 +912,21 @@ export async function withAdLock<T>(
   }
 }
 
-export function launchCmoSearchAd(input: Parameters<typeof launchSearch>[0]) {
-  return withAdLock(input.projectId, () => launchSearch(input));
+export async function launchCmoSearchAd(
+  input: Parameters<typeof launchSearch>[0],
+) {
+  const cuso = await requireAdsOwner(input);
+  return withAdLock(cuso.projectId, () => launchSearch(input, cuso));
 }
-export function createCmoMetaCampaign(input: Parameters<typeof createMeta>[0]) {
-  return withAdLock(input.projectId, () => createMeta(input));
+export async function createCmoMetaCampaign(
+  input: Parameters<typeof createMeta>[0],
+) {
+  const cuso = await requireAdsOwner(input);
+  return withAdLock(cuso.projectId, () => createMeta(input, cuso));
 }
-export function setCmoAdCampaignStatus(
+export async function setCmoAdCampaignStatus(
   input: Parameters<typeof changeStatus>[0],
 ) {
-  return withAdLock(input.projectId, () => changeStatus(input));
+  const cuso = await requireAdsOwner(input);
+  return withAdLock(cuso.projectId, () => changeStatus(input, cuso));
 }

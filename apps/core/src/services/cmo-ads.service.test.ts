@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
+  readPiece,
   mayApprove,
   approved,
   files,
@@ -15,6 +16,7 @@ const {
   adConnectionFind,
   adAccountCount,
 } = vi.hoisted(() => ({
+  readPiece: vi.fn(),
   mayApprove: vi.fn(),
   approved: vi.fn(),
   files: vi.fn(),
@@ -50,10 +52,7 @@ vi.mock("@/services/cmo-media.service", () => ({
   ]),
 }));
 vi.mock("@/services/marketing-strategy-files.service", () => ({
-  readMarketingPieceText: vi.fn(
-    async () =>
-      "Primary text: Order today\nHeadline: Autumn\nDescription: Limited\nButton: Shop now",
-  ),
+  readMarketingPieceText: readPiece,
 }));
 vi.mock("@/services/project-ad-market.service", () => ({
   getProjectAdMarketProfile: vi.fn(async () => ({
@@ -424,6 +423,9 @@ describe("createCmoMetaCampaign", () => {
     adCampaign: null,
   };
   beforeEach(() => {
+    readPiece.mockResolvedValue(
+      "Primary text: Order today\nHeadline: Autumn\nDescription: Limited\nButton: Shop now",
+    );
     accounts.mockResolvedValue([account]);
     files.mockResolvedValue(new Map([["m1", piece]]));
     approved.mockResolvedValue({
@@ -434,6 +436,47 @@ describe("createCmoMetaCampaign", () => {
       },
     });
   });
+  it("keeps Markdown sections and unrelated notes out of Meta ad fields", async () => {
+    readPiece.mockResolvedValueOnce(
+      [
+        "**Primary text:** Meet your team",
+        "Pick a time.",
+        "## Production",
+        "Keep this private.",
+        "Headline: Book a demo",
+        "Internal note",
+        "Description: Reserve a slot",
+        "Free this month.",
+        "Audience notes: Founders",
+        "Do not publish.",
+        "Button: Book now",
+        "More instructions",
+        "Destination URL: https://acme.de/demo",
+        "Draft only",
+      ].join("\n"),
+    );
+    const { preview } = await previewCmoMetaAd(target, "m1");
+    expect(preview).toMatchObject({
+      primary: "Meet your team\nPick a time.",
+      headline: "Book a demo",
+      description: "Reserve a slot\nFree this month.",
+      button: "BOOK_NOW",
+    });
+    expect(new URL(preview.url).pathname).toBe("/demo");
+  });
+  it.each(["---", "***", "_ _ _"])(
+    "ends multi-line Meta copy at %s",
+    async (rule) => {
+      readPiece.mockResolvedValueOnce(
+        ["Headline: Demo", "Primary text: Book now", rule, "Design notes"].join(
+          "\n",
+        ),
+      );
+      expect((await previewCmoMetaAd(target, "m1")).preview.primary).toBe(
+        "Book now",
+      );
+    },
+  );
   it.each(["meta_ads", "meta", "ads"])(
     "links the reviewed %s package and never starts spending",
     async (channel) => {

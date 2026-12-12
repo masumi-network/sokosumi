@@ -560,7 +560,11 @@ export function WeeklySearch({
                         key={choice}
                         type="button"
                         disabled={busy}
-                        className="button button-small"
+                        className={
+                          choice === "apply"
+                            ? "button button-small"
+                            : "button button-ghost button-small"
+                        }
                         aria-label={`${choice === "apply" ? "Apply" : "Dismiss"} ${label}`}
                         onClick={() =>
                           void decide({

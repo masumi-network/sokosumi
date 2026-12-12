@@ -3616,6 +3616,55 @@ describe("weekly Search review", () => {
           : [],
       });
   }
+  it.each([
+    [15, 14],
+    [9, null],
+  ] as const)(
+    "rounds a JPY ceiling of %i to whole yen without suggesting a no-op",
+    async (yen, expected) => {
+      executeToolMock
+        .mockResolvedValueOnce({
+          results: [
+            {
+              ...campaign,
+              customer: { currencyCode: "JPY" },
+              campaign: {
+                ...campaign.campaign,
+                targetSpend: { cpcBidCeilingMicros: String(yen * 1e6) },
+              },
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ results: [] })
+        .mockResolvedValueOnce({ results: [] })
+        .mockResolvedValueOnce({ results: [] });
+      const review = await reviewGoogleSearch({ ...account, currency: "JPY" });
+      expect(
+        review.proposals.find((p) => p.action === "lower")?.toMicros ?? null,
+      ).toBe(expected === null ? null : expected * 1e6);
+    },
+  );
+  it.each([1, 2, 3, 5])(
+    "preserves a keyword when all %i are weak",
+    async (count) => {
+      const results = Array.from({ length: count }, (_, i) => ({
+        adGroupCriterion: {
+          resourceName: "customers/111/adGroupCriteria/1~" + i,
+          keyword: { text: "keyword " + i },
+        },
+        metrics,
+      }));
+      executeToolMock
+        .mockResolvedValueOnce({ results: [campaign] })
+        .mockResolvedValueOnce({ results: [] })
+        .mockResolvedValueOnce({ results })
+        .mockResolvedValueOnce({ results: [] });
+      const review = await reviewGoogleSearch(account);
+      expect(review.proposals.filter((p) => p.action === "pause")).toHaveLength(
+        Math.min(count - 1, 3),
+      );
+    },
+  );
   it("uses complete days and keeps converting searches out of proposals", async () => {
     mockReport();
     const review = await reviewGoogleSearch(account);

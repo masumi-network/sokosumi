@@ -279,6 +279,9 @@ it.each(["Apply", "Dismiss"])(
       />,
     );
     expect(host.textContent).toContain("jobs");
+    const [apply, dismiss] = host.querySelectorAll("button");
+    expect(apply.classList.contains("button-ghost")).toBe(false);
+    expect(dismiss.classList.contains("button-ghost")).toBe(true);
     await act(async () =>
       [...host.querySelectorAll("button")]
         .find((b) => b.textContent === label)

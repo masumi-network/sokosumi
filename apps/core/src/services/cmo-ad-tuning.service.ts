@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "@hono/zod-openapi";
+import { Prisma } from "@sokosumi/database";
 import {
   applyGoogleSearchProposal,
   reviewGoogleSearch,
@@ -75,7 +76,7 @@ async function searchAccount(cuso: Cuso, accountId: string) {
   return {
     ...account.connected,
     customerId: account.externalAccountId,
-    currency: account.currency,
+    currency: account.currency.toUpperCase(),
   };
 }
 
@@ -144,21 +145,25 @@ export async function weeklySearchPacket(cuso: Cuso, now: Date) {
       ) {
         const account = await searchAccount(cuso, accountId);
         const result = await reviewGoogleSearch({ ...account, campaignId });
-        review = {
+        const next = {
           ...result,
           id: randomUUID(),
           accountId,
           reviewedAt: now.toISOString(),
           decisions: [],
         };
-        await prisma.marketingStrategyFile.update({
-          where: {
-            id: file.id,
-            adCampaignId: campaignId,
-            adAccountId: accountId,
-          },
-          data: { adReview: review },
-        });
+        await withAdLock(cuso.projectId, () =>
+          prisma.marketingStrategyFile.update({
+            where: {
+              id: file.id,
+              adCampaignId: campaignId,
+              adAccountId: accountId,
+              adReview: { equals: file.adReview ?? Prisma.DbNull },
+            },
+            data: { adReview: next },
+          }),
+        );
+        review = next;
       }
       const summary = JSON.stringify(reviewSummary(review));
       if (lines.join("\n").length + summary.length < 4000) lines.push(summary);
@@ -201,9 +206,10 @@ export async function decideCmoAdChange(
     if (input.decision === "apply") {
       const account = await searchAccount(cuso, accountId);
       const budget = await dailyAdBudget(cuso);
+      const currency = review.currency.toUpperCase();
       if (
-        account.currency !== review.currency ||
-        budget.currency !== review.currency
+        account.currency !== currency ||
+        budget.currency.toUpperCase() !== currency
       )
         throw new CmoConflictError("The ad account currency changed.");
       await requireAdBudgetRoom({

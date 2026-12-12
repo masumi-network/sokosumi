@@ -6,13 +6,14 @@ import {
 } from "./cmo-ad-tuning.service";
 import type { Cuso } from "./cmo-cuso.service";
 
-const { find, update, read, apply, room, owner } = vi.hoisted(() => ({
+const { find, update, read, apply, room, owner, lock } = vi.hoisted(() => ({
   find: vi.fn(),
   update: vi.fn(),
   read: vi.fn(),
   apply: vi.fn(),
   room: vi.fn(),
   owner: vi.fn(),
+  lock: vi.fn(async (_id: string, run: () => Promise<unknown>) => run()),
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: { marketingStrategyFile: { findMany: find, update } },
@@ -26,7 +27,7 @@ vi.mock("./project-test-copy", () => ({
 vi.mock("./project-ad-accounts.service", () => ({
   requireActiveAdAccount: async () => ({
     externalAccountId: "123",
-    currency: "EUR",
+    currency: "eur",
     connected: {},
   }),
 }));
@@ -34,7 +35,7 @@ vi.mock("./cmo-ads.service", () => ({
   requireAdsOwner: owner,
   requireAdBudgetRoom: room,
   dailyAdBudget: async () => ({ currency: "EUR" }),
-  withAdLock: async (_id: string, run: () => Promise<void>) => run(),
+  withAdLock: lock,
 }));
 vi.mock("./cmo-cuso.service", () => ({
   requireCuso: owner,
@@ -111,11 +112,43 @@ it.each(["apply", "dismiss"] as const)(
         expect.objectContaining({
           campaignId: "1",
           customerId: "123",
+          currency: "EUR",
           proposal,
         }),
       );
   },
 );
+it("serializes refreshes and only replaces the review read before fetching Google data", async () => {
+  const now = new Date();
+  await weeklySearchPacket(cuso, new Date(now.getTime() - 86400000));
+  const previous = update.mock.calls[0][0].data.adReview;
+  expect(read).toHaveBeenCalledWith(
+    expect.objectContaining({ currency: "EUR" }),
+  );
+  lock.mockRejectedValueOnce(new Error("busy"));
+  expect(await weeklySearchPacket(cuso, now)).toContain("could not be checked");
+  expect(update).toHaveBeenCalledTimes(1);
+  await weeklySearchPacket(cuso, now);
+  expect(lock).toHaveBeenLastCalledWith(cuso.projectId, expect.any(Function));
+  expect(update.mock.calls[1][0].where.adReview).toEqual({ equals: previous });
+});
+it("accepts a saved currency with different casing and denies a changed currency", async () => {
+  const now = new Date();
+  read.mockResolvedValueOnce({ ...report, currency: "usd" });
+  await weeklySearchPacket(cuso, new Date(now.getTime() - 86400000));
+  const decide = () =>
+    decideCmoAdChange(target, {
+      reviewId: update.mock.calls.at(-1)?.[0].data.adReview.id,
+      index: 0,
+      decision: "apply",
+    });
+  await expect(decide()).rejects.toThrow(/currency changed/);
+  expect(apply).not.toHaveBeenCalled();
+  read.mockResolvedValueOnce({ ...report, currency: "eur" });
+  await weeklySearchPacket(cuso, now);
+  await decide();
+  expect(apply).toHaveBeenCalledTimes(1);
+});
 it("fails closed on stale, over-budget and forged proposals", async () => {
   await weeklySearchPacket(cuso, new Date());
   const request = {

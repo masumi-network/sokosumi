@@ -2607,7 +2607,7 @@ export async function verifyGoogleCurrency(
       if (
         row?.customer.id !== customerId ||
         row.customer.manager ||
-        row.customer.currencyCode !== currency
+        row.customer.currencyCode.toUpperCase() !== currency.toUpperCase()
       )
         throw conflict(
           "Check the connected Google Ads account and billing currency before launching.",
@@ -2647,7 +2647,7 @@ async function inspectSearch(
     live.campaign.advertisingChannelType !== "SEARCH" ||
     !amount ||
     amount <= 0 ||
-    live.customer.currencyCode !== currency
+    live.customer.currencyCode.toUpperCase() !== currency.toUpperCase()
   ) {
     throw conflict(
       "Check the running Search campaign, its currency and daily budget in Google Ads.",
@@ -2742,14 +2742,13 @@ async function inspectSearch(
     .filter(
       (k) => k.conversions === 0 && k.clicks >= 10 && k.spend >= dailyBudget,
     )
-    .slice(0, 3)) {
-    if (keywords.length > 1)
-      proposals.push({
-        ...keyword,
-        action: "pause",
-        fromMicros: null,
-        toMicros: null,
-      });
+    .slice(0, Math.min(3, Math.max(0, keywords.length - 1)))) {
+    proposals.push({
+      ...keyword,
+      action: "pause",
+      fromMicros: null,
+      toMicros: null,
+    });
   }
   const fromMicros = live.campaign.targetSpend?.cpcBidCeilingMicros;
   if (
@@ -2759,14 +2758,17 @@ async function inspectSearch(
     totals.clicks >= 10 &&
     totals.spend >= dailyBudget
   ) {
-    proposals.push({
-      ...totals,
-      text: live.campaign.name,
-      criterion: null,
-      action: "lower",
-      fromMicros,
-      toMicros: Math.ceil((fromMicros * 0.9) / 10000) * 10000,
-    });
+    const step = MICROS / 10 ** currencyFractionDigits(currency);
+    const toMicros = Math.ceil((fromMicros * 0.9) / step) * step;
+    if (toMicros >= step && toMicros < fromMicros)
+      proposals.push({
+        ...totals,
+        text: live.campaign.name,
+        criterion: null,
+        action: "lower",
+        fromMicros,
+        toMicros,
+      });
   }
   return {
     ...totals,
