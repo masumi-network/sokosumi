@@ -138,7 +138,6 @@
   },
   "reexports": {
     "apps/core/src/lib/db/network-scope.ts": 1,
-    "apps/core/src/services/cmo-month-slots.ts": 1,
     "apps/web/src/app/(app)/tasks/components/task-detail-api-types.ts": 1,
     "apps/web/src/components/members-table/types.ts": 1,
     "apps/web/src/lib/ably/chat-membership-revoked-event.ts": 1,
