@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import fixture from "@/test-fixtures/seo-impact-verdict.json";
 
 import {
-  SEO_IMPACT_INPUT_MAX_BYTES,
   SEO_IMPACT_MAX_CANDIDATES,
   SEO_IMPACT_MAX_PROPERTY_CHARS,
   SEO_IMPACT_MAX_SERIES_DAYS,
@@ -251,6 +250,6 @@ describe("seo-bot impact contract", () => {
     };
     expect(
       Buffer.byteLength(JSON.stringify({ data: largest })),
-    ).toBeLessThanOrEqual(SEO_IMPACT_INPUT_MAX_BYTES);
+    ).toBeLessThanOrEqual(1_091_072); // seo-bot IMPACT_INPUT_MAX_BYTES;
   });
 });

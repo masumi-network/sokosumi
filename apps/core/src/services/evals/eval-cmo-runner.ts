@@ -38,7 +38,10 @@ import {
   cmoStrategyRules,
   type PlanReviewOptions,
 } from "@/services/cmo-plan-review.service";
-import { advanceCmoProduction } from "@/services/cmo-production.service";
+import {
+  advanceCmoProduction,
+  CMO_PRODUCTION_HORIZON_DAYS,
+} from "@/services/cmo-production.service";
 import { cmoSeoMarket } from "@/services/cmo-seo-market";
 import { requestCmoStrategy } from "@/services/cmo-strategy.service";
 import { ADS_CASE_BUDGET } from "@/services/evals/eval-cmo-funnel";
@@ -118,11 +121,20 @@ export function monthPlanFromTomorrow(
   now: Date,
 ): MarketingStrategyPlan {
   const pieces = plan.calendar.filter((entry) => entry.status !== "skipped");
+  // Keep same-day slots together when spacing them out would push part
+  // of a short fixture beyond the rolling production window.
+  const dates = [...new Set(pieces.map((piece) => piece.date))].sort();
+  const keepDays =
+    pieces.length > CMO_PRODUCTION_HORIZON_DAYS &&
+    dates.length <= CMO_PRODUCTION_HORIZON_DAYS;
   return {
     ...plan,
     calendar: pieces.map((entry, index) => ({
       id: entry.id,
-      date: new Date(now.getTime() + (index + 1) * DAY_MS)
+      date: new Date(
+        now.getTime() +
+          ((keepDays ? dates.indexOf(entry.date) : index) + 1) * DAY_MS,
+      )
         .toISOString()
         .slice(0, 10),
       ...(entry.time ? { time: entry.time } : {}),
@@ -969,6 +981,7 @@ export async function monthPictureChecks(
     },
     select: {
       idempotencyKey: true,
+      prompt: true,
       referenceLibraryIds: true,
       referenceFileIds: true,
     },
@@ -978,7 +991,39 @@ export async function monthPictureChecks(
     (job) => job.idempotencyKey.split(":")[4] === "image",
   );
   if (jobs.length === 0 && !pictures) return [];
-  const plain = jobs.filter((job) => job.referenceLibraryIds.length === 0);
+  const posts = await prisma.socialPost.findMany({
+    where: { marketingStrategyId: strategyId },
+    select: { id: true, planning: true, media: true },
+  });
+  const editorial = new Set<string>();
+  const cards = new Set<string>();
+  const missing: string[] = [];
+  for (const post of posts) {
+    const plan = parseSocialPostPlanning(post.planning);
+    if (
+      !plan ||
+      plan.mediaRegenNote ||
+      plan.mediaRegenVersion ||
+      plan.visualFileIds?.length
+    )
+      continue;
+    if (plan.imageTreatment === "photo" && plan.headline?.trim())
+      editorial.add(post.id);
+    else if (plan.imageTreatment === "card") cards.add(post.id);
+    else continue;
+    if (
+      !Array.isArray(post.media) ||
+      post.media.length !== (plan.slides?.length || 1)
+    )
+      missing.push(post.id);
+  }
+  const photos = jobs.filter((job) =>
+    editorial.has(job.idempotencyKey.split(":")[2]!),
+  );
+  const templates = jobs.filter(
+    (job) => !editorial.has(job.idempotencyKey.split(":")[2]!),
+  );
+  const plain = templates.filter((job) => job.referenceLibraryIds.length === 0);
   const pieceOf = new Map<string, Set<string>>();
   for (const job of jobs) {
     const [reference] = job.referenceLibraryIds;
@@ -989,9 +1034,25 @@ export async function monthPictureChecks(
   const shared = [...pieceOf.values()].filter((pieces) => pieces.size > 1);
   const checks: ScenarioCheck[] = [
     {
-      label: "Every picture is in a reference library style",
-      pass: jobs.length > 0 && plain.length === 0,
-      actual: `${jobs.length - plain.length} of ${jobs.length} picture jobs styled`,
+      label: "Every template uses a reference library style",
+      pass: templates.length > 0 && plain.length === 0,
+      actual: `${templates.length - plain.length} of ${templates.length} template jobs styled`,
+    },
+    {
+      label:
+        "Editorial scenes request no text or references and cards use no image jobs",
+      pass:
+        missing.length === 0 &&
+        new Set(photos.map((job) => job.idempotencyKey.split(":")[2])).size ===
+          editorial.size &&
+        photos.every(
+          (job) =>
+            job.referenceLibraryIds.length === 0 &&
+            job.referenceFileIds.length === 0 &&
+            job.prompt.includes("No text"),
+        ) &&
+        !jobs.some((job) => cards.has(job.idempotencyKey.split(":")[2]!)),
+      actual: `${editorial.size} editorial posts, ${cards.size} card posts, ${missing.length} missing attachments`,
     },
     {
       label: "No reference on two pieces",
@@ -1000,10 +1061,6 @@ export async function monthPictureChecks(
     },
   ];
   if (!pictures) return checks;
-  const posts = await prisma.socialPost.findMany({
-    where: { marketingStrategyId: strategyId },
-    select: { planning: true, media: true },
-  });
   // Logos (light or dark) and real brand photos may go to the image model as
   // references; page and section screenshots must be placed by Core instead.
   const [{ fileId: logoFileId, darkFileId }, brandPictures] = await Promise.all(

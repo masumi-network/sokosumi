@@ -1,0 +1,96 @@
+import {
+  type CmoCalendarEntry,
+  socialPostPlanningSchema,
+} from "@sokosumi/soko-bot";
+import { expect, it } from "vitest";
+import {
+  chooseFeedImage,
+  editorialScene,
+  planFeedImages,
+} from "./cmo-visual-mix";
+
+const entry: CmoCalendarEntry = {
+  id: "a",
+  title: "Desk",
+  date: "2026-12-01",
+  channel: "x",
+  format: "image",
+  status: "draft",
+};
+const input = {
+  purpose: "story",
+  headline: "A day at work",
+  slideHeadlines: null,
+  visualFileIds: [],
+};
+
+it("keeps a balanced schedule per feed across out-of-order chunks and skips humor", () => {
+  const pictures = ["x", "linkedin", "instagram", "facebook"].flatMap(
+    (channel) =>
+      Array.from({ length: 6 }, (_, i) => ({
+        ...entry,
+        channel,
+        id: channel + i,
+      })),
+  );
+  const plan = planFeedImages([
+    ...pictures.reverse(),
+    { ...entry, angle: "industry_humor" },
+    { ...entry, id: "b", status: "skipped" },
+  ]);
+  expect(plan.size).toBe(24);
+  for (const channel of ["x", "linkedin", "instagram", "facebook"]) {
+    expect(Array.from({ length: 6 }, (_, i) => plan.get(channel + i))).toEqual([
+      "photo",
+      "template",
+      "card",
+      "template",
+      "photo",
+      "card",
+    ]);
+  }
+});
+it("persists the chosen treatment across planning reads", () => {
+  expect(
+    socialPostPlanningSchema.parse({ ...entry, imageTreatment: "card" })
+      .imageTreatment,
+  ).toBe("card");
+});
+it("gives explicit references and incomplete slides precedence over the mix", () => {
+  expect(
+    chooseFeedImage("photo", { ...input, visualFileIds: ["file"] }, "image", 0),
+  ).toBe("template");
+  expect(
+    chooseFeedImage(
+      "card",
+      { ...input, slideHeadlines: ["One"] },
+      "carousel",
+      2,
+    ),
+  ).toBe("template");
+  expect(
+    chooseFeedImage(
+      "photo",
+      { ...input, slideHeadlines: ["One", "Two"] },
+      "carousel",
+      2,
+    ),
+  ).toBe("card");
+  expect(chooseFeedImage("photo", { ...input, headline: "" }, "image", 0)).toBe(
+    "template",
+  );
+});
+it("matches purpose and keeps copy out of the documentary brief", () => {
+  for (const purpose of ["data", "comparison"])
+    expect(chooseFeedImage("photo", { ...input, purpose }, "image", 0)).toBe(
+      "card",
+    );
+  expect(
+    chooseFeedImage("template", { ...input, purpose: "people" }, "image", 0),
+  ).toBe("photo");
+  const prompt = editorialScene("A baker weighs flour.");
+  expect(prompt).toContain("A baker weighs flour.");
+  expect(prompt).toContain("35mm");
+  expect(prompt).toContain("No text");
+  expect(prompt).not.toContain(input.headline);
+});

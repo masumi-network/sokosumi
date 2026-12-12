@@ -12,6 +12,7 @@ import {
 
 import { CAPTION_FONT_FAMILY, captionFontsDir, runFfmpeg } from "@/lib/ffmpeg";
 
+import { relativeLuminance } from "./palette";
 import { renderVideoCards, type VideoCardBrand } from "./video-cards";
 import { VIDEO_LAYOUTS, type VideoLayout } from "./video-layout";
 import { verifyVideoMaster } from "./video-review";
@@ -610,14 +611,6 @@ const SPOKEN = "&H0000E6FF";
 /** Relative luminance of `INK` (#101010), for WCAG contrast checks. */
 const INK_LUMINANCE = 0.005181516702;
 const MIN_ACCENT_CONTRAST = 4.5;
-
-function relativeLuminance(hex: string): number {
-  const channel = (at: number) => {
-    const srgb = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
-    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
-}
 
 /**
  * Picks the brand's first non-neutral colour with high WCAG contrast (>= 4.5)

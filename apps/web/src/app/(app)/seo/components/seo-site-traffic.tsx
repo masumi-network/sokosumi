@@ -8,12 +8,8 @@ import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 import { seoSiteBrandSplit } from "./seo-brand-model";
-import {
-  SeoFoldSummary,
-  SeoPageLink,
-  SeoPeriod,
-  SeoSection,
-} from "./seo-shared";
+import { SeoPeriod } from "./seo-date";
+import { SeoFoldSummary, SeoPageLink, SeoSection } from "./seo-shared";
 import {
   type SeoSiteBrandChoice,
   SeoSiteBrandFilter,

@@ -10,10 +10,10 @@ import { useTranslations } from "next-intl";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoDate } from "./seo-date";
 import { SeoIndexNote } from "./seo-index-triage";
 import { seoIndexEvidence, seoIndexStatusView } from "./seo-index-triage-model";
 import {
-  SeoDate,
   SeoFoldSummary,
   SeoPageLink,
   SeoSection,

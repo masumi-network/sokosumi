@@ -35,6 +35,7 @@ import {
 } from "./seo-agent-steps";
 import { currentDiscoveryResult } from "./seo-audit-discovery";
 import { useSeoChatIdentity } from "./seo-chat-panel";
+import { SeoDate } from "./seo-date";
 import { SeoGettingStarted } from "./seo-getting-started";
 import { SeoMarketOpportunityCard } from "./seo-markets";
 import { SeoAutomation } from "./seo-monitors";
@@ -59,7 +60,7 @@ import {
   seoRunAction,
   seoRunningCheck,
 } from "./seo-setup-model";
-import { SEO_ROW_LIST_CLASS, SeoDate } from "./seo-shared";
+import { SEO_ROW_LIST_CLASS } from "./seo-shared";
 import { savedSeoStatistics, seoSearchTraffic } from "./seo-statistics-model";
 import { SeoStrategyLine } from "./seo-strategy";
 import { lastRuleCheck, seoSummary } from "./seo-summary-model";

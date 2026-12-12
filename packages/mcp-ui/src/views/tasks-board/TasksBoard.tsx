@@ -1,4 +1,10 @@
-import { type ReactNode, useEffect, useId, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useId,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { z } from "zod";
 import type { ViewContext } from "../../shell/Shell.tsx";
 import { isPlainReference, type MessageKey, t } from "../../shell/text.ts";
@@ -107,18 +113,18 @@ const INLINE_IN_LIST = 5;
 const BOARD_MEDIA = "(min-width: 640px)";
 
 function useMedia(query: string): boolean {
-  const [matches, setMatches] = useState(
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      const media = window.matchMedia?.(query);
+      media?.addEventListener("change", notify);
+      return () => media?.removeEventListener("change", notify);
+    },
+    [query],
+  );
+  return useSyncExternalStore(
+    subscribe,
     () => window.matchMedia?.(query).matches ?? true,
   );
-  useEffect(() => {
-    const media = window.matchMedia?.(query);
-    if (!media) return;
-    const update = () => setMatches(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, [query]);
-  return matches;
 }
 
 function columnOf(status: string): Column {
@@ -177,11 +183,14 @@ export function TasksBoard({
   context: ViewContext;
 }) {
   const { app, refresh, availableDisplayModes = [] } = context;
-  const [mode, setMode] = useState(context.displayMode ?? "inline");
-  useEffect(
-    () => setMode(context.displayMode ?? "inline"),
-    [context.displayMode],
-  );
+  // A granted mode holds until the host reports a different display mode.
+  const [granted, setGranted] = useState<string>();
+  const [hostMode, setHostMode] = useState(context.displayMode);
+  if (hostMode !== context.displayMode) {
+    setHostMode(context.displayMode);
+    setGranted(undefined);
+  }
+  const mode = granted ?? context.displayMode ?? "inline";
   const fullscreen = mode === "fullscreen";
   const board = useMedia(BOARD_MEDIA);
   const otherMode = fullscreen ? "inline" : "fullscreen";
@@ -219,7 +228,7 @@ export function TasksBoard({
   const switchMode = () =>
     app
       .requestDisplayMode({ mode: otherMode })
-      .then(({ mode: granted }) => setMode(granted))
+      .then(({ mode: next }) => setGranted(next))
       .catch(warn("ui/request-display-mode"));
 
   const runRefresh = async () => {

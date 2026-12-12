@@ -41376,6 +41376,14 @@ export const MarketingStrategySchema = {
                                             'isometric illustration'
                                         ]
                                     },
+                                    imageTreatment: {
+                                        type: 'string',
+                                        enum: [
+                                            'card',
+                                            'photo',
+                                            'template'
+                                        ]
+                                    },
                                     headline: {
                                         type: 'string',
                                         minLength: 1,
@@ -42574,6 +42582,14 @@ export const MarketingStrategySchema = {
                                                     'bold graphic',
                                                     'photographic scene',
                                                     'isometric illustration'
+                                                ]
+                                            },
+                                            imageTreatment: {
+                                                type: 'string',
+                                                enum: [
+                                                    'card',
+                                                    'photo',
+                                                    'template'
                                                 ]
                                             },
                                             headline: {
@@ -44227,6 +44243,14 @@ export const MarketingStrategyRequestSchema = {
                                     'isometric illustration'
                                 ]
                             },
+                            imageTreatment: {
+                                type: 'string',
+                                enum: [
+                                    'card',
+                                    'photo',
+                                    'template'
+                                ]
+                            },
                             headline: {
                                 type: 'string',
                                 minLength: 1,
@@ -45425,6 +45449,14 @@ export const MarketingStrategyRequestSchema = {
                                             'bold graphic',
                                             'photographic scene',
                                             'isometric illustration'
+                                        ]
+                                    },
+                                    imageTreatment: {
+                                        type: 'string',
+                                        enum: [
+                                            'card',
+                                            'photo',
+                                            'template'
                                         ]
                                     },
                                     headline: {
@@ -52383,6 +52415,14 @@ export const SocialPostSchema = {
                         'bold graphic',
                         'photographic scene',
                         'isometric illustration'
+                    ]
+                },
+                imageTreatment: {
+                    type: 'string',
+                    enum: [
+                        'card',
+                        'photo',
+                        'template'
                     ]
                 },
                 headline: {
@@ -74615,6 +74655,14 @@ export const CmoPlanSchema = {
                             'isometric illustration'
                         ]
                     },
+                    imageTreatment: {
+                        type: 'string',
+                        enum: [
+                            'card',
+                            'photo',
+                            'template'
+                        ]
+                    },
                     headline: {
                         type: 'string',
                         minLength: 1,
@@ -75813,6 +75861,14 @@ export const CmoPlanSchema = {
                                     'bold graphic',
                                     'photographic scene',
                                     'isometric illustration'
+                                ]
+                            },
+                            imageTreatment: {
+                                type: 'string',
+                                enum: [
+                                    'card',
+                                    'photo',
+                                    'template'
                                 ]
                             },
                             headline: {

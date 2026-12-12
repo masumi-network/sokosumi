@@ -70,6 +70,10 @@ import {
 } from "@/services/cmo-brand-visual.service";
 import type { Cuso } from "@/services/cmo-cuso.service";
 import {
+  composeFeedPhoto,
+  saveFeedCard,
+} from "@/services/cmo-feed-images.service";
+import {
   buildMemeScenePrompt,
   chooseMemeLayout,
   composeMemeImage,
@@ -83,6 +87,7 @@ import {
   hasConsentedCmoPresenter,
   talkingVideoPresenter,
 } from "@/services/cmo-presenter.service";
+import { editorialScene } from "@/services/cmo-visual-mix";
 import {
   type CusoDrive,
   cusoDrive,
@@ -656,6 +661,7 @@ export interface CmoMediaPiece
       | "visualFileIds"
       | "styleReferenceId"
       | "pictureKind"
+      | "imageTreatment"
       | "headline"
       | "slides"
       | "slideHeadlines"
@@ -766,7 +772,8 @@ export function cmoVisualKey(
     | "mediaRegenNote"
     | "videoSettings"
     | "angle"
-    | "headline"
+    | "imageTreatment"
+    | "draft"
   >,
 ): string {
   // Non-default video settings and regen counts join the key only when set, so
@@ -809,46 +816,70 @@ export function cmoVisualKey(
   // A style, headline or slide's words joins the key only when set, so the
   // keys of pieces made before them do not change.
   const isMemeAngle = piece.angle === "industry_humor";
+  const treatment = piece.imageTreatment;
   const style = isMemeAngle
     ? `|meme:${piece.angle}|${piece.headline ?? ""}`
     : piece.styleReferenceId
       ? `|style:${piece.styleReferenceId}|${piece.headline ?? ""}${piece.slideHeadlines?.length ? `|${piece.slideHeadlines.join("|")}` : ""}`
       : "";
+  const composed =
+    treatment === "photo" || treatment === "card"
+      ? JSON.stringify([
+          treatment,
+          piece.headline,
+          piece.slideHeadlines,
+          treatment === "card" && !piece.slides?.length ? piece.draft : null,
+        ])
+      : "";
   return createHash("sha256")
     .update(
-      `${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}${piece.slides?.length ? `|${piece.slides.join("|")}` : ""}${style}${regen}`,
+      `${composed}${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}${piece.slides?.length ? `|${piece.slides.join("|")}` : ""}${style}${regen}`,
     )
     .digest("hex")
     .slice(0, 10);
 }
 
+function feedTreatment(piece: CmoMediaPiece) {
+  if (
+    (piece.imageTreatment !== "card" && piece.imageTreatment !== "photo") ||
+    !piece.socialPostId ||
+    !cmoPieceTakesStyle(piece) ||
+    (piece.mediaRegenVersion ?? 0) > 0 ||
+    piece.visualFileIds?.length ||
+    isCmoMemePiece(piece) ||
+    piece.mediaRegenNote?.trim()
+  )
+    return null;
+  const slides = cmoPieceSlides(piece);
+  if (slides)
+    return piece.imageTreatment === "card" &&
+      piece.slideHeadlines?.length === slides &&
+      piece.slideHeadlines.every((line) => line.trim())
+      ? "card"
+      : null;
+  if (!piece.headline?.trim()) return null;
+  return piece.imageTreatment;
+}
+
 /** A styled picture gets one try per entry of the style models; any other, two. */
-function attemptsFor(
-  piece: Pick<
-    CmoMediaPiece,
-    "styleReferenceId" | "channel" | "format" | "slides" | "angle"
-  >,
-): number {
-  return piece.styleReferenceId && !isCmoMemePiece(piece)
+function attemptsFor(piece: CmoMediaPiece): number {
+  const treatment = feedTreatment(piece);
+  // Cards have no provider job to hold an attach counter. Each failed
+  // render or attachment consumes one persisted attempt for this slot.
+  if (treatment === "card") return MAX_CMO_ATTACH_FAILURES;
+  return piece.styleReferenceId && !treatment && !isCmoMemePiece(piece)
     ? REFERENCE_STYLE_MODELS.length
     : ATTEMPTS;
 }
 
 /** Whether Core makes this piece's picture in a reference library style. */
 function styled(
-  piece: Pick<
-    CmoMediaPiece,
-    | "styleReferenceId"
-    | "channel"
-    | "format"
-    | "slides"
-    | "angle"
-    | "shortFormat"
-  >,
+  piece: CmoMediaPiece,
 ): piece is CmoMediaPiece & { styleReferenceId: string } {
   return (
     Boolean(piece.styleReferenceId) &&
     !piece.shortFormat &&
+    !feedTreatment(piece) &&
     !isCmoMemePiece(piece) &&
     referenceLibraryAvailable()
   );
@@ -872,6 +903,7 @@ export function cmoSlotAction(
 ): CmoSlotAction {
   const picker =
     piece.styleReferenceId &&
+    !feedTreatment(piece) &&
     !isCmoMemePiece(piece) &&
     !cmoPieceIsVideo(piece) &&
     !cmoPieceIsTalking(piece) &&
@@ -1220,6 +1252,8 @@ export function cmoImagePrompt(input: {
   references: number;
 }): string {
   const { piece, slot } = input;
+  if (feedTreatment(piece) === "photo")
+    return editorialScene(piece.visual ?? piece.title);
   const channel = (CMO_CHANNELS as Record<string, Channel>)[piece.channel];
   const slides = cmoPieceSlides(piece);
   const slide = piece.slides?.[slot]?.trim();
@@ -1670,10 +1704,12 @@ export function cmoLayoutPrompt(input: {
     piece.pictureKind ??
     (input.allowDefaultKind === false ? null : cmoPictureKind(piece));
   const adaptedStyle =
-    input.allowDefaultKind === false
+    input.allowDefaultKind === false || kind === "photographic scene"
       ? adaptPictureStyleToBrief(
           input.pictureStyle,
-          piece.visual?.trim() ?? piece.title,
+          kind === "photographic scene"
+            ? "candid documentary photograph"
+            : (piece.visual?.trim() ?? piece.title),
         )
       : input.pictureStyle.trim();
   const mediumLine = [kind ? `Draw it as a ${kind}.` : "", adaptedStyle]
@@ -1709,7 +1745,7 @@ export function cmoLayoutPrompt(input: {
           : "",
       slots,
       "Use clean, legible typography matching the brand look; never use blackletter, gothic, fraktur, or medieval display fonts unless the brand style asks for them. Never draw empty browser windows, grey mockup frames, or fake video player boxes.",
-      "Signs, papers, screens and objects in the scene carry no words.",
+      "Signs, papers, screens and objects in the scene carry no words. Never invent chart data, tables or UI cards.",
       `Draw no ${input.logo ? "other " : ""}logo, brand mark, emblem, coin symbol, signature or watermark.${input.logo ? "" : " Keep one corner plain: the brand's logo is placed there afterwards."}`,
       "Never a real, named person.",
     ]
@@ -1951,6 +1987,7 @@ async function loadActiveProjectConnections(
 
 /** The brand a styled picture is made and finished with. */
 interface StyleBrand {
+  fonts?: string[];
   colours: string[];
   /**
    * The logo placed on every styled picture: the full logo research saved,
@@ -2004,8 +2041,10 @@ export async function loadStyleBrand(projectId: string): Promise<StyleBrand> {
   const useDarkLogoFile = Boolean(
     darkSurface && saved.dark && saved.darkFileId,
   );
+  const look = designMd ? brandLookFromDesignMd(designMd) : null;
   return {
-    colours: designMd ? brandLookFromDesignMd(designMd).colors : [],
+    colours: look?.colors ?? [],
+    fonts: look?.fonts ?? [],
     logo,
     darkLogo: saved.dark,
     logoFileId: useDarkLogoFile ? (saved.darkFileId ?? null) : saved.fileId,
@@ -2183,6 +2222,26 @@ export async function advanceCmoMedia(
           pick,
         });
         currentAction = action;
+        if (feedTreatment(piece) === "card") {
+          if (action.kind !== "start") break;
+          stage = "card";
+          const file = await saveFeedCard(drive, cardName(piece, slot), {
+            brand: feedBrand(context, await brandFor()),
+            aspectRatio: aspectRatio(piece),
+            headline: cmoStyleHeadline(piece, slot)!,
+            draft: piece.draft,
+            slide:
+              slotsOf(piece) > 1
+                ? { index: slot, total: slotsOf(piece) }
+                : undefined,
+          });
+          if (
+            !file ||
+            !(await attachDriveFile(resolvedContext, drive, piece, file))
+          )
+            throw new Error("Could not save or attach the feed card");
+          continue;
+        }
         if (action.kind === "pick") {
           stage = "pick";
           const picked = await pickPicture(
@@ -2224,7 +2283,7 @@ export async function advanceCmoMedia(
               drive,
               piece,
               action.job,
-              styled(piece) &&
+              (styled(piece) || feedTreatment(piece) === "photo") &&
                 action.job.step !== "video" &&
                 action.job.step !== "talking"
                 ? await brandFor()
@@ -2310,7 +2369,8 @@ export async function advanceCmoMedia(
                 ? cmoShortPictures(piece, brandPictures)
                 : action.step === "video" ||
                     action.step === "talking" ||
-                    isCmoMemePiece(piece)
+                    isCmoMemePiece(piece) ||
+                    feedTreatment(piece) === "photo"
                   ? []
                   : styled(piece)
                     ? (styledMedia?.photos ?? [])
@@ -2362,7 +2422,12 @@ export async function advanceCmoMedia(
           piece,
           step: currentAction.step,
           model: "cmo-failed",
-          errorLabel: stage === "layout" ? "Layout failed" : "Start failed",
+          errorLabel:
+            stage === "card"
+              ? "Card failed"
+              : stage === "layout"
+                ? "Layout failed"
+                : "Start failed",
         });
       } else if (currentAction?.kind === "attach") {
         await recordCmoJobProcessingFailure(
@@ -2391,10 +2456,12 @@ export async function advanceCmoMedia(
 }
 
 type CmoMediaStage =
+  | "card"
   | "plan"
   | "pick"
   | "attach"
   | "meme"
+  | "photo"
   | "brand_check"
   | "layout"
   | "start";
@@ -2723,7 +2790,14 @@ export function cmoPictureOutdated(
   piece: CmoMediaPiece,
   jobs: readonly CmoMediaJob[],
 ): boolean {
-  if (!piece.styleReferenceId || piece.media.length === 0) return false;
+  if (piece.media.length === 0) return false;
+  const cards = piece.media.map(storedCardName);
+  if (cards.some(Boolean)) {
+    const prefix = cardPrefix(piece);
+    if (!cards.every((name) => name?.startsWith(prefix))) return false;
+    return cards.some((name, index) => name !== cardName(piece, index));
+  }
+  if (!piece.styleReferenceId && !feedTreatment(piece)) return false;
   if (!cmoPieceTakesStyle(piece)) return false;
   const key = cmoVisualKey(piece);
   const own = jobs.filter(
@@ -2753,7 +2827,7 @@ async function withoutOutdatedPictures(
     (piece) =>
       piece.status !== "published" &&
       piece.status !== "skipped" &&
-      piece.styleReferenceId &&
+      (piece.styleReferenceId || piece.imageTreatment) &&
       piece.media.length > 0,
   );
   if (candidates.length === 0) return pieces;
@@ -2959,13 +3033,14 @@ async function start(
     }
     await ensureImageCatalogFresh();
     const meme = isCmoMemePiece(piece);
+    const photo = feedTreatment(piece) === "photo";
     // A styled picture's try picks its model: the next one after a refusal,
     // or a cmo-v11 alternative's own model. Meme pieces use text-free Muse
     // scene generation and composite crisp text in attachFile.
     const style = !meme && styled(piece) ? piece.styleReferenceId : null;
     const picked = style && typeof action.attempt === "string" && input.layout;
     const model = imageModel(
-      meme
+      meme || photo
         ? "muse-image"
         : style
           ? typeof action.attempt === "string"
@@ -3149,7 +3224,14 @@ async function attachFile(
     | { rejected: true; reason: string | null }
     | { bytes: Buffer; contentType: string; verdict?: string }
     | null = memeFinished;
-  if (!finished && style) {
+  if (style && feedTreatment(piece) === "photo") {
+    onStage?.("photo");
+    finished = await composeFeedPhoto(job.assetId, {
+      brand: feedBrand(context, style),
+      aspectRatio: aspectRatio(piece),
+      headline: piece.headline!,
+    });
+  } else if (!finished && style) {
     onStage?.("brand_check");
     finished = await checkAndBrand(
       context,
@@ -3200,6 +3282,66 @@ async function attachFile(
     );
     if (!saved) return false;
   }
+  return attachDriveFile(
+    context,
+    drive,
+    piece,
+    finished && "bytes" in finished
+      ? { ...file, size: finished.bytes.length, mimeType: finished.contentType }
+      : file,
+  );
+}
+
+function feedBrand(context: MediaContext, style: StyleBrand) {
+  const dark = style.darkSurface === true;
+  const inks = cmoStyleInks(style.colours, { darkSurface: dark });
+  const ink = inks.ink ?? (dark ? "#ffffff" : "#161616");
+  return {
+    name: context.cuso.businessName,
+    fonts: style.fonts,
+    dark,
+    ink,
+    paper: inks.paper ?? (dark ? "#161616" : "#ffffff"),
+    accent: inks.accent ?? ink,
+    logo: dark
+      ? (style.darkLogo ?? style.logo)
+      : (style.logo ?? style.darkLogo),
+  };
+}
+
+function cardPrefix(piece: CmoMediaPiece) {
+  const id = createHash("sha256")
+    .update(piece.socialPostId ?? piece.id)
+    .digest("hex")
+    .slice(0, 20);
+  return `cmo-card-${id}-`;
+}
+
+function cardName(piece: CmoMediaPiece, slot: number) {
+  return `${cardPrefix(piece)}${slot}-${cmoVisualKey(piece)}.jpg`;
+}
+
+// Older PNG cards may already have been converted to an Instagram JPEG.
+function storedCardName(pathname: string): string | null {
+  const match =
+    /(?:^|\/)(cmo-card-[a-f0-9]{20}-\d+-[a-f0-9]{10})(?:-instagram-[a-f0-9]{16})?\.(?:jpg|png)$/.exec(
+      pathname,
+    );
+  return match ? `${match[1]}.jpg` : null;
+}
+
+async function attachDriveFile(
+  context: ResolvedMediaContext,
+  drive: CusoDrive,
+  piece: CmoMediaPiece,
+  file: {
+    id: string;
+    pathname: string;
+    name: string;
+    size: number;
+    mimeType: string;
+  },
+): Promise<boolean> {
   if (!piece.socialPostId) {
     await prisma.marketingStrategyFile.updateMany({
       where: {
@@ -3232,7 +3374,14 @@ async function attachFile(
   // Cuso may schedule a post (or leave it awaiting approval) before its picture is made; it still gets it.
   if (!post || !isAttachableStatus(post.status)) return false;
   let media = parseSocialPostMedia(post.media, post.id);
-  if (media.some((item) => item.pathname === file.pathname)) return true;
+  const card = storedCardName(file.pathname);
+  const alreadyAttached = () =>
+    media.some(
+      (item) =>
+        item.pathname === file.pathname ||
+        (card !== null && storedCardName(item.pathname) === card),
+    );
+  if (alreadyAttached()) return true;
   const kind = socialPostMediaKindForMime(file.mimeType);
   if (!kind) return false;
   const scope = {
@@ -3267,7 +3416,7 @@ async function attachFile(
         post = await readAttachablePost();
         if (!post || !isAttachableStatus(post.status)) return false;
         media = parseSocialPostMedia(post.media, post.id);
-        if (media.some((item) => item.pathname === file.pathname)) return true;
+        if (alreadyAttached()) return true;
         continue;
       }
       recordCoreWarning(

@@ -28,6 +28,7 @@ import useIsClient from "@/hooks/use-is-client";
 import { cn } from "@/lib/utils";
 import { SeoAiAssistants } from "./seo-ai-assistants";
 import { SeoBreakdown } from "./seo-breakdown";
+import { SeoPeriod } from "./seo-date";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoTopPagesExport } from "./seo-export-model";
 import { SeoFold } from "./seo-fold";
@@ -38,7 +39,6 @@ import { SeoSearchQueries } from "./seo-search-queries";
 import {
   SEO_STACKED_TABLE_CLASS,
   SeoPageLink,
-  SeoPeriod,
   SeoSection,
   SeoTooltip,
   seoSiteUrl,

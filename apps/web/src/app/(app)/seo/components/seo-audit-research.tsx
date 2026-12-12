@@ -11,13 +11,9 @@ import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { type SeoResearchRow, seoResearchRows } from "./seo-advanced-model";
 import { SeoResearchStatus } from "./seo-audit-coverage";
 import { SeoDiscoveryActions } from "./seo-audit-discovery";
+import { SeoDate } from "./seo-date";
 import { pageSpeedSummary, SeoPageSpeed } from "./seo-page-speed";
-import {
-  SEO_ROW_LIST_CLASS,
-  SeoDate,
-  SeoFoldSummary,
-  SeoSection,
-} from "./seo-shared";
+import { SEO_ROW_LIST_CLASS, SeoFoldSummary, SeoSection } from "./seo-shared";
 import { SeoSiteEvidence } from "./seo-site-evidence";
 import { seoSpeedOutsideTable } from "./seo-speed-model";
 import { lastAuditResearch } from "./seo-summary-model";
