@@ -283,7 +283,19 @@ app.post("/generations", async (c) => {
         organizationId: context.organizationId,
       },
       reuseParentPhotoIfAvailable: !input.catalogProductId,
-      reuseParentCutout: !input.catalogProductId,
+      preferProductCutout: Boolean(
+        input.useProductCutout && photoId && !brandAssetIds.length,
+      ),
+      groundedProduct: input.groundedProduct,
+      backdropPrompt:
+        input.backdropPrompt ??
+        (!input.useProductCutout
+          ? input.prompt
+          : input.parentAssetId
+            ? "Preserve the supplied empty setting, lighting and camera."
+            : "Photograph an empty, softly lit neutral studio setting."),
+      reuseParentCutout:
+        !input.catalogProductId && input.useProductCutout !== false,
       reuseParentBatchSlot: true,
       reuseParentHeadlineIfAvailable: !input.catalogProductId,
       parentAssetId: input.parentAssetId,

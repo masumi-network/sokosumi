@@ -887,7 +887,6 @@ export const createAgentImageJobSchema = createImageJobRequestSchema
   .omit({
     brandReferenceCount: true,
     exportHeadline: true,
-    useProductCutout: true,
     letterExistingBackdrop: true,
   })
   .extend({
@@ -898,6 +897,13 @@ export const createAgentImageJobSchema = createImageJobRequestSchema
       .max(LIMITS.IMAGE_STUDIO_MAX_REFERENCES_PER_JOB)
       .optional(),
     catalogProductId: z.string().uuid().optional(),
+    groundedProduct: z.boolean().optional(),
+    backdropPrompt: z
+      .string()
+      .trim()
+      .min(1)
+      .max(IMAGE_PROMPT_MAX_LENGTH)
+      .optional(),
     modelId: z
       .enum(["gemini-pro", "ideogram-v3", "recraft-v4-1-text-to-vector"])
       .default("gemini-pro"),
