@@ -6458,7 +6458,7 @@
     },
     "HistorySearchDialog": {
       "title": "Search",
-      "description": "Search for tasks, tags, people, projects, channels, schedules, coworkers, jobs, job results, images or files",
+      "description": "Search for tasks, tags, people, events, projects, channels, schedules, coworkers, jobs, job results, images or files",
       "searchPlaceholder": "Search...",
       "empty": "No results found",
       "loading": "Loading...",
@@ -6469,6 +6469,8 @@
       "tasksSeeAll": "Search tasks and results for “{query}”",
       "filesFilenameMatch": "Filename match",
       "peopleGroup": "People",
+      "eventsGroup": "Events",
+      "eventAllDay": "All day",
       "copyEmail": "Copy {email}",
       "emailCopied": "Email copied",
       "emailCopyFailed": "Failed to copy email",

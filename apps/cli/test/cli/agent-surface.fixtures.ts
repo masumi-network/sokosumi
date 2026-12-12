@@ -703,6 +703,15 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"eventId":"evt_1"}',
     ],
   },
+  "GET /workspaces/calendar/events": {
+    argv: [
+      ...API,
+      "workspaces",
+      "search-calendar-events",
+      "--query",
+      "q=standup",
+    ],
+  },
   "POST /workspaces/calendar/events": {
     argv: [
       ...API,

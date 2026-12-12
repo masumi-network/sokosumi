@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { ProjectSeoObservation } from "@sokosumi/database";
 import { SEO_STATISTICS_ANALYTICS_LANDING_PAGES_UNAVAILABLE_NOTE } from "@sokosumi/utils";
 import { internalServerError } from "@/helpers/error";
@@ -8,9 +9,13 @@ import {
   type SeoWorkspaceQuery,
 } from "@/schemas/project-seo.schema";
 import { nativeSeoMetricsSchema } from "@/schemas/project-seo-native-metrics.schema";
+import {
+  type SeoDerivedIndexPage,
+  seoDerivedIndexPageSchema,
+} from "@/schemas/seo-derived.schema";
 import type { SearchEvidenceSource } from "./project-seo-search-projection";
 import { normalizeSeoUrl } from "./project-seo-store";
-import type { SearchDerivations } from "./seo-derived-reads";
+import type { SeoDerivationsInput } from "./seo-derived-reads";
 import type { LandingSource } from "./seo-landing-engagement";
 
 /** What the metric rows of one workspace read add up to. Rows come newest first. */
@@ -19,13 +24,16 @@ export interface SeoMetricsProjection {
   collections: Map<string, ProjectSeoWorkspace["timeline"][number]>;
   searchSources: SearchEvidenceSource[];
   landingSources: LandingSource[];
-  indexSources: Array<{ at: Date; pages: SeoIndexedPage[] }>;
+  indexSources: Array<{
+    at: Date;
+    pages: Array<SeoIndexedPage & { derived?: SeoDerivedIndexPage }>;
+  }>;
   /** The newest Google Analytics landing read in view of each channel: organic, and AI assistants. */
   landing: Pick<ProjectSeoWorkspace, "landingPages" | "aiAssistantPages">;
   /** The newest sync of each property, period and view wins; older ones only add timeline rows. */
   seenGroups: Set<string>;
-  /** What seo-bot derived for each Search Console sync that has a derivation. */
-  derivations?: SearchDerivations;
+  /** What seo-bot derived for each sync that has a derivation. */
+  derived?: SeoDerivationsInput;
 }
 
 /** Adds one stored native metrics snapshot to the projection, or skips it where it does not fit the selection. */
@@ -82,13 +90,26 @@ export function projectSeoMetricsRow(
   }
   // A verdict belongs to one page, so any sync that inspected a selected page counts.
   const collectedAt = data.collectedAt ?? row.observedAt.toISOString();
-  for (const page of data.indexedPages ?? [])
+  // A result of inspections since replaced in place reads the old way.
+  const stored = out.derived?.indexDerivations?.get(row.id);
+  const assessed =
+    stored && isDeepStrictEqual(stored.input.pages, data.indexedPages ?? [])
+      ? stored.result.pages
+      : undefined;
+  (data.indexedPages ?? []).forEach((page, index) => {
+    // One result page per stored page, in order; a sync without one is read the old way.
+    const answer = assessed?.[index];
+    const derived =
+      answer?.pageUrl === page.pageUrl
+        ? seoDerivedIndexPageSchema.parse(answer)
+        : undefined;
     out.indexSources.push({
       at: new Date(
         data.inspectionCache?.checkedAt[page.pageUrl] ?? collectedAt,
       ),
-      pages: [page],
+      pages: [{ ...page, ...(derived && { derived }) }],
     });
+  });
   // Distinct-user totals cannot be sliced or added from an incompatible page group.
   if (
     data.pageUrls.length !== selectedUrls.size ||
@@ -102,7 +123,7 @@ export function projectSeoMetricsRow(
   const searchType =
     data.provider === "search_console" ? (data.searchType ?? "web") : null;
   if (searchType && searchType !== (query.searchType ?? "web")) return;
-  const derived = out.derivations?.get(row.id);
+  const derived = out.derived?.searchDerivations?.get(row.id);
   if (data.provider === "search_console")
     out.searchSources.push({ row, data, ...(derived && { derived }) });
   const collection = data.collectionFingerprint

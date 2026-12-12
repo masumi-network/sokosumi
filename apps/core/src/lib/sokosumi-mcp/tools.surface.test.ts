@@ -286,6 +286,7 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   },
   workspaces_calendar_sources: {},
   workspaces_calendar_connections: {},
+  workspaces_search_calendar_events: { q: "standup" },
   workspaces_create_calendar_event: {
     body: {
       connectionId: "11111111-1111-7111-8111-111111111111",

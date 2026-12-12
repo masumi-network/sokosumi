@@ -23,7 +23,6 @@ import { seoAnalysisBatchFields } from "@/lib/seo/analysis-batch";
 import {
   type ProjectSeoWorkspace,
   projectSeoWorkspaceSchema,
-  type SeoIndexedPage,
   type SeoWorkspaceQuery,
   saveSeoKeywordSchema,
   seoPageChangePayloadSchema,
@@ -75,7 +74,7 @@ import {
 import { projectSiteStrategy } from "./project-seo-strategy-projection";
 import { seoAnalysisStatus } from "./seo-analysis-status";
 import { SeoAuditDecisions } from "./seo-audit-decisions";
-import type { SearchDerivationsInput } from "./seo-derived-reads";
+import type { SeoDerivationsInput } from "./seo-derived-reads";
 import { landingEngagementChange } from "./seo-landing-engagement";
 import type { PrivateRecommendationReviews } from "./seo-private-recommendation-reviews";
 import {
@@ -84,7 +83,7 @@ import {
 } from "./seo-recommendation-history";
 import { PRIVATE_AUDIT_KINDS } from "./seo-site-search-console";
 
-interface ProjectionInput extends SeoRunDiffInput, SearchDerivationsInput {
+interface ProjectionInput extends SeoRunDiffInput, SeoDerivationsInput {
   sharing?: "organization" | "personal";
   project: {
     id: string;
@@ -197,7 +196,7 @@ export function projectSeoProjection(
   );
   projectSeoReviewHistory(decisions, input, selectedIds);
   const searchSources: SearchEvidenceSource[] = [];
-  const indexSources: Array<{ at: Date; pages: SeoIndexedPage[] }> = [];
+  const indexSources: SeoMetricsProjection["indexSources"] = [];
   const metricRows: SeoMetricsProjection = {
     metrics,
     collections: new Map(),
@@ -206,7 +205,7 @@ export function projectSeoProjection(
     seenGroups: seenMetricGroups,
     landing: { landingPages: null, aiAssistantPages: null },
     landingSources: [],
-    derivations: input.searchDerivations,
+    derived: input,
   };
   for (const row of input.observations) {
     if (!overlaps(row.pageIds)) continue;
@@ -704,7 +703,7 @@ export function projectSeoProjection(
     indexTriage: indexing.triage,
     siteSearchConsole: indexing.siteSearchConsole,
     ...(input.privateMetricsAllowed
-      ? projectSiteEvidence(input.observations, selectedUrls, query)
+      ? projectSiteEvidence(input, selectedUrls, query)
       : { siteEvidence: null, auditSiteEvidence: [] }),
     strategy,
     siteSpeed: siteSpeed ?? null,
