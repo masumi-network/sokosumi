@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/masumi-network/sokosumi/compare/macos-v1.2.0...macos-v1.3.0) (2026-12-12)
+
+
+### Features
+
+* **uploads:** allow HTML and source files stored safely as plain text ([#9385](https://github.com/masumi-network/sokosumi/issues/9385)) ([d6254f4](https://github.com/masumi-network/sokosumi/commit/d6254f4806b1c6e060176c9aceec76572e1ea71f))
+
 ## [1.2.0](https://github.com/masumi-network/sokosumi/compare/macos-v1.1.1...macos-v1.2.0) (2026-10-19)
 
 
