@@ -39,6 +39,10 @@ import { DriveListSkeleton } from "@/app/drive/components/drive-list-skeleton";
 import type { DriveShareItem } from "@/app/drive/components/drive-share-dialog";
 import { PageSearchField } from "@/components/page-search-field";
 import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -369,6 +373,10 @@ export function DriveAllFilesPanel({
   const isRefreshingPageOne =
     searchQuery.isFetching && !searchQuery.isFetchingNextPage;
 
+  const searchLoading =
+    query.trim() !== appliedQuery.trim() ||
+    (appliedQuery.trim() !== "" && isRefreshingPageOne);
+
   const visibleItemIds = new Set(items.map((item) => item.id));
   const activeSelectedIds = selectedIds.filter((id) => visibleItemIds.has(id));
 
@@ -691,6 +699,7 @@ export function DriveAllFilesPanel({
           inputClassName="h-8"
           enterKeyHint="search"
           value={query}
+          loading={searchLoading}
           placeholder={t("searchPlaceholder")}
           aria-label={t("searchLabel")}
           clearLabel={t("searchClear")}
@@ -1175,15 +1184,17 @@ export function DriveAllFilesPanel({
            */}
           <div
             className={cn(
-              "bg-card-background rounded-xl",
+              "bg-card-background relative overflow-hidden rounded-xl",
               viewMode === "grid" ? "p-3" : "p-1.5",
             )}
           >
+            <SearchResultsLoadingBar loading={searchLoading} />
             <ul
               className={cn(
                 viewMode === "grid"
                   ? "grid grid-cols-1 gap-3 @xl:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4"
                   : "divide-border bg-background divide-y overflow-hidden rounded-lg border border-border",
+                searchResultsClass(searchLoading),
               )}
             >
               {items.map((item, index) => (

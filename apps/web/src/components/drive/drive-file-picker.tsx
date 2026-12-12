@@ -6,19 +6,13 @@ import {
   isStudioLogoMime,
   resolveUserUploadContentType,
 } from "@sokosumi/utils";
-import {
-  Building2,
-  ChevronRight,
-  FileIcon,
-  Folder,
-  Home,
-  Search,
-} from "lucide-react";
+import { Building2, ChevronRight, FileIcon, Folder, Home } from "lucide-react";
 import Image from "next/image";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import { useDriveOrganizationName } from "@/components/drive/use-drive-organization-name";
+import { SearchFieldIcon } from "@/components/search-field-icon";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -167,6 +161,10 @@ function DriveFilePickerContent({
   const loading =
     itemsQuery.isPending || (itemsQuery.isError && itemsQuery.isFetching);
 
+  const searching =
+    searchQuery.trim() !== trimmedQuery ||
+    (itemsQuery.isPending && trimmedQuery !== "");
+
   // A picked file is linked into a message, a post or an ad. A data room's
   // files never leave it that way, so the picker does not offer them.
   const pickableItems = (itemsQuery.data ?? []).filter(
@@ -264,12 +262,16 @@ function DriveFilePickerContent({
           </div>
 
           <div className="relative min-w-0">
-            <Search className="text-muted-foreground absolute left-2.5 top-1/2 size-4 -translate-y-1/2" />
+            <SearchFieldIcon
+              loading={searching}
+              className="text-muted-foreground absolute left-2.5 top-1/2 size-4 -translate-y-1/2"
+            />
             <Input
               type="text"
               aria-label={t("searchPlaceholder")}
               placeholder={t("searchPlaceholder")}
               value={searchQuery}
+              aria-busy={searching}
               onChange={(e) => onSearchChange(e.target.value)}
               className="pl-8"
             />

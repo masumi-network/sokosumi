@@ -16,10 +16,15 @@ export function useBrowseChannelsSearch(
 ): {
   rooms: DiscoverableChatRoom[];
   isLoading: boolean;
+  /** `isLoading`, plus the debounce before the request for `query` starts. */
+  isSearching: boolean;
   clearRooms: () => void;
 } {
   const [rooms, setRooms] = useState<DiscoverableChatRoom[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  // The query the shown rooms answer: until it matches, the search is still
+  // running, including the debounce before the request starts.
+  const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -29,13 +34,18 @@ export function useBrowseChannelsSearch(
     let cancelled = false;
     const timeoutId = window.setTimeout(async () => {
       setIsLoading(true);
-      const result = await listDiscoverableChannelsAction({ q: query });
+      // A rejected action (network drop) answers the query as a failure, so
+      // neither the list nor the field keeps spinning.
+      const result = await listDiscoverableChannelsAction({ q: query }).catch(
+        () => null,
+      );
       if (cancelled) {
         return;
       }
       setIsLoading(false);
-      if (!result.ok) {
-        toast.error(result.error.message || t("loadError"));
+      setLoadedQuery(query);
+      if (!result?.ok) {
+        toast.error(result?.error.message || t("loadError"));
         setRooms([]);
         return;
       }
@@ -52,5 +62,10 @@ export function useBrowseChannelsSearch(
     setRooms([]);
   }
 
-  return { rooms, isLoading, clearRooms };
+  return {
+    rooms,
+    isLoading,
+    isSearching: isLoading || (open && loadedQuery !== query),
+    clearRooms,
+  };
 }

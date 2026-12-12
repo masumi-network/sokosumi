@@ -1,8 +1,9 @@
 "use client";
 
-import { SearchIcon, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ComponentProps, useRef } from "react";
+import { SearchFieldIcon } from "@/components/search-field-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
@@ -34,6 +35,8 @@ interface PageSearchFieldProps
   inHeader?: boolean;
   clearLabel?: string;
   inputClassName?: string;
+  /** A search for the current value is still running. */
+  loading?: boolean;
 }
 
 export function PageSearchField({
@@ -44,6 +47,7 @@ export function PageSearchField({
   className,
   clearLabel,
   inputClassName,
+  loading = false,
   onKeyDown,
   ...props
 }: PageSearchFieldProps) {
@@ -66,13 +70,14 @@ export function PageSearchField({
         className,
       )}
     >
-      <SearchIcon
-        aria-hidden="true"
+      <SearchFieldIcon
+        loading={loading}
         className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2"
       />
       <Input
         ref={ref}
         type="search"
+        aria-busy={loading || undefined}
         aria-label={placeholder}
         aria-keyshortcuts="Meta+F Control+F"
         className={cn(

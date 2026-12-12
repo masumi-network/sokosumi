@@ -14,8 +14,13 @@ import {
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { useNow, useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useQueryState } from "nuqs";
+import { useMemo, useState, useTransition } from "react";
 import { PageSearchActions } from "@/components/page-search-actions";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { StatusBadge } from "@/components/soko-bot/status-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,6 +43,7 @@ import {
 } from "@/components/ui/holder-surface";
 import { setSeoAuditArchivedAction } from "@/lib/actions/seo/set-audit-archived";
 import { cn } from "@/lib/utils";
+import { previewSearchHits } from "@/lib/utils/page-search";
 import { seoAuditHref, seoIndexHref, seoProjectHref } from "../seo-href";
 import { SeoAuditForm } from "./seo-audit-form";
 import {
@@ -78,6 +84,7 @@ export function SeoAuditIndex({
   addOpen = false,
   archived = false,
   searching = false,
+  query = "",
   truncated = false,
   searchField,
 }: {
@@ -90,6 +97,8 @@ export function SeoAuditIndex({
   addOpen?: boolean;
   archived?: boolean;
   searching?: boolean;
+  /** The search term the server list was built for. */
+  query?: string;
   /** The search found more matches than the list shows. */
   truncated?: boolean;
   searchField?: React.ReactNode;
@@ -98,11 +107,22 @@ export function SeoAuditIndex({
   const tSearch = useTranslations("App.PageSearch");
   // An Audit opens the workspace next: its chunk loads while the list is idle.
   usePreloadWhenIdle(loadSeoWorkspace);
-  const { audits, nextCursor } = useSeoAuditList(
+  const { audits: listed, nextCursor } = useSeoAuditList(
     { audits: serverAudits, nextCursor: serverNextCursor },
     { projectId, archived, cursor, searching },
   );
-  const hasAudits = audits.length > 0 || Boolean(nextCursor);
+  // The typed text leads the URL by the debounce; narrow the rows already loaded until the server list lands.
+  const [typed] = useQueryState("q", { defaultValue: "" });
+  const stale = typed.trim() !== query.trim();
+  const audits = useMemo(
+    () =>
+      previewSearchHits(listed, typed, stale, (audit) => ({
+        primary: [audit.name],
+      })),
+    [listed, typed, stale],
+  );
+  // Not the preview: an empty preview must not read as a first run.
+  const hasAudits = listed.length > 0 || Boolean(nextCursor);
   // The first run has one heading, beside the list menu; the card explains what to enter.
   const onboarding = !archived && !hasAudits && !searching && !cursor;
   const form = useCreateSeoAudit(projectId, !archived && addOpen && hasAudits);
@@ -213,8 +233,13 @@ export function SeoAuditIndex({
       {hasAudits ? (
         <section
           aria-labelledby={SAVED_AUDITS_TITLE_ID}
-          className={cn(HOLDER_CLASS, "min-w-0 space-y-2")}
+          className={cn(
+            HOLDER_CLASS,
+            "relative min-w-0 space-y-2",
+            searchResultsClass(stale),
+          )}
         >
+          <SearchResultsLoadingBar loading={stale} />
           <ul className="space-y-2" hidden={!audits.length}>
             {audits.map((audit) => {
               const description = (
@@ -309,6 +334,11 @@ export function SeoAuditIndex({
               );
             })}
           </ul>
+          {listed.length > 0 && audits.length === 0 ? (
+            <p role="status" className="text-muted-foreground text-sm">
+              {tSearch("noMatches")}
+            </p>
+          ) : null}
           {nextCursor ? (
             <div className="px-2">
               <Button variant="outline" asChild>

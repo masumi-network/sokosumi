@@ -40,6 +40,10 @@ import { FundraisingLink } from "@/app/fundraising/components/fundraising-link";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageSearchField } from "@/components/page-search-field";
 import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -54,6 +58,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getEnvPublicConfig } from "@/config/env.public";
 import { contactsService } from "@/lib/services/contacts.client";
 import type { ContactsSyncState } from "@/lib/soko-bot/connect-prompt";
+import { cn } from "@/lib/utils";
 import { AddContactDialog } from "./add-contact-dialog";
 import { CompaniesView } from "./companies-view";
 import { CompanyHeader } from "./company-header";
@@ -229,6 +234,9 @@ export function ContactsWorkspace({
   const showCompanies = layout === "companies";
   const loaded = rows.data?.pages.flatMap((page) => page.contacts) ?? [];
   const searchPending = search !== debouncedSearch || rows.isPlaceholderData;
+  // The field spins through any refetch; the results fade only while new rows are on the way.
+  const searchLoading =
+    search !== debouncedSearch || (rows.isFetching && !rows.isFetchingNextPage);
   const contacts =
     searchPending && search.trim()
       ? loaded.filter((contact) => matchesContactSearch(contact, search))
@@ -433,6 +441,7 @@ export function ContactsWorkspace({
                 placeholder={t("toolbar.searchPlaceholder")}
                 value={search}
                 maxLength={200}
+                loading={searchLoading}
                 onValueChange={(value) => void setSearch(value || null)}
               />
             )
@@ -540,6 +549,12 @@ export function ContactsWorkspace({
                       organization={company}
                       organizations={organizations.data ?? []}
                       onCompanySearch={setCompanySearch}
+                      companySearchLoading={
+                        companySearch.trim() !== debouncedCompanySearch ||
+                        organizations.isPlaceholderData ||
+                        (organizations.isPending &&
+                          debouncedCompanySearch !== "")
+                      }
                       onOrganizationChange={changeOrganization}
                     />
                   }
@@ -619,8 +634,14 @@ export function ContactsWorkspace({
                 />
               </div>
             ) : null}
-            <div className="border-border flex min-h-0 min-w-0 flex-1 flex-col border-t">
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+            <div className="border-border relative flex min-h-0 min-w-0 flex-1 flex-col border-t">
+              <SearchResultsLoadingBar loading={searchPending} />
+              <div
+                className={cn(
+                  "flex min-h-0 min-w-0 flex-1 flex-col overflow-auto",
+                  searchResultsClass(searchPending),
+                )}
+              >
                 {rows.isPending || (searchPending && contacts.length === 0) ? (
                   <div className="grid gap-2 p-4" role="status">
                     <span className="sr-only">{t("loading")}</span>

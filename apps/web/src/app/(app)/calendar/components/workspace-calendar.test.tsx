@@ -404,6 +404,31 @@ describe("WorkspaceCalendar", () => {
     await waitFor(() => expect(urlUpdates.at(-1)?.get("view")).toBe("day"));
   });
 
+  it("opens and focuses the search on Cmd+F or Ctrl+F, and leaves the browser's find alone otherwise", async () => {
+    renderCalendar("?view=week&timezone=UTC");
+    expect(
+      fireEvent.keyDown(document, { key: "f", altKey: true, metaKey: true }),
+    ).toBe(true);
+    expect(
+      screen.queryByRole("textbox", { name: "toolbar.search" }),
+    ).toBeNull();
+
+    expect(fireEvent.keyDown(document, { key: "f", ctrlKey: true })).toBe(
+      false,
+    );
+    const field = await screen.findByRole("textbox", {
+      name: "toolbar.search",
+    });
+    await waitFor(() => expect(field).toHaveFocus());
+
+    fireEvent.change(field, { target: { value: "standup" } });
+    field.blur();
+    expect(fireEvent.keyDown(document, { key: "f", metaKey: true })).toBe(
+      false,
+    );
+    await waitFor(() => expect(field).toHaveFocus());
+  });
+
   it("draws one column in Day view", () => {
     const { container } = renderCalendar(
       "?view=day&timezone=UTC&date=2026-12-01",

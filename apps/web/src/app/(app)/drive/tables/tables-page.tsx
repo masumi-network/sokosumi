@@ -1,6 +1,6 @@
 "use client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { FolderKanban, MoreHorizontal, Search, Table2 } from "lucide-react";
+import { FolderKanban, MoreHorizontal, Table2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
@@ -9,6 +9,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { useDebounce } from "use-debounce";
 import { useSelectedScopeProject } from "@/app/components/project-scope/use-scope-projects";
+import { SearchFieldIcon } from "@/components/search-field-icon";
 import { Button } from "@/components/ui/button";
 import { ChipRemoveButton } from "@/components/ui/chip-remove-button";
 import {
@@ -61,13 +62,17 @@ export function TablesPage() {
   const query = useQuery({
     enabled: !!session,
     queryKey: ["data-tables", workspaceId, archived, search, cursor, projectId],
-    queryFn: () =>
-      dataTableService.list({
+    // The rows carry the search they answer, so paging or a filter change
+    // keeps the field still while the shown rows already match the search.
+    queryFn: async () => ({
+      ...(await dataTableService.list({
         archived: archived ? "true" : "false",
         cursor,
         search: search || undefined,
         projectId: projectId ?? undefined,
-      }),
+      })),
+      search,
+    }),
     staleTime: 0,
     placeholderData: keepPreviousData,
   });
@@ -88,6 +93,10 @@ export function TablesPage() {
     }
   }
   const items = query.data?.items ?? [];
+  const searching =
+    search !== value.trim() ||
+    (query.isPlaceholderData && query.data?.search !== search) ||
+    (query.isPending && search !== "");
   return (
     <div className="-m-4 flex h-[calc(100dvh-4rem-var(--app-strip-height,0px))] min-w-0 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-2 px-3.5">
@@ -96,9 +105,13 @@ export function TablesPage() {
         </h1>
         <div className="flex-1" />
         <label className="bg-accent flex h-7 w-40 items-center gap-1.5 rounded-md px-2 md:w-56">
-          <Search aria-hidden className="text-muted-foreground size-3.5" />
+          <SearchFieldIcon
+            loading={searching}
+            className="text-muted-foreground size-3.5"
+          />
           <input
             value={value}
+            aria-busy={searching}
             maxLength={200}
             onChange={(event) => {
               setValue(event.target.value);

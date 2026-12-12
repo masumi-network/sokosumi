@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, Building2, ListMinus, ListPlus, X } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { parseAsString, useQueryState } from "nuqs";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useDebounce } from "use-debounce";
 import {
@@ -15,6 +15,10 @@ import {
 import { EmptyState } from "@/components/common/empty-state";
 import { PageSearchActions } from "@/components/page-search-actions";
 import { PageSearchField } from "@/components/page-search-field";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -50,6 +54,7 @@ import { getEnvPublicConfig } from "@/config/env.public";
 import type { CompanyQuery } from "@/lib/services/contacts.client";
 import { contactsService } from "@/lib/services/contacts.client";
 import { cn } from "@/lib/utils";
+import { previewSearchHits } from "@/lib/utils/page-search";
 import { WARMTH_DOT } from "./company-header";
 import { ContactListDialog } from "./contact-list-dialog";
 import { Dot, ListChip } from "./contact-visuals";
@@ -103,7 +108,25 @@ export function CompaniesView({
     ...(currentList ? { listId: currentList.id } : {}),
   };
   const companies = useCompanies(query, true);
-  const rows = companies.data?.companies ?? [];
+  const loaded = companies.data?.companies ?? [];
+  const searchPending =
+    search.trim() !== debouncedSearch || companies.isFetching;
+  // A background refetch keeps the list as it is; only rows for another search fade.
+  const resultsLoading =
+    search.trim() !== debouncedSearch || companies.isPlaceholderData;
+  const rows = useMemo(
+    () =>
+      previewSearchHits(
+        loaded,
+        search,
+        search.trim() !== debouncedSearch || companies.isPlaceholderData,
+        (company) => ({
+          primary: [company.name],
+          secondary: [company.domain, company.industry],
+        }),
+      ),
+    [loaded, search, debouncedSearch, companies.isPlaceholderData],
+  );
   const total = companies.data?.total ?? 0;
   const listsById = new Map(allLists.map((list) => [list.id, list]));
   const selection = new Set(selectedIds);
@@ -169,6 +192,7 @@ export function CompaniesView({
             placeholder={t("searchPlaceholder")}
             value={search}
             maxLength={200}
+            loading={searchPending}
             onValueChange={setSearch}
           />
           {selected.length ? (
@@ -296,7 +320,14 @@ export function CompaniesView({
         </p>
       ) : null}
       <div className={cn(HOLDER_CLASS, "min-w-0")}>
-        <div className={cn(HOLDER_ITEM_CLASS, "min-w-0 overflow-hidden")}>
+        <div
+          className={cn(
+            HOLDER_ITEM_CLASS,
+            "relative min-w-0 overflow-hidden",
+            searchResultsClass(resultsLoading),
+          )}
+        >
+          <SearchResultsLoadingBar loading={resultsLoading} />
           {companies.isPending ? (
             <div className="grid gap-2 p-4" role="status">
               <span className="sr-only">{t("loading")}</span>
@@ -322,7 +353,7 @@ export function CompaniesView({
               icon={Building2}
               title={t("emptyTitle")}
               description={
-                debouncedSearch
+                search.trim()
                   ? t("noMatches")
                   : currentList
                     ? t("emptyList")

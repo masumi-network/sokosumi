@@ -8,8 +8,12 @@ import { toast } from "sonner";
 import { useDebouncedCallback } from "use-debounce";
 import { getAgentListColumns } from "@/components/admin/agents/agent-list-columns";
 import DataTable from "@/components/data-table/data-table";
+import { PageSearchField } from "@/components/page-search-field";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getEnvPublicConfig } from "@/config/env.public";
@@ -18,6 +22,8 @@ import type {
   AdminAgentListPage,
   ListAdminAgentsParams,
 } from "@/lib/services/admin-agent.service";
+import { cn } from "@/lib/utils";
+import { previewSearchHits } from "@/lib/utils/page-search";
 
 interface AgentListProps {
   initialPage: AdminAgentListPage;
@@ -72,6 +78,8 @@ export function AgentList({ initialPage }: AgentListProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [activeStatus, setActiveStatus] = useState<StatusFilter>("all");
   const [sorting, setSorting] = useState<SortingState>(DEFAULT_SORTING);
+  // The query the shown rows belong to; lags activeQuery until the result lands.
+  const [rowsQuery, setRowsQuery] = useState("");
   const [isPending, startTransition] = useTransition();
   const latestRequestId = useRef(0);
   const sortingRef = useRef(sorting);
@@ -110,10 +118,15 @@ export function AgentList({ initialPage }: AgentListProps) {
       }
 
       if (!result.ok) {
+        // A failed search ends the preview: the last rows show unfiltered.
+        if (!cursor) setRowsQuery(query);
         toast.error(result.error.message ?? t("loadError"));
         return;
       }
 
+      if (!cursor) {
+        setRowsQuery(query);
+      }
       setAgents((current) =>
         cursor ? [...current, ...result.value.agents] : result.value.agents,
       );
@@ -170,17 +183,30 @@ export function AgentList({ initialPage }: AgentListProps) {
             ? t("filterDeregistered")
             : t("filterInvalid");
 
+  const shownAgents = useMemo(
+    () =>
+      previewSearchHits(
+        agents,
+        search,
+        search.trim() !== rowsQuery.trim(),
+        (agent) => ({ primary: [agent.displayName, agent.registryName] }),
+      ),
+    [agents, search, rowsQuery],
+  );
+  const searching = isPending || search.trim() !== activeQuery.trim();
+  // Only a new search fades the rows; Load more leaves them as they are.
+  const rowsStale = search.trim() !== rowsQuery.trim();
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-          <Input
-            type="search"
+          <PageSearchField
             value={search}
-            onChange={(event) => handleSearchChange(event.target.value)}
+            onValueChange={handleSearchChange}
             placeholder={t("searchPlaceholder")}
+            loading={searching}
             className="w-full min-w-[16rem] sm:max-w-sm"
-            aria-label={t("searchPlaceholder")}
           />
           <div className="min-w-0 space-y-2">
             <Label id="agent-status-filter-label">
@@ -222,16 +248,17 @@ export function AgentList({ initialPage }: AgentListProps) {
         </p>
       </div>
 
-      {agents.length === 0 ? (
+      {shownAgents.length === 0 ? (
         <p className="text-muted-foreground text-sm">
           {!hasActiveFilter ? t("empty") : t("emptyFilter")}
         </p>
       ) : (
-        <div className="rounded-md border">
+        <div className="relative overflow-hidden rounded-md border">
+          <SearchResultsLoadingBar loading={rowsStale} />
           <DataTable
             columns={columns}
-            data={agents}
-            containerClassName="space-y-0"
+            data={shownAgents}
+            containerClassName={cn("space-y-0", searchResultsClass(rowsStale))}
             tableHeaderClassName="bg-card-background"
             showPagination={false}
             enableRowSelection={false}
