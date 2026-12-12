@@ -33,6 +33,8 @@ overrides:
   # The incremental lockfile keeps 8.12.4 for those caret ranges and adds
   # 8.13.1 for json-magic. 6.29.1 and 7.30.2 are still the newest of the 6.x
   # and 7.x lines. npm `latest` is 8.13.1. The audit did not report undici.
+  # GHSA-4232-7jh5-4qqf: Eve pins Undici 8.12.4.
+  "eve>undici": "8.14.1"
   # zod GHSA-mrhx-c7xc-m3w5 patched in 4.6.6. @vercel/oidc 3.8.10
   # (@vercel/blob 2.9.0) and 4.0.0 (@vercel/sandbox 4.0.0) pin
   # @vercel/cli-config 0.3.1, which pins zod 4.1.11. @vercel/oidc 4.0.9 uses
