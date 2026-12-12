@@ -7043,6 +7043,137 @@ export class SokoBotControlPlane {
     }
     return archived.canceledPosts;
   }
+
+  /**
+   * Cancels all active turns, resets the runtime session, and clears memory for
+   * a live Soko Bot without archiving it or touching its version, room,
+   * schedules, billing, or connections. Used by CMO admin in-place restart.
+   */
+  async resetForInPlaceRestart(
+    sokoBotId: string,
+    reason: string,
+  ): Promise<{ canceledTurns: number }> {
+    const activeTurns = await prisma.sokoBotTurn.findMany({
+      where: {
+        sokoBotId,
+        status: { in: [...ACTIVE_TURN_STATUSES] },
+      },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        requestedByUserId: true,
+        sokoBotId: true,
+        workspaceId: true,
+        eveSessionId: true,
+        eveTurnId: true,
+      },
+    });
+
+    let canceledTurns = 0;
+    for (const turn of activeTurns) {
+      if (turn.eveSessionId && turn.eveTurnId) {
+        try {
+          await this.deliverRuntimeCancellation(turn);
+        } catch (error) {
+          recordCoreWarning(
+            TURN_LOG,
+            {
+              message:
+                "Could not cancel a restarted Soko Bot's running turn at the runtime",
+              why: "The runtime refused the cancel",
+              fix: "The turn is still settled as cancelled and its session is cleared so the restart proceeds cleanly.",
+            },
+            {
+              sokoBot: { id: turn.sokoBotId },
+              turn: { id: turn.id },
+              failure: messageSafeErrorFields(error),
+            },
+          );
+        }
+      }
+      const settled = await this.settleTurn({
+        turnId: turn.id,
+        status: "CANCELLED",
+        errorKind: "admin_restart",
+        errorDetail: reason,
+        clearSession: true,
+      });
+      if (settled) canceledTurns += 1;
+    }
+
+    const currentBot = await prisma.sokoBot.findUnique({
+      where: { id: sokoBotId },
+      select: {
+        id: true,
+        eveSessionId: true,
+        archivedAt: true,
+        deletedAt: true,
+      },
+    });
+    if (!currentBot || currentBot.archivedAt || currentBot.deletedAt) {
+      throw new SokoBotNotFoundError("Soko Bot not found");
+    }
+    if (currentBot.eveSessionId) {
+      try {
+        await this.runtime.resetSession({
+          sessionId: currentBot.eveSessionId,
+          reason,
+        });
+      } catch (error) {
+        recordCoreWarning(
+          TURN_LOG,
+          {
+            message:
+              "Could not reset a restarted Soko Bot's session at the runtime",
+            why: "The runtime refused the session reset",
+            fix: "Core still clears eveSessionId so the next turn starts a fresh runtime session.",
+          },
+          {
+            sokoBot: { id: sokoBotId },
+            failure: messageSafeErrorFields(error),
+          },
+        );
+      }
+    }
+
+    const markdown = renderSokoBotMemory(createEmptySokoBotMemory());
+    const hash = memoryHash(markdown);
+    await serializableTransaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT "id"
+        FROM ${sharedTable("soko_bot")}
+        WHERE "id" = ${sokoBotId}::uuid
+        FOR UPDATE
+      `;
+      const current = await tx.sokoBot.findUnique({
+        where: { id: sokoBotId },
+      });
+      if (!current || current.archivedAt || current.deletedAt) {
+        throw new SokoBotNotFoundError("Soko Bot not found");
+      }
+      const version = current.memoryVersion + 1;
+      await tx.sokoBotMemoryRevision.create({
+        data: {
+          sokoBotId: current.id,
+          version,
+          hash,
+          markdown,
+          source: "admin_reset",
+        },
+      });
+      await tx.sokoBot.update({
+        where: { id: current.id },
+        data: {
+          status: "IDLE",
+          eveSessionId: null,
+          memoryVersion: version,
+          memoryHash: hash,
+        },
+      });
+    }, "Soko Bot in-place restart collided with active work");
+
+    return { canceledTurns };
+  }
 }
 
 export const sokoBotControlPlane = new SokoBotControlPlane();

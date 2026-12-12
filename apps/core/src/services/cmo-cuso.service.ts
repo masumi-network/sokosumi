@@ -564,6 +564,18 @@ export async function findCusoForBot(
   return bot ? cusoView(bot) : null;
 }
 
+/** The live, unarchived Cuso of `projectId`, or null when none exists. */
+export async function findLiveCusoByProjectId(
+  projectId: string,
+  db: Prisma.TransactionClient = prisma,
+): Promise<Cuso | null> {
+  const bot = await db.sokoBot.findFirst({
+    where: { ...LIVE_CUSO_WHERE, projectId },
+    select: CUSO_SELECT,
+  });
+  return bot ? cusoView(bot) : null;
+}
+
 /** Every live Cuso whose Project has an approved Marketing strategy. */
 export async function listCusosWithApprovedStrategy(): Promise<Cuso[]> {
   const bots = await prisma.sokoBot.findMany({

@@ -356,7 +356,12 @@ export function OnboardingFlow({
             }}
             onUpdate={async () => settle(await actions.applyPlanAnswers())}
             onApprove={async () => {
-              setOverview(await actions.approveStrategy());
+              const next = await actions.approveStrategy();
+              if (next.onboardingStep === "done") {
+                window.location.assign(cusoPath("today", next.projectId));
+                return;
+              }
+              setOverview(next);
               // Approving opens Subscribe, or Launch with Tester credits.
               setViewing(null);
             }}

@@ -17998,6 +17998,10 @@ export type CmoOverview = {
      * Whether this member may approve the strategy: the organization's owners and admins only. Every other member works with Cuso but cannot.
      */
     viewerCanApprove: boolean;
+    /**
+     * Whether the caller is a Sokosumi platform admin who may restart this Cuso's onboarding from scratch in place.
+     */
+    canAdminRestart?: boolean;
     work: CmoWork | null;
     /**
      * What Cuso is doing in the turn he runs now, whatever started it (a chat message, hiring, a rhythm, the month's production); null while he rests.
@@ -19270,6 +19274,10 @@ export type CmoOverviewShell = {
      * Whether this member may approve the strategy: the organization's owners and admins only. Every other member works with Cuso but cannot.
      */
     viewerCanApprove: boolean;
+    /**
+     * Whether the caller is a Sokosumi platform admin who may restart this Cuso's onboarding from scratch in place.
+     */
+    canAdminRestart?: boolean;
     work: CmoWork | null;
     /**
      * What Cuso is doing in the turn he runs now, whatever started it (a chat message, hiring, a rhythm, the month's production); null while he rests.
@@ -19871,6 +19879,11 @@ export type CmoPlanChange = {
 
 export type CmoCustomerPortal = {
     url: string;
+};
+
+export type CmoAdminRestartResponse = {
+    restarted: true;
+    turnId: string | null;
 };
 
 export type CmoTestCopyCheck = {
@@ -109022,6 +109035,96 @@ export type OpenCmoCustomerPortalForProjectResponses = {
 };
 
 export type OpenCmoCustomerPortalForProjectResponse = OpenCmoCustomerPortalForProjectResponses[keyof OpenCmoCustomerPortalForProjectResponses];
+
+export type RestartCmoForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/restart';
+};
+
+export type RestartCmoForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Admin access required
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unable to restart Cuso
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RestartCmoForProjectError = RestartCmoForProjectErrors[keyof RestartCmoForProjectErrors];
+
+export type RestartCmoForProjectResponses = {
+    /**
+     * Cuso onboarding restarted in place
+     */
+    201: {
+        data: CmoAdminRestartResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RestartCmoForProjectResponse = RestartCmoForProjectResponses[keyof RestartCmoForProjectResponses];
 
 export type StartCmoOverForProjectData = {
     body?: never;

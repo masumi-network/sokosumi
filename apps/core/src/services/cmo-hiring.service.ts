@@ -1,3 +1,5 @@
+import { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   CMO_BRAND_SECTION_KEYS,
   CMO_BRAND_SECTIONS,
@@ -22,6 +24,10 @@ import {
   emailMatchesAllowlist,
   isOnEmailAllowlist,
 } from "@/helpers/email-allowlist";
+import {
+  cancelUnpublishedSocialPosts,
+  UNPUBLISHED_SOCIAL_POST_STATUSES,
+} from "@/helpers/social-post-quote";
 import { getUserWorkspace } from "@/helpers/user-workspaces";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
@@ -30,6 +36,7 @@ import {
   emitCoreWarning,
   recordCoreWarning,
   runAsBackgroundWork,
+  tryUseLogger,
 } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { type PresetRoute } from "@/lib/soko-bot/classifier";
@@ -49,13 +56,16 @@ import {
   CmoConflictError,
   CmoForbiddenError,
   type CmoLearningState,
+  CmoNotFoundError,
   CUSO_BOT_WHERE,
   type Cuso,
   type CusoTarget,
   cmoBusinessNameFromUrl,
+  cmoPayer,
   cmoRunIsSlow,
   cmoRunnerUserId,
   findCusoForBot,
+  findLiveCusoByProjectId,
   LIVE_CUSO_WHERE,
   ONBOARDING_TURN_PREFIX,
   requireCuso,
@@ -689,6 +699,137 @@ export async function startCmoOver(target: CusoTarget): Promise<void> {
       data: { name: `${CUSO_NAME} · ${cuso.businessName}`.slice(0, 80) },
     });
   }
+}
+
+/**
+ * Restarts a live Cuso's onboarding completely from scratch in place for a
+ * Sokosumi platform admin: cancels active turns and unsent social posts,
+ * clears Brand Brain, marketing strategies, runtime session/memory, and visual
+ * extraction pointers, then kicks off fresh brand visual learning and Brand
+ * Brain research. Preserves the Project, Organization, Polar subscription,
+ * Project credits, connected social/ad/measurement accounts, newsletter
+ * settings/subscribers, published posts, and current SokoBot version.
+ */
+export async function restartCmoInPlace(input: {
+  adminUserId: string;
+  projectId: string;
+}): Promise<{ restarted: true; turnId: string | null }> {
+  const cuso = await findLiveCusoByProjectId(input.projectId);
+  if (!cuso) {
+    throw new CmoNotFoundError("Cuso is not hired yet");
+  }
+
+  const { organizationId } = await cmoPayer(cuso);
+  const adminMembership = await prisma.member.findFirst({
+    where: { organizationId, userId: input.adminUserId },
+    select: { userId: true },
+  });
+  const turnUserId = adminMembership?.userId ?? (await cmoRunnerUserId(cuso));
+  if (!turnUserId) {
+    throw new CmoConflictError(
+      "No workspace member is available to start Cuso research",
+    );
+  }
+
+  const { sokoBotControlPlane } = await import(
+    "@/services/soko-bot-control-plane.service"
+  );
+  const { canceledTurns } = await sokoBotControlPlane.resetForInPlaceRestart(
+    cuso.sokoBotId,
+    "CMO onboarding restarted in place by an administrator",
+  );
+
+  const canceledPosts = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`
+      SELECT 1
+      FROM ${sharedTable("project")}
+      WHERE "id" = ${cuso.projectId}::uuid
+      FOR NO KEY UPDATE
+    `;
+    const canceled = await cancelUnpublishedSocialPosts(
+      tx,
+      { projectId: cuso.projectId },
+      UNPUBLISHED_SOCIAL_POST_STATUSES,
+    );
+    await tx.brandBrain.deleteMany({
+      where: { projectId: cuso.projectId },
+    });
+    await tx.marketingStrategy.deleteMany({
+      where: { projectId: cuso.projectId },
+    });
+    await tx.project.update({
+      where: { id: cuso.projectId },
+      data: {
+        cmoPendingAdBudget: Prisma.DbNull,
+        designMdUrl: null,
+        designMdExtractionId: null,
+        cmoPictureStyle: null,
+        cmoPictureStyleSource: null,
+      },
+    });
+    return canceled;
+  });
+
+  const logger = tryUseLogger();
+  logger?.set({
+    cmoAdminRestart: {
+      sokoBotId: cuso.sokoBotId,
+      canceledPosts,
+      canceledTurns,
+    },
+  });
+  logger?.audit({
+    action: "cmo.admin_restart",
+    actor: { type: "user", id: input.adminUserId },
+    target: { type: "project", id: cuso.projectId },
+    outcome: "success",
+  });
+
+  const freshCuso: Cuso = {
+    ...cuso,
+    brandBrain: null,
+    brandBrainUpdatedAt: null,
+    brandBrainConfirmedAt: null,
+    pendingAdBudget: null,
+  };
+
+  waitUntil(
+    runAsBackgroundWork(() =>
+      learnCmoBrandVisual(freshCuso).catch((error) => {
+        emitCoreWarning(
+          {
+            operation: "cmo_brand_visual",
+            sokoBot: { id: freshCuso.sokoBotId },
+            failure: messageSafeErrorFields(error),
+          },
+          {
+            message:
+              "Could not read the brand's look after an admin in-place restart",
+            why: "The brand look fetch threw",
+            fix: "Onboarding goes on without it; retrying Cuso's onboarding reads it again.",
+          },
+        );
+      }),
+    ),
+  );
+
+  let turnId: string | null = null;
+  try {
+    const started = await startCmoResearch(freshCuso, turnUserId);
+    turnId = started.turnId;
+  } catch (error) {
+    recordCoreWarning(
+      { operation: "cmo_admin_restart", sokoBot: { id: freshCuso.sokoBotId } },
+      {
+        message: "Cuso's research turn did not start after admin restart",
+        why: "Starting the fresh research turn failed",
+        fix: "The project is reset and ready for onboarding; retry research or check funding on the onboarding screen.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+  }
+
+  return { restarted: true, turnId };
 }
 
 /**
