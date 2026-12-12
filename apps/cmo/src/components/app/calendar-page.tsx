@@ -114,6 +114,27 @@ function samePillar(named: string | undefined, pillar: string): boolean {
 }
 
 /**
+ * Whether a calendar entry belongs to an unconnected social channel: either
+ * parked without credits spent yet, or already generated/scheduled on a social
+ * network that is not currently connected. Published history stays visible.
+ */
+function isUnconnectedEntry(
+  entry: Entry,
+  parked: ReadonlySet<string>,
+  connected: readonly string[],
+): boolean {
+  if (parked.has(entry.id) || waitsForNetwork(entry, connected) !== null) {
+    return true;
+  }
+  const key = entry.channel.toLowerCase();
+  return (
+    entry.status !== "published" &&
+    isSocialProvider(key) &&
+    !connected.includes(key)
+  );
+}
+
+/**
  * The month piece by piece: every post, article, ad and email Cuso makes,
  * as cards by week. A made piece opens in full and the sheet steps to the
  * next made one; a piece still being made shows only that it is coming.
@@ -208,9 +229,18 @@ export function CalendarPage({
   );
   const parkedChannels = useMemo(() => parkedByChannel(overview), [overview]);
   const parkedTotal = parkedChannels.reduce((sum, item) => sum + item.count, 0);
+  const unconnectedTotal = useMemo(
+    () =>
+      live.filter((entry) => isUnconnectedEntry(entry, parked, connected))
+        .length,
+    [live, parked, connected],
+  );
   const visible = useMemo(
-    () => (showParked ? live : live.filter((entry) => !parked.has(entry.id))),
-    [live, parked, showParked],
+    () =>
+      showParked
+        ? live
+        : live.filter((entry) => !isUnconnectedEntry(entry, parked, connected)),
+    [live, parked, connected, showParked],
   );
   const channels = useMemo(
     () => [...new Set(visible.map((entry) => entry.channel))],
@@ -352,42 +382,45 @@ export function CalendarPage({
             ) : null}
           </p>
         ) : null}
-        {parkedChannels.length > 0 ? (
+        {unconnectedTotal > 0 ? (
           <div className="cal-parked">
-            <div className="cal-parked-channels">
-              {parkedChannels.map((item) => (
-                <button
-                  key={item.channel}
-                  type="button"
-                  className="button button-secondary button-small"
-                  disabled={connectingChannel !== null}
-                  onClick={() => void startConnect(item.channel)}
-                >
-                  <ChannelIcon channel={item.channel} size={13} />
-                  Connect {channelLabel(item.channel)}
-                  <span className="num">({item.count})</span>
-                </button>
-              ))}
-            </div>
+            {parkedChannels.length > 0 ? (
+              <div className="cal-parked-channels">
+                {parkedChannels.map((item) => (
+                  <button
+                    key={item.channel}
+                    type="button"
+                    className="button button-secondary button-small"
+                    disabled={connectingChannel !== null}
+                    onClick={() => void startConnect(item.channel)}
+                  >
+                    <ChannelIcon channel={item.channel} size={13} />
+                    Connect {channelLabel(item.channel)}
+                    <span className="num">({item.count})</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <button
               type="button"
               className="button button-ghost button-small"
               onClick={() => {
+                const hiding = showParked;
                 setShowParked((prev) => !prev);
-                if (
-                  showParked &&
-                  channel &&
-                  parkedChannels.some(
-                    (p) => p.channel === channel.toLowerCase(),
-                  )
-                ) {
-                  setChannel(null);
+                if (hiding && channel) {
+                  const key = channel.toLowerCase();
+                  if (
+                    parkedChannels.some((p) => p.channel === key) ||
+                    (isSocialProvider(key) && !connected.includes(key))
+                  ) {
+                    setChannel(null);
+                  }
                 }
               }}
             >
               {showParked
                 ? "Hide unconnected"
-                : `Show unconnected (${parkedTotal})`}
+                : `Show unconnected (${unconnectedTotal})`}
             </button>
           </div>
         ) : null}
