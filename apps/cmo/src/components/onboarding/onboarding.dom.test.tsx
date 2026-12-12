@@ -1970,7 +1970,7 @@ it("shows stopped status instead of planning now on Launch when Core's writer st
       withoutPicture: [],
       retryAt: null,
       writerFailed: true,
-      floor: { promised: 196, made: 0 },
+      floor: { promised: 160, made: 0 },
     },
   });
   await act(async () =>
@@ -1990,7 +1990,7 @@ it("shows stopped status instead of planning now on Launch when Core's writer st
   expect(text()).not.toContain("Cuso is on it.");
   expect(text()).not.toContain("makes your month now");
   expect(text()).toContain("couldn't finish planning your month yet");
-  expect(text()).toContain("At least 196 posts (stopped)");
+  expect(text()).toContain("At least 160 posts (stopped)");
   expect(text()).not.toContain("(planning now)");
   expect(text()).toContain("Month planning stopped");
   expect(text()).toContain("Our team has been told");
@@ -2005,8 +2005,8 @@ it("shows paused Launch heading, intro, status box, and summary when billing is 
     strategy: {
       ...strategy,
       channels: [
-        { channel: "x", cadence: "6 a day" },
-        { channel: "linkedin", cadence: "1 a day" },
+        { channel: "x", cadence: "5 a day" },
+        { channel: "linkedin", cadence: "5 a week" },
       ],
       monthWriter: { state: "examples", attempts: 0 },
     },
@@ -2025,7 +2025,7 @@ it("shows paused Launch heading, intro, status box, and summary when billing is 
       withoutPicture: [],
       retryAt: null,
       writerFailed: false,
-      floor: { promised: 196, made: 0 },
+      floor: { promised: 160, made: 0 },
     },
   });
   await act(async () =>
@@ -2044,7 +2044,7 @@ it("shows paused Launch heading, intro, status box, and summary when billing is 
   expect(text()).toContain("Cuso is paused.");
   expect(text()).toContain("last payment failed");
   expect(text()).toContain("Payment failed");
-  expect(text()).toContain("At least 196 posts (paused)");
+  expect(text()).toContain("At least 160 posts (paused)");
   expect(text()).not.toContain("Cuso is on it.");
   expect(text()).not.toContain("makes your month now");
   expect(text()).not.toContain("(planning now)");
@@ -2072,7 +2072,7 @@ it("shows paused Launch heading, intro, status box, and summary when billing is 
   expect(text()).toContain("new planning and post generation wait");
   expect(text()).toContain("Already-scheduled posts can still go out.");
   expect(text()).not.toContain("planning and posting are paused");
-  expect(text()).toContain("At least 196 posts (paused)");
+  expect(text()).toContain("At least 160 posts (paused)");
   expect(text()).not.toContain("makes your month now");
   expect(text()).not.toContain("(planning now)");
 });

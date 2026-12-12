@@ -195,8 +195,8 @@ describe("writeCmoMonthCalendar", () => {
   it("writes every post of the month on the strong model, in parallel calls", async () => {
     answerEvery();
     const result = await writeCmoMonthCalendar(context());
-    // LinkedIn at Starter: five a week, the example is one of week one's.
-    expect(result.entries).toHaveLength(5 * 4 - 1);
+    // LinkedIn at Starter: four a week, the example is one of week one's.
+    expect(result.entries).toHaveLength(4 * 4 - 1);
     expect(result.missing).toBe(0);
     expect(generateText).toHaveBeenCalledTimes(4);
     for (const [call] of generateText.mock.calls)
@@ -220,9 +220,9 @@ describe("writeCmoMonthCalendar", () => {
     const pillars = new Map<string, number>();
     for (const entry of entries)
       pillars.set(entry.pillar!, (pillars.get(entry.pillar!) ?? 0) + 1);
-    // With the example (Launch planning), 20 posts split 10 and 10.
-    expect(pillars.get("Launch planning")).toBe(9);
-    expect(pillars.get("Fees and costs")).toBe(10);
+    // With the example (Launch planning), 16 posts split 8 and 8.
+    expect(pillars.get("Launch planning")).toBe(7);
+    expect(pillars.get("Fees and costs")).toBe(8);
     expect(cmoMonthCalendarProblems(plan(), [...examples, ...entries])).toEqual(
       [],
     );
@@ -237,8 +237,8 @@ describe("writeCmoMonthCalendar", () => {
       return answer(input);
     });
     const result = await writeCmoMonthCalendar(context());
-    expect(result.missing).toBe(5);
-    expect(result.entries).toHaveLength(14);
+    expect(result.missing).toBe(4);
+    expect(result.entries).toHaveLength(11);
     expect(generateText).toHaveBeenCalledTimes(4 + 1);
     expect(options.mock.calls.map(([, tier]) => tier)).toEqual([
       "low",
@@ -953,7 +953,7 @@ describe("the brief", () => {
       deadlineMs: -1,
       spreadPoints,
     });
-    expect(result.entries).toHaveLength(5 * 4 - 1);
+    expect(result.entries).toHaveLength(4 * 4 - 1);
     expect(result.missing).toBe(0);
     expect(findRepeats).not.toHaveBeenCalled();
     expect(spreadPoints).not.toHaveBeenCalled();

@@ -286,7 +286,7 @@ it("shows the full live creation card inside This month and updates empty upcomi
       withoutPicture: [],
       retryAt: null,
       writerFailed: false,
-      floor: { promised: 896, made: 0 },
+      floor: { promised: 660, made: 0 },
     },
   });
   await act(async () =>
@@ -306,7 +306,7 @@ it("shows the full live creation card inside This month and updates empty upcomi
   expect(planning?.textContent).toContain(
     "Planning your month, topic by topic",
   );
-  expect(planning?.textContent).toContain("at least 196 posts");
+  expect(planning?.textContent).toContain("at least 160 posts");
   // One line says it: no stage steps and no second bar.
   expect(monthCard?.querySelector(".live-gen-stages")).toBeNull();
   expect(monthCard?.querySelector('[role="progressbar"]')).toBeNull();

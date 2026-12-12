@@ -2657,27 +2657,30 @@ describe("the month the plan bought", () => {
     });
   };
 
-  it("makes three X posts a day on Starter, and the rest waits for a bigger plan", async () => {
+  it("makes two X posts a day on Starter, and the rest waits for a bigger plan", async () => {
     const { status, pieces } = await read("starter");
     expect(status.level).toBe("steady");
     expect(pieces.map((piece) => piece.id)).toEqual([
       "x-2026-11-05-a",
       "x-2026-11-05-b",
-      "x-2026-11-05-c",
       "x-2026-11-06-a",
       "x-2026-11-06-b",
-      "x-2026-11-06-c",
       "v1",
       "v1@youtube",
     ]);
-    expect(status.total).toBe(8);
-    expect(status.beyondPlan).toEqual(["x-2026-11-05-d", "x-2026-11-06-d"]);
+    expect(status.total).toBe(6);
+    expect(status.beyondPlan).toEqual([
+      "x-2026-11-05-c",
+      "x-2026-11-05-d",
+      "x-2026-11-06-c",
+      "x-2026-11-06-d",
+    ]);
   });
 
   it("makes more of the same month on Growth, and all of it on Scale", async () => {
     expect((await read("growth")).status).toMatchObject({
       level: "active",
-      total: 10,
+      total: 8,
     });
     expect((await read("scale")).status).toMatchObject({
       level: "all_in",

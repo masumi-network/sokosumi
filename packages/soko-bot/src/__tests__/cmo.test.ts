@@ -367,9 +367,9 @@ describe("CMO version", () => {
       ),
     );
     const strategy = getSokoBotSkill(CMO_CHANNEL_FIT_STRATEGY_SKILL).content;
-    expect(strategy).toContain("six a day on X");
-    expect(strategy).toContain("one a day on LinkedIn, never more");
-    expect(strategy).toContain("seven short videos a day");
+    expect(strategy).toContain("five a day on X");
+    expect(strategy).toContain("five a week on LinkedIn, never more");
+    expect(strategy).toContain("five short videos a day");
     expect(strategy).toContain("Never a buyer's inner thought");
     expect(strategy).toContain("never the whole calendar");
     expect(strategy).toContain(
