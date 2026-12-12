@@ -12,6 +12,7 @@
 
 **They expect**
 
+- Cuso leaves out undated reports, future dates and stories older than 72 hours when choosing fresh news.
 - Only news that matters to their business, with the source to check it.
 - No made-up claims about competitors.
 - A reaction while the news is still fresh: the same day.

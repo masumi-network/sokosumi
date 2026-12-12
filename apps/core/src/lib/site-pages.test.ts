@@ -71,6 +71,31 @@ describe("sitemapLocations", () => {
 });
 
 describe("pickSitePages", () => {
+  it("puts services and client proof ahead of editorial pages and drops product-specific policies", () => {
+    expect(
+      pickSitePages("https://nmkr.io", [
+        "/contact",
+        "/blog/post",
+        "/blog/features",
+        "/agents-privacy",
+        "/agents-terms",
+        "/agents-acceptable-use",
+        "/studio-terms-of-service",
+        "/clients",
+        "/services",
+        "/privacy-engineering",
+      ]),
+    ).toEqual([
+      "https://nmkr.io/",
+      "https://nmkr.io/services",
+      "https://nmkr.io/clients",
+      "https://nmkr.io/blog/post",
+      "https://nmkr.io/blog/features",
+      "https://nmkr.io/contact",
+      "https://nmkr.io/privacy-engineering",
+    ]);
+  });
+
   it("keeps the site's own pages once, home first, without legal, sign-in, files or translations", () => {
     expect(
       pickSitePages("https://acme.io", [
@@ -205,7 +230,6 @@ describe("pickSitePages", () => {
       "https://hiltl.ch/en/blog/post-1",
       "https://hiltl.ch/en/blog/post-2",
       "https://hiltl.ch/en/blog/post-3",
-      "https://hiltl.ch/en",
       "https://hiltl.ch/en/menu",
       "https://hiltl.ch/en/restaurants",
       "https://hiltl.ch/en/catering",
@@ -244,6 +268,24 @@ describe("pickSitePages", () => {
 });
 
 describe("readSitemapPages", () => {
+  it("does not open the rest of a sitemap index after the crawl stops", async () => {
+    const controller = new AbortController();
+    const fetched: string[] = [];
+    netMocks.ssrfSafeFetch.mockImplementation(async (url: string) => {
+      fetched.push(url);
+      controller.abort();
+      return new Response(
+        "<sitemapindex><loc>https://acme.io/pages.xml</loc></sitemapindex>",
+      );
+    });
+    await readSitemapPages(
+      "https://acme.io",
+      parseRobots(""),
+      controller.signal,
+    );
+    expect(fetched).toEqual(["https://acme.io/sitemap.xml"]);
+  });
+
   it("falls back to /sitemap_index.xml, prioritizes product sitemaps, and opens up to MAX_SITEMAPS (16)", async () => {
     expect(MAX_SITEMAPS).toBe(16);
     const fetchedUrls: string[] = [];

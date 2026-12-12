@@ -130,6 +130,7 @@ export interface SokoBotActionContext {
 }
 
 export interface AuthorizedSokoBotRuntime extends SokoBotActionContext {
+  ownerRequest?: string;
   meetingPrep?: true;
   grant: SokoBotTurnGrantClaims;
   toolCallLimit: number;

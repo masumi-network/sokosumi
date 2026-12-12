@@ -151,6 +151,26 @@ describe("extractCmoOwnerDirectives", () => {
 });
 
 describe("distillCmoStrategyDossier", () => {
+  it("passes owner facts from the compact profile to the strategist without repeating answers", () => {
+    const dossier = distillCmoStrategyDossier({
+      brandBrain: {
+        profile: {
+          pricing: {
+            answer: "Paid annually.",
+            facts: [
+              "Paid annually.",
+              "The owner confirmed the minimum is ten seats.",
+            ],
+            openQuestions: ["Maybe the fee changes soon?"],
+          },
+        },
+      },
+    });
+    expect(dossier).toContain("The owner confirmed the minimum is ten seats.");
+    expect(dossier.split("Paid annually.")).toHaveLength(2);
+    expect(dossier).not.toContain("Maybe");
+  });
+
   it("keeps core facts and strips verbose reveal cards", () => {
     const dossier = distillCmoStrategyDossier({
       businessName: "CMO.XYZ",
@@ -279,6 +299,29 @@ describe("generateCmoStrategyMemo", () => {
 
     expect(result).toBeNull();
     expect(runGenerate).not.toHaveBeenCalled();
+  });
+
+  it("retains the strategist's work if only the critic times out", async () => {
+    const runGenerate = vi
+      .fn()
+      .mockResolvedValueOnce({ text: "First draft", usage: {} })
+      .mockRejectedValueOnce(new Error("timeout"));
+    const result = await generateCmoStrategyMemo({
+      brief: "Write a strategy.",
+      context: { businessName: "Acme" },
+      ownerDirectives: { bullets: [], ownerLeftOut: [] },
+      startedAt: Date.now(),
+      stepBudgetMs: 250_000,
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      runGenerate: runGenerate as never,
+    });
+    expect(result).toEqual({
+      memo: "First draft",
+      stage1Chars: 11,
+      stage2Chars: 0,
+      usedCritic: false,
+    });
   });
 
   it("fails open to null when strategist throws", async () => {

@@ -274,6 +274,7 @@ export async function authorize(
     scope,
     provenance: admittedTurnProvenance(turn),
     grant,
+    ...(turn.source === "CHAT" ? { ownerRequest: turn.userMessage } : {}),
     ...(meetingPrep ? { meetingPrep: true as const } : {}),
     toolCallLimit: sokoBotToolCallLimit(turn),
     askedByKind: sokoBotTurnAudience(turn),

@@ -48,6 +48,97 @@ function complexity(label: "SIMPLE" | "NORMAL" | "COMPLEX", complex: number) {
 }
 
 describe("chooseTurnModel", () => {
+  it("keeps only confident, standalone simple reads cheap on strong owner chat", () => {
+    const version = { ...routed, strongOwnerChat: true as const };
+    const simpleRead = input({
+      version,
+      ownerChat: true,
+      creativeOrMultiStepProbability: 0.02,
+      classification: {
+        route: "DIRECT_RESPONSE",
+        complexity: { label: "SIMPLE", probabilities: { SIMPLE: 0.94 } },
+        signals: {
+          refersToEarlier: 0.02,
+          statesPreference: 0,
+          aboutMail: 0,
+          aboutTasks: 0,
+        },
+      },
+    });
+    expect(chooseTurnModel(simpleRead)).toEqual({
+      model: version.model,
+      reason: "default",
+    });
+    for (const overrides of [
+      { creativeOrMultiStepProbability: undefined },
+      { creativeOrMultiStepProbability: 0.4 },
+      { creativeOrMultiStepProbability: 0.9 },
+      {
+        classification: { ...simpleRead.classification, route: "MANAGE_WORK" },
+      },
+      { classification: { ...simpleRead.classification, signals: undefined } },
+      {
+        classification: {
+          ...simpleRead.classification,
+          complexity: complexity("SIMPLE", 0.2),
+        },
+      },
+    ] satisfies Partial<TurnModelInput>[]) {
+      expect(chooseTurnModel({ ...simpleRead, ...overrides }).model).toBe(
+        version.strongModel,
+      );
+    }
+  });
+
+  it("restricts the creative signal to owner work and carries that work into a related follow-up", () => {
+    const request = input({ creativeOrMultiStepProbability: 0.96 });
+    for (const changes of [
+      { ownerChat: false },
+      { ownerChat: true, preset: true },
+      { ownerChat: true, background: true },
+      { ownerChat: true, version: { model: routed.model } },
+    ]) {
+      expect(chooseTurnModel({ ...request, ...changes }).model).toBe(
+        routed.model,
+      );
+    }
+    const picked = chooseTurnModel({ ...request, ownerChat: true });
+    expect(
+      chooseTurnModel(
+        input({
+          ownerChat: true,
+          previous: { modelReason: picked.reason, createdAt: NOW },
+          classification: {
+            ...request.classification,
+            signals: {
+              refersToEarlier: 0.97,
+              statesPreference: 0,
+              aboutMail: 0,
+              aboutTasks: 0,
+            },
+          },
+        }),
+      ).reason,
+    ).toBe("complex_thread");
+  });
+
+  it("honors a winning COMPLEX vote even when the other two choices split the rest", () => {
+    expect(
+      chooseTurnModel(
+        input({
+          ownerChat: true,
+          classification: {
+            route: "DIRECT_RESPONSE",
+            complexity: {
+              label: "COMPLEX",
+              probabilities: { SIMPLE: 0.25, NORMAL: 0.35, COMPLEX: 0.4 },
+            },
+          },
+        }),
+      ),
+    ).toEqual({ model: routed.strongModel, reason: "complex" });
+  });
+
   it("keeps a version without a stronger model on its own", () => {
     expect(
       chooseTurnModel(

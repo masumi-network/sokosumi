@@ -16886,6 +16886,13 @@ describe("Content Studio image tools", () => {
     await expect(check()).rejects.toThrow("at most 4 images");
   });
 
+  it("does not tell the model a failed image started", async () => {
+    images.create.mockResolvedValue({ id: "job-failed", status: "FAILED" });
+    expect(await generate(ownerChat, request, "call-failed")).toMatchObject({
+      status: "FAILED",
+      note: expect.stringMatching(/^Failed.*get_image/),
+    });
+  });
   it("starts an image within the price and links to the studio", async () => {
     images.create.mockResolvedValue({ id: "job-1", status: "QUEUED" });
     const result = await generate(ownerChat, request, "call-1");
@@ -17097,6 +17104,27 @@ describe("Content Studio image tools", () => {
       images.libraryAvailable.mockReturnValue(false);
       images.findCuso.mockReset();
     });
+
+    it.each([
+      ["SUCCEEDED", /^Rendered.*get_image/],
+      ["FAILED", /^Failed.*retry/],
+    ] as const)(
+      "does not present a %s styled render as a finished file",
+      async (status, note) => {
+        images.create.mockResolvedValue({ id: "job-1", status });
+        await expect(
+          generate(
+            cusoChat,
+            {
+              ...request,
+              styleReferenceId: STYLE,
+              headline: "Fresh every week",
+            },
+            "call-s1",
+          ),
+        ).resolves.toMatchObject({ status, note: expect.stringMatching(note) });
+      },
+    );
 
     it("refuses a plain picture and says how to make it in a library style", async () => {
       await expect(generate(cusoChat, request, "call-s0")).rejects.toThrow(
@@ -18045,6 +18073,19 @@ describe("Content Studio video tools", () => {
     toolCallCountMock.mockResolvedValue(0);
   });
 
+  it.each([
+    ["FAILED", /^Failed.*get_video/],
+    ["SUCCEEDED", /^Ready.*get_video/],
+  ] as const)(
+    "reports synchronous video status %s without a polling loop",
+    async (status, note) => {
+      images.createVideo.mockResolvedValue({ id: "job-v", status });
+      expect(await generate(ownerChat, request, "call-v")).toMatchObject({
+        status,
+        note: expect.stringMatching(note),
+      });
+    },
+  );
   it("starts a 9:16 five second video on the default model, keyed to the call", async () => {
     images.createVideo.mockResolvedValue({ id: "job-v", status: "QUEUED" });
     const result = await generate(ownerChat, request, "call-v1");

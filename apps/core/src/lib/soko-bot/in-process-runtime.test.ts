@@ -353,7 +353,11 @@ describe("InProcessSokoBotRuntime", () => {
 
   it("runs a Cuso first read's parts side by side, then the turn with their hand-overs", async () => {
     authorizeMock.mockResolvedValue({
-      turn: { id: TURN_ID, versionId: "cmo-v2" },
+      turn: {
+        id: TURN_ID,
+        versionId: "cmo-v2",
+        clientTurnId: "cmo:onboarding:bot_1",
+      },
       grant: { capabilities: ["create_task"] },
     });
     cmoTurnPartsMock.mockResolvedValue([
@@ -398,6 +402,13 @@ describe("InProcessSokoBotRuntime", () => {
     });
     await Promise.all(pendingTurns);
 
+    const taintIndex = recordedEvents().findIndex(
+      (event) => event.type === "sandbox.untrusted_input",
+    );
+    expect(taintIndex).toBeGreaterThanOrEqual(0);
+    expect(createEventMock.mock.invocationCallOrder[taintIndex]).toBeLessThan(
+      streamModelCallMock.mock.invocationCallOrder[0]!,
+    );
     expect(cmoTurnPartsMock).toHaveBeenCalledWith(TURN_ID);
     const calls = streamModelCallMock.mock.calls.map((call) => call[0]);
     expect(calls).toHaveLength(3);
