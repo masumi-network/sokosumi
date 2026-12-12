@@ -1,10 +1,23 @@
 {
+  "excluded": "CMO is a separate first-party product with its own app.",
   "operations": {
+    "GET /cmo/projects/{projectId}/ads/meta": {
+      "cli": "projects ads-meta",
+      "mcp": "cmo_ads_meta"
+    },
+    "GET /cmo/projects/{projectId}/ads/tuning": {
+      "cli": "projects ads-tuning",
+      "mcp": "cmo_ads_tuning"
+    },
+    "POST /cmo/projects/{projectId}/ads/tuning": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Only a person in the CMO app may approve or dismiss a campaign change."
+    },
     "POST /cmo/projects/{projectId}/calendar/{id}/retry-first-comment": {
       "cli": false,
       "mcp": false,
       "reason": "Publishing a live social comment is a human action in CMO."
     }
-  },
-  "excluded": "CMO is a separate first-party product with its own app."
+  }
 }

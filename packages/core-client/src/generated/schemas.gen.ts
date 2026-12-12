@@ -81746,6 +81746,416 @@ export const CmoAdsFinalizedSchema = {
     ]
 } as const;
 
+export const CmoMetaPreviewSchema = {
+    type: 'object',
+    properties: {
+        preview: {
+            type: 'object',
+            properties: {
+                entryId: {
+                    type: 'string'
+                },
+                name: {
+                    type: 'string'
+                },
+                currency: {
+                    type: 'string'
+                },
+                maxDaily: {
+                    type: 'number'
+                },
+                country: {
+                    type: 'string'
+                },
+                language: {
+                    type: 'string'
+                },
+                locales: {
+                    type: 'array',
+                    items: {
+                        type: 'number'
+                    }
+                },
+                pages: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            id: {
+                                type: 'string',
+                                pattern: '^\\d+$'
+                            },
+                            name: {
+                                type: 'string'
+                            }
+                        },
+                        required: [
+                            'id',
+                            'name'
+                        ]
+                    }
+                },
+                headline: {
+                    type: 'string'
+                },
+                primary: {
+                    type: 'string'
+                },
+                description: {
+                    type: 'string'
+                },
+                button: {
+                    type: 'string'
+                },
+                url: {
+                    type: 'string'
+                },
+                media: {
+                    type: 'object',
+                    properties: {
+                        url: {
+                            type: 'string'
+                        },
+                        kind: {
+                            type: 'string',
+                            enum: [
+                                'image',
+                                'video'
+                            ]
+                        }
+                    },
+                    required: [
+                        'url',
+                        'kind'
+                    ]
+                },
+                account: {
+                    type: 'string'
+                },
+                revision: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'entryId',
+                'name',
+                'currency',
+                'maxDaily',
+                'country',
+                'language',
+                'locales',
+                'pages',
+                'headline',
+                'primary',
+                'description',
+                'button',
+                'url',
+                'media',
+                'account',
+                'revision'
+            ]
+        },
+        campaign: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                accountId: {
+                    type: 'string'
+                },
+                campaignId: {
+                    type: 'string'
+                },
+                pageId: {
+                    type: 'string'
+                },
+                dailyBudget: {
+                    type: 'number'
+                },
+                status: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'accountId',
+                'campaignId',
+                'pageId',
+                'dailyBudget',
+                'status'
+            ]
+        }
+    },
+    required: [
+        'preview',
+        'campaign'
+    ]
+} as const;
+
+export const CmoAdReviewsSchema = {
+    type: 'object',
+    properties: {
+        reviews: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    clicks: {
+                        type: 'number'
+                    },
+                    impressions: {
+                        type: 'number'
+                    },
+                    spend: {
+                        type: 'number'
+                    },
+                    conversions: {
+                        type: 'number'
+                    },
+                    costPerConversion: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    campaignId: {
+                        type: 'string'
+                    },
+                    name: {
+                        type: 'string'
+                    },
+                    currency: {
+                        type: 'string'
+                    },
+                    dailyBudget: {
+                        type: 'number',
+                        exclusiveMinimum: 0
+                    },
+                    qualifiedLeads: {
+                        type: 'number'
+                    },
+                    costPerQualifiedLead: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    terms: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                clicks: {
+                                    type: 'number'
+                                },
+                                impressions: {
+                                    type: 'number'
+                                },
+                                spend: {
+                                    type: 'number'
+                                },
+                                conversions: {
+                                    type: 'number'
+                                },
+                                costPerConversion: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ]
+                                },
+                                text: {
+                                    type: 'string'
+                                },
+                                criterion: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'clicks',
+                                'impressions',
+                                'spend',
+                                'conversions',
+                                'costPerConversion',
+                                'text',
+                                'criterion'
+                            ]
+                        }
+                    },
+                    keywords: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                clicks: {
+                                    type: 'number'
+                                },
+                                impressions: {
+                                    type: 'number'
+                                },
+                                spend: {
+                                    type: 'number'
+                                },
+                                conversions: {
+                                    type: 'number'
+                                },
+                                costPerConversion: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ]
+                                },
+                                text: {
+                                    type: 'string'
+                                },
+                                criterion: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'clicks',
+                                'impressions',
+                                'spend',
+                                'conversions',
+                                'costPerConversion',
+                                'text',
+                                'criterion'
+                            ]
+                        }
+                    },
+                    proposals: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                clicks: {
+                                    type: 'number'
+                                },
+                                impressions: {
+                                    type: 'number'
+                                },
+                                spend: {
+                                    type: 'number'
+                                },
+                                conversions: {
+                                    type: 'number'
+                                },
+                                costPerConversion: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ]
+                                },
+                                text: {
+                                    type: 'string'
+                                },
+                                criterion: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ]
+                                },
+                                action: {
+                                    type: 'string',
+                                    enum: [
+                                        'exclude',
+                                        'pause',
+                                        'lower'
+                                    ]
+                                },
+                                fromMicros: {
+                                    type: [
+                                        'integer',
+                                        'null'
+                                    ]
+                                },
+                                toMicros: {
+                                    type: [
+                                        'integer',
+                                        'null'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'clicks',
+                                'impressions',
+                                'spend',
+                                'conversions',
+                                'costPerConversion',
+                                'text',
+                                'criterion',
+                                'action',
+                                'fromMicros',
+                                'toMicros'
+                            ]
+                        }
+                    },
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    accountId: {
+                        type: 'string'
+                    },
+                    reviewedAt: {
+                        type: 'string'
+                    },
+                    decisions: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                index: {
+                                    type: 'number'
+                                },
+                                decision: {
+                                    type: 'string',
+                                    enum: [
+                                        'apply',
+                                        'dismiss'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'index',
+                                'decision'
+                            ]
+                        }
+                    }
+                },
+                required: [
+                    'clicks',
+                    'impressions',
+                    'spend',
+                    'conversions',
+                    'costPerConversion',
+                    'campaignId',
+                    'name',
+                    'currency',
+                    'dailyBudget',
+                    'qualifiedLeads',
+                    'costPerQualifiedLead',
+                    'terms',
+                    'keywords',
+                    'proposals',
+                    'id',
+                    'accountId',
+                    'reviewedAt',
+                    'decisions'
+                ]
+            }
+        }
+    },
+    required: [
+        'reviews'
+    ]
+} as const;
+
 export const CmoGenerateCalendarEntryResponseSchema = {
     type: 'object',
     properties: {

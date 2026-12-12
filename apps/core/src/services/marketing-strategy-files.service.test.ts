@@ -298,11 +298,19 @@ describe("carryOverMadePieces", () => {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       marketingStrategyFile: {
-        findMany: vi
-          .fn()
-          .mockResolvedValue([
-            { entryId: "seo-1", fileResourceId: "file-1", mediaFileIds: [] },
-          ]),
+        findMany: vi.fn().mockResolvedValue([
+          { entryId: "seo-1", fileResourceId: "file-1", mediaFileIds: [] },
+          {
+            entryId: "ad-1",
+            fileResourceId: "ad-file",
+            mediaFileIds: [],
+            searchAd: { keywords: ["crm"] },
+            adCampaignId: "123",
+            adAccountId: "acct",
+            adReview: { decisions: [] },
+            metaPackage: null,
+          },
+        ]),
         createMany: vi.fn(),
       },
     };
@@ -318,6 +326,7 @@ describe("carryOverMadePieces", () => {
           calendar: [
             x,
             entry({ id: "seo-1", title: "An article" }),
+            entry({ id: "ad-1", title: "CRM software", channel: "google_ads" }),
             entry({ id: "seo-2", title: "Before" }),
           ],
         },
@@ -329,6 +338,7 @@ describe("carryOverMadePieces", () => {
         { ...x, title: "Same post!", visual: undefined },
         { ...x, id: "x-2", title: "A new idea" },
         entry({ id: "seo-1", title: "An article" }),
+        entry({ id: "ad-1", title: "CRM software", channel: "google_ads" }),
         entry({ id: "seo-2", title: "After" }),
       ],
     });
@@ -340,7 +350,7 @@ describe("carryOverMadePieces", () => {
       expect.objectContaining({
         where: {
           marketingStrategyId: "old",
-          entryId: { in: ["x-1", "seo-1"] },
+          entryId: { in: ["x-1", "seo-1", "ad-1"] },
         },
       }),
     );
@@ -350,6 +360,16 @@ describe("carryOverMadePieces", () => {
           entryId: "seo-1",
           fileResourceId: "file-1",
           mediaFileIds: [],
+          marketingStrategyId: "new",
+        },
+        {
+          entryId: "ad-1",
+          fileResourceId: "ad-file",
+          mediaFileIds: [],
+          searchAd: { keywords: ["crm"] },
+          adCampaignId: "123",
+          adAccountId: "acct",
+          adReview: { decisions: [] },
           marketingStrategyId: "new",
         },
       ],

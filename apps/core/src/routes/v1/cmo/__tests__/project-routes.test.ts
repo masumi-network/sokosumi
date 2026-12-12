@@ -356,6 +356,19 @@ describe("CMO routes naming a Cuso by his Project", () => {
     ["GET", `/ads/connections/${ID}/choices`, undefined],
     ["POST", "/ads/accounts", { adConnectionId: ID, externalAccountId: "1" }],
     ["GET", "/ads/campaigns", undefined],
+    ["GET", "/ads/tuning", undefined],
+    ["POST", "/ads/tuning", { reviewId: ID, index: 0, decision: "apply" }],
+    ["GET", "/ads/meta?entryId=article", undefined],
+    [
+      "POST",
+      "/ads/meta",
+      {
+        entryId: "article",
+        pageId: "123",
+        revision: "a".repeat(64),
+        dailyBudget: 5,
+      },
+    ],
     ["POST", "/ads/launch", { entryId: "article" }],
     [
       "POST",

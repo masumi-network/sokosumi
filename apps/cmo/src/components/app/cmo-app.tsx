@@ -44,7 +44,12 @@ import { buildThread, type ThreadItem } from "../../lib/thread";
 import { monthMade, todayAttention } from "../../lib/today";
 import type { TrendActions } from "../../lib/trends";
 import { cusoPath, type View, viewFromPath } from "../../lib/views";
-import { type AdActions, MetaAdControl, SearchAdControl } from "../ads";
+import {
+  type AdActions,
+  MetaAdControl,
+  SearchAdControl,
+  WeeklySearch,
+} from "../ads";
 import { ChunkBoundary } from "../chunk-boundary";
 import { CusoFace } from "../cuso";
 import { HowIGotHere, Working } from "../cuso-trace";
@@ -918,41 +923,48 @@ export function CmoApp({
                     </PageLead>
                   ) : null}
                   {view === "today" ? (
-                    <TodayPage
-                      onRetryComment={onRetryComment}
-                      overview={overview}
-                      firstName={name.trim().split(/\s+/)[0] ?? ""}
-                      open={go}
-                      openEntry={openOnCalendar}
-                      loadText={actions.loadPieceText}
-                      loadComments={actions.loadComments}
-                      onConnectChannel={async (channel) => {
-                        const key = channel.toLowerCase();
-                        if (isSocialProvider(key)) {
-                          const result = await actions.connectChannel(key);
-                          if (result.url) {
-                            window.location.assign(result.url);
-                            return null;
-                          }
-                          if (result.error) return result.error;
-                        }
-                        go("channels");
-                        return null;
-                      }}
-                      onSetChannelMode={
-                        actions.setChannelMode
-                          ? async (channel, mode) => {
-                              const result = await actions.setChannelMode?.(
-                                channel,
-                                mode,
-                              );
-                              if (result?.overview)
-                                setOverview(result.overview);
-                              return result?.error ?? null;
+                    <>
+                      <WeeklySearch
+                        overview={overview}
+                        actions={actions}
+                        pendingOnly
+                      />
+                      <TodayPage
+                        onRetryComment={onRetryComment}
+                        overview={overview}
+                        firstName={name.trim().split(/\s+/)[0] ?? ""}
+                        open={go}
+                        openEntry={openOnCalendar}
+                        loadText={actions.loadPieceText}
+                        loadComments={actions.loadComments}
+                        onConnectChannel={async (channel) => {
+                          const key = channel.toLowerCase();
+                          if (isSocialProvider(key)) {
+                            const result = await actions.connectChannel(key);
+                            if (result.url) {
+                              window.location.assign(result.url);
+                              return null;
                             }
-                          : undefined
-                      }
-                    />
+                            if (result.error) return result.error;
+                          }
+                          go("channels");
+                          return null;
+                        }}
+                        onSetChannelMode={
+                          actions.setChannelMode
+                            ? async (channel, mode) => {
+                                const result = await actions.setChannelMode?.(
+                                  channel,
+                                  mode,
+                                );
+                                if (result?.overview)
+                                  setOverview(result.overview);
+                                return result?.error ?? null;
+                              }
+                            : undefined
+                        }
+                      />
+                    </>
                   ) : view === "calendar" ? (
                     <CalendarPage
                       onRetryComment={onRetryComment}

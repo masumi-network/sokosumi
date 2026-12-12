@@ -610,7 +610,14 @@ body:has(.app) .site-header {
   padding: 64px 16px;
 }
 
+.ads-preview {
+  width: 100%;
+  max-width: 360px;
+  border-radius: var(--radius);
+}
 .ads-panel {
+  overflow-wrap: anywhere;
+  min-width: 0;
   display: grid;
   gap: 12px;
 }
