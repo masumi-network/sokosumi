@@ -108,8 +108,12 @@ export async function cmoMonthCalendarChecks(input: {
   level: CmoVolumeLevel;
   repeats?: (
     month: readonly CmoCalendarEntry[],
-  ) => Promise<{ ids: ReadonlySet<string> }>;
-}): Promise<{ checks: ScenarioCheck[]; output: Record<string, unknown> }> {
+  ) => Promise<{ ids: ReadonlySet<string>; costUsd: number }>;
+}): Promise<{
+  checks: ScenarioCheck[];
+  output: Record<string, unknown>;
+  directCostUsd: number | null;
+}> {
   const { plan, level } = input;
   const month = inMonth(plan);
   const floor = cmoMonthFloor(plan.channels, level).total;
@@ -195,14 +199,16 @@ export async function cmoMonthCalendarChecks(input: {
       actual: `${long.length} titles over ten words`,
     },
   ];
+  const writerCost = plan.monthWriter?.costUsd;
   return {
     checks,
+    directCostUsd: writerCost == null ? null : writerCost + repeats.costUsd,
     output: {
       level,
       posts: planned,
       floor,
       entries: month.length,
-      costUsd: plan.monthWriter?.costUsd ?? null,
+      costUsd: writerCost ?? null,
       seconds:
         plan.monthWriter?.startedAt && plan.monthWriter.endedAt
           ? Math.round(
@@ -239,7 +245,7 @@ export async function pollCmoMonthCalendarCase(input: {
   now: Date;
 }): Promise<
   | { kind: "waiting" }
-  | { kind: "done"; checks: ScenarioCheck[]; output: Record<string, unknown> }
+  | ({ kind: "done" } & Awaited<ReturnType<typeof cmoMonthCalendarChecks>>)
 > {
   const version = await prisma.marketingStrategy.findUniqueOrThrow({
     where: { id: input.strategyId },

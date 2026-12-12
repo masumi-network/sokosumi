@@ -1256,6 +1256,7 @@ async function pollMonth(
         status: read.checks.every((check) => check.pass) ? "PASSED" : "FAILED",
         checks: read.checks,
         output: read.output,
+        directCostUsd: read.directCostUsd,
         turnIds: [],
       },
     };
