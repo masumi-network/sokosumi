@@ -240,6 +240,34 @@ describe("TasksBoard inline", () => {
     expect(screen.queryByText(/^Showing/)).toBeNull();
   });
 
+  it("follows the width media query as it changes", async () => {
+    const listeners = new Set<() => void>();
+    let wide = true;
+    vi.stubGlobal("matchMedia", () => ({
+      get matches() {
+        return wide;
+      },
+      addEventListener: (_type: string, listener: () => void) =>
+        listeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) =>
+        listeners.delete(listener),
+    }));
+    try {
+      await openBoard(BOARD.result);
+      expect(screen.getAllByRole("region").length).toBeGreaterThan(0);
+      expect(listeners.size).toBe(1);
+
+      wide = false;
+      await act(async () => listeners.forEach((notify) => notify()));
+      expect(screen.queryAllByRole("region")).toHaveLength(0);
+
+      cleanup();
+      expect(listeners.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows the empty state", async () => {
     await openBoard(BOARD.empty);
 
