@@ -4,10 +4,20 @@ import type { Prisma, ProjectSeoObservation } from "@sokosumi/database";
 import prisma from "@/lib/db/prisma";
 import type { SeoSearchOpportunity } from "@/lib/seo/search-opportunities";
 import {
+  INDEX_INSPECTION_FEED,
   SEARCH_CONSOLE_FEED,
+  type SeoDerivedIndexInput,
+  type SeoDerivedIndexResult,
   type SeoDerivedOpportunity,
   type SeoDerivedSearchConsoleResult,
+  type SeoDerivedSiteEvidenceInput,
+  type SeoDerivedSiteEvidenceResult,
+  SITE_EVIDENCE_FEED,
+  seoDerivedIndexInputSchema,
+  seoDerivedIndexResultSchema,
   seoDerivedSearchConsoleResultSchema,
+  seoDerivedSiteEvidenceInputSchema,
+  seoDerivedSiteEvidenceResultSchema,
 } from "@/schemas/seo-derived.schema";
 
 /**
@@ -22,9 +32,24 @@ export interface SearchDerived {
   result: SeoDerivedSearchConsoleResult | null;
 }
 export type SearchDerivations = ReadonlyMap<string, SearchDerived>;
-/** The workspace projection's input: the derivations of the syncs it projects. */
-export interface SearchDerivationsInput {
+/** seo-bot's assessment of a sync's URL Inspections and what it read, by sync id. */
+export type IndexDerivations = ReadonlyMap<
+  string,
+  { input: SeoDerivedIndexInput; result: SeoDerivedIndexResult }
+>;
+/** seo-bot's status of each site evidence target and what it read, by evidence id. */
+export type SiteEvidenceDerivations = ReadonlyMap<
+  string,
+  { input: SeoDerivedSiteEvidenceInput; result: SeoDerivedSiteEvidenceResult }
+>;
+/**
+ * The workspace projection's input: the derivations of the observations it
+ * projects. An observation without an entry is read the old way.
+ */
+export interface SeoDerivationsInput {
   searchDerivations?: SearchDerivations;
+  indexDerivations?: IndexDerivations;
+  siteEvidenceDerivations?: SiteEvidenceDerivations;
 }
 
 /** The fields that make two syncs one view: an earlier result stands in only for the same property, type and pages. */
@@ -97,6 +122,64 @@ export async function loadSearchDerivations(
     );
   });
   return out;
+}
+
+/**
+ * The stored derivations of the workspace's observations, in two indexed reads;
+ * never calls seo-bot. An index or site evidence result shows only while it
+ * answers the stored input: a derivation queued again reads the old way until
+ * its new result comes, and the projections compare the input it read with
+ * what they read now.
+ */
+export async function loadSeoDerivations(
+  observations: ReadonlyArray<
+    Pick<ProjectSeoObservation, "id" | "source" | "payload" | "observedAt">
+  >,
+  client: Pick<Prisma.TransactionClient, "projectSeoDerivation"> = prisma,
+): Promise<Required<SeoDerivationsInput>> {
+  const ids = observations.map((row) => row.id);
+  const [searchDerivations, rows] = await Promise.all([
+    loadSearchDerivations(observations, client),
+    ids.length
+      ? client.projectSeoDerivation.findMany({
+          where: {
+            feed: { in: [INDEX_INSPECTION_FEED, SITE_EVIDENCE_FEED] },
+            state: "derived",
+            observationId: { in: ids },
+          },
+          select: {
+            observationId: true,
+            feed: true,
+            input: true,
+            result: true,
+          },
+        })
+      : [],
+  ]);
+  const indexDerivations = new Map<
+    string,
+    { input: SeoDerivedIndexInput; result: SeoDerivedIndexResult }
+  >();
+  const siteEvidenceDerivations = new Map<
+    string,
+    { input: SeoDerivedSiteEvidenceInput; result: SeoDerivedSiteEvidenceResult }
+  >();
+  for (const row of rows) {
+    if (row.feed === INDEX_INSPECTION_FEED) {
+      const input = seoDerivedIndexInputSchema.safeParse(row.input).data;
+      const result = seoDerivedIndexResultSchema.safeParse(row.result).data;
+      if (input && result)
+        indexDerivations.set(row.observationId, { input, result });
+    } else {
+      const input = seoDerivedSiteEvidenceInputSchema.safeParse(row.input).data;
+      const result = seoDerivedSiteEvidenceResultSchema.safeParse(
+        row.result,
+      ).data;
+      if (input && result)
+        siteEvidenceDerivations.set(row.observationId, { input, result });
+    }
+  }
+  return { searchDerivations, indexDerivations, siteEvidenceDerivations };
 }
 
 /** A stored opportunity in the workspace Action shape. */

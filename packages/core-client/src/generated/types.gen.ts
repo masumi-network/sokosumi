@@ -15090,7 +15090,26 @@ export type ProjectSeoLandingPages = {
 export type ProjectSeoIndexStatus = {
     pages: Array<ProjectSeoIndexedPage & {
         checkedAt: Date;
+        derived?: SeoDerivedIndexPage;
     }>;
+};
+
+export type SeoDerivedIndexPage = {
+    status: 'indexed' | 'issue' | 'review' | 'expected_exclusion' | 'unavailable';
+    report: boolean;
+    reason: string;
+    suggestedFix: string | null;
+    evidence: Array<string>;
+    issue?: {
+        code: string;
+        title: string;
+        action: string;
+        severity: 'critical' | 'major' | 'minor';
+        effort: 'low' | 'medium' | 'high';
+        expectedEffect: string;
+    };
+    fine: boolean;
+    details: Array<string>;
 };
 
 export type ProjectSeoIndexedPage = {
@@ -16398,7 +16417,13 @@ export type SeoDerivedClaim = {
         feed: 'search_console';
     } & SeoDerivedSearchConsoleInput) | ({
         feed: 'audit_discovery';
-    } & SeoDerivedAuditDiscoveryInput);
+    } & SeoDerivedAuditDiscoveryInput) | ({
+        feed: 'site_evidence';
+    } & SeoDerivedSiteEvidenceInput) | ({
+        feed: 'index_inspection';
+    } & SeoDerivedIndexInput) | ({
+        feed: 'ga4_followup';
+    } & SeoDerivedGa4FollowupInput);
 };
 
 export type SeoDerivedSearchConsoleInput = {
@@ -16488,13 +16513,79 @@ export type SeoDerivedAuditDiscoveryInput = {
     brandNames?: Array<string>;
 };
 
+export type SeoDerivedSiteEvidenceInput = {
+    schema: 'sokosumi.seo-derived-input/1';
+    feed: 'site_evidence';
+    derivationId: string;
+    observedAt: string;
+    complete: boolean;
+    sampledPages: Array<string>;
+    targets: Array<{
+        targetUrl: string;
+        donorUrls: Array<string>;
+        contentDonorUrls: Array<string>;
+        sitemapUrls: Array<string>;
+        response?: {
+            status: number;
+            finalUrl?: string;
+            declaredCanonical?: string;
+        };
+        google?: {
+            verdict: 'PASS' | 'PARTIAL' | 'FAIL' | 'NEUTRAL' | 'VERDICT_UNSPECIFIED';
+            coverageState: string | null;
+            googleCanonical: string | null;
+        };
+        earlier?: Array<{
+            at: string;
+            donorUrls: Array<string>;
+        }>;
+    }>;
+};
+
+export type SeoDerivedIndexInput = {
+    schema: 'sokosumi.seo-derived-input/1';
+    feed: 'index_inspection';
+    derivationId: string;
+    observedAt: string;
+    pages: Array<{
+        pageUrl: string;
+        verdict: 'PASS' | 'PARTIAL' | 'FAIL' | 'NEUTRAL' | 'VERDICT_UNSPECIFIED';
+        coverageState: string | null;
+        indexingState?: string | null;
+        robotsTxtState?: string | null;
+        lastCrawlTime: Date | null;
+        googleCanonical: string | null;
+        userCanonical: string | null;
+    }>;
+};
+
+export type SeoDerivedGa4FollowupInput = {
+    schema: 'sokosumi.seo-derived-input/1';
+    feed: 'ga4_followup';
+    derivationId: string;
+    observedAt: string;
+    pageUrl: string;
+    samples: Array<{
+        observationId: string;
+        observedAt: string;
+        from: string;
+        to: string;
+        timeZone: string;
+        dataset: string;
+        sessions: number;
+        engagementSeconds: number;
+        purchases?: number;
+        signups?: number;
+    }>;
+};
+
 export type SeoDerivedClaimRequest = {
     feeds: Array<string>;
 };
 
 export type SeoDerivedReceipt = {
     derivationId: string;
-    feed: 'search_console' | 'audit_discovery';
+    feed: 'search_console' | 'audit_discovery' | 'site_evidence' | 'index_inspection' | 'ga4_followup';
     state: 'derived';
 };
 
@@ -16578,6 +16669,103 @@ export type SeoDerivedAuditDiscoveryResult = {
             suggestion: string | null;
         }>;
     };
+    [key: string]: unknown;
+};
+
+export type SeoDerivedSiteEvidenceResult = {
+    schema: 'sokosumi.seo-derived/1';
+    feed: 'site_evidence';
+    rulesVersion: number;
+    derivationId: string;
+    observedAt: string;
+    targets: Array<{
+        targetUrl: string;
+        status: 'fix_link' | 'review_redirect' | 'strengthen_links' | 'review' | 'observed';
+        action: string;
+        trend?: {
+            previousAt: string;
+            previousCount: number;
+            currentCount: number;
+            decline?: {
+                points: Array<{
+                    at: string;
+                    count: number;
+                }>;
+                missingDonorUrls: Array<string>;
+            };
+        };
+        [key: string]: unknown;
+    }>;
+    [key: string]: unknown;
+};
+
+export type SeoDerivedIndexResult = {
+    schema: 'sokosumi.seo-derived/1';
+    feed: 'index_inspection';
+    rulesVersion: number;
+    derivationId: string;
+    observedAt: string;
+    pages: Array<{
+        pageUrl: string;
+        status: 'indexed' | 'issue' | 'review' | 'expected_exclusion' | 'unavailable';
+        report: boolean;
+        reason: string;
+        suggestedFix: string | null;
+        evidence: Array<string>;
+        issue?: {
+            code: string;
+            title: string;
+            action: string;
+            severity: 'critical' | 'major' | 'minor';
+            effort: 'low' | 'medium' | 'high';
+            expectedEffect: string;
+        };
+        fine: boolean;
+        details: Array<string>;
+        [key: string]: unknown;
+    }>;
+    [key: string]: unknown;
+};
+
+export type SeoDerivedGa4FollowupResult = {
+    schema: 'sokosumi.seo-derived/1';
+    feed: 'ga4_followup';
+    rulesVersion: number;
+    derivationId: string;
+    observedAt: string;
+    pageUrl: string;
+    timeZone: string | null;
+    measures: Array<{
+        decisionKind: 'content_opportunity' | 'offer_availability';
+        goal: string | null;
+        metric: 'engagement_changed' | 'purchase_rate_changed' | 'signup_rate_changed';
+    }>;
+    metrics: Array<{
+        metric: 'engagement_changed' | 'purchase_rate_changed' | 'signup_rate_changed';
+        ranges: Array<{
+            fromDay: string | null;
+            toDay: string | null;
+            review: {
+                kind: 'engagement_changed' | 'purchase_rate_changed' | 'signup_rate_changed';
+                before: number;
+                after: number;
+                baselineObservationId: string;
+                baselineObservedAt: string;
+                observationId: string;
+                observedAt: string;
+                beforePeriod: {
+                    from: string;
+                    to: string;
+                    sessions: number;
+                };
+                afterPeriod: {
+                    from: string;
+                    to: string;
+                    sessions: number;
+                };
+            };
+        }>;
+    }>;
     [key: string]: unknown;
 };
 
@@ -97903,7 +98091,13 @@ export type PostSeoDerivedClaimsByClaimIdResultData = {
         feed: 'search_console';
     } & SeoDerivedSearchConsoleResult) | ({
         feed: 'audit_discovery';
-    } & SeoDerivedAuditDiscoveryResult);
+    } & SeoDerivedAuditDiscoveryResult) | ({
+        feed: 'site_evidence';
+    } & SeoDerivedSiteEvidenceResult) | ({
+        feed: 'index_inspection';
+    } & SeoDerivedIndexResult) | ({
+        feed: 'ga4_followup';
+    } & SeoDerivedGa4FollowupResult);
     path: {
         claimId: string;
     };
