@@ -15,6 +15,7 @@ import {
  */
 export type TurnModelReason =
   | "default"
+  | "brand_brain"
   | "strategy"
   | "background_run"
   | "orchestration"
@@ -25,6 +26,24 @@ export type TurnModelReason =
   | "owner_schedule"
   | "post_rewrite"
   | "cmo_production";
+
+const CMO_ONBOARDING_TURN_PREFIX = "cmo:onboarding:";
+const CMO_BRAND_REFRESH_SYSTEM_KEY = "cmo-brand-refresh";
+
+/**
+ * Whether a turn builds or refreshes the CMO Brand Brain: initial onboarding
+ * (`cmo:onboarding:*`) or the monthly `cmo-brand-refresh` schedule.
+ */
+export function isCmoBrandBrainTurn(
+  clientTurnId: string,
+  presetSystemKey?: string | null,
+): boolean {
+  return (
+    clientTurnId.startsWith(CMO_ONBOARDING_TURN_PREFIX) ||
+    presetSystemKey === CMO_BRAND_REFRESH_SYSTEM_KEY ||
+    clientTurnId.startsWith(`schedule:${CMO_BRAND_REFRESH_SYSTEM_KEY}:`)
+  );
+}
 
 /**
  * Whether `clientTurnId` is a CMO month-review rewrite run (single or chunked:
@@ -72,6 +91,8 @@ export interface TurnModelInput {
   clientTurnId: string;
   /** Core wrote the turn's route itself: a rhythm, a sync or a CMO step. */
   preset: boolean;
+  /** Built-in schedule/rhythm key on `presetRoute` (e.g. `"cmo-brand-refresh"`). */
+  presetSystemKey?: string | null;
   /** Set for a run another turn started (`start_background_run`, CMO production). */
   background: boolean;
   /**
@@ -151,6 +172,14 @@ function selectTurnModel(
   // (owner, 2026-11-21). Sol passed all 11 strategy cases, Luna 7.
   if (strong && input.clientTurnId.startsWith(STRATEGY_TURN_PREFIX)) {
     return { model: strong, reason: "strategy" };
+  }
+  // Brand Brain onboarding research (including its parallel research parts and
+  // synthesis) and monthly Brand Brain refreshes run on strongModel.
+  if (
+    strong &&
+    isCmoBrandBrainTurn(input.clientTurnId, input.presetSystemKey)
+  ) {
+    return { model: strong, reason: "brand_brain" };
   }
   if (
     strong &&

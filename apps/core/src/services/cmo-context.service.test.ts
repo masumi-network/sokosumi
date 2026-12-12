@@ -1075,4 +1075,53 @@ describe("fitCmoMarketingContext", () => {
       "strategy.journey",
     ]);
   });
+
+  it("keeps 24 bucket-balanced industry items and re-scopes structured topics to visible IDs when tight", () => {
+    const items = Array.from(
+      { length: 36 },
+      (_, index) =>
+        `i${index + 1} · trend · 2026-12-01 · Industry point ${index + 1} ${"x".repeat(40)}`,
+    );
+    const tight = {
+      brandBrain: { summary: "NMKR", profile: {} },
+      industryResearch: {
+        researchedAt: "2026-12-01",
+        industry: "Token launches",
+        buyer: "Creators and teams",
+        items,
+        topics: [
+          {
+            name: "Creator Launch Playbooks",
+            why: "How launches convert demand",
+            itemIds: ["i1", "i18", "i35"],
+          },
+          {
+            name: "Out-of-window Topic",
+            why: "Only past 24",
+            itemIds: ["i30", "i36"],
+          },
+        ],
+      },
+      strategy: {
+        summary: "Plan",
+        calendar: [entry("soon", "2026-11-02")],
+      },
+    };
+    const rawBytes = Buffer.byteLength(JSON.stringify(tight));
+    const fitted = fitCmoMarketingContext(tight, now, rawBytes - 400) as {
+      industryResearch: {
+        items: string[];
+        topics: { name: string; why: string; itemIds: string[] }[];
+      };
+    };
+
+    expect(fitted.industryResearch.items).toHaveLength(24);
+    expect(fitted.industryResearch.topics).toEqual([
+      {
+        name: "Creator Launch Playbooks",
+        why: "How launches convert demand",
+        itemIds: ["i1", "i18"],
+      },
+    ]);
+  });
 });

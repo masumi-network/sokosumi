@@ -7,6 +7,7 @@ vi.mock("@/services/brand-brain.service", () => ({
 import {
   cmoPillarFactProblems,
   cmoPillarFacts,
+  cmoTopicPillarFacts,
 } from "./cmo-plan-review.service";
 
 describe("cmoPillarFactProblems", () => {
@@ -114,5 +115,113 @@ describe("cmoPillarFacts", () => {
     expect(ask.mock.calls[0]![0].prompt).toContain(
       "- Pro is 9 USD a month with your own domain",
     );
+  });
+});
+
+describe("cmoTopicPillarFacts and supportChecklist rejection", () => {
+  it("rejects hyper-narrow support/billing QA checklist pillars with actionable altitude guidance", () => {
+    const problems = cmoPillarFactProblems(
+      [
+        {
+          name: "Mint Confirmation Checks",
+          share: 35,
+          facts: ["a", "b", "c"],
+          supportChecklist: true,
+        },
+        {
+          name: "Fee Floor Math",
+          share: 30,
+          facts: ["d", "e", "f"],
+          supportChecklist: true,
+        },
+        {
+          name: "Creator Launch Playbooks",
+          share: 35,
+          facts: ["g", "h", "i"],
+        },
+      ],
+      "industry",
+    );
+
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toMatch(
+      /"Mint Confirmation Checks" is a narrow support, billing, or QA checklist/,
+    );
+    expect(problems[1]).toMatch(
+      /"Fee Floor Math" is a narrow support, billing, or QA checklist/,
+    );
+  });
+
+  it("passes pillar.sourceIds and combines industry research with Brand Brain proof evidence", async () => {
+    const ask = vi.fn().mockResolvedValue({
+      output: {
+        pillars: [
+          {
+            id: "p1",
+            itemIds: ["i1", "b1", "b2"],
+            productStep: false,
+            supportChecklist: false,
+          },
+          {
+            id: "p2",
+            itemIds: ["i2", "i3"],
+            productStep: false,
+            supportChecklist: true,
+          },
+        ],
+      },
+      costUsd: 0.002,
+    });
+
+    const result = await cmoTopicPillarFacts(
+      {
+        pillars: [
+          {
+            name: "Builder Proof Stories",
+            share: 60,
+            why: "Real creator drops shipped on NMKR.",
+            sourceIds: ["i1"],
+          },
+          {
+            name: "Buyer Wallet Readiness",
+            share: 40,
+            why: "Wallet setup and recovery steps.",
+            sourceIds: ["i2", "i3"],
+          },
+        ],
+        offer: undefined,
+      } as never,
+      [
+        { id: "i1", point: "Creator launches with fiat checkout convert 2x." },
+        { id: "i2", point: "Wallet setup guide." },
+        { id: "i3", point: "Seed phrase recovery." },
+      ],
+      ask as never,
+      [
+        { id: "b1", point: "Over 2M NFTs minted through NMKR Studio." },
+        { id: "b2", point: "Used by Book.io and enterprise brands." },
+      ],
+    );
+
+    const prompt = ask.mock.calls[0]![0].prompt as string;
+    expect(prompt).toContain("[sourceIds: i1]");
+    expect(prompt).toContain("[sourceIds: i2, i3]");
+    expect(prompt).toContain("Brand Brain & site proof:");
+    expect(prompt).toContain("- b1: Over 2M NFTs minted through NMKR Studio.");
+
+    expect(result.pillars[0]).toEqual({
+      name: "Builder Proof Stories",
+      share: 60,
+      facts: [
+        "Creator launches with fiat checkout convert 2x.",
+        "Over 2M NFTs minted through NMKR Studio.",
+        "Used by Book.io and enterprise brands.",
+      ],
+    });
+    expect(result.pillars[1]?.supportChecklist).toBe(true);
+
+    const problems = cmoPillarFactProblems(result.pillars, "industry");
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/"Buyer Wallet Readiness"/);
   });
 });

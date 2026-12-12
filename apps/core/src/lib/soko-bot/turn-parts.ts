@@ -27,7 +27,7 @@ export function partTools<T>(
 }
 
 /** A part is a short brief; it hands over well before the turn's cap. */
-export const TURN_PART_MAX_STEPS = 12;
+export const TURN_PART_MAX_STEPS = 16;
 
 /** A part running longer is stopped; the turn goes on without it. */
 export const TURN_PART_MAX_MS = 5 * 60 * 1_000;

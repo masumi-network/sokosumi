@@ -4614,4 +4614,74 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
       { channel: "facebook", why: "Owner: No Facebook for now." },
     ]);
   });
+
+  it("migrates leaked research IDs from pillar.why and calendar[].brief into sourceIds and strips founder-facing prose", async () => {
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      workspaceId: "ws-1",
+      businessName: "NMKR",
+      websiteUrl: "https://nmkr.io",
+      brandBrain: null,
+      brandBrainUpdatedAt: null,
+      brandBrainConfirmedAt: null,
+      createdAt: new Date("2026-12-01T00:00:00Z"),
+    });
+    const saved = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        ...strategy,
+        pillars: [
+          {
+            name: "Creator Launch Playbooks",
+            share: 50,
+            why: "Separate project setup from confirmed delivery (i3, i7, i11).",
+            sourceIds: ["i1", "i3"],
+          },
+          {
+            name: "Enterprise Tokenization",
+            share: 50,
+            why: "Show real institutional adoption benchmarks (sources: i5, i8 and i9).",
+          },
+        ],
+        calendar: [
+          {
+            ...strategy.calendar[0]!,
+            id: "ex-1",
+            brief:
+              "Walk through how a launch avoids checkout drop-off (i2, i6, i10, i12, i14, i16, i18).",
+            sourceIds: ["i2"],
+          },
+        ],
+      },
+      { turnId: "turn-sanitize-ids" },
+    );
+
+    const savedPlan = marketingStrategyPlanSchema.parse(saved.plan);
+    expect(savedPlan.pillars).toEqual([
+      {
+        name: "Creator Launch Playbooks",
+        share: 50,
+        why: "Separate project setup from confirmed delivery.",
+        sourceIds: ["i1", "i3", "i7", "i11"],
+      },
+      {
+        name: "Enterprise Tokenization",
+        share: 50,
+        why: "Show real institutional adoption benchmarks.",
+        sourceIds: ["i5", "i8", "i9"],
+      },
+    ]);
+    expect(savedPlan.calendar[0]?.brief).toBe(
+      "Walk through how a launch avoids checkout drop-off.",
+    );
+    expect(savedPlan.calendar[0]?.sourceIds).toEqual([
+      "i2",
+      "i6",
+      "i10",
+      "i12",
+      "i14",
+      "i16",
+    ]);
+  });
 });

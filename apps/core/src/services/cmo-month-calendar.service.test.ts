@@ -531,6 +531,75 @@ describe("cmoPillarSeeds", () => {
     );
   });
 
+  it("reads pillar.sourceIds before falling back to legacy pillar.why IDs in cmoPillarSeeds and cmoIndustrySeedPool", () => {
+    const items = [
+      {
+        id: "i1",
+        kind: "trend" as const,
+        bucket: "news_shifts" as const,
+        point: "Creator launches move to hybrid drops.",
+        date: null,
+        sourceTitle: "Src",
+        sourceUrl: "https://example.test/1",
+      },
+      {
+        id: "i2",
+        kind: "problem" as const,
+        bucket: "buyer_debates" as const,
+        point: "Hidden marketplace royalties frustrate artists.",
+        date: null,
+        sourceTitle: "Src",
+        sourceUrl: "https://example.test/2",
+      },
+      {
+        id: "i3",
+        kind: "news" as const,
+        bucket: "stats_benchmarks" as const,
+        point: "Enterprise RWA tokenization grew 40% this year.",
+        date: null,
+        sourceTitle: "Src",
+        sourceUrl: "https://example.test/3",
+      },
+    ];
+    const strategyPlan = plan({
+      pillars: [
+        {
+          name: "Creator Launch Playbooks",
+          share: 50,
+          why: "How creators ship drops that sell out.",
+          sourceIds: ["i1", "i2"],
+        },
+        {
+          name: "Enterprise Tokenization",
+          share: 50,
+          why: "Legacy stored pillar referencing i3.",
+        },
+      ],
+    });
+
+    const seeds = cmoPillarSeeds(strategyPlan, { items, topics: [] });
+    expect(Object.fromEntries(seeds)).toEqual({
+      "Creator Launch Playbooks": [
+        "i1: Creator launches move to hybrid drops.",
+        "i2: Hidden marketplace royalties frustrate artists.",
+      ],
+      "Enterprise Tokenization": [
+        "i3: Enterprise RWA tokenization grew 40% this year.",
+      ],
+    });
+
+    const pool = cmoIndustrySeedPool(strategyPlan, { items, topics: [] });
+    expect(pool.find((item) => item.id === "i1")?.pillars).toContain(
+      "Creator Launch Playbooks",
+    );
+    expect(pool.find((item) => item.id === "i2")?.pillars).toContain(
+      "Creator Launch Playbooks",
+    );
+    expect(pool.find((item) => item.id === "i3")?.pillars).toContain(
+      "Enterprise Tokenization",
+    );
+  });
+
   it("filters stop words and uses whole-token matching in cmoIndustrySeedPool keyword fallback", () => {
     const pool = cmoIndustrySeedPool(
       plan({

@@ -45,14 +45,14 @@ Buckets use `referenceType: SIGNUP_BONUS` and `referenceId: user:{userId}`. Gran
 **Cuso email** ([ADR 0093](../adr/0093-cuso-answers-email-through-his-chat-room.md), [ADR 0094](../adr/0094-cuso-email-threads-live-in-resend-inboxes.md)). All optional. The email channel needs all three; leave them unset to keep it off.
 
 - `RESEND_INBOUND_WEBHOOK_SECRET` — signing secret (`whsec_…`) of the Resend webhook that sends `inbox.email.received` to `POST /v1/webhooks/resend/inbound`. Separate from `RESEND_NEWSLETTER_WEBHOOK_SECRET`.
-- `CUSO_EMAIL_FROM` — the bare address of Cuso's Resend Inbox, which members write to and Cuso replies from: `cuso@sandbox.cmo.xyz` in production (later `cuso@cmo.xyz`, SOKD-719). Its domain must be verified for sending in the Resend account of `RESEND_API_KEY`.
+- `CUSO_EMAIL_FROM` — the bare address of Cuso's Resend Inbox, which members write to and Cuso replies from: `cuso@cmo.xyz` in production. Its domain must be verified for sending in the Resend account of `RESEND_API_KEY`.
 - `CUSO_EMAIL_INBOX_ID` — the id of that inbox (`GET /inboxes`, or the inbox's page in Resend). The webhook names the inbox by id, and Core handles only events for this one.
 
 `CUSO_EMAIL_REPLY_DOMAIN` and `CUSO_EMAIL_REPLY_SECRET` are gone (SOKD-735): Resend threads replies itself, so there is no Reply-To token. Remove them from Vercel where they are still set.
 
 **Operations:**
 
-- Production: `sandbox.cmo.xyz` is a Resend domain verified for sending, with receiving on (Resend's MX). `cuso@` there is a Resend Inbox with `from_name` "Cuso"; its built-in agent stays off. Resend keeps every email and threads replies itself; Core keeps one row per thread and marks outcomes as labels on the thread (ADR 0094).
+- Production: `cmo.xyz` is a Resend domain verified for sending, with receiving on (Resend's MX). `cuso@` there is a Resend Inbox with `from_name` "Cuso"; its built-in agent stays off. Resend keeps every email and threads replies itself; Core keeps one row per thread and marks outcomes as labels on the thread (ADR 0094). `cuso@sandbox.cmo.xyz`, the inbox Cuso used before launch, still exists in Resend; Core ignores it.
 - Previews have no inbox of their own for now, so leave the three unset there: Cuso email is off on previews. Local Core never uses production's webhook secret. A Resend webhook receives the events of every inbox of its Resend team, so Core ignores events for any inbox other than `CUSO_EMAIL_INBOX_ID`.
 
 ## App-Specific Commands

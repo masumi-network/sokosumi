@@ -850,6 +850,7 @@ export function cmoRulePicks(
       case "brand":
         return [
           "brand:essentials",
+          "sitePages",
           ...items
             .filter(
               (item) =>

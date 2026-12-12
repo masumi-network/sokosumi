@@ -233,7 +233,7 @@ const baseEnvSchema = z.object({
   NEWSLETTER_FROM_DOMAIN: z.hostname().optional(),
   RESEND_NEWSLETTER_WEBHOOK_SECRET: z.string().min(1).optional(),
 
-  // Cuso answers email (ADR 0093, ADR 0094). Mail to `cuso@sandbox.cmo.xyz`
+  // Cuso answers email (ADR 0093, ADR 0094). Mail to `cuso@cmo.xyz`
   // lands in a Resend Inbox, which signs the `inbox.email.received` webhook.
   // The channel needs all three; unset, Cuso does not read or send email.
   RESEND_INBOUND_WEBHOOK_SECRET: z.string().min(1).optional(),

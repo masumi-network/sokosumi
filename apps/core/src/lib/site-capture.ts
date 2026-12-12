@@ -2,6 +2,10 @@ import { ssrfSafeFetch, ssrfSafeStreamFetch } from "@sokosumi/net";
 import type { Browser, HTTPRequest, HTTPResponse, Page } from "puppeteer-core";
 
 import { getEnv } from "@/config/env";
+import {
+  classifySiteHost,
+  FIRST_PARTY_CRAWL_SUBDOMAINS,
+} from "@/lib/site-links";
 
 /** What one page looked like: its screenshot and the pictures on it. */
 export interface PageCapture {
@@ -523,41 +527,55 @@ async function siteLinks(page: Page): Promise<SiteLink[]> {
     .slice(0, MAX_LINKS);
 }
 
-const MAX_PAGE_TEXT = 12_000;
+const MAX_PAGE_TEXT = 20_000;
 const MAX_ON_SITE_LINKS = 300;
 
-/** The page's words and the addresses on its own site it links to. */
+/** The page's words and the addresses on its own site (or first-party subdomains) it links to. */
 async function pageWords(
   page: Page,
 ): Promise<{ text: string; description: string; onSiteLinks: string[] }> {
   const read = await page
-    .evaluate(() => {
-      const host = (name: string) => name.replace(/^www\./, "");
-      return {
-        text: document.body.innerText,
-        description:
-          document
-            .querySelector<HTMLMetaElement>(
-              'meta[name="description"], meta[property="og:description"]',
-            )
-            ?.content.trim() ?? "",
-        links: [...document.querySelectorAll<HTMLAnchorElement>("a[href]")]
-          .filter(
-            (anchor) =>
-              /^https?:$/.test(anchor.protocol) &&
-              host(anchor.hostname) === host(location.hostname),
+    .evaluate(() => ({
+      originHost: location.hostname,
+      text: document.body.innerText,
+      description:
+        document
+          .querySelector<HTMLMetaElement>(
+            'meta[name="description"], meta[property="og:description"]',
           )
-          .map((anchor) => `${anchor.origin}${anchor.pathname}`),
-      };
-    })
-    .catch(() => ({ text: "", description: "", links: [] as string[] }));
+          ?.content.trim() ?? "",
+      links: [...document.querySelectorAll<HTMLAnchorElement>("a[href]")]
+        .filter((anchor) => /^https?:$/.test(anchor.protocol))
+        .map((anchor) => `${anchor.origin}${anchor.pathname}`),
+    }))
+    .catch(() => ({
+      originHost: "",
+      text: "",
+      description: "",
+      links: [] as string[],
+    }));
+  const onSiteLinks = [
+    ...new Set(
+      read.links.filter((raw) => {
+        const parsed = URL.parse(raw);
+        return (
+          parsed !== null &&
+          classifySiteHost(
+            parsed.hostname,
+            read.originHost,
+            FIRST_PARTY_CRAWL_SUBDOMAINS,
+          ) !== null
+        );
+      }),
+    ),
+  ].slice(0, MAX_ON_SITE_LINKS);
   return {
     text: read.text
       .replace(/\n{3,}/g, "\n\n")
       .trim()
       .slice(0, MAX_PAGE_TEXT),
     description: read.description.slice(0, 300),
-    onSiteLinks: [...new Set(read.links)].slice(0, MAX_ON_SITE_LINKS),
+    onSiteLinks,
   };
 }
 

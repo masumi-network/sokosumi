@@ -369,8 +369,50 @@ export function cmoWeeklyLearnings(reports: readonly CmoUpdateRecord[]) {
 
 /** Site pages Cuso's context keeps when the packet is tight. */
 const SITE_PAGES_WHEN_TIGHT = 10;
-/** Industry items it keeps then; the rest are in Brand research/Industry/industry.md. */
-const INDUSTRY_ITEMS_WHEN_TIGHT = 12;
+/** Industry items it keeps when the packet is tight; the rest are in Brand research/Industry/industry.md. */
+const INDUSTRY_ITEMS_WHEN_TIGHT = 24;
+
+function trimIndustryResearchWhenTight(
+  industry: Record<string, unknown>,
+  limit: number,
+): Record<string, unknown> {
+  const items = Array.isArray(industry.items)
+    ? (industry.items as string[])
+    : null;
+  if (!items || items.length <= limit) return industry;
+  const keptItems = items.slice(0, limit);
+  const visibleIds = new Set(
+    keptItems
+      .map((line) => /^\s*(i\d{1,4})\b/.exec(line)?.[1])
+      .filter((id): id is string => Boolean(id)),
+  );
+  if (!Array.isArray(industry.topics) || visibleIds.size === 0) {
+    return { ...industry, items: keptItems };
+  }
+  const scopedTopics = industry.topics.flatMap((topic) => {
+    if (
+      topic &&
+      typeof topic === "object" &&
+      !Array.isArray(topic) &&
+      Array.isArray((topic as { itemIds?: unknown }).itemIds)
+    ) {
+      const rec = topic as { name?: unknown; why?: unknown; itemIds: string[] };
+      const visible = rec.itemIds.filter((id) => visibleIds.has(id));
+      return visible.length > 0 ? [{ ...rec, itemIds: visible }] : [];
+    }
+    if (typeof topic === "string") {
+      const ids = [...topic.matchAll(/\bi\d{1,4}\b/g)].map((m) => m[0]);
+      if (ids.length === 0) return [topic];
+      return ids.some((id) => visibleIds.has(id)) ? [topic] : [];
+    }
+    return [topic];
+  });
+  return {
+    ...industry,
+    items: keptItems,
+    topics: scopedTopics.length > 0 ? scopedTopics : industry.topics,
+  };
+}
 
 /** Weekly reviews whose learnings Cuso sees: about a month. */
 const WEEKLY_LEARNINGS = 4;
@@ -545,17 +587,16 @@ export function fitCmoMarketingContext(
     },
     (current) => {
       const industry = current.industryResearch as
-        | { items: string[] }
+        | Record<string, unknown>
         | undefined;
-      return industry && industry.items.length > INDUSTRY_ITEMS_WHEN_TIGHT
-        ? {
-            ...current,
-            industryResearch: {
-              ...industry,
-              items: industry.items.slice(0, INDUSTRY_ITEMS_WHEN_TIGHT),
-            },
-          }
-        : current;
+      if (!industry || !Array.isArray(industry.items)) return current;
+      const trimmed = trimIndustryResearchWhenTight(
+        industry,
+        INDUSTRY_ITEMS_WHEN_TIGHT,
+      );
+      return trimmed === industry
+        ? current
+        : { ...current, industryResearch: trimmed };
     },
     (current) =>
       calendar(

@@ -3583,6 +3583,8 @@ export interface CmoPillarFacts {
   reassurance?: boolean;
   /** The pillar is a step of using the product, not a topic of the buyer's world (cmo-v21). */
   productStep?: boolean;
+  /** The pillar is a narrow support, billing, fee-math, or QA checklist rather than a durable editorial theme. */
+  supportChecklist?: boolean;
 }
 
 /**
@@ -3602,11 +3604,18 @@ export function cmoPillarFactProblems(
     (pillar) =>
       `the pillar "${pillar.name}" is a step of using the product, not a topic the buyers care about in their own work: reframe it around the buyers' own world from industryResearch (running their work well, what is changing, common mistakes, the market), and move its calendar entries there. The product comes in inside the topics, where it helps.`,
   );
-  if (all.size === 0) return stepProblems;
+  const checklists = pillars.filter(
+    (pillar) => !pillar.productStep && pillar.supportChecklist,
+  );
+  const checklistProblems = checklists.map(
+    (pillar) =>
+      `the pillar "${pillar.name}" is a narrow support, billing, or QA checklist topic rather than a durable editorial theme people want to follow over months: lift it into a buyer-level recurring theme (real-world use cases, category shifts, launch and growth playbooks, or builder and customer proof), and move its calendar entries there.`,
+  );
+  if (all.size === 0) return [...stepProblems, ...checklistProblems];
   const from =
     source === "industry" ? "the industry research" : "the Brand Brain";
   const checked = (pillar: CmoPillarFacts) =>
-    !pillar.reassurance && !pillar.productStep;
+    !pillar.reassurance && !pillar.productStep && !pillar.supportChecklist;
   const trust = pillars.filter((pillar) => pillar.reassurance);
   const thin = pillars.filter(
     (pillar) => checked(pillar) && pillar.facts.length < CMO_PILLAR_MIN_FACTS,
@@ -3620,6 +3629,7 @@ export function cmoPillarFactProblems(
   );
   return [
     ...stepProblems,
+    ...checklistProblems,
     ...trust.map(
       (pillar) =>
         `the pillar "${pillar.name}" is a reassurance line, not something the buyer gets or does: a few posts may carry it as a supporting line, but it is never a pillar. Give its share to a pillar about a job the buyer gets done, an audience or a feature that solves something, and move its calendar entries there.`,
@@ -3703,42 +3713,55 @@ const topicFactsSchema = z.object({
       id: z.string(),
       itemIds: z.array(z.string()),
       productStep: z.boolean(),
+      supportChecklist: z.boolean(),
     }),
   ),
 });
 
 /**
- * cmo-v21: each pillar against the industry research's items, and whether
- * it is a step of using the product. NMKR's cmo-v20 pillars were NMKR
- * Studio's workflow steps ("Prepare Token Assets", "Choose Minting Setup").
+ * cmo-v21: each pillar against the industry research's items (plus optional
+ * Brand Brain / site proof so legitimate product-led, customer-proof, or
+ * category-POV pillars are never rejected just because industry.json is
+ * narrow), flagging product workflow steps and hyper-narrow support/billing
+ * QA checklists.
  */
 export async function cmoTopicPillarFacts(
   strategy: Pick<MarketingStrategyPlan, "pillars" | "offer">,
   items: readonly { id: string; point: string }[],
   ask: AskCompetitorModel = askCompetitorModel,
+  brandFacts: readonly { id: string; point: string }[] = [],
 ): Promise<{ pillars: CmoPillarFacts[]; costUsd: number }> {
   if (strategy.pillars.length === 0) return { pillars: [], costUsd: 0 };
   const answer = await ask({
     label: "cmo-topic-pillar-facts",
     system: [
-      "You check a marketing plan's content pillars against research into the buyers' industry.",
-      "For each pillar, by its id (p1, p2, …), give the ids of the research items (i1, i2, …) its posts could rest on: only items about that pillar's own topic, not items that could be squeezed in.",
-      'And say whether the pillar is a product step: a step of using the business\'s own product, one of its features or screens ("Prepare token assets", "Choose a minting setup", "Set up your dashboard"), rather than a topic in the buyers\' own world (running their work well, what is changing in their field, common mistakes, the market).',
+      "You check a marketing plan's content pillars against research into the buyers' industry and (when provided) Brand Brain and site proof.",
+      "For each pillar, by its id (p1, p2, …), give the ids of the evidence items (industry i1, i2, … and brand b1, b2, … when provided) its posts could rest on: only items genuinely about that pillar's own topic, not items that could be squeezed in. Legitimate product-led, customer-proof, or category-POV pillars may draw evidence from Brand Brain & site proof (b1, b2, …) alongside industry research.",
+      'Say whether the pillar is a product step (`productStep`): a step of using the business\'s own product, one of its features or screens ("Prepare token assets", "Choose a minting setup", "Set up your dashboard"), rather than a durable topic in the buyers\' own world.',
+      'Say whether the pillar is a support/billing QA checklist (`supportChecklist`): a hyper-narrow troubleshooting, fee-floor math, account/wallet readiness, or verification checklist ("Mint Confirmation Checks", "Fee Floor Math", "Buyer Wallet Readiness", "Website Sale Tradeoffs", "API Error Codes") that belongs in help docs rather than a durable, buyer-level recurring editorial theme people want to follow over months (real-world use cases, category shifts, launch and growth playbooks, builder and customer proof).',
     ].join("\n"),
     prompt: [
       "The business's offer:",
       JSON.stringify(strategy.offer ?? null),
       "Industry research:",
       ...items.map((item) => `- ${item.id}: ${item.point}`),
+      ...(brandFacts.length > 0
+        ? [
+            "Brand Brain & site proof:",
+            ...brandFacts.map((item) => `- ${item.id}: ${item.point}`),
+          ]
+        : []),
       "Pillars:",
       ...strategy.pillars.map(
         (pillar, index) =>
-          `- p${index + 1}: ${pillar.name}: ${pillar.why ?? ""}`,
+          `- p${index + 1}: ${pillar.name}: ${pillar.why ?? ""}${pillar.sourceIds?.length ? ` [sourceIds: ${pillar.sourceIds.join(", ")}]` : ""}`,
       ),
     ].join("\n"),
     schema: topicFactsSchema,
   });
-  const known = new Map(items.map((item) => [item.id, item.point]));
+  const known = new Map(
+    [...items, ...brandFacts].map((item) => [item.id, item.point]),
+  );
   return {
     pillars: strategy.pillars.map((pillar, index) => {
       const named = answer.output.pillars.find(
@@ -3748,6 +3771,7 @@ export async function cmoTopicPillarFacts(
         name: pillar.name,
         share: pillar.share,
         ...(named?.productStep ? { productStep: true } : {}),
+        ...(named?.supportChecklist ? { supportChecklist: true } : {}),
         facts: [
           ...new Set(
             (named?.itemIds ?? []).flatMap((id) => known.get(id.trim()) ?? []),
