@@ -19129,6 +19129,93 @@ export type CmoAdsFinalized = {
     accounts?: Array<AvailableAdAccount>;
 };
 
+export type CmoMetaPreview = {
+    preview: {
+        entryId: string;
+        name: string;
+        currency: string;
+        maxDaily: number;
+        country: string;
+        language: string;
+        locales: Array<number>;
+        pages: Array<{
+            id: string;
+            name: string;
+        }>;
+        headline: string;
+        primary: string;
+        description: string;
+        button: string;
+        url: string;
+        media: {
+            url: string;
+            kind: 'image' | 'video';
+        };
+        account: string;
+        revision: string;
+    };
+    campaign: {
+        accountId: string;
+        campaignId: string;
+        pageId: string;
+        dailyBudget: number;
+        status: string;
+    } | null;
+};
+
+export type CmoAdReviews = {
+    reviews: Array<{
+        clicks: number;
+        impressions: number;
+        spend: number;
+        conversions: number;
+        costPerConversion: number | null;
+        campaignId: string;
+        name: string;
+        currency: string;
+        dailyBudget: number;
+        qualifiedLeads: number;
+        costPerQualifiedLead: number | null;
+        terms: Array<{
+            clicks: number;
+            impressions: number;
+            spend: number;
+            conversions: number;
+            costPerConversion: number | null;
+            text: string;
+            criterion: string | null;
+        }>;
+        keywords: Array<{
+            clicks: number;
+            impressions: number;
+            spend: number;
+            conversions: number;
+            costPerConversion: number | null;
+            text: string;
+            criterion: string | null;
+        }>;
+        proposals: Array<{
+            clicks: number;
+            impressions: number;
+            spend: number;
+            conversions: number;
+            costPerConversion: number | null;
+            text: string;
+            criterion: string | null;
+            action: 'exclude' | 'pause' | 'lower';
+            fromMicros: number | null;
+            toMicros: number | null;
+        }>;
+        id: string;
+        accountId: string;
+        reviewedAt: string;
+        decisions: Array<{
+            index: number;
+            decision: 'apply' | 'dismiss';
+        }>;
+    }>;
+};
+
 export type CmoGenerateCalendarEntryResponse = {
     queued: boolean;
     affectedEntryIds: Array<string>;
@@ -104101,12 +104188,149 @@ export type LaunchCmoSearchAdForProjectResponses = {
 
 export type LaunchCmoSearchAdForProjectResponse = LaunchCmoSearchAdForProjectResponses[keyof LaunchCmoSearchAdForProjectResponses];
 
+export type PreviewCmoMetaAdData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query: {
+        entryId: string;
+    };
+    url: '/cmo/projects/{projectId}/ads/meta';
+};
+
+export type PreviewCmoMetaAdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not an owner or admin
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired, or the ad is unknown
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Refused: over the plan's ad budget, or not ready
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The ads provider failed
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Ads are not set up here
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PreviewCmoMetaAdError = PreviewCmoMetaAdErrors[keyof PreviewCmoMetaAdErrors];
+
+export type PreviewCmoMetaAdResponses = {
+    /**
+     * Meta ad preview
+     */
+    200: {
+        data: CmoMetaPreview;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PreviewCmoMetaAdResponse = PreviewCmoMetaAdResponses[keyof PreviewCmoMetaAdResponses];
+
 export type CreateCmoMetaCampaignForProjectData = {
     body: {
-        name?: string;
-        objective: 'OUTCOME_TRAFFIC' | 'OUTCOME_AWARENESS' | 'OUTCOME_ENGAGEMENT' | 'OUTCOME_LEADS' | 'OUTCOME_SALES';
+        entryId: string;
+        pageId: string;
+        revision: string;
         dailyBudget: number;
-        entryId?: string;
     };
     path: {
         projectId: string;
@@ -104240,6 +104464,280 @@ export type CreateCmoMetaCampaignForProjectResponses = {
 };
 
 export type CreateCmoMetaCampaignForProjectResponse = CreateCmoMetaCampaignForProjectResponses[keyof CreateCmoMetaCampaignForProjectResponses];
+
+export type ListCmoAdReviewsData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/ads/tuning';
+};
+
+export type ListCmoAdReviewsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not an owner or admin
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired, or the ad is unknown
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Refused: over the plan's ad budget, or not ready
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The ads provider failed
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Ads are not set up here
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListCmoAdReviewsError = ListCmoAdReviewsErrors[keyof ListCmoAdReviewsErrors];
+
+export type ListCmoAdReviewsResponses = {
+    /**
+     * Weekly Search reviews
+     */
+    200: {
+        data: CmoAdReviews;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListCmoAdReviewsResponse = ListCmoAdReviewsResponses[keyof ListCmoAdReviewsResponses];
+
+export type DecideCmoAdChangeData = {
+    body: {
+        reviewId: string;
+        index: number;
+        decision: 'apply' | 'dismiss';
+    };
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/ads/tuning';
+};
+
+export type DecideCmoAdChangeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not an owner or admin
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired, or the ad is unknown
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Refused: over the plan's ad budget, or not ready
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The ads provider failed
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Ads are not set up here
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DecideCmoAdChangeError = DecideCmoAdChangeErrors[keyof DecideCmoAdChangeErrors];
+
+export type DecideCmoAdChangeResponses = {
+    /**
+     * Weekly Search reviews
+     */
+    200: {
+        data: CmoAdReviews;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type DecideCmoAdChangeResponse = DecideCmoAdChangeResponses[keyof DecideCmoAdChangeResponses];
 
 export type GenerateCmoCalendarEntryForProjectData = {
     body?: never;

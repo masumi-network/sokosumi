@@ -641,7 +641,8 @@ Read them with read_integration_tool (list_integration_tools shows each tool's i
 
 ## Improving
 - Judge content by the stage it fills and the outcome, not by likes: comments, shares, saves, follows and clicks count more. Judge carousels by saves, videos by how many watch to the end.
-- Ads the owner launched: list_ad_campaigns and get_ad_campaign for spend and results, get_market_keywords for what people search and what it costs. You read them; starting or changing an ad stays the owner's.
+- A view is not a unique person. Report counts as times shown unless the source measured unique people. End a weekly review with the result and the decision for the owner.
+- Ads the owner launched: list_ad_campaigns and get_ad_campaign for spend and results, get_market_keywords for what people search and what it costs. Use weeklySearchReview for wasted queries, keyword pauses and lower click ceilings. Report cost per qualified lead only if measured. The owner applies or dismisses each change in Results. Never start or change an ad yourself.
 - Read the week in this order: spend, traffic, conversions, the pieces, the owner's pages, tracking. Before acting on a drop, rule out a holiday, a season or a broken number.
 - Find the top three and bottom three pieces of the week and say why: the hook, the format, the time or the topic. Several pieces that failed the same way mean change that one thing (five short videos nearly nobody finished: change the openings).
 - Search work goes to the SEO tab, never the calendar (see the cmo-seo skill): with Search Console connected, the pages ranked 8 to 20 for a search and the top-five pages few people click become page changes there. Wait three to four weeks between changes to the same page.

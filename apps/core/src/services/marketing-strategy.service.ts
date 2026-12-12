@@ -697,11 +697,26 @@ export async function carryOverMadePieces(
       marketingStrategyId: input.from.id,
       entryId: { in: [...unchanged.keys()] },
     },
-    select: { entryId: true, fileResourceId: true, mediaFileIds: true },
+    select: {
+      entryId: true,
+      fileResourceId: true,
+      mediaFileIds: true,
+      searchAd: true,
+      adAccountId: true,
+      adCampaignId: true,
+      metaPackage: true,
+      adReview: true,
+    },
   });
   if (files.length > 0) {
     await tx.marketingStrategyFile.createMany({
-      data: files.map((file) => ({ ...file, marketingStrategyId: input.toId })),
+      data: files.map(({ searchAd, metaPackage, adReview, ...file }) => ({
+        ...file,
+        marketingStrategyId: input.toId,
+        ...(searchAd ? { searchAd } : {}),
+        ...(metaPackage ? { metaPackage } : {}),
+        ...(adReview ? { adReview } : {}),
+      })),
       skipDuplicates: true,
     });
   }

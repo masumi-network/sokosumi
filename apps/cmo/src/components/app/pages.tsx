@@ -91,7 +91,12 @@ export function ResultsPage({
   measureError?: string | null;
   ads: Pick<
     AdActions,
-    "loadAdCampaigns" | "setAdCampaignStatus" | "createMetaCampaign"
+    | "loadAdCampaigns"
+    | "setAdCampaignStatus"
+    | "createMetaCampaign"
+    | "loadAdReviews"
+    | "decideAdChange"
+    | "loadMetaPreview"
   >;
   onChange: (overview: CmoOverview) => void;
 }) {
