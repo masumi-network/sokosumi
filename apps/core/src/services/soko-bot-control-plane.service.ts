@@ -4078,6 +4078,8 @@ export class SokoBotControlPlane {
           source === "EVENT" &&
           input.delegationRequiresWakeModel === true;
         const routing: TurnModelInput = {
+          eventNotification:
+            source === "EVENT" && unpromptedWork && !input.background,
           recovery:
             input.productionRecovery ||
             source === "ADMIN_RETRY" ||

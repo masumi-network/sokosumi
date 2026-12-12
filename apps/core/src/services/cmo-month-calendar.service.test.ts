@@ -3,6 +3,8 @@ import type {
   MarketingStrategyPlan,
 } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
+import * as reasoning from "@/lib/soko-bot/reasoning-effort";
 
 const generateText = vi.hoisted(() => vi.fn());
 const findRepeats = vi.hoisted(() => vi.fn());
@@ -227,21 +229,37 @@ describe("writeCmoMonthCalendar", () => {
   });
 
   it("leaves a chunk that fails twice for the next write, and saves the rest", async () => {
+    const options = vi.spyOn(reasoning, "reasoningOptions");
     answerEvery();
     const answer = generateText.getMockImplementation()!;
-    let calls = 0;
     generateText.mockImplementation(async (input: { prompt: string }) => {
-      calls += 1;
       if (input.prompt.includes("2026-12-08")) throw new Error("timeout");
       return answer(input);
     });
     const result = await writeCmoMonthCalendar(context());
     expect(result.missing).toBe(5);
     expect(result.entries).toHaveLength(14);
-    expect(calls).toBe(4 + 1);
+    expect(generateText).toHaveBeenCalledTimes(4 + 1);
+    expect(options.mock.calls.map(([, tier]) => tier)).toEqual([
+      "low",
+      "low",
+      "low",
+      "low",
+      "high",
+    ]);
+  });
+
+  it("never retries a calendar chunk after a Gateway budget refusal", async () => {
+    const error = new AiGatewayBudgetError();
+    generateText.mockRejectedValue(error);
+    await expect(writeCmoMonthCalendar(context())).rejects.toBe(error);
+    expect(generateText).toHaveBeenCalledTimes(4);
+    for (const [call] of generateText.mock.calls)
+      expect(call.providerOptions).not.toHaveProperty("openai");
   });
 
   it("rewrites a post that repeats another, and keeps the example", async () => {
+    const options = vi.spyOn(reasoning, "reasoningOptions");
     answerEvery((id) =>
       id.endsWith("20261202-1")
         ? "Plan the mint day backwards again"
@@ -256,6 +274,14 @@ describe("writeCmoMonthCalendar", () => {
     const result = await writeCmoMonthCalendar(context());
     // Four weeks, then one repair call per round for the repeating post.
     expect(generateText).toHaveBeenCalledTimes(4 + 2);
+    expect(options.mock.calls.map(([, tier]) => tier)).toEqual([
+      "low",
+      "low",
+      "low",
+      "low",
+      "high",
+      "high",
+    ]);
     const repair = generateText.mock.calls.at(-1)?.[0] as { prompt: string };
     expect(repair.prompt.match(/^- m-/gm)).toHaveLength(1);
     expect(result.repeats).toBe(1);

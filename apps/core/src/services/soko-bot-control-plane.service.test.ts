@@ -2380,10 +2380,19 @@ describe("SokoBotControlPlane lifecycle", () => {
       delegationRequiresWakeModel: true,
     });
     expect(nonOwnerEvent.data).toMatchObject({
+      classification: { reasoningEffort: "low" },
       modelId: selectiveSoko.model,
       modelReason: "default",
     });
     expect(nonOwnerEvent.classifyCalls).toBe(0);
+
+    const button = await startWithClassifier(selectiveSoko, {
+      source: "EVENT",
+      clientTurnId: "cmo:button:1",
+      personStarted: true,
+      presetRoute: SYSTEM_TURN_ROUTES.events,
+    });
+    expect(button.data.classification.reasoningEffort).toBe("medium");
 
     // 3. COMPLEX owner SCHEDULE -> probes Jev once, preserves presetRoute, upgrades to wakeModel.
     const complexSchedule = await startWithClassifier(

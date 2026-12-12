@@ -1161,6 +1161,31 @@ function effort(overrides: Partial<TurnModelInput>) {
 }
 
 describe("turn reasoning effort", () => {
+  it.each([
+    ["cmo:production:bot:123:1:42", "low"],
+    ["cmo:production:bot:123:review:42", "high"],
+    ["cmo:production:bot:123:review:42:2", "high"],
+  ])("routes %s without a strong writer to %s", (clientTurnId, expected) => {
+    expect(
+      effort({
+        version: { profile: "cmo", model: routed.model },
+        clientTurnId,
+        preset: true,
+        background: true,
+        classification: { route: "MANAGE_WORK" },
+      }),
+    ).toBe(expected);
+  });
+  it("keeps notifications low while preserving watch and recovery effort", () => {
+    const notification = {
+      eventNotification: true,
+      preset: true,
+      clientTurnId: "event:1",
+    };
+    expect(effort(notification)).toBe("low");
+    expect(effort({ ...notification, clientTurnId: "watch:1" })).toBe("medium");
+    expect(effort({ ...notification, recovery: true })).toBe("high");
+  });
   const simple = {
     route: "DIRECT_RESPONSE" as const,
     complexity: complexity("SIMPLE", 0.02),

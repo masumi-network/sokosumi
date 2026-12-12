@@ -982,12 +982,8 @@ async function writeChunk(
   if (timeoutMs <= 0) return [];
   const result = await generateText({
     ...request,
-    // Frozen versions run low (3-piece chunks reasoned up to 10,500 tokens at
-    // default on Luna); opted-in strongPostWriter versions run medium on Sol.
-    // Kept unconditional so `evals:local --plan`'s Luna stand-in for non-OpenAI
-    // postWriterModel still receives `low`; non-OpenAI Gateway providers ignore
-    // `providerOptions.openai`.
-    // Map the tier to the actual provider, including the local plan stand-in.
+    // Bulk drafts use low or medium. Original video, retries and repairs use
+    // high where supported. DeepSeek keeps its defaults on the Gateway.
     providerOptions: reasoningOptions(
       modelId,
       options.reasoningEffort,

@@ -82,6 +82,7 @@ export const COMPLEX_THREAD_WINDOW_MS = 30 * 60_000;
 export const MIN_REFERS_TO_EARLIER = 0.7;
 
 export interface TurnModelInput {
+  eventNotification?: boolean;
   recovery?: boolean;
   version: Pick<
     SokoBotVersion,
@@ -298,11 +299,8 @@ function selectTurnModel(
 }
 
 /**
- * Previous policy follows for context. Admission now stores the tier separately from model selection.
- * Provider options for how hard the model thinks: medium for opted-in
- * `strongPostWriter` CMO month-review rewrites on `strongModel`, low for a
- * chat turn Jev reads as simple or normal on the version's own model. Every
- * other turn keeps the provider's default (medium).
+ * Admission fixes one tier for the agent loop. Recovery takes priority over
+ * routine dispatch. Tools that write or review content choose their own tier.
  */
 export function chooseTurnReasoningEffort(
   input: TurnModelInput,
@@ -336,9 +334,10 @@ export function chooseTurnReasoningEffort(
   if (clientTurnId.startsWith(CMO_PRODUCTION_TURN_PREFIX))
     return isCmoMonthReviewRewriteTurn(clientTurnId) ? "high" : "low";
   if (
-    input.ownerFollowUp &&
-    input.ownerWakeEligibleFollowUp === false &&
-    !isWatchTurnId(clientTurnId)
+    !isWatchTurnId(clientTurnId) &&
+    (input.ownerFollowUp
+      ? input.ownerWakeEligibleFollowUp === false
+      : input.eventNotification)
   )
     return "low";
   if (

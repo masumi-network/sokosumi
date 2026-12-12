@@ -6,13 +6,13 @@ Previously, simple and normal base-model chats both requested low OpenAI effort.
 
 ## Routing
 
-| Tier   | Agent turns                                                                                                                                                           | Separate Cuso calls                                                                                      |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Low    | Standalone SIMPLE direct replies such as greetings, lookups and mechanical formatting, status pings, production dispatch and the call that starts the strategy writer | Bulk calendar and post drafts, routine extraction                                                        |
-| Medium | Standard MANAGE_WORK, everyday edits, ordinary follow-ups and daily runs                                                                                              | Strong post writer, routine research where configured                                                    |
-| High   | Complex or creative work, hiring or coordinating agents, linked complex threads, Brand Brain research and refresh, strategy, month review and recovery                | Strategy writing, memo and critique, original video scripts, calendar and post repairs, eligible retries |
+| Tier   | Agent turns                                                                                                                                                                          | Separate Cuso calls                                                                   |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Low    | Standalone SIMPLE direct replies such as greetings, lookups and mechanical formatting, routine event notifications, production dispatch and the call that starts the strategy writer | Bulk calendar and post drafts, routine extraction                                     |
+| Medium | Standard MANAGE_WORK, everyday edits, ordinary follow-ups and daily runs                                                                                                             | Strategy memo and critique, strong post writer, routine research where configured     |
+| High   | Complex or creative work, hiring or coordinating agents, linked complex threads, Brand Brain research and refresh, strategy, month review and recovery                               | Strategy writing, original video scripts, calendar and post repairs, eligible retries |
 
-[Turn routing](../apps/core/src/lib/soko-bot/turn-model.ts) uses the winning COMPLEX label or a complex or creative score of at least 0.5. Recovery takes priority. It includes explicit retries, failed or declined handoffs, stalled production and a follow-up linked to a failed chat within 30 minutes. The dispatcher can stay low while its strategy tool thinks at high effort. A tool result alone never changes effort mid-loop.
+[Turn routing](../apps/core/src/lib/soko-bot/turn-model.ts) uses the winning COMPLEX label or a complex or creative score of at least 0.5. Recovery takes priority. It includes explicit retries, failed or declined handoffs, stalled production and a follow-up linked to a failed chat within 30 minutes. A strategy dispatcher runs at low effort. The strategist and critic each use medium effort within 4,000 output tokens and 55 seconds. The final strategy writer uses high effort with up to 32,000 output tokens. A tool result alone never changes effort mid-loop.
 
 ## Provider options
 

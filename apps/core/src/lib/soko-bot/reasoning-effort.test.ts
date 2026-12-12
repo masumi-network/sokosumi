@@ -9,6 +9,32 @@ describe("reasoningOptions", () => {
   beforeEach(() => {
     planModel.mockReturnValue(null);
   });
+  it("preserves provider defaults when the stored tier is absent", () => {
+    const options = { openai: { reasoningSummary: "auto" } };
+    expect(reasoningOptions("openai/gpt-6-luna", undefined, options)).toEqual(
+      options,
+    );
+    expect(reasoningOptions("anthropic/claude-sonnet-5", undefined)).toEqual(
+      {},
+    );
+  });
+  it("merges parallel reads independently of OpenAI effort", () => {
+    const options = { openai: { promptCacheKey: "v1:abc" } };
+    for (const effort of [undefined, "high"] as const) {
+      expect(
+        reasoningOptions("openai/gpt-6-luna", effort, options, true),
+      ).toStrictEqual({
+        openai: {
+          ...options.openai,
+          parallelToolCalls: true,
+          ...(effort ? { reasoningEffort: effort } : {}),
+        },
+      });
+    }
+    expect(
+      reasoningOptions("deepseek/deepseek-v4.1-flash", "high", {}, true),
+    ).toEqual({});
+  });
   it("sets OpenAI effort only for the actual local stand-in", () => {
     planModel.mockReturnValue("openai/gpt-6-luna");
     expect(reasoningOptions("deepseek/deepseek-v4.1-flash", "low")).toEqual({

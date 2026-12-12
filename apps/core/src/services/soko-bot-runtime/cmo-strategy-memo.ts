@@ -18,6 +18,7 @@ const OWNER_LEFT_OUT_RE = /^\s*owner:/i;
 export const CMO_STRATEGY_MEMO_MIN_BUDGET_MS = 140_000;
 /** Per-stage timeout ceiling for Stage 1 (Strategist) and Stage 2 (Critic). */
 const MEMO_STAGE_TIMEOUT_MS = 55_000;
+const MEMO_EFFORT = "medium";
 /** Budget floor (ms) required to run the Stage 2 Critic pass after Stage 1 finishes. */
 const CRITIC_MIN_REMAINING_MS = 95_000;
 
@@ -369,7 +370,7 @@ export async function generateCmoStrategyMemo(input: {
       .append(
         runtimeEvent("step.completed", {
           modelId: CMO_STRATEGY_MEMO_MODEL,
-          reasoningEffort: "high",
+          reasoningEffort: MEMO_EFFORT,
           usage: gatewayCallUsage(result),
         }),
       )
@@ -386,7 +387,7 @@ export async function generateCmoStrategyMemo(input: {
       ...request,
       providerOptions: reasoningOptions(
         CMO_STRATEGY_MEMO_MODEL,
-        "high",
+        MEMO_EFFORT,
         request.providerOptions,
       ),
       system: CMO_STRATEGIST_SYSTEM,
@@ -428,7 +429,7 @@ export async function generateCmoStrategyMemo(input: {
       ...request,
       providerOptions: reasoningOptions(
         CMO_STRATEGY_MEMO_MODEL,
-        "high",
+        MEMO_EFFORT,
         request.providerOptions,
       ),
       system: CMO_STRATEGY_CRITIC_SYSTEM,

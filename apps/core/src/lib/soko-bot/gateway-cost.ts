@@ -23,13 +23,13 @@ function tokenCount(value: unknown): number {
   return 0;
 }
 
-function nestedCount(
+function nestedTokenValue(
   value: unknown,
   key: "cacheRead" | "cacheWrite" | "reasoning",
-): number {
+): unknown {
   return value && typeof value === "object" && key in value
-    ? tokenCount((value as Record<string, unknown>)[key])
-    : 0;
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
 }
 
 /**
@@ -48,17 +48,20 @@ export function gatewayCallUsage(result: {
 }) {
   const input = result.usage?.inputTokens;
   const details = result.usage?.inputTokenDetails;
-  const reasoningTokens =
+  const reasoningTokens = tokenCount(
     result.usage?.outputTokenDetails?.reasoningTokens ??
-    nestedCount(result.usage?.outputTokens, "reasoning");
+      nestedTokenValue(result.usage?.outputTokens, "reasoning"),
+  );
   return {
     inputTokens: tokenCount(input),
     outputTokens: tokenCount(result.usage?.outputTokens),
     ...(reasoningTokens > 0 ? { reasoningTokens } : {}),
-    cacheReadTokens:
-      details?.cacheReadTokens ?? nestedCount(input, "cacheRead"),
-    cacheWriteTokens:
-      details?.cacheWriteTokens ?? nestedCount(input, "cacheWrite"),
+    cacheReadTokens: tokenCount(
+      details?.cacheReadTokens ?? nestedTokenValue(input, "cacheRead"),
+    ),
+    cacheWriteTokens: tokenCount(
+      details?.cacheWriteTokens ?? nestedTokenValue(input, "cacheWrite"),
+    ),
     costUsd: gatewayCostUsd(result.providerMetadata),
   };
 }

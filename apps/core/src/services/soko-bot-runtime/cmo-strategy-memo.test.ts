@@ -240,7 +240,7 @@ describe("distillCmoStrategyDossier", () => {
 });
 
 describe("generateCmoStrategyMemo", () => {
-  it("runs Stage 1 Strategist and Stage 2 Critic at high reasoning and returns sharpened memo", async () => {
+  it("keeps the strategist and critic at medium within their 4,000-token budgets", async () => {
     const runGenerate = vi
       .fn()
       .mockResolvedValueOnce({
@@ -272,12 +272,11 @@ describe("generateCmoStrategyMemo", () => {
     });
 
     expect(runGenerate).toHaveBeenCalledTimes(2);
-    expect(runGenerate.mock.calls[0]?.[0]?.providerOptions?.openai).toEqual({
-      reasoningEffort: "high",
-    });
-    expect(runGenerate.mock.calls[1]?.[0]?.providerOptions?.openai).toEqual({
-      reasoningEffort: "high",
-    });
+    for (const [call] of runGenerate.mock.calls)
+      expect(call).toMatchObject({
+        maxOutputTokens: 4_000,
+        providerOptions: { openai: { reasoningEffort: "medium" } },
+      });
     expect(result).toEqual({
       memo: "## 1. Unfair Wedge\nSharpened memo v2",
       stage1Chars: "## 1. Unfair Wedge\nDraft memo v1".length,
