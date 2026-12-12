@@ -313,6 +313,21 @@ describe("TasksBoard fullscreen", () => {
     expect(screen.getByRole("button", { name: "Exit full screen" }));
   });
 
+  it("returns to inline when the host leaves full screen on its own", async () => {
+    const { bridge } = await openBoard(BOARD.result);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Exit full screen" })),
+    );
+
+    await act(() => bridge.sendHostContextChange({ displayMode: "inline" }));
+
+    expect(screen.getByRole("button", { name: "Full screen" })).toBeTruthy();
+    expect(screen.queryByText("1 more")).not.toBeNull();
+  });
+
   it("offers no full screen when the host has none", async () => {
     await openBoard(BOARD.result, { availableDisplayModes: ["inline"] });
 
