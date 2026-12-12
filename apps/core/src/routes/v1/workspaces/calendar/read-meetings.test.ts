@@ -38,7 +38,9 @@ import { expectCoreLog } from "@/test/core-log";
 import {
   assertCanViewAs,
   clearMeetingsCache,
+  EVENT_CACHE_SIZE,
   meetingAsSeen,
+  meetingsCacheSize,
   nativeEventAsSeen,
   readMeetings,
   searchOwnMeetings,
@@ -339,16 +341,19 @@ describe("readMeetings", () => {
       await readMeetings(ctx(OWNER.id));
       expect(fetchEvents).toHaveBeenCalledTimes(1);
 
-      // Another instance reads the shared copy just before it expires...
+      // Another instance reads the shared copy just before it expires; its
+      // background refresh fails, so only the hit could have kept it...
+      expectCoreLog("warn", "A connected calendar could not be read");
+      fetchEvents.mockRejectedValueOnce(new Error("provider down"));
       vi.advanceTimersByTime(4 * 60 * 1000 + 59 * 1000);
       clearMeetingsCache();
       await readMeetings(ctx(OWNER.id));
-      expect(fetchEvents).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(fetchEvents).toHaveBeenCalledTimes(2));
 
       // ...and must not keep it for a fresh five minutes from that hit.
       vi.advanceTimersByTime(2 * 1000);
       await readMeetings(ctx(OWNER.id));
-      expect(fetchEvents).toHaveBeenCalledTimes(2);
+      expect(fetchEvents).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();
     }
@@ -377,14 +382,87 @@ describe("readMeetings", () => {
         events: [event],
       });
 
+      // The hit's background refresh fails, so only the hit could keep it.
+      expectCoreLog("warn", "A connected calendar could not be read");
+      fetchEvents.mockRejectedValueOnce(new Error("provider down"));
       vi.advanceTimersByTime(4 * 60 * 1000 + 59 * 1000);
-      await readMeetings(ctx(OWNER.id));
-      expect(fetchEvents).not.toHaveBeenCalled();
+      const served = await readMeetings(ctx(OWNER.id));
+      expect(served.items).toHaveLength(1);
+      await vi.waitFor(() => expect(fetchEvents).toHaveBeenCalledTimes(1));
 
       // Redis has dropped the key; this instance must not keep serving it.
       vi.advanceTimersByTime(2 * 1000);
       await readMeetings(ctx(OWNER.id));
+      expect(fetchEvents).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refreshes an entry read in its last two minutes without making the read wait", async () => {
+    vi.useFakeTimers();
+    try {
+      await readMeetings(ctx(OWNER.id));
       expect(fetchEvents).toHaveBeenCalledTimes(1);
+
+      // Three minutes in: served from the cache, nothing fetched.
+      vi.advanceTimersByTime(3 * 60 * 1000 - 1);
+      await readMeetings(ctx(OWNER.id));
+      expect(fetchEvents).toHaveBeenCalledTimes(1);
+
+      // In the last two minutes the read answers from the cache at once and
+      // refreshes it once in the background, however often it is read.
+      let answer: (events: SokoBotCalendarEvent[]) => void = () => {};
+      fetchEvents.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      vi.advanceTimersByTime(2);
+      const moved = { ...event, title: "Board call (moved)" };
+      expect((await readMeetings(ctx(OWNER.id))).items[0]).toMatchObject({
+        title: "Board call",
+      });
+      await readMeetings(ctx(OWNER.id));
+      expect(fetchEvents).toHaveBeenCalledTimes(2);
+      answer([moved]);
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Past the first fetch's five minutes the refreshed copy serves.
+      vi.advanceTimersByTime(2 * 60 * 1000);
+      expect((await readMeetings(ctx(OWNER.id))).items[0]).toMatchObject({
+        title: "Board call (moved)",
+      });
+      expect(fetchEvents).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops expired ranges and keeps at most the bound", async () => {
+    vi.useFakeTimers();
+    try {
+      const range = (day: number) => {
+        const base = ctx(OWNER.id);
+        const from = new Date(Date.UTC(2026, 0, 1) + day * 86_400_000);
+        return {
+          ...base,
+          query: {
+            ...base.query,
+            from,
+            to: new Date(from.getTime() + 86_400_000),
+          },
+        };
+      };
+      await readMeetings(range(0));
+      vi.advanceTimersByTime(5 * 60 * 1000 + 1);
+      await readMeetings(range(1));
+      expect(meetingsCacheSize()).toBe(1);
+
+      for (let day = 2; day < EVENT_CACHE_SIZE + 10; day++) {
+        await readMeetings(range(day));
+      }
+      expect(meetingsCacheSize()).toBe(EVENT_CACHE_SIZE);
     } finally {
       vi.useRealTimers();
     }
