@@ -26,6 +26,7 @@ import {
   type SeoCompetitorSort,
   seoSiteOrigin,
 } from "./seo-competitors-model";
+import { SeoDate } from "./seo-date";
 import { seoDaySpan } from "./seo-day-span";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoCompetitorsExport } from "./seo-export-model";
@@ -37,7 +38,6 @@ import { SeoSearchCompetitorsFilters } from "./seo-search-competitors-filters";
 import {
   SEO_COMPACT_ROWS_CLASS,
   SeoAddButton,
-  SeoDate,
   SeoEmpty,
   SeoFoldSummary,
   SeoNextStepRow,
