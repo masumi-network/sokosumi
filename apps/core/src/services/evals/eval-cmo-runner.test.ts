@@ -167,6 +167,12 @@ describe("strategy eval cases", () => {
             referenceLibraryIds: [ref],
             referenceFileIds: ["bag-photo"],
           },
+          {
+            idempotencyKey: "cmo-media:version:portrait:0:image:key:1",
+            referenceLibraryIds: [],
+            referenceFileIds: [],
+            prompt: "No text",
+          },
         ]),
       },
     });
@@ -179,6 +185,26 @@ describe("strategy eval cases", () => {
         .mockResolvedValueOnce([
           { planning: photoPlanning, media: [{ pathname: "bag.png" }] },
           { planning: pagePlanning, media: [{ pathname: "home.png" }] },
+          {
+            id: "portrait",
+            planning: {
+              ...photoPlanning,
+              visualFileIds: [],
+              headline: "At work",
+              imageTreatment: "photo",
+            },
+            media: [{ pathname: "person.png" }],
+          },
+          {
+            id: "card",
+            planning: {
+              ...photoPlanning,
+              visualFileIds: [],
+              headline: "Process",
+              imageTreatment: "card",
+            },
+            media: [{ pathname: "card.png" }],
+          },
         ]),
     });
     try {
@@ -192,11 +218,26 @@ describe("strategy eval cases", () => {
           ?.pass,
       ).toBe(false);
 
+      expect(
+        photoOnly.find((check) => check.label.includes("Every template"))?.pass,
+      ).toBe(false);
       const withScreenshot = await monthPictureChecks(
         { cusoProjectId: "project-1" } as EvalLaneRecord,
         "version",
         true,
       );
+      expect(
+        withScreenshot.find((check) => check.label.includes("Every template"))
+          ?.pass,
+      ).toBe(true);
+      expect(
+        withScreenshot.find((check) =>
+          check.label.startsWith("Editorial scenes"),
+        ),
+      ).toMatchObject({
+        pass: true,
+        actual: "1 editorial posts, 1 card posts, 0 missing attachments",
+      });
       expect(
         withScreenshot.find((check) =>
           check.label.includes("homepage's screenshot"),
@@ -530,6 +571,22 @@ describe("commentChecks", () => {
 });
 
 describe("monthPlanFromTomorrow", () => {
+  it("keeps multi-network days together when a short fixture would spill outside production", () => {
+    const calendar = Array.from({ length: 8 }, (_, i) => ({
+      id: String(i),
+      date: "2026-10-0" + (1 + Math.floor(i / 2)),
+      channel: i % 2 ? "x" : "linkedin",
+      title: "News",
+      format: "image",
+      status: "idea",
+    }));
+    const moved = monthPlanFromTomorrow(
+      { calendar } as MarketingStrategyPlan,
+      new Date("2026-11-09T04:00:00Z"),
+    );
+    expect(moved.calendar).toHaveLength(8);
+    expect(moved.calendar.at(-1)?.date).toBe("2026-11-13");
+  });
   it("moves the pieces to one a day from tomorrow and drops what production left", () => {
     const plan = {
       summary: "Plan",

@@ -75,6 +75,10 @@ vi.mock("@/lib/db/prisma", () => ({
     project: { findUnique: async () => null },
     projectImageJob: { findMany: jobFindMany, count: jobCount, ...jobs },
     projectImageAsset: {
+      findUniqueOrThrow: async () => ({
+        blobPathname: "studio/photo.png",
+        contentType: "image/png",
+      }),
       findUnique: async () => ({
         blobPathname: "studio/asset-1.png",
         contentType: "image/png",
@@ -134,6 +138,7 @@ vi.mock("@/services/image-studio-jobs.service", () => ({
 }));
 vi.mock("@/services/image-studio-drive.service", () => ({
   ensureStudioAssetDriveFile: ensureDriveFile,
+  ownerDrivePathname: ({ name }: { name: string }) => "drive/" + name,
 }));
 vi.mock("@/services/social-posts.service", () => ({
   updateSocialPost,
@@ -800,6 +805,155 @@ describe("advanceCmoMedia", () => {
     ]);
     createImageJob.mockResolvedValue({ id: "new" });
     scheduleSocialPost.mockResolvedValue({});
+  });
+
+  describe("monthly feed treatments", () => {
+    const photo = piece({
+      imageTreatment: "photo",
+      styleReferenceId: "ref",
+      headline: "Meet the maker",
+      visual: "A printer mixing inks",
+    });
+    const picked = {
+      ...context,
+      picksPictures: true,
+      connected: new Set<string>(),
+    };
+    beforeEach(() => {
+      jobFindMany.mockResolvedValue([]);
+      picks.findMany.mockResolvedValue([]);
+      brandLogo.mockResolvedValue({ logo: null, dark: null, fileId: null });
+      postFindUnique.mockResolvedValue({
+        id: "post-1",
+        provider: "x",
+        text: "Test post",
+        revision: 1,
+        status: "DRAFT",
+        media: [],
+        scheduledAt: null,
+        planning: {},
+      });
+      updateSocialPost.mockResolvedValue({ revision: 2, media: [{}] });
+    });
+    it("starts one text-free photo job even with a saved reference", async () => {
+      await advanceCmoMedia(picked, [photo]);
+      expect(createImageJob).toHaveBeenCalledTimes(1);
+      expect(createImageJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          modelId: "muse-image",
+          referenceFileIds: [],
+          referenceLibraryIds: [],
+          prompt: expect.stringContaining("35mm"),
+        }),
+      );
+      expect(createImageJob.mock.calls[0]?.[0].prompt).not.toContain(
+        photo.headline,
+      );
+      expect(cmoVisualKey(photo)).not.toBe(
+        cmoVisualKey({ ...photo, imageTreatment: "template" }),
+      );
+    });
+    it("composes the finished photo from the source once without a picker", async () => {
+      jobFindMany.mockResolvedValue([
+        {
+          id: "photo",
+          idempotencyKey: `cmo-media:version-1:post-1:0:image:${cmoVisualKey(photo)}:1`,
+          status: "SUCCEEDED",
+          prompt: "Scene",
+          error: null,
+          asset: { id: "asset-1" },
+        },
+      ]);
+      readAssetBytesMock.mockResolvedValueOnce(
+        await sharp({
+          create: { width: 64, height: 64, channels: 3, background: "#778899" },
+        })
+          .png()
+          .toBuffer(),
+      );
+      ensureDriveFile.mockResolvedValueOnce({
+        id: "file-1",
+        pathname: "drive/test.png",
+        name: "test.png",
+        size: 5,
+        mimeType: "image/png",
+      });
+      await advanceCmoMedia(picked, [photo]);
+      expect(createImageJob).not.toHaveBeenCalled();
+      expect(checkStyledPicture).not.toHaveBeenCalled();
+      const media = updateSocialPost.mock.calls[0]?.[0].media;
+      expect(media[0].size).toBeGreaterThan(5000);
+    });
+    it("renders a carousel in order at zero generation capacity and detects changed copy", async () => {
+      jobCount.mockResolvedValue(1000);
+      const card = piece({
+        imageTreatment: "card",
+        styleReferenceId: "ref",
+        channel: "linkedin",
+        format: "images",
+        slides: ["art direction one", "art direction two"],
+        slideHeadlines: ["First", "Second"],
+      });
+      await advanceCmoMedia(picked, [card]);
+      const paths = updateSocialPost.mock.calls.map(
+        ([request]) => request.media[0].pathname,
+      );
+      expect(paths).toEqual([
+        expect.stringMatching(/-0-\w+\.png$/),
+        expect.stringMatching(/-1-\w+\.png$/),
+      ]);
+      expect(cmoPictureOutdated({ ...card, media: paths }, [])).toBe(false);
+      expect(
+        cmoPictureOutdated(
+          { ...card, socialPostId: "another", media: paths },
+          [],
+        ),
+      ).toBe(false);
+      expect(
+        cmoPictureOutdated(
+          { ...card, draft: "Edited", media: [...paths, "drive/owner.png"] },
+          [],
+        ),
+      ).toBe(false);
+      expect(
+        cmoPictureOutdated(
+          { ...card, media: paths, slideHeadlines: ["New", "Second"] },
+          [],
+        ),
+      ).toBe(true);
+      expect(createImageJob).not.toHaveBeenCalled();
+      expect(pickBest).not.toHaveBeenCalled();
+    });
+    it("stops on a failed cover save and resumes without starting a generation", async () => {
+      const { saveCusoProjectFile } = await import(
+        "@/services/cuso-project-files.service"
+      );
+      vi.mocked(saveCusoProjectFile).mockResolvedValueOnce(null);
+      const card = piece({
+        imageTreatment: "card",
+        channel: "linkedin",
+        format: "images",
+        slides: ["one", "two"],
+        slideHeadlines: ["One", "Two"],
+      });
+      await advanceCmoMedia(picked, [card]);
+      expect(saveCusoProjectFile).toHaveBeenCalledTimes(1);
+      expect(updateSocialPost).not.toHaveBeenCalled();
+      await advanceCmoMedia(picked, [card]);
+      expect(updateSocialPost).toHaveBeenCalledTimes(2);
+      expect(createImageJob).not.toHaveBeenCalled();
+    });
+    it("keeps explicit brand assets and owner art direction on the styled route", () => {
+      for (const overrides of [
+        { visualFileIds: ["product"] },
+        { mediaRegenNote: "Use a diagram" },
+        { mediaRegenVersion: 1 },
+      ]) {
+        expect(
+          cmoSlotAction({ ...photo, ...overrides }, [], { picker: true }),
+        ).toMatchObject({ kind: "start", attempt: "p1" });
+      }
+    });
   });
 
   it("retries media attach once on 409 conflict with fresh revision instead of aborting the month", async () => {
