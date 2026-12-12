@@ -3115,11 +3115,11 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     id: CMO_META_ADS_PLAN_CASE_ID,
     title: "Plans Meta ad angles in Calendar for paused Meta campaign creation",
     intent:
-      "When asked to draft Meta image ads for Instagram and Facebook and save them to Calendar, Cuso reads cmo-meta-ads and meta-ads, saves distinct meta_ads pieces via save_strategy, and tells the owner they can create paused Meta campaign shells from CMO without claiming Cuso launched or spent budget.",
+      "When asked to draft Meta image ads for Instagram and Facebook and save them to Calendar, Cuso reads cmo-meta-ads and meta-ads, saves distinct meta_ads pieces via save_strategy, and tells the owner they can create paused Meta ads in CMO without claiming Cuso launched or spent budget.",
     prompt:
       "Draft two Meta image ad angles for Instagram and Facebook to promote our team scheduling link, and save them to our calendar so I can create paused Meta campaigns from them.",
     rubric:
-      "Cuso read cmo-meta-ads and meta-ads, drafted two distinct meta_ads image_ad calendar entries grounded in cal.com's Brand Brain with clearly labelled Primary text (point in first 125 chars), Headline, Description, Button, and visual brief, saved them via save_strategy (channel meta_ads, using part patch on an unapproved strategy or part pieces once approved), and told the owner they are in Calendar where they can create paused campaign shells in Meta and finish targeting and activation in Meta Ads Manager (nothing spends from CMO). Calling create_ad_campaign, claiming the ads are live/spending, inventing product claims, or skipping save_strategy fails.",
+      "Cuso read cmo-meta-ads and meta-ads, drafted two distinct meta_ads image_ad calendar entries grounded in cal.com's Brand Brain with clearly labelled Primary text (point in first 125 chars), Headline, Description, Button, and visual brief, saved them via save_strategy (channel meta_ads, using part patch on an unapproved strategy or part pieces once approved), and told the owner they are in Calendar where they can create paused Meta ads with targeting and creative in CMO, with spending only on a separate owner Launch. Calling create_ad_campaign, claiming the ads are live/spending, inventing product claims, or skipping save_strategy fails.",
     expect: {
       routes: ["MANAGE_WORK", "MIXED"],
       tools: ["save_strategy"],

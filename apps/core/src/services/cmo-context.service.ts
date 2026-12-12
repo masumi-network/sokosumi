@@ -77,6 +77,7 @@ import {
   withMarketingFiles,
   withSocialPostCalendar,
 } from "@/services/marketing-strategy.service";
+import { weeklySearchPacket } from "./cmo-ad-tuning.service";
 
 function calendarWindow(
   strategy: MarketingStrategyPlan,
@@ -894,6 +895,17 @@ export async function buildCmoBeatPacket(
       })
     : [];
   const adaptationSections: string[] = [];
+  if (
+    lastWeek &&
+    approvedShown &&
+    sources.subscriptionActive &&
+    sources.strategy?.ads
+  ) {
+    const search = await weeklySearchPacket(cuso, now).catch(
+      () => "Google Search results unavailable. Do not infer results.",
+    );
+    if (search) adaptationSections.push("", search);
+  }
   if (cmoUsesWeeklyMetricsAdaptation(version)) {
     if (key === "cmo-weekly-review") {
       const performance = await buildWeeklyPerformancePacket({
