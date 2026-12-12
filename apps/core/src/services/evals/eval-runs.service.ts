@@ -385,7 +385,10 @@ async function finish(
     data: {
       ...outcomeData(outcome, startedAt, await databaseNow()),
       ...(turnId !== undefined ? { turnId } : {}),
-      costUsdMicros: await turnsCost(outcome.turnIds),
+      costUsdMicros:
+        outcome.turnIds.length === 0 && outcome.directCostUsd != null
+          ? BigInt(Math.round(outcome.directCostUsd * 1e6))
+          : await turnsCost(outcome.turnIds),
     },
   });
 }
