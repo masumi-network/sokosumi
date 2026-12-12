@@ -2052,7 +2052,9 @@ describe("commercial production", () => {
     jobUpdateMock.mockImplementation(async ({ data }) =>
       Object.assign(stored, data),
     );
-    jobUpdateManyMock.mockImplementation(async ({ data }) => {
+    jobUpdateManyMock.mockImplementation(async ({ where, data }) => {
+      if (where.cancelRequestedAt === null && stored.cancelRequestedAt)
+        return { count: 0 };
       Object.assign(stored, data);
       return { count: 1 };
     });
@@ -2092,6 +2094,42 @@ describe("commercial production", () => {
         "fal-1",
       );
   }
+  it.each(["first shot", "final mix"])(
+    "cancels a commercial before the %s without delivery or another purchase",
+    async (stage) => {
+      const deliver = await startCommercial();
+      if (stage === "final mix") stored.model = "fal-ai/lyria2";
+      stored.cancelRequestedAt = new Date();
+      await deliver();
+      expect(stored).toMatchObject({
+        status: "CANCELED",
+        failureReason: "cancelled",
+        settleLeaseOwner: null,
+        settleLeaseAt: null,
+      });
+      expect(downloadMediaMock).not.toHaveBeenCalled();
+      expect(filmMocks.reviewCommercialTake).not.toHaveBeenCalled();
+      expect(submitToQueueMock).toHaveBeenCalledOnce();
+      expect(assetCreateMock).not.toHaveBeenCalled();
+    },
+  );
+  it("honors cancellation during review before ordering another shot", async () => {
+    const deliver = await startCommercial();
+    filmMocks.reviewCommercialTake.mockImplementationOnce(async () => {
+      stored.cancelRequestedAt = new Date();
+      return { reviewTokens: 10 };
+    });
+    expectCoreLog("warn", "Could not complete the commercial");
+    await deliver();
+    expect(stored).toMatchObject({
+      status: "CANCELED",
+      failureReason: "cancelled",
+      settleLeaseOwner: null,
+      settleLeaseAt: null,
+    });
+    expect(submitToQueueMock).toHaveBeenCalledOnce();
+    expect(assetCreateMock).not.toHaveBeenCalled();
+  });
   it("never resubmits when the provider may already have the next shot", async () => {
     const deliver = await startCommercial();
     submitToQueueMock.mockResolvedValueOnce({ kind: "uncertain" });

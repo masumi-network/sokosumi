@@ -6,6 +6,7 @@ import {
   type OpenAPIHonoWithAuth,
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
+import { imageStudioValidationHook } from "@/lib/image-studio/request-validation";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import {
@@ -47,23 +48,27 @@ const route = withOrganizationSlugHeaderParameter(
 );
 
 export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">): void {
-  app.openapi(route, async (c) => {
-    const userContext = requireUserAuthContext(c.var.authContext);
-    const workspaceContext = requireWorkspaceContext(c.var.workspaceContext);
-    const { id: projectId } = c.req.valid("param");
-    const input = c.req.valid("json");
+  app.openapi(
+    route,
+    async (c) => {
+      const userContext = requireUserAuthContext(c.var.authContext);
+      const workspaceContext = requireWorkspaceContext(c.var.workspaceContext);
+      const { id: projectId } = c.req.valid("param");
+      const input = c.req.valid("json");
 
-    const job = await createCommercialVideoJob({
-      projectId,
-      workspaceId: workspaceContext.workspaceId,
-      userId: userContext.userId,
-      ...input,
-      idempotencyKey: `commercial:${input.idempotencyKey}`,
-    });
+      const job = await createCommercialVideoJob({
+        projectId,
+        workspaceId: workspaceContext.workspaceId,
+        userId: userContext.userId,
+        ...input,
+        idempotencyKey: `commercial:${input.idempotencyKey}`,
+      });
 
-    return created(
-      c,
-      imageStudioJobSchema.parse(toJobView({ ...job, asset: null })),
-    );
-  });
+      return created(
+        c,
+        imageStudioJobSchema.parse(toJobView({ ...job, asset: null })),
+      );
+    },
+    imageStudioValidationHook,
+  );
 }

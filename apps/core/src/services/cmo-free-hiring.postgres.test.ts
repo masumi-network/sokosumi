@@ -353,7 +353,10 @@ describe.skipIf(!enabled)(
       const cuso = await seedCuso();
       const { projectId, workspaceId, sokoBotId, userId } = cuso;
       const friday = new Date("2026-12-11T00:00:00Z");
-      const next = () => nextCmoCommercial(prisma, projectId, friday);
+      const monday = new Date("2026-12-07T00:00:00Z");
+      const wednesday = new Date("2026-12-09T00:00:00Z");
+      const next = (date = monday) =>
+        nextCmoCommercial(prisma, projectId, date);
       await prisma.sokoBot.update({
         where: { id: sokoBotId },
         data: { versionId: "cmo-v35" },
@@ -382,12 +385,19 @@ describe.skipIf(!enabled)(
         where: { projectId },
         data: { tier: "growth" },
       });
-      expect((await next())?.index).toBe(1);
+      expect(await next()).toBeNull();
+      expect((await next(wednesday))?.index).toBe(1);
+      expect(await next(friday)).toBeNull();
+      await prisma.polarSubscription.updateMany({
+        where: { projectId },
+        data: { tier: "scale" },
+      });
+      expect((await next(friday))?.index).toBe(2);
       await prisma.sokoBot.update({
         where: { id: sokoBotId },
         data: { archivedAt: friday },
       });
-      expect(await next()).toBeNull();
+      expect(await next(friday)).toBeNull();
     });
 
     it("counts a scheduled cancel until the period ends", async () => {

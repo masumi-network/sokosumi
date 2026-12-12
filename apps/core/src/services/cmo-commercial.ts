@@ -29,9 +29,9 @@ export async function nextCmoCommercial(
   const monday = new Date(now);
   monday.setUTCDate(now.getUTCDate() - day);
   const week = monday.toISOString().slice(0, 10);
-  const keys = [0, 2, 4]
-    .filter((start) => day >= start)
-    .map((_, index) => `${CMO_COMMERCIAL_PREFIX}${week}:${index + 1}`);
+  // Only the current window can start. An upgrade never backfills older slots.
+  const index = day < 2 ? 0 : day < 4 ? 1 : 2;
+  const idempotencyKey = `${CMO_COMMERCIAL_PREFIX}${week}:${index + 1}`;
   const versions = CMO_SOKO_BOT_VERSION_IDS.filter((id) =>
     getSokoBotVersion(id).capabilities?.includes("generate_edited_video"),
   );
@@ -51,13 +51,14 @@ export async function nextCmoCommercial(
         },
       },
     },
+    orderBy: [{ currentPeriodEnd: "desc" }, { id: "desc" }],
     select: {
       tier: true,
       project: {
         select: {
           workspaceId: true,
           imageJobs: {
-            where: { idempotencyKey: { in: keys } },
+            where: { idempotencyKey },
             select: { idempotencyKey: true },
           },
         },
@@ -70,13 +71,13 @@ export async function nextCmoCommercial(
   // Month production treats unknown tiers as Scale. Don't auto-buy on one.
   if (level === "all_in" && subscription.tier.trim().toLowerCase() !== "scale")
     return null;
-  const index = keys.findIndex(
-    (key, i) =>
-      i < WEEKLY_ADS[level] &&
-      !imageJobs.some((job) => job.idempotencyKey === key),
-  );
-  if (index < 0 || (await isEvalWorkspaceNow(db, workspaceId))) return null;
-  return { idempotencyKey: keys[index]!, index, week };
+  if (
+    index >= WEEKLY_ADS[level] ||
+    imageJobs.some((job) => job.idempotencyKey === idempotencyKey) ||
+    (await isEvalWorkspaceNow(db, workspaceId))
+  )
+    return null;
+  return { idempotencyKey, index, week };
 }
 
 /** Recheck eligibility inside the serializable studio reservation. */

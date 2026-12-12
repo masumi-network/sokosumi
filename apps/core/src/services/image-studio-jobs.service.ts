@@ -197,6 +197,10 @@ import {
 } from "@/schemas/image-studio-route.schema";
 import type { StudioProductIdentity } from "@/schemas/studio-product.schema";
 import { enqueueAdEval } from "@/services/ad-eval.service";
+import {
+  CMO_COMMERCIAL_PREFIX,
+  requireCmoCommercialSlot,
+} from "@/services/cmo-commercial";
 import { readAssetBytes } from "@/services/image-studio-assets.service";
 import {
   ensureStudioAssetDriveFile,
@@ -528,7 +532,7 @@ interface ReserveImageJobInput
  */
 async function reserveJob(input: ReserveImageJobInput) {
   if (
-    input.idempotencyKey.startsWith("cmo-commercial:") &&
+    input.idempotencyKey.startsWith(CMO_COMMERCIAL_PREFIX) &&
     !(input.forCmoMonth && "commercialBrief" in input.settings)
   )
     throw unprocessableEntity(
@@ -635,9 +639,6 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
     if (existing) return { job: existing, created: false };
 
     if (input.forCmoMonth && "commercialBrief" in input.settings) {
-      const { requireCmoCommercialSlot } = await import(
-        "@/services/cmo-commercial"
-      );
       await requireCmoCommercialSlot(tx, input.projectId, input.idempotencyKey);
     }
 
@@ -809,6 +810,7 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
                     startsWith: `${CMO_MONTH_JOB_KEY_PREFIX}:`,
                   },
                 },
+                { idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX } },
                 {
                   idempotencyKey: { startsWith: `${VIDEO_SHAPE_KEY_PREFIX}:` },
                 },
@@ -2124,7 +2126,7 @@ async function continueCommercial(
   const { reviewCommercialTake } = await import(
     "@/lib/image-studio/commercial-direction"
   );
-  if (film.processing || job.cancelRequestedAt || !job.falRequestId)
+  if (film.processing || !job.falRequestId)
     throw new Error("Commercial interrupted before the next shot");
   const take = film.takes.at(-1)!;
   if (take.model !== job.model || take.path)
@@ -4642,25 +4644,38 @@ async function storeLiveMedia(
       ? readTalkingVideoSettings(job.settings)
       : null;
   // A short's one paid request is its music: Core makes the video around it.
-  const failCommercial = async () => {
-    const updated = await finishWithoutAsset(
-      job,
-      {
-        id: job.id,
-        status: { in: [...LIVE_STATUSES] },
-        settleLeaseOwner: lease,
-        falRequestId: job.falRequestId,
-      },
-      ProjectImageJobStatus.FAILED,
-      "unknown",
-    );
+  const endCommercial = async () => {
+    const where = {
+      id: job.id,
+      status: { in: [...LIVE_STATUSES] },
+      settleLeaseOwner: lease,
+      falRequestId: job.falRequestId,
+    };
+    const failed =
+      !job.cancelRequestedAt &&
+      (await finishWithoutAsset(
+        job,
+        { ...where, cancelRequestedAt: null },
+        ProjectImageJobStatus.FAILED,
+        "unknown",
+      ));
+    // Cancellation can also win while a take is being reviewed.
+    if (!failed || !failed.count) {
+      await finishWithoutAsset(
+        job,
+        { ...where, cancelRequestedAt: { not: null } },
+        ProjectImageJobStatus.CANCELED,
+        "cancelled",
+      );
+    }
     await releaseSettlementLease(job.id, lease);
-    return updated.count > 0;
+    return false;
   };
   let film: Film | null = null;
   if (talking && "commercialBrief" in readSettingsRecord(job.settings)) {
+    if (job.cancelRequestedAt) return endCommercial();
     const parsed = filmSchema.safeParse(readSettingsRecord(job.settings).film);
-    if (!parsed.success) return failCommercial();
+    if (!parsed.success) return endCommercial();
     film = parsed.data;
   }
   const short = talking?.format || film ? talking : null;
@@ -4806,7 +4821,7 @@ async function storeLiveMedia(
           fix: "The job is marked failed and nothing is charged. If this repeats, check that Core can read the studio's store and run its ffmpeg build.",
         },
       );
-      if (film) return failCommercial();
+      if (film) return endCommercial();
       await releaseSettlementLease(job.id, lease);
       await failImageJob(scope, job.id, "unknown");
       return false;

@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { nextCmoCommercial, requireCmoCommercialSlot } from "./cmo-commercial";
 
 const monday = "2026-12-07";
+const slotDate = (slot: number) =>
+  new Date(Date.parse(monday) + (slot - 1) * 2 * 86_400_000);
 const friday = new Date("2026-12-11T00:00:00Z");
 const key = (index: number) => `cmo-commercial:${monday}:${index}`;
 
@@ -28,7 +30,8 @@ describe("Cuso's commercial week", () => {
     const { db, subscription } = workspace("starter");
     subscription.mockResolvedValueOnce(null);
     expect(await nextCmoCommercial(db, "project", friday)).toBeNull();
-    const { where, select } = subscription.mock.calls[0]![0];
+    const { where, select, orderBy } = subscription.mock.calls[0]![0];
+    expect(orderBy).toEqual([{ currentPeriodEnd: "desc" }, { id: "desc" }]);
     expect(where).toMatchObject({
       projectId: "project",
       endedAt: null,
@@ -49,7 +52,7 @@ describe("Cuso's commercial week", () => {
     expect(where.project.sokoBots.some.versionId.in).toContain("cmo-v35");
     expect(where.project.sokoBots.some.versionId.in).not.toContain("cmo-v34");
     expect(select.project.select.imageJobs.where).toEqual({
-      idempotencyKey: { in: [key(1), key(2), key(3)] },
+      idempotencyKey: key(3),
     });
   });
 
@@ -64,7 +67,7 @@ describe("Cuso's commercial week", () => {
       const used = ["commercial:owner-1", "soko-bot:turn:call"];
       for (let slot = 1; slot <= allowance; slot++) {
         const { db } = workspace(tier, used);
-        const next = await nextCmoCommercial(db, "project", friday);
+        const next = await nextCmoCommercial(db, "project", slotDate(slot));
         expect(next?.idempotencyKey).toBe(key(slot));
         used.push(key(slot));
       }
@@ -73,6 +76,36 @@ describe("Cuso's commercial week", () => {
       ).toBeNull();
     },
   );
+
+  it("starts only Friday's slot when Scale is activated on Friday", async () => {
+    const activated = workspace("scale");
+    expect(
+      await nextCmoCommercial(activated.db, "project", friday),
+    ).toMatchObject({
+      index: 2,
+      idempotencyKey: key(3),
+    });
+    expect(
+      await nextCmoCommercial(
+        workspace("scale", [key(3)]).db,
+        "project",
+        friday,
+      ),
+    ).toBeNull();
+    expect(
+      await nextCmoCommercial(
+        workspace("scale", [key(1)]).db,
+        "project",
+        friday,
+      ),
+    ).toMatchObject({ index: 2 });
+    await expect(
+      requireCmoCommercialSlot(activated.db, "project", key(1)),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      requireCmoCommercialSlot(activated.db, "project", key(2)),
+    ).rejects.toMatchObject({ status: 409 });
+  });
 
   it("stages the week's slots and rolls over at midnight Monday UTC", async () => {
     const due = (when: string, ...existing: number[]) =>
@@ -95,18 +128,18 @@ describe("Cuso's commercial week", () => {
   it("rechecks the plan and week on the reservation transaction", async () => {
     const { db, subscription } = workspace("scale", [key(1)]);
     await expect(
-      requireCmoCommercialSlot(db, "project", key(2)),
+      requireCmoCommercialSlot(db, "project", key(3)),
     ).resolves.toBeUndefined();
     await expect(
       requireCmoCommercialSlot(db, "project", "cmo-commercial:2026-11-30:2"),
     ).rejects.toMatchObject({ status: 409 });
     const downgraded = workspace("starter", [key(1)]);
     await expect(
-      requireCmoCommercialSlot(downgraded.db, "project", key(2)),
+      requireCmoCommercialSlot(downgraded.db, "project", key(3)),
     ).rejects.toMatchObject({ status: 409 });
     subscription.mockResolvedValueOnce(null);
     await expect(
-      requireCmoCommercialSlot(db, "project", key(2)),
+      requireCmoCommercialSlot(db, "project", key(3)),
     ).rejects.toMatchObject({ status: 409 });
   });
 

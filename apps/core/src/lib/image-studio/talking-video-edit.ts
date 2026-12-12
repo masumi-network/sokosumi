@@ -775,7 +775,7 @@ export function talkingVideoSubtitles(
 }
 
 /** A path as a value inside an ffmpeg filter argument. */
-function filterPath(value: string): string {
+export function filterPath(value: string): string {
   return value.replace(/[\\:',[\];]/g, (character) => `\\${character}`);
 }
 

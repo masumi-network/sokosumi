@@ -11,6 +11,7 @@ import {
 } from "./commercial-board";
 import type { TalkingVideoEndCard } from "./talking-video-brand";
 import {
+  filterPath,
   type SpokenWord,
   talkingVideoCaptionAccent,
   talkingVideoSubtitles,
@@ -209,7 +210,7 @@ export async function renderCommercial(input: Sources, master?: Master) {
     const fonts = await captionFontsDir();
     graph.push(
       edit.map((_, i) => "[v" + i + "]").join("") +
-        `concat=n=${edit.length}:v=1:a=0,setpts=N/(${fps}*TB),ass=captions.ass:fontsdir='${fonts}'[video]`,
+        `concat=n=${edit.length}:v=1:a=0,setpts=N/(${fps}*TB),ass=captions.ass:fontsdir=${filterPath(fonts)}[video]`,
     );
     if (master) {
       await add("voice.mp3", master.voice);

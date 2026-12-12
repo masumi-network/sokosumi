@@ -119,6 +119,25 @@ describe("commercial video briefs", () => {
       }),
     });
 
+  it("returns a Studio refusal kind when the brief has no prompt", async () => {
+    const response = await sendBrief({ prompt: " " });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      kind: "image_prompt_required",
+    });
+    expect(createCommercialVideoJobMock).not.toHaveBeenCalled();
+  });
+
+  it("reports the commercial prompt limit before reserving a job", async () => {
+    const response = await sendBrief({ prompt: "a".repeat(1201) });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      kind: "image_prompt_too_long",
+      message: expect.stringContaining("1,200"),
+    });
+    expect(createCommercialVideoJobMock).not.toHaveBeenCalled();
+  });
+
   it("keeps public keys separate from weekly work and forwards the budget", async () => {
     createCommercialVideoJobMock.mockResolvedValueOnce(QUEUED_JOB);
     const brief = {

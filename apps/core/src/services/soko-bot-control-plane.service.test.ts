@@ -4932,6 +4932,8 @@ describe("SokoBotControlPlane lifecycle", () => {
         (capability) =>
           !isSokoBotNewsletterCapability(capability) &&
           !isSokoBotAnnouncementCapability(capability) &&
+          // The default v42 predates the opt-in edited video tool.
+          capability !== "generate_edited_video" &&
           // v40 replaces legacy chat tools with send_message + list_recipients.
           capability !== "post_chat" &&
           capability !== "open_direct_chat" &&
