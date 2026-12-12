@@ -12,9 +12,9 @@ export async function saveFeedCard(
   name: string,
   card: FeedImage,
 ) {
-  const bytes = await renderFeedImage(card);
+  const bytes = await renderFeedImage({ ...card, jpeg: true });
   const pathname = ownerDrivePathname({ ...drive, folder: "CMO", name });
-  const mimeType = "image/png";
+  const mimeType = "image/jpeg";
   const id = await saveCusoProjectFile(
     drive,
     { pathname, filename: name },

@@ -895,6 +895,128 @@ describe("advanceCmoMedia", () => {
       const media = updateSocialPost.mock.calls[0]?.[0].media;
       expect(media[0].size).toBeGreaterThan(5000);
     });
+    it("bounds photo composition failures to three attaches on each of two Muse jobs", async () => {
+      const rows: Array<{
+        id: string;
+        idempotencyKey: string;
+        status: string;
+        settings: Record<string, unknown>;
+        error: string | null;
+        asset: { id: string };
+      }> = [];
+      jobFindMany.mockImplementation(async () => rows);
+      jobs.findUnique.mockImplementation(async ({ where }) =>
+        rows.find((row) => row.id === where.id),
+      );
+      jobs.updateMany.mockImplementation(async ({ where, data }) => {
+        const row = rows.find((entry) => entry.id === where.id);
+        if (row) Object.assign(row, data);
+        return { count: row ? 1 : 0 };
+      });
+      readAssetBytesMock.mockRejectedValue(new Error("Corrupt photo"));
+      const warnings = expectCoreLog(
+        "warn",
+        "Skipped a CMO piece whose media step threw",
+        6,
+      );
+      for (const attempt of [1, 2]) {
+        await advanceCmoMedia(picked, [photo]);
+        const request = createImageJob.mock.calls[attempt - 1]![0];
+        expect(request.modelId).toBe("muse-image");
+        expect(request.idempotencyKey).toMatch(new RegExp(":" + attempt + "$"));
+        rows.push({
+          id: "photo-" + attempt,
+          idempotencyKey: request.idempotencyKey,
+          status: "SUCCEEDED",
+          settings: {},
+          error: null,
+          asset: { id: "asset-" + attempt },
+        });
+        for (let count = 1; count <= 3; count++) {
+          await advanceCmoMedia(picked, [photo]);
+          expect(rows.at(-1)?.settings.cmoAttachFailures).toBe(count);
+        }
+        expect(rows.at(-1)?.error).toBe(CMO_ATTACH_FAILED + "photo");
+      }
+      await advanceCmoMedia(picked, [photo]);
+      expect(warnings[0]?.event).toMatchObject({ stage: "photo" });
+      expect(createImageJob).toHaveBeenCalledTimes(2);
+      expect(updateSocialPost).not.toHaveBeenCalled();
+      expect(
+        cmoMediaState(photo, await listCmoMediaJobs("project-1", "version-1")),
+      ).toBe("failed");
+    });
+    it("attaches a publishable Instagram JPEG and recognizes historical PNGs and converted copies", async () => {
+      const { saveCusoProjectFile } = await import(
+        "@/services/cuso-project-files.service"
+      );
+      const { prepareSocialPostImage } = await import(
+        "@/helpers/social-post-image"
+      );
+      const card = piece({
+        channel: "instagram",
+        imageTreatment: "card",
+        headline: "The handoff",
+        draft: "Before: Waiting\nAfter: Ready",
+      });
+      await advanceCmoMedia(picked, [card]);
+      const file = updateSocialPost.mock.calls[0]![0].media[0];
+      expect(file).toMatchObject({
+        mimeType: "image/jpeg",
+        pathname: expect.stringMatching(/-0-\w+\.jpg$/),
+      });
+      const [, , bytes, mime] = vi.mocked(saveCusoProjectFile).mock.calls[0]!;
+      expect(mime).toBe("image/jpeg");
+      expect(await sharp(bytes).metadata()).toMatchObject({
+        format: "jpeg",
+        width: 1080,
+        height: 1350,
+      });
+      expect(
+        (await prepareSocialPostImage("instagram", bytes, mime)).bytes,
+      ).toBe(bytes);
+      for (const suffix of [
+        ".jpg",
+        ".png",
+        "-instagram-0123456789abcdef.jpg",
+      ]) {
+        const media = [file.pathname.replace(/\.jpg$/, suffix)];
+        expect(cmoPictureOutdated({ ...card, media }, [])).toBe(false);
+        expect(
+          cmoPictureOutdated({ ...card, media, draft: "Different" }, []),
+        ).toBe(true);
+        expect(
+          cmoPictureOutdated({ ...card, media, mediaRegenVersion: 1 }, []),
+        ).toBe(true);
+      }
+    });
+    it.each([".jpg", "-instagram-0123456789abcdef.jpg"])(
+      "deduplicates an Instagram card on a 409 reread with %s",
+      async (suffix) => {
+        const card = piece({
+          channel: "instagram",
+          imageTreatment: "card",
+          headline: "One copy",
+        });
+        updateSocialPost.mockImplementationOnce(async ({ media }) => {
+          const file = media[0];
+          postFindUnique.mockResolvedValueOnce({
+            id: card.id,
+            provider: "instagram",
+            revision: 2,
+            status: "DRAFT",
+            media: [
+              { ...file, pathname: file.pathname.replace(/\.jpg$/, suffix) },
+            ],
+          });
+          throw new HTTPException(409, { message: "Concurrent attachment" });
+        });
+        await advanceCmoMedia(picked, [card]);
+        expect(postFindUnique).toHaveBeenCalledTimes(2);
+        expect(updateSocialPost).toHaveBeenCalledTimes(1);
+        expect(jobs.create).not.toHaveBeenCalled();
+      },
+    );
     it("renders a carousel in order at zero generation capacity and detects changed copy", async () => {
       jobCount.mockResolvedValue(1000);
       const card = piece({
@@ -910,10 +1032,26 @@ describe("advanceCmoMedia", () => {
         ([request]) => request.media[0].pathname,
       );
       expect(paths).toEqual([
-        expect.stringMatching(/-0-\w+\.png$/),
-        expect.stringMatching(/-1-\w+\.png$/),
+        expect.stringMatching(/-0-\w+\.jpg$/),
+        expect.stringMatching(/-1-\w+\.jpg$/),
       ]);
       expect(cmoPictureOutdated({ ...card, media: paths }, [])).toBe(false);
+      expect(
+        cmoPictureOutdated(
+          { ...card, draft: "Revised caption", media: paths },
+          [],
+        ),
+      ).toBe(false);
+      expect(
+        cmoPictureOutdated(
+          {
+            ...card,
+            media: paths.slice(0, 1),
+            slideHeadlines: ["New", "Second"],
+          },
+          [],
+        ),
+      ).toBe(true);
       expect(
         cmoPictureOutdated(
           { ...card, socialPostId: "another", media: paths },

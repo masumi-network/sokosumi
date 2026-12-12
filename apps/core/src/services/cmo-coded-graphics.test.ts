@@ -1,3 +1,8 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { cardForCopy, renderFeedImage } from "./cmo-coded-graphics";
@@ -60,6 +65,99 @@ describe("copy to layout", () => {
   });
 });
 describe("feed raster", () => {
+  it.each([
+    ["regular", "“WWWW”", "“iiii”"],
+    ["bold", "WWWW", "iiii"],
+  ])(
+    "renders proportional %s glyphs with no system fonts",
+    (_, wide, narrow) => {
+      const dir = mkdtempSync(join(tmpdir(), "cmo-fonts-"));
+      try {
+        const config = join(dir, "fonts.conf");
+        writeFileSync(config, "<fontconfig></fontconfig>");
+        const output = execFileSync(
+          process.execPath,
+          [
+            "--import",
+            "tsx",
+            "--input-type=module",
+            "-e",
+            `
+            import sharp from "sharp";
+            import {renderFeedImage} from "./src/services/cmo-coded-graphics.ts";
+            process.chdir(process.argv[1]);
+            for(const headline of process.argv.slice(2)){
+              const png=await renderFeedImage({brand:${JSON.stringify({ ...brand, fonts: [] })},aspectRatio:"1:1",headline});
+              const band=await sharp(png).extract({left:0,top:190,width:1080,height:640}).png().toBuffer();
+              const {info}=await sharp(band).trim().png().toBuffer({resolveWithObject:true});
+              console.log(info.width,info.height);
+            }
+          `,
+            dir,
+            wide,
+            narrow,
+          ],
+          {
+            cwd: fileURLToPath(new URL("../../", import.meta.url)),
+            env: {
+              ...process.env,
+              FONTCONFIG_FILE: config,
+              PANGOCAIRO_BACKEND: "fc",
+            },
+            encoding: "utf8",
+          },
+        );
+        const [wideWidth, wideHeight, narrowWidth, narrowHeight] = output
+          .trim()
+          .split(/\s+/)
+          .map(Number);
+        expect(wideWidth).toBeGreaterThan(2 * narrowWidth);
+        expect(Math.min(wideHeight, narrowHeight)).toBeGreaterThan(70);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+  it.each(["", "   \t"])("rejects an empty headline %j", async (headline) => {
+    await expect(
+      renderFeedImage({ brand, aspectRatio: "1:1", headline }),
+    ).rejects.toThrow("headline");
+  });
+  it.each(["paper", "ink", "accent"])(
+    "rejects malformed %s before creating markup",
+    async (field) => {
+      await expect(
+        renderFeedImage({
+          brand: { ...brand, [field]: '#000000" size="999' },
+          headline: "Valid copy",
+          aspectRatio: "1:1",
+        }),
+      ).rejects.toThrow("#RRGGBB");
+    },
+  );
+  it("fits quoted copy on a square when the requested ratio is unknown", async () => {
+    const input = {
+      brand,
+      headline: `"It's ready" & <check>`,
+      aspectRatio: "unexpected",
+    };
+    expect(await renderFeedImage(input)).toEqual(
+      await renderFeedImage({ ...input, aspectRatio: "1:1" }),
+    );
+  });
+  it("uses ink when a stat's accent is too close to the paper", async () => {
+    const input = {
+      brand: { ...brand, accent: "#fffdfb" },
+      headline: "87% fewer clicks",
+      aspectRatio: "1:1",
+    };
+    expect(await renderFeedImage(input)).toEqual(
+      await renderFeedImage({
+        ...input,
+        brand: { ...brand, accent: brand.ink },
+      }),
+    );
+  });
   it.each([
     ["16:9", 1600, 900, "Before: One queue\nAfter: A shared inbox"],
     ["4:5", 1080, 1350, "Spring: 0%\nSummer: 100%"],

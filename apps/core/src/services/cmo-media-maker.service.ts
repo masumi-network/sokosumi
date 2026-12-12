@@ -823,7 +823,7 @@ export function cmoVisualKey(
           treatment,
           piece.headline,
           piece.slideHeadlines,
-          treatment === "card" ? piece.draft : null,
+          treatment === "card" && !piece.slides?.length ? piece.draft : null,
         ])
       : "";
   return createHash("sha256")
@@ -2788,18 +2788,11 @@ export function cmoPictureOutdated(
   jobs: readonly CmoMediaJob[],
 ): boolean {
   if (piece.media.length === 0) return false;
-  const cards = piece.media.filter((path) =>
-    /\/cmo-card-[a-f0-9]{20}-\d+-[a-f0-9]{10}\.png$/.test(path),
-  );
-  if (cards.length) {
-    if (
-      cards.length !== piece.media.length ||
-      !cards.every((path) => path.includes("/" + cardPrefix(piece)))
-    )
-      return false;
-    return cards.some(
-      (path, index) => !path.endsWith("/" + cardName(piece, index)),
-    );
+  const cards = piece.media.map(storedCardName);
+  if (cards.some(Boolean)) {
+    const prefix = cardPrefix(piece);
+    if (!cards.every((name) => name?.startsWith(prefix))) return false;
+    return cards.some((name, index) => name !== cardName(piece, index));
   }
   if (!piece.styleReferenceId && !feedTreatment(piece)) return false;
   if (!cmoPieceTakesStyle(piece)) return false;
@@ -3318,7 +3311,16 @@ function cardPrefix(piece: CmoMediaPiece) {
 }
 
 function cardName(piece: CmoMediaPiece, slot: number) {
-  return `${cardPrefix(piece)}${slot}-${cmoVisualKey(piece)}.png`;
+  return `${cardPrefix(piece)}${slot}-${cmoVisualKey(piece)}.jpg`;
+}
+
+// Older PNG cards may already have been converted to an Instagram JPEG.
+function storedCardName(pathname: string): string | null {
+  const match =
+    /(?:^|\/)(cmo-card-[a-f0-9]{20}-\d+-[a-f0-9]{10})(?:-instagram-[a-f0-9]{16})?\.(?:jpg|png)$/.exec(
+      pathname,
+    );
+  return match ? `${match[1]}.jpg` : null;
 }
 
 async function attachDriveFile(
@@ -3365,7 +3367,14 @@ async function attachDriveFile(
   // Cuso may schedule a post (or leave it awaiting approval) before its picture is made; it still gets it.
   if (!post || !isAttachableStatus(post.status)) return false;
   let media = parseSocialPostMedia(post.media, post.id);
-  if (media.some((item) => item.pathname === file.pathname)) return true;
+  const card = storedCardName(file.pathname);
+  const alreadyAttached = () =>
+    media.some(
+      (item) =>
+        item.pathname === file.pathname ||
+        (card !== null && storedCardName(item.pathname) === card),
+    );
+  if (alreadyAttached()) return true;
   const kind = socialPostMediaKindForMime(file.mimeType);
   if (!kind) return false;
   const scope = {
@@ -3400,7 +3409,7 @@ async function attachDriveFile(
         post = await readAttachablePost();
         if (!post || !isAttachableStatus(post.status)) return false;
         media = parseSocialPostMedia(post.media, post.id);
-        if (media.some((item) => item.pathname === file.pathname)) return true;
+        if (alreadyAttached()) return true;
         continue;
       }
       recordCoreWarning(

@@ -1,4 +1,6 @@
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { OverlayOptions } from "sharp";
 import { flattenSurfaceColor } from "@/lib/image-studio/brand-overlay";
 import { relativeLuminance } from "@/lib/image-studio/palette";
@@ -98,12 +100,27 @@ export interface FeedImage {
   slide?: { index: number; total: number };
 }
 
+function interFont(regular: boolean): string {
+  const file = regular ? "Inter-Regular.ttf" : "Inter-Bold.ttf";
+  const asset = `assets/fonts/${file}`;
+  const path = [
+    fileURLToPath(new URL(`../../${asset}`, import.meta.url)),
+    fileURLToPath(new URL(`../${asset}`, import.meta.url)),
+    resolve(asset),
+  ].find(existsSync);
+  if (!path) throw new Error(`Missing bundled font: ${asset}`);
+  return path;
+}
+
 export async function renderFeedImage(
   input: FeedImage & { photo?: Uint8Array; jpeg?: boolean },
 ): Promise<Buffer> {
   const { default: sharp } = await import("sharp");
   const { brand, headline, slide, photo } = input;
-  const [width, height] = SIZES[input.aspectRatio]!;
+  if (!headline.trim()) throw new Error("A feed image needs a headline");
+  const [width, height] = Object.hasOwn(SIZES, input.aspectRatio)
+    ? SIZES[input.aspectRatio]!
+    : SIZES["1:1"]!;
   const unit = Math.min(width, height);
   const pad = Math.round(unit * 0.075);
   const inner = width - 2 * pad;
@@ -111,6 +128,9 @@ export async function renderFeedImage(
   const bottom = height - (vertical ? 285 : pad);
   const layers: OverlayOptions[] = [];
   const { paper, ink, accent } = brand;
+  if (![paper, ink, accent].every((color) => /^#[0-9a-f]{6}$/i.test(color))) {
+    throw new Error("Feed image colours must use #RRGGBB");
+  }
   const contrast =
     Math.max(
       relativeLuminance(paper) + 0.05,
@@ -154,7 +174,12 @@ export async function renderFeedImage(
     w: number,
     h: number,
     size: number,
-    options: { color?: string; right?: boolean; regular?: boolean } = {},
+    options: {
+      color?: string;
+      right?: boolean;
+      regular?: boolean;
+      nowrap?: boolean;
+    } = {},
   ) {
     const escaped = text
       .replace(/\p{Cc}/gu, " ")
@@ -168,8 +193,8 @@ export async function renderFeedImage(
       text: {
         text: `<span foreground="${options.color ?? ink}">${escaped}</span>`,
         font: `${font ? font + "," : ""}Inter ${options.regular ? "" : "Bold "}${Math.round(size)}`,
-        fontfile: resolve("assets/fonts/inter.woff2"),
-        ...(card.kind === "stat" && text === card.value
+        fontfile: interFont(options.regular === true),
+        ...(options.nowrap
           ? {}
           : { width: Math.floor(w), wrap: "word-char" as const }),
         rgba: true,
@@ -208,7 +233,7 @@ export async function renderFeedImage(
         inner * 0.29 - 30,
         available,
         unit * 0.09,
-        { color: contrastInk(accent) },
+        { color: contrastInk(accent), nowrap: true },
       );
       await type(
         card.detail,
@@ -327,6 +352,7 @@ export async function renderFeedImage(
   } else if (card.kind === "stat") {
     await type(card.value, pad, start, inner, area * 0.6, unit * 0.36, {
       color: emphasis,
+      nowrap: true,
     });
     await type(
       card.detail,
@@ -389,7 +415,13 @@ export async function renderFeedImage(
     : sharp({ create: { width, height, channels: 3, background: paper } });
   const result = base.composite(layers);
   return input.jpeg
-    ? result.jpeg({ quality: 94, chromaSubsampling: "4:4:4" }).toBuffer()
+    ? result
+        .jpeg(
+          photo
+            ? { quality: 94, chromaSubsampling: "4:4:4" }
+            : { quality: 92, mozjpeg: true },
+        )
+        .toBuffer()
     : result.png().toBuffer();
 }
 
