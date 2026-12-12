@@ -78,7 +78,7 @@ const PLAN_FEATURES: Record<string, readonly string[]> = {
   ],
   scale: [
     "Everything in Growth",
-    "Full 840 posts/mo volume across all 6 networks",
+    "Full 660 posts/mo volume across all 6 networks",
     "50,000 AI credits for talking videos, reels, and campaigns",
     "Continuous competitor creative & search benchmarking",
     "Direct onboarding call with the founding team",

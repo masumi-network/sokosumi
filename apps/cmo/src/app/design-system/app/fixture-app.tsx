@@ -413,7 +413,7 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
                   ready: 0,
                   written: 0,
                   pictured: 0,
-                  floor: { promised: 356, made: 0 },
+                  floor: { promised: 264, made: 0 },
                 },
               },
             }
