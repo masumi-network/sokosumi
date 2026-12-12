@@ -21,6 +21,7 @@ import {
   type CmoMonthSlot,
   classifyCmoVoiceProfile,
   cmoMonthChunks,
+  cmoMonthPositions,
   cmoPlanMonthSlots,
   cmoQuietDates,
   cmoQuietDayShortfall,
@@ -824,6 +825,50 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
     }).map((slot) => slot.campaignId);
     expect(ids).toContain("launch");
     expect(ids).toContain("winter");
+  });
+
+  it("reserves existing channel times when refilling a partial day", () => {
+    const refill = cmoMonthPositions({
+      start: START,
+      level: "all_in",
+      channels: [{ channel: "x", cadence: "top rate" }],
+      existing: [
+        {
+          date: START,
+          time: "08:30",
+          channel: "x",
+          format: "image",
+          status: "idea",
+        },
+      ],
+    });
+    const day = refill.filter((slot) => slot.date === START);
+    expect(day).toHaveLength(5);
+    expect(day.map((slot) => slot.time)).not.toContain("08:30");
+  });
+
+  it("reserves the destination of a shaped video and ignores skipped entries", () => {
+    const existing = {
+      date: START,
+      time: "08:30",
+      channel: "instagram",
+      format: "reel",
+      alsoOn: ["x"],
+    };
+    const refill = cmoMonthPositions({
+      start: START,
+      level: "all_in",
+      channels: [{ channel: "x", cadence: "top rate" }],
+      existing: [
+        { ...existing, status: "scheduled" },
+        { ...existing, status: "skipped", time: "10:30" },
+      ],
+    });
+    expect(refill[0]).toMatchObject({
+      date: START,
+      time: "10:30",
+      channel: "x",
+    });
   });
 
   it("avoids duplicate TikTok publish times in a compressed quiet week", () => {

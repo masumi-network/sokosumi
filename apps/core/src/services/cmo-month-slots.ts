@@ -12,6 +12,7 @@ import {
   cmoMonthPieceBudget,
   cmoMonthTargets,
   cmoPieceCredits,
+  cmoShapedVideoTarget,
   cmoShortVideoFormat,
   isCmoShortVideoFormat,
   isCmoTalkingFormat,
@@ -702,6 +703,9 @@ function bucketNetwork(entry: Pick<CmoCalendarEntry, "channel" | "format">) {
 }
 
 type Position = Omit<CmoMonthSlot, "id" | "pillar" | "approach" | "stage">;
+type UntimedPosition = Omit<Position, "time"> & {
+  preferred: readonly string[];
+};
 
 const QUIET_DAY_RE =
   /\b(stay quiet|(?:keep|leave)\b[^!?\n;]{0,40}\bquiet|no posts?|do not post|don't post|post nothing|pause posting|quiet day)\b/i;
@@ -1132,7 +1136,7 @@ export function cmoMonthPositions(input: {
   start: string;
   existing: readonly Pick<
     CmoCalendarEntry,
-    "date" | "channel" | "format" | "status" | "alsoOn"
+    "date" | "time" | "channel" | "format" | "status" | "alsoOn"
   >[];
   quietDates?: ReadonlySet<string>;
 }): Position[] {
@@ -1161,36 +1165,42 @@ export function cmoMonthPositions(input: {
           Boolean(entry.alsoOn?.includes("facebook")));
       return counts && day >= from && day < from + days;
     }).length;
-  const positions: Position[] = [];
-  const usedTimes = new Map<string, Set<string>>();
+  const positions: UntimedPosition[] = [];
+  const usedTimes = new Set<string>();
+  function reserve(
+    channels: readonly string[],
+    date: string,
+    time: string,
+  ): string {
+    for (const channel of channels) usedTimes.add(`${channel}:${date}:${time}`);
+    return time;
+  }
+  for (const entry of live) {
+    const channels = [entry.channel, ...(entry.alsoOn ?? [])].map(
+      (name) => cmoShapedVideoTarget(name)?.channel ?? name.toLowerCase(),
+    );
+    reserve(channels, entry.date, entry.time ?? "09:00");
+  }
   const pickUniqueTime = (
     channels: readonly string[],
     date: string,
     preferred: readonly string[],
   ): string => {
     const isFree = (time: string) =>
-      channels.every(
-        (channel) => !(usedTimes.get(`${channel}:${date}`)?.has(time) ?? false),
-      );
-    const reserve = (time: string) => {
-      for (const channel of channels) {
-        const key = `${channel}:${date}`;
-        const set = usedTimes.get(key) ?? new Set<string>();
-        set.add(time);
-        usedTimes.set(key, set);
-      }
-      return time;
-    };
-    for (const time of preferred) if (isFree(time)) return reserve(time);
+      channels.every((channel) => !usedTimes.has(`${channel}:${date}:${time}`));
+    for (const time of preferred)
+      if (isFree(time)) return reserve(channels, date, time);
     for (const time of EXTRA_PUBLISH_TIMES)
-      if (isFree(time)) return reserve(time);
+      if (isFree(time)) return reserve(channels, date, time);
     for (let minute = 0; minute < 24 * 60; minute++) {
       const hh = String(Math.floor(minute / 60)).padStart(2, "0");
       const mm = String(minute % 60).padStart(2, "0");
       const time = `${hh}:${mm}`;
-      if (isFree(time)) return reserve(time);
+      if (isFree(time)) return reserve(channels, date, time);
     }
-    return reserve(preferred[0] ?? "10:00");
+    throw new Error(
+      `No free publishing time on ${date} for ${channels.join(", ")}`,
+    );
   };
   const turn = new Map<string, number>();
   const nextFormat = (network: string) => {
@@ -1210,7 +1220,7 @@ export function cmoMonthPositions(input: {
         for (let slot = 0; slot < missing; slot++)
           positions.push({
             date,
-            time: pickUniqueTime([network], date, times),
+            preferred: times,
             channel: network,
             format: nextFormat(network),
           });
@@ -1237,7 +1247,7 @@ export function cmoMonthPositions(input: {
         const date = addDays(start, week * 7 + day);
         positions.push({
           date,
-          time: pickUniqueTime([network], date, times),
+          preferred: times,
           channel: network,
           format: video && index === 0 ? video : nextFormat(network),
         });
@@ -1263,7 +1273,7 @@ export function cmoMonthPositions(input: {
         const date = addDays(start, week * 7 + day);
         positions.push({
           date,
-          time: pickUniqueTime([network, ...others], date, TIMES.short!),
+          preferred: TIMES.short!,
           channel: network,
           format: cmoShortVideoFormat(network)!,
           ...(others.length > 0 ? { alsoOn: [...others] } : {}),
@@ -1304,7 +1314,7 @@ export function cmoMonthPositions(input: {
       if (days.length === 0) continue;
       positions.push({
         date: addDays(start, week * 7 + days[0]!),
-        time: "09:00",
+        preferred: ["09:00"],
         channel: "newsletter",
         format: "issue",
       });
@@ -1315,7 +1325,10 @@ export function cmoMonthPositions(input: {
     level,
     start,
     existing: live,
-  });
+  }).map(({ preferred, ...position }) => ({
+    ...position,
+    time: pickUniqueTime(cmoSlotNetworks(position), position.date, preferred),
+  }));
 }
 
 /**
@@ -1354,7 +1367,7 @@ export function cmoTalkingVideoCount(input: {
  * place of its own; all go out on the short-video networks.
  */
 function withTalkingVideos(
-  positions: Position[],
+  positions: UntimedPosition[],
   input: {
     channels: MarketingStrategyPlan["channels"];
     level: CmoVolumeLevel;
@@ -1364,7 +1377,7 @@ function withTalkingVideos(
       "date" | "channel" | "format" | "alsoOn"
     >[];
   },
-): Position[] {
+): UntimedPosition[] {
   const planned = input.channels.map((channel) =>
     channel.channel.toLowerCase(),
   );
@@ -1449,10 +1462,10 @@ export const CMO_FACEBOOK_TALKING_SHARE = 0.5;
  * the others stay on the short-video networks.
  */
 function onFacebookToo(
-  positions: Position[],
+  positions: UntimedPosition[],
   start: string,
   existing: readonly Pick<CmoCalendarEntry, "channel" | "format" | "alsoOn">[],
-): Position[] {
+): UntimedPosition[] {
   const weekOf = (date: string) => Math.floor(dayIndex(start, date) / 7);
   const onFacebook = (entry: { format: string; alsoOn?: string[] }) =>
     entry.format === "talking_video" &&
