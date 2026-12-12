@@ -8,7 +8,6 @@ import {
   CMO_NETWORK_VOLUME,
   CMO_PIECE_CREDITS,
   type CmoVolumeLevel,
-  type CmoVolumeNetwork,
   cmoMonthPieceBudget,
   cmoMonthTargets,
   cmoPieceCredits,
@@ -1808,5 +1807,3 @@ export function cmoSlotNetworks(
     ? [slot.channel, ...(slot.alsoOn ?? [])]
     : [slot.channel];
 }
-
-export type { CmoVolumeNetwork };
