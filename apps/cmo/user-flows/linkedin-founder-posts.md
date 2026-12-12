@@ -24,5 +24,4 @@
 
 **Missing today**
 
-- Numbers for a personal profile connected before Pages opened (through Composio): LinkedIn gives none for it. Change it in Channels to get them.
-- Reading and answering comments.
+- Numbers and comment reading for a personal profile connected before Pages opened (through Composio): LinkedIn gives none for it. Change it in Channels (connected via Zernio) to get numbers and daily comment replies.
