@@ -75,6 +75,16 @@ export function describeImageStudioRefusal(
     };
   }
 
+  if (field === "placementId") {
+    return {
+      kind: IMAGE_STUDIO_REQUEST_ERROR_KINDS.unsupportedSetting,
+      message:
+        issue.code === "custom"
+          ? issue.message
+          : "Choose a placement from list_image_options.",
+    };
+  }
+
   if (field === "modelId") {
     return {
       kind: IMAGE_STUDIO_REQUEST_ERROR_KINDS.unknownModel,

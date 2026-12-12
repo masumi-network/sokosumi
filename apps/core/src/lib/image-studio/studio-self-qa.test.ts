@@ -81,6 +81,23 @@ describe("Studio image QA settlement", () => {
       expect(l.state()?.estimatedCostUsd).toBeCloseTo(0.32);
     },
   );
+  it("prefers a fix for mandatory copy geometry over the higher overall score", async () => {
+    const l = lane();
+    l.deps.score
+      .mockResolvedValueOnce({
+        ...grade(5),
+        findings: [{ id: "headline_clearance", pass: false }],
+      })
+      .mockResolvedValueOnce({
+        ...grade(4),
+        findings: [{ id: "headline_clearance", pass: true }],
+      });
+    await l.advance();
+    expect(l.deps.submit).toHaveBeenCalledWith(
+      expect.stringContaining("whole headline"),
+    );
+    expect(await l.advance()).toEqual(second);
+  });
   it("delivers the original when either judge is unavailable", async () => {
     const l = lane();
     l.deps.score.mockRejectedValueOnce(Error());
