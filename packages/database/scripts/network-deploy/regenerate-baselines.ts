@@ -54,6 +54,33 @@ async function baselineName(target: string) {
   );
 }
 
+/** Extracts the generator inputs at `commit` into `work`, including the order for replaying the legacy history. */
+export async function archiveSource(
+  root: string,
+  commit: string,
+  work: string,
+) {
+  const source = join(work, "source");
+  await mkdir(source);
+  execFileSync(
+    "git",
+    ["archive", "-o", join(work, "source.tar"), commit, "--", ...sourceInputs],
+    { cwd: root },
+  );
+  execFileSync("tar", ["-xf", join(work, "source.tar"), "-C", source]);
+  const prisma = join(source, "packages/database/prisma");
+  const historical = JSON.parse(
+    await readFile(
+      join(
+        source,
+        "packages/database/scripts/network-deploy/historical-order.json",
+      ),
+      "utf8",
+    ),
+  );
+  return { source, prisma, historical };
+}
+
 export async function regenerateBaselines(
   ref: string,
   sourceUrl: string,
@@ -85,30 +112,10 @@ export async function regenerateBaselines(
     // Deparsed text differs between majors; production runs PostgreSQL 17.
     if (major !== 17)
       throw new Refusal(`PostgreSQL 17 required, the server is ${major}`);
-    const source = join(work, "source");
-    await mkdir(source);
-    execFileSync(
-      "git",
-      [
-        "archive",
-        "-o",
-        join(work, "source.tar"),
-        commit,
-        "--",
-        ...sourceInputs,
-      ],
-      { cwd: root },
-    );
-    execFileSync("tar", ["-xf", join(work, "source.tar"), "-C", source]);
-    const prisma = join(source, "packages/database/prisma");
-    const historical = JSON.parse(
-      await readFile(
-        join(
-          source,
-          "packages/database/scripts/network-deploy/historical-order.json",
-        ),
-        "utf8",
-      ),
+    const { source, prisma, historical } = await archiveSource(
+      root,
+      commit,
+      work,
     );
     const reference = await fixture.create();
     const out = join(work, "out");

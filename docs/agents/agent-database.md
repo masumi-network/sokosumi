@@ -4,8 +4,8 @@ Each Cursor Cloud agent run, and each local checkout or worktree with a Neon
 key, can get an **ephemeral Neon branch** forked from production (`main` by
 default), injected as `DATABASE_URL` / `DATABASE_URL_UNPOOLED`. The branch already has real schema and catalog data.
 Provision still upserts **guarded auth fixtures** (known email/password logins)
-on agent branches only. Pending Prisma migrations apply on provision when the
-git branch is ahead of production schema.
+on agent branches only. Provision applies the checkout's pending migrations of
+the two Network histories with the guarded deploy.
 
 ## Secrets (required)
 
@@ -48,7 +48,9 @@ pnpm db:down --force # delete the branch even while other sessions hold it
 
 - **Neon key:** `NEON_API_KEY` / `NEON_PROJECT_ID` from the environment, else
   `~/.config/sokosumi/neon.env` (`KEY=value` lines, mode 600). Without a key,
-  `db:up` skips and the checkout keeps the local Postgres in `apps/core/.env`.
+  `db:up` skips and the checkout keeps the local Postgres in `apps/core/.env`
+  (to build one: "A local database without Neon" in
+  [`packages/database/AGENTS.md`](../../packages/database/AGENTS.md#migrations)).
 - **Branch:** `cloud-agent-bc-<sha256 of the checkout path>`, so a resumed
   session finds the same branch and each worktree gets its own. Inside Cursor
   the run id stays `CURSOR_CONVERSATION_ID`.
@@ -113,12 +115,20 @@ and Neon secrets are present, provision:
    Checkouts provisioned before `.agent-db/` keep `.cursor/cloud-agent-db.*`;
    `with-db.mjs`, teardown and `db:status` read those as a fallback, and the
    next provision moves them to `.agent-db/`.
-
-5. Runs `pnpm prisma:migrate:deploy` with the verified URLs set explicitly
+5. Runs `pnpm prisma:generate` on every provision so the guarded deploy
+   (`migrate-deploy-network.ts`) imports the client for this checkout's schema.
+   The deploy uses the verified URLs and the three explicit schema names.
+   `CLOUD_AGENT_DB_SKIP_MIGRATE=1` skips both generation and deploy.
 6. Upserts **guarded auth fixtures** (known email/password logins) — agent
    branches only; never against production/`main`
 
 If connection setup fails after create, provision **deletes the orphan branch**.
+
+A child copied before the Network switch is refused before provision saves
+branch state. On a fresh checkout, `pnpm db:up` releases its new lease and
+plain `pnpm db:down` reports no branch because it has no saved state.
+Check that no other session needs the child, then run `pnpm db:down --force`
+to delete it by run id. Retry `pnpm db:up` once the parent has switched.
 
 ## Auth fixtures (login)
 
@@ -160,7 +170,6 @@ Prefer the override wrapper so ambient/stale `DATABASE_URL` cannot win:
 
 ```bash
 node scripts/agent-db/with-db.mjs -- pnpm core:dev
-node scripts/agent-db/with-db.mjs -- pnpm prisma:migrate:deploy
 ```
 
 `environment.json` `start` already uses `with-db.mjs` for `pnpm dev`.
@@ -204,7 +213,7 @@ Cloud-Agent-Run: bc-<run-id>
 - Parent is always `NEON_PARENT_BRANCH` (production baseline), never another
   agent or arbitrary preview branch
 - Child branches are disposable and TTL-bound
-- Failed provision cleans up orphans
+- Connection setup failures clean up newly created branches
 - Teardown refuses `default` / `protected` branches and any name not prefixed
   `cloud-agent-`
 

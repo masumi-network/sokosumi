@@ -79,7 +79,7 @@ function command(program: string, args: string[], env = process.env) {
   return result;
 }
 
-function deploy(url: URL, dir: string, schema: string) {
+function deployResult(url: URL, dir: string, schema: string) {
   const target = new URL(url);
   target.searchParams.set("schema", schema);
   const side = schema === "shared" ? "shared" : "network";
@@ -87,12 +87,22 @@ function deploy(url: URL, dir: string, schema: string) {
     prisma,
     ["migrate", "deploy", "--config", join(dir, side, "prisma.config.ts")],
     { ...process.env, NETWORK_DEPLOY_TARGET: target.href },
-  ).status;
+  );
+}
+
+function deploy(url: URL, dir: string, schema: string) {
+  return deployResult(url, dir, schema).status;
+}
+
+/** A failed deploy reports Prisma's stderr, with any connection string removed. */
+function deployOk(url: URL, dir: string, schema: string) {
+  const { status, stderr } = deployResult(url, dir, schema);
+  const reason = String(stderr).replace(/\S+:\/\/\S+/g, "<url>");
+  assert.equal(status, 0, `deploy ${schema}: ${reason}`);
 }
 
 function deployAll(url: URL, dir: string) {
-  for (const role of roles)
-    assert.equal(deploy(url, dir, role), 0, `deploy ${role}`);
+  for (const role of roles) deployOk(url, dir, role);
 }
 
 async function catalog(url: URL) {
@@ -158,21 +168,14 @@ describe.skipIf(!source)("Network baselines", () => {
   }
 
   async function reference() {
+    // A round trip: the reference is built from the committed baselines.
     const url = await create();
-    assert.equal(
-      command(prisma, ["migrate", "deploy", "--config", "prisma.config.ts"], {
-        ...process.env,
-        DATABASE_URL: url.href,
-        DATABASE_URL_UNPOOLED: url.href,
-      }).status,
-      0,
-      "legacy history",
-    );
-    assert.equal(
-      command("bash", ["scripts/split-network-layout.sh", url.href]).status,
-      0,
-      "split reference",
-    );
+    deployAll(url, join(packageRoot, "network-migrations"));
+    // The split layout the generator reads has no ledger in its schemas.
+    await withClient(url, async (db) => {
+      for (const role of roles)
+        await db.query(`DROP TABLE ${quote(role)}._prisma_migrations`);
+    });
     return url;
   }
 
@@ -290,7 +293,7 @@ describe.skipIf(!source)("Network baselines", () => {
     "%s checks SQL function bodies in the next migration of the same deploy",
     async (schema) => {
       const target = await create();
-      if (schema === "mainnet") assert.equal(deploy(target, out, "shared"), 0);
+      if (schema === "mainnet") deployOk(target, out, "shared");
       const side = schema === "shared" ? "shared" : "network";
       const dir = await mkdtemp(join(work, "follow-up-"));
       await cp(join(out, side), join(dir, side), { recursive: true });
@@ -301,7 +304,17 @@ describe.skipIf(!source)("Network baselines", () => {
         join(followUp, "migration.sql"),
         "CREATE FUNCTION broken() RETURNS int LANGUAGE sql AS $$ SELECT id FROM missing_baseline_table $$;",
       );
-      expect(deploy(target, dir, schema)).not.toBe(0);
+      let message = "";
+      try {
+        deployOk(target, dir, schema);
+      } catch (error) {
+        message = String(error);
+      }
+      // The failure message carries Prisma's error and no connection string.
+      expect(message).toContain(
+        'relation "missing_baseline_table" does not exist',
+      );
+      expect(message).not.toContain("://");
       const failure = await withClient(target, (db) =>
         db.query(
           `SELECT logs FROM ${quote(schema)}._prisma_migrations WHERE migration_name = $1 AND finished_at IS NULL`,
@@ -322,7 +335,7 @@ describe.skipIf(!source)("Network baselines", () => {
     "%s enforces the deployment prerequisites",
     async (_, schema, shared) => {
       const target = await create();
-      if (shared) assert.equal(deploy(target, out, "shared"), 0);
+      if (shared) deployOk(target, out, "shared");
       const status = deploy(target, out, schema);
       const tables = await withClient(target, (db) =>
         db.query(
@@ -462,7 +475,7 @@ describe.skipIf(!source)("Network baselines", () => {
       await generateBaselines(db, dir, migration);
     });
     const target = await create();
-    assert.equal(deploy(target, dir, "shared"), 0);
+    deployOk(target, dir, "shared");
     const index = await withClient(target, (db) =>
       db.query(
         "SELECT reloptions FROM pg_catalog.pg_class WHERE oid = 'shared.baseline_idx'::regclass",
@@ -549,6 +562,30 @@ describe.skipIf(!source)("Network baselines", () => {
       }
     }, 30_000);
   });
+
+  // B1 to B10 check this server's output; the committed bytes must be that output.
+  it("the committed baselines are the PostgreSQL 17 output of this tree", async (context) => {
+    const reference17 = major === 17 ? ref : opposite && new URL(opposite);
+    if (!reference17) return context.skip();
+    const committed = join(packageRoot, "network-migrations");
+    const [name, ...others] = (
+      await readdir(join(committed, "shared", "migrations"))
+    ).filter((entry) => entry !== "migration_lock.toml");
+    assert.deepEqual(others, []);
+    const generated = join(work, "committed-name");
+    await withClient(reference17, async (db) => {
+      assert.equal(await serverMajor(db), 17);
+      await generateBaselines(db, generated, name);
+    });
+    const paths = (await files(committed)).filter(
+      (path) => path !== "source.json",
+    );
+    assert.deepEqual(await files(generated), paths);
+    for (const path of paths) {
+      const expected = await readFile(join(committed, path));
+      assert(expected.equals(await readFile(join(generated, path))), path);
+    }
+  }, 30_000);
 
   // The freeze requires B10 on the exact output. It catches attributes absent from readCatalog.
   it("B10 matches the complete per-schema dumps", () => {

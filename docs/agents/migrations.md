@@ -9,15 +9,15 @@ Commands run from `packages/database` unless stated otherwise.
 No Docker or local server is needed: Prisma ships PGlite, an in-memory PostgreSQL.
 
 - **`pnpm exec prisma dev --detach --name <name>`** starts one and prints its URL (the port may differ from the one you ask for). Remove it with `pnpm exec prisma dev stop <name>`, then `pnpm exec prisma dev rm <name>`.
-- **`pglite-server`** from `@electric-sql/pglite-socket` (in `node_modules/.pnpm`, a Prisma dependency) takes a fixed port: `node <path>/dist/scripts/server.js -p 55437 -e pg_trgm`. `pg_trgm` is the one extension the migrations need. It accepts one connection unless given `-m <n>`. Start it in the background, wait for `listening` in its log, run your commands, then kill it: with `-r <command>` the server can stay up after the command exits. Put multi-step commands in a script file, because an inline `sh -c '…'` loses its quoting.
+- **`pglite-server`** from `@electric-sql/pglite-socket` (in `node_modules/.pnpm`, a Prisma dependency) takes a fixed port: `node <path>/dist/scripts/server.js -p 55437 -e pg_trgm`. It has `pg_trgm` but not `vector`, which the Network baselines also need, so it cannot hold a database built from them. It accepts one connection unless given `-m <n>`. Start it in the background, wait for `listening` in its log, run your commands, then kill it: with `-r <command>` the server can stay up after the command exits. Put multi-step commands in a script file, because an inline `sh -c '…'` loses its quoting.
 
-Export both `DATABASE_URL` and `DATABASE_URL_UNPOOLED` as the printed URL (`postgresql://postgres:postgres@127.0.0.1:<port>/postgres?sslmode=disable` for `pglite-server`), then `pnpm prisma:migrate:deploy` and `pnpm prisma:check-drift`. A worktree without `.env` files cannot reach a shared database by accident.
+Build a database with `prisma:apply-baselines` and the server's URL as its argument ("A local database without Neon" in [`packages/database/AGENTS.md`](../../packages/database/AGENTS.md#migrations)); `local-stack` does this on a PGlite with every extension. `pnpm prisma:check-drift` is closed until the new migration workflow lands. A worktree without `.env` files cannot reach a shared database by accident.
 
 Deploy to a Neon database over its direct URL (`DATABASE_URL_UNPOOLED`, the host without `-pooler`). Through the pooler, Prisma's migration advisory lock can outlive the run and block every later deploy on that database.
 
 GitHub preview provisioning verifies both URLs against the preview branch's read-write endpoint before writing them to Vercel, and Prisma's Preview preflight checks that they name the same endpoint, database and role.
 
-To build a database that matches `main`, move the branch's new folders out of `prisma/migrations`, deploy, then move them back and deploy again. `prisma.config.ts` pins `migrations.path`, so `--schema` pointed at another tree still applies the branch's migrations. Check the migration count in the deploy log, and `git status --porcelain prisma/migrations` after the restore.
+Until the new migration workflow lands no branch adds a migration, so `prisma:apply-baselines` on any checkout builds a database that matches `main`.
 
 The same server runs a Core `*.postgres.test.ts` locally: from `apps/core`, `RUN_DATABASE_INTEGRATION_TESTS=true pnpm exec vitest run <file>` with the URL exported. A race test needs several connections and proves itself only in CI's real PostgreSQL.
 

@@ -5,8 +5,8 @@
 #
 # The list can grow. If a new test fails on the split layout only, and you
 # cannot make it pass there, add its line with the ticket it waits for; the
-# line shows in your diff for review. A file that fails on today's layout cannot be listed
-# away: `Test Core PostgreSQL` fails on it. Checked by
+# line shows in your diff for review. A listed file is left out of
+# `Test Core PostgreSQL` too, which runs the same split layout. Checked by
 # `scripts/split-layout-pending.mts` and `src/test/split-layout-pending.test.ts`.
 #
 # Ticket numbers are the Network switch plan's issues. Each is the first

@@ -5,19 +5,23 @@ import { describe, expect, it } from "vitest";
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const prismaDir = join(packageRoot, "prisma");
-const migrationsDir = join(prismaDir, "migrations");
+// The shared history applies before the network one.
+const migrationsDirs = ["shared", "network"].map((root) =>
+  join(packageRoot, "network-migrations", root, "migrations"),
+);
 
 /** Every migration, in apply order, so the replay sees the final state. */
 function migrationSql(): string {
-  return readdirSync(migrationsDir)
-    .filter((entry) => /^\d{14}_/.test(entry))
-    .sort()
-    .map((entry) => {
+  return migrationsDirs
+    .flatMap((migrationsDir) =>
+      readdirSync(migrationsDir)
+        .filter((entry) => /^\d{14}_/.test(entry))
+        .sort()
+        .map((entry) => join(migrationsDir, entry)),
+    )
+    .map((folder) => {
       try {
-        return readFileSync(
-          join(migrationsDir, entry, "migration.sql"),
-          "utf8",
-        );
+        return readFileSync(join(folder, "migration.sql"), "utf8");
       } catch {
         return "";
       }
@@ -36,7 +40,7 @@ function schemaText(): string {
 function livePartialUniques(sql: string): Map<string, string> {
   const live = new Map<string, string>();
   const statement =
-    /CREATE UNIQUE INDEX (?:IF NOT EXISTS )?"(\w+)"\s+ON\s+"(\w+)"[^;]*?\bWHERE\b|DROP INDEX (?:IF EXISTS )?"(\w+)"|ALTER INDEX (?:IF EXISTS )?"(\w+)" RENAME TO "(\w+)"|DROP TABLE (?:IF EXISTS )?"(\w+)"|ALTER TABLE "(\w+)" RENAME TO "(\w+)"/g;
+    /CREATE UNIQUE INDEX (?:IF NOT EXISTS )?"?(\w+)"?\s+ON\s+"?(\w+)"?[^;]*?\bWHERE\b|DROP INDEX (?:IF EXISTS )?"(\w+)"|ALTER INDEX (?:IF EXISTS )?"(\w+)" RENAME TO "(\w+)"|DROP TABLE (?:IF EXISTS )?"(\w+)"|ALTER TABLE "(\w+)" RENAME TO "(\w+)"/g;
   for (const match of sql.matchAll(statement)) {
     const [
       ,

@@ -235,7 +235,8 @@ first — only step 1 is free.
 
 ## Deploy side effects
 
-- **Migrations.** Core's `vercel-build` ends in `prisma:migrate:deploy`, so
+- **Migrations.** Core's `vercel-build` ends in the guarded deploy
+  (`prisma:deploy:network`), so
   every Core deploy — _including a preview_ — writes schema to whatever
   database that deployment's `DATABASE_URL` resolves to. The studio added six
   migrations: `20260925001732_project_image_studio`,
@@ -251,8 +252,8 @@ first — only step 1 is free.
   connection at _that_ time. It does not identify the database — Prisma prints
   the host redacted — and it does not tell you what is pending now. Before
   relying on either, check `DATABASE_URL`'s scope on the Core project and the
-  `_prisma_migrations` table of the database the next deploy will actually
-  reach. Treat an unverified "it is the shared database" and an unverified
+  `_prisma_migrations` tables (in `shared`, `mainnet` and `preprod`) of the
+  database the next deploy will actually reach. Treat an unverified "it is the shared database" and an unverified
   "nothing is pending" as equally unknown.
 - **Crons.** `/sync/image-jobs` is registered in `apps/core/vercel.json` and
   runs on production deployments only. Previews settle instead by

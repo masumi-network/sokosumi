@@ -39,12 +39,24 @@ async function record(inputs: Record<string, string>) {
   );
 }
 
-function check() {
+function check(ref = "HEAD") {
   const lines: string[] = [];
   return {
-    code: checkBaselineSource(root, "HEAD", (line) => lines.push(line)),
+    code: checkBaselineSource(root, ref, (line) => lines.push(line)),
     lines,
   };
+}
+
+const [legacyTree] = sourceInputs;
+const mustNotExist = `${legacyTree} must not exist after the Network switch; see packages/database/AGENTS.md.`;
+const removeTree = () => rm(join(root, legacyTree), { recursive: true });
+async function plant() {
+  await mkdir(join(root, legacyTree, "x"), { recursive: true });
+  await writeFile(join(root, legacyTree, "x", "migration.sql"), "SELECT 1;\n");
+}
+async function baseWithoutTree() {
+  git("rm", "-rq", legacyTree);
+  git("commit", "-qm", "remove the legacy tree");
 }
 
 let generated: Record<string, string>;
@@ -80,6 +92,7 @@ it("records every input that shapes the baseline SQL", () => {
 
 it("passes when every recorded input matches the ref", async () => {
   await record(generated);
+  await removeTree();
   expect(check()).toEqual({
     code: 0,
     lines: [`${sourceInputs.length} inputs match HEAD`],
@@ -125,5 +138,56 @@ it("passes with nothing to check when the target has no recorded source", async 
   expect(check()).toEqual({
     code: 0,
     lines: ["no Network baselines committed"],
+  });
+});
+
+it("fails when the ref does not resolve, never reading it as a base without the tree", async () => {
+  await record(generated);
+  await removeTree();
+  expect(check("refs/heads/missing")).toEqual({
+    code: 1,
+    lines: ["refs/heads/missing does not resolve"],
+  });
+});
+
+it("still compares every input while the base holds the tree", async () => {
+  await record({ ...generated, [sourceInputs[1]]: "0".repeat(40) });
+  await removeTree();
+  const { code, lines } = check();
+  expect(code).toBe(1);
+  expect(lines).toContain(`changed since generation: ${sourceInputs[1]}`);
+});
+
+it("applies only the must-not-exist rule when the base holds no tree", async () => {
+  await record({ ...generated, [sourceInputs[1]]: "0".repeat(40) });
+  await baseWithoutTree();
+  expect(check()).toEqual({
+    code: 0,
+    lines: [
+      `HEAD holds no ${legacyTree}: only the must-not-exist rule applies`,
+    ],
+  });
+});
+
+it("fails on a planted legacy folder while the base holds the tree", async () => {
+  await record(generated);
+  await removeTree();
+  await plant();
+  expect(check()).toEqual({
+    code: 1,
+    lines: [mustNotExist, `${sourceInputs.length} inputs match HEAD`],
+  });
+});
+
+it("fails on a planted legacy folder when the base holds no tree", async () => {
+  await record(generated);
+  await baseWithoutTree();
+  await plant();
+  expect(check()).toEqual({
+    code: 1,
+    lines: [
+      mustNotExist,
+      `HEAD holds no ${legacyTree}: only the must-not-exist rule applies`,
+    ],
   });
 });

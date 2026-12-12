@@ -40,7 +40,7 @@ Buckets use `referenceType: SIGNUP_BONUS` and `referenceId: user:{userId}`. Gran
 
 **Operations:**
 
-- Schema for free credits (`FREE` reference type, `credit_bucket.referenceNote`) is applied automatically by Core’s Vercel build (`pnpm vercel-build` → `prisma migrate deploy` after a successful app build). Ensure pending migrations are committed before deploying Core.
+- Schema for free credits (`FREE` reference type, `credit_bucket.referenceNote`) is applied automatically by Core’s Vercel build (`pnpm vercel-build` → the guarded deploy `prisma:deploy:network` after a successful app build). Ensure pending migrations are committed before deploying Core.
 
 **Cuso email** ([ADR 0093](../adr/0093-cuso-answers-email-through-his-chat-room.md), [ADR 0094](../adr/0094-cuso-email-threads-live-in-resend-inboxes.md)). All optional. The email channel needs all three; leave them unset to keep it off.
 
@@ -63,7 +63,7 @@ Buckets use `referenceType: SIGNUP_BONUS` and `referenceId: user:{userId}`. Gran
 | `pnpm portless:dev`                                     | Web + Core via portless (repo root; named `https://core.sokosumi.localhost`)                                                                                                 |
 | `pnpm portless:core`                                    | Core only via portless (still injects Web's named URL)                                                                                                                       |
 | `pnpm core:build`                                       | Build for production                                                                                                                                                         |
-| `pnpm --filter @sokosumi/core vercel-build`             | Vercel: `prisma:generate`, build, the bundle check, the schema layout check (`scripts/check-network-layout.mts`), then `prisma migrate deploy`                               |
+| `pnpm --filter @sokosumi/core vercel-build`             | Vercel: `prisma:generate`, build, the bundle check, the schema layout check (`scripts/check-network-layout.mts`), then the guarded deploy (`prisma:deploy:network`)          |
 | `pnpm core:start`                                       | Run production build                                                                                                                                                         |
 | `pnpm --filter core lint`                               | Lint core app                                                                                                                                                                |
 | `pnpm --filter core write-openapi-snapshot`             | Builds Core's workspace dependencies through turbo, then writes `packages/core-client/openapi-core.snapshot.json` (gitignored) from the in-memory v1 router for `openapi-ts` |

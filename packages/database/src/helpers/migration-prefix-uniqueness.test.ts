@@ -4,16 +4,18 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
-  ALLOWED_DUPLICATE_MIGRATION_PREFIX_FOLDERS,
   findDuplicateMigrationPrefixViolations,
   findMultiRootDuplicateMigrationPrefixViolations,
 } from "./migration-prefix-uniqueness.js";
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const migrationsDir = join(packageRoot, "prisma/migrations");
+const historyRoots = [
+  "network-migrations/shared/migrations",
+  "network-migrations/network/migrations",
+];
 
-function migrationFolders(): string[] {
-  return readdirSync(migrationsDir, { withFileTypes: true })
+function migrationFolders(root: string): string[] {
+  return readdirSync(join(packageRoot, root), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
 }
@@ -93,49 +95,21 @@ describe("findDuplicateMigrationPrefixViolations", () => {
   });
 });
 
-describe("prisma/migrations prefixes", () => {
-  it("has no unallowed duplicate prefixes", () => {
-    expect(findDuplicateMigrationPrefixViolations(migrationFolders())).toEqual(
-      [],
-    );
-  });
-
-  it("still contains every allowlisted collision folder", () => {
-    const folders = new Set(migrationFolders());
-    for (const expected of Object.values(
-      ALLOWED_DUPLICATE_MIGRATION_PREFIX_FOLDERS,
-    ).flat()) {
-      expect(folders.has(expected), expected).toBe(true);
-    }
+describe("the two Network histories' prefixes", () => {
+  it("has no duplicate prefix in either root", () => {
+    expect(
+      findMultiRootDuplicateMigrationPrefixViolations(
+        historyRoots.map((root) => ({
+          root,
+          folderNames: migrationFolders(root),
+          allowed: {},
+        })),
+      ),
+    ).toEqual([]);
   });
 });
 
 describe("findMultiRootDuplicateMigrationPrefixViolations", () => {
-  it("matches findDuplicateMigrationPrefixViolations on prisma/migrations and fixtures", () => {
-    const real = migrationFolders();
-    const cases = [
-      real,
-      [...real, "20261207000000_a", "20261207000000_b"],
-      [...real, "20260203120000_extra"],
-    ];
-    for (const folderNames of cases) {
-      const single = findDuplicateMigrationPrefixViolations(folderNames);
-      const multi = findMultiRootDuplicateMigrationPrefixViolations([
-        {
-          root: "prisma/migrations",
-          folderNames,
-          allowed: ALLOWED_DUPLICATE_MIGRATION_PREFIX_FOLDERS,
-        },
-      ]);
-      expect(multi).toEqual(
-        single.map((violation) => ({
-          root: "prisma/migrations",
-          ...violation,
-        })),
-      );
-    }
-  });
-
   it("allows the same timestamp across different roots and catches duplicates within one root", () => {
     expect(
       findMultiRootDuplicateMigrationPrefixViolations([

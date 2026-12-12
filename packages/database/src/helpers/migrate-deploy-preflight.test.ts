@@ -1,3 +1,6 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -190,4 +193,28 @@ describe("checkMigrateDeployEnv", () => {
     expect(result.ok).toBe(true);
     expect(result.messages[0]?.level).toBe("warn");
   });
+});
+
+describe("prisma.config.ts", () => {
+  it.each(["dev", "deploy", "reset"])(
+    "refuses migrate %s before connecting",
+    (command) => {
+      const child = spawnSync(
+        "pnpm",
+        ["exec", "prisma", "migrate", "--config", "prisma.config.ts", command],
+        {
+          cwd: fileURLToPath(new URL("../..", import.meta.url)),
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH,
+            DATABASE_URL: "postgresql://user:password@127.0.0.1:1/refused",
+          },
+        },
+      );
+      expect(child.status).not.toBe(0);
+      expect(child.stderr).toContain(
+        `prisma migrate ${command} is closed after the Network switch until the new migration workflow lands; see packages/database/AGENTS.md.`,
+      );
+    },
+  );
 });

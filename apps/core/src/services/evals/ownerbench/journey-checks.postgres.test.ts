@@ -1274,6 +1274,14 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
         select: { id: true },
       })
     ).id;
+    onTestFinished(async () => {
+      await prisma.sokoBotWatch.deleteMany({ where: { sokoBotId: botId } });
+      await prisma.sokoBotDelegation.deleteMany({
+        where: { turn: { sokoBotId: botId } },
+      });
+      await prisma.sokoBotTurn.deleteMany({ where: { sokoBotId: botId } });
+      await prisma.sokoBot.deleteMany({ where: { id: botId } });
+    });
     const turn = (
       versionId: string,
       kind: string,
@@ -1308,15 +1316,23 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
     );
     const journeyStartedAt = new Date(Date.now() - 1_000);
     const stepStartedAt = new Date(Date.now() - 500);
-    const owner = await turn("cmo-v27", "chat");
+    // The journey's own turns in creation order, each at its own instant.
+    const ownAt = (offset: number) =>
+      new Date(stepStartedAt.getTime() + offset);
+    const owner = await turn("cmo-v27", "chat", undefined, ownAt(100));
     const oldWatch = await turn("cmo-v23", "watch", previousRun.id);
     const oldWatchSameVersion = await turn("cmo-v27", "watch", previousRun.id);
-    const ownWatch = await turn("cmo-v27", "watch", owner.id);
+    const ownWatch = await turn("cmo-v27", "watch", owner.id, ownAt(200));
     // Delegation wakes are parentless EVENT turns linked by followUpTurnId:
     // one answers the previous run's hand-over, one this journey's. Both are
     // still running when the step times out.
     const oldDelegationWake = await turn("cmo-v27", "foreign-event");
-    const ownDelegationWake = await turn("cmo-v27", "current-event");
+    const ownDelegationWake = await turn(
+      "cmo-v27",
+      "current-event",
+      undefined,
+      ownAt(300),
+    );
     await prisma.sokoBotTurn.updateMany({
       where: { id: { in: [oldDelegationWake.id, ownDelegationWake.id] } },
       data: { source: "EVENT", status: "RUNNING" },
@@ -1422,12 +1438,6 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
     } finally {
       start.mockRestore();
     }
-    await prisma.sokoBotWatch.deleteMany({ where: { sokoBotId: botId } });
-    await prisma.sokoBotDelegation.deleteMany({
-      where: { turnId: { in: [previousRun.id, owner.id] } },
-    });
-    await prisma.sokoBotTurn.deleteMany({ where: { sokoBotId: botId } });
-    await prisma.sokoBot.deleteMany({ where: { id: botId } });
   });
 
   it("seats the journey's own bot in the teammate room", async () => {
@@ -1451,7 +1461,14 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
       data: { userId, workspaceId },
       select: { id: true },
     });
-    const roomId = await seedTeammateRoom(
+    let roomId: string | undefined;
+    onTestFinished(async () => {
+      if (roomId) await prisma.chatRoom.deleteMany({ where: { id: roomId } });
+      await prisma.sokoBot.deleteMany({ where: { id: bot.id } });
+      await prisma.user.deleteMany({ where: { id: { in: teammates } } });
+      await prisma.organization.deleteMany({ where: { id: organizationId } });
+    });
+    roomId = await seedTeammateRoom(
       {
         ...context.lane,
         organizationId,
@@ -1474,10 +1491,6 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
     expect(room.userMembers.map((member) => member.userId).sort()).toEqual(
       [userId, ...teammates].sort(),
     );
-    await prisma.chatRoom.deleteMany({ where: { id: roomId } });
-    await prisma.sokoBot.deleteMany({ where: { id: bot.id } });
-    await prisma.user.deleteMany({ where: { id: { in: teammates } } });
-    await prisma.organization.deleteMany({ where: { id: organizationId } });
   });
 
   it("reads a file's indexed text from its latest revision only, even while that one is still indexing", async () => {
@@ -2061,6 +2074,10 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
         select: { id: true },
       })
     ).id;
+    onTestFinished(async () => {
+      await prisma.sokoBotTurn.deleteMany({ where: { sokoBotId: botId } });
+      await prisma.sokoBot.deleteMany({ where: { id: botId } });
+    });
     const turn = await prisma.sokoBotTurn.create({
       data: {
         sokoBotId: botId,
@@ -2079,8 +2096,6 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
       pass: false,
       actual: "no context snapshot",
     });
-    await prisma.sokoBotTurn.deleteMany({ where: { sokoBotId: botId } });
-    await prisma.sokoBot.deleteMany({ where: { id: botId } });
   });
 
   it("lets a failed draft through only when its turn opened Core's account question", async () => {
@@ -2090,6 +2105,10 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
         select: { id: true },
       })
     ).id;
+    onTestFinished(async () => {
+      await prisma.sokoBotTurn.deleteMany({ where: { sokoBotId: botId } });
+      await prisma.sokoBot.deleteMany({ where: { id: botId } });
+    });
     const outcome = {
       kind: "refusedDraftsAskedAccount" as const,
       label: "A failed draft was only Core's account question",
@@ -2178,9 +2197,6 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
       pass: false,
       actual: "0 of 1 failed draft(s) opened an account question",
     });
-
-    await clear();
-    await prisma.sokoBot.deleteMany({ where: { id: botId } });
   });
 
   it("passes the draft on its two attached made images, not the old logo", async () => {
