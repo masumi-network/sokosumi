@@ -157,6 +157,17 @@ export function runMigrations(urls, spawn = spawnSync, parentDigest) {
     return;
   }
 
+  log("Generating Prisma client");
+  const generated = spawn("pnpm", ["prisma:generate"], {
+    cwd: REPO_ROOT,
+    env: { PATH: process.env.PATH },
+    stdio: "inherit",
+    shell: false,
+  });
+  if (generated.status !== 0) {
+    throw new Error(`prisma:generate exited with code ${generated.status}`);
+  }
+
   log("Applying pending Prisma migrations");
   const args = [
     "exec",

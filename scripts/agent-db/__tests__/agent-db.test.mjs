@@ -1700,6 +1700,7 @@ describe("agent database migration placement", () => {
       apps = true,
       sourceError,
       parentError,
+      generationStatus = 0,
       migrationStatus = 0,
     } = {},
   ) {
@@ -1811,6 +1812,12 @@ describe("agent database migration placement", () => {
         assert.equal(placementRead, true, "placement is known before spawning");
         assert.equal(command, "pnpm");
         assert.equal(placed, true, "an unplaced branch spawns nothing");
+        if (args[0] === "prisma:generate") {
+          assert.deepEqual(args, ["prisma:generate"]);
+          assert.equal(options.cwd, repoRoot);
+          assert.deepEqual(options.env, { PATH: process.env.PATH });
+          return { status: generationStatus };
+        }
         const expectedOptions = {
           cwd: repoRoot,
           env: {
@@ -1895,6 +1902,11 @@ describe("agent database migration placement", () => {
         const result = await provision(t, { apps });
         assert.deepEqual(result.errors, []);
         assert.equal(result.migrated, true);
+        assert.equal(result.argumentLists.length, 2);
+        assert.deepEqual(result.argumentLists[0], [
+          "pnpm",
+          ["prisma:generate"],
+        ]);
         const expected = await mkdtemp(
           path.join(tmpdir(), "agent-env-expected-"),
         );
@@ -1981,6 +1993,15 @@ describe("agent database migration placement", () => {
       assert.equal(process.exitCode, 1);
     });
   }
+
+  it("stops before guarded deploy if Prisma client generation fails", async (t) => {
+    const result = await provision(t, { generationStatus: 1 });
+    assert.deepEqual(result.errors, [
+      "[agent-db] error: prisma:generate exited with code 1",
+    ]);
+    assert.deepEqual(result.argumentLists, [["pnpm", ["prisma:generate"]]]);
+    assert.equal(process.exitCode, 1);
+  });
 
   it("guarded migration failure fails the provision", async (t) => {
     const result = await provision(t, { placed: true, migrationStatus: 2 });

@@ -115,13 +115,20 @@ and Neon secrets are present, provision:
    Checkouts provisioned before `.agent-db/` keep `.cursor/cloud-agent-db.*`;
    `with-db.mjs`, teardown and `db:status` read those as a fallback, and the
    next provision moves them to `.agent-db/`.
-5. Runs the guarded deploy (`migrate-deploy-network.ts`) with the verified URLs
-   and the three schema names set explicitly. A branch copied before the
-   Network switch is refused: run `pnpm db:down --force`, then `pnpm db:up`
+5. Runs `pnpm prisma:generate` on every provision so the guarded deploy
+   (`migrate-deploy-network.ts`) imports the client for this checkout's schema.
+   The deploy uses the verified URLs and the three explicit schema names.
+   `CLOUD_AGENT_DB_SKIP_MIGRATE=1` skips both generation and deploy.
 6. Upserts **guarded auth fixtures** (known email/password logins) — agent
    branches only; never against production/`main`
 
 If connection setup fails after create, provision **deletes the orphan branch**.
+
+A child copied before the Network switch is refused before provision saves
+branch state. On a fresh checkout, `pnpm db:up` releases its new lease and
+plain `pnpm db:down` reports no branch because it has no saved state.
+Check that no other session needs the child, then run `pnpm db:down --force`
+to delete it by run id. Retry `pnpm db:up` once the parent has switched.
 
 ## Auth fixtures (login)
 
@@ -206,7 +213,7 @@ Cloud-Agent-Run: bc-<run-id>
 - Parent is always `NEON_PARENT_BRANCH` (production baseline), never another
   agent or arbitrary preview branch
 - Child branches are disposable and TTL-bound
-- Failed provision cleans up orphans
+- Connection setup failures clean up newly created branches
 - Teardown refuses `default` / `protected` branches and any name not prefixed
   `cloud-agent-`
 
