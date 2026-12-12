@@ -2136,19 +2136,15 @@ export async function writeCmoMonthPieces(
           }
         }
         const preferred = imageFor(piece);
+        const slideCount = cmoPieceSlides({
+          ...piece,
+          slides: written.slides ?? undefined,
+        });
         const imageTreatment =
           preferred &&
           cmoPieceTakesStyle(piece) &&
           piece.angle !== "industry_humor"
-            ? chooseFeedImage(
-                preferred,
-                written,
-                piece.format,
-                cmoPieceSlides({
-                  ...piece,
-                  slides: written.slides ?? undefined,
-                }),
-              )
+            ? chooseFeedImage(preferred, written, piece.format, slideCount)
             : undefined;
         const lettered =
           styleReferenceId ||
@@ -2175,17 +2171,17 @@ export async function writeCmoMonthPieces(
           ...(plan.short ?? {}),
           ...(imageTreatment ? { imageTreatment } : {}),
           ...(pictureKind ? { pictureKind } : {}),
-          ...(written.slides?.length
-            ? { slides: written.slides.slice(0, 10) }
+          ...(slideCount && written.slides?.length
+            ? { slides: written.slides.slice(0, slideCount) }
             : {}),
           ...(styleReferenceId ? { styleReferenceId } : {}),
           ...(lettered && written.headline
             ? { headline: written.headline.slice(0, 60) }
             : {}),
-          ...(lettered && written.slideHeadlines?.length
+          ...(slideCount && lettered && written.slideHeadlines?.length
             ? {
                 slideHeadlines: written.slideHeadlines
-                  .slice(0, 10)
+                  .slice(0, slideCount)
                   .map((line) => line.slice(0, 60)),
               }
             : {}),

@@ -1013,6 +1013,8 @@ describe("writeCmoMonthPieces", () => {
         pieces: [
           written(post.id, {
             visual: "A printer weighs ink on a worn bench",
+            slides: ["First", "Second"],
+            slideHeadlines: ["First title", "Second title"],
             headline: "In the studio",
           }),
         ],
@@ -1026,6 +1028,10 @@ describe("writeCmoMonthPieces", () => {
     const save = tools.executeTool.mock.calls
       .map(([call]) => call)
       .find((call) => call.capability === "save_strategy");
+    expect(save?.input.strategy.calendar[0]).not.toHaveProperty("slides");
+    expect(save?.input.strategy.calendar[0]).not.toHaveProperty(
+      "slideHeadlines",
+    );
     expect(save?.input.strategy.calendar[0]).toMatchObject({
       id: post.id,
       imageTreatment: "photo",
