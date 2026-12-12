@@ -1,13 +1,22 @@
+import { createHash } from "node:crypto";
 import * as Sentry from "@sentry/node";
 import type { CmoSearchAd } from "@sokosumi/soko-bot";
 import { isProjectAdProvider } from "@/config/ads-providers";
 import { isFirstPartyAppUrl } from "@/config/cors-allow-origin";
-import type {
-  AdCampaign,
-  AdRange,
-  MetaCampaignObjective,
+import {
+  type AdCampaign,
+  type AdRange,
+  currencyFractionDigits,
 } from "@/lib/ads/campaigns";
 import type { AvailableAdAccount } from "@/lib/ads/composio-tools";
+import { verifyGoogleCurrency } from "@/lib/ads/google-ads";
+import { AD_MARKET_LANGUAGES, AD_MARKET_LOCATIONS } from "@/lib/ads/markets";
+import {
+  createPausedMetaAd,
+  launchMetaPackage,
+  metaAudience,
+  metaPackageSchema,
+} from "@/lib/ads/meta-ads";
 import prisma from "@/lib/db/prisma";
 import {
   CmoConflictError,
@@ -34,6 +43,7 @@ import {
   listProjectAdCampaigns,
   listProjectAdConnectionChoices,
   listProjectAdLanguages,
+  requireActiveAdAccount,
   searchProjectAdLocations,
   updateProjectAdCampaign,
 } from "@/services/project-ad-accounts.service";
@@ -41,6 +51,12 @@ import {
   isTestCopyProject,
   TEST_COPY_NOTHING_AT_ONCE,
 } from "@/services/project-test-copy";
+import { syncLockService } from "@/services/sync-lock.service";
+import { parseBrandBrain } from "./brand-brain.service";
+import { cmoCalendarMedia } from "./cmo-media.service";
+import { cmoSeoMarket } from "./cmo-seo-market";
+import { readMarketingPieceText } from "./marketing-strategy-files.service";
+import { getProjectAdMarketProfile } from "./project-ad-market.service";
 
 /**
  * Sokosumi Ads in CMO (the owner's Project ad accounts, ADR 0062): connect
@@ -54,7 +70,7 @@ import {
  * Cuso, for an owner or admin: only they connect or spend. A test copy has
  * no ad account and never spends (ADR 0073).
  */
-async function requireAdsOwner(target: CusoTarget): Promise<Cuso> {
+export async function requireAdsOwner(target: CusoTarget): Promise<Cuso> {
   const { userId } = target;
   const cuso = await requireCuso(target);
   if (await isTestCopyProject(cuso.projectId)) {
@@ -223,7 +239,7 @@ export async function listCmoAdCampaigns(
 }
 
 /** The approved plan's ad budget a day: what all running campaigns may spend. */
-async function dailyAdBudget(cuso: Cuso) {
+export async function dailyAdBudget(cuso: Cuso) {
   const approved = await approvedMarketingStrategy(cuso.projectId);
   const plan = parseMarketingPlan(approved?.plan);
   if (!approved || !plan) {
@@ -274,9 +290,7 @@ async function runningPerDay(
   leaveOut?: { accountId: string; campaignId: string },
 ): Promise<number> {
   const scope = scopeOf(cuso);
-  const accounts = (await listProjectAdAccounts(scope)).filter(
-    (account) => account.currency.toUpperCase() === currency,
-  );
+  const accounts = await listProjectAdAccounts(scope);
   let total = 0;
   for (const account of accounts) {
     const { campaigns } = await listProjectAdCampaigns({
@@ -284,12 +298,22 @@ async function runningPerDay(
       accountId: account.id,
       range: "LAST_7_DAYS",
     });
+    if (campaigns.length >= 1000 || campaigns.some((c) => c.status === "OTHER"))
+      throw new CmoConflictError("Could not verify all running campaigns.");
     for (const campaign of campaigns) {
       const left =
         leaveOut?.accountId === account.id &&
         leaveOut.campaignId === campaign.id;
       if (campaign.status === "ACTIVE" && !left) {
-        total += campaign.dailyBudget ?? 0;
+        if (account.currency.toUpperCase() !== currency)
+          throw new CmoConflictError(
+            "A running campaign bills in a different currency. Check the connected accounts.",
+          );
+        if (!campaign.dailyBudget || campaign.dailyBudget < 0)
+          throw new CmoConflictError(
+            "Check the daily budget of every running campaign before starting another ad.",
+          );
+        total += campaign.dailyBudget;
       }
     }
   }
@@ -302,7 +326,7 @@ async function runningPerDay(
  */
 export async function requireAdBudgetRoom(input: {
   cuso: Cuso;
-  account: { id: string; currency: string };
+  account: { id: string; currency: string; provider: string };
   campaignId?: string;
   dailyBudget: number;
 }): Promise<void> {
@@ -319,10 +343,25 @@ export async function requireAdBudgetRoom(input: {
       ? { accountId: input.account.id, campaignId: input.campaignId }
       : undefined,
   );
-  if (running + input.dailyBudget > budget.perDay + 0.005) {
+  if (
+    !(input.dailyBudget > 0) ||
+    Math.round(running * 1e6) + Math.ceil(input.dailyBudget * 1e6) >
+      Math.floor(budget.perDay * 1e6)
+  ) {
     throw new CmoConflictError(
       `That would spend ${money(running + input.dailyBudget, budget.currency)} a day, and your strategy allows ${money(budget.perDay, budget.currency)} (${money(budget.monthly, budget.currency)} a month). Pause another ad or raise the budget.`,
     );
+  }
+  if (input.account.provider === "google_ads") {
+    const active = await requireActiveAdAccount(
+      { ...scopeOf(input.cuso), accountId: input.account.id },
+      { provider: "google_ads", notFound: "Google Ads account not found" },
+    );
+    await verifyGoogleCurrency({
+      ...active.connected,
+      customerId: active.externalAccountId,
+      currency: budget.currency,
+    });
   }
 }
 
@@ -388,7 +427,7 @@ export function cmoMaxCpc(dailyBudget: number, cusoMaxCpc?: number): number {
  * plan's daily ad budget, then starts it. A piece launched before is started
  * again. Only an owner or admin launches.
  */
-export async function launchCmoSearchAd(
+async function launchSearch(
   input: CusoTarget & {
     entryId: string;
   },
@@ -403,7 +442,7 @@ export async function launchCmoSearchAd(
     throw new CmoNotFoundError("That ad is not written yet");
   }
   if (piece.adCampaign) {
-    await setCmoAdCampaignStatus({
+    await changeStatus({
       userId: input.userId,
       projectId: input.projectId,
       ...piece.adCampaign,
@@ -481,6 +520,236 @@ export async function launchCmoSearchAd(
 
 const META_AD_CHANNELS = new Set(["meta_ads", "meta", "ads"]);
 
+async function metaDraft(target: CusoTarget, entryId: string) {
+  const cuso = await requireAdsOwner(target);
+  const scope = scopeOf(cuso);
+  const budget = await dailyAdBudget(cuso);
+  const account = (await listProjectAdAccounts(scope)).find(
+    (a) => a.provider === "meta_ads",
+  );
+  if (!account) throw new CmoConflictError("Connect a Meta Ads account first");
+  if (account.currency.toUpperCase() !== budget.currency)
+    throw new CmoConflictError(
+      `Your strategy uses ${budget.currency}, but Meta bills in ${account.currency}.`,
+    );
+  const files = await listMarketingStrategyFiles(budget.approved);
+  const piece = files.get(entryId);
+  const entry = budget.plan.calendar.find(
+    (item) => item.id === entryId && item.status !== "skipped",
+  );
+  if (
+    !entry ||
+    !piece ||
+    !META_AD_CHANNELS.has(entry.channel.trim().toLowerCase())
+  )
+    throw new CmoNotFoundError("That Meta ad is not written yet");
+  const where = {
+    marketingStrategyId_entryId: {
+      marketingStrategyId: budget.approved.id,
+      entryId,
+    },
+  };
+  const active = await requireActiveAdAccount(
+    { ...scope, accountId: account.id },
+    { provider: "meta_ads", notFound: "Meta account not found" },
+  );
+  const provider = {
+    ...active.connected,
+    adAccountId: active.externalAccountId,
+    currency: budget.currency,
+  };
+  return { where, cuso, entry, piece, budget, account, provider };
+}
+
+function metaCopy(
+  text: string,
+  websiteUrl: string,
+  version: string,
+  entryId: string,
+) {
+  const fields = new Map<string, string>();
+  let key = "";
+  for (const line of text.replaceAll("**", "").split("\n")) {
+    const match =
+      /^\s*(?:[-*]\s*)?(primary text|headline|description|button|cta|destination(?: url)?|url|visual(?: brief)?):\s*(.*)$/i.exec(
+        line,
+      );
+    if (match) key = match[1].toLowerCase();
+    if (key)
+      fields.set(
+        key,
+        [fields.get(key), match ? match[2] : line]
+          .filter(Boolean)
+          .join("\n")
+          .trim(),
+      );
+  }
+  const headline = fields.get("headline");
+  const primary = fields.get("primary text");
+  if (!headline || !primary)
+    throw new CmoConflictError(
+      "Ask Cuso to label the headline and primary text in this ad.",
+    );
+  const button = (fields.get("button") || fields.get("cta") || "Learn more")
+    .toUpperCase()
+    .replaceAll(" ", "_");
+  if (
+    ![
+      "LEARN_MORE",
+      "SIGN_UP",
+      "BOOK_NOW",
+      "SHOP_NOW",
+      "GET_OFFER",
+      "CONTACT_US",
+      "DOWNLOAD",
+      "GET_QUOTE",
+    ].includes(button)
+  )
+    throw new CmoConflictError(
+      "Ask Cuso for a supported button such as Learn more or Sign up.",
+    );
+  const url = URL.parse(
+    fields.get("destination url") ||
+      fields.get("destination") ||
+      fields.get("url") ||
+      websiteUrl,
+  );
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.hostname.replace(/^www\./, "") !==
+      URL.parse(websiteUrl)?.hostname.replace(/^www\./, "")
+  )
+    throw new CmoConflictError(
+      "Use an HTTPS destination on your brand's website.",
+    );
+  url.searchParams.set("utm_source", "meta");
+  url.searchParams.set("utm_medium", "paid_social");
+  url.searchParams.set("utm_campaign", version);
+  url.searchParams.set("utm_content", entryId);
+  return {
+    headline,
+    primary,
+    description: fields.get("description") ?? "",
+    button,
+    url: url.href,
+  };
+}
+
+async function buildPreview(
+  draft: Awaited<ReturnType<typeof metaDraft>>,
+  userId: string,
+) {
+  const { provider, cuso, entry, piece, budget, account } = draft;
+  if (piece.media.length > 1)
+    throw new CmoConflictError(
+      "Use one image or video for this ad. Build carousels in Ads Manager.",
+    );
+  const [imageFileId] = piece.media;
+  if (!imageFileId)
+    throw new CmoConflictError(
+      "Add a picture or video to this ad in Calendar first.",
+    );
+  const [text, mediaList, market] = await Promise.all([
+    readMarketingPieceText(budget.approved, entry.id),
+    cmoCalendarMedia({
+      strategy: { ...budget.plan, calendar: [{ ...entry, imageFileId }] },
+      workspaceId: cuso.workspaceId,
+      userId,
+      organizationId: (await cmoPayer(cuso)).organizationId,
+    }),
+    getProjectAdMarketProfile(scopeOf(cuso)),
+  ]);
+  const media = mediaList[0];
+  if (!media)
+    throw new CmoConflictError(
+      "This picture or video is unavailable. Replace it in Calendar.",
+    );
+  const copy = metaCopy(
+    text ?? "",
+    cuso.websiteUrl,
+    budget.approved.id,
+    entry.id,
+  );
+  const audience = parseBrandBrain(cuso.brandBrain)?.audience.join(" ") ?? "";
+  const names = new Intl.DisplayNames(["en"], { type: "region" });
+  const countries = Object.keys(AD_MARKET_LOCATIONS).filter((code) =>
+    audience.toLowerCase().includes(names.of(code)?.toLowerCase() ?? code),
+  );
+  const fallback = market ?? (await cmoSeoMarket(cuso));
+  const country =
+    market?.countryCode ??
+    (countries.length === 1 ? countries[0] : fallback.countryCode);
+  const language =
+    market?.languageCode ??
+    AD_MARKET_LANGUAGES.find(
+      (code) =>
+        new Intl.DisplayNames(["en"], { type: "language" }).of(code) ===
+        budget.plan.contentLanguage,
+    ) ??
+    fallback.languageCode;
+  const targeting = await metaAudience(provider, language);
+  const scale = 10 ** currencyFractionDigits(budget.currency);
+  const preview = {
+    ...copy,
+    ...targeting,
+    media: { kind: media.kind, url: media.url },
+    country,
+    language,
+    account: provider.adAccountId,
+    entryId: entry.id,
+    name: entry.title.slice(0, 190) + " (CMO)",
+    maxDaily: Math.floor(budget.perDay * scale) / scale,
+    currency: budget.currency,
+  };
+  return {
+    ...preview,
+    revision: createHash("sha256")
+      .update(JSON.stringify([account.id, preview]))
+      .digest("hex"),
+  };
+}
+
+export async function previewCmoMetaAd(target: CusoTarget, entryId: string) {
+  const draft = await metaDraft(target, entryId);
+  const linked = draft.piece.adCampaign;
+  if (!linked)
+    return {
+      preview: await buildPreview(draft, target.userId),
+      campaign: null,
+    };
+  const saved = await prisma.marketingStrategyFile.findUnique({
+    where: draft.where,
+    select: { metaPackage: true },
+  });
+  const pack = metaPackageSchema.safeParse(saved?.metaPackage).data;
+  if (
+    !pack ||
+    pack.campaignId !== linked.campaignId ||
+    linked.accountId !== draft.account.id
+  )
+    throw new CmoConflictError(
+      "Open this earlier campaign in Meta Ads Manager.",
+    );
+  const { campaigns } = await listProjectAdCampaigns({
+    ...scopeOf(draft.cuso),
+    accountId: linked.accountId,
+    range: "LAST_7_DAYS",
+  });
+  const campaign = campaigns.find((c) => c.id === linked.campaignId);
+  return {
+    preview: pack.preview,
+    campaign: {
+      ...linked,
+      pageId: pack.pageId,
+      dailyBudget: pack.dailyBudget,
+      status: campaign?.status ?? "OTHER",
+    },
+  };
+}
+
 /**
  * Creates a PAUSED Meta Ads campaign shell in the Project's connected Meta Ads
  * account. Meta's campaign-creation endpoint creates only the campaign shell
@@ -488,106 +757,65 @@ const META_AD_CHANNELS = new Set(["meta_ads", "meta", "ads"]);
  * and never consumes running daily Google Ads budget room while paused.
  * When linked to a `meta_ads` calendar `entryId`, persists `{ adAccountId, adCampaignId }`
  * on the piece's `MarketingStrategyFile`.
+ * The shell is one intermediate step. Only a complete paused package is linked.
  */
-export async function createCmoMetaCampaign(
+async function createMeta(
   input: CusoTarget & {
-    name?: string;
-    objective: MetaCampaignObjective;
+    entryId: string;
     dailyBudget: number;
-    entryId?: string;
+    pageId: string;
+    revision: string;
   },
-): Promise<{ accountId: string; campaignId: string }> {
-  const cuso = await requireAdsOwner(input);
-  const scope = scopeOf(cuso);
-  const budget = await dailyAdBudget(cuso);
-  const account = (await listProjectAdAccounts(scope)).find(
-    (candidate) => candidate.provider === "meta_ads",
+) {
+  const draft = await metaDraft(input, input.entryId);
+  if (!(input.dailyBudget > 0 && input.dailyBudget <= draft.budget.perDay))
+    throw new CmoConflictError("That exceeds your strategy's daily budget.");
+  if (draft.piece.adCampaign)
+    throw new CmoConflictError("A Meta campaign already exists for this ad.");
+  const preview = await buildPreview(draft, input.userId);
+  if (input.revision !== preview.revision)
+    throw new CmoConflictError(
+      "This ad changed. Review it again before creating it.",
+    );
+  const pack = await createPausedMetaAd(
+    draft.provider,
+    preview,
+    input.pageId,
+    input.dailyBudget,
   );
-  if (!account) {
-    throw new CmoConflictError("Connect a Meta Ads account first");
-  }
-  if (account.currency.toUpperCase() !== budget.currency) {
+  const accountId = draft.account.id;
+  const { campaignId } = pack;
+  try {
+    await prisma.marketingStrategyFile.update({
+      where: { ...draft.where, adCampaignId: null },
+      data: {
+        adAccountId: accountId,
+        adCampaignId: campaignId,
+        metaPackage: pack,
+      },
+    });
+  } catch (error) {
+    Sentry.captureException(error, {
+      tags: { context: "cmo_meta_campaign_link" },
+      extra: {
+        projectId: input.projectId,
+        entryId: input.entryId,
+        accountId,
+        campaignId,
+      },
+    });
     throw new CmoConflictError(
-      `Your strategy's ad budget is in ${budget.currency}, but this Meta Ads account bills in ${account.currency}. Ask Cuso to set the budget in ${account.currency}.`,
+      `Campaign ${campaignId} is paused in Meta. Check Ads Manager before retrying.`,
     );
   }
-  const dailyBudget = roundBudget(input.dailyBudget);
-  if (dailyBudget <= 0) {
-    throw new CmoConflictError("Daily budget must be greater than zero");
-  }
-  if (dailyBudget > budget.perDay + 0.005) {
-    throw new CmoConflictError(
-      `Daily budget ${money(dailyBudget, budget.currency)} exceeds your strategy's ${money(budget.perDay, budget.currency)} a day (${money(budget.monthly, budget.currency)} a month).`,
-    );
-  }
-  let entryTitle: string | null = null;
-  if (input.entryId) {
-    const files = await listMarketingStrategyFiles(budget.approved);
-    const piece = files.get(input.entryId);
-    const entry = budget.plan.calendar.find(
-      (item) => item.id === input.entryId,
-    );
-    if (
-      !piece ||
-      !entry ||
-      !META_AD_CHANNELS.has(entry.channel.trim().toLowerCase())
-    ) {
-      throw new CmoNotFoundError("That Meta ad is not written yet");
-    }
-    if (piece.adCampaign) {
-      throw new CmoConflictError(
-        "A Meta Ads campaign already exists for this piece",
-      );
-    }
-    entryTitle = entry.title;
-  }
-  const name = (
-    input.name?.trim() || (entryTitle ? `${entryTitle} (CMO)` : "")
-  ).slice(0, 200);
-  if (!name) {
-    throw new CmoConflictError("Name the Meta Ads campaign first");
-  }
-  const { id: campaignId } = await createProjectAdCampaign({
-    ...scope,
-    accountId: account.id,
-    userId: input.userId,
-    organizationId: (await cmoPayer(cuso)).organizationId,
-    name,
-    dailyBudget,
-    objective: input.objective,
-  });
-  if (input.entryId) {
-    try {
-      await prisma.marketingStrategyFile.update({
-        where: {
-          marketingStrategyId_entryId: {
-            marketingStrategyId: budget.approved.id,
-            entryId: input.entryId,
-          },
-        },
-        data: { adAccountId: account.id, adCampaignId: campaignId },
-      });
-    } catch (error) {
-      Sentry.captureException(error, {
-        tags: { context: "cmo_meta_campaign_link" },
-        extra: {
-          projectId: cuso.projectId,
-          entryId: input.entryId,
-          accountId: account.id,
-          campaignId,
-        },
-      });
-      throw error;
-    }
-  }
-  return { accountId: account.id, campaignId };
+  return { accountId, campaignId };
 }
 
 /**
  * Pauses or starts a campaign in the Project's ad account. Starting one is
  * held to the plan's daily ad budget.
  */
-export async function setCmoAdCampaignStatus(
+async function changeStatus(
   input: CusoTarget & {
     accountId: string;
     campaignId: string;
@@ -614,6 +842,40 @@ export async function setCmoAdCampaignStatus(
       campaignId: campaign.id,
       dailyBudget: campaign.dailyBudget ?? 0,
     });
+    if (account.provider === "meta_ads") {
+      const budget = await dailyAdBudget(cuso);
+      const file = await prisma.marketingStrategyFile.findFirst({
+        where: {
+          marketingStrategyId: budget.approved.id,
+          adAccountId: account.id,
+          adCampaignId: campaign.id,
+        },
+        select: { metaPackage: true },
+      });
+      const pack = metaPackageSchema.safeParse(file?.metaPackage).data;
+      if (
+        !pack ||
+        pack.campaignId !== campaign.id ||
+        pack.dailyBudget !== campaign.dailyBudget ||
+        pack.preview.currency !== budget.currency
+      )
+        throw new CmoConflictError(
+          "Review this campaign in Meta Ads Manager before launching.",
+        );
+      const active = await requireActiveAdAccount(
+        { ...scope, accountId: account.id },
+        { provider: "meta_ads", notFound: "Meta account not found" },
+      );
+      await launchMetaPackage(
+        {
+          ...active.connected,
+          adAccountId: active.externalAccountId,
+          currency: budget.currency,
+        },
+        pack,
+      );
+      return;
+    }
   }
   await updateProjectAdCampaign({
     ...scope,
@@ -621,4 +883,36 @@ export async function setCmoAdCampaignStatus(
     campaignId: input.campaignId,
     status: input.status,
   });
+}
+
+export async function withAdLock<T>(
+  projectId: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  const lock = await syncLockService
+    .acquireLock(`cmo-ads:${projectId}`)
+    .catch((error) => {
+      if (error instanceof Error && error.message === "LOCK_IS_LOCKED")
+        throw new CmoConflictError(
+          "Another ad change is in progress. Try again shortly.",
+        );
+      throw error;
+    });
+  try {
+    return await run();
+  } finally {
+    await syncLockService.releaseLock(lock.key, lock.ownerToken);
+  }
+}
+
+export function launchCmoSearchAd(input: Parameters<typeof launchSearch>[0]) {
+  return withAdLock(input.projectId, () => launchSearch(input));
+}
+export function createCmoMetaCampaign(input: Parameters<typeof createMeta>[0]) {
+  return withAdLock(input.projectId, () => createMeta(input));
+}
+export function setCmoAdCampaignStatus(
+  input: Parameters<typeof changeStatus>[0],
+) {
+  return withAdLock(input.projectId, () => changeStatus(input));
 }

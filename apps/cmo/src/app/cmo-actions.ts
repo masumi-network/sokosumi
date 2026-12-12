@@ -41,6 +41,8 @@ import {
   createCmoMetaCampaignForProject,
   createCmoNewsletterIssueForProject,
   createCmoStrategyShareForProject,
+  type DecideCmoAdChangeData,
+  decideCmoAdChange,
   declineCmoDraftForProject,
   disconnectCmoSocialConnectionForProject,
   discoverCmoTrendWatchlistForProject,
@@ -75,6 +77,7 @@ import {
   launchCmoSearchAdForProject,
   listCmoAdCampaignsForProject,
   listCmoAdChoicesForProject,
+  listCmoAdReviews,
   listCmoCusos,
   listCmoPlans,
   listCmoTrendBreakoutsForProject,
@@ -87,6 +90,7 @@ import {
   pauseCmoCalendarEntryForProject,
   postChatsRoomsByIdMessages,
   postComposioCallbackComplete,
+  previewCmoMetaAd,
   putCmoNewsletterForProject,
   putCmoNewsletterSendingDomainForProject,
   readCmoTikTokCreatorForDraft,
@@ -1598,7 +1602,42 @@ export async function launchAd(
   return { overview: await withSkipped(data.data), error: null };
 }
 
-/** Creates a paused Meta Ads campaign shell; a refusal comes back as text. */
+export async function loadAdReviews(projectId: string) {
+  const { data } = await listCmoAdReviews({
+    ...(await requireCore()),
+    path: { projectId },
+  });
+  return data?.data.reviews ?? null;
+}
+export async function decideAdChange(
+  projectId: string,
+  body: DecideCmoAdChangeData["body"],
+) {
+  const { data, error } = await decideCmoAdChange({
+    ...(await requireCore()),
+    path: { projectId },
+    body,
+  });
+  return {
+    reviews: data?.data.reviews ?? null,
+    error: data ? null : errorText(error, "Could not save that decision."),
+  };
+}
+export async function loadMetaPreview(projectId: string, entryId: string) {
+  const { data, error } = await previewCmoMetaAd({
+    ...(await requireCore()),
+    path: { projectId },
+    query: { entryId },
+  });
+  return {
+    data: data?.data ?? null,
+    error: data
+      ? null
+      : errorText(error, "Could not load the ad. Check your Page and media."),
+  };
+}
+
+/** Creates a paused Meta campaign with its ad set, creative and ad. Core returns refusals as text. */
 export async function createMetaCampaign(
   projectId: string,
   input: CreateCmoMetaCampaignForProjectData["body"],

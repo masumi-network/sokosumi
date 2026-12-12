@@ -331,6 +331,56 @@ describe("buildCmoBeatPacket", () => {
     expect(packet.length).toBeLessThan(5_000);
   });
 
+  it("includes Search recommendations in the paid weekly review only", async () => {
+    const { buildCmoBeatPacket } = await import("./cmo-context.service");
+    const billing = await import("./cmo-billing.service");
+    const tuning = await import("./cmo-ad-tuning.service");
+    const paid = vi.spyOn(billing, "isCmoSubscribed").mockResolvedValue(true);
+    const review = vi
+      .spyOn(tuning, "weeklySearchPacket")
+      .mockResolvedValue("Exclude the exact search trial jobs");
+    try {
+      cusoFind.mockResolvedValue({
+        userId: "user-1",
+        workspaceId: "ws-1",
+        projectId: "project-1",
+        businessName: "Acme",
+        websiteUrl: "https://acme.io",
+        goals: "More leads",
+        brandBrain: { summary: "Acme" },
+        updates: [],
+      });
+      seedStrategy(
+        {
+          ...strategy,
+          ads: {
+            monthly: 300,
+            currency: "EUR",
+            expect: "Orders",
+            without: "Organic",
+          },
+        },
+        { approvedAt: new Date("2026-10-02T08:00:00Z") },
+      );
+      connectionFindMany.mockResolvedValue([]);
+      postFindMany.mockResolvedValue([]);
+      const now = new Date("2026-10-12T08:00:00Z");
+      await buildCmoBeatPacket("bot-1", now, "cmo-daily-run");
+      const { packet } = await buildCmoBeatPacket(
+        "bot-1",
+        now,
+        "cmo-weekly-review",
+      );
+      expect(packet).toContain("Exclude the exact search trial jobs");
+      paid.mockResolvedValue(false);
+      await buildCmoBeatPacket("bot-1", now, "cmo-weekly-review");
+      expect(review).toHaveBeenCalledTimes(1);
+    } finally {
+      paid.mockRestore();
+      review.mockRestore();
+    }
+  });
+
   it("dates the weekly review and lists only what went out last week", async () => {
     // entry.fyi, 23 November: the review read December's drafts as last week.
     const { buildCmoBeatPacket } = await import("./cmo-context.service");

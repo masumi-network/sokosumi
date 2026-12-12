@@ -2519,3 +2519,351 @@ export async function editGoogleCampaign(
     },
   );
 }
+
+const performanceSchema = z.object({
+  clicks: z.number(),
+  impressions: z.number(),
+  spend: z.number(),
+  conversions: z.number(),
+  costPerConversion: z.number().nullable(),
+});
+const searchFindingSchema = performanceSchema.extend({
+  text: z.string(),
+  criterion: z.string().nullable(),
+});
+export const searchReviewSchema = performanceSchema.extend({
+  campaignId: z.string(),
+  name: z.string(),
+  currency: z.string(),
+  dailyBudget: z.number().positive(),
+  qualifiedLeads: z.number(),
+  costPerQualifiedLead: z.number().nullable(),
+  terms: z.array(searchFindingSchema),
+  keywords: z.array(searchFindingSchema),
+  proposals: z.array(
+    searchFindingSchema.extend({
+      action: z.enum(["exclude", "pause", "lower"]),
+      fromMicros: z.number().int().nullable(),
+      toMicros: z.number().int().nullable(),
+    }),
+  ),
+});
+export type SearchReview = z.infer<typeof searchReviewSchema>;
+type Proposal = SearchReview["proposals"][number];
+
+function performance(row: z.infer<typeof metricRowSchema>["metrics"]) {
+  const spend = (row.costMicros ?? 0) / MICROS;
+  const conversions = row.conversions ?? 0;
+  return {
+    clicks: row.clicks ?? 0,
+    impressions: row.impressions ?? 0,
+    spend,
+    conversions,
+    costPerConversion: conversions > 0 ? spend / conversions : null,
+  };
+}
+
+const liveSearchSchema = campaignRowSchema.extend({
+  customer: z.object({ currencyCode: z.string() }),
+  campaign: campaignRowSchema.shape.campaign.extend({
+    targetSpend: z
+      .object({
+        cpcBidCeilingMicros: z.coerce.number().int().positive().optional(),
+      })
+      .nullish(),
+  }),
+  metrics: metricRowSchema.shape.metrics,
+});
+
+interface SearchInput extends AdsConnectedAccount {
+  campaignId: string;
+  customerId: string;
+  currency: string;
+}
+
+export async function verifyGoogleCurrency(
+  input: Omit<SearchInput, "campaignId">,
+): Promise<void> {
+  const { customerId, currency, ...connected } = input;
+  await withAdsToolSession(
+    {
+      ...connected,
+      toolkit: PROJECT_AD_PROVIDERS.google_ads,
+      toolSlugs: [SEARCH_STREAM_GAQL],
+    },
+    async (execute) => {
+      const [row] = parseToolRows(
+        requireToolRows(
+          await execute(SEARCH_STREAM_GAQL, {
+            customer_id: customerId,
+            query: CUSTOMER_QUERY,
+          }),
+          "results",
+          "verify Google billing currency",
+        ),
+        customerRowSchema,
+        "verify Google billing currency",
+      );
+      if (
+        row?.customer.id !== customerId ||
+        row.customer.manager ||
+        row.customer.currencyCode !== currency
+      )
+        throw conflict(
+          "Check the connected Google Ads account and billing currency before launching.",
+        );
+    },
+  );
+}
+
+async function inspectSearch(
+  execute: ExecuteAdsTool,
+  input: SearchInput,
+): Promise<SearchReview> {
+  const { customerId, campaignId, currency } = input;
+  requireCampaignId(campaignId);
+  const metrics =
+    "metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions";
+  const where = `WHERE campaign.id = ${campaignId} AND campaign.status = 'ENABLED' AND campaign.advertising_channel_type = 'SEARCH' AND segments.date DURING LAST_7_DAYS`;
+  async function rows(query: string) {
+    return requireToolRows(
+      await execute(SEARCH_STREAM_GAQL, { customer_id: customerId, query }),
+      "results",
+      "review Google Search",
+    );
+  }
+  const [live] = parseToolRows(
+    await rows(
+      `SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, customer.currency_code, campaign_budget.amount_micros, campaign.target_spend.cpc_bid_ceiling_micros, ${metrics} FROM campaign ${where}`,
+    ),
+    liveSearchSchema,
+    "review Google campaign",
+  );
+  const amount = live?.campaignBudget?.amountMicros;
+  if (
+    !live ||
+    live.campaign.id !== campaignId ||
+    live.campaign.status !== "ENABLED" ||
+    live.campaign.advertisingChannelType !== "SEARCH" ||
+    !amount ||
+    amount <= 0 ||
+    live.customer.currencyCode !== currency
+  ) {
+    throw conflict(
+      "Check the running Search campaign, its currency and daily budget in Google Ads.",
+    );
+  }
+  const [termRows, keywordRows, leadRows] = await Promise.all([
+    rows(
+      `SELECT search_term_view.search_term, search_term_view.status, ${metrics} FROM search_term_view ${where} ORDER BY metrics.cost_micros DESC LIMIT 200`,
+    ),
+    rows(
+      `SELECT ad_group_criterion.resource_name, ad_group_criterion.keyword.text, ${metrics} FROM keyword_view ${where} AND ad_group.status = 'ENABLED' AND ad_group_criterion.status = 'ENABLED' AND ad_group_criterion.negative = FALSE ORDER BY metrics.cost_micros DESC LIMIT 200`,
+    ),
+    rows(
+      `SELECT segments.conversion_action_category, metrics.conversions FROM campaign ${where} AND segments.conversion_action_category = 'QUALIFIED_LEAD'`,
+    ),
+  ]);
+  const qualifiedLeads = parseToolRows(
+    leadRows,
+    z.object({ metrics: z.object({ conversions: z.coerce.number() }) }),
+    "count qualified leads",
+  ).reduce((sum, row) => sum + row.metrics.conversions, 0);
+  const totals = performance(live.metrics);
+  const dailyBudget = amount / MICROS;
+  const searches = parseToolRows(
+    termRows,
+    z.object({
+      searchTermView: z.object({ searchTerm: z.string(), status: z.string() }),
+      metrics: metricRowSchema.shape.metrics,
+    }),
+    "read search terms",
+  );
+  const protectedTerms = new Set(
+    searches
+      .filter(
+        (row) =>
+          row.searchTermView.status !== "NONE" ||
+          (row.metrics.conversions ?? 0) > 0,
+      )
+      .map((row) => row.searchTermView.searchTerm.toLowerCase()),
+  );
+  const terms = searches
+    .filter((row) => row.searchTermView.status === "NONE")
+    .map((row) => ({
+      ...performance(row.metrics),
+      text: row.searchTermView.searchTerm,
+      criterion: null,
+    }));
+  const keywords = parseToolRows(
+    keywordRows,
+    z.object({
+      adGroupCriterion: z.object({
+        resourceName: z.string(),
+        keyword: z.object({ text: z.string() }),
+      }),
+      metrics: metricRowSchema.shape.metrics,
+    }),
+    "read keywords",
+  ).map((row) => ({
+    ...performance(row.metrics),
+    text: row.adGroupCriterion.keyword.text,
+    criterion: row.adGroupCriterion.resourceName,
+  }));
+  const proposals: Proposal[] = [];
+  const seen = new Set<string>();
+  for (const term of terms) {
+    const key = term.text.toLowerCase();
+    if (
+      protectedTerms.has(key) ||
+      seen.has(key) ||
+      term.conversions !== 0 ||
+      term.spend <= 0 ||
+      term.text.length > 80 ||
+      term.text.split(/\s+/).length > 10
+    )
+      continue;
+    if (
+      term.clicks >= 5 ||
+      term.spend >= dailyBudget ||
+      /\b(jobs?|careers?|salary|torrent|crack|internships?)\b/i.test(term.text)
+    ) {
+      proposals.push({
+        ...term,
+        action: "exclude",
+        fromMicros: null,
+        toMicros: null,
+      });
+      seen.add(key);
+    }
+    if (proposals.length >= 5) break;
+  }
+  for (const keyword of keywords
+    .filter(
+      (k) => k.conversions === 0 && k.clicks >= 10 && k.spend >= dailyBudget,
+    )
+    .slice(0, 3)) {
+    if (keywords.length > 1)
+      proposals.push({
+        ...keyword,
+        action: "pause",
+        fromMicros: null,
+        toMicros: null,
+      });
+  }
+  const fromMicros = live.campaign.targetSpend?.cpcBidCeilingMicros;
+  if (
+    fromMicros &&
+    fromMicros >= 100_000 &&
+    totals.conversions === 0 &&
+    totals.clicks >= 10 &&
+    totals.spend >= dailyBudget
+  ) {
+    proposals.push({
+      ...totals,
+      text: live.campaign.name,
+      criterion: null,
+      action: "lower",
+      fromMicros,
+      toMicros: Math.ceil((fromMicros * 0.9) / 10000) * 10000,
+    });
+  }
+  return {
+    ...totals,
+    campaignId,
+    name: live.campaign.name,
+    currency,
+    dailyBudget,
+    qualifiedLeads,
+    costPerQualifiedLead:
+      qualifiedLeads > 0 ? totals.spend / qualifiedLeads : null,
+    terms: terms.slice(0, 20),
+    keywords: keywords.slice(0, 20),
+    proposals,
+  };
+}
+
+export async function reviewGoogleSearch(
+  input: SearchInput,
+): Promise<SearchReview> {
+  return withAdsToolSession(
+    {
+      ...input,
+      toolkit: PROJECT_AD_PROVIDERS.google_ads,
+      toolSlugs: [SEARCH_STREAM_GAQL],
+    },
+    (execute) => inspectSearch(execute, input),
+  );
+}
+
+export async function applyGoogleSearchProposal(
+  input: SearchInput & { dailyBudget: number; proposal: Proposal },
+): Promise<void> {
+  const { customerId, campaignId, proposal } = input;
+  await withAdsToolSession(
+    {
+      ...input,
+      toolkit: PROJECT_AD_PROVIDERS.google_ads,
+      toolSlugs: [SEARCH_STREAM_GAQL, BATCH_MUTATE],
+    },
+    async (execute) => {
+      const current = await inspectSearch(execute, input);
+      const match = current.proposals.find(
+        (p) =>
+          p.action === proposal.action &&
+          p.criterion === proposal.criterion &&
+          p.text === proposal.text &&
+          p.fromMicros === proposal.fromMicros &&
+          p.toMicros === proposal.toMicros,
+      );
+      if (!match || current.dailyBudget !== input.dailyBudget)
+        throw conflict("Google Ads changed. Wait for the next review.");
+      const campaign = campaignResourceName(customerId, campaignId);
+      let operation: Operation;
+      if (match.action === "exclude") {
+        operation = {
+          campaign_criterion_operation: {
+            create: {
+              campaign,
+              negative: true,
+              keyword: { text: match.text, match_type: "EXACT" },
+            },
+          },
+        };
+      } else if (
+        match.action === "pause" &&
+        match.criterion?.startsWith(`customers/${customerId}/adGroupCriteria/`)
+      ) {
+        operation = {
+          ad_group_criterion_operation: fieldUpdate(match.criterion, [
+            { path: "status", value: "PAUSED" },
+          ]),
+        };
+      } else if (
+        match.action === "lower" &&
+        match.toMicros &&
+        match.fromMicros &&
+        match.toMicros < match.fromMicros &&
+        match.toMicros >= match.fromMicros * 0.9
+      ) {
+        operation = {
+          campaign_operation: fieldUpdate(campaign, [
+            {
+              path: "target_spend.cpc_bid_ceiling_micros",
+              value: match.toMicros,
+            },
+          ]),
+        };
+      } else throw conflict("That change is no longer available.");
+      requireMutated(
+        await executeWrite(execute, BATCH_MUTATE, {
+          customer_id: customerId,
+          partial_failure: false,
+          mutate_operations: [operation],
+        }),
+        "mutate_operation_responses",
+        "tune Search campaign",
+      );
+    },
+  );
+}

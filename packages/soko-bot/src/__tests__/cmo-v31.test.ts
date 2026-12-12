@@ -71,7 +71,7 @@ describe("cmo-v31", () => {
     expect(promptA).toContain("cmo-meta-ads");
 
     expect(getSokoBotSkillForVersion("cmo-meta-ads", cmoV31).content).toContain(
-      "paused campaign shell in Meta",
+      "paused Meta ad",
     );
     expect(
       getSokoBotSkillForVersion("cmo-trend-watchlist", cmoV31).content,

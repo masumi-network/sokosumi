@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { cmoOverview } from "../test-fixtures/cmo";
-import { AdsPanel, MetaAdControl } from "./ads";
+import { AdsPanel, MetaAdControl, WeeklySearch } from "./ads";
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -32,7 +32,25 @@ async function mount(node: React.ReactNode) {
   return container;
 }
 
-it("lets an owner create a paused Meta campaign shell from a meta_ads calendar entry", async () => {
+const preview = {
+  entryId: "meta-entry-1",
+  headline: "Autumn",
+  primary: "New collection",
+  description: "Boots",
+  button: "SHOP_NOW",
+  url: "https://shop.de/?utm_content=1",
+  name: "Autumn",
+  revision: "abc",
+  country: "DE",
+  language: "de",
+  pages: [{ id: "42", name: "Shop" }],
+  media: { kind: "image" as const, url: "https://shop.de/1.png" },
+  currency: "EUR",
+  maxDaily: 20,
+  account: "act_1",
+  locales: [5],
+};
+it("lets an owner create a paused Meta ad from a meta_ads calendar entry", async () => {
   const base = cmoOverview({
     viewerCanApprove: true,
     adProviders: ["meta_ads"],
@@ -65,23 +83,22 @@ it("lets an owner create a paused Meta campaign shell from a meta_ads calendar e
         status: "draft",
       }}
       overview={overview}
-      actions={{ createMetaCampaign }}
+      actions={{
+        createMetaCampaign,
+        setAdCampaignStatus: vi.fn(),
+        loadMetaPreview: async () => ({
+          data: { preview, campaign: null },
+          error: null,
+        }),
+      }}
       onChange={onChange}
     />,
   );
 
-  expect(host.textContent).toContain("Create paused campaign in Meta");
-  expect(host.textContent).toContain(
-    "Finish targeting and creative in Meta Ads Manager",
-  );
-
-  const select = host.querySelector<HTMLSelectElement>("select");
-  if (!select) throw new Error("Objective select not found");
-  await act(async () => {
-    select.value = "OUTCOME_LEADS";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-
+  expect(host.textContent).toContain("Create paused Meta ad");
+  expect(host.textContent).toContain("Germany");
+  expect(host.textContent).toContain("New collection");
+  expect(host.querySelector("img")?.src).toBe(preview.media.url);
   const form = host.querySelector("form");
   await act(async () => {
     form?.dispatchEvent(
@@ -91,7 +108,8 @@ it("lets an owner create a paused Meta campaign shell from a meta_ads calendar e
 
   expect(createMetaCampaign).toHaveBeenCalledWith({
     entryId: "meta-entry-1",
-    objective: "OUTCOME_LEADS",
+    pageId: "42",
+    revision: "abc",
     dailyBudget: 10,
   });
   expect(onChange).toHaveBeenCalledWith(overview);
@@ -164,61 +182,116 @@ it("hides Start for paused Meta campaigns in AdsPanel while keeping Pause for ac
   expect(labels).not.toContain("Start");
 });
 
-it("offers paused Meta campaign creation inside AdsPanel when Meta Ads is connected", async () => {
+it("launches only on a separate owner click", async () => {
   const overview = cmoOverview({
     viewerCanApprove: true,
     adProviders: ["meta_ads"],
   });
-  const createMetaCampaign = vi.fn(async () => ({ overview, error: null }));
-  const loadAdCampaigns = vi.fn(async () => []);
-
+  const status = vi.fn(async () => ({ overview, error: null }));
   const host = await mount(
-    <AdsPanel
+    <MetaAdControl
+      entry={{
+        id: "m1",
+        date: "2026-11-10",
+        channel: "meta_ads",
+        title: "Ad",
+        format: "ad",
+        status: "draft",
+      }}
       overview={overview}
       actions={{
-        loadAdCampaigns,
-        setAdCampaignStatus: vi.fn(async () => ({ overview, error: null })),
-        createMetaCampaign,
+        setAdCampaignStatus: status,
+        loadMetaPreview: async () => ({
+          data: {
+            preview,
+            campaign: {
+              accountId: "a",
+              campaignId: "99",
+              status: "PAUSED",
+              dailyBudget: 5,
+              pageId: "42",
+            },
+          },
+          error: null,
+        }),
       }}
       onChange={vi.fn()}
-      openView={vi.fn()}
     />,
   );
-
-  const openBtn = [...host.querySelectorAll("button")].find(
-    (btn) => btn.textContent?.trim() === "Create paused campaign in Meta",
-  );
-  expect(openBtn).toBeTruthy();
-
-  await act(async () => {
-    openBtn?.click();
-  });
-
-  const nameInput = host.querySelector<HTMLInputElement>("#ads-meta-name");
-  if (!nameInput) throw new Error("Name input not found");
-  const setter = Object.getOwnPropertyDescriptor(
-    HTMLInputElement.prototype,
-    "value",
-  )?.set;
-  await act(async () => {
-    setter?.call(nameInput, "Q4 Retargeting");
-    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-
-  const form = nameInput.closest("form");
-  await act(async () => {
-    form?.dispatchEvent(
-      new Event("submit", { bubbles: true, cancelable: true }),
-    );
-  });
-
-  expect(createMetaCampaign).toHaveBeenCalledWith({
-    name: "Q4 Retargeting",
-    objective: "OUTCOME_TRAFFIC",
-    dailyBudget: 10,
+  expect(status).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("Launch / Resume");
+  await act(async () => host.querySelector("button")?.click());
+  expect(status).toHaveBeenCalledWith({
+    accountId: "a",
+    campaignId: "99",
+    status: "ACTIVE",
   });
 });
-
+it.each(["Apply", "Dismiss"])(
+  "shows a waiting Search change on Today and sends %s by index",
+  async (label) => {
+    const overview = cmoOverview({
+      viewerCanApprove: true,
+      adProviders: ["google_ads"],
+    });
+    const decide = vi.fn(async () => ({ reviews: [], error: null }));
+    const metrics = {
+      spend: 9,
+      clicks: 8,
+      conversions: 0,
+      impressions: 20,
+      costPerConversion: null,
+    };
+    const host = await mount(
+      <WeeklySearch
+        overview={overview}
+        pendingOnly
+        actions={{
+          decideAdChange: decide,
+          loadAdReviews: async () => [
+            {
+              ...metrics,
+              id: "review",
+              campaignId: "42",
+              accountId: "a",
+              name: "Shoes",
+              currency: "EUR",
+              dailyBudget: 10,
+              reviewedAt: "2026-11-20",
+              qualifiedLeads: 0,
+              costPerQualifiedLead: null,
+              terms: [],
+              keywords: [],
+              decisions: [],
+              proposals: [
+                {
+                  ...metrics,
+                  text: "jobs",
+                  criterion: null,
+                  action: "exclude",
+                  fromMicros: null,
+                  toMicros: null,
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+    expect(host.textContent).toContain("jobs");
+    await act(async () =>
+      [...host.querySelectorAll("button")]
+        .find((b) => b.textContent === label)
+        ?.click(),
+    );
+    expect(decide).toHaveBeenCalledWith({
+      reviewId: "review",
+      index: 0,
+      decision: label.toLowerCase(),
+    });
+    expect(host.textContent).toBe("");
+  },
+);
 it("skips loading ad campaigns when disconnected and recovers to empty when loading rejects", async () => {
   const disconnected = cmoOverview({ adProviders: [] });
   const connected = cmoOverview({ adProviders: ["google_ads"] });

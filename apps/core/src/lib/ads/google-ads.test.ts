@@ -37,6 +37,7 @@ vi.mock("@/clients/social-post-providers/tools", async (importOriginal) => ({
 }));
 
 import {
+  applyGoogleSearchProposal,
   createGoogleCampaign,
   deleteGoogleCampaign,
   editGoogleCampaign,
@@ -44,6 +45,7 @@ import {
   listGoogleAdAccounts,
   listGoogleCampaigns,
   listGoogleLanguages,
+  reviewGoogleSearch,
   searchGoogleLocations,
   updateGoogleCampaign,
 } from "./google-ads";
@@ -3546,5 +3548,164 @@ describe("editGoogleCampaign", () => {
       ).rejects.toMatchObject({ status: 422 });
       expect(batches()).toEqual([]);
     });
+  });
+});
+
+describe("weekly Search review", () => {
+  const account = {
+    ...input,
+    customerId: "111",
+    campaignId: "123",
+    currency: "EUR",
+  };
+  const metrics = {
+    costMicros: "12000000",
+    clicks: "12",
+    impressions: "100",
+    conversions: 0,
+  };
+  const campaign = {
+    campaign: {
+      id: "123",
+      status: "ENABLED",
+      advertisingChannelType: "SEARCH",
+      name: "Trial",
+      targetSpend: { cpcBidCeilingMicros: "1500000" },
+    },
+    customer: { currencyCode: "EUR" },
+    campaignBudget: { amountMicros: "10000000" },
+    metrics,
+  };
+  const criterion = "customers/111/adGroupCriteria/1~2";
+  function mockReport(qualifiedLeads = 0) {
+    executeToolMock
+      .mockResolvedValueOnce({ results: [campaign] })
+      .mockResolvedValueOnce({
+        results: [
+          {
+            searchTermView: { searchTerm: "trial jobs", status: "NONE" },
+            metrics,
+          },
+          {
+            searchTermView: { searchTerm: "trial price", status: "NONE" },
+            metrics: { ...metrics, conversions: 1 },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        results: [
+          {
+            adGroupCriterion: {
+              resourceName: criterion,
+              keyword: { text: "cheap" },
+            },
+            metrics,
+          },
+          {
+            adGroupCriterion: {
+              resourceName: "customers/111/adGroupCriteria/1~3",
+              keyword: { text: "trial" },
+            },
+            metrics: { ...metrics, conversions: 2 },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        results: qualifiedLeads
+          ? [{ metrics: { conversions: qualifiedLeads } }]
+          : [],
+      });
+  }
+  it("uses complete days and keeps converting searches out of proposals", async () => {
+    mockReport();
+    const review = await reviewGoogleSearch(account);
+    expect(review.proposals.map((p) => p.action)).toEqual([
+      "exclude",
+      "pause",
+      "lower",
+    ]);
+    expect(review.terms[1].costPerConversion).toBe(12);
+    expect(review.keywords[1].costPerConversion).toBe(6);
+    expect(review.costPerQualifiedLead).toBeNull();
+    expect(
+      executeToolMock.mock.calls
+        .slice(-4)
+        .every(([call]) => call.arguments.query.includes("LAST_7_DAYS")),
+    ).toBe(true);
+  });
+  it("prices qualified leads separately from other conversion actions", async () => {
+    mockReport(2);
+    const report = await reviewGoogleSearch(account);
+    expect(report.qualifiedLeads).toBe(2);
+    expect(report.costPerQualifiedLead).toBe(6);
+    expect(executeToolMock.mock.calls.at(-1)?.[0].arguments.query).toContain(
+      "QUALIFIED_LEAD",
+    );
+  });
+  it.each([0, 1, 2])(
+    "rechecks and sends only the approved operation %i",
+    async (index) => {
+      mockReport();
+      const review = await reviewGoogleSearch(account);
+      mockReport();
+      executeToolMock.mockResolvedValueOnce({
+        mutate_operation_responses: [{}],
+      });
+      await applyGoogleSearchProposal({
+        ...account,
+        dailyBudget: 10,
+        proposal: review.proposals[index],
+      });
+      const operations = [
+        {
+          campaign_criterion_operation: {
+            create: {
+              campaign: "customers/111/campaigns/123",
+              negative: true,
+              keyword: { text: "trial jobs", match_type: "EXACT" },
+            },
+          },
+        },
+        {
+          ad_group_criterion_operation: {
+            update: { resource_name: criterion, status: "PAUSED" },
+            update_mask: "status",
+          },
+        },
+        {
+          campaign_operation: {
+            update: {
+              resource_name: "customers/111/campaigns/123",
+              target_spend: { cpc_bid_ceiling_micros: 1350000 },
+            },
+            update_mask: "targetSpend.cpcBidCeilingMicros",
+          },
+        },
+      ];
+      expect(executeToolMock.mock.calls.at(-1)?.[0].arguments).toEqual({
+        customer_id: "111",
+        partial_failure: false,
+        mutate_operations: [operations[index]],
+      });
+    },
+  );
+  it("rejects a currency mismatch and a forged bid before a mutation", async () => {
+    executeToolMock.mockResolvedValueOnce({ results: [campaign] });
+    await expect(
+      reviewGoogleSearch({ ...account, currency: "USD" }),
+    ).rejects.toThrow(/currency/);
+    mockReport();
+    const review = await reviewGoogleSearch(account);
+    mockReport();
+    await expect(
+      applyGoogleSearchProposal({
+        ...account,
+        dailyBudget: 10,
+        proposal: { ...review.proposals[2], toMicros: 2000000 },
+      }),
+    ).rejects.toThrow(/changed/);
+    expect(executeToolMock.mock.calls.at(-1)?.[0].toolSlug).toBe(
+      "GOOGLEADS_SEARCH_STREAM_GAQL",
+    );
   });
 });
