@@ -2209,6 +2209,8 @@ export interface MarketingStrategyPost {
   entryId: string | null;
   /** Non-empty first comment attached to the post, if any. */
   firstComment?: string;
+  firstCommentStatus?: string;
+  publishedUrl?: string;
   media: SocialPostMediaRef[];
   /** The post's revision, which an edit of its words names. */
   revision: number;
@@ -2280,6 +2282,8 @@ export async function listMarketingStrategyPosts(
       provider: true,
       text: true,
       firstComment: true,
+      firstCommentStatus: true,
+      publishedUrl: true,
       media: true,
       status: true,
       lastError: true,
@@ -2337,6 +2341,12 @@ export async function listMarketingStrategyPosts(
       },
       entryId: planning?.id ?? null,
       ...(firstComment ? { firstComment } : {}),
+      ...(firstComment && post.status === "PUBLISHED" && post.firstCommentStatus
+        ? {
+            firstCommentStatus: post.firstCommentStatus,
+            publishedUrl: post.publishedUrl ?? undefined,
+          }
+        : {}),
       media: parseSocialPostMedia(post.media, post.id),
       revision: post.revision,
       status: post.status,

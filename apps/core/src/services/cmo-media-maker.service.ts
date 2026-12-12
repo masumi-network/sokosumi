@@ -3608,12 +3608,12 @@ async function checkAndBrand(
 async function composeCmoMemeAsset(
   piece: Pick<CmoMediaPiece, "id" | "title" | "headline" | "visual" | "draft">,
   assetId: string,
-): Promise<{ bytes: Buffer; contentType: string } | null> {
+): Promise<{ bytes: Buffer; contentType: string }> {
   const asset = await prisma.projectImageAsset.findUnique({
     where: { id: assetId },
     select: { blobPathname: true, contentType: true },
   });
-  if (!asset) return null;
+  if (!asset) throw new Error("Missing source image for meme captions.");
   const rawBytes = await readAssetBytes(asset.blobPathname);
   const layout = chooseMemeLayout(piece);
   const captions = deriveMemeCaptions({
@@ -3622,7 +3622,7 @@ async function composeCmoMemeAsset(
     draft: piece.draft,
     title: piece.title,
   });
-  if (!captions.topText) return null;
+
   const composed = await composeMemeImage({
     sceneBuffer: Buffer.from(rawBytes),
     layout,

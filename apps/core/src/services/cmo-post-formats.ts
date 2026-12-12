@@ -1,4 +1,9 @@
-import type { CmoVoiceProfile } from "@/services/cmo-month-slots";
+import type { CmoCalendarEntry } from "@sokosumi/soko-bot";
+import {
+  type CmoVoiceProfile,
+  seedTokenSimilarity,
+  seedTokens,
+} from "@/services/cmo-month-slots";
 
 export type CmoPostFormatChannel =
   | "x"
@@ -2368,4 +2373,156 @@ export function formatBlueprintDirective(
     );
   }
   return parts.join(" | ");
+}
+
+type WeeklyCopy = Pick<
+  CmoCalendarEntry,
+  "id" | "channel" | "date" | "draft" | "claim" | "videoOf" | "status"
+>;
+
+export function weeklyFeedChannel(channel: string): boolean {
+  return /^(x|linkedin|instagram)$/i.test(channel);
+}
+
+export function withinCopyWeek(date: string, other: string): boolean {
+  return Math.abs(Date.parse(date) - Date.parse(other)) < 7 * 86_400_000;
+}
+
+function proofLines(text: string) {
+  return text
+    .replace(/https?:\/\/\S+/g, "")
+    .split(/\n+|(?<=[.!?])\s+/u)
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line &&
+        !/^(?:sign up|join|try |start |see |read more|learn more|link in |book |follow |visit |download )/i.test(
+          line,
+        ),
+    );
+}
+
+function sameLine(a: string | undefined, b: string | undefined) {
+  return (
+    !!a && !!b && (a.toLowerCase() === b.toLowerCase() || similarLine(a, b))
+  );
+}
+
+function sameOpening(lines: string[], prior: string[]) {
+  const opening = lines[0];
+  const first = prior[0];
+  if (!opening || !first) return false;
+  if (sameLine(opening, first)) return true;
+  // A two-line setup and payoff often become a single sentence on another network.
+  if (seedTokens(opening).size >= 4 && seedTokens(first).size >= 4)
+    return false;
+  const left = seedTokens(lines.slice(0, 2).join(" "));
+  const right = seedTokens(prior.slice(0, 2).join(" "));
+  const common = [...left].filter((token) => right.has(token)).length;
+  return common >= 5 && common >= 0.8 * Math.min(left.size, right.size);
+}
+
+function proofTokens(line: string) {
+  const tokens = seedTokens(line.replace(/\b([a-z]{4,})ing\b/gi, "$1"));
+  for (const number of line.match(/\b\d+(?:\.\d+)?%?/g) ?? [])
+    tokens.add(number);
+  return tokens;
+}
+
+function similarLine(a: string, b: string) {
+  const left = proofTokens(a);
+  const right = proofTokens(b);
+  return (
+    (Math.min(left.size, right.size) >= 4 &&
+      seedTokenSimilarity(left, right) >= 0.68) ||
+    (left.size === 3 &&
+      right.size === 3 &&
+      seedTokenSimilarity(left, right) === 1 &&
+      /\d/.test(a))
+  );
+}
+
+export function weeklyCopyProblem(
+  piece: WeeklyCopy,
+  others: readonly WeeklyCopy[],
+): string | null {
+  if (!piece.draft || !weeklyFeedChannel(piece.channel)) return null;
+  const lines = proofLines(piece.draft);
+  for (const earlier of others) {
+    if (
+      !earlier.draft ||
+      earlier.status === "skipped" ||
+      !weeklyFeedChannel(earlier.channel) ||
+      (piece.videoOf ?? piece.id) === (earlier.videoOf ?? earlier.id) ||
+      !withinCopyWeek(piece.date, earlier.date)
+    )
+      continue;
+    const prior = proofLines(earlier.draft);
+    const first = prior[0];
+    const claim = piece.claim?.trim();
+    const previous = earlier.claim?.trim();
+    const repeatedClaim = sameLine(claim, previous);
+    const proof = prior.find((line) =>
+      lines.some((candidate) => similarLine(line, candidate)),
+    );
+    const repeatedHook = proof
+      ? proof === first && sameLine(lines[0], first)
+      : sameOpening(lines, prior);
+    if (repeatedHook || repeatedClaim || proof) {
+      const reason = repeatedHook
+        ? "opening"
+        : repeatedClaim
+          ? "claim"
+          : "proof";
+      const example = (
+        repeatedHook ? first : repeatedClaim ? previous : proof
+      )?.slice(0, 125);
+      return `Repeats the ${reason} from ${earlier.channel} on ${earlier.date} ("${example}"). Show a different buyer problem and a different verified example, result or workflow step. Change the opening and payoff.`;
+    }
+  }
+  return null;
+}
+
+export function shortOpeningProblem(
+  script?: string | null,
+  hook?: string | null,
+): string | null {
+  const generic =
+    /^(?:(?:hey|hi|hello|welcome|so today|today we|in this (?:video|clip)|let['’]?s (?:talk|dive|explore)|did you know|stop scrolling|here(?:['’]s| are) (?:why|how|what|three|3)|are you (?:tired|ready)|want to know|quick tip|imagine this|picture this)\b)/i;
+  for (const line of [script, hook]) {
+    if (!line?.trim()) continue;
+    const opening = line.trim().replace(/^[^\p{L}\p{N}]+/u, "");
+    if (
+      /^(?:(?:the|a|an|our|your) )?(?:future of|power of|importance of|secret to|ultimate guide to|in today['’]s|in a world|discover|unlock|transform|elevate|revolutionize|introducing|meet our|watch (?:this|until)|you won['’]t believe|struggling with|have you ever)\b/i.test(
+        opening,
+      ) ||
+      generic.test(opening) ||
+      /^(?:\w+\s+){1,5}(?:needs|requires|is essential for|is important for|plays a key role in)\s+(?:an? |the )?\w+\s+(?:check|review|strategy|process|approach)\b/i.test(
+        opening,
+      )
+    )
+      return "Open on the buyer's specific mistake, cost or visible event in the first six words. Put the decision next. No greeting, abstract advice or teaser.";
+  }
+  return null;
+}
+
+export function memeLines(draft?: string | null): string[] {
+  const lines = (draft ?? "")
+    .trim()
+    .split(/\r?\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const [setup, payoff] = lines;
+  if (
+    !setup ||
+    !payoff ||
+    /^(?:final[ _-]*){2,}(?:v?\d+)?[.!]?$/i.test(setup) ||
+    setup.length > 95 ||
+    payoff.length > 95 ||
+    setup.length + payoff.length > 134 ||
+    setup.toLowerCase() === payoff.toLowerCase() ||
+    /^https?:|^#|^(?:link in|learn more|read more|sign up)\b/i.test(payoff)
+  )
+    return [];
+  return [setup, payoff];
 }

@@ -278,12 +278,15 @@ function ComingUp({
 }) {
   const from = now.toISOString().slice(0, 10);
   const until = new Date(now.getTime() + WEEK_MS).toISOString().slice(0, 10);
+  const connected = connectedNetworks(overview.channels);
   const coming = (
     (overview.approvedStrategy ?? overview.strategy)?.calendar ?? []
   )
     .filter(
       (entry) =>
         entry.status === "scheduled" &&
+        !entry.notSent &&
+        connected.includes(entry.channel.toLowerCase()) &&
         entry.date >= from &&
         entry.date < until,
     )

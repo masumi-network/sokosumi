@@ -17617,6 +17617,11 @@ export type CmoPlan = {
         mediaRegenVersion?: number;
         mediaRegenNote?: string;
         /**
+         * Delivery of the first comment on a live post. Only a confirmed failure can be retried.
+         */
+        firstCommentStatus?: 'sent' | 'failed' | 'unknown' | 'manual';
+        publishedUrl?: string;
+        /**
          * The first comment saved with the social post, including any offer or source link.
          */
         firstComment?: string;
@@ -104907,6 +104912,99 @@ export type PauseCmoCalendarEntryForProjectResponses = {
 };
 
 export type PauseCmoCalendarEntryForProjectResponse = PauseCmoCalendarEntryForProjectResponses[keyof PauseCmoCalendarEntryForProjectResponses];
+
+export type RetryCmoFirstCommentForProjectData = {
+    body: {
+        revision: number;
+    };
+    path: {
+        projectId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/calendar/{id}/retry-first-comment';
+};
+
+export type RetryCmoFirstCommentForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The post, account or comment is no longer eligible for retry
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RetryCmoFirstCommentForProjectError = RetryCmoFirstCommentForProjectErrors[keyof RetryCmoFirstCommentForProjectErrors];
+
+export type RetryCmoFirstCommentForProjectResponses = {
+    /**
+     * Updated calendar with the delivery outcome
+     */
+    200: {
+        data: CmoOverview;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RetryCmoFirstCommentForProjectResponse = RetryCmoFirstCommentForProjectResponses[keyof RetryCmoFirstCommentForProjectResponses];
 
 export type GetCmoCalendarEntryTextForProjectData = {
     body?: never;

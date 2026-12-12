@@ -1,4 +1,5 @@
 import sharp, { type OverlayOptions, type Sharp } from "sharp";
+import { memeLines } from "./cmo-post-formats";
 
 export type CmoMemeLayout = "top_bar" | "overlay" | "two_panel";
 
@@ -156,39 +157,15 @@ export function deriveMemeCaptions(input: {
   draft?: string | null;
   title?: string | null;
 }): { topText: string; bottomText: string | null } {
-  const draftLines = (input.draft ?? "")
-    .split(/\r?\n+/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-
-  if (input.layout === "two_panel" || input.layout === "overlay") {
-    if (draftLines.length >= 2) {
-      return {
-        topText: draftLines[0]!.slice(0, 95),
-        bottomText: draftLines[1]!.slice(0, 95),
-      };
-    }
-    const base = (input.headline || input.title || draftLines[0] || "").trim();
-    const splitMatch = base.match(/^(.+?)\s+(?:vs\.?|versus)\s+(.+)$/i);
-    if (splitMatch) {
-      return {
-        topText: splitMatch[1]!.trim().slice(0, 80),
-        bottomText: splitMatch[2]!.trim().slice(0, 80),
-      };
-    }
-    return { topText: base.slice(0, 95), bottomText: null };
-  }
-
+  const [setup, payoff] = memeLines(input.draft);
+  if (!setup || !payoff)
+    throw new Error(
+      "A meme needs a buyer situation and a punchline on separate lines.",
+    );
   // Modern top_bar meme: prefer punchy first line(s) up to ~135 chars
-  const firstTwo =
-    draftLines.length >= 2 &&
-    draftLines[0]!.length + draftLines[1]!.length <= 135
-      ? `${draftLines[0]} ${draftLines[1]}`
-      : (draftLines[0] ?? input.headline ?? input.title ?? "");
-  return {
-    topText: firstTwo.trim().slice(0, 145),
-    bottomText: null,
-  };
+  if (input.layout === "top_bar")
+    return { topText: setup + " " + payoff, bottomText: null };
+  return { topText: setup, bottomText: payoff };
 }
 
 function buildTopBarSvg(input: {

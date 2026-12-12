@@ -337,7 +337,7 @@ const SEED_STOP_WORDS = new Set([
   "auf",
 ]);
 
-function seedTokens(text: string): Set<string> {
+export function seedTokens(text: string): Set<string> {
   const tokens = new Set<string>();
   const normalized = text
     .toLowerCase()
@@ -352,7 +352,7 @@ function seedTokens(text: string): Set<string> {
   return tokens;
 }
 
-function seedTokenSimilarity(
+export function seedTokenSimilarity(
   a: ReadonlySet<string>,
   b: ReadonlySet<string>,
 ): number {

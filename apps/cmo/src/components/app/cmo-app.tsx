@@ -41,7 +41,7 @@ import {
 import { withPageTurn } from "../../lib/scoped-transition";
 import { strategyApproved } from "../../lib/strategy";
 import { buildThread, type ThreadItem } from "../../lib/thread";
-import { monthMade, needsYou } from "../../lib/today";
+import { monthMade, todayAttention } from "../../lib/today";
 import type { TrendActions } from "../../lib/trends";
 import { cusoPath, type View, viewFromPath } from "../../lib/views";
 import {
@@ -176,6 +176,7 @@ export interface CmoAppActions
     error: string | null;
   }>;
   pauseEntry: (id: string) => Promise<CmoOverview>;
+  retryFirstComment?: (id: string, revision: number) => Promise<DraftResult>;
   /** Sets how an unconnected social channel produces posts: manual, dismissed, or parked. */
   setChannelMode?: (
     channel: string,
@@ -641,6 +642,10 @@ export function CmoApp({
     else await refresh();
     return error;
   };
+  const retryComment = actions.retryFirstComment;
+  const onRetryComment = retryComment
+    ? (id: string, revision: number) => settleDraft(retryComment(id, revision))
+    : undefined;
   const draftActions: DraftActions = {
     approve: (postId, revision, tikTokSettings) =>
       settleDraft(actions.approveDraft(postId, revision, tikTokSettings)),
@@ -925,6 +930,7 @@ export function CmoApp({
                         pendingOnly
                       />
                       <TodayPage
+                        onRetryComment={onRetryComment}
                         overview={overview}
                         firstName={name.trim().split(/\s+/)[0] ?? ""}
                         open={go}
@@ -961,6 +967,7 @@ export function CmoApp({
                     </>
                   ) : view === "calendar" ? (
                     <CalendarPage
+                      onRetryComment={onRetryComment}
                       overview={overview}
                       initialOpenId={focusEntry}
                       drafts={draftActions}
@@ -1219,7 +1226,7 @@ export function CmoApp({
         <TabBar
           view={view}
           onSelect={go}
-          needs={needsYou(overview).length}
+          needs={todayAttention(overview).count}
           manyCusos={manyCusos}
           signOut={actions.signOut}
         />
