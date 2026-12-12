@@ -292,20 +292,18 @@ export function greeting(timeZone: string, now: Date = new Date()): string {
  * once the month is made: a month that stopped half made says so.
  */
 export function todayLine(overview: CmoOverview, needs: number): string {
-  if (overview.production.publishing && overview.production.state === "ready")
-    return needs
-      ? needs === 1
-        ? "One thing needs you."
-        : `${needs} things need you.`
-      : "Here’s your publishing schedule.";
+  const publishingReady =
+    overview.production.publishing && overview.production.state === "ready";
   if (needs > 0) {
     const asks =
       needs === 1 ? "One thing needs you." : `${needs} things need you.`;
+    if (publishingReady) return asks;
     return `${asks} ${monthNote(overview) ?? "The rest is on me."}`;
   }
   if (overview.botStatus === "RUNNING") {
     return `I'm on it: ${overview.activity?.step ?? "working"}.`;
   }
+  if (publishingReady) return "Here's your publishing schedule.";
   const { state } = overview.production;
   const { ready, total } = monthMade(overview);
   if (state === "planning") {
@@ -328,7 +326,7 @@ export function todayLine(overview: CmoOverview, needs: number): string {
     }
     return "I couldn't start your month yet. I keep trying every ten minutes.";
   }
-  return "Check Calendar to see what’s scheduled.";
+  return "Check Calendar to see what's scheduled.";
 }
 
 /** The month while it is not made, said beside what needs the owner. */

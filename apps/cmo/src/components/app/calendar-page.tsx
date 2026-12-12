@@ -316,7 +316,7 @@ export function CalendarPage({
       ? liveProgress
         ? []
         : [planning]
-      : publishing
+      : publishing && overview.production.state === "ready"
         ? []
         : [
             `${ready} ready${ready < total ? ` · ${total - ready} being made` : ""}`,

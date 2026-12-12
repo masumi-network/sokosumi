@@ -1084,6 +1084,56 @@ describe("advanceCmoProduction", () => {
     );
   });
 
+  it.each(["waiting", "planning", "running", "ready"] as const)(
+    "reports publishing counts only after planning on a paid plan (%s)",
+    async (state) => {
+      const owner = cuso(
+        [
+          post({ status: "draft", draft: "Copy me" }),
+          ...(state === "running"
+            ? [
+                post({
+                  id: "next",
+                  format: "image",
+                  status: "draft",
+                  draft: "Rendering",
+                }),
+              ]
+            : []),
+        ],
+        [{ clientTurnId: `${RUN}:1:0`, status: "RUNNING", createdAt: NOW }],
+      );
+      const version = await approvedStrategy();
+      approvedStrategy.mockResolvedValueOnce({
+        ...version,
+        plan: {
+          ...version.plan,
+          monthWriter: {
+            state: "written",
+            level: state === "planning" ? "steady" : "all_in",
+            attempts: 1,
+          },
+        },
+      });
+      const { status } = await readCmoProduction(owner, {
+        connected: new Set(),
+        subscribed: state !== "waiting",
+        level: "all_in",
+        now: NOW,
+      });
+      expect(status.state).toBe(state);
+      if (state === "waiting" || state === "planning") {
+        expect(status).not.toHaveProperty("publishing");
+      } else {
+        expect(status.publishing).toMatchObject({
+          scheduled: 0,
+          written: 1,
+          waitingChannels: ["linkedin"],
+        });
+      }
+    },
+  );
+
   it("says starting, not running, while no run works yet", async () => {
     pgClock.now = new Date(APPROVED + 10 * 60 * 1_000);
     const read = await readCmoProduction(cuso([post({})]), {
@@ -3182,6 +3232,38 @@ describe("social publishing status", () => {
     format: "post",
   });
   const paused = piece({ channel: "instagram", format: "image" });
+  it("matches mixed-case channels and lists each network once", () => {
+    const active = [
+      piece({ channel: "LinkedIn", status: "scheduled", draft: "First" }),
+      piece({ channel: "linkedin", status: "scheduled", draft: "Second" }),
+      piece({ channel: "X", status: "draft", draft: "Copy me" }),
+      piece(
+        {
+          channel: "TikTok",
+          format: "video",
+          status: "draft",
+          draft: "Review",
+        },
+        ["clip"],
+      ),
+    ];
+    const connected = new Set(["LINKEDIN", "tiktok"]);
+    const queue = cmoPartitionProductionPieces(
+      [...active, { ...paused, channel: "Instagram" }],
+      connected,
+    );
+    expect(
+      cmoPublishingStatus(queue.active, queue.parked, connected),
+    ).toMatchObject({
+      scheduled: 2,
+      scheduledChannels: ["linkedin"],
+      written: 1,
+      waitingChannels: ["x"],
+      needsApproval: 1,
+      pausedChannels: ["instagram"],
+    });
+  });
+
   it("separates the two samples from unwritten posts before connection", () => {
     expect(cmoPublishingStatus([x, x], [paused], new Set())).toMatchObject({
       scheduled: 0,

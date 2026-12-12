@@ -1052,6 +1052,7 @@ it.each([false, true])(
         strategyVersion: null,
         channels: sources().channels.map((c) => ({
           ...c,
+          provider: c.provider === "x" ? "X" : c.provider,
           status: c.provider === "x" && active ? "ACTIVE" : "DISCONNECTED",
         })),
         publishingCalendar: {
@@ -1072,10 +1073,46 @@ it.each([false, true])(
     expect(context.core).toMatchObject({
       publishing: {
         scheduled: active ? 2 : 0,
+        scheduledChannels: active ? ["x"] : [],
         written: active ? 1 : 2,
         paused: active ? 5 : 6,
         waitingChannels: [active ? "linkedin" : "x"],
       },
     });
+  },
+);
+
+it.each([
+  { subscriptionActive: false, level: "all_in" },
+  { subscriptionActive: true, level: "steady" },
+  { subscriptionActive: true, level: "all_in" },
+] as const)(
+  "only reports a subscribed calendar written at the current level ($subscriptionActive, $level)",
+  async ({ subscriptionActive, level }) => {
+    const strategy = bigPlan(2);
+    strategy.monthWriter = { state: "written", level, attempts: 1 };
+    const context = await organizeCmoContext({
+      sources: sources({
+        subscriptionActive,
+        publishingCalendar: {
+          strategy,
+          posts: strategy.calendar.map((entry) => ({
+            entry,
+            entryId: entry.id,
+            revision: 1,
+            media: [],
+          })),
+          timeZone: "UTC",
+        },
+      }),
+      turn: chat("Which posts are scheduled?"),
+      now: NOW,
+      picker: async () => new Map(),
+    });
+    if (subscriptionActive && level === "all_in") {
+      expect(context.core).toHaveProperty("publishing");
+    } else {
+      expect(context.core).not.toHaveProperty("publishing");
+    }
   },
 );

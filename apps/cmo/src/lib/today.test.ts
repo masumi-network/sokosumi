@@ -401,6 +401,28 @@ describe("todayLine", () => {
     production: { ...hired.production, state },
   });
 
+  it("keeps the foreground step visible when publishing is ready", () => {
+    const data = at("ready");
+    data.production.publishing = {
+      scheduled: 1,
+      scheduledChannels: ["x"],
+      written: 0,
+      waitingChannels: [],
+      paused: 0,
+      pausedChannels: [],
+      draftId: null,
+      needsApproval: 0,
+    };
+    expect(todayLine(data, 0)).toBe("Here's your publishing schedule.");
+    const busy = {
+      ...data,
+      botStatus: "RUNNING" as const,
+      activity: { step: "Reading replies", reasoning: null },
+    };
+    expect(todayLine(busy, 0)).toBe("I'm on it: Reading replies.");
+    expect(todayLine(busy, 1)).toBe("One thing needs you.");
+  });
+
   // cmo-v22: after payment Core plans the month before any post is made.
   it("says Cuso is planning the month, never that nothing needs doing", () => {
     expect(todayLine(at("planning"), 0)).toBe(
@@ -530,7 +552,7 @@ describe("todayLine", () => {
 
   it("says nothing needs the owner only once the month is made", () => {
     expect(todayLine(at("ready"), 0)).toBe(
-      "Check Calendar to see what’s scheduled.",
+      "Check Calendar to see what's scheduled.",
     );
   });
 });

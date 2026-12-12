@@ -1080,14 +1080,19 @@ async function chatPublishing(
   level: import("@sokosumi/utils").CmoVolumeLevel,
   now: Date,
 ) {
-  if (strategy.monthWriter && strategy.monthWriter.state !== "written") return;
+  if (strategy.monthWriter) {
+    const { cmoMonthCalendarWritten } = await import(
+      "./cmo-month-calendar.service"
+    );
+    if (!cmoMonthCalendarWritten(strategy.monthWriter, level)) return;
+  }
   const { cmoProductionQueue, cmoPublishingStatus } = await import(
     "./cmo-production.service"
   );
   const connected = new Set(
     channels
       .filter((channel) => channel.status.toUpperCase() === "ACTIVE")
-      .map((channel) => channel.provider),
+      .map((channel) => channel.provider.toLowerCase()),
   );
   const { active, parked } = cmoProductionQueue(
     strategy,
@@ -1135,7 +1140,10 @@ export async function organizeCmoContext(input: {
     .then(({ cmoPlanLevel }) => cmoPlanLevel(sources.cuso.projectId, now))
     .catch(() => null);
   const publishing =
-    kind === "chat" && planLevel && sources.publishingCalendar
+    kind === "chat" &&
+    sources.subscriptionActive &&
+    planLevel &&
+    sources.publishingCalendar
       ? await chatPublishing(
           sources.publishingCalendar,
           sources.channels,

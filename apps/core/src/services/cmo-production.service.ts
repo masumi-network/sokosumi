@@ -320,6 +320,15 @@ export function addCmoLocalDays(isoDate: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+function lowercaseChannels(channels: ReadonlySet<string>) {
+  return new Set([...channels].map((channel) => channel.toLowerCase()));
+}
+
+function normalizePieceChannel(piece: CmoPiece): CmoPiece {
+  const channel = piece.channel.toLowerCase();
+  return channel === piece.channel ? piece : { ...piece, channel };
+}
+
 /**
  * Splits upcoming pieces into:
  * - `active`: written, rendered, and scheduled now (within the rolling 7-day
@@ -355,9 +364,7 @@ export function cmoPartitionProductionPieces(
     horizonUntil?: string;
   } = {},
 ): { active: CmoPiece[]; parked: CmoPiece[]; upcoming: CmoPiece[] } {
-  const connectedLower = new Set(
-    [...connected].map((channel) => channel.toLowerCase()),
-  );
+  const connectedLower = lowercaseChannels(connected);
   const manualLower = new Set(
     (options.manualChannels ?? []).map((channel) => channel.toLowerCase()),
   );
@@ -419,7 +426,7 @@ export function cmoPartitionProductionPieces(
   if (activeChannels.size === 0) {
     const socialCandidates = allPieces.filter(
       (piece) =>
-        !isMarketingFilePiece(piece) &&
+        !isMarketingFilePiece(normalizePieceChannel(piece)) &&
         !dismissedLower.has(piece.channel.toLowerCase()),
     );
     const hasExistingSocialWork = socialCandidates.some(alreadyStarted);
@@ -460,7 +467,7 @@ export function cmoPartitionProductionPieces(
       active.push(piece);
       continue;
     }
-    if (isMarketingFilePiece(piece)) {
+    if (isMarketingFilePiece(normalizePieceChannel(piece))) {
       if (withinHorizon(piece)) {
         active.push(piece);
       } else {
@@ -547,33 +554,36 @@ export function cmoPublishingStatus(
   parked: readonly CmoPiece[],
   connected: ReadonlySet<string>,
 ): CmoPublishing | undefined {
-  const social = active.filter((piece) => !isMarketingFilePiece(piece));
+  const connectedLower = lowercaseChannels(connected);
+  const social = active
+    .map(normalizePieceChannel)
+    .filter((piece) => !isMarketingFilePiece(piece));
   if (!social.length && !parked.length) return undefined;
   const scheduled = social.filter(
     (piece) =>
       piece.status === "scheduled" &&
-      connected.has(piece.channel) &&
+      connectedLower.has(piece.channel) &&
       !piece.notSent,
   );
   const written = social.filter(
     (piece) =>
       (piece.status === "draft" || piece.status === "scheduled") &&
-      !connected.has(piece.channel) &&
+      !connectedLower.has(piece.channel) &&
       !piece.notSent &&
       piece.draft?.trim() &&
-      cmoPieceReady(piece, connected),
+      cmoPieceReady(piece, connectedLower),
   );
   const needsApproval = social.filter(
     (piece) =>
-      connected.has(piece.channel) &&
+      connectedLower.has(piece.channel) &&
       piece.status === "draft" &&
       !piece.notSent &&
       (piece.socialPostStatus === "NEEDS_APPROVAL" ||
         isCmoOwnerConfirmedChannel(piece.channel)) &&
-      cmoPieceReady(piece, connected),
+      cmoPieceReady(piece, connectedLower),
   );
   const channels = (pieces: readonly CmoPiece[]) => [
-    ...new Set(pieces.map((piece) => piece.channel)),
+    ...new Set(pieces.map((piece) => piece.channel.toLowerCase())),
   ];
   return {
     scheduled: scheduled.length,
