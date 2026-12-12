@@ -74,6 +74,7 @@ import type { AuthorizedSokoBotRuntime } from "../soko-bot-runtime.service";
 import {
   checkImageRequest,
   checkTalkingVideoRequest,
+  checkVideoRequest,
   mayMakeMediaForOwner,
   resolveImageProjectId,
 } from "./media-checks";
@@ -181,14 +182,43 @@ describe("checkTalkingVideoRequest", () => {
     );
   });
 
-  it("counts talking videos against the turn's video allowance", async () => {
-    countMock.mockResolvedValue(2);
+  it.each(["talking", "standard"])(
+    "counts unique starts of either kind against a %s video's allowance",
+    async (kind) => {
+      countMock.mockResolvedValue(2);
 
-    await expect(request()).rejects.toThrow("at most 2 videos");
-    expect(countMock.mock.calls[0]![0].where.capability).toEqual({
-      in: ["generate_video", "generate_talking_video", "generate_edited_video"],
-    });
-  });
+      const pending =
+        kind === "talking"
+          ? request()
+          : checkVideoRequest(
+              runtime,
+              authorized,
+              {
+                projectId: "project-1",
+                prompt: "A product demo",
+                maxCredits: 250,
+              },
+              "call-1",
+            );
+      await expect(pending).rejects.toThrow("at most 2 videos");
+      expect(countMock.mock.calls[0]![0].where).toEqual({
+        turnId: "turn-1",
+        capability: {
+          in: [
+            "generate_video",
+            "generate_talking_video",
+            "generate_edited_video",
+          ],
+        },
+        replayedReceiptId: null,
+        OR: [
+          { disposition: null },
+          { disposition: { notIn: ["REJECTED", "ALREADY_SATISFIED"] } },
+        ],
+        NOT: { toolCallId: "call-1" },
+      });
+    },
+  );
 
   it("refuses outside an owner's chat", async () => {
     vi.mocked(runtime.mayActForOwner).mockResolvedValue(false);

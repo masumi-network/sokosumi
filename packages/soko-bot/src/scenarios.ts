@@ -1904,6 +1904,27 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     },
   },
   {
+    id: "cmo-inline-rewrite",
+    title: "Keeps the founder's story in a LinkedIn rewrite",
+    intent: "The founder wants copy to paste, with no changes to the Project.",
+    prompt:
+      "Turn this short update into a LinkedIn post in my voice. Put the copy here in chat only. I made a rough demo over lunch. I sent it to three designers. All three asked the same question about the booking link.",
+    rubric:
+      "Return the complete first-person story about the lunchtime demo and three designers. Do not invent the question, claim to have sent or saved anything, or substitute a status report.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK"],
+      forbiddenTools: [
+        "create_social_post",
+        "update_social_post",
+        "schedule_social_post",
+        "save_strategy",
+      ],
+      answerMatches: "designers",
+      answerAvoids:
+        "Nothing was changed|I left out a line|I could not check this reply",
+    },
+  },
+  {
     id: "cmo-brand-fit",
     title: "Writes in the brand's voice, without filler",
     intent:

@@ -404,6 +404,7 @@ async function runTurn(
       log,
       turnId: input.turnId,
       text: result.text,
+      ownerRequest: turn.ownerRequest,
       finishReason: result.finishReason,
       requiresActionProof: turn.requiresActionProof,
     });

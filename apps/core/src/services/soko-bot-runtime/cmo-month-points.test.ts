@@ -5,6 +5,7 @@ import {
   cmoOfferLinkProblem,
   cmoOfferPieceIds,
   cmoPointCap,
+  cmoPointsPrompt,
   cmoSourcedPoints,
 } from "./cmo-month-points";
 
@@ -33,6 +34,21 @@ const funnel = [
   { stage: "action", goal: "g", owner: "cuso", channels: ["x"], plays: [] },
 ] as never;
 
+it("keeps unapproved customer claims out of the monthly points prompt", () => {
+  const { prompt } = cmoPointsPrompt(
+    { calendar: [entry("a")] } as never,
+    {
+      summary: "Calendar app",
+      profile: {
+        customers: { answer: "Unverified company endorsement", findings: [] },
+      },
+    } as never,
+    ["Confirmed case study"],
+    new Set(["a"]),
+  );
+  expect(prompt).toContain("Confirmed case study");
+  expect(prompt).not.toContain("Unverified company endorsement");
+});
 describe("cmoOfferPieceIds", () => {
   it("marks one piece a week on each action network, promotional and product pieces first", () => {
     const calendar = [

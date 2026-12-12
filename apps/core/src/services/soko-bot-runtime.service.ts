@@ -121,6 +121,7 @@ export interface SokoBotActionContext {
     source: string | null;
     /** Idempotency key for this turn (e.g. `watch:<id>`, `schedule:<id>:<slot>`, `admin-retry:<id>:<op>`). */
     clientTurnId?: string | null;
+    presetSystemKey?: string;
     /** Bot-to-bot hops behind this turn; see lib/soko-bot/chat-chain.ts. */
     chainDepth: number;
     intentId?: string | null;
@@ -130,6 +131,7 @@ export interface SokoBotActionContext {
 }
 
 export interface AuthorizedSokoBotRuntime extends SokoBotActionContext {
+  ownerRequest?: string;
   meetingPrep?: true;
   grant: SokoBotTurnGrantClaims;
   toolCallLimit: number;

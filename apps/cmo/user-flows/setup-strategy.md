@@ -13,6 +13,7 @@
 
 **They expect**
 
+- The plan uses facts from the Brand Brain to support each pillar. A fresh plan carries forward the owner's instructions from the approved strategy.
 - A month they could picture: where, about what, which posts are videos; how many is a plan question, answered on Subscribe.
 - The strategy ready in a few minutes, not half an hour (cmo-v22: the plan and a few example posts; the month is planned after payment).
 - The month they approve holds as many posts as its own pace and channel cadences say, and every video its funnel promises.

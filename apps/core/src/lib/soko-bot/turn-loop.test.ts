@@ -390,7 +390,11 @@ describe("RuntimeEventLog", () => {
 const log = { append: vi.fn(), turnId: "turn-1" };
 const preprodScope = { network: "preprod" } as NetworkScope;
 
-function finish(text: string, requiresActionProof: boolean) {
+function finish(
+  text: string,
+  requiresActionProof: boolean,
+  ownerRequest?: string,
+) {
   return finishTurn({
     scope: preprodScope,
     log: log as never,
@@ -398,6 +402,7 @@ function finish(text: string, requiresActionProof: boolean) {
     text,
     finishReason: "stop",
     requiresActionProof,
+    ownerRequest,
   });
 }
 
@@ -457,6 +462,63 @@ describe("finishTurn", () => {
       message: "1. Meet the baker.\n\n2. Bread.",
       question: null,
       observationToolCallIds: [],
+    });
+  });
+
+  const rewriteRequest = "can u turn this into a more linkedin style post pls";
+  const rewrite =
+    "I gave GPT 6.3 access to Fal, Google AI Studio, and ElevenLabs to make a CMO.XYZ ad.\n\nWe made the first cut in an afternoon.";
+
+  it("keeps an inline LinkedIn rewrite after every line and the full recheck clear it", async () => {
+    claimsActionMock.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    claimsActionBySentenceMock.mockResolvedValueOnce([false, false]);
+    await finish(
+      JSON.stringify({ kind: "REPORT", message: rewrite }),
+      true,
+      rewriteRequest,
+    );
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
+      message: rewrite,
+    });
+    expect(buildActionResponseMock.mock.calls[0][5].replyCheck).toBeUndefined();
+  });
+
+  it.each([true, null])(
+    "holds a rejected rewrite if the final verdict is %s",
+    async (verdict) => {
+      expectCoreLogWhys(
+        "warn",
+        "Cut a Soko Bot reply's claim of an unconfirmed change",
+        ["The reply claims a change that no action receipt confirms"],
+      );
+      claimsActionMock
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(verdict);
+      claimsActionBySentenceMock.mockResolvedValueOnce([false, false]);
+      await finish(rewrite, true, rewriteRequest);
+      expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
+        message: null,
+        replyCheck: "cut",
+      });
+    },
+  );
+
+  it("cuts an unsupported publication claim beside first-person copy", async () => {
+    expectCoreLogWhys(
+      "warn",
+      "Cut a Soko Bot reply's claim of an unconfirmed change",
+      ["The reply claims a change that no action receipt confirms"],
+    );
+    claimsActionMock.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    claimsActionBySentenceMock.mockResolvedValueOnce([false, false, true]);
+    await finish(
+      rewrite + "\n\nI published it to LinkedIn.",
+      true,
+      rewriteRequest,
+    );
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
+      message: rewrite,
+      replyCheck: "cut",
     });
   });
 
@@ -1711,6 +1773,19 @@ describe("finishTurn", () => {
         ["The check for claims of unconfirmed changes could not run"],
       );
       claimsActionMock.mockResolvedValue(null);
+    });
+
+    it("preserves narrative copy while removing external effects during a check outage", async () => {
+      await finish(
+        rewrite +
+          "\nI scheduled the post. I generated a video. I saved it to Files. I started a background run. I created a newsletter.",
+        true,
+        rewriteRequest,
+      );
+      expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
+        message: rewrite,
+        replyCheck: "unchecked",
+      });
     });
 
     it("shows the reply, never withholds it", async () => {

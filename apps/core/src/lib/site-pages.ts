@@ -1,11 +1,10 @@
 import { ssrfSafeFetch } from "@sokosumi/net";
 import {
-  classifySiteHost,
-  FIRST_PARTY_CRAWL_SUBDOMAINS,
+  LANGUAGE_PREFIX,
   normalizeSiteHost,
+  normalizeSiteLink,
+  pageAddress,
   pagePriorityTier,
-  SKIPPED_SITE_FILE,
-  SKIPPED_SITE_SEGMENT,
 } from "./site-links";
 
 const FETCH_TIMEOUT_MS = 6_000;
@@ -17,11 +16,15 @@ export const MAX_SITEMAPS = 16;
 /** The name robots.txt may address us by; rules for `*` apply too. */
 const ROBOT_NAME = "sokosumibot";
 
-async function readText(url: string): Promise<string | null> {
+async function readText(
+  url: string,
+  signal?: AbortSignal,
+): Promise<string | null> {
   try {
+    const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
     const response = await ssrfSafeFetch(url, {
       headers: { "User-Agent": "SokosumiBot/1.0 (+https://sokosumi.com)" },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       maxResponseBytes: MAX_TEXT_BYTES,
     });
     return response.ok ? await response.text() : null;
@@ -100,9 +103,12 @@ export function parseRobots(text: string): SiteRobots {
   };
 }
 
-export async function readRobots(origin: string): Promise<SiteRobots> {
+export async function readRobots(
+  origin: string,
+  signal?: AbortSignal,
+): Promise<SiteRobots> {
   return parseRobots(
-    (await readText(new URL("/robots.txt", origin).href)) ?? "",
+    (await readText(new URL("/robots.txt", origin).href, signal)) ?? "",
   );
 }
 
@@ -114,7 +120,7 @@ export function sitemapLocations(xml: string): string[] {
 }
 
 const HIGH_SIGNAL_SITEMAP =
-  /(?:^|[-_/])(product|products|page|pages|feature|features|solution|solutions|use-case|use-cases|case-stud|customer|customers|docs|documentation|integration|integrations|pricing|platform)(?:[-_/.]|$)/i;
+  /(?:^|[-_/])(products?|services?|clients?|pages?|features?|solutions?|use-cases?|case-stud(?:y|ies)|customers?|docs|documentation|integrations?|pricing|platform)(?:[-_/.]|$)/i;
 const LOW_SIGNAL_SITEMAP =
   /(?:^|[-_/])(post|posts|blog|tag|tags|category|categories|author|authors|archive|news|media|image|video)(?:[-_/.]|$)/i;
 
@@ -134,6 +140,7 @@ function sitemapPriority(url: string): number {
 export async function readSitemapPages(
   origin: string,
   robots: SiteRobots,
+  signal?: AbortSignal,
 ): Promise<string[]> {
   const hasExplicitSitemaps = robots.sitemaps.length > 0;
   const fallbackIndexUrl = new URL("/sitemap_index.xml", origin).href;
@@ -148,9 +155,9 @@ export async function readSitemapPages(
   const pages: string[] = [];
   let opened = 0;
   let triedFallbackIndex = false;
-  while (queue.length > 0 && opened < MAX_SITEMAPS) {
+  while (queue.length > 0 && opened < MAX_SITEMAPS && !signal?.aborted) {
     const nextUrl = queue.shift() as string;
-    const xml = await readText(nextUrl);
+    const xml = await readText(nextUrl, signal);
     opened++;
     if (!xml) {
       if (
@@ -172,13 +179,14 @@ export async function readSitemapPages(
         (a, b) => sitemapPriority(a) - sitemapPriority(b),
       );
       for (const location of sorted) {
+        if (opened + queue.length >= MAX_SITEMAPS) break;
         if (!queued.has(location)) {
           queued.add(location);
           queue.push(location);
         }
       }
     } else {
-      pages.push(...locations);
+      pages.push(...locations.slice(0, MAX_SITEMAP_URLS - pages.length));
     }
     if (pages.length >= MAX_SITEMAP_URLS) break;
   }
@@ -195,15 +203,6 @@ const MAX_LOW_SIGNAL_PAGES_PER_PART = 4;
 const MAX_SUBDOMAIN_PAGES = 15;
 /** Primary language prefixes kept when the page has no unprefixed copy. */
 const KEPT_LANGUAGE_PREFIX = /^(en|de|en-[a-z]{2}|de-[a-z]{2})$/i;
-/** A translated copy of the site under a language prefix: the original is read instead. */
-const LANGUAGE_PREFIX =
-  /^(de|fr|es|it|pt|nl|ja|zh|ko|ru|pl|sv|da|fi|nb|no|tr|ar|he|cs|hu|ro|uk|el|id|vi|th|en|en-[a-z]{2}|de-[a-z]{2}|fr-[a-z]{2}|es-[a-z]{2}|pt-[a-z]{2}|zh-[a-z]{2,4})$/i;
-
-/** The address a page is known by: no query, no fragment, no trailing slash. */
-export function pageAddress(url: URL): string {
-  const path = url.pathname.replace(/\/+$/, "") || "/";
-  return `${url.origin}${path}`;
-}
 
 /**
  * The pages of a site worth documenting, home first: its own addresses and
@@ -236,17 +235,10 @@ export function pickSitePages(
   }[] = [];
   for (const raw of found) {
     const url = URL.parse(raw, site);
-    if (!url || !/^https?:$/.test(url.protocol)) continue;
-    const hostKind = classifySiteHost(
-      url.hostname,
-      site.hostname,
-      FIRST_PARTY_CRAWL_SUBDOMAINS,
-    );
-    if (!hostKind) continue;
-    const isSubdomain = hostKind === "subdomain";
-    const normalizedUrl = isSubdomain
-      ? new URL(url.pathname, `${url.protocol}//${url.host.toLowerCase()}`)
-      : new URL(url.pathname, site.origin);
+    if (!url) continue;
+    const link = normalizeSiteLink(url, site);
+    if (!link) continue;
+    const { normalizedUrl, isSubdomain } = link;
     const address = pageAddress(normalizedUrl);
     if (seen.has(address)) continue;
     seen.add(address);
@@ -257,9 +249,7 @@ export function pickSitePages(
       isLang &&
       (siteLang ? first === siteLang : KEPT_LANGUAGE_PREFIX.test(first));
     if (
-      segments.some((segment) => SKIPPED_SITE_SEGMENT.test(segment)) ||
-      SKIPPED_SITE_FILE.test(address) ||
-      (isLang && !keepLang) ||
+      (isLang && (!keepLang || segments.length === 1)) ||
       (!isSubdomain && !robots.allows(normalizedUrl.pathname))
     )
       continue;
@@ -270,7 +260,7 @@ export function pickSitePages(
       isSubdomain,
       segments,
       langPrefix: isLang ? first : null,
-      tier: pagePriorityTier(normalizedUrl, isLang ? first : null),
+      tier: pagePriorityTier(normalizedUrl),
     });
   }
   const candidates = rawCandidates.filter(({ langPrefix, isSubdomain }) => {
@@ -279,7 +269,7 @@ export function pickSitePages(
   });
   const perPart = new Map<string, number>();
   let subdomainPicked = 0;
-  const picked = [home];
+  const picked = robots.allows("/") && max > 0 ? [home] : [];
   const ordered = candidates
     .map((candidate, order) => ({
       ...candidate,

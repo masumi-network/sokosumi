@@ -219,34 +219,44 @@ export async function generateImage(
     parentAssetId: null,
     idempotencyKey: `soko-bot:${authorized.turn.id}:${toolCallId}`,
   });
-  const uncertain =
-    "The provider did not confirm this request. Do not start it again; tell the owner.";
-  if (style)
-    return {
-      jobId: job.id,
-      projectId: input.projectId,
-      status: job.status,
-      model: model.id,
-      credits,
-      note:
-        job.status === "SUBMISSION_UNCERTAIN"
-          ? uncertain
-          : "Started in the look of that reference. Core checks the picture against it and places the brand's logo; one the check turns down is made again, at most four tries. It takes a minute or two: wait_for its jobId, then get_image.",
-    };
   return {
     jobId: job.id,
     projectId: input.projectId,
     status: job.status,
     model: model.id,
     credits,
-    studioUrl: studioLink(input.projectId),
-    note:
-      job.status === "SUBMISSION_UNCERTAIN"
-        ? uncertain
-        : job.status === "SUCCEEDED"
-          ? "Ready now: call get_image in this turn for its fileId and link (do not call wait_for)."
-          : "Started. An image takes about a minute; check it with get_image.",
+    ...(style ? {} : { studioUrl: studioLink(input.projectId) }),
+    note: imageNote(job.status, Boolean(style)),
   };
+}
+
+const UNCERTAIN_MEDIA =
+  "The provider did not confirm this request. Do not start it again; tell the owner.";
+
+function imageNote(status: string, styled: boolean): string {
+  if (status === "SUBMISSION_UNCERTAIN") return UNCERTAIN_MEDIA;
+  if (status === "FAILED")
+    return styled
+      ? "Failed. Tell the owner. Do not start another job or call get_image just to check why, as it can retry the render."
+      : "Failed. Call get_image for the reason before deciding how to proceed.";
+  if (status === "SUCCEEDED")
+    return styled
+      ? "Rendered. Call get_image now for the brand check. Only use the file once the check passes."
+      : "Ready now: call get_image in this turn for its fileId and link (do not call wait_for).";
+  return styled
+    ? "Started in the look of that reference. Core checks the picture against it and places the brand's logo; one the check turns down is made again, at most four tries. It takes a minute or two: wait_for its jobId, then get_image."
+    : "Started. An image takes about a minute; check it with get_image.";
+}
+
+function videoNote(status: string, talking: boolean): string {
+  if (status === "SUBMISSION_UNCERTAIN") return UNCERTAIN_MEDIA;
+  if (status === "FAILED")
+    return "Failed. Call get_video for the reason before deciding how to proceed.";
+  if (status === "SUCCEEDED")
+    return "Ready now. Call get_video for the result without waiting.";
+  return talking
+    ? "Started. A talking video takes a few minutes; call wait_for with its jobId, then get_video."
+    : "Started. A video takes a few minutes; check it with get_video.";
 }
 
 /** Starts a studio image; a refusal before sending is the model's to read. */
@@ -525,10 +535,7 @@ export async function generateVideo(
     credits,
     durationSeconds: settings.durationSeconds,
     studioUrl: studioLink(input.projectId),
-    note:
-      job.status === "SUBMISSION_UNCERTAIN"
-        ? "The provider did not confirm this request. Do not start it again; tell the owner."
-        : "Started. A video takes a few minutes; check it with get_video.",
+    note: videoNote(job.status, false),
   };
 }
 
@@ -650,12 +657,7 @@ export async function generateTalkingVideo(
     status: job.status,
     credits,
     studioUrl: studioLink(input.projectId),
-    note:
-      job.status === "SUBMISSION_UNCERTAIN"
-        ? "The provider did not confirm this request. Do not start it again; tell the owner."
-        : job.status === "FAILED"
-          ? "The video could not be started and nothing was charged; get_video says why."
-          : "Started. A talking video takes a few minutes; call wait_for with its jobId, then get_video.",
+    note: videoNote(job.status, true),
   };
 }
 
