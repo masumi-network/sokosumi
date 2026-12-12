@@ -45,7 +45,7 @@ export function monthEntries(
   const upcoming = upcomingEntryIds(overview);
   const dismissed = dismissedChannelSet(overview);
   const connected = connectedNetworks(overview.channels);
-  const today = now.toISOString().slice(0, 10);
+  const today = dayIn(overview.timeZone, now);
   return (strategy?.calendar ?? [])
     .filter(
       (entry) =>
@@ -165,11 +165,10 @@ export function needsYou(overview: CmoOverview): NeedsYou[] {
       entryId: first.id,
     });
   }
-  const waiting = waitingByNetwork(overview);
-  if (waiting.size > 0) {
-    const names = [...waiting.keys()].map(channelLabel);
-    const count = [...waiting.values()].reduce((sum, n) => sum + n, 0);
-    const one = waiting.size === 1;
+  const { written: count, waitingChannels } = waitingPosts(overview);
+  if (count > 0) {
+    const names = waitingChannels.map(channelLabel);
+    const one = names.length === 1;
     items.push({
       id: "connect",
       title: `Connect ${listed(names)}`,
@@ -185,7 +184,8 @@ export function needsYou(overview: CmoOverview): NeedsYou[] {
  * The month's made posts that wait for a network, counted per network. A post
  * still being made is not counted, so this agrees with the month bar's Written.
  */
-export function waitingByNetwork(overview: CmoOverview): Map<string, number> {
+export function waitingPosts(overview: CmoOverview) {
+  if (overview.production.publishing) return overview.production.publishing;
   const connected = connectedNetworks(overview.channels);
   const media = mediaEntryIds(overview);
   const waiting = new Map<string, number>();
@@ -194,15 +194,17 @@ export function waitingByNetwork(overview: CmoOverview): Map<string, number> {
     const network = waitsForNetwork(entry, connected);
     if (network) waiting.set(network, (waiting.get(network) ?? 0) + 1);
   }
-  return waiting;
+  return {
+    written: [...waiting.values()].reduce((sum, n) => sum + n, 0),
+    waitingChannels: [...waiting.keys()],
+  };
 }
 
 /** "27 posts wait for YouTube, Instagram and TikTok.", or null when none wait. */
 export function waitingLine(overview: CmoOverview): string | null {
-  const waiting = waitingByNetwork(overview);
-  if (waiting.size === 0) return null;
-  const count = [...waiting.values()].reduce((sum, n) => sum + n, 0);
-  const names = listed([...waiting.keys()].map(channelLabel));
+  const { written: count, waitingChannels } = waitingPosts(overview);
+  if (!count) return null;
+  const names = listed(waitingChannels.map(channelLabel));
   return `${plural(count, "post waits", "posts wait")} for ${names}.`;
 }
 
@@ -290,14 +292,18 @@ export function greeting(timeZone: string, now: Date = new Date()): string {
  * once the month is made: a month that stopped half made says so.
  */
 export function todayLine(overview: CmoOverview, needs: number): string {
+  const publishingReady =
+    overview.production.publishing && overview.production.state === "ready";
   if (needs > 0) {
     const asks =
       needs === 1 ? "One thing needs you." : `${needs} things need you.`;
+    if (publishingReady) return asks;
     return `${asks} ${monthNote(overview) ?? "The rest is on me."}`;
   }
   if (overview.botStatus === "RUNNING") {
     return `I'm on it: ${overview.activity?.step ?? "working"}.`;
   }
+  if (publishingReady) return "Here's your publishing schedule.";
   const { state } = overview.production;
   const { ready, total } = monthMade(overview);
   if (state === "planning") {
@@ -320,7 +326,7 @@ export function todayLine(overview: CmoOverview, needs: number): string {
     }
     return "I couldn't start your month yet. I keep trying every ten minutes.";
   }
-  return "Nothing needs you. Everything goes out on its day.";
+  return "Check Calendar to see what's scheduled.";
 }
 
 /** The month while it is not made, said beside what needs the owner. */

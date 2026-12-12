@@ -172,6 +172,21 @@ export const cmoPlanSchema = marketingStrategyPlanSchema
   })
   .openapi("CmoPlan");
 
+export const cmoPublishingSchema = z
+  .object({
+    scheduled: z.number().int(),
+    scheduledChannels: z.array(z.string()),
+    written: z.number().int(),
+    waitingChannels: z.array(z.string()),
+    needsApproval: z.number().int(),
+    draftId: z.string().nullable(),
+    paused: z.number().int(),
+    pausedChannels: z.array(z.string()),
+  })
+  .openapi("CmoPublishing");
+
+export type CmoPublishing = z.infer<typeof cmoPublishingSchema>;
+
 export const cmoProductionSchema = z
   .object({
     state: z
@@ -186,6 +201,11 @@ export const cmoProductionSchema = z
       ])
       .describe(
         "planning: paid, and Core is writing the month's calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying.",
+      ),
+    publishing: cmoPublishingSchema
+      .optional()
+      .describe(
+        "Upcoming social posts on the approved plan. Scheduled requires an active connection. Written drafts can be copied. Paused posts have not been written.",
       ),
     ready: z.number().int(),
     total: z.number().int(),

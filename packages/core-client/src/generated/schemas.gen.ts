@@ -80989,6 +80989,9 @@ export const CmoProductionSchema = {
             ],
             description: 'planning: paid, and Core is writing the month\'s calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying.'
         },
+        publishing: {
+            $ref: '#/components/schemas/CmoPublishing'
+        },
         ready: {
             type: 'integer'
         },
@@ -81174,6 +81177,59 @@ export const CmoProductionSchema = {
         'floor'
     ],
     description: 'After approval Cuso makes the whole month at once: how many of its pieces are made.'
+} as const;
+
+export const CmoPublishingSchema = {
+    type: 'object',
+    properties: {
+        scheduled: {
+            type: 'integer'
+        },
+        scheduledChannels: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        written: {
+            type: 'integer'
+        },
+        waitingChannels: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        needsApproval: {
+            type: 'integer'
+        },
+        draftId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        paused: {
+            type: 'integer'
+        },
+        pausedChannels: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        }
+    },
+    required: [
+        'scheduled',
+        'scheduledChannels',
+        'written',
+        'waitingChannels',
+        'needsApproval',
+        'draftId',
+        'paused',
+        'pausedChannels'
+    ],
+    description: 'Upcoming social posts on the approved plan. Scheduled requires an active connection. Written drafts can be copied. Paused posts have not been written.'
 } as const;
 
 export const CmoCommentSchema = {

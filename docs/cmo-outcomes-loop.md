@@ -51,3 +51,37 @@ Scores reflect editorial judgment. Five means the founder could use the output u
 - Archived generated outputs predate this build. The Dec 9 CMO.XYZ export had 164 drafts. We read all 13 marked `action` and counted explicit reply or comment directions. Another 163-draft CMO.XYZ snapshot supplied the repeated search example. The NMKR export had 230 drafts. These snapshots can overlap and are not a production-wide rate.
 - One four-piece ChatGPT plan batch used the [month writer](../apps/core/src/services/soko-bot-runtime/cmo-month-writer.ts) with `cmo-v32` skills, a fictional print shop and no retries. These are first passes before review. The weekly test used ten earlier posts and three current ones. No paid image or video generation ran.
 - Rendered 12 feed layouts locally with controlled copy and a shared photo, then ran the meme composer separately. The video was an existing 1080 × 1920 editor sample. These checks isolate composition and playback from source quality.
+
+## Cycle 2 · 11 December 2026
+
+**What will go live if I do nothing?** With no accounts connected, nothing. With only X connected in the second test, two X posts. Today, Calendar and Chat now give the same answer and let the owner copy a finished draft without connecting an account.
+
+### Before
+
+We opened all three pages as the same signed-in test owner on `94c8551d9b` and again with this change. Each setup had eight upcoming social posts. We simulated an active X account locally in the second setup.
+
+| Setup          | Today                                                                                                         | Calendar                                                                                                              | Chat           |
+| -------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------- |
+| No connections | “0 of 2 posts out (+ 6 more when you connect Instagram, TikTok, and LinkedIn)” with Scheduled 0 and Written 2 | “2 posts this month.” “2 ready · 6 paused until channels connect (no credits spent yet)” “2 posts wait for X.”        | “2 of 2 ready” |
+| X only         | “0 of 3 posts out (+ 5 more when you connect Instagram, TikTok, and LinkedIn)” with Scheduled 2 and Written 1 | “3 posts this month.” “3 ready · 5 paused until channels connect (no credits spent yet)” “1 post waits for LinkedIn.” | “3 of 3 ready” |
+
+Chat said “Your month is ready” and “Every post, picture, article and email is made. Each goes out on its day.” With no connections, the same thread also said “I can't publish anything yet. Connect at least one social account and I start.”
+
+### After
+
+Today and Chat show **Upcoming social posts**. Calendar shows **Publishing schedule**. These lines appeared on all three screens.
+
+| Setup          | Automatic publishing                               | Ready to copy                                 | Waiting for a connection before writing                                           |
+| -------------- | -------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------- |
+| No connections | **0 scheduled** · Nothing will post automatically. | **2 written** · Copy now or connect X.        | **6 paused** · Not written yet. Connect Instagram, TikTok, and LinkedIn to start. |
+| X only         | **2 scheduled** · Automatic on X.                  | **1 written** · Copy now or connect LinkedIn. | **5 paused** · Not written yet. Connect Instagram, TikTok, and LinkedIn to start. |
+
+Chat now opens with “Your strategy is ready. Open Calendar to review your posts, or tell me here what you'd like to change.”
+
+Each screen offered **Connect channels** and **View draft**. In all six checks, **View draft** opened the expected X or LinkedIn post and **Copy post** showed **Copied**. We captured the six before views, six after views and six copy confirmations in Chrome. Core's overview and Cuso's Chat context matched in both setups. Posts awaiting owner approval count separately. We did not publish to a provider, time a founder or measure conversions.
+
+### Next in the queue
+
+3. **Which posts created demand?** Separate reactions from clicks in weekly winners. Trace an offer through reply delivery and click reporting. Distinguish missing data from zero clicks and offer a recovery step for a failed reply.
+4. **Does each post earn its place?** Compare a week's hooks and proof across networks. Give readers one practical next step on news posts.
+5. **Does the visual show the point?** Check the first frame muted, each carousel slide alone and whether the meme shows the client request that makes the joke land.

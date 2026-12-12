@@ -51,7 +51,7 @@ export function waitsForNetwork(
   connected: readonly string[],
 ): SocialProvider | null {
   const channel = entry.channel.toLowerCase();
-  return entry.status === "draft" &&
+  return (entry.status === "draft" || entry.status === "scheduled") &&
     isSocialProvider(channel) &&
     !connected.includes(channel)
     ? channel

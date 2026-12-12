@@ -18860,6 +18860,7 @@ export type CmoProduction = {
      * planning: paid, and Core is writing the month's calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying.
      */
     state: 'waiting' | 'planning' | 'starting' | 'running' | 'ready' | 'stuck' | 'blocked';
+    publishing?: CmoPublishing;
     ready: number;
     total: number;
     /**
@@ -18927,6 +18928,20 @@ export type CmoProduction = {
         promised: number;
         made: number;
     } | null;
+};
+
+/**
+ * Upcoming social posts on the approved plan. Scheduled requires an active connection. Written drafts can be copied. Paused posts have not been written.
+ */
+export type CmoPublishing = {
+    scheduled: number;
+    scheduledChannels: Array<string>;
+    written: number;
+    waitingChannels: Array<string>;
+    needsApproval: number;
+    draftId: string | null;
+    paused: number;
+    pausedChannels: Array<string>;
 };
 
 export type CmoComment = {
