@@ -1,5 +1,6 @@
 import type { Prisma } from "@sokosumi/database";
 import { seoCompletionEvent } from "@sokosumi/utils";
+import { seoGoogleDataOwnerId } from "@/lib/seo/data-visibility";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import type {
   SeoBriefContent,
@@ -106,10 +107,11 @@ export async function briefNamedOutcomes(
       sales,
     };
   // Use the same bounded history as other SEO projections. Older, unseen periods never contribute a zero.
+  // In an organization Workspace any member's GA4 reads of the report count; the newest sets each page's source (ADR 0095).
   const records = await client.projectSeoObservation.findMany({
     where: {
       ...seoOwnerWhere(actor),
-      ownerId: actor.userId,
+      ownerId: seoGoogleDataOwnerId(actor),
       visibility: "PRIVATE",
       kind: SEO_LANDING_OUTCOMES_KIND,
       source: "ga4",
@@ -117,20 +119,37 @@ export async function briefNamedOutcomes(
     },
     orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
     take: SEO_RESULT_LIMIT,
-    select: { id: true, pageIds: true, observedAt: true, payload: true },
+    select: {
+      id: true,
+      ownerId: true,
+      pageIds: true,
+      observedAt: true,
+      payload: true,
+    },
   });
+  // Each member's newest read of a page names their current Google account for it.
+  const memberAccount = new Map<string, string>();
   for (const record of records) {
     const parsed = privateLandingOutcomeSchema.safeParse(record.payload);
     const source = parsed.success
       ? parsed.data
       : privateLandingSourceSchema.safeParse(record.payload).data;
     if (!source) continue;
-    const sourceKey = JSON.stringify([source.accountKey, source.propertyId]);
-    for (const id of record.pageIds)
+    // A GA4 property id is global, so members who read one property read the same counts: another member's account
+    // does not split its history. A member's own account switch still retires their older reads of the page.
+    const sourceKey = source.propertyId;
+    const live = new Set(
+      record.pageIds.filter((id) => {
+        const member = JSON.stringify([record.ownerId, id]);
+        if (!memberAccount.has(member))
+          memberAccount.set(member, source.accountKey);
+        return memberAccount.get(member) === source.accountKey;
+      }),
+    );
+    for (const id of live)
       if (!activeSource.has(id)) activeSource.set(id, sourceKey);
     if (!parsed.success) continue;
     const {
-      accountKey,
       propertyId,
       from,
       to,
@@ -138,29 +157,37 @@ export async function briefNamedOutcomes(
       verifiedHost,
       rows,
     } = parsed.data;
-    const dataset = JSON.stringify([
-      accountKey,
-      propertyId,
-      verifiedHost,
-      zone,
-    ]);
+    const dataset = JSON.stringify([propertyId, verifiedHost, zone]);
     const control = parsed.data.goalInvestigation;
     const urls = new Set(rows.map((row) => row.pageUrl));
     if (control) urls.add(control.pageUrl);
+    const readsUrl = (url: string) => live.has(byUrl.get(url) ?? "");
     for (const url of urls)
       if (
+        readsUrl(url) &&
         activeSource.get(byUrl.get(url) ?? "") === sourceKey &&
         !currentDataset.has(url)
       )
         currentDataset.set(url, dataset);
-    if (control && currentDataset.get(control.pageUrl) === dataset) {
-      const prior = controls.get(control.pageUrl);
+    if (
+      control &&
+      readsUrl(control.pageUrl) &&
+      currentDataset.get(control.pageUrl) === dataset
+    ) {
+      // Members can measure different events on one page, so keep the newest comparison per event.
+      const key = JSON.stringify([control.pageUrl, control.event]);
+      const prior = controls.get(key);
       if (!prior || prior.after.to < control.after.to)
-        controls.set(control.pageUrl, control);
+        controls.set(key, control);
     }
     for (const row of rows) {
       const pageId = byUrl.get(row.pageUrl);
-      if (!pageId || currentDataset.get(row.pageUrl) !== dataset) continue;
+      if (
+        !pageId ||
+        !live.has(pageId) ||
+        currentDataset.get(row.pageUrl) !== dataset
+      )
+        continue;
       const identity = JSON.stringify([pageId, row.event]);
       const windows =
         histories.get(identity) ?? new Map<string, ObservedWindow>();
@@ -234,7 +261,7 @@ export async function briefNamedOutcomes(
       }
       return [outcome];
     });
-    const control = page && controls.get(page.url);
+    const control = page && controls.get(JSON.stringify([page.url, expected]));
     return {
       ...follow,
       outcomes,

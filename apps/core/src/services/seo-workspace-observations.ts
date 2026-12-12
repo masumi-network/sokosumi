@@ -1,6 +1,9 @@
 import { reportObject } from "@/helpers/project-seo-public-report";
 import prisma from "@/lib/db/prisma";
-import { seoVisibilityFor } from "@/lib/seo/data-visibility";
+import {
+  seoGoogleDataOwnerId,
+  seoVisibilityFor,
+} from "@/lib/seo/data-visibility";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import { loadSeoRunDiffBaselines } from "./project-seo-run-diff-baselines";
 import {
@@ -59,13 +62,14 @@ export async function loadSeoWorkspaceObservations(
     row.kind === "audit_full" && row.sourceTaskId ? [row.sourceTaskId] : [],
   );
   // One newest private assessment per loaded audit. Unrelated syncs cannot evict its Console findings.
+  // In an organization Workspace any member's assessment counts, so `distinct` keeps the newest one (ADR 0095).
   const indexing =
     privateMetricsAllowed && includePrivateIndexing && taskIds.length
       ? await prisma.projectSeoObservation.findMany({
           where: {
             ...where,
             kind: { in: [...PRIVATE_AUDIT_KINDS] },
-            ownerId: actor.userId,
+            ownerId: seoGoogleDataOwnerId(actor),
             visibility: "PRIVATE",
             sourceTaskId: { in: taskIds },
           },

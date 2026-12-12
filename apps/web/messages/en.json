@@ -14926,7 +14926,7 @@
           "configuredTitle": "Goal completions from organic search",
           "custom": "Configured completion",
           "title": "Purchases and signups from organic search",
-          "source": "Only you can see these GA4 counts. They cover organic search visits that started on this page.",
+          "source": "Members of this Workspace who open this report can see these GA4 counts. They cover organic search visits that started on this page.",
           "purchase": "Purchases",
           "sign_up": "Signups",
           "before": "Before the change",
@@ -15013,7 +15013,7 @@
         "emptyBodyOff": "No check has run for these pages yet."
       },
       "overview": {
-        "privateFinding": "Only you can see this finding.",
+        "privateFinding": "Members of this Workspace who open this report can see this finding. Public reports leave it out.",
         "relatedFindingPage": "Related page",
         "measurements": "Traffic",
         "not_connected": "No traffic statistics are saved for these pages yet. Choose an account to load them.",
@@ -15863,7 +15863,7 @@
         "repeated": "Also present in the previous sample.",
         "newSample": "First seen in this pair of samples.",
         "title": "Private Search Console exports",
-        "help": "Optional: add an English CSV from the Links report or one Page indexing issue. Use the same property and report scope for each export. Import up to 1,000 rows. Only you can see the results.",
+        "help": "Optional: add an English CSV from the Links report or one Page indexing issue. Use the same property and report scope for each export. Import up to 1,000 rows. Members of this Workspace who open the report can see the results.",
         "report": "Export type",
         "linked_pages": "Top linked pages (external)",
         "indexing_examples": "Page indexing examples",

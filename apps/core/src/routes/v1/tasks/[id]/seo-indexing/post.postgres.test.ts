@@ -20,11 +20,16 @@ import {
   seoTaskIndexingResultSchema,
 } from "@/schemas/seo-task-indexing.schema";
 import { getProjectSeoWorkspace } from "@/services/project-seo.service";
+import { createProjectSeoActionTask } from "@/services/project-seo-operations.service";
 import { sha256 } from "@/services/project-seo-store";
 import {
   connectionVersion,
   resolveSeoStatisticsIntegration,
 } from "@/services/seo-connections.service";
+import {
+  readSeoReviewDismissals,
+  setSeoReviewDismissed,
+} from "@/services/seo-review-dismissals";
 import { legacyReport, siteStrategyReport } from "@/test-fixtures/project-seo";
 import {
   createTaskScheduleTestApp,
@@ -305,7 +310,9 @@ describe.skipIf(!enabled)("Task-bound SEO indexing on PostgreSQL", () => {
     await prisma.projectSeoObservation.deleteMany({ where: { auditId } });
     await prisma.projectSeoAnalysis.deleteMany({ where: { auditId } });
     await prisma.projectSeoPage.deleteMany({ where: { auditId } });
-    await prisma.task.deleteMany({ where: { ownerId } });
+    await prisma.task.deleteMany({
+      where: { ownerId: { in: [ownerId, otherOwnerId] } },
+    });
     await prisma.seoConnection.deleteMany({ where: { workspaceId } });
     const pages = await Promise.all(
       PAGE_URLS.map((url) =>
@@ -402,7 +409,9 @@ describe.skipIf(!enabled)("Task-bound SEO indexing on PostgreSQL", () => {
       },
     });
     await prisma.vendorGrant.deleteMany({ where: { vendorId } });
-    await prisma.task.deleteMany({ where: { ownerId } });
+    await prisma.task.deleteMany({
+      where: { ownerId: { in: [ownerId, otherOwnerId] } },
+    });
     await prisma.seoAudit.deleteMany({ where: { id: auditId } });
     await prisma.workspace.deleteMany({
       where: { id: { in: [workspaceId, otherWorkspaceId] } },
@@ -2187,7 +2196,7 @@ describe.skipIf(!enabled)("Task-bound SEO indexing on PostgreSQL", () => {
     ).toBe(true);
   });
 
-  it("shows triage only to its requesting owner, not another seated member or a shared bot context", async () => {
+  it("shows triage to every seated member of the report, not to another workspace or a shared bot context", async () => {
     const first = await receipt();
     expect(
       (
@@ -2199,6 +2208,14 @@ describe.skipIf(!enabled)("Task-bound SEO indexing on PostgreSQL", () => {
             report: true,
             suggestedFix:
               "Confirm search intent, then review the canonical and internal links.",
+            issue: {
+              code: "notIndexed",
+              title: "Google has not indexed this page",
+              action: "Get this page indexed by Google",
+              severity: "critical",
+              effort: "medium",
+              expectedEffect: "The page can appear in Google search.",
+            },
           })),
         })
       ).status,
@@ -2250,18 +2267,162 @@ describe.skipIf(!enabled)("Task-bound SEO indexing on PostgreSQL", () => {
       sharedChatView.observations.find((row) => row.id === publicAudit.id)
         ?.issues,
     ).toBe(0);
-    const memberView = await getProjectSeoWorkspace(
-      { ...owner, userId: otherOwnerId },
-      query,
+    // ADR 0095: a seated member who did not run the audit reads its Search Console result and files its fix.
+    const member = { ...owner, userId: otherOwnerId };
+    const memberView = await getProjectSeoWorkspace(member, query);
+    expect(memberView.indexTriage).toEqual(ownView.indexTriage);
+    expect(memberView.findings).toEqual(ownView.findings);
+    // The member dismisses the Google finding for themself; the owner's view keeps it.
+    const googleFinding = memberView.findings.find(
+      (finding) => finding.visibility === "PRIVATE",
     );
-    expect(memberView.indexTriage).toBeNull();
-    expect(memberView.findings).toEqual([]);
+    expect(googleFinding).toBeDefined();
+    const review = {
+      kind: "finding" as const,
+      observationId: googleFinding!.observationId,
+      targetId: googleFinding!.id,
+    };
+    await setSeoReviewDismissed(member, {
+      ...review,
+      dismissed: true,
+      view: query,
+    });
+    const dismissals = async (viewer: typeof owner) =>
+      (
+        await readSeoReviewDismissals(
+          viewer,
+          await getProjectSeoWorkspace(viewer, query),
+        )
+      ).reviewDismissals;
+    expect(await dismissals(member)).toEqual([review]);
+    expect(await dismissals(owner)).toBeUndefined();
+    const fix = memberView.actions.find((action) =>
+      action.findingIds.some((id) => id.includes(":google-index:")),
+    );
+    expect(fix).toBeDefined();
+    const input = {
+      observationId: fix!.observationId,
+      actionId: fix!.id,
+      idempotencyKey: "member-google-index-fix",
+    };
+    // The owner's later results inspected the same URLs, so the member's fix is stale until they are gone.
+    await expect(
+      createProjectSeoActionTask(member, input),
+    ).rejects.toMatchObject({ status: 409 });
+    await prisma.projectSeoObservation.deleteMany({
+      where: { auditId, artifactHash: "unrelated-assessment" },
+    });
+    const link = await createProjectSeoActionTask(member, input);
+    const task = await prisma.task.findUniqueOrThrow({
+      where: { id: link.taskId },
+    });
+    expect(task).toMatchObject({ visibility: "PUBLIC", ownerId: otherOwnerId });
+    expect(task.description).toContain("Measured evidence");
+    expect(task.description).toContain("Google left this URL out");
+    await expect(
+      getProjectSeoWorkspace(
+        {
+          ...member,
+          workspaceId: otherWorkspaceId,
+          organizationId: null,
+        },
+        query,
+      ),
+    ).rejects.toMatchObject({ status: 404 });
     const sharedView = await getProjectSeoWorkspace(
       { ...owner, sokoBotId: randomUUID(), privateMetricsAllowed: false },
       query,
     );
     expect(sharedView.indexTriage).toBeNull();
     expect(sharedView.findings).toEqual([]);
+  });
+
+  it("shows an audit's site Search Console sections to every seated member, who can file the site index Task", async () => {
+    const { owner, query, publicAudit } = await createPublicAudit();
+    const leftOut = PAGE_URLS[1]!;
+    const actionId = "index-coverage:sitemapNotIndexed";
+    await prisma.projectSeoObservation.create({
+      data: {
+        auditId,
+        kind: "site_search_console",
+        source: "search_console",
+        sourceKey: `site_search_console:${publicAudit.id}`,
+        sourceTaskId: taskId,
+        ownerId,
+        visibility: "PRIVATE",
+        pageIds: query.pageIds,
+        scopeVersion: 0,
+        artifactHash: "site-sections-fixture",
+        observedAt: publicAudit.observedAt,
+        payload: {
+          indexCoverage: {
+            property: PROPERTY,
+            batch: 0,
+            batches: 1,
+            total: 1,
+            counts: { "Crawled - currently not indexed": 1 },
+            rows: [
+              {
+                url: leftOut,
+                verdict: "NEUTRAL",
+                coverageState: "Crawled - currently not indexed",
+                lastCrawlTime: "2026-12-01T10:00:00Z",
+                googleCanonical: null,
+                userCanonical: null,
+                indexingState: "INDEXING_ALLOWED",
+                robotsTxtState: "ALLOWED",
+                pageFetchState: "SUCCESSFUL",
+                status: "issue",
+              },
+            ],
+            coverage: [],
+            action: {
+              id: actionId,
+              scope: "site",
+              code: "sitemapNotIndexed",
+              title: "Sitemap pages Google has not indexed",
+              action: "Get these sitemap pages indexed by Google",
+              severity: "major",
+              effort: "medium",
+              expectedEffect:
+                "The pages the sitemap lists can appear in Google search.",
+              why: "Google has not indexed 1 sitemap page.",
+              steps: ["Link each page from an indexed page."],
+              urls: [
+                {
+                  url: leftOut,
+                  coverageState: "Crawled - currently not indexed",
+                  lastCrawlTime: "2026-12-01T10:00:00Z",
+                },
+              ],
+            },
+          },
+        },
+      },
+    });
+    const ownView = await getProjectSeoWorkspace(owner, query);
+    expect(ownView.siteSearchConsole?.indexCoverage?.action?.id).toBe(actionId);
+    // ADR 0095: a seated member who did not run the audit reads the same sections and files their Task.
+    const member = { ...owner, userId: otherOwnerId };
+    const memberView = await getProjectSeoWorkspace(member, query);
+    expect(memberView.siteSearchConsole).toEqual(ownView.siteSearchConsole);
+    const link = await createProjectSeoActionTask(member, {
+      observationId: publicAudit.id,
+      actionId,
+      idempotencyKey: "member-site-index-fix",
+    });
+    const task = await prisma.task.findUniqueOrThrow({
+      where: { id: link.taskId },
+    });
+    expect(task).toMatchObject({ visibility: "PUBLIC", ownerId: otherOwnerId });
+    expect(task.description).toContain(
+      `${leftOut}: Crawled - currently not indexed`,
+    );
+    const sharedView = await getProjectSeoWorkspace(
+      { ...owner, sokoBotId: randomUUID(), privateMetricsAllowed: false },
+      query,
+    );
+    expect(sharedView.siteSearchConsole).toBeNull();
   });
 
   it("accepts context-v1 with fullAuditRecovery present and preserves automated and recovery metadata when freezing related pages", async () => {
