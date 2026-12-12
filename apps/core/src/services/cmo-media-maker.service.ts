@@ -31,6 +31,8 @@ import { HTTPException } from "hono/http-exception";
 
 import { LIMITS } from "@/config/constants";
 import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
+import { isPrismaUniqueViolation } from "@/helpers/prisma";
+import { jsonInput } from "@/helpers/prisma-json";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import prisma from "@/lib/db/prisma";
 import { readDesignMdContent } from "@/lib/design-md-blob";
@@ -186,6 +188,14 @@ export function cmoPicksPictures(
  * was paid for) and says so in the job's error, which this starts.
  */
 export const CMO_STYLE_REJECTED = "Style check: ";
+/**
+ * A finished job whose post-processing or attach repeatedly threw keeps its
+ * row and is marked rejected with this prefix so the piece can retry and
+ * converge instead of looping forever.
+ */
+export const CMO_ATTACH_FAILED = "Attach failed: ";
+/** Consecutive post-processing or attach throws before marking a finished job rejected. */
+const MAX_CMO_ATTACH_FAILURES = 3;
 /**
  * A picture that passed keeps that on its job, so it is judged once, with
  * where its logo goes: ": logo drawn" when the model drew it in, else the
@@ -937,7 +947,11 @@ function pickerAction(
   const chosen = pick?.chosenJobId
     ? jobs.find((job) => job.id === pick.chosenJobId)
     : undefined;
-  if (chosen?.assetId && chosen.status === ProjectImageJobStatus.SUCCEEDED)
+  if (
+    chosen?.assetId &&
+    chosen.status === ProjectImageJobStatus.SUCCEEDED &&
+    !chosen.rejected
+  )
     return { kind: "attach", job: chosen };
   const alternatives = jobs.filter((job) => job.attempt.startsWith("p"));
   if (alternatives.length < PICK_MODELS.length)
@@ -1110,6 +1124,7 @@ export async function listCmoMediaJobs(
   if (options?.includePrompts === false) {
     const prefix = `${KEY_PREFIX}:${versionId}:`;
     const rejectedPrefix = `${CMO_STYLE_REJECTED}%`;
+    const attachFailedPrefix = `${CMO_ATTACH_FAILED}%`;
     const rows = await prisma.$queryRaw<
       Array<{
         id: string;
@@ -1125,7 +1140,7 @@ export async function listCmoMediaJobs(
         j."id",
         j."idempotencyKey",
         j."status"::text AS "status",
-        (j."error" IS NOT NULL AND j."error" LIKE ${rejectedPrefix}) AS "rejected",
+        (j."error" IS NOT NULL AND (j."error" LIKE ${rejectedPrefix} OR j."error" LIKE ${attachFailedPrefix})) AS "rejected",
         j."styleLayoutOnly",
         j."createdAt",
         a."id" AS "assetId"
@@ -1173,7 +1188,9 @@ export async function listCmoMediaJobs(
   return rows.flatMap((row) => {
     const parsed = parseCmoMediaJobKey(row.idempotencyKey);
     if (!parsed) return [];
-    const rejected = row.error?.startsWith(CMO_STYLE_REJECTED) ?? false;
+    const styleRejected = row.error?.startsWith(CMO_STYLE_REJECTED) ?? false;
+    const attachFailed = row.error?.startsWith(CMO_ATTACH_FAILED) ?? false;
+    const rejected = styleRejected || attachFailed;
     return [
       {
         id: row.id,
@@ -1182,7 +1199,7 @@ export async function listCmoMediaJobs(
         assetId: row.asset?.id ?? null,
         prompt: row.prompt,
         rejected,
-        rejectionReason: rejected
+        rejectionReason: styleRejected
           ? row.error!.slice(CMO_STYLE_REJECTED.length).trim() || null
           : null,
         styleLayoutOnly: row.styleLayoutOnly === true,
@@ -2171,13 +2188,27 @@ export async function advanceCmoMedia(
   // Talking videos started in this pass, so its other posts wait for it.
   const started = new Set<string>();
   for (const piece of wanted) {
+    let stage: CmoMediaStage = "plan";
+    let currentSlot = piece.media.length;
+    let currentAction: CmoSlotAction | null = null;
+    let currentStartAttempt: number | string | null = null;
+    let pickFailedJobIds: string[] = [];
+    const onStage = (nextStage: CmoMediaStage) => {
+      stage = nextStage;
+    };
     try {
       // Slides go on in order, so the next one missing is always slot
       // media.length: a carousel once attached slides 2 and 3 while its cover
       // failed, and the cover was never tried again or handed back to Cuso.
       let inOrder = true;
       for (let slot = piece.media.length; slot < slotsOf(piece); slot += 1) {
+        stage = "plan";
+        currentSlot = slot;
+        currentAction = null;
+        currentStartAttempt = null;
+        pickFailedJobIds = [];
         if (feedTreatment(piece) === "card") {
+          stage = "attach";
           const file = await saveFeedCard(drive, cardName(piece, slot), {
             brand: feedBrand(context, await brandFor()),
             aspectRatio: aspectRatio(piece),
@@ -2204,7 +2235,9 @@ export async function advanceCmoMedia(
           picker: picker && styled(piece),
           pick,
         });
+        currentAction = action;
         if (action.kind === "pick") {
+          stage = "pick";
           const picked = await pickPicture(
             context,
             drive,
@@ -2213,6 +2246,12 @@ export async function advanceCmoMedia(
             action.jobs,
             await brandFor(),
             await lookFor(),
+            {
+              onStage,
+              onFailedJobs: (ids) => {
+                pickFailedJobIds = ids;
+              },
+            },
           );
           if (!picked.chosen) {
             rejectionReasons = [
@@ -2228,9 +2267,11 @@ export async function advanceCmoMedia(
                 attempt: "r1",
                 sourceAssetId: null,
               };
+          currentAction = action;
         }
         if (action.kind === "attach") {
           if (inOrder) {
+            stage = "attach";
             inOrder = await attach(
               resolvedContext,
               drive,
@@ -2241,6 +2282,7 @@ export async function advanceCmoMedia(
                 action.job.step !== "talking"
                 ? await brandFor()
                 : null,
+              onStage,
             );
             // A remake that passed is the pick's choice once it is on the post.
             if (inOrder && action.job.attempt.startsWith("r"))
@@ -2271,6 +2313,7 @@ export async function advanceCmoMedia(
         );
         if (started.has(startKey)) continue;
         started.add(startKey);
+        stage = "layout";
         brandPictures ??= await listCmoBrandPictures(projectId);
         // A cmo-v11 picture starts its alternatives together.
         const attempts =
@@ -2304,6 +2347,8 @@ export async function advanceCmoMedia(
             : null;
         for (const attempt of attempts) {
           if (capacity <= 0) break;
+          currentStartAttempt = attempt;
+          stage = "start";
           const outcome = await start(context, drive, {
             piece,
             slot,
@@ -2349,12 +2394,182 @@ export async function advanceCmoMedia(
         {
           message: "Skipped a CMO piece whose media step threw",
           why: "Processing this piece's picture or video threw; other pieces in the month kept going",
-          fix: "The next production sync tries this piece again. If it repeats, check pieceId and failure.",
+          fix: "The next production sync tries this piece again. If it repeats, check pieceId, stage, and failure.",
         },
-        { pieceId: piece.id, failure: messageSafeErrorFields(error) },
+        { pieceId: piece.id, stage, failure: messageSafeErrorFields(error) },
       );
+      if (currentAction?.kind === "start") {
+        await recordFailedCmoMediaAttempt({
+          context,
+          scope: {
+            projectId: context.cuso.projectId,
+            workspaceId: drive.workspaceId,
+            userId: drive.userId,
+            idempotencyKey: jobKey(
+              context.versionId,
+              piece,
+              currentSlot,
+              currentAction.step,
+              currentStartAttempt ?? currentAction.attempt,
+            ),
+          },
+          piece,
+          step: currentAction.step,
+          model: "cmo-failed",
+          errorLabel: stage === "layout" ? "Layout failed" : "Start failed",
+        });
+      } else if (currentAction?.kind === "attach") {
+        await recordCmoJobProcessingFailure(
+          context,
+          piece.id,
+          currentAction.job.id,
+          stage,
+        );
+      } else if (currentAction?.kind === "pick") {
+        const failedIds =
+          pickFailedJobIds.length > 0
+            ? pickFailedJobIds
+            : currentAction.jobs
+                .filter(
+                  (candidate) =>
+                    candidate.status === ProjectImageJobStatus.SUCCEEDED &&
+                    !candidate.rejected,
+                )
+                .map((candidate) => candidate.id);
+        for (const jobId of failedIds) {
+          await recordCmoJobProcessingFailure(context, piece.id, jobId, stage);
+        }
+      }
     }
   }
+}
+
+type CmoMediaStage =
+  | "plan"
+  | "pick"
+  | "attach"
+  | "meme"
+  | "photo"
+  | "brand_check"
+  | "layout"
+  | "start";
+
+function readCmoAttachFailures(settings: unknown): number {
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+    return 0;
+  }
+  const value = (settings as Record<string, unknown>).cmoAttachFailures;
+  return typeof value === "number" && Number.isInteger(value) && value >= 0
+    ? value
+    : 0;
+}
+
+/**
+ * Tracks repeated throws while post-processing or attaching an already
+ * SUCCEEDED CMO job. After MAX_CMO_ATTACH_FAILURES consecutive throws, marks
+ * the job rejected with CMO_ATTACH_FAILED so the slot retries and converges.
+ */
+async function recordCmoJobProcessingFailure(
+  context: Pick<MediaContext, "cuso">,
+  pieceId: string,
+  jobId: string,
+  stage: CmoMediaStage,
+): Promise<void> {
+  try {
+    const row = await prisma.projectImageJob.findUnique({
+      where: { id: jobId },
+      select: { settings: true },
+    });
+    const existingSettings =
+      row?.settings &&
+      typeof row.settings === "object" &&
+      !Array.isArray(row.settings)
+        ? (row.settings as Record<string, unknown>)
+        : {};
+    const failures = readCmoAttachFailures(existingSettings) + 1;
+    await prisma.projectImageJob.updateMany({
+      where: { id: jobId },
+      data: {
+        settings: jsonInput({
+          ...existingSettings,
+          cmoAttachFailures: failures,
+        }),
+        ...(failures >= MAX_CMO_ATTACH_FAILURES
+          ? { error: `${CMO_ATTACH_FAILED}${stage}` }
+          : {}),
+      },
+    });
+  } catch (updateError) {
+    recordCoreWarning(
+      { operation: "cmo_media", sokoBot: { id: context.cuso.sokoBotId } },
+      {
+        message: "Could not record CMO media attach failure count",
+        why: "Updating a ProjectImageJob after a media attach failure threw",
+        fix: "The piece will be retried on the next sync; inspect failure if this repeats.",
+      },
+      { pieceId, jobId, failure: messageSafeErrorFields(updateError) },
+    );
+  }
+}
+
+/**
+ * Persists a FAILED ProjectImageJob attempt row so cmoSlotAction / cmoMediaState
+ * counts repeated start refusals or throws instead of leaving a piece making
+ * forever. Ignores unique violations when the attempt row already exists.
+ */
+async function recordFailedCmoMediaAttempt(input: {
+  context: Pick<MediaContext, "cuso">;
+  scope: {
+    projectId: string;
+    workspaceId: string;
+    userId: string;
+    idempotencyKey: string;
+  };
+  piece: Pick<CmoMediaPiece, "id" | "visual" | "title">;
+  step: CmoMediaJob["step"];
+  model: "cmo-refused" | "cmo-failed";
+  errorLabel: string;
+}): Promise<void> {
+  const kind =
+    input.step === "talking"
+      ? "TALKING_VIDEO"
+      : input.step === "video" || input.step === "short"
+        ? "IMAGE_TO_VIDEO"
+        : "GENERATE";
+  await prisma.projectImageJob
+    .create({
+      data: {
+        projectId: input.scope.projectId,
+        workspaceId: input.scope.workspaceId,
+        requestedByUserId: input.scope.userId,
+        kind,
+        model: input.model,
+        prompt: input.piece.visual?.trim() || input.piece.title,
+        settings: {},
+        referenceAssetIds: [],
+        status: ProjectImageJobStatus.FAILED,
+        error: input.errorLabel,
+        idempotencyKey: input.scope.idempotencyKey,
+      },
+    })
+    .catch((insertError: unknown) => {
+      if (isPrismaUniqueViolation(insertError)) return;
+      recordCoreWarning(
+        {
+          operation: "cmo_media",
+          sokoBot: { id: input.context.cuso.sokoBotId },
+        },
+        {
+          message: "Could not record failed CMO media attempt row",
+          why: "Persisting a FAILED ProjectImageJob row after a media failure threw",
+          fix: "The piece will be retried on the next sync; inspect failure if this repeats.",
+        },
+        {
+          pieceId: input.piece.id,
+          failure: messageSafeErrorFields(insertError),
+        },
+      );
+    });
 }
 
 /** A reference's composition for a cmo-v11 picture, charged once when first written. */
@@ -2399,6 +2614,10 @@ async function pickPicture(
   alternatives: readonly CmoMediaJob[],
   style: StyleBrand,
   look: string,
+  hooks?: {
+    onStage?: (stage: CmoMediaStage) => void;
+    onFailedJobs?: (jobIds: string[]) => void;
+  },
 ): Promise<{ chosen: CmoMediaJob | null; rejectionReasons: string[] }> {
   const visualKey = cmoVisualKey(piece);
   const screens = new Map<boolean, Promise<Uint8Array | null>>();
@@ -2415,9 +2634,14 @@ async function pickPicture(
     return cached;
   };
   const rejectionReasons: string[] = [];
-  const judged = await Promise.all(
+  hooks?.onStage?.("brand_check");
+  const settled = await Promise.allSettled(
     alternatives.map(async (job) => {
-      if (job.status !== ProjectImageJobStatus.SUCCEEDED || !job.assetId)
+      if (
+        job.status !== ProjectImageJobStatus.SUCCEEDED ||
+        !job.assetId ||
+        job.rejected
+      )
         return null;
       const finished = await checkAndBrand(
         context,
@@ -2442,6 +2666,28 @@ async function pickPicture(
       return { job, bytes: finished.bytes };
     }),
   );
+  const failedJobIds: string[] = [];
+  let firstError: unknown = null;
+  let hasError = false;
+  const judged: Array<{ job: CmoMediaJob; bytes: Buffer } | null> = [];
+  for (let index = 0; index < settled.length; index += 1) {
+    const result = settled[index]!;
+    if (result.status === "rejected") {
+      const candidate = alternatives[index];
+      if (candidate) failedJobIds.push(candidate.id);
+      if (!hasError) {
+        hasError = true;
+        firstError = result.reason;
+      }
+      continue;
+    }
+    judged.push(result.value);
+  }
+  if (hasError) {
+    hooks?.onFailedJobs?.(failedJobIds);
+    throw firstError;
+  }
+  hooks?.onStage?.("pick");
   const passing = judged.filter((entry) => entry !== null);
   let chosen: CmoMediaJob | null = null;
   let reason = `None of the ${alternatives.length} alternatives passed the check.`;
@@ -2884,45 +3130,14 @@ async function start(
     if (!shouldStop) {
       // Persist a FAILED attempt row so cmoSlotAction / cmoMediaState counts
       // this deterministic 4xx refusal instead of leaving the piece "making" forever.
-      const kind =
-        action.step === "talking"
-          ? "TALKING_VIDEO"
-          : action.step === "video" || action.step === "short"
-            ? "IMAGE_TO_VIDEO"
-            : "GENERATE";
-      await prisma.projectImageJob
-        .create({
-          data: {
-            projectId: scope.projectId,
-            workspaceId: scope.workspaceId,
-            requestedByUserId: scope.userId,
-            kind,
-            model: "cmo-refused",
-            prompt: piece.visual?.trim() || piece.title,
-            settings: {},
-            referenceAssetIds: [],
-            status: "FAILED",
-            error: `HTTP ${error.status}`,
-            idempotencyKey,
-          },
-        })
-        .catch((insertError: unknown) => {
-          recordCoreWarning(
-            {
-              operation: "cmo_media",
-              sokoBot: { id: context.cuso.sokoBotId },
-            },
-            {
-              message: "Could not record failed CMO media attempt row",
-              why: "Persisting a FAILED ProjectImageJob row after a 4xx refusal threw",
-              fix: "The piece will be retried on the next sync; inspect failure if this repeats.",
-            },
-            {
-              pieceId: piece.id,
-              failure: messageSafeErrorFields(insertError),
-            },
-          );
-        });
+      await recordFailedCmoMediaAttempt({
+        context,
+        scope,
+        piece,
+        step: action.step,
+        model: "cmo-refused",
+        errorLabel: `HTTP ${error.status}`,
+      });
     }
     return shouldStop ? "stop" : "skip";
   }
@@ -2939,11 +3154,12 @@ async function attach(
   job: CmoMediaJob,
   /** Set for a styled picture: it is checked, then gets the brand's logo. */
   style: StyleBrand | null,
+  onStage?: (stage: CmoMediaStage) => void,
 ): Promise<boolean> {
   if (!job.assetId) return false;
   const shaped = await videoInNetworkShape(context.cuso.projectId, piece, job);
   if (!shaped) return false;
-  return await attachFile(context, drive, piece, shaped, style);
+  return await attachFile(context, drive, piece, shaped, style, onStage);
 }
 
 /**
@@ -2984,53 +3200,57 @@ async function attachFile(
   piece: CmoMediaPiece,
   job: CmoMediaJob,
   style: StyleBrand | null,
+  onStage?: (stage: CmoMediaStage) => void,
 ): Promise<boolean> {
   if (!job.assetId) return false;
   const layoutOnly =
     job.styleLayoutOnly === true ||
     (context.picksPictures === true && /^[pr]\d/.test(job.attempt));
-  const photoFinished =
-    style && feedTreatment(piece) === "photo"
-      ? await composeFeedPhoto(job.assetId, {
-          brand: feedBrand(context, style),
-          aspectRatio: aspectRatio(piece),
-          headline: piece.headline!,
-        })
-      : null;
-  const memeFinished =
-    isCmoMemePiece(piece) && job.step === "image"
-      ? await composeCmoMemeAsset(piece, job.assetId)
-      : null;
-  const finished =
-    photoFinished ??
-    memeFinished ??
-    (style
-      ? await checkAndBrand(
-          context,
-          {
-            styleReferenceId: piece.styleReferenceId,
-            headline: cmoStyleHeadline(piece, job.slot) ?? undefined,
-            visual: visualWithRegenNote(
-              piece.slides?.[job.slot]?.trim() || piece.visual,
-              piece.mediaRegenNote,
-            ),
-            lines: jobStyleLines(
-              job.prompt,
-              layoutOnly
-                ? [context.cuso.businessName]
-                : cmoStyleLines(piece, context.cuso.businessName),
-            ),
-            layoutOnly,
-          },
-          job,
-          style,
-          job.step === "image" && jobWantsPlacedScreen(job.prompt)
-            ? await pieceScreen(context, drive, piece, {
-                includeLegacyPhoto: jobUsesLegacyScreenPanel(job.prompt),
-              })
-            : null,
-        )
-      : null);
+  let memeFinished: { bytes: Buffer; contentType: string } | null = null;
+  if (isCmoMemePiece(piece) && job.step === "image") {
+    onStage?.("meme");
+    memeFinished = await composeCmoMemeAsset(piece, job.assetId);
+  }
+  let finished:
+    | { rejected: true; reason: string | null }
+    | { bytes: Buffer; contentType: string; verdict?: string }
+    | null = memeFinished;
+  if (style && feedTreatment(piece) === "photo") {
+    onStage?.("photo");
+    finished = await composeFeedPhoto(job.assetId, {
+      brand: feedBrand(context, style),
+      aspectRatio: aspectRatio(piece),
+      headline: piece.headline!,
+    });
+  } else if (!finished && style) {
+    onStage?.("brand_check");
+    finished = await checkAndBrand(
+      context,
+      {
+        styleReferenceId: piece.styleReferenceId,
+        headline: cmoStyleHeadline(piece, job.slot) ?? undefined,
+        visual: visualWithRegenNote(
+          piece.slides?.[job.slot]?.trim() || piece.visual,
+          piece.mediaRegenNote,
+        ),
+        lines: jobStyleLines(
+          job.prompt,
+          layoutOnly
+            ? [context.cuso.businessName]
+            : cmoStyleLines(piece, context.cuso.businessName),
+        ),
+        layoutOnly,
+      },
+      job,
+      style,
+      job.step === "image" && jobWantsPlacedScreen(job.prompt)
+        ? await pieceScreen(context, drive, piece, {
+            includeLegacyPhoto: jobUsesLegacyScreenPanel(job.prompt),
+          })
+        : null,
+    );
+  }
+  onStage?.("attach");
   if (finished && "rejected" in finished) return false;
   const file = await ensureStudioAssetDriveFile({
     projectId: context.cuso.projectId,

@@ -614,6 +614,13 @@ describe("delivering an image is when the money moves", () => {
   });
 
   it("does not debit a job whose asset already exists", async () => {
+    expectCoreLogWhys(
+      "warn",
+      "Repaired a live image job that already had an asset",
+      [
+        "The job row stayed in a live status even though its ProjectImageAsset already existed",
+      ],
+    );
     jobFindUniqueMock.mockResolvedValue(
       settleableJob({ asset: { id: "asset-1" } }),
     );

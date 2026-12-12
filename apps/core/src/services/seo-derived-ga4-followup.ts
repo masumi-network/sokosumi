@@ -1,0 +1,336 @@
+import { isDeepStrictEqual } from "node:util";
+import type { Prisma } from "@sokosumi/database";
+
+import { getEnv } from "@/config/env";
+import prisma from "@/lib/db/prisma";
+import type { SeoActor } from "@/schemas/project-seo.schema";
+import {
+  type NativeSeoMetrics,
+  nativeSeoMetricsSchema,
+} from "@/schemas/project-seo-native-metrics.schema";
+import {
+  GA4_FOLLOWUP_FEED,
+  SEO_DERIVED_INPUT_SCHEMA,
+  type SeoDerivedGa4FollowupInput,
+  type SeoDerivedGa4FollowupResult,
+  seoDerivedGa4FollowupInputSchema,
+  seoDerivedGa4FollowupResultSchema,
+} from "@/schemas/seo-derived.schema";
+import { privateLandingOutcomeSchema } from "@/schemas/seo-landing-outcomes.schema";
+import { SEO_RESULT_LIMIT, seoOwnerWhere } from "./project-seo-store";
+import { SEO_LANDING_OUTCOMES_KIND } from "./seo-brief-landing-outcomes";
+import {
+  connectionVersion,
+  resolveSeoStatisticsIntegration,
+} from "./seo-connections.service";
+import { queueSeoDerivation, seoDerivationFeedKey } from "./seo-derived-claims";
+import { completeLandingWindow } from "./seo-landing-engagement";
+import { landingOutcomeAccountKey } from "./seo-statistics-landing";
+
+/** One GA4 landing period of one page. */
+export type Ga4Sample = {
+  id: string;
+  from: string;
+  to: string;
+  at: Date;
+  dataset: string;
+  zone: string;
+  sessions: number;
+  engagement: number;
+  purchases?: number;
+  signups?: number;
+};
+type Ga4Account = NonNullable<
+  Awaited<ReturnType<typeof resolveSeoStatisticsIntegration>>
+>;
+/** A page's periods, oldest first, and the newest sync that read the page. */
+export type Ga4PageSeries = {
+  pageId: string;
+  observationId: string;
+  samples: Ga4Sample[];
+};
+
+/** The selected GA4 account, or null: multiple inherited accounts cannot establish which receipts belong to it. */
+export async function ga4FollowupAccount(actor: SeoActor) {
+  return resolveSeoStatisticsIntegration(actor, "ga4").catch((err: unknown) => {
+    if (
+      typeof err === "object" &&
+      err &&
+      "status" in err &&
+      (err.status === 403 || err.status === 404 || err.status === 409)
+    )
+      return null;
+    throw err;
+  });
+}
+
+/**
+ * Each page's GA4 landing periods from the syncs stored up to `before`, as the
+ * follow-up reviews compare them. A page whose newest sync is not of the
+ * selected connection, or has no verified host, has none. Null with no sync
+ * or no selected account.
+ */
+export async function loadGa4PageSeries(
+  client: Pick<Prisma.TransactionClient, "projectSeoObservation">,
+  actor: SeoActor,
+  pages: ReadonlyArray<{ id: string; url: string }>,
+  before: Date,
+  account: () => Promise<Ga4Account | null>,
+) {
+  const where = {
+    ...seoOwnerWhere(actor),
+    ownerId: actor.userId,
+    source: "ga4",
+    pageIds: { hasSome: pages.map((p) => p.id) },
+    observedAt: { lte: before },
+  };
+  const metrics = await client.projectSeoObservation.findMany({
+    where: { ...where, kind: "metrics" },
+    orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+    take: SEO_RESULT_LIMIT,
+    select: { id: true, observedAt: true, pageIds: true, payload: true },
+  });
+  if (!metrics.length) return null;
+  const selectedAccount = await account();
+  if (!selectedAccount) return null;
+  const outcomeRows = await client.projectSeoObservation.findMany({
+    where: {
+      ...where,
+      kind: SEO_LANDING_OUTCOMES_KIND,
+      visibility: "PRIVATE",
+      OR: metrics.map((m) => ({
+        payload: { path: ["metricObservationId"], equals: m.id },
+      })),
+    },
+    select: { payload: true },
+  });
+  const accountKey = landingOutcomeAccountKey(selectedAccount);
+  const outcomes = new Map<
+    string,
+    NonNullable<
+      ReturnType<typeof privateLandingOutcomeSchema.safeParse>["data"]
+    > | null
+  >();
+  for (const row of outcomeRows) {
+    const data = privateLandingOutcomeSchema.safeParse(row.payload).data;
+    if (!data?.metricObservationId || data.accountKey !== accountKey) continue;
+    const prior = outcomes.get(data.metricObservationId);
+    // Ambiguous named events must never be attributed to a recommendation.
+    outcomes.set(
+      data.metricObservationId,
+      prior !== undefined && JSON.stringify(prior) !== JSON.stringify(data)
+        ? null
+        : data,
+    );
+  }
+  const version = connectionVersion(selectedAccount);
+  const out = new Map<string, Ga4PageSeries>();
+  const parsed = metrics.map((row) => ({
+    row,
+    data: nativeSeoMetricsSchema.safeParse(row.payload).data,
+  }));
+  for (const page of pages) {
+    const rows = parsed.filter(({ row }) => row.pageIds.includes(page.id));
+    const selected = rows[0]?.data;
+    if (
+      !rows[0] ||
+      !selected ||
+      selected.landingEngagementEvidence?.connectionVersion !== version ||
+      !selected.landingPages?.verifiedHost
+    )
+      continue;
+    const series = new Map<string, Ga4Sample>();
+    const revised = new Set<string>();
+    for (const { row, data } of rows) {
+      if (
+        !data ||
+        data.propertyId !== selected.propertyId ||
+        data.timeZone !== selected.timeZone ||
+        data.landingEngagementEvidence?.connectionVersion !== version
+      )
+        break;
+      const window = completeLandingWindow({
+        id: row.id,
+        ownerId: actor.userId,
+        data,
+      });
+      const landing = window?.rows.get(page.url);
+      // If the most recently selected source is incomplete, do not surface a superseded signal.
+      if (!landing) {
+        if (row === rows[0]?.row) break;
+        continue;
+      }
+      const receipt = outcomes.get(row.id);
+      const counts =
+        receipt &&
+        receipt.propertyId === data.propertyId &&
+        receipt.verifiedHost === data.landingPages?.verifiedHost &&
+        receipt.from === data.from &&
+        receipt.to === data.to &&
+        receipt.timeZone === data.timeZone
+          ? receipt.rows.filter((r) => r.pageUrl === page.url)
+          : [];
+      const sample: Ga4Sample = {
+        id: row.id,
+        at: new Date(data.collectedAt ?? data.observedAt),
+        from: data.from,
+        to: data.to,
+        zone: data.timeZone,
+        dataset: JSON.stringify([version, data.propertyId, data.timeZone]),
+        sessions: landing.sessions,
+        engagement: landing.engagementSeconds,
+        purchases: counts.find((r) => r.event === "purchase")?.count,
+        signups: counts.find((r) => r.event === "sign_up")?.count,
+      };
+      const key = data.from + ":" + data.to;
+      const existing = series.get(key);
+      // Repeat selections and unchanged fresh reads are the same measurement. A real revision stops this search.
+      if (!existing) series.set(key, sample);
+      else if (!revised.has(key)) {
+        const sameValues =
+          existing.sessions === sample.sessions &&
+          existing.engagement === sample.engagement &&
+          existing.purchases === sample.purchases &&
+          existing.signups === sample.signups;
+        if (sample.at.getTime() === existing.at.getTime() || sameValues)
+          series.set(key, sample);
+        else revised.add(key);
+      }
+    }
+    out.set(page.url, {
+      pageId: page.id,
+      observationId: rows[0].row.id,
+      samples: [...series.values()].sort(
+        (a, b) => a.to.localeCompare(b.to) || a.from.localeCompare(b.from),
+      ),
+    });
+  }
+  return out;
+}
+
+/** The samples as the worker reads them. */
+function sampleInputs(samples: Ga4Sample[]) {
+  return samples.map((s) => ({
+    observationId: s.id,
+    observedAt: s.at.toISOString(),
+    from: s.from,
+    to: s.to,
+    timeZone: s.zone,
+    dataset: s.dataset,
+    sessions: s.sessions,
+    engagementSeconds: s.engagement,
+    ...(s.purchases !== undefined && { purchases: s.purchases }),
+    ...(s.signups !== undefined && { signups: s.signups }),
+  }));
+}
+
+/** The worker's input for one page's GA4 follow-up reviews, as of one sync. */
+export function ga4FollowupDerivedInput(
+  derivationId: string,
+  pageUrl: string,
+  data: NativeSeoMetrics,
+  samples: Ga4Sample[],
+): SeoDerivedGa4FollowupInput {
+  return {
+    schema: SEO_DERIVED_INPUT_SCHEMA,
+    feed: GA4_FOLLOWUP_FEED,
+    derivationId,
+    observedAt: data.collectedAt ?? data.observedAt,
+    pageUrl,
+    samples: sampleInputs(samples),
+  };
+}
+
+/** The account a GA4 sync's follow-ups read, resolved before the sync's write locks the owner. */
+export async function derivationGa4Account(
+  actor: SeoActor,
+  data: NativeSeoMetrics,
+) {
+  if (
+    !getEnv().SEO_DERIVED_DISPATCH_ENABLED ||
+    data.provider !== "ga4" ||
+    actor.sokoBotId
+  )
+    return null;
+  return ga4FollowupAccount(actor);
+}
+
+/**
+ * Queues seo-bot's follow-up reviews of each page of a GA4 sync, one
+ * derivation per page on the sync, after the sync's event receipts are
+ * stored. A page with fewer than two periods, or whose newest period is from
+ * another sync, has none.
+ */
+export async function queueGa4FollowupDerivations(
+  client: Prisma.TransactionClient,
+  actor: SeoActor,
+  account: Ga4Account | null,
+  pages: ReadonlyArray<{ id: string; url: string }>,
+  observationId: string,
+  data: NativeSeoMetrics,
+) {
+  if (!account || !getEnv().SEO_DERIVED_DISPATCH_ENABLED) return;
+  const series = await loadGa4PageSeries(
+    client,
+    actor,
+    pages,
+    new Date(),
+    async () => account,
+  );
+  for (const page of pages) {
+    const entry = series?.get(page.url);
+    if (!entry || entry.samples.length < 2) continue;
+    if (entry.observationId !== observationId) continue;
+    await queueSeoDerivation(
+      client,
+      observationId,
+      GA4_FOLLOWUP_FEED,
+      (id) => ga4FollowupDerivedInput(id, page.url, data, entry.samples),
+      page.id,
+    );
+  }
+}
+
+/**
+ * seo-bot's stored follow-up reviews of each page, only where they answer
+ * the page's periods as Core reads them now. A page without one is read the
+ * old way.
+ */
+export async function loadGa4FollowupDerivations(
+  series: ReadonlyMap<string, Ga4PageSeries>,
+) {
+  const out = new Map<string, SeoDerivedGa4FollowupResult>();
+  const entries = [...series.entries()].filter(
+    ([, entry]) => entry.samples.length >= 2,
+  );
+  if (!entries.length) return out;
+  const rows = await prisma.projectSeoDerivation.findMany({
+    where: {
+      state: "derived",
+      OR: entries.map(([, entry]) => ({
+        observationId: entry.observationId,
+        feed: seoDerivationFeedKey(GA4_FOLLOWUP_FEED, entry.pageId),
+      })),
+    },
+    select: { observationId: true, feed: true, input: true, result: true },
+  });
+  for (const [pageUrl, entry] of entries) {
+    const row = rows.find(
+      (r) =>
+        r.observationId === entry.observationId &&
+        r.feed === seoDerivationFeedKey(GA4_FOLLOWUP_FEED, entry.pageId),
+    );
+    const input = seoDerivedGa4FollowupInputSchema.safeParse(row?.input).data;
+    const result = seoDerivedGa4FollowupResultSchema.safeParse(
+      row?.result,
+    ).data;
+    if (
+      input &&
+      result &&
+      result.pageUrl === pageUrl &&
+      isDeepStrictEqual(input.samples, sampleInputs(entry.samples))
+    )
+      out.set(pageUrl, result);
+  }
+  return out;
+}

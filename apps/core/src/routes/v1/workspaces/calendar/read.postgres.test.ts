@@ -7,7 +7,10 @@ import { getEnv } from "@/config/env";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { workspaceCalendarQuerySchema } from "@/schemas/workspace-calendar.schema";
-import { fetchCalendarEvents } from "@/services/soko-bot-integrations.service";
+import {
+  fetchCalendarEvents,
+  stampCalendarRead,
+} from "@/services/soko-bot-integrations.service";
 import { recordStatements } from "@/test/record-statements";
 import {
   cleanScheduleReadersWorld,
@@ -16,7 +19,7 @@ import {
 } from "@/test-fixtures/schedule-readers-world";
 
 import { parseWorkspaceCalendarQuery, readWorkspaceCalendar } from "./read";
-import { clearMeetingsCache } from "./read-meetings";
+import { clearMeetingsCache, searchOwnMeetings } from "./read-meetings";
 import type { WorkspaceCalendarReadOptions } from "./read-shared";
 
 vi.mock("@/services/soko-bot-integrations.service", async (original) => ({
@@ -699,6 +702,38 @@ describe.runIf(enabled)("Calendar range read", () => {
       await db.sokoBotSchedule.delete({ where: { id: projectSchedule.id } });
       await prisma.sokoBot.delete({ where: { id: projectBot.id } });
       await prisma.project.delete({ where: { id: project.id } });
+    }
+  });
+
+  it("keeps the provider cache across searches when the read stamps the connection", async () => {
+    const connection = await prisma.sokoBotIntegration.create({
+      data: {
+        sokoBotId: world.bots.member,
+        provider: "googlecalendar",
+        status: "ACTIVE",
+        composioAccountId: randomUUID(),
+      },
+    });
+    const fetch = vi.mocked(fetchCalendarEvents);
+    try {
+      fetch.mockImplementation(async (integration) => {
+        await stampCalendarRead(integration.id);
+        return [];
+      });
+      await searchOwnMeetings(world.workspaceId, world.memberId, "a", 5, FROM);
+      await searchOwnMeetings(world.workspaceId, world.memberId, "ab", 5, FROM);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      // A write still bumps updatedAt, so every instance reads fresh.
+      await prisma.sokoBotIntegration.update({
+        where: { id: connection.id },
+        data: { updatedAt: new Date() },
+      });
+      await searchOwnMeetings(world.workspaceId, world.memberId, "ab", 5, FROM);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      clearMeetingsCache(connection.id);
+      fetch.mockReset();
+      await prisma.sokoBotIntegration.delete({ where: { id: connection.id } });
     }
   });
 

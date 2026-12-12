@@ -47,7 +47,16 @@ const {
   brandPictures: vi.fn(),
   jobs: {
     findUnique: vi.fn(),
-    create: vi.fn(async () => ({ id: "failed-job" })),
+    create: vi.fn(
+      async (_args?: {
+        data: {
+          idempotencyKey: string;
+          status: string;
+          prompt: string;
+          error?: string | null;
+        };
+      }) => ({ id: "failed-job" }),
+    ),
     updateMany: vi.fn(),
     update: vi.fn(),
   },
@@ -224,9 +233,11 @@ import {
 } from "@/test/core-log";
 import {
   advanceCmoMedia,
+  CMO_ATTACH_FAILED,
   type CmoMediaJob,
   type CmoMediaPiece,
   cmoAllowedKinds,
+  cmoFailedVisuals,
   cmoImagePrompt,
   cmoInfographicCap,
   cmoLayoutPrompt,
@@ -3831,6 +3842,361 @@ describe("a cmo-v11 picture", () => {
         "Minimalist vintage lithograph on cream paper, dark ink, no text";
       expect(sanitizeCmoSceneVisual(styleOnly)).toBe(styleOnly);
       expect(cmoVisualLookWords(styleOnly).length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("bounded failure handling for non-HTTPException throws", () => {
+    const context = {
+      cuso: {
+        projectId: "project-1",
+        workspaceId: "ws-1",
+        sokoBotId: "bot-1",
+        businessName: "nmkr.io",
+      },
+      versionId: "version-1",
+      connected: new Set(["x", "instagram"]),
+    };
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      jobCount.mockResolvedValue(0);
+      brandPictures.mockResolvedValue([]);
+      brandLogo.mockResolvedValue({ logo: null, dark: null, fileId: null });
+      styleTraits.mockResolvedValue(null);
+      picks.findMany.mockResolvedValue([]);
+      jobs.create.mockResolvedValue({ id: "failed-job" });
+      jobs.findUnique.mockResolvedValue(null);
+      jobs.updateMany.mockResolvedValue({ count: 1 });
+      readAssetBytesMock.mockResolvedValue(undefined as never);
+    });
+
+    it("logs safe stage and records FAILED attempts when start throws a plain Error so cmoMediaState converges", async () => {
+      const talking = piece({
+        id: "reel-missing-photo",
+        socialPostId: "reel-missing-photo",
+        channel: "instagram",
+        format: "talking_video",
+        visual: undefined,
+        script: "Stop emailing back and forth. Book a time in one click.",
+        presenter: "owner",
+      });
+      const storedRows: Array<{
+        id: string;
+        idempotencyKey: string;
+        status: string;
+        prompt: string;
+        error: string | null;
+        styleLayoutOnly: boolean;
+        createdAt: Date;
+        asset: { id: string } | null;
+      }> = [];
+      jobFindMany.mockImplementation(async () => storedRows);
+      jobs.create.mockImplementation(async (args) => {
+        const data = args?.data;
+        const created = {
+          id: `failed-${storedRows.length + 1}`,
+          idempotencyKey: data?.idempotencyKey ?? "",
+          status: data?.status ?? "FAILED",
+          prompt: data?.prompt ?? "",
+          error: data?.error ?? null,
+          styleLayoutOnly: false,
+          createdAt: new Date(1000 + storedRows.length),
+          asset: null,
+        };
+        storedRows.push(created);
+        return created;
+      });
+      createTalkingVideoJob.mockRejectedValue(
+        new Error("The talking video has no presenter photo: SENTINEL-SCRIPT"),
+      );
+
+      const warnings = expectCoreLog(
+        "warn",
+        "Skipped a CMO piece whose media step threw",
+        2,
+      );
+
+      // Sync 1 & Sync 2: each throws and records a FAILED attempt row.
+      await advanceCmoMedia(context, [talking]);
+      await advanceCmoMedia(context, [talking]);
+      // Sync 3: attempts exhausted, cmoMediaState is "failed", no further start or warning.
+      await advanceCmoMedia(context, [talking]);
+
+      expect(createTalkingVideoJob).toHaveBeenCalledTimes(2);
+      expect(storedRows).toHaveLength(2);
+      expect(storedRows[0]).toMatchObject({
+        status: "FAILED",
+        error: "Start failed",
+      });
+      expect(warnings[0]?.event).toMatchObject({
+        pieceId: "reel-missing-photo",
+        stage: "start",
+        failure: { errorName: "Error" },
+      });
+      expect(JSON.stringify(coreLogEvents())).not.toContain("SENTINEL-SCRIPT");
+
+      const parsedJobs = await listCmoMediaJobs("project-1", "version-1");
+      expect(cmoMediaState(talking, parsedJobs)).toBe("failed");
+    });
+
+    it("ignores Prisma unique violation when recording a failed start attempt whose row already exists", async () => {
+      const p1 = piece({ id: "post-dup", socialPostId: "post-dup" });
+      jobFindMany.mockResolvedValue([]);
+      createImageJob.mockRejectedValue(new Error("boom"));
+      jobs.create.mockRejectedValue({ code: "P2002" });
+
+      const warnings = expectCoreLog(
+        "warn",
+        "Skipped a CMO piece whose media step threw",
+        1,
+      );
+
+      await advanceCmoMedia(context, [p1]);
+
+      expect(warnings[0]?.event).toMatchObject({
+        pieceId: "post-dup",
+        stage: "start",
+      });
+    });
+
+    it("logs stage 'meme', retries bounded times, and marks a meme job rejected so cmoMediaState and cmoFailedVisuals converge", async () => {
+      const meme = piece({
+        id: "post-meme",
+        socialPostId: "post-meme",
+        angle: "industry_humor",
+        headline: "When prod ships on Friday",
+        visual: "A developer watching a glowing deploy bar",
+      });
+      const vKey = cmoVisualKey(meme);
+      const dbJobs = [
+        {
+          id: "job-meme-1",
+          idempotencyKey: `cmo-media:version-1:post-meme:0:image:${vKey}:1`,
+          status: "SUCCEEDED",
+          prompt: "meme prompt",
+          error: null as string | null,
+          settings: {} as Record<string, unknown>,
+          styleLayoutOnly: false,
+          createdAt: new Date(1000),
+          asset: { id: "asset-meme-1" } as { id: string } | null,
+        },
+      ];
+      jobFindMany.mockImplementation(async () => dbJobs);
+      jobs.findUnique.mockImplementation(async ({ where }) => {
+        const match = dbJobs.find((entry) => entry.id === where.id);
+        return match ? { settings: match.settings, error: match.error } : null;
+      });
+      jobs.updateMany.mockImplementation(async ({ where, data }) => {
+        const match = dbJobs.find((entry) => entry.id === where.id);
+        if (match) {
+          if (data.settings) match.settings = data.settings;
+          if (data.error !== undefined) match.error = data.error;
+        }
+        return { count: match ? 1 : 0 };
+      });
+      readAssetBytesMock.mockRejectedValue(
+        new Error("Corrupt meme asset: SENTINEL-MEME"),
+      );
+
+      const warnings = expectCoreLog(
+        "warn",
+        "Skipped a CMO piece whose media step threw",
+        3,
+      );
+
+      // Failures 1 and 2 increment cmoAttachFailures without rejecting yet.
+      await advanceCmoMedia(context, [meme]);
+      expect(dbJobs[0]?.settings).toEqual({ cmoAttachFailures: 1 });
+      expect(dbJobs[0]?.error).toBeNull();
+
+      await advanceCmoMedia(context, [meme]);
+      expect(dbJobs[0]?.settings).toEqual({ cmoAttachFailures: 2 });
+      expect(dbJobs[0]?.error).toBeNull();
+
+      // Failure 3 marks the job rejected with CMO_ATTACH_FAILED.
+      await advanceCmoMedia(context, [meme]);
+      expect(dbJobs[0]?.settings).toEqual({ cmoAttachFailures: 3 });
+      expect(dbJobs[0]?.error).toBe(`${CMO_ATTACH_FAILED}meme`);
+
+      expect(warnings[0]?.event).toMatchObject({
+        pieceId: "post-meme",
+        stage: "meme",
+        failure: { errorName: "Error" },
+      });
+      expect(JSON.stringify(coreLogEvents())).not.toContain("SENTINEL-MEME");
+
+      // Next sync starts attempt 2 instead of retrying the broken job-meme-1.
+      createImageJob.mockResolvedValueOnce({ id: "job-meme-2" });
+      await advanceCmoMedia(context, [meme]);
+      expect(createImageJob).toHaveBeenCalledTimes(1);
+      expect(createImageJob.mock.calls[0]?.[0].idempotencyKey).toBe(
+        `cmo-media:version-1:post-meme:0:image:${vKey}:2`,
+      );
+
+      // Once attempt 2 also fails, cmoMediaState is "failed" and cmoFailedVisuals counts it.
+      dbJobs.push({
+        id: "job-meme-2",
+        idempotencyKey: `cmo-media:version-1:post-meme:0:image:${vKey}:2`,
+        status: "FAILED",
+        prompt: "meme prompt",
+        error: "Start failed",
+        settings: {},
+        styleLayoutOnly: false,
+        createdAt: new Date(2000),
+        asset: null,
+      });
+      const parsedJobs = await listCmoMediaJobs("project-1", "version-1");
+      expect(parsedJobs[0]?.rejected).toBe(true);
+      expect(parsedJobs[0]?.rejectionReason).toBeNull();
+      expect(cmoMediaState(meme, parsedJobs)).toBe("failed");
+      expect(cmoFailedVisuals(meme, parsedJobs)).toBe(1);
+    });
+
+    it("logs stage 'attach' and marks a SUCCEEDED job rejected after 3 attach throws", async () => {
+      const p1 = piece({ id: "post-attach", socialPostId: "post-attach" });
+      const vKey = cmoVisualKey(p1);
+      const dbJob = {
+        id: "job-attach-1",
+        idempotencyKey: `cmo-media:version-1:post-attach:0:image:${vKey}:1`,
+        status: "SUCCEEDED",
+        prompt: "prompt",
+        error: null as string | null,
+        settings: {} as Record<string, unknown>,
+        styleLayoutOnly: false,
+        createdAt: new Date(1000),
+        asset: { id: "asset-attach-1" },
+      };
+      jobFindMany.mockResolvedValue([dbJob]);
+      jobs.findUnique.mockImplementation(async () => ({
+        settings: dbJob.settings,
+      }));
+      jobs.updateMany.mockImplementation(async ({ data }) => {
+        if (data.settings) dbJob.settings = data.settings;
+        if (data.error !== undefined) dbJob.error = data.error;
+        return { count: 1 };
+      });
+      ensureDriveFile.mockResolvedValue({
+        id: "file-1",
+        name: "a.jpg",
+        pathname: "drive/a.jpg",
+        mimeType: "image/jpeg",
+        size: 100,
+      });
+      postFindUnique.mockResolvedValue({
+        id: "post-attach",
+        provider: "x",
+        text: "Hello",
+        media: [],
+        revision: 1,
+        status: "DRAFT",
+        scheduledAt: null,
+        planning: {},
+      });
+      updateSocialPost.mockRejectedValue(
+        new Error("Unexpected storage failure"),
+      );
+
+      const warnings = expectCoreLog(
+        "warn",
+        "Skipped a CMO piece whose media step threw",
+        3,
+      );
+
+      await advanceCmoMedia(context, [p1]);
+      await advanceCmoMedia(context, [p1]);
+      await advanceCmoMedia(context, [p1]);
+
+      expect(warnings[2]?.event).toMatchObject({
+        pieceId: "post-attach",
+        stage: "attach",
+        failure: { errorName: "Error" },
+      });
+      expect(dbJob.error).toBe(`${CMO_ATTACH_FAILED}attach`);
+    });
+
+    it("isolates a repeatedly throwing picker alternative after 3 failures and picks from healthy alternatives", async () => {
+      const styled = piece({
+        id: "post-pick",
+        socialPostId: "post-pick",
+        styleReferenceId: "01a1e700-0000-7000-8000-000000000001",
+        headline: "Ship faster",
+      });
+      const vKey = cmoVisualKey(styled);
+      const alts = [1, 2, 3].map((n) => ({
+        id: `alt-${n}`,
+        idempotencyKey: `cmo-media:version-1:post-pick:0:image:${vKey}:p${n}`,
+        status: "SUCCEEDED",
+        prompt: "prompt",
+        error: (n === 1 ? null : "Style passed: logo bottom-right") as
+          | string
+          | null,
+        settings: {} as Record<string, unknown>,
+        styleLayoutOnly: true,
+        createdAt: new Date(1000 + n),
+        asset: { id: `asset-${n}` },
+      }));
+      jobFindMany.mockImplementation(async () => alts);
+      jobs.findUnique.mockImplementation(async ({ where }) => {
+        const match = alts.find((entry) => entry.id === where.id);
+        return match
+          ? {
+              error: match.error,
+              settings: match.settings,
+              workspaceId: "ws-1",
+              requestedByUserId: "runner-1",
+              referenceFileIds: [],
+              workspace: { organizationId: "org-1" },
+            }
+          : null;
+      });
+      jobs.updateMany.mockImplementation(async ({ where, data }) => {
+        const match = alts.find((entry) => entry.id === where.id);
+        if (match) {
+          if (data.settings) match.settings = data.settings;
+          if (data.error !== undefined) match.error = data.error;
+        }
+        return { count: match ? 1 : 0 };
+      });
+      checkStyledPicture.mockRejectedValue(new Error("vision judge crashed"));
+      pickBest.mockResolvedValue({
+        index: 0,
+        reason: "alt-2 won",
+        costUsd: 0.01,
+      });
+      picks.createMany.mockResolvedValue({ count: 1 });
+      picks.findUnique.mockResolvedValue({
+        id: "pick-1",
+        chosenJobId: "alt-2",
+      });
+      ensureDriveFile.mockResolvedValue(null);
+
+      const warnings = expectCoreLog(
+        "warn",
+        "Skipped a CMO piece whose media step threw",
+        3,
+      );
+      const pickContext = { ...context, picksPictures: true };
+
+      // 3 failures isolate alt-1 without touching healthy alt-2 and alt-3.
+      await advanceCmoMedia(pickContext, [styled]);
+      await advanceCmoMedia(pickContext, [styled]);
+      await advanceCmoMedia(pickContext, [styled]);
+
+      expect(warnings[0]?.event).toMatchObject({
+        pieceId: "post-pick",
+        stage: "brand_check",
+      });
+      expect(alts[0]?.error).toBe(`${CMO_ATTACH_FAILED}brand_check`);
+      expect(alts[1]?.settings).toEqual({});
+      expect(alts[2]?.settings).toEqual({});
+
+      // Pass 4 skips rejected alt-1 and picks cleanly from alt-2 and alt-3.
+      await advanceCmoMedia(pickContext, [styled]);
+      expect(pickBest).toHaveBeenCalledTimes(1);
+      expect(pickBest.mock.calls[0]?.[0].candidates).toHaveLength(2);
+      expect(ensureDriveFile).toHaveBeenCalledWith(
+        expect.objectContaining({ jobId: "alt-2" }),
+      );
     });
   });
 });

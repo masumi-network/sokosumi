@@ -9,7 +9,6 @@ import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
 import {
   type ProjectSeoWorkspace,
   SEO_MAX_INDEX_ASSESSMENTS,
-  type SeoIndexedPage,
   type SeoWorkspaceQuery,
 } from "@/schemas/project-seo.schema";
 import {
@@ -17,6 +16,7 @@ import {
   seoTaskIndexingResultSchema,
 } from "@/schemas/seo-task-indexing.schema";
 import { SEO_ISSUE_SEVERITIES } from "./project-seo-check-identity";
+import type { SeoMetricsProjection } from "./project-seo-metrics-projection";
 import { matchesSeoPeriod, normalizeSeoUrl } from "./project-seo-store";
 import { siteSearchConsole } from "./seo-site-search-console";
 
@@ -69,10 +69,15 @@ function googleIndexAction(
 
 /** The newest verdict per selected page; observations arrive newest first. */
 export function newestIndexStatus(
-  sources: Array<{ at: Date; pages: SeoIndexedPage[] }>,
+  sources: SeoMetricsProjection["indexSources"],
   selectedUrls: Set<string>,
 ): ProjectSeoWorkspace["indexStatus"] {
-  const pages = new Map<string, SeoIndexedPage & { checkedAt: string }>();
+  const pages = new Map<
+    string,
+    SeoMetricsProjection["indexSources"][number]["pages"][number] & {
+      checkedAt: string;
+    }
+  >();
   for (const source of sources.toSorted(
     (a, b) => b.at.getTime() - a.at.getTime(),
   ))
