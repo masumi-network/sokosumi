@@ -88,7 +88,11 @@ describe("isEvalWorkspaceNow", () => {
 
 describe("evalPaidMediaRefusal", () => {
   it("refuses paid media that has no stub, and nothing else", () => {
-    for (const tool of ["generate_talking_video", "generate_voiceover"]) {
+    for (const tool of [
+      "generate_talking_video",
+      "generate_edited_video",
+      "generate_voiceover",
+    ]) {
       expect(evalPaidMediaRefusal(tool), tool).toMatch(/benchmark lane/);
       expect(simulatedEvalTool(tool, {}), tool).toBeNull();
     }

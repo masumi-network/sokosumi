@@ -765,13 +765,17 @@ describe("R11-A opt-in CMO routing (cmoRouting)", () => {
     expect(defaultQ.route.instructions).toContain(
       "personal project-manager assistant",
     );
+    expect(defaultQ.route.instructions).toContain("TikTok is MANAGE_WORK");
+    expect(defaultQ.writeScope.instructions).toContain(
+      "FILE to make a video draft",
+    );
 
     const evaluate = answering(jevRoute("MANAGE_WORK"));
     const result = await new JevTurnClassifier(evaluate).classify(
       "Push the launch posts to Thursday.",
       EMPTY_CONTEXT,
     );
-    expect(result.version).toBe("soko-bot-classifier-jev-seo-v4");
+    expect(result.version).toBe("soko-bot-classifier-jev-video-v1");
     expect(evaluate.mock.calls[0]?.[0].cmoRouting).toBeUndefined();
   });
 

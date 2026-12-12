@@ -346,6 +346,7 @@ export {
   sokoBotUpdateTaskInputSchema,
 } from "./task-tool-contracts.js";
 export {
+  commercialVideoBriefSchema,
   isSokoBotDecisionTarget,
   SOCIAL_POSTS_PER_BATCH,
   SOKO_BOT_CONTEXT_SECTIONS,
@@ -368,6 +369,7 @@ export {
   sokoBotDeleteTaskScheduleInputSchema,
   sokoBotDraftEmailInputSchema,
   sokoBotEvaluateWithJevInputSchema,
+  sokoBotGenerateEditedVideoInputSchema,
   sokoBotGenerateImageInputSchema,
   sokoBotGenerateTalkingVideoInputSchema,
   sokoBotGenerateVideoInputSchema,

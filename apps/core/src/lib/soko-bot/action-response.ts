@@ -1092,7 +1092,7 @@ export async function buildActionResponse(
       const kind =
         action === "generate_image"
           ? "Image"
-          : action === "generate_video"
+          : action === "generate_video" || action === "generate_edited_video"
             ? "Video"
             : "Talking video";
       const subject = countedLabel(`${kind} generation`, targets.size);

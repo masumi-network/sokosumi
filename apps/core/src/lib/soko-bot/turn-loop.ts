@@ -609,7 +609,7 @@ export function prepareDeferredTools(
  * (`startBackgroundRun` refuses the rest). Offered on Core-started turns, it
  * was called and refused 36 times in the week to 2026-11-25.
  */
-function mayStartBackgroundRun(turn: {
+function isDirectChat(turn: {
   source: string | null;
   chainDepth: number;
 }): boolean {
@@ -708,8 +708,9 @@ export function offeredCapabilities(
         )
   ).filter(
     (capability) =>
-      capability !== "start_background_run" ||
-      mayStartBackgroundRun(authorized.turn),
+      (capability !== "start_background_run" &&
+        capability !== "generate_edited_video") ||
+      isDirectChat(authorized.turn),
   );
 }
 
@@ -1599,6 +1600,7 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
     if (
       call.capability === "generate_image" ||
       call.capability === "generate_video" ||
+      call.capability === "generate_edited_video" ||
       call.capability === "generate_talking_video"
     ) {
       const kind = call.capability === "generate_image" ? "image" : "video";

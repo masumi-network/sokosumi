@@ -788,7 +788,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "7e4f098616b4c51013104f4693c5fe683f6d2a1b040063dac2a3bacf3ac95573",
+    "statementsOrdered": "450771bae69296b21e69b174ea867fe4fffb56986679aa9037205f1692591674",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -807,7 +807,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "6bc195fff9ddb8eeb53448479100cc82a41a56c436b1b8689abbd7ba5e871ced",
+    "statementsOrdered": "cfb3bbc91b07a5b249977feed8c7bd1b2683e8ecffb83b34f2d9c50f114bd211",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -825,7 +825,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "18b6fb2e4e2b917d39320a2c8e5a8ab9109e3a3363cb080302b7cd7ca56de280",
+    "statementsOrdered": "7d0ef987b0437fe834d6e5292b5732aa1fa1b7132cea451b8e015ffca28884d3",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -843,7 +843,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "7d9256b9b6243c0e0bce4cb15ff125bdc7758dbe7dfde463fb4bc5402b9738f4",
+    "statementsOrdered": "d63e1d1888e42d1ea8051a39561afcf2274ec576cf4467a0025e3c078f925ad5",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -861,7 +861,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "5f9ac3ba613f2477555ed8bbd6db4e33a3e264e9f8541475d91385bd1861146b",
+    "statementsOrdered": "623fd16115fdee2826a6fa8d75061f8c255157586b229e3bb4589e1ed64a1e31",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -880,7 +880,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "8da11ca40bcef8b8a1789cfa18bcad2ab643c44b2fe41937e05b85f7674402a7",
+    "statementsOrdered": "ea25b2096511b9daacf28133e24857c65b0687931e4414748f20efd75d4eb0a4",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -899,7 +899,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
-    "statementsOrdered": "df74eecb22ee6923d5e7f30bd35035bd10a62c7a4f2bb47a4266e67adcd01f53",
+    "statementsOrdered": "177300c3e5fc8131b8a8d4d9561283693b07252f1530a5469577f35d2d652fc0",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -917,7 +917,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "28b93d81f387c976587bf051aead30ee66c193c6d9c0528e5aef47dfbe20bd31",
+    "statementsOrdered": "710df3163bd72ec52be85a978e8087aac51ee02bfa954715fa5e9cddc47cf984",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -935,7 +935,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "36536c734727caa04da187dbdb4d3d857068cabb7ca6e9249c87090229f9b3a1",
+    "statementsOrdered": "309d1725f5e2ce25b13ccc61374ecfc58ab04a7227cade05cfcb75cbad973b4e",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -954,7 +954,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "c6563ddfd2f2da861ba66a9645d0f62ed68df5327c6999ce27f19493f730c2f9",
+    "statementsOrdered": "8f0dfda85bc0120bf7c90f50f03c40e71f4f109bf34794876bc86ad92f2ea4bc",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -973,7 +973,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "ec0607dd9e1fb527ae6952409db9c86c6dd72ec063cd227a36f15f1616fe955e",
+    "statementsOrdered": "5386f691d4d38a1964b81b578f0f54ad299d01176646ac803dfe1d410b04bb55",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -992,7 +992,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "ec0607dd9e1fb527ae6952409db9c86c6dd72ec063cd227a36f15f1616fe955e",
+    "statementsOrdered": "5386f691d4d38a1964b81b578f0f54ad299d01176646ac803dfe1d410b04bb55",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -1011,7 +1011,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
-    "statementsOrdered": "df74eecb22ee6923d5e7f30bd35035bd10a62c7a4f2bb47a4266e67adcd01f53",
+    "statementsOrdered": "177300c3e5fc8131b8a8d4d9561283693b07252f1530a5469577f35d2d652fc0",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -1103,7 +1103,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 20,
-    "statementsOrdered": "aca6b935c01d0f3ce250c06119135329a5f5a064770eab93d44ca600fe11c19e",
+    "statementsOrdered": "12fb5ea92c86dcf46d246ce339c356d22607993aabd579a414bbcb1efc559886",
     "txBoundaries": [
       {
         "index": 10,
@@ -1252,7 +1252,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 39,
-    "statementsOrdered": "7f50ab4a3c444955927d3e8b67d2093c28d79172091c05ec234ccf8c01c6063f",
+    "statementsOrdered": "e7c2a2e0feebdf5631eaf02507277c7dcf345189892fbf04ce50c1c0d6c733af",
     "txBoundaries": [
       {
         "index": 10,
@@ -2488,7 +2488,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "7e4f098616b4c51013104f4693c5fe683f6d2a1b040063dac2a3bacf3ac95573",
+    "statementsOrdered": "450771bae69296b21e69b174ea867fe4fffb56986679aa9037205f1692591674",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -2507,7 +2507,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "6bc195fff9ddb8eeb53448479100cc82a41a56c436b1b8689abbd7ba5e871ced",
+    "statementsOrdered": "cfb3bbc91b07a5b249977feed8c7bd1b2683e8ecffb83b34f2d9c50f114bd211",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -2525,7 +2525,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "18b6fb2e4e2b917d39320a2c8e5a8ab9109e3a3363cb080302b7cd7ca56de280",
+    "statementsOrdered": "7d0ef987b0437fe834d6e5292b5732aa1fa1b7132cea451b8e015ffca28884d3",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -2543,7 +2543,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "7d9256b9b6243c0e0bce4cb15ff125bdc7758dbe7dfde463fb4bc5402b9738f4",
+    "statementsOrdered": "d63e1d1888e42d1ea8051a39561afcf2274ec576cf4467a0025e3c078f925ad5",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -2561,7 +2561,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "5f9ac3ba613f2477555ed8bbd6db4e33a3e264e9f8541475d91385bd1861146b",
+    "statementsOrdered": "623fd16115fdee2826a6fa8d75061f8c255157586b229e3bb4589e1ed64a1e31",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -2580,7 +2580,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "8da11ca40bcef8b8a1789cfa18bcad2ab643c44b2fe41937e05b85f7674402a7",
+    "statementsOrdered": "ea25b2096511b9daacf28133e24857c65b0687931e4414748f20efd75d4eb0a4",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -2599,7 +2599,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
-    "statementsOrdered": "df74eecb22ee6923d5e7f30bd35035bd10a62c7a4f2bb47a4266e67adcd01f53",
+    "statementsOrdered": "177300c3e5fc8131b8a8d4d9561283693b07252f1530a5469577f35d2d652fc0",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -2617,7 +2617,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "28b93d81f387c976587bf051aead30ee66c193c6d9c0528e5aef47dfbe20bd31",
+    "statementsOrdered": "710df3163bd72ec52be85a978e8087aac51ee02bfa954715fa5e9cddc47cf984",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -2635,7 +2635,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "36536c734727caa04da187dbdb4d3d857068cabb7ca6e9249c87090229f9b3a1",
+    "statementsOrdered": "309d1725f5e2ce25b13ccc61374ecfc58ab04a7227cade05cfcb75cbad973b4e",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -2654,7 +2654,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "c6563ddfd2f2da861ba66a9645d0f62ed68df5327c6999ce27f19493f730c2f9",
+    "statementsOrdered": "8f0dfda85bc0120bf7c90f50f03c40e71f4f109bf34794876bc86ad92f2ea4bc",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -2673,7 +2673,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "ec0607dd9e1fb527ae6952409db9c86c6dd72ec063cd227a36f15f1616fe955e",
+    "statementsOrdered": "5386f691d4d38a1964b81b578f0f54ad299d01176646ac803dfe1d410b04bb55",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -2692,7 +2692,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "ec0607dd9e1fb527ae6952409db9c86c6dd72ec063cd227a36f15f1616fe955e",
+    "statementsOrdered": "5386f691d4d38a1964b81b578f0f54ad299d01176646ac803dfe1d410b04bb55",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -2711,7 +2711,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
-    "statementsOrdered": "df74eecb22ee6923d5e7f30bd35035bd10a62c7a4f2bb47a4266e67adcd01f53",
+    "statementsOrdered": "177300c3e5fc8131b8a8d4d9561283693b07252f1530a5469577f35d2d652fc0",
     "txBoundaries": [],
     "writeSkeleton": [
       [
@@ -2803,7 +2803,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 20,
-    "statementsOrdered": "aca6b935c01d0f3ce250c06119135329a5f5a064770eab93d44ca600fe11c19e",
+    "statementsOrdered": "12fb5ea92c86dcf46d246ce339c356d22607993aabd579a414bbcb1efc559886",
     "txBoundaries": [
       {
         "index": 10,
@@ -2952,7 +2952,7 @@
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 39,
-    "statementsOrdered": "7f50ab4a3c444955927d3e8b67d2093c28d79172091c05ec234ccf8c01c6063f",
+    "statementsOrdered": "e7c2a2e0feebdf5631eaf02507277c7dcf345189892fbf04ce50c1c0d6c733af",
     "txBoundaries": [
       {
         "index": 10,

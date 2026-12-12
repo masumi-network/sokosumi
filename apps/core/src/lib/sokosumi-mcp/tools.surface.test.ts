@@ -191,6 +191,15 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     id: "p-1",
     body: { prompt: "A red vase turning", idempotencyKey: "intent-0002" },
   },
+  projects_image_studio_commercial_video: {
+    id: "p-1",
+    body: {
+      prompt: "Show a late diner finding a table",
+      aspectRatio: "16:9",
+      durationSeconds: 30,
+      idempotencyKey: "dinner-01",
+    },
+  },
   projects_image_studio_short_video: {
     id: "p-1",
     body: {

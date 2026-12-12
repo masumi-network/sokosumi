@@ -243,6 +243,8 @@ export class SokoBotRuntimeService {
     generateImage: (...args) => this.generateImage(...args),
     checkVideoRequest: (...args) => this.checkVideoRequest(...args),
     generateVideo: (...args) => this.generateVideo(...args),
+    checkEditedVideoRequest: (...args) => this.checkEditedVideoRequest(...args),
+    generateEditedVideo: (...args) => this.generateEditedVideo(...args),
     checkTalkingVideoRequest: (...args) =>
       this.checkTalkingVideoRequest(...args),
     generateTalkingVideo: (...args) => this.generateTalkingVideo(...args),
@@ -430,6 +432,18 @@ export class SokoBotRuntimeService {
   private generateVideo = (
     ...args: RuntimeOperationArguments<typeof mediaGeneration.generateVideo>
   ) => mediaGeneration.generateVideo(this.operations, ...args);
+
+  private checkEditedVideoRequest = (
+    ...args: RuntimeOperationArguments<
+      typeof mediaChecks.checkEditedVideoRequest
+    >
+  ) => mediaChecks.checkEditedVideoRequest(this.operations, ...args);
+
+  private generateEditedVideo = (
+    ...args: RuntimeOperationArguments<
+      typeof mediaGeneration.generateEditedVideo
+    >
+  ) => mediaGeneration.generateEditedVideo(this.operations, ...args);
 
   private checkTalkingVideoRequest = (
     ...args: RuntimeOperationArguments<

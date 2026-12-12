@@ -962,6 +962,11 @@ export const CLI_COMMAND_CATALOG = [
     operation: "POST /projects/{id}/image-studio/video-jobs",
   },
   {
+    command: "projects image-studio-commercial-video",
+    usage: `PROJECT_ID --input-json '{"prompt":"Show a late diner finding a table","durationSeconds":15,"aspectRatio":"9:16","idempotencyKey":"dinner-01"}'`,
+    operation: "POST /projects/{id}/image-studio/commercial-video-jobs",
+  },
+  {
     command: "projects image-studio-short-video",
     usage: `PROJECT_ID --input-json '{"format":"voiceover","script":"...","idempotencyKey":"..."}'`,
     operation: "POST /projects/{id}/image-studio/short-video-jobs",

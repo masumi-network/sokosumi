@@ -1365,6 +1365,7 @@ describe("image studio job submission", () => {
         requestedByUserId: "user-1",
         NOT: [
           { idempotencyKey: { startsWith: "cmo-media:" } },
+          { idempotencyKey: { startsWith: "cmo-commercial:" } },
           { idempotencyKey: { startsWith: "video-shape:" } },
         ],
       }),

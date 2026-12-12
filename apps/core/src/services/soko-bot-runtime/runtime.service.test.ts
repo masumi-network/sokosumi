@@ -200,6 +200,8 @@ const {
     access: vi.fn(),
     create: vi.fn(),
     createVideo: vi.fn(),
+    createCommercialVideo: vi.fn(),
+    createShortVideo: vi.fn(),
     createTalkingVideo: vi.fn(),
     getJob: vi.fn(),
     reconcile: vi.fn(),
@@ -635,6 +637,8 @@ vi.mock("@/services/image-studio-jobs.service", () => ({
   CMO_MONTH_JOB_KEY_PREFIX: "cmo-media",
   createImageJob: images.create,
   createVideoJob: images.createVideo,
+  createCommercialVideoJob: images.createCommercialVideo,
+  createShortVideoJob: images.createShortVideo,
   createTalkingVideoJob: images.createTalkingVideo,
   reconcileProjectJobs: images.reconcile,
   talkingVideoShowsSite: async () => false,
@@ -18090,9 +18094,125 @@ describe("Content Studio video tools", () => {
   };
   beforeEach(() => {
     images.access.mockResolvedValue({ organizationId: null });
+    images.createCommercialVideo.mockReset();
+    images.createShortVideo.mockReset();
     images.createVideo.mockReset();
     images.getJob.mockReset();
     toolCallCountMock.mockResolvedValue(0);
+  });
+
+  const cuso = {
+    ...ownerChat,
+    askedByKind: "TEAMMATE",
+    turn: {
+      ...ownerChat.turn,
+      sokoBotId: SCOPE.sokoBotId,
+      versionId: "cmo-v35",
+    },
+  };
+  const commercial = {
+    projectId: "project-1",
+    maxCredits: 1500,
+    edit: {
+      kind: "commercial",
+      prompt: "Show a designer freeing up her evening",
+      angle: "Fewer emails",
+      cta: "Book a slot",
+      durationSeconds: 30,
+      aspectRatio: "16:9",
+    },
+  };
+  const edited = (authorized: unknown, input: unknown) =>
+    service["generateEditedVideo"](authorized as never, input, "edit-1");
+
+  it("starts one commercial in a direct Cuso chat under the caller's credit cap", async () => {
+    images.createCommercialVideo.mockResolvedValue({
+      id: "ad-1",
+      status: "QUEUED",
+    });
+    const result = await edited(cuso, commercial);
+    expect(result).toMatchObject({
+      jobId: "ad-1",
+      status: "QUEUED",
+      projectId: "project-1",
+    });
+    expect(result.credits).toBeGreaterThan(0);
+    expect(result.credits).toBeLessThanOrEqual(commercial.maxCredits);
+    expect(images.createCommercialVideo).toHaveBeenCalledExactlyOnceWith({
+      userId: SCOPE.userId,
+      workspaceId: SCOPE.workspaceId,
+      projectId: commercial.projectId,
+      prompt: commercial.edit.prompt,
+      angle: commercial.edit.angle,
+      cta: commercial.edit.cta,
+      durationSeconds: 30,
+      aspectRatio: "16:9",
+      maxCredits: 1500,
+      idempotencyKey: `soko-bot:${SCOPE.turnId}:edit-1`,
+    });
+    expect(images.createVideo).not.toHaveBeenCalled();
+  });
+
+  it("routes a TikTok through the short edit with its hook and real imagery", async () => {
+    images.createShortVideo.mockResolvedValue({
+      id: "short-1",
+      status: "QUEUED",
+    });
+    const script =
+      "Three emails to book a table? One link shows every free time. Pick yours.";
+    const assetIds = ["11111111-1111-4111-8111-111111111111"];
+    const result = await edited(
+      {
+        ...ownerChat,
+        turn: {
+          ...ownerChat.turn,
+          versionId: "v45",
+          sokoBotId: SCOPE.sokoBotId,
+        },
+      },
+      {
+        projectId: "project-1",
+        maxCredits: 100,
+        edit: {
+          kind: "short",
+          format: "voiceover",
+          hookLine: "Three emails?",
+          script,
+          assetIds,
+        },
+      },
+    );
+    expect(result).toMatchObject({ jobId: "short-1", status: "QUEUED" });
+    expect(images.createShortVideo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        script,
+        hookLine: "Three emails?",
+        format: "voiceover",
+        pictures: { assetIds, fileIds: [] },
+      }),
+    );
+    expect(images.createCommercialVideo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { source: "SCHEDULE" },
+    { source: "EVENT" },
+    { parentTurnId: "parent" },
+    { chainDepth: 1 },
+  ])("does not buy extra videos on automated turns %#", async (patch) => {
+    await expect(
+      edited({ ...cuso, turn: { ...cuso.turn, ...patch } }, commercial),
+    ).rejects.toThrow("direct request");
+    expect(images.createCommercialVideo).not.toHaveBeenCalled();
+  });
+
+  it("refuses an over-budget edit or a third video before submitting", async () => {
+    await expect(
+      edited(cuso, { ...commercial, maxCredits: 1 }),
+    ).rejects.toThrow("more than the 1 allowed");
+    toolCallCountMock.mockResolvedValue(2);
+    await expect(edited(cuso, commercial)).rejects.toThrow("at most 2 videos");
+    expect(images.createCommercialVideo).not.toHaveBeenCalled();
   });
 
   it.each([

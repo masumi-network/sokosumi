@@ -13,6 +13,7 @@ const {
   createImageJob,
   createVideoJob,
   createTalkingVideoJob,
+  createShortVideoJob,
   ensureDriveFile,
   updateSocialPost,
   scheduleSocialPost,
@@ -41,6 +42,7 @@ const {
   createImageJob: vi.fn(),
   createVideoJob: vi.fn(),
   createTalkingVideoJob: vi.fn(),
+  createShortVideoJob: vi.fn(),
   ensureDriveFile: vi.fn(),
   updateSocialPost: vi.fn(),
   scheduleSocialPost: vi.fn(),
@@ -124,6 +126,7 @@ vi.mock("@/services/image-studio-jobs.service", () => ({
   createImageJob,
   createVideoJob,
   createTalkingVideoJob,
+  createShortVideoJob,
   requestVideoShape,
   NOT_A_VIDEO_SHAPE_JOB: {
     NOT: { idempotencyKey: { startsWith: "video-shape:" } },
@@ -409,17 +412,32 @@ describe("a cmo-v20 short video piece", () => {
       ...patch,
     });
 
+  it("skips the unused still on a site tour and reuses a completed edit", () => {
+    expect(cmoSlotAction(short(), [])).toEqual({
+      kind: "start",
+      step: "short",
+      attempt: 1,
+      sourceAssetId: null,
+    });
+    const made = job({ step: "short", assetId: "tour" });
+    expect(cmoSlotAction(short(), [made])).toEqual({
+      kind: "attach",
+      job: made,
+    });
+  });
+
   it("cuts the short from a still of its scene, not an animation", () => {
-    expect(cmoSlotAction(short(), [])).toMatchObject({ step: "still" });
+    const story = short({ shortFormat: "voiceover" });
+    expect(cmoSlotAction(story, [])).toMatchObject({ step: "still" });
     const still = job({ step: "still", assetId: "still-asset" });
-    expect(cmoSlotAction(short(), [still])).toEqual({
+    expect(cmoSlotAction(story, [still])).toEqual({
       kind: "start",
       step: "short",
       attempt: 1,
       sourceAssetId: "still-asset",
     });
     const made = job({ id: "job-2", step: "short", assetId: "video-asset" });
-    expect(cmoSlotAction(short(), [still, made])).toEqual({
+    expect(cmoSlotAction(story, [still, made])).toEqual({
       kind: "attach",
       job: made,
     });
@@ -1365,7 +1383,55 @@ describe("advanceCmoMedia", () => {
     );
   });
 
+  it("keeps selected product photos out of the generated opening and in the edit", async () => {
+    jobFindMany.mockResolvedValue([]);
+    const photos = [
+      { fileId: "original", alt: "Coffee bag", kind: "photo" as const },
+    ];
+    brandPictures.mockResolvedValue(photos);
+    const short = piece({
+      channel: "tiktok",
+      format: "video",
+      shortFormat: "voiceover",
+      visual: "Coffee on the counter.",
+      styleReferenceId: "poster",
+      script: "The beans are stale. Try the roast of the week.",
+      hookLine: "Taste the difference",
+      visualFileIds: ["original"],
+    });
+    await advanceCmoMedia({ ...context, connected: new Set(["tiktok"]) }, [
+      short,
+    ]);
+    expect(createImageJob).toHaveBeenCalledTimes(1);
+    const args = createImageJob.mock.calls[0]![0];
+    expect(args.referenceFileIds ?? []).toEqual([]);
+    expect(args.prompt).toContain("The edit shows the originals");
+    expect(cmoShortPictures(short, photos)).toEqual(["original"]);
+  });
+
   it("does not feed unrequested random scraped photos into a software brand's short opening scene", async () => {
+    jobFindMany.mockResolvedValue([]);
+    brandPictures.mockResolvedValue([
+      { fileId: "home", alt: "Home page screenshot", kind: "page" },
+      { fileId: "team", alt: "conference booth", kind: "photo" },
+    ]);
+    await advanceCmoMedia({ ...context, connected: new Set(["tiktok"]) }, [
+      piece({
+        channel: "tiktok",
+        format: "video",
+        shortFormat: "voiceover",
+        visual: "A developer desk at night, warm lamp light.",
+        script: "A blank screen? Start with one example.",
+        hookLine: "Pick your first example",
+      }),
+    ]);
+    expect(createImageJob).toHaveBeenCalledTimes(1);
+    expect(createImageJob.mock.calls[0]?.[0].referenceFileIds ?? []).toEqual(
+      [],
+    );
+  });
+
+  it("gets a site tour directly from the page with the real hero as backup", async () => {
     jobFindMany.mockResolvedValue([]);
     brandPictures.mockResolvedValue([
       { fileId: "home", alt: "Home page screenshot", kind: "page" },
@@ -1378,15 +1444,20 @@ describe("advanceCmoMedia", () => {
         channel: "tiktok",
         format: "video",
         shortFormat: "site_tour",
-        visual: "A developer desk at night, warm lamp light.",
+        visual: undefined,
+        visualFileIds: ["hero"],
         script:
           "This is NMKR. Mint your first token without writing a smart contract. Open a free account.",
         hookLine: "Mint without writing contracts",
       }),
     ]);
-    expect(createImageJob).toHaveBeenCalledTimes(1);
-    const args = createImageJob.mock.calls[0]?.[0];
-    expect(args.referenceFileIds ?? []).toEqual([]);
+    expect(createImageJob).not.toHaveBeenCalled();
+    expect(createShortVideoJob).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        format: "site_tour",
+        pictures: { assetIds: [], fileIds: ["hero"] },
+      }),
+    );
   });
 
   describe("a styled picture whose headline changed after it went on", () => {

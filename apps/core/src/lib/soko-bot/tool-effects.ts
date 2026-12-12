@@ -32,6 +32,7 @@ export const EXTERNAL_EFFECT_CAPABILITIES = new Set([
   "find_investors",
   "generate_image",
   "generate_video",
+  "generate_edited_video",
   "generate_talking_video",
   "generate_voiceover",
   "draft_email",

@@ -636,10 +636,15 @@ export function cmoPictureStyleProblem(
 
 /** What Core makes a piece's media from: its visual, or a talking video's script. */
 function hasBrief(
-  piece: Pick<CmoMediaPiece, "channel" | "format" | "visual" | "script">,
+  piece: Pick<
+    CmoMediaPiece,
+    "channel" | "format" | "visual" | "script" | "shortFormat"
+  >,
 ): boolean {
   return Boolean(
-    cmoPieceIsTalking(piece) ? piece.script?.trim() : piece.visual?.trim(),
+    cmoPieceIsTalking(piece) || piece.shortFormat === "site_tour"
+      ? piece.script?.trim()
+      : piece.visual?.trim(),
   );
 }
 
@@ -873,6 +878,7 @@ function styled(
 ): piece is CmoMediaPiece & { styleReferenceId: string } {
   return (
     Boolean(piece.styleReferenceId) &&
+    !piece.shortFormat &&
     !feedTreatment(piece) &&
     !isCmoMemePiece(piece) &&
     referenceLibraryAvailable()
@@ -926,6 +932,9 @@ export function cmoSlotAction(
   };
   if (cmoPieceIsTalking(piece)) return next("talking", null);
   if (!cmoPieceIsVideo(piece)) return next("image", null);
+  // The tour opens on the actual page. A generated still would never appear.
+  if (piece.shortFormat === "site_tour" && piece.script?.trim())
+    return next("short", null);
   // A video starts from a still of its scene, made from the brand's own
   // pictures: a cmo-v20 short is then cut from it and the site to its
   // script, an older video animates it. Each is retried on its own.
@@ -1260,14 +1269,12 @@ export function cmoImagePrompt(input: {
       ? `Slide ${slot + 1} of ${slides} of one ${channel?.name ?? piece.channel} carousel: every slide in the same style and colours${slot === 0 ? "; this first slide is the hook" : ", each showing a different view"}.${slide ? ` This slide: ${slide}` : ""}`
       : "",
     piece.shortFormat
-      ? "A vertical photo of this one scene, with no screen, phone or laptop showing anything: it opens a short video that shows the brand's real website itself."
+      ? "A vertical photo of this one scene, with no screen, phone or laptop showing anything: it opens a short video that shows the brand's real website itself. Start mid-action on a visible obstacle or result. Use a tight, candid phone composition. Centre one subject and leave room for captions. Keep products, packaging and brand marks out of this shot. The edit shows the originals."
       : cmoPieceIsVideo(piece)
         ? "A vertical still with one clear subject and room to move: it becomes a five-second video."
         : "",
-    input.references > 0
-      ? piece.shortFormat
-        ? `Made for ${input.businessName} from the reference pictures: keep the brand's products and colours exactly, and change the setting, the framing and the light.`
-        : `Made for ${input.businessName} from the reference pictures: keep what they show of the brand (its product, its screens, its colours and logo) exactly, and change the setting, the framing and the light.`
+    input.references > 0 && !piece.shortFormat
+      ? `Made for ${input.businessName} from the reference pictures: keep what they show of the brand (its product, its screens, its colours and logo) exactly, and change the setting, the framing and the light.`
       : `Made for ${input.businessName}.`,
     words,
     "Never a real, named person.",
@@ -1860,19 +1867,17 @@ export function cmoShortPictures(
 
 function references(
   piece: CmoMediaPiece,
-  all: readonly CmoBrandPicture[],
+  brandPictures: readonly CmoBrandPicture[],
 ): string[] {
   // A short's scene is drawn from photos only: given a screenshot or a crop
   // of the site, the model redrew the page with made-up text (2026-11-22).
-  const brandPictures = piece.shortFormat
-    ? all.filter((picture) => picture.kind === "photo")
-    : all;
-  const named = namedShots(piece, brandPictures);
-  if (named.length > 0) return named;
   // For a software brand's short opening scene, never feed unrequested random
   // scraped site photos (often team headshots or blog thumbnails) as image
   // references when Cuso named none.
-  if (piece.shortFormat && !photosLeadBrandPictures(all)) return [];
+  // Keep the photos for cmoShortPictures too. Only the setting is generated.
+  if (piece.shortFormat) return [];
+  const named = namedShots(piece, brandPictures);
+  if (named.length > 0) return named;
   const own = brandPictures.filter(
     (picture) =>
       !picture.alt.endsWith("page screenshot") &&
@@ -1885,9 +1890,7 @@ function references(
   const turned = [...own.slice(start), ...own.slice(0, start)].map(
     (picture) => picture.fileId,
   );
-  const home = piece.shortFormat
-    ? undefined
-    : brandPictures.find((picture) => picture.alt.startsWith("Home"));
+  const home = brandPictures.find((picture) => picture.alt.startsWith("Home"));
   return [
     ...new Set([
       ...turned.slice(0, 1),
@@ -2995,7 +2998,11 @@ async function start(
       return "started";
     }
     if (action.step === "short") {
-      if (!action.sourceAssetId || !piece.shortFormat) return "skip";
+      if (
+        !piece.shortFormat ||
+        (!action.sourceAssetId && piece.shortFormat !== "site_tour")
+      )
+        return "skip";
       await createShortVideoJob({
         ...scope,
         format: piece.shortFormat,
@@ -3006,7 +3013,7 @@ async function start(
         // Its own scene first, then the brand's pictures; the site is
         // captured live, so no screenshot of it is among them.
         pictures: {
-          assetIds: [action.sourceAssetId],
+          assetIds: action.sourceAssetId ? [action.sourceAssetId] : [],
           fileIds: input.references,
         },
       });

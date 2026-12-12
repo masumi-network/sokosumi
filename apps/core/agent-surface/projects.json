@@ -220,6 +220,10 @@
       "cli": "projects image-studio-talking-video",
       "mcp": "projects_image_studio_talking_video"
     },
+    "POST /projects/{id}/image-studio/commercial-video-jobs": {
+      "cli": "projects image-studio-commercial-video",
+      "mcp": "projects_image_studio_commercial_video"
+    },
     "POST /projects/{id}/image-studio/short-video-jobs": {
       "cli": "projects image-studio-short-video",
       "mcp": "projects_image_studio_short_video"

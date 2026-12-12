@@ -13,7 +13,8 @@
 
 **They expect**
 
-- It looks native to TikTok, not like an ad.
+- On `cmo-v35`, ask in Chat for a short edit from the business's own images or website. The finished video plays in Chat. A separate post still needs confirmation.
+- The hook lands in the first two seconds. The words stay clear of the controls on the right and the caption at the bottom.
 - Any screen in it is their real website, never a made-up one.
 - They never have to film or edit.
 - Nothing reaches TikTok without their own tap, and nothing is ticked for them.

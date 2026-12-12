@@ -171,6 +171,26 @@ describe("a small-context production run (cmo-v26)", () => {
 describe("a version with one fixed tool set", () => {
   const v24 = getSokoBotVersion("cmo-v24");
 
+  it.each(["v45", "cmo-v35"])(
+    "only offers on-demand edits in direct chats on %s",
+    (id) => {
+      const offered = (source: string, chainDepth = 0) =>
+        offeredCapabilities(
+          getSokoBotVersion(id),
+          {
+            grant: { capabilities: ["generate_edited_video"] },
+            turn: { source, chainDepth },
+            scope: { network: "mainnet" },
+          } as never,
+          { sandbox: true },
+        );
+      expect(offered("CHAT")).toContain("generate_edited_video");
+      expect(offered("CHAT", 1)).not.toContain("generate_edited_video");
+      expect(offered("SCHEDULE")).not.toContain("generate_edited_video");
+      expect(offered("EVENT")).not.toContain("generate_edited_video");
+    },
+  );
+
   it("offers the same tools whatever the route granted", () => {
     const narrow = stableCapabilities(v24, ["read_calendar"]);
     expect(stableCapabilities(v24, ["create_task", "read_calendar"])).toEqual(

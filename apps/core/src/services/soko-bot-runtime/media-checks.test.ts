@@ -203,7 +203,13 @@ describe("checkTalkingVideoRequest", () => {
       await expect(pending).rejects.toThrow("at most 2 videos");
       expect(countMock.mock.calls[0]![0].where).toEqual({
         turnId: "turn-1",
-        capability: { in: ["generate_video", "generate_talking_video"] },
+        capability: {
+          in: [
+            "generate_video",
+            "generate_talking_video",
+            "generate_edited_video",
+          ],
+        },
         replayedReceiptId: null,
         OR: [
           { disposition: null },

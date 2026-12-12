@@ -1,0 +1,202 @@
+import { commercialVideoBriefSchema } from "@sokosumi/soko-bot";
+import { TALKING_VIDEO_PRICE } from "@sokosumi/utils";
+import { z } from "zod";
+import { videoModel } from "./video-catalog";
+import {
+  creditsPerVideo,
+  DEFAULT_VIDEO_MODEL_ID,
+  HIGH_QUALITY_ANIMATE_MODEL_ID,
+  HIGH_QUALITY_VIDEO_MODEL_ID,
+} from "./video-model";
+
+const models = {
+  hero: HIGH_QUALITY_VIDEO_MODEL_ID,
+  obstacle: DEFAULT_VIDEO_MODEL_ID,
+  detail: DEFAULT_VIDEO_MODEL_ID,
+  payoff: HIGH_QUALITY_ANIMATE_MODEL_ID,
+} as const;
+
+export type Take = keyof typeof models;
+export type CommercialLength = 15 | 30;
+export const FILM_FPS = 24;
+
+export function commercialShots(seconds: CommercialLength) {
+  const order: Take[] =
+    seconds === 15
+      ? ["hero", "obstacle", "payoff"]
+      : ["hero", "obstacle", "detail", "payoff"];
+  return order.map((name) => {
+    const model = videoModel(models[name]);
+    const settings = { durationSeconds: 5, resolution: "768P" };
+    return { name, model, settings, credits: creditsPerVideo(model, settings) };
+  });
+}
+
+export function creditsPerCommercialVideo(seconds: CommercialLength = 15) {
+  const shots = commercialShots(seconds);
+  return (
+    shots.reduce((sum, shot) => sum + shot.credits, 0) +
+    Math.max(...shots.map((shot) => shot.credits)) +
+    audioCredits(seconds, seconds * 12)
+  );
+}
+
+function audioCredits(seconds: number, characters: number) {
+  return Math.ceil(
+    100 *
+      (TALKING_VIDEO_PRICE.musicUsd +
+        (TALKING_VIDEO_PRICE.voicePer1000CharactersUsd * characters) / 1000 +
+        (TALKING_VIDEO_PRICE.captionsPerMinuteUsd * seconds) / 60),
+  );
+}
+
+const line = z.string().trim().min(1);
+export const storySchema = z.object({
+  person: line.max(180),
+  unfinishedJob: line.max(180),
+  obstacle: line.max(180),
+  result: line.max(180),
+  proof: line.max(32),
+  motif: line.max(120),
+  continuity: line.max(280),
+  hook: line.max(38),
+  narration: line.max(360),
+  languageCode: z.string().regex(/^[a-z]{2}$/),
+  cta: line.max(48),
+  music: line.max(120),
+  actions: z.object({
+    hero: line.max(350),
+    obstacle: line.max(350),
+    detail: line.max(350),
+    payoff: line.max(350),
+  }),
+});
+export type Story = z.infer<typeof storySchema>;
+
+export const briefSchema = z.object({
+  ...commercialVideoBriefSchema.shape,
+  durationSeconds: commercialVideoBriefSchema.shape.durationSeconds.default(15),
+  aspectRatio: commercialVideoBriefSchema.shape.aspectRatio.default("9:16"),
+  assetIds: commercialVideoBriefSchema.shape.assetIds.default([]),
+  maxCredits: z.number().finite().positive().optional(),
+});
+export type CommercialBrief = z.output<typeof briefSchema>;
+
+export function commercialEdit(seconds: CommercialLength) {
+  const cuts: [Take | "demo" | "proof" | "card", number, number][] =
+    seconds === 15
+      ? [
+          ["hero", 42, 0],
+          ["obstacle", 42, 12],
+          ["hero", 30, 50],
+          ["demo", 54, 0],
+          ["proof", 54, 0],
+          ["payoff", 78, 10],
+          ["card", 60, 0],
+        ]
+      : [
+          ["hero", 42, 0],
+          ["obstacle", 84, 8],
+          ["hero", 66, 45],
+          ["detail", 84, 12],
+          ["demo", 90, 0],
+          ["proof", 90, 0],
+          ["payoff", 108, 6],
+          ["demo", 66, 0],
+          ["card", 90, 0],
+        ];
+  let end = 0;
+  const timeline = cuts.map(([source, frames, inFrame]) => {
+    const start = end;
+    end += frames;
+    if (source in models && inFrame + frames > 5 * FILM_FPS)
+      throw new Error("Commercial edit exceeds source");
+    return { source, start, end, inFrame, frames };
+  });
+  if (end !== seconds * FILM_FPS)
+    throw new Error("Commercial edit has the wrong length");
+  return timeline;
+}
+
+const takeSchema = z.object({
+  name: z.enum(["hero", "obstacle", "detail", "payoff"]),
+  model: line,
+  prompt: line,
+  credits: z.number().int().positive(),
+  seconds: z.literal(5),
+  requestId: line.optional(),
+  path: line.optional(),
+  sheet: line.optional(),
+  movingFrames: z.number().optional(),
+  defect: line.optional(),
+  reviewTokens: z.number().optional(),
+});
+
+export const filmSchema = z.object({
+  brief: briefSchema,
+  story: storySchema,
+  colors: z.array(z.string()),
+  preview: line,
+  planningTokens: z.number(),
+  reference: line.optional(),
+  processing: z.boolean(),
+  takes: z.array(takeSchema).min(1).max(5),
+});
+export type Film = z.infer<typeof filmSchema>;
+
+export function nextTake(
+  brief: CommercialBrief,
+  story: Story,
+  name: Take,
+  correction?: string,
+): Film["takes"][number] {
+  const shot = commercialShots(brief.durationSeconds).find(
+    (s) => s.name === name,
+  );
+  if (!shot) throw new Error("Unexpected shot");
+  const subject =
+    name === "hero" || name === "payoff"
+      ? "Follow the same fictional adult. " + story.person
+      : "Macro cutaway. No people, faces or hands.";
+  const prompt = [
+    story.continuity,
+    "Recurring visual detail: " + story.motif,
+    subject,
+    story.actions[name],
+    "One continuous live-action shot. Keep important action centered and upper third clear. No dialogue, text, logos, product, screens, overlays or cuts.",
+    ...(correction ? ["Change only this defect: " + correction] : []),
+  ].join(" ");
+  return {
+    name,
+    prompt,
+    model: shot.model.endpoint,
+    seconds: 5,
+    credits: shot.credits,
+  };
+}
+
+export function filmCredits(film: Film) {
+  return (
+    audioCredits(film.brief.durationSeconds, film.story.narration.length) +
+    film.takes.reduce((sum, t) => sum + t.credits, 0)
+  );
+}
+
+export function advanceFilm(film: Film) {
+  const shots = commercialShots(film.brief.durationSeconds);
+  const last = film.takes.at(-1)!;
+  const next = last.defect
+    ? last.name
+    : shots[shots.findIndex((s) => s.name === last.name) + 1]?.name;
+  if (!next) return null;
+  if (film.takes.filter((t) => t.defect).length > 1)
+    throw new Error("Commercial retake limit reached");
+  const take = nextTake(film.brief, film.story, next, last.defect);
+  if (
+    filmCredits(film) + take.credits >
+    creditsPerCommercialVideo(film.brief.durationSeconds)
+  )
+    throw new Error("Commercial exceeds quote");
+  film.takes.push(take);
+  return take;
+}

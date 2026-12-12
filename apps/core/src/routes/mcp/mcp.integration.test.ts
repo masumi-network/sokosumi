@@ -736,6 +736,7 @@ describe("Sokosumi MCP server", () => {
       // ADR 0077: Image Studio starts spend credits; cancel does not.
       "projects_image_studio_generate",
       "projects_image_studio_video",
+      "projects_image_studio_commercial_video",
       "projects_image_studio_short_video",
       "projects_image_studio_talking_video",
       "projects_competitor_checks",

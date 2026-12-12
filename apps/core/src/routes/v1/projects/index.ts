@@ -50,6 +50,7 @@ import mountListStudioBatchAssets from "./[id]/image-studio/batch-assets-get.js"
 import mountStudioBrandKit from "./[id]/image-studio/brand-kit.js";
 import mountStudioBrandLogo from "./[id]/image-studio/brand-logo-post.js";
 import mountStudioWebsiteLogo from "./[id]/image-studio/brand-logo-website-post.js";
+import mountCreateProjectCommercialVideoJob from "./[id]/image-studio/commercial-video-jobs-post.js";
 import mountGetStudioComparePair from "./[id]/image-studio/compare-get.js";
 import mountSaveStudioPairwisePick from "./[id]/image-studio/compare-put.js";
 import mountGetProjectImageStudio from "./[id]/image-studio/get.js";
@@ -303,6 +304,7 @@ mountReplaceStudioProductCatalog(app);
 mountAttachStudioProductPhoto(app);
 mountCreateProjectVideoJob(app);
 mountCreateProjectTalkingVideoJob(app);
+mountCreateProjectCommercialVideoJob(app);
 mountCreateProjectShortVideoJob(app);
 mountWriteProjectTalkingVideoScripts(app);
 mountGetProjectTalkingVideos(app);
