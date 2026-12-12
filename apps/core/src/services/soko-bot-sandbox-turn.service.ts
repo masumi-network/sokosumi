@@ -44,6 +44,10 @@ import {
   truncateUtf8,
 } from "@/lib/soko-bot/persisted-value";
 import {
+  type ModelProviderOptions,
+  reasoningOptions,
+} from "@/lib/soko-bot/reasoning-effort";
+import {
   logRunnerDiagnostic,
   type RunnerDiagnostic,
 } from "@/lib/soko-bot/runner-log-events";
@@ -56,6 +60,7 @@ import {
   readUntilIdle,
 } from "@/lib/soko-bot/stream-model-call";
 import {
+  agentOutputLimit,
   announceTurn,
   changeTools,
   closeTurn,
@@ -75,10 +80,7 @@ import {
   turnRequiresActionProof,
   WEB_TAINT_EVENT,
 } from "@/lib/soko-bot/turn-loop";
-import {
-  turnReasoningEffortOptions,
-  turnRunModel,
-} from "@/lib/soko-bot/turn-model";
+import { turnRunModel } from "@/lib/soko-bot/turn-model";
 import {
   modelUserMessage,
   withReplyLanguage,
@@ -130,9 +132,9 @@ const PROMPT_CACHE_KEY = /^[\w.-]{1,40}:[0-9a-f]{16}$/;
 export function reasoningSummaryOptions(
   value: unknown,
   model: string,
-): Record<string, Record<string, unknown>> {
+): ModelProviderOptions {
   const options = asRecord(value) ?? {};
-  const out: Record<string, Record<string, unknown>> = {};
+  const out: ModelProviderOptions = {};
   const openai = asRecord(options.openai);
   const summary = openai?.reasoningSummary;
   if (summary === "auto" || summary === "detailed")
@@ -704,27 +706,17 @@ export async function proxySandboxModelCall(
     purpose,
   });
   const summary = reasoningSummaryOptions(payload.providerOptions, model);
-  const effort = turnReasoningEffortOptions({
-    version,
-    model,
-    complexity: authorized.complexity,
-    clientTurnId: authorized.turn.clientTurnId,
-  });
-  const openaiOptions = {
-    ...summary.openai,
-    ...effort.openai,
-    ...(version.parallelReads && model.startsWith("openai/")
-      ? { parallelToolCalls: true }
-      : {}),
-  };
-  const reasoning = {
-    ...summary,
-    ...(Object.keys(openaiOptions).length > 0 ? { openai: openaiOptions } : {}),
-  };
+  delete payload.reasoning;
+  payload.maxOutputTokens = agentOutputLimit(payload.maxOutputTokens);
   payload.providerOptions = {
     // The runner may only ask for a reasoning summary and a well-formed
     // prompt cache key; routing, region, retention and effort stay Core's.
-    ...reasoning,
+    ...reasoningOptions(
+      model,
+      authorized.reasoningEffort,
+      summary,
+      version.parallelReads,
+    ),
     // No Gateway caching: "auto". A promptCacheKey only comes from a version
     // whose system prompt and tools stay the same across turns: tried while
     // the packet sat in the system prompt (the Personal CRM run), a key

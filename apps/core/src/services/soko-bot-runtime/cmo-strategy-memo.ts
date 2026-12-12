@@ -6,6 +6,7 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import { RuntimeEventLog, runtimeEvent } from "@/lib/soko-bot/turn-loop";
 
 /** Model used for the once-a-month strategy memo pre-pass (matches CMO_STRATEGY_STEP_MODEL). */
@@ -368,6 +369,7 @@ export async function generateCmoStrategyMemo(input: {
       .append(
         runtimeEvent("step.completed", {
           modelId: CMO_STRATEGY_MEMO_MODEL,
+          reasoningEffort: "high",
           usage: gatewayCallUsage(result),
         }),
       )
@@ -382,10 +384,11 @@ export async function generateCmoStrategyMemo(input: {
     );
     const stage1 = await callGenerate({
       ...request,
-      providerOptions: {
-        ...request.providerOptions,
-        openai: { reasoningEffort: "medium" },
-      },
+      providerOptions: reasoningOptions(
+        CMO_STRATEGY_MEMO_MODEL,
+        "high",
+        request.providerOptions,
+      ),
       system: CMO_STRATEGIST_SYSTEM,
       messages: [{ role: "user", content: stage1Prompt }],
       maxOutputTokens: 4_000,
@@ -423,10 +426,11 @@ export async function generateCmoStrategyMemo(input: {
     );
     const stage2 = await callGenerate({
       ...request,
-      providerOptions: {
-        ...request.providerOptions,
-        openai: { reasoningEffort: "medium" },
-      },
+      providerOptions: reasoningOptions(
+        CMO_STRATEGY_MEMO_MODEL,
+        "high",
+        request.providerOptions,
+      ),
       system: CMO_STRATEGY_CRITIC_SYSTEM,
       messages: [{ role: "user", content: stage2Prompt }],
       maxOutputTokens: 4_000,

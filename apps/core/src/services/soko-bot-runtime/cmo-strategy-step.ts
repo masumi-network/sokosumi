@@ -44,6 +44,7 @@ import { SOKO_BOT_JEV_MODEL } from "@/lib/soko-bot/jev";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import {
   RuntimeEventLog,
   runtimeEvent,
@@ -1072,10 +1073,11 @@ export async function answer(
     const left = STEP_BUDGET_MS - (Date.now() - context.startedAt);
     const result = await runGenerate({
       ...request,
-      providerOptions: {
-        ...request.providerOptions,
-        openai: { reasoningEffort: "low" },
-      },
+      providerOptions: reasoningOptions(
+        CMO_STRATEGY_STEP_MODEL,
+        "high",
+        request.providerOptions,
+      ),
       system,
       messages: attemptMessages,
       tools: {
@@ -1094,6 +1096,7 @@ export async function answer(
       .append(
         runtimeEvent("step.completed", {
           modelId: CMO_STRATEGY_STEP_MODEL,
+          reasoningEffort: "high",
           usage: gatewayCallUsage(result),
         }),
       )

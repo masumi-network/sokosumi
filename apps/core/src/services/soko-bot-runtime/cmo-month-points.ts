@@ -10,6 +10,7 @@ import { z } from "zod";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { type sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import { compactBrandBrainForWriter } from "@/services/brand-brain.service";
 import { cmoPieceIsTalking } from "@/services/cmo-media-maker.service";
 
@@ -429,8 +430,9 @@ export async function assignCmoPoints(input: {
   timeoutMs: number;
   /** cmo-v21: the industry research's items. */
   industry?: readonly CmoIndustryFact[];
+  modelId: string;
   /** Opt-in reasoning effort when `strongPostWriter` runs on `strongModel`. */
-  reasoningEffort?: "low" | "medium";
+  reasoningEffort: "low" | "medium";
 }): Promise<{
   claims: Map<string, string>;
   call: Awaited<ReturnType<typeof generateText>> | null;
@@ -450,14 +452,11 @@ export async function assignCmoPoints(input: {
   );
   const result = await generateText({
     ...input.request,
-    ...(input.reasoningEffort
-      ? {
-          providerOptions: {
-            ...input.request.providerOptions,
-            openai: { reasoningEffort: input.reasoningEffort },
-          },
-        }
-      : {}),
+    providerOptions: reasoningOptions(
+      input.modelId,
+      input.reasoningEffort,
+      input.request.providerOptions,
+    ),
     system,
     prompt,
     output: Output.object({ schema: pointsSchema }),

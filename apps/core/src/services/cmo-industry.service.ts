@@ -7,7 +7,6 @@ import {
 import { waitUntil } from "@vercel/functions";
 import { generateText, Output } from "ai";
 import { z } from "zod";
-
 import {
   AiGatewayBudgetError,
   rethrowAiGatewayFailure,
@@ -19,6 +18,7 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { type ExaSearchResult, searchExa } from "@/lib/soko-bot/exa";
 import { gatewayCallUsage, gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
 import {
   isNonSoftwareBrand,
@@ -1058,10 +1058,11 @@ export async function researchCmoIndustry(
     const call = await generateText({
       ...request,
       telemetry: { functionId: "cmo-industry" },
-      providerOptions: {
-        ...request.providerOptions,
-        openai: { reasoningEffort: input.effort },
-      },
+      providerOptions: reasoningOptions(
+        RESEARCH_MODEL,
+        input.effort,
+        request.providerOptions,
+      ),
       system: input.system,
       prompt: JSON.stringify(input.prompt),
       output: Output.object({ schema: input.schema }),

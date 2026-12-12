@@ -33,7 +33,7 @@ import { assessSokoBotIntentOutcome } from "@/services/soko-bot-outcome.service"
 import * as proactive from "@/services/soko-bot-proactive.service";
 import * as versionService from "@/services/soko-bot-version.service";
 import { prepareTurnActionResultPreviews } from "@/services/turn-action-result-previews.service";
-import { expectCoreLog } from "@/test/core-log";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import { inRequest } from "@/test/in-request";
 import { jevRoute } from "@/test/jev-routes";
 
@@ -2277,10 +2277,11 @@ describe("SokoBotControlPlane lifecycle", () => {
       turnFindUniqueMock.mockResolvedValue(null);
       turnFindFirstMock.mockResolvedValue(null);
       turnCountMock.mockResolvedValue(0);
-      turnCreateMock.mockResolvedValue({
+      turnCreateMock.mockImplementation(async ({ data }) => ({
+        ...data,
         id: "selective-turn",
         leaseToken: "selective-lease",
-      });
+      }));
       const runtime = runtimeWithReset(vi.fn());
       runtime.createSession = vi.fn().mockResolvedValue({
         sessionId: "selective-session",
@@ -2349,6 +2350,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       delegationRequiresWakeModel: true,
     });
     expect(completedEvent.data).toMatchObject({
+      classification: { reasoningEffort: "medium" },
       modelId: "openai/gpt-6.1-terra",
       modelReason: "owner_followup",
     });
@@ -2363,6 +2365,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       delegationRequiresWakeModel: false,
     });
     expect(routineEvent.data).toMatchObject({
+      classification: { reasoningEffort: "low" },
       modelId: selectiveSoko.model,
       modelReason: "default",
     });
@@ -2410,7 +2413,18 @@ describe("SokoBotControlPlane lifecycle", () => {
       route: "DELEGATE_TASK",
       modelId: selectiveSoko.strongModel,
       modelReason: "creative_or_multi_step",
+      classification: { reasoningEffort: "high" },
     });
+    expect(coreLogEvents()).toContainEqual(
+      expect.objectContaining({
+        operation: "soko_bot_turn_start",
+        turn: expect.objectContaining({
+          modelReason: "creative_or_multi_step",
+          modelId: selectiveSoko.strongModel,
+          reasoningEffort: "high",
+        }),
+      }),
+    );
 
     // 4. SIMPLE owner SCHEDULE -> probes Jev once, stays on default model.
     const simpleSchedule = await startWithClassifier(

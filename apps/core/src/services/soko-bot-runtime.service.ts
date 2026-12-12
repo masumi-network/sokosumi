@@ -11,6 +11,7 @@ import {
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { DetachedTurnProvenance } from "@/lib/soko-bot/detached-network";
+import type { ReasoningEffort } from "@/lib/soko-bot/reasoning-effort";
 import * as ads from "./soko-bot-runtime/ads";
 import * as authorization from "./soko-bot-runtime/authorization";
 import * as chatOpen from "./soko-bot-runtime/chat-open";
@@ -137,8 +138,7 @@ export interface AuthorizedSokoBotRuntime extends SokoBotActionContext {
   toolCallLimit: number;
   askedByKind?: SokoBotPacketAudience;
   reader: SokoBotTurnReader;
-  /** Jev's complexity label for a chat turn; Core-started turns have none. */
-  complexity?: string;
+  reasoningEffort?: ReasoningEffort;
 }
 
 /**

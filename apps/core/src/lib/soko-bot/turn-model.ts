@@ -1,3 +1,4 @@
+import type { SokoBotTurnStatus } from "@sokosumi/database";
 import {
   CMO_PRODUCTION_TURN_PREFIX,
   type SokoBotVersion,
@@ -7,6 +8,7 @@ import {
   cmoStrategyStepTurn,
   STRATEGY_TURN_PREFIX,
 } from "@/services/marketing-strategy.service";
+import type { ReasoningEffort } from "./reasoning-effort";
 
 /**
  * Why a turn runs on the model it does. Stored on the turn beside `modelId`.
@@ -80,6 +82,7 @@ export const COMPLEX_THREAD_WINDOW_MS = 30 * 60_000;
 export const MIN_REFERS_TO_EARLIER = 0.7;
 
 export interface TurnModelInput {
+  recovery?: boolean;
   version: Pick<
     SokoBotVersion,
     | "model"
@@ -123,9 +126,14 @@ export interface TurnModelInput {
    */
   ownerSchedule?: boolean;
   creativeOrMultiStepProbability?: number;
+  /** Jev's complexity label for a chat turn; Core-started turns have none. */
   classification: Pick<TurnClassification, "route" | "complexity" | "signals">;
   /** The bot's last foreground chat turn for the same person, if any. */
-  previous: { modelReason: string | null; createdAt: Date } | null;
+  previous: {
+    modelReason: string | null;
+    createdAt: Date;
+    status?: SokoBotTurnStatus;
+  } | null;
   now: Date;
 }
 
@@ -289,38 +297,58 @@ function selectTurnModel(
   return null;
 }
 
-const LIGHT_COMPLEXITY: ReadonlySet<string> = new Set(["SIMPLE", "NORMAL"]);
-
 /**
+ * Previous policy follows for context. Admission now stores the tier separately from model selection.
  * Provider options for how hard the model thinks: medium for opted-in
  * `strongPostWriter` CMO month-review rewrites on `strongModel`, low for a
  * chat turn Jev reads as simple or normal on the version's own model. Every
  * other turn keeps the provider's default (medium).
  */
-export function turnReasoningEffortOptions(input: {
-  version: Pick<
-    SokoBotVersion,
-    "model" | "strongModel" | "profile" | "strongPostWriter"
-  >;
-  model: string;
-  complexity: string | undefined;
-  clientTurnId?: string | null;
-}): { openai: { reasoningEffort: "low" | "medium" } } | Record<string, never> {
+export function chooseTurnReasoningEffort(
+  input: TurnModelInput,
+  reason: TurnModelReason,
+): ReasoningEffort {
+  const { clientTurnId, classification, previous } = input;
+  const linked =
+    (classification.signals?.refersToEarlier ?? 0) >= MIN_REFERS_TO_EARLIER;
   if (
-    input.version.profile === "cmo" &&
-    input.version.strongPostWriter === true &&
-    input.version.strongModel &&
-    input.model === input.version.strongModel &&
-    input.clientTurnId &&
-    isCmoMonthReviewRewriteTurn(input.clientTurnId)
-  ) {
-    return { openai: { reasoningEffort: "medium" } };
-  }
-  return input.model === input.version.model &&
-    input.complexity !== undefined &&
-    LIGHT_COMPLEXITY.has(input.complexity)
-    ? { openai: { reasoningEffort: "low" } }
-    : {};
+    input.recovery ||
+    (linked &&
+      previous?.status === "FAILED" &&
+      input.now.getTime() - previous.createdAt.getTime() <=
+        COMPLEX_THREAD_WINDOW_MS)
+  )
+    return "high";
+  if (cmoStrategyStepTurn(clientTurnId)) return "low";
+  if (
+    clientTurnId.startsWith(STRATEGY_TURN_PREFIX) ||
+    isCmoBrandBrainTurn(clientTurnId, input.presetSystemKey) ||
+    (input.background &&
+      clientTurnId.startsWith(BACKGROUND_RUN_CLIENT_TURN_PREFIX)) ||
+    STRONG_REASONS.has(reason) ||
+    isComplexClassification(classification) ||
+    (input.creativeOrMultiStepProbability ?? 0) >= 0.5 ||
+    (!input.preset &&
+      (classification.route === "HIRE_AGENT" ||
+        classification.route === "MIXED"))
+  )
+    return "high";
+  if (clientTurnId.startsWith(CMO_PRODUCTION_TURN_PREFIX))
+    return isCmoMonthReviewRewriteTurn(clientTurnId) ? "high" : "low";
+  if (
+    input.ownerFollowUp &&
+    input.ownerWakeEligibleFollowUp === false &&
+    !isWatchTurnId(clientTurnId)
+  )
+    return "low";
+  if (
+    !linked &&
+    !input.ownerFollowUp &&
+    classification.route === "DIRECT_RESPONSE" &&
+    classification.complexity?.label === "SIMPLE"
+  )
+    return "low";
+  return "medium";
 }
 
 /**

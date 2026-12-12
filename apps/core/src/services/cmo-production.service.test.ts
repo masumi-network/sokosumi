@@ -1866,6 +1866,7 @@ describe("advanceCmoProduction", () => {
     pgClock.now = later;
     await advanceCmoProduction(cuso(posts, runs), later);
     expect(startTurn).toHaveBeenCalledTimes(1);
+    expect(startTurn.mock.calls[0]?.[0].productionRecovery).toBe(true);
     expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:2:1w2`);
     expect(alerts[0]?.event).toMatchObject({
       alert: "cmo_month_unfinished",
@@ -1881,6 +1882,7 @@ describe("advanceCmoProduction", () => {
       NOW,
     );
     expect(startTurn).toHaveBeenCalledTimes(1);
+    expect(startTurn.mock.calls[0]?.[0].productionRecovery).toBe(true);
   });
 
   it("does not stall for three hours when a run wrote visual posts whose media is still rendering", async () => {
@@ -1903,6 +1905,7 @@ describe("advanceCmoProduction", () => {
     expect(status.state).toBe("running");
     expect(status.retryAt).toBeNull();
     expect(startTurn).toHaveBeenCalledTimes(1);
+    expect(startTurn.mock.calls[0]?.[0].productionRecovery).toBe(false);
     expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:2:0w2`);
 
     // A run that neither increased ready nor wrote any new piece still stalls for 3 hours.
