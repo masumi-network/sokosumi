@@ -14926,7 +14926,7 @@
           "configuredTitle": "Zielabschlüsse aus der organischen Suche",
           "custom": "Konfigurierter Abschluss",
           "title": "Käufe und Registrierungen über die organische Suche",
-          "source": "Nur du siehst diese GA4-Zahlen. Sie beziehen sich auf Besuche aus der organischen Suche, die auf dieser Seite begonnen haben.",
+          "source": "Mitglieder dieses Workspace, die diesen Bericht öffnen, sehen diese GA4-Zahlen. Sie beziehen sich auf Besuche aus der organischen Suche, die auf dieser Seite begonnen haben.",
           "purchase": "Käufe",
           "sign_up": "Registrierungen",
           "before": "Vor der Änderung",
@@ -15013,7 +15013,7 @@
         "emptyBodyOff": "Für diese Seiten lief noch keine Prüfung."
       },
       "overview": {
-        "privateFinding": "Nur du kannst dieses Ergebnis sehen.",
+        "privateFinding": "Mitglieder dieses Workspace, die diesen Bericht öffnen, sehen dieses Ergebnis. Öffentliche Berichte lassen es aus.",
         "relatedFindingPage": "Zugehörige Seite",
         "measurements": "Zugriffe",
         "not_connected": "Für diese Seiten sind noch keine Zugriffsstatistiken gespeichert. Wähle ein Konto, um sie zu laden.",
@@ -15863,7 +15863,7 @@
         "repeated": "Auch in der vorherigen Stichprobe enthalten.",
         "newSample": "In diesem Stichprobenpaar erstmals enthalten.",
         "title": "Private Search Console-Exporte",
-        "help": "Optional: Ergänze eine englische CSV aus dem Linkbericht oder zu einem einzelnen Indexierungsgrund. Verwende bei jedem Export dieselbe Property und denselben Berichtsumfang. Maximal 1.000 Zeilen. Nur du siehst die Ergebnisse.",
+        "help": "Optional: Ergänze eine englische CSV aus dem Linkbericht oder zu einem einzelnen Indexierungsgrund. Verwende bei jedem Export dieselbe Property und denselben Berichtsumfang. Maximal 1.000 Zeilen. Mitglieder dieses Workspace, die den Bericht öffnen, sehen die Ergebnisse.",
         "report": "Exporttyp",
         "linked_pages": "Am häufigsten verlinkte Seiten (extern)",
         "indexing_examples": "Beispiele zur Seitenindexierung",

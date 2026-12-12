@@ -608,7 +608,7 @@ describe.skipIf(!enabled)("immutable private SEO briefs", () => {
   });
 });
 
-describe.skipIf(!enabled)("owner-only GA4 goal priority", () => {
+describe.skipIf(!enabled)("GA4 goal priority for the report's members", () => {
   const ownerId = randomUUID(),
     collaboratorId = randomUUID(),
     organizationId = randomUUID(),
@@ -664,7 +664,7 @@ describe.skipIf(!enabled)("owner-only GA4 goal priority", () => {
     });
   });
 
-  it("shows the GA4 goal decline and its next step only to the owner who read it, until access or the source changes", async () => {
+  it("shows the GA4 goal decline and its next step to every member of the report, until access or the source changes", async () => {
     const page = await addProjectSeoPage(owner, {
       url: pageUrl,
       relationship: "primary",
@@ -687,11 +687,11 @@ describe.skipIf(!enabled)("owner-only GA4 goal priority", () => {
     };
     await saveSeoBrief(owner, goal);
     await saveSeoBrief(collaborator, goal);
-    const stored = (payload: object, at: string) =>
+    const stored = (payload: object, at: string, by = ownerId) =>
       prisma.projectSeoObservation.create({
         data: {
           projectId: orgProjectId,
-          ownerId,
+          ownerId: by,
           visibility: "PRIVATE",
           kind: "landing_outcomes",
           source: "ga4",
@@ -742,17 +742,53 @@ describe.skipIf(!enabled)("owner-only GA4 goal priority", () => {
         expect.stringContaining("GA4 sign_up rate: organic search 5.0%"),
       ]),
     });
-    // A collaborator on the same page and goal reads only their own private records.
+    // ADR 0095: every member of the report reads the owner's GA4 outcomes; another Workspace reads nothing.
     const shared = await getSeoBrief(collaborator);
-    expect(shared.followUps[0]?.goalInvestigation).toBeUndefined();
-    expect(JSON.stringify(shared.priorities)).not.toMatch(
-      /sign_up rate|Search Console/,
+    expect(shared.followUps[0]?.goalInvestigation).toMatchObject({
+      assessment: "organic_declined",
+    });
+    expect(shared.priorities).toEqual((await getSeoBrief(owner)).priorities);
+    await expect(
+      getSeoBrief({ ...collaborator, workspaceId: randomUUID() }),
+    ).rejects.toMatchObject({ status: 404 });
+    // A teammate's later read of the same property through their own Google account keeps the history,
+    // and their comparison of another event does not hide the brief's sign_up decline.
+    await stored(
+      {
+        version: 1,
+        channel: "organic",
+        accountKey: "b".repeat(64),
+        propertyId: "properties/123",
+        verifiedHost: "goal.example.test",
+        timeZone: "Europe/Berlin",
+        from: "2026-09-29",
+        to: "2026-09-30",
+        rows: [{ pageUrl, event: "sign_up", count: 2 }],
+        goalInvestigation: {
+          pageUrl,
+          timeZone: "Europe/Berlin",
+          event: "purchase",
+          before: {
+            from: "2026-09-27",
+            to: "2026-09-28",
+            organic: { sessions: 40, rate: 0.02 },
+            direct: { sessions: 20, rate: 0.02 },
+          },
+          after: {
+            from: "2026-09-29",
+            to: "2026-09-30",
+            organic: { sessions: 42, rate: 0.02 },
+            direct: { sessions: 21, rate: 0.02 },
+          },
+          assessment: "goal_held",
+        },
+      },
+      "2026-10-01T12:00:00.000Z",
+      collaboratorId,
     );
     expect(
-      JSON.stringify(
-        await getProjectSeoWorkspace(collaborator, { pageId: page.id }),
-      ),
-    ).not.toMatch(/goalInvestigation|sign_up rate/);
+      (await getSeoBrief(owner)).followUps[0]?.goalInvestigation,
+    ).toMatchObject({ event: "sign_up", assessment: "organic_declined" });
     // A later source selection without counts retires the older decision.
     await stored(
       { version: 2, accountKey, propertyId: "properties/456" },

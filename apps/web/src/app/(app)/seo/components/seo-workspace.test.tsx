@@ -4343,14 +4343,18 @@ describe("SEO workspace integration", () => {
     expect(within(findings).getByText("Suggested fix")).toBeVisible();
     expect(within(findings).getByText(suggestedFix)).toBeVisible();
     expect(
-      within(findings).getByText("Only you can see this finding."),
+      within(findings).getByText(
+        "Members of this Workspace who open this report can see this finding. Public reports leave it out.",
+      ),
     ).toBeVisible();
     const publicDetails = within(findings)
       .getByText("Public page issue")
       .closest("details");
     if (!publicDetails) throw new Error("Public finding details missing");
     expect(
-      within(publicDetails).queryByText("Only you can see this finding."),
+      within(publicDetails).queryByText(
+        "Members of this Workspace who open this report can see this finding. Public reports leave it out.",
+      ),
     ).toBeNull();
     expect(
       within(findings).queryByRole("button", { name: /create task/i }),

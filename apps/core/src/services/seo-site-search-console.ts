@@ -7,6 +7,7 @@ import type {
 import { jsonInput } from "@/helpers/prisma-json";
 import { reportObject } from "@/helpers/project-seo-public-report";
 import prisma from "@/lib/db/prisma";
+import { seoGoogleDataOwnerId } from "@/lib/seo/data-visibility";
 import { gscPropertyCovers } from "@/lib/seo/native-gsc-property";
 import { isAuditPageUrl } from "@/lib/seo/search-console-task-read";
 import type {
@@ -22,7 +23,12 @@ import type { seoAuditSearchConsoleAccessSchema } from "@/schemas/seo-task-index
 import { canReadPrivateSeoMetrics, seoOwnerWhere } from "./project-seo-store";
 
 export const SITE_SEARCH_CONSOLE_KIND = "site_search_console";
-/** The owner-private rows of one audit Task: the workspace loads them per audit and skips them as public evidence. */
+/**
+ * The owner-private rows of one audit Task: the workspace loads them per audit and skips them as public evidence.
+ * Every human reader of an organization report reads them back; they stay PRIVATE so shared chat context, public
+ * reports and Soko Bots skip them. See
+ * docs/adr/0095-seo-google-data-shares-the-report-readers.md.
+ */
 export const PRIVATE_AUDIT_KINDS: ReadonlySet<string> = new Set([
   "index_triage",
   "site_evidence",
@@ -95,7 +101,10 @@ export function readSiteSearchConsole(
   return { indexCoverage, refreshQueue, cannibalization };
 }
 
-/** Owner-private, like the audit's index assessment: only the requester reads it back. */
+/**
+ * Owner-private, like the audit's index assessment: the row records whose Google read produced it. In an organization
+ * Workspace every human reader of the report reads it back (ADR 0095).
+ */
 export async function saveSiteSearchConsole(
   tx: Prisma.TransactionClient,
   actor: SeoActor,
@@ -130,7 +139,10 @@ export async function saveSiteSearchConsole(
   });
 }
 
-/** The private sections stored for this audit, read only from the viewer's own row. */
+/**
+ * The private sections stored for this audit. In an organization Workspace they come from the row of the member whose
+ * read produced them, not only the viewer's own (ADR 0095).
+ */
 function auditSections(
   privateRows: ProjectSeoObservation[],
   audit: ProjectSeoObservation,
@@ -167,7 +179,8 @@ function linkedProperties(rows: ProjectSeoObservation[]) {
 
 /**
  * The site index Action's id names no property, so a Task of an audit that read another property is another
- * Action's work. A link whose audit read is not known here, such as a teammate's private read, stays.
+ * Action's work. A link whose audit read is not known here, such as another viewer's private read in a personal or
+ * Soko Bot scope, stays.
  */
 function samePropertyLink(
   linked: string | undefined,
@@ -177,8 +190,9 @@ function samePropertyLink(
 }
 
 /**
- * The viewer's own index reads of the audits the site index Action's Tasks came from, when the workspace history did
- * not load them: without them a Task of another property's audit would read as this property's.
+ * The index reads of the audits the site index Action's Tasks came from, when the workspace history did not load
+ * them: without them a Task of another property's audit would read as this property's. In an organization Workspace
+ * any member's read counts (ADR 0095).
  */
 export async function loadSiteIndexLinkRows(
   actor: SeoActor,
@@ -206,7 +220,7 @@ export async function loadSiteIndexLinkRows(
       ...seoOwnerWhere(actor),
       kind: SITE_SEARCH_CONSOLE_KIND,
       source: SOURCE,
-      ownerId: actor.userId,
+      ownerId: seoGoogleDataOwnerId(actor),
       visibility: "PRIVATE",
       sourceKey: { in: missing },
     },
@@ -232,7 +246,7 @@ export async function sameSiteIndexLink(
       ...seoOwnerWhere(actor),
       kind: SITE_SEARCH_CONSOLE_KIND,
       source: SOURCE,
-      ownerId: actor.userId,
+      ownerId: seoGoogleDataOwnerId(actor),
       visibility: "PRIVATE",
       sourceKey: { in: links.map((link) => sourceKey(link.observationId)) },
     },
@@ -298,8 +312,9 @@ export function siteSearchConsole(
 }
 
 /**
- * The site index Action of a public audit, for a Task. It comes from this viewer's own private sections of the audit,
- * never another's. The Task names the site's property; the start page never stands in for it.
+ * The site index Action of a public audit, for a Task. It comes from the audit's private sections that this viewer
+ * reads: until 2026-12-12 only the viewer's own, now any member's in an organization Workspace (ADR 0095). The Task
+ * names the site's property; the start page never stands in for it.
  */
 export async function resolveSiteIndexAction(
   tx: Prisma.TransactionClient,
@@ -319,7 +334,7 @@ export async function resolveSiteIndexAction(
       ...seoOwnerWhere(actor),
       kind: SITE_SEARCH_CONSOLE_KIND,
       source: SOURCE,
-      ownerId: actor.userId,
+      ownerId: seoGoogleDataOwnerId(actor),
       visibility: "PRIVATE",
       sourceKey: sourceKey(observation.id),
       sourceTaskId: observation.sourceTaskId,
