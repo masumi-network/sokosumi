@@ -14,3 +14,4 @@
 - One clear answer to "is this working?", with real numbers.
 - A short decision, not a report to study.
 - Their changes show up in the new month.
+- Feed pictures vary across the month. They see people at work alongside branded illustrations, comparisons and easy-to-read slides.

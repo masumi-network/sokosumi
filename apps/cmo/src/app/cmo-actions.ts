@@ -15,6 +15,7 @@ import {
   type CmoAdsFinalized,
   type CmoBrandMedia,
   type CmoCalendar,
+  type CmoChannelModeRequest,
   type CmoComments,
   type CmoCompetitors,
   type CmoCusoList,
@@ -41,6 +42,8 @@ import {
   createCmoMetaCampaignForProject,
   createCmoNewsletterIssueForProject,
   createCmoStrategyShareForProject,
+  type DecideCmoAdChangeData,
+  decideCmoAdChange,
   declineCmoDraftForProject,
   disconnectCmoSocialConnectionForProject,
   discoverCmoTrendWatchlistForProject,
@@ -75,6 +78,7 @@ import {
   launchCmoSearchAdForProject,
   listCmoAdCampaignsForProject,
   listCmoAdChoicesForProject,
+  listCmoAdReviews,
   listCmoCusos,
   listCmoPlans,
   listCmoTrendBreakoutsForProject,
@@ -87,6 +91,7 @@ import {
   pauseCmoCalendarEntryForProject,
   postChatsRoomsByIdMessages,
   postComposioCallbackComplete,
+  previewCmoMetaAd,
   putCmoNewsletterForProject,
   putCmoNewsletterSendingDomainForProject,
   readCmoTikTokCreatorForDraft,
@@ -97,6 +102,7 @@ import {
   requestCmoArticleDraftForProject,
   requestCmoArticleIdeasForProject,
   requestCmoStrategyForProject,
+  retryCmoFirstCommentForProject,
   retryCmoOnboardingForProject,
   revertCmoUpdateForProject,
   type SendCmoNewsletterIssueRequest,
@@ -487,6 +493,35 @@ export async function saveBrandBrain(
   return requireOverview(projectId);
 }
 
+export async function retryFirstComment(
+  projectId: string,
+  id: string,
+  revision: number,
+): Promise<DraftResult> {
+  const core = await requireCore();
+  const { data, error } = await retryCmoFirstCommentForProject({
+    ...core,
+    path: { projectId, id },
+    body: { revision },
+  });
+  if (!data)
+    return {
+      overview: null,
+      error: errorText(error, "Check the live post before trying again."),
+    };
+  const overview = await withSkipped(data.data);
+  const post = (overview.approvedStrategy ?? overview.strategy)?.calendar.find(
+    (entry) => entry.id === id,
+  );
+  return {
+    overview,
+    error:
+      post?.firstCommentStatus === "failed"
+        ? "The network refused the comment again. Check the account or copy the comment from the post preview."
+        : null,
+  };
+}
+
 export async function pauseEntry(
   projectId: string,
   id: string,
@@ -507,7 +542,7 @@ export async function pauseEntry(
 export async function setChannelMode(
   projectId: string,
   channel: string,
-  mode: "manual" | "dismissed" | "parked",
+  mode: CmoChannelModeRequest["mode"],
 ): Promise<{ overview: CmoOverview | null; error: string | null }> {
   const core = await requireCore();
   const { data, error } = await setCmoChannelProductionModeForProject({
@@ -1386,9 +1421,8 @@ export interface ChannelSignIn {
   sessionUri?: string | null;
   /** TikTok and LinkedIn come back with a one-use proof instead of a session. */
   callbackProof?: string | null;
-  /** LinkedIn only: names the Pages the sign-in reaches, and lets Core finish it. */
-  pendingDataToken?: string | null;
-  connectToken?: string | null;
+  /** LinkedIn only: Zernio's connection awaiting the pick among the sign-in's accounts. */
+  zernioConnectionId?: string | null;
 }
 
 export type ChannelFinalized =
@@ -1422,10 +1456,9 @@ export async function finalizeChannel(
     body: {
       connectionId: signIn.connectionId,
       ...(signIn.callbackProof ? { callbackProof: signIn.callbackProof } : {}),
-      ...(signIn.pendingDataToken
-        ? { pendingDataToken: signIn.pendingDataToken }
+      ...(signIn.zernioConnectionId
+        ? { zernioConnectionId: signIn.zernioConnectionId }
         : {}),
-      ...(signIn.connectToken ? { connectToken: signIn.connectToken } : {}),
       ...(accountChoiceId ? { accountChoiceId } : {}),
     },
   });
@@ -1600,7 +1633,42 @@ export async function launchAd(
   return { overview: await withSkipped(data.data), error: null };
 }
 
-/** Creates a paused Meta Ads campaign shell; a refusal comes back as text. */
+export async function loadAdReviews(projectId: string) {
+  const { data } = await listCmoAdReviews({
+    ...(await requireCore()),
+    path: { projectId },
+  });
+  return data?.data.reviews ?? null;
+}
+export async function decideAdChange(
+  projectId: string,
+  body: DecideCmoAdChangeData["body"],
+) {
+  const { data, error } = await decideCmoAdChange({
+    ...(await requireCore()),
+    path: { projectId },
+    body,
+  });
+  return {
+    reviews: data?.data.reviews ?? null,
+    error: data ? null : errorText(error, "Could not save that decision."),
+  };
+}
+export async function loadMetaPreview(projectId: string, entryId: string) {
+  const { data, error } = await previewCmoMetaAd({
+    ...(await requireCore()),
+    path: { projectId },
+    query: { entryId },
+  });
+  return {
+    data: data?.data ?? null,
+    error: data
+      ? null
+      : errorText(error, "Could not load the ad. Check your Page and media."),
+  };
+}
+
+/** Creates a paused Meta campaign with its ad set, creative and ad. Core returns refusals as text. */
 export async function createMetaCampaign(
   projectId: string,
   input: CreateCmoMetaCampaignForProjectData["body"],

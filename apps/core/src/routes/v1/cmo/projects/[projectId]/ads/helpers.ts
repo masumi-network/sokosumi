@@ -1,12 +1,7 @@
 import { z } from "@hono/zod-openapi";
 
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
-import {
-  AD_RANGES,
-  type AdRange,
-  META_CAMPAIGN_OBJECTIVES,
-  type MetaCampaignObjective,
-} from "@/lib/ads/campaigns";
+import { AD_RANGES, type AdRange } from "@/lib/ads/campaigns";
 import { requireOverview, rethrow } from "@/routes/v1/cmo/helpers";
 import { mapAdsServiceError } from "@/routes/v1/projects/[id]/ads/route-helpers";
 import { cmoOverviewSchema } from "@/schemas/cmo.schema";
@@ -14,6 +9,7 @@ import {
   adCampaignSchema,
   availableAdAccountSchema,
 } from "@/schemas/project-ad-account.schema";
+import { weeklyReviewSchema } from "@/services/cmo-ad-tuning.service";
 import {
   chooseCmoAdAccount,
   connectCmoAds,
@@ -32,7 +28,7 @@ import {
 } from "@/services/cmo-cuso.service";
 
 /** CMO's refusals as CMO's routes answer them; provider failures as Ads does. */
-function rethrowAds(error: unknown): never {
+export function rethrowAds(error: unknown): never {
   if (
     error instanceof CmoNotFoundError ||
     error instanceof CmoConflictError ||
@@ -43,7 +39,7 @@ function rethrowAds(error: unknown): never {
   mapAdsServiceError(error);
 }
 
-const errors = {
+export const errors = {
   401: jsonErrorResponse("Unauthorized"),
   403: jsonErrorResponse("Not an owner or admin"),
   404: jsonErrorResponse("Cuso is not hired, or the ad is unknown"),
@@ -200,7 +196,7 @@ export const createMetaConfig = {
   method: "post" as const,
   tags: ["CMO"],
   description:
-    "Creates a paused Meta Ads campaign shell in Cuso's Project's connected Meta Ads account within the approved plan's daily ad budget. Never auto-activates the campaign so targeting and creative can be finished in Meta Ads Manager first.",
+    "Creates a paused traffic campaign, audience, creative and ad from the reviewed draft. Only a separate owner launch can start spending.",
   request: {
     body: {
       required: true,
@@ -208,14 +204,12 @@ export const createMetaConfig = {
         "application/json": {
           schema: z
             .object({
-              name: z.string().trim().min(1).max(200).optional(),
-              objective: z.enum(META_CAMPAIGN_OBJECTIVES),
+              entryId: z.string().trim().min(1),
+              pageId: z.string().regex(/^\d+$/),
+              revision: z.string().length(64),
               dailyBudget: z.number().positive(),
-              entryId: z.string().trim().min(1).optional(),
             })
-            .refine((input) => Boolean(input.name || input.entryId), {
-              message: "Provide a campaign name or a Meta ad calendar entryId",
-            }),
+            .strict(),
         },
       },
     },
@@ -284,10 +278,10 @@ export const adsActions = {
   createMeta: async (
     target: CusoTarget,
     body: {
-      name?: string;
-      objective: MetaCampaignObjective;
+      pageId: string;
+      revision: string;
       dailyBudget: number;
-      entryId?: string;
+      entryId: string;
     },
   ) => {
     await createCmoMetaCampaign({ ...target, ...body }).catch(rethrowAds);
@@ -305,3 +299,18 @@ export const adsActions = {
     return requireOverview(target);
   },
 };
+
+export const adReviewsResult = z
+  .object({
+    reviews: z.array(
+      weeklyReviewSchema.omit({ decisions: true }).extend({
+        decisions: z.array(
+          z.object({
+            index: z.number(),
+            decision: z.enum(["apply", "dismiss"]),
+          }),
+        ),
+      }),
+    ),
+  })
+  .openapi("CmoAdReviews");

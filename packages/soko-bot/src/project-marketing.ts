@@ -557,6 +557,7 @@ export const cmoCalendarEntrySchema = z.object({
    * is what keeps a month's pictures varied.
    */
   pictureKind: z.enum(PICTURE_KINDS).optional(),
+  imageTreatment: z.enum(["card", "photo", "template"]).optional(),
   /**
    * The few words lettered into a styled picture, spelled exactly; left out,
    * the picture carries no words.
@@ -680,6 +681,7 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     visualFileIds: true,
     styleReferenceId: true,
     pictureKind: true,
+    imageTreatment: true,
     headline: true,
     slides: true,
     slideHeadlines: true,

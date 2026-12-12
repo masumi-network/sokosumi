@@ -7,7 +7,6 @@ import {
 import { waitUntil } from "@vercel/functions";
 import { generateText, Output } from "ai";
 import { z } from "zod";
-
 import {
   AiGatewayBudgetError,
   rethrowAiGatewayFailure,
@@ -19,6 +18,7 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { type ExaSearchResult, searchExa } from "@/lib/soko-bot/exa";
 import { gatewayCallUsage, gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
 import {
   isNonSoftwareBrand,
@@ -214,6 +214,7 @@ export function cmoIndustryDue(
   if ((research.version ?? 1) < CMO_INDUSTRY_RESEARCH_VERSION) return true;
   const at = new Date(research.researchedAt);
   const age = now.getTime() - at.getTime();
+  if (!Number.isFinite(age) || age < 0) return true;
   if (research.items.length === 0) return age >= RETRY_EMPTY_MS;
   if (age >= MAX_AGE_MS) return true;
   const refresh = new Date(
@@ -283,23 +284,12 @@ export function cmoIndustryContext(research: CmoIndustryResearch): {
 } {
   const sliced = cmoIndustryBalancedSlice(research.items, CONTEXT_ITEMS);
   const slicedIds = new Set(sliced.map((item) => item.id));
-  const scopedTopics =
-    research.items.length > CONTEXT_ITEMS
-      ? research.topics.flatMap((topic) => {
-          const visible = topic.itemIds.filter((id) => slicedIds.has(id));
-          return visible.length > 0
-            ? [{ name: topic.name, why: topic.why, itemIds: visible }]
-            : [];
-        })
+  const topics = research.topics.flatMap((topic) => {
+    const itemIds = topic.itemIds.filter((id) => slicedIds.has(id));
+    return itemIds.length > 0
+      ? [{ name: topic.name, why: topic.why, itemIds }]
       : [];
-  const topics =
-    scopedTopics.length > 0
-      ? scopedTopics
-      : research.topics.map((topic) => ({
-          name: topic.name,
-          why: topic.why,
-          itemIds: topic.itemIds,
-        }));
+  });
   return {
     researchedAt: research.researchedAt.slice(0, 10),
     industry: research.industry,
@@ -1068,10 +1058,11 @@ export async function researchCmoIndustry(
     const call = await generateText({
       ...request,
       telemetry: { functionId: "cmo-industry" },
-      providerOptions: {
-        ...request.providerOptions,
-        openai: { reasoningEffort: input.effort },
-      },
+      providerOptions: reasoningOptions(
+        RESEARCH_MODEL,
+        input.effort,
+        request.providerOptions,
+      ),
       system: input.system,
       prompt: JSON.stringify(input.prompt),
       output: Output.object({ schema: input.schema }),
@@ -1100,6 +1091,7 @@ export async function researchCmoIndustry(
   }
 
   const searchBatch = async (key: string, searches: readonly JobSearch[]) => {
+    let failure: unknown;
     const settled = await Promise.all(
       searches.map(async (one) => {
         const res = await searchExa(
@@ -1119,10 +1111,20 @@ export async function researchCmoIndustry(
             ...(excludeDomains ? { excludeDomains } : {}),
           },
           { userIdentifier: cuso.sokoBotId },
-        ).catch(() => null);
+        ).catch((error: unknown) => {
+          failure ??= error;
+          return null;
+        });
         return { bucket: one.bucket, response: res };
       }),
     );
+    if (
+      key === "search" &&
+      searches.length > 0 &&
+      settled.every((one) => !one.response)
+    ) {
+      throw failure ?? new Error("Industry search unavailable");
+    }
     const cost = settled.reduce(
       (sum, one) => sum + (one.response?.costUsd ?? 0),
       0,
@@ -1408,7 +1410,10 @@ function researchOnce(cuso: Cuso): Promise<CmoIndustryResearch | null> {
   if (going) return going;
   // One model reply that misses the schema should not leave the plan without it.
   const run = researchCmoIndustry(cuso)
-    .catch(() => researchCmoIndustry(cuso))
+    .catch((error: unknown) => {
+      if (error instanceof AiGatewayBudgetError) throw error;
+      return researchCmoIndustry(cuso);
+    })
     .finally(() => researching.delete(cuso.sokoBotId));
   researching.set(cuso.sokoBotId, run);
   return run;

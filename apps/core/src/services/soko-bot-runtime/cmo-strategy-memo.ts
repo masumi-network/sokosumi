@@ -6,6 +6,7 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import { RuntimeEventLog, runtimeEvent } from "@/lib/soko-bot/turn-loop";
 
 /** Model used for the once-a-month strategy memo pre-pass (matches CMO_STRATEGY_STEP_MODEL). */
@@ -17,6 +18,7 @@ const OWNER_LEFT_OUT_RE = /^\s*owner:/i;
 export const CMO_STRATEGY_MEMO_MIN_BUDGET_MS = 140_000;
 /** Per-stage timeout ceiling for Stage 1 (Strategist) and Stage 2 (Critic). */
 const MEMO_STAGE_TIMEOUT_MS = 55_000;
+const MEMO_EFFORT = "medium";
 /** Budget floor (ms) required to run the Stage 2 Critic pass after Stage 1 finishes. */
 const CRITIC_MIN_REMAINING_MS = 95_000;
 
@@ -182,7 +184,8 @@ export function distillCmoStrategyDossier(
           {
             headline?: string;
             answer?: string;
-            findings?: Array<{ point?: string; url?: string }>;
+            facts?: string[];
+            findings?: Array<{ sourceUrl?: string; url?: string }>;
           }
         >
       | undefined;
@@ -190,15 +193,22 @@ export function distillCmoStrategyDossier(
       const profileBullets: string[] = [];
       for (const [key, section] of Object.entries(profile)) {
         if (!section || typeof section !== "object") continue;
-        const head = section.headline ? `${section.headline}: ` : "";
+        const head = section.headline ? `${section.headline}:` : "";
         const ans = section.answer ?? "";
+        const facts = (section.facts ?? []).filter(
+          (fact) => fact && fact !== ans && fact !== section.headline,
+        );
         const urls = (section.findings ?? [])
-          .map((finding) => finding.url)
+          .map((finding) => finding.sourceUrl ?? finding.url)
           .filter(Boolean)
           .slice(0, 2);
-        if (head || ans) {
+        if (head || ans || facts.length) {
+          const detail = [head, facts[0], ans, ...facts.slice(1)]
+            .filter(Boolean)
+            .join(" ")
+            .slice(0, 360);
           profileBullets.push(
-            `- **${key}**: ${head}${ans.slice(0, 280)}${urls.length > 0 ? ` (${urls.join(", ")})` : ""}`,
+            `- **${key}**: ${detail}${urls.length > 0 ? ` (${urls.join(", ")})` : ""}`,
           );
         }
       }
@@ -360,12 +370,14 @@ export async function generateCmoStrategyMemo(input: {
       .append(
         runtimeEvent("step.completed", {
           modelId: CMO_STRATEGY_MEMO_MODEL,
+          reasoningEffort: MEMO_EFFORT,
           usage: gatewayCallUsage(result),
         }),
       )
       .catch(() => undefined);
   };
 
+  let draft: GenerateCmoStrategyMemoResult | null = null;
   try {
     const s1Timeout = Math.min(
       MEMO_STAGE_TIMEOUT_MS,
@@ -373,10 +385,11 @@ export async function generateCmoStrategyMemo(input: {
     );
     const stage1 = await callGenerate({
       ...request,
-      providerOptions: {
-        ...request.providerOptions,
-        openai: { reasoningEffort: "medium" },
-      },
+      providerOptions: reasoningOptions(
+        CMO_STRATEGY_MEMO_MODEL,
+        MEMO_EFFORT,
+        request.providerOptions,
+      ),
       system: CMO_STRATEGIST_SYSTEM,
       messages: [{ role: "user", content: stage1Prompt }],
       maxOutputTokens: 4_000,
@@ -390,14 +403,13 @@ export async function generateCmoStrategyMemo(input: {
 
     const remainingBeforeStage2 =
       input.stepBudgetMs - (Date.now() - input.startedAt);
-    if (remainingBeforeStage2 < CRITIC_MIN_REMAINING_MS) {
-      return {
-        memo: draftMemo,
-        stage1Chars: draftMemo.length,
-        stage2Chars: 0,
-        usedCritic: false,
-      };
-    }
+    draft = {
+      memo: draftMemo,
+      stage1Chars: draftMemo.length,
+      stage2Chars: 0,
+      usedCritic: false,
+    };
+    if (remainingBeforeStage2 < CRITIC_MIN_REMAINING_MS) return draft;
 
     const stage2Prompt = [
       directivesBlock,
@@ -415,10 +427,11 @@ export async function generateCmoStrategyMemo(input: {
     );
     const stage2 = await callGenerate({
       ...request,
-      providerOptions: {
-        ...request.providerOptions,
-        openai: { reasoningEffort: "medium" },
-      },
+      providerOptions: reasoningOptions(
+        CMO_STRATEGY_MEMO_MODEL,
+        MEMO_EFFORT,
+        request.providerOptions,
+      ),
       system: CMO_STRATEGY_CRITIC_SYSTEM,
       messages: [{ role: "user", content: stage2Prompt }],
       maxOutputTokens: 4_000,
@@ -427,12 +440,13 @@ export async function generateCmoStrategyMemo(input: {
     }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
     await logUsage(stage2);
 
-    const sharpened = stage2.text.trim() || draftMemo;
+    const sharpened = stage2.text.trim();
+    if (!sharpened) return draft;
     return {
       memo: sharpened,
       stage1Chars: draftMemo.length,
       stage2Chars: sharpened.length,
-      usedCritic: Boolean(stage2.text.trim()),
+      usedCritic: true,
     };
   } catch (error) {
     emitCoreWarning(
@@ -441,12 +455,14 @@ export async function generateCmoStrategyMemo(input: {
         ...(input.projectId ? { project: { id: input.projectId } } : {}),
       },
       {
-        message: "Strategy memo pre-pass fell back to direct compilation",
+        message: draft
+          ? "Strategy compiler kept the first draft after the critic failed"
+          : "Strategy memo pre-pass fell back to direct compilation",
         why: "Strategist or critic pass threw or timed out before Stage 3",
-        fix: "Stage 3 proceeds directly with the standard strategy prompt.",
+        fix: "Check model availability if this recurs.",
       },
       { failure: messageSafeErrorFields(error) },
     );
-    return null;
+    return draft;
   }
 }

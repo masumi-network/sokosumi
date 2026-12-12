@@ -10,6 +10,7 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoDate } from "./seo-date";
 import { SeoFold } from "./seo-fold";
 import {
   actionablePageDetails,
@@ -33,7 +34,6 @@ import { SeoPageDetailItemList } from "./seo-page-detail-item-list";
 import { SeoRankDetailRow } from "./seo-rank-detail";
 import { seoRankDetail } from "./seo-rank-detail-model";
 import {
-  SeoDate,
   SeoFoldSummary,
   SeoPageLink,
   SeoSource,

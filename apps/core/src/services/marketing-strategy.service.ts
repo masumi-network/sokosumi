@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   type MarketingStrategy,
   type Prisma,
@@ -455,6 +456,8 @@ export async function approveMarketingStrategy(
     if (replaced) {
       await carryOverMadePieces(tx, {
         from: replaced,
+        projectId: input.projectId,
+        timeZone,
         toId: version.id,
         entries,
       });
@@ -480,7 +483,15 @@ export async function approveMarketingStrategy(
     await planMarketingStrategyPosts(tx, {
       version,
       workspaceId: input.workspaceId,
-      entries,
+      // Approval supplies the full calendar. An omitted list removes the last copy.
+      entries: entries.map((entry) =>
+        !entry.videoOf &&
+        !entry.alsoOn &&
+        (isCmoTalkingFormat(entry.channel, entry.format) ||
+          isCmoShortVideoFormat(entry.channel, entry.format))
+          ? { ...entry, alsoOn: [] }
+          : entry,
+      ),
       alreadyPublished,
       creator: version.authorSokoBotId
         ? { sokoBotId: version.authorSokoBotId }
@@ -488,6 +499,46 @@ export async function approveMarketingStrategy(
     });
     return approved;
   });
+}
+
+function planConnections(db: Prisma.TransactionClient, projectId: string) {
+  return db.projectSocialConnection.findMany({
+    where: { projectId, status: "active" },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, provider: true, subscriptionType: true },
+  });
+}
+
+const pieceIntent = socialPostPlanningSchema.omit({
+  id: true,
+  title: true,
+  brief: true,
+  format: true,
+  videoOf: true,
+  videoOfTalking: true,
+  alsoOn: true,
+  textAuthored: true,
+  applyOpId: true,
+  applyCreateOpId: true,
+});
+
+function samePieceExceptCopy(
+  previous: CmoCalendarEntry,
+  next: CmoCalendarEntry,
+): boolean {
+  return (
+    previous.channel === next.channel &&
+    previous.videoOf === next.videoOf &&
+    previous.videoOfTalking === next.videoOfTalking &&
+    previous.format === next.format &&
+    sameTitle(previous.title, next.title) &&
+    previous.imageFileId === next.imageFileId &&
+    isDeepStrictEqual(previous.slideFileIds, next.slideFileIds) &&
+    isDeepStrictEqual(
+      withoutUndefined(pieceIntent.parse(previous)),
+      withoutUndefined(pieceIntent.parse(next)),
+    )
+  );
 }
 
 /**
@@ -501,56 +552,169 @@ export async function carryOverMadePieces(
   input: {
     from: Pick<MarketingStrategy, "id" | "plan">;
     toId: string;
-    entries: Pick<CmoCalendarEntry, "id" | "title">[];
+    projectId: string;
+    timeZone: string;
+    entries: CmoCalendarEntry[];
   },
 ): Promise<void> {
   if (input.from.id === input.toId || input.entries.length === 0) return;
-  const titles = new Map(input.entries.map((entry) => [entry.id, entry.title]));
-  const same = (entryId: string, title: string | undefined) => {
-    const kept = titles.get(entryId);
-    return kept !== undefined && title !== undefined && sameTitle(kept, title);
-  };
+  const before = new Map(
+    (parseMarketingPlan(input.from.plan)?.calendar ?? []).map((entry) => [
+      entry.id,
+      entry,
+    ]),
+  );
+  const drafts = new Map<string, CmoCalendarEntry>();
+  const unchanged = new Map<string, CmoCalendarEntry>();
+  for (const entry of input.entries) {
+    const previous = before.get(entry.id);
+    if (previous) {
+      if (!samePieceExceptCopy(previous, entry)) continue;
+      // The planner preserves omitted fields, so removals need a fresh draft.
+      if ((previous.draft && !entry.draft) || (previous.brief && !entry.brief))
+        continue;
+      if (previous.draft === entry.draft && previous.brief === entry.brief)
+        unchanged.set(entry.id, entry);
+    } else if (entry.imageFileId || entry.slideFileIds?.length) {
+      // A Social-only draft has no calendar file IDs to compare.
+      continue;
+    }
+    drafts.set(entry.id, entry);
+  }
+  if (!drafts.size) return;
   const posts = await tx.socialPost.findMany({
     where: {
       marketingStrategyId: input.from.id,
       status: { in: [...UNPUBLISHED_POST_STATUSES] },
     },
-    select: { id: true, planning: true },
+    select: {
+      id: true,
+      planning: true,
+      provider: true,
+      status: true,
+      socialConnectionId: true,
+      scheduledAt: true,
+      text: true,
+      revision: true,
+    },
   });
-  const moved = posts
-    .filter((post) => {
-      const planning = parseSocialPostPlanning(post.planning);
+  const connections = await planConnections(tx, input.projectId);
+  const shapes = input.entries.some((entry) => entry.alsoOn?.length)
+    ? await cusoPostsVideoShapes(input.projectId, tx)
+    : false;
+  const moved = posts.filter((post) => {
+    const planning = parseSocialPostPlanning(post.planning);
+    if (!planning) return false;
+    // The planner can rewrite a draft's caption and brief in place after transfer.
+    const draft = post.status === "DRAFT";
+    const candidates = draft ? drafts : unchanged;
+    const parent = candidates.get(planning.videoOf ?? planning.id);
+    if (!parent || parent.videoOf) return false;
+    const providerConnections = connections.filter(
+      (item) => item.provider === post.provider,
+    );
+    const boundConnection = providerConnections.find(
+      (item) => item.id === post.socialConnectionId,
+    );
+    if (post.socialConnectionId !== null && !boundConnection) return false;
+    if (
+      post.socialConnectionId === null &&
+      post.status === "SCHEDULED" &&
+      providerConnections.length > 0
+    )
+      return false;
+    let entry = parent;
+    if (planning.videoOf) {
       // A talking video's post on another network moves with its entry.
-      return same(
-        planning?.videoOf ?? planning?.id ?? post.id,
-        planning?.title,
+      const target = cmoVideoCopies(parent, shapes).find(
+        (copy) =>
+          copy.channel === post.provider && copy.format === planning.format,
       );
-    })
-    .map((post) => post.id);
+      if (!target) return false;
+      const explicit = input.entries.find(
+        (item) => item.id === planning.id || item.id === post.id,
+      );
+      if (
+        explicit &&
+        (!candidates.has(explicit.id) ||
+          explicit.channel !== target.channel ||
+          explicit.format !== target.format)
+      )
+        return false;
+      const derived = {
+        ...parent,
+        channel: target.channel,
+        format: target.format,
+        draft: undefined,
+        videoOf: parent.id,
+      };
+      entry = explicit
+        ? mergeDerivedAndExplicitCopy(derived, explicit)
+        : derived;
+    } else if (
+      post.provider !== socialPostProvider(entry.channel) ||
+      planning.format !== planEntryFormat(entry)
+    )
+      return false;
+    const instant = plannedAt(entry, input.timeZone);
+    const entryDraft = entry.draft?.trim();
+    if (
+      !sameTitle(entry.title, planning.title) ||
+      !instant ||
+      post.scheduledAt?.getTime() !== instant.getTime() ||
+      (!draft && entry.brief !== undefined && entry.brief !== planning.brief) ||
+      (!draft &&
+        entryDraft &&
+        clipText(
+          entryDraft,
+          post.provider,
+          boundConnection?.subscriptionType,
+        ) !== post.text)
+    )
+      return false;
+    // Production writes finished briefs to the post. Omitted fields on both
+    // plans keep that work, while explicit instructions must still match it.
+    const intended = withoutUndefined(pieceIntent.parse(entry));
+    return isDeepStrictEqual({ ...planning, ...intended }, planning);
+  });
   if (moved.length > 0) {
-    await tx.socialPost.updateMany({
-      where: { id: { in: moved } },
-      data: { marketingStrategyId: input.toId, revision: { increment: 1 } },
-    });
-  }
-  const before = new Map(
-    (parseMarketingPlan(input.from.plan)?.calendar ?? []).map((entry) => [
-      entry.id,
-      entry.title,
-    ]),
-  );
-  const files = (
-    await tx.marketingStrategyFile.findMany({
+    const result = await tx.socialPost.updateMany({
       where: {
         marketingStrategyId: input.from.id,
-        entryId: { in: [...titles.keys()] },
+        status: { in: [...UNPUBLISHED_POST_STATUSES] },
+        OR: moved.map(({ id, revision }) => ({ id, revision })),
       },
-      select: { entryId: true, fileResourceId: true, mediaFileIds: true },
-    })
-  ).filter((file) => same(file.entryId, before.get(file.entryId)));
+      data: { marketingStrategyId: input.toId, revision: { increment: 1 } },
+    });
+    if (result.count !== moved.length)
+      throw conflict("A post changed during approval. Retry approval.");
+  }
+  if (!unchanged.size) return;
+  const files = await tx.marketingStrategyFile.findMany({
+    where: {
+      marketingStrategyId: input.from.id,
+      entryId: { in: [...unchanged.keys()] },
+    },
+    select: {
+      entryId: true,
+      fileResourceId: true,
+      mediaFileIds: true,
+      searchAd: true,
+      adAccountId: true,
+      adCampaignId: true,
+      metaPackage: true,
+      adReview: true,
+    },
+  });
   if (files.length > 0) {
     await tx.marketingStrategyFile.createMany({
-      data: files.map((file) => ({ ...file, marketingStrategyId: input.toId })),
+      data: files.map(({ searchAd, metaPackage, adReview, ...file }) => ({
+        ...file,
+        marketingStrategyId: input.toId,
+        ...(searchAd ? { searchAd } : {}),
+        ...(metaPackage ? { metaPackage } : {}),
+        ...(adReview ? { adReview } : {}),
+      })),
       skipDuplicates: true,
     });
   }
@@ -558,8 +722,13 @@ export async function carryOverMadePieces(
 
 /** Two titles name the same piece when only case, spaces or marks differ. */
 export function sameTitle(left: string, right: string): boolean {
-  const squash = (text: string) => text.toLowerCase().replace(/\W+/g, "");
-  return squash(left) === squash(right);
+  const squash = (text: string) =>
+    text
+      .normalize("NFC")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+  const key = squash(left);
+  return key ? key === squash(right) : left.trim() === right.trim();
 }
 
 /** A version's posts a newer approval cancels: planned, not gone out yet. */
@@ -1028,11 +1197,7 @@ export async function planMarketingStrategyPosts(
     select: PLAN_POST_SELECT,
   });
   type PlannedPostRow = (typeof posts)[number];
-  const connections = await db.projectSocialConnection.findMany({
-    where: { projectId: version.projectId, status: "active" },
-    orderBy: { createdAt: "asc" },
-    select: { id: true, provider: true, subscriptionType: true },
-  });
+  const connections = await planConnections(db, version.projectId);
   const connectionById = new Map(connections.map((item) => [item.id, item]));
   const timeZone = await planTimeZone(version.projectId, db);
   // Index stored posts by exact SocialPost UUID, by primary (non-copy) planning
@@ -2044,6 +2209,8 @@ export interface MarketingStrategyPost {
   entryId: string | null;
   /** Non-empty first comment attached to the post, if any. */
   firstComment?: string;
+  firstCommentStatus?: string;
+  publishedUrl?: string;
   media: SocialPostMediaRef[];
   /** The post's revision, which an edit of its words names. */
   revision: number;
@@ -2115,6 +2282,9 @@ export async function listMarketingStrategyPosts(
       provider: true,
       text: true,
       firstComment: true,
+      socialConnectionId: true,
+      firstCommentStatus: true,
+      publishedUrl: true,
       media: true,
       status: true,
       lastError: true,
@@ -2160,6 +2330,17 @@ export async function listMarketingStrategyPosts(
         ...planning,
         id: post.id,
         socialPostId: post.id,
+        ...(post.scheduledAt &&
+        post.socialConnectionId &&
+        (post.status === "NEEDS_APPROVAL" || post.status === "SCHEDULED")
+          ? {
+              delivery: {
+                status: post.status,
+                scheduledAt: post.scheduledAt.toISOString(),
+                connectionId: post.socialConnectionId,
+              },
+            }
+          : {}),
         ...(videoOf ? { videoOf } : {}),
         channel: post.provider,
         title,
@@ -2172,6 +2353,12 @@ export async function listMarketingStrategyPosts(
       },
       entryId: planning?.id ?? null,
       ...(firstComment ? { firstComment } : {}),
+      ...(firstComment && post.status === "PUBLISHED" && post.firstCommentStatus
+        ? {
+            firstCommentStatus: post.firstCommentStatus,
+            publishedUrl: post.publishedUrl ?? undefined,
+          }
+        : {}),
       media: parseSocialPostMedia(post.media, post.id),
       revision: post.revision,
       status: post.status,

@@ -11,7 +11,8 @@ export const ZERNIO_TIKTOK_CREATE_POST = "ZERNIO_TIKTOK_CREATE_POST";
 
 const interaction = z.object({ enabled: z.boolean() });
 const creatorInfo = z.object({
-  creator: z.object({ nickname: z.string().min(1), canPostMore: z.boolean() }),
+  canPostMore: z.boolean(),
+  creator: z.object({ nickname: z.string().min(1) }),
   privacyLevels: z.array(z.object({ value: z.string() })),
   postingLimits: z.object({
     maxVideoDurationSec: z.number().int().positive(),
@@ -29,7 +30,7 @@ export async function getZernioTikTokCreatorInfo(
 ) {
   const info = creatorInfo.parse(
     await zernioRequest(
-      `/accounts/${encodeURIComponent(accountId)}/tiktok/creator-info?mediaType=video`,
+      `/accounts/${encodeURIComponent(accountId)}/publishing-limits?mediaType=video`,
       { signal },
     ),
   );
@@ -37,7 +38,7 @@ export async function getZernioTikTokCreatorInfo(
   return {
     creator_nickname: info.creator.nickname,
     // New Zernio connections use TikTok for Business, which only direct-posts public videos.
-    privacy_level_options: info.creator.canPostMore
+    privacy_level_options: info.canPostMore
       ? info.privacyLevels
           .map(({ value }) => value)
           .filter((value) => value === "PUBLIC_TO_EVERYONE")
@@ -83,21 +84,26 @@ export async function publishZernioTikTokVideo(
     body: {
       content: context.text,
       mediaItems: [{ type: "video", url: video.fileUrl }],
-      platforms: [{ platform: "tiktok", accountId }],
-      tiktokSettings: {
-        ...((context.aiGenerated || video.aiGenerated) && {
-          videoMadeWithAi: true,
-        }),
-        privacy_level: settings.privacyLevel,
-        allow_comment: settings.allowComment && !creator.comment_disabled,
-        allow_duet: settings.allowDuet && !creator.duet_disabled,
-        allow_stitch: settings.allowStitch && !creator.stitch_disabled,
-        commercial_content_type: settings.promotesOwnBrand
-          ? "brand_organic"
-          : "none",
-        content_preview_confirmed: settings.previewConsent,
-        express_consent_given: settings.previewConsent,
-      },
+      platforms: [
+        {
+          platform: "tiktok",
+          accountId,
+          platformOptions: {
+            ...((context.aiGenerated || video.aiGenerated) && {
+              videoMadeWithAi: true,
+            }),
+            privacyLevel: settings.privacyLevel,
+            allowComment: settings.allowComment && !creator.comment_disabled,
+            allowDuet: settings.allowDuet && !creator.duet_disabled,
+            allowStitch: settings.allowStitch && !creator.stitch_disabled,
+            commercialContentType: settings.promotesOwnBrand
+              ? "brand_organic"
+              : "none",
+            contentPreviewConfirmed: settings.previewConsent,
+            expressConsentGiven: settings.previewConsent,
+          },
+        },
+      ],
     },
   });
 }

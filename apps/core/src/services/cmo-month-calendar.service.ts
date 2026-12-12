@@ -23,7 +23,10 @@ import { generateText, Output } from "ai";
 import { z } from "zod";
 import { jsonInput } from "@/helpers/prisma-json";
 import { toLocalDateKey } from "@/helpers/task-schedule";
-import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import {
+  AiGatewayBudgetError,
+  rethrowAiGatewayFailure,
+} from "@/lib/ai-gateway-budget";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { isEvalCusoProject } from "@/lib/evals/eval-guard";
@@ -37,6 +40,7 @@ import { findRepeats } from "@/lib/repeats";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { gatewayCallUsage, gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import {
   compactBrandBrain,
   getBrandBrain,
@@ -812,10 +816,11 @@ async function writeSlots(
         const call = await generateText({
           ...request,
           telemetry: { functionId: "cmo-month-calendar" },
-          providerOptions: {
-            ...request.providerOptions,
-            openai: { reasoningEffort: "low" },
-          },
+          providerOptions: reasoningOptions(
+            model,
+            attempt > 1 || options.repair ? "high" : "low",
+            request.providerOptions,
+          ),
           system,
           prompt: cmoMonthChunkPrompt(
             chunk,
@@ -852,7 +857,8 @@ async function writeSlots(
           return entry ? [entry] : [];
         });
       } catch (error) {
-        if (attempt >= CHUNK_TRIES) throw error;
+        if (error instanceof AiGatewayBudgetError || attempt >= CHUNK_TRIES)
+          throw error;
       }
     }
   };

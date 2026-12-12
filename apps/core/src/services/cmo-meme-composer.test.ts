@@ -153,3 +153,14 @@ describe("cmo-meme-composer", () => {
     ).toBe(false);
   });
 });
+
+it("refuses to render a calendar title in place of missing meme copy", () => {
+  expect(() =>
+    deriveMemeCaptions({
+      layout: "top_bar",
+      title: "Final final V7",
+      headline: "File names",
+      draft: null,
+    }),
+  ).toThrow(/punchline/);
+});

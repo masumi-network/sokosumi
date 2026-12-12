@@ -26,12 +26,12 @@ import { cn } from "@/lib/utils";
 import { SeoActionDialog } from "./seo-agent-steps";
 import { SeoChatReply } from "./seo-chat-reply";
 import { SeoConnectionButton } from "./seo-connection-button";
+import { SeoDate } from "./seo-date";
 import { seoOverviewModel } from "./seo-overview-model";
 import {
   canDraftSeoAction,
   useSeasonalClock,
 } from "./seo-seasonal-ideas-model";
-import { SeoDate } from "./seo-shared";
 import {
   type SeoDialog,
   type SeoWorkspaceModel,

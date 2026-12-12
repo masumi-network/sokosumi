@@ -556,6 +556,12 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "GET /image-studio/recent-projects": {
     argv: [...API, "image-studio", "recent-projects"],
   },
+  "GET /cmo/projects/{projectId}/ads/tuning": {
+    argv: [...API, "projects", "ads-tuning", "p-1"],
+  },
+  "GET /cmo/projects/{projectId}/ads/meta": {
+    argv: [...API, "projects", "ads-meta", "p-1", "--query", "entryId=m1"],
+  },
   "GET /projects/{id}/ads/accounts": {
     argv: [...API, "projects", "ads-accounts", "p-1"],
   },
@@ -701,6 +707,15 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "11111111-1111-7111-8111-111111111111",
       "--input-json",
       '{"eventId":"evt_1"}',
+    ],
+  },
+  "GET /workspaces/calendar/events": {
+    argv: [
+      ...API,
+      "workspaces",
+      "search-calendar-events",
+      "--query",
+      "q=standup",
     ],
   },
   "POST /workspaces/calendar/events": {
@@ -1222,6 +1237,10 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "POST /projects/{id}/image-studio/video-jobs": studioStart(
     "image-studio-video",
     { prompt: "A red vase turning" },
+  ),
+  "POST /projects/{id}/image-studio/commercial-video-jobs": studioStart(
+    "image-studio-commercial-video",
+    { prompt: "Show a late diner finding a table", durationSeconds: 15 },
   ),
   "POST /projects/{id}/image-studio/short-video-jobs": studioStart(
     "image-studio-short-video",

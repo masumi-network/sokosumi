@@ -41376,6 +41376,14 @@ export const MarketingStrategySchema = {
                                             'isometric illustration'
                                         ]
                                     },
+                                    imageTreatment: {
+                                        type: 'string',
+                                        enum: [
+                                            'card',
+                                            'photo',
+                                            'template'
+                                        ]
+                                    },
                                     headline: {
                                         type: 'string',
                                         minLength: 1,
@@ -42574,6 +42582,14 @@ export const MarketingStrategySchema = {
                                                     'bold graphic',
                                                     'photographic scene',
                                                     'isometric illustration'
+                                                ]
+                                            },
+                                            imageTreatment: {
+                                                type: 'string',
+                                                enum: [
+                                                    'card',
+                                                    'photo',
+                                                    'template'
                                                 ]
                                             },
                                             headline: {
@@ -44227,6 +44243,14 @@ export const MarketingStrategyRequestSchema = {
                                     'isometric illustration'
                                 ]
                             },
+                            imageTreatment: {
+                                type: 'string',
+                                enum: [
+                                    'card',
+                                    'photo',
+                                    'template'
+                                ]
+                            },
                             headline: {
                                 type: 'string',
                                 minLength: 1,
@@ -45425,6 +45449,14 @@ export const MarketingStrategyRequestSchema = {
                                             'bold graphic',
                                             'photographic scene',
                                             'isometric illustration'
+                                        ]
+                                    },
+                                    imageTreatment: {
+                                        type: 'string',
+                                        enum: [
+                                            'card',
+                                            'photo',
+                                            'template'
                                         ]
                                     },
                                     headline: {
@@ -50049,17 +50081,11 @@ export const FinalizeProjectSocialConnectionRequestSchema = {
             minLength: 1,
             example: 'ca_123'
         },
-        pendingDataToken: {
+        zernioConnectionId: {
             type: 'string',
             minLength: 1,
-            maxLength: 512,
-            description: 'Returned with a LinkedIn sign-in that waits for its account: names the Pages it reaches.'
-        },
-        connectToken: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 4096,
-            description: 'Returned with a LinkedIn sign-in that waits for its account: lets Core finish it.'
+            maxLength: 64,
+            description: 'Zernio connection ID returned by the provider. When omitted, Core uses the ID saved at sign-in.'
         },
         accountChoiceId: {
             type: 'string',
@@ -52385,6 +52411,14 @@ export const SocialPostSchema = {
                         'isometric illustration'
                     ]
                 },
+                imageTreatment: {
+                    type: 'string',
+                    enum: [
+                        'card',
+                        'photo',
+                        'template'
+                    ]
+                },
                 headline: {
                     type: 'string',
                     minLength: 1,
@@ -54573,6 +54607,78 @@ export const CreateProjectTalkingVideoJobRequestSchema = {
         'presenter',
         'idempotencyKey'
     ]
+} as const;
+
+export const CreateProjectCommercialVideoJobRequestSchema = {
+    type: 'object',
+    properties: {
+        prompt: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 1200
+        },
+        product: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 100
+        },
+        angle: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300
+        },
+        cta: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 48
+        },
+        durationSeconds: {
+            anyOf: [
+                {
+                    type: 'number',
+                    enum: [
+                        15
+                    ]
+                },
+                {
+                    type: 'number',
+                    enum: [
+                        30
+                    ]
+                }
+            ]
+        },
+        aspectRatio: {
+            type: 'string',
+            enum: [
+                '9:16',
+                '16:9'
+            ]
+        },
+        assetIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'uuid'
+            },
+            maxItems: 4
+        },
+        maxCredits: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            maximum: 10000
+        },
+        idempotencyKey: {
+            type: 'string',
+            minLength: 8,
+            maxLength: 180
+        }
+    },
+    required: [
+        'prompt',
+        'idempotencyKey'
+    ],
+    additionalProperties: false
 } as const;
 
 export const CreateProjectShortVideoJobRequestSchema = {
@@ -74543,6 +74649,14 @@ export const CmoPlanSchema = {
                             'isometric illustration'
                         ]
                     },
+                    imageTreatment: {
+                        type: 'string',
+                        enum: [
+                            'card',
+                            'photo',
+                            'template'
+                        ]
+                    },
                     headline: {
                         type: 'string',
                         minLength: 1,
@@ -74824,6 +74938,47 @@ export const CmoPlanSchema = {
                         type: 'string',
                         minLength: 1,
                         maxLength: 400
+                    },
+                    delivery: {
+                        type: 'object',
+                        properties: {
+                            status: {
+                                type: 'string',
+                                enum: [
+                                    'SCHEDULED',
+                                    'NEEDS_APPROVAL'
+                                ]
+                            },
+                            scheduledAt: {
+                                type: 'string',
+                                format: 'date-time'
+                            },
+                            connectionId: {
+                                type: 'string'
+                            }
+                        },
+                        required: [
+                            'status',
+                            'scheduledAt',
+                            'connectionId'
+                        ]
+                    },
+                    firstCommentStatus: {
+                        type: 'string',
+                        enum: [
+                            'sent',
+                            'failed',
+                            'unknown',
+                            'manual'
+                        ],
+                        description: 'Delivery of the first comment on a live post. Only a confirmed failure can be retried.'
+                    },
+                    publishedUrl: {
+                        type: 'string'
+                    },
+                    firstComment: {
+                        type: 'string',
+                        description: 'The first comment saved with the social post, including any offer or source link.'
                     }
                 },
                 required: [
@@ -75741,6 +75896,14 @@ export const CmoPlanSchema = {
                                     'bold graphic',
                                     'photographic scene',
                                     'isometric illustration'
+                                ]
+                            },
+                            imageTreatment: {
+                                type: 'string',
+                                enum: [
+                                    'card',
+                                    'photo',
+                                    'template'
                                 ]
                             },
                             headline: {
@@ -76752,6 +76915,24 @@ export const CmoOverviewSchema = {
                     default: null
                 }
             }
+        },
+        channelReviews: {
+            type: 'object',
+            additionalProperties: {
+                anyOf: [
+                    {
+                        type: 'string',
+                        enum: [
+                            'always'
+                        ]
+                    },
+                    {
+                        type: 'string',
+                        format: 'date-time'
+                    }
+                ]
+            },
+            description: 'Per network, review every strategy post or posts scheduled before this instant. Absent means auto-publish.'
         },
         upgrade: {
             anyOf: [
@@ -80863,6 +81044,9 @@ export const CmoProductionSchema = {
             ],
             description: 'planning: paid, and Core is writing the month\'s calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying.'
         },
+        publishing: {
+            $ref: '#/components/schemas/CmoPublishing'
+        },
         ready: {
             type: 'integer'
         },
@@ -81048,6 +81232,59 @@ export const CmoProductionSchema = {
         'floor'
     ],
     description: 'After approval Cuso makes the whole month at once: how many of its pieces are made.'
+} as const;
+
+export const CmoPublishingSchema = {
+    type: 'object',
+    properties: {
+        scheduled: {
+            type: 'integer'
+        },
+        scheduledChannels: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        written: {
+            type: 'integer'
+        },
+        waitingChannels: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        needsApproval: {
+            type: 'integer'
+        },
+        draftId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        paused: {
+            type: 'integer'
+        },
+        pausedChannels: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        }
+    },
+    required: [
+        'scheduled',
+        'scheduledChannels',
+        'written',
+        'waitingChannels',
+        'needsApproval',
+        'draftId',
+        'paused',
+        'pausedChannels'
+    ],
+    description: 'Upcoming social posts on the approved plan. Scheduled requires an active connection. Written drafts can be copied. Paused posts have not been written.'
 } as const;
 
 export const CmoCommentSchema = {
@@ -81551,6 +81788,416 @@ export const CmoAdsFinalizedSchema = {
     ]
 } as const;
 
+export const CmoMetaPreviewSchema = {
+    type: 'object',
+    properties: {
+        preview: {
+            type: 'object',
+            properties: {
+                entryId: {
+                    type: 'string'
+                },
+                name: {
+                    type: 'string'
+                },
+                currency: {
+                    type: 'string'
+                },
+                maxDaily: {
+                    type: 'number'
+                },
+                country: {
+                    type: 'string'
+                },
+                language: {
+                    type: 'string'
+                },
+                locales: {
+                    type: 'array',
+                    items: {
+                        type: 'number'
+                    }
+                },
+                pages: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            id: {
+                                type: 'string',
+                                pattern: '^\\d+$'
+                            },
+                            name: {
+                                type: 'string'
+                            }
+                        },
+                        required: [
+                            'id',
+                            'name'
+                        ]
+                    }
+                },
+                headline: {
+                    type: 'string'
+                },
+                primary: {
+                    type: 'string'
+                },
+                description: {
+                    type: 'string'
+                },
+                button: {
+                    type: 'string'
+                },
+                url: {
+                    type: 'string'
+                },
+                media: {
+                    type: 'object',
+                    properties: {
+                        url: {
+                            type: 'string'
+                        },
+                        kind: {
+                            type: 'string',
+                            enum: [
+                                'image',
+                                'video'
+                            ]
+                        }
+                    },
+                    required: [
+                        'url',
+                        'kind'
+                    ]
+                },
+                account: {
+                    type: 'string'
+                },
+                revision: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'entryId',
+                'name',
+                'currency',
+                'maxDaily',
+                'country',
+                'language',
+                'locales',
+                'pages',
+                'headline',
+                'primary',
+                'description',
+                'button',
+                'url',
+                'media',
+                'account',
+                'revision'
+            ]
+        },
+        campaign: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                accountId: {
+                    type: 'string'
+                },
+                campaignId: {
+                    type: 'string'
+                },
+                pageId: {
+                    type: 'string'
+                },
+                dailyBudget: {
+                    type: 'number'
+                },
+                status: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'accountId',
+                'campaignId',
+                'pageId',
+                'dailyBudget',
+                'status'
+            ]
+        }
+    },
+    required: [
+        'preview',
+        'campaign'
+    ]
+} as const;
+
+export const CmoAdReviewsSchema = {
+    type: 'object',
+    properties: {
+        reviews: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    clicks: {
+                        type: 'number'
+                    },
+                    impressions: {
+                        type: 'number'
+                    },
+                    spend: {
+                        type: 'number'
+                    },
+                    conversions: {
+                        type: 'number'
+                    },
+                    costPerConversion: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    campaignId: {
+                        type: 'string'
+                    },
+                    name: {
+                        type: 'string'
+                    },
+                    currency: {
+                        type: 'string'
+                    },
+                    dailyBudget: {
+                        type: 'number',
+                        exclusiveMinimum: 0
+                    },
+                    qualifiedLeads: {
+                        type: 'number'
+                    },
+                    costPerQualifiedLead: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    terms: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                clicks: {
+                                    type: 'number'
+                                },
+                                impressions: {
+                                    type: 'number'
+                                },
+                                spend: {
+                                    type: 'number'
+                                },
+                                conversions: {
+                                    type: 'number'
+                                },
+                                costPerConversion: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ]
+                                },
+                                text: {
+                                    type: 'string'
+                                },
+                                criterion: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'clicks',
+                                'impressions',
+                                'spend',
+                                'conversions',
+                                'costPerConversion',
+                                'text',
+                                'criterion'
+                            ]
+                        }
+                    },
+                    keywords: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                clicks: {
+                                    type: 'number'
+                                },
+                                impressions: {
+                                    type: 'number'
+                                },
+                                spend: {
+                                    type: 'number'
+                                },
+                                conversions: {
+                                    type: 'number'
+                                },
+                                costPerConversion: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ]
+                                },
+                                text: {
+                                    type: 'string'
+                                },
+                                criterion: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'clicks',
+                                'impressions',
+                                'spend',
+                                'conversions',
+                                'costPerConversion',
+                                'text',
+                                'criterion'
+                            ]
+                        }
+                    },
+                    proposals: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                clicks: {
+                                    type: 'number'
+                                },
+                                impressions: {
+                                    type: 'number'
+                                },
+                                spend: {
+                                    type: 'number'
+                                },
+                                conversions: {
+                                    type: 'number'
+                                },
+                                costPerConversion: {
+                                    type: [
+                                        'number',
+                                        'null'
+                                    ]
+                                },
+                                text: {
+                                    type: 'string'
+                                },
+                                criterion: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ]
+                                },
+                                action: {
+                                    type: 'string',
+                                    enum: [
+                                        'exclude',
+                                        'pause',
+                                        'lower'
+                                    ]
+                                },
+                                fromMicros: {
+                                    type: [
+                                        'integer',
+                                        'null'
+                                    ]
+                                },
+                                toMicros: {
+                                    type: [
+                                        'integer',
+                                        'null'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'clicks',
+                                'impressions',
+                                'spend',
+                                'conversions',
+                                'costPerConversion',
+                                'text',
+                                'criterion',
+                                'action',
+                                'fromMicros',
+                                'toMicros'
+                            ]
+                        }
+                    },
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    accountId: {
+                        type: 'string'
+                    },
+                    reviewedAt: {
+                        type: 'string'
+                    },
+                    decisions: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                index: {
+                                    type: 'number'
+                                },
+                                decision: {
+                                    type: 'string',
+                                    enum: [
+                                        'apply',
+                                        'dismiss'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'index',
+                                'decision'
+                            ]
+                        }
+                    }
+                },
+                required: [
+                    'clicks',
+                    'impressions',
+                    'spend',
+                    'conversions',
+                    'costPerConversion',
+                    'campaignId',
+                    'name',
+                    'currency',
+                    'dailyBudget',
+                    'qualifiedLeads',
+                    'costPerQualifiedLead',
+                    'terms',
+                    'keywords',
+                    'proposals',
+                    'id',
+                    'accountId',
+                    'reviewedAt',
+                    'decisions'
+                ]
+            }
+        }
+    },
+    required: [
+        'reviews'
+    ]
+} as const;
+
 export const CmoGenerateCalendarEntryResponseSchema = {
     type: 'object',
     properties: {
@@ -81590,9 +82237,12 @@ export const CmoChannelModeRequestSchema = {
             enum: [
                 'manual',
                 'dismissed',
-                'parked'
+                'parked',
+                'review',
+                'review-week',
+                'auto'
             ],
-            description: 'manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders.'
+            description: 'manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders. Owners and admins can require review always (review), for posts due within seven days (review-week), or auto-publish new posts (auto).'
         }
     },
     required: [
@@ -81728,6 +82378,24 @@ export const CmoOverviewShellSchema = {
                     default: null
                 }
             }
+        },
+        channelReviews: {
+            type: 'object',
+            additionalProperties: {
+                anyOf: [
+                    {
+                        type: 'string',
+                        enum: [
+                            'always'
+                        ]
+                    },
+                    {
+                        type: 'string',
+                        format: 'date-time'
+                    }
+                ]
+            },
+            description: 'Per network, review every strategy post or posts scheduled before this instant. Absent means auto-publish.'
         },
         upgrade: {
             anyOf: [

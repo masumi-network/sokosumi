@@ -164,6 +164,7 @@ const SIMULATED: Record<string, (input: unknown) => Record<string, unknown>> = {
 
 /** Paid media with no benchmark stub: refused unsent in an eval workspace. */
 const UNSTUBBED_PAID_MEDIA = new Set([
+  "generate_edited_video",
   "generate_talking_video",
   "generate_voiceover",
 ]);

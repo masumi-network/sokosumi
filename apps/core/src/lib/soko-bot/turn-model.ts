@@ -1,3 +1,4 @@
+import type { SokoBotTurnStatus } from "@sokosumi/database";
 import {
   CMO_PRODUCTION_TURN_PREFIX,
   type SokoBotVersion,
@@ -7,6 +8,7 @@ import {
   cmoStrategyStepTurn,
   STRATEGY_TURN_PREFIX,
 } from "@/services/marketing-strategy.service";
+import type { ReasoningEffort } from "./reasoning-effort";
 
 /**
  * Why a turn runs on the model it does. Stored on the turn beside `modelId`.
@@ -19,6 +21,7 @@ export type TurnModelReason =
   | "strategy"
   | "background_run"
   | "orchestration"
+  | "creative_or_multi_step"
   | "complex"
   | "complex_thread"
   | "owner_chat"
@@ -58,6 +61,7 @@ export function isCmoMonthReviewRewriteTurn(clientTurnId: string): boolean {
 
 const STRONG_REASONS: ReadonlySet<string> = new Set<TurnModelReason>([
   "orchestration",
+  "creative_or_multi_step",
   "complex",
   "complex_thread",
 ]);
@@ -66,6 +70,7 @@ const STRONG_REASONS: ReadonlySet<string> = new Set<TurnModelReason>([
  * Jev's COMPLEX share at or above which a chat turn goes up. Calibrated on
  * 120 hand-labelled production chat turns (2026-11-21): with the rules
  * below, 73% of complex turns go up, and 2 of 43 simple ones.
+ * Those figures predate the winning-label and creative work signals.
  */
 export const MIN_COMPLEX_PROBABILITY = 0.5;
 /** A follow-up this soon after a strong turn may be the same conversation. */
@@ -77,6 +82,8 @@ export const COMPLEX_THREAD_WINDOW_MS = 30 * 60_000;
 export const MIN_REFERS_TO_EARLIER = 0.7;
 
 export interface TurnModelInput {
+  eventNotification?: boolean;
+  recovery?: boolean;
   version: Pick<
     SokoBotVersion,
     | "model"
@@ -119,9 +126,15 @@ export interface TurnModelInput {
    * never built-in dreaming, stand-up, briefing, or CMO system rhythms).
    */
   ownerSchedule?: boolean;
+  creativeOrMultiStepProbability?: number;
+  /** Jev's complexity label for a chat turn; Core-started turns have none. */
   classification: Pick<TurnClassification, "route" | "complexity" | "signals">;
   /** The bot's last foreground chat turn for the same person, if any. */
-  previous: { modelReason: string | null; createdAt: Date } | null;
+  previous: {
+    modelReason: string | null;
+    createdAt: Date;
+    status?: SokoBotTurnStatus;
+  } | null;
   now: Date;
 }
 
@@ -129,6 +142,8 @@ export interface TurnModelInput {
  * Picks the turn's model once, at its start: every step of a turn runs on
  * it, so the prompt cache holds. Routines (dreaming, stand-ups, mail deltas,
  * CMO production and its review) stay on the version's model.
+ * Versions can opt into a wake model for production and a strong review
+ * writer. Strong owner chat exempts only confident standalone simple reads.
  */
 export function chooseTurnModel(input: TurnModelInput): {
   model: string;
@@ -150,7 +165,7 @@ function isWatchTurnId(clientTurnId: string): boolean {
   );
 }
 
-function isComplexScheduleClassification(
+function isComplexClassification(
   classification: Pick<TurnClassification, "complexity">,
 ): boolean {
   const complexity = classification.complexity;
@@ -166,6 +181,8 @@ function selectTurnModel(
 ): { model: string; reason: TurnModelReason } | null {
   const strong = input.version.strongModel;
   const wakeTarget = input.version.wakeModel ?? strong;
+  const creativeOrMultiStep =
+    (input.creativeOrMultiStepProbability ?? 0) >= 0.5;
   // cmo-v25: Core's step writes on the strong model; the turn only calls it.
   if (cmoStrategyStepTurn(input.clientTurnId)) return null;
   // Every strategy turn: a plan, a patch, a Brand Brain fix or a finish round
@@ -216,9 +233,12 @@ function selectTurnModel(
       }
     }
     if (input.ownerSchedule === true && !input.background) {
+      if (strong && creativeOrMultiStep) {
+        return { model: strong, reason: "creative_or_multi_step" };
+      }
       if (
         wakeTarget &&
-        (!selective || isComplexScheduleClassification(input.classification))
+        (!selective || isComplexClassification(input.classification))
       ) {
         return { model: wakeTarget, reason: "owner_schedule" };
       }
@@ -238,8 +258,11 @@ function selectTurnModel(
   if (route === "HIRE_AGENT" || route === "MIXED") {
     return { model: strong, reason: "orchestration" };
   }
-  if ((complexity?.probabilities.COMPLEX ?? 0) >= MIN_COMPLEX_PROBABILITY) {
+  if (isComplexClassification(input.classification)) {
     return { model: strong, reason: "complex" };
+  }
+  if (input.ownerChat && !input.background && creativeOrMultiStep) {
+    return { model: strong, reason: "creative_or_multi_step" };
   }
   // Stay up while the conversation is complex; drop back on a message Jev
   // reads as simple or as a new subject.
@@ -261,43 +284,70 @@ function selectTurnModel(
     input.ownerChat === true &&
     !input.background
   ) {
+    if (
+      route === "DIRECT_RESPONSE" &&
+      complexity?.label === "SIMPLE" &&
+      (complexity.probabilities.SIMPLE ?? 0) >= 0.9 &&
+      (input.creativeOrMultiStepProbability ?? 1) <= 0.1 &&
+      (input.classification.signals?.refersToEarlier ?? 1) <= 0.1
+    ) {
+      return null;
+    }
     return { model: strong, reason: "owner_chat" };
   }
   return null;
 }
 
-const LIGHT_COMPLEXITY: ReadonlySet<string> = new Set(["SIMPLE", "NORMAL"]);
-
 /**
- * Provider options for how hard the model thinks: medium for opted-in
- * `strongPostWriter` CMO month-review rewrites on `strongModel`, low for a
- * chat turn Jev reads as simple or normal on the version's own model. Every
- * other turn keeps the provider's default (medium).
+ * Admission fixes one tier for the agent loop. Recovery takes priority over
+ * routine dispatch. Tools that write or review content choose their own tier.
  */
-export function turnReasoningEffortOptions(input: {
-  version: Pick<
-    SokoBotVersion,
-    "model" | "strongModel" | "profile" | "strongPostWriter"
-  >;
-  model: string;
-  complexity: string | undefined;
-  clientTurnId?: string | null;
-}): { openai: { reasoningEffort: "low" | "medium" } } | Record<string, never> {
+export function chooseTurnReasoningEffort(
+  input: TurnModelInput,
+  reason: TurnModelReason,
+): ReasoningEffort {
+  const { clientTurnId, classification, previous } = input;
+  const linked =
+    (classification.signals?.refersToEarlier ?? 0) >= MIN_REFERS_TO_EARLIER;
   if (
-    input.version.profile === "cmo" &&
-    input.version.strongPostWriter === true &&
-    input.version.strongModel &&
-    input.model === input.version.strongModel &&
-    input.clientTurnId &&
-    isCmoMonthReviewRewriteTurn(input.clientTurnId)
-  ) {
-    return { openai: { reasoningEffort: "medium" } };
-  }
-  return input.model === input.version.model &&
-    input.complexity !== undefined &&
-    LIGHT_COMPLEXITY.has(input.complexity)
-    ? { openai: { reasoningEffort: "low" } }
-    : {};
+    input.recovery ||
+    (linked &&
+      previous?.status === "FAILED" &&
+      input.now.getTime() - previous.createdAt.getTime() <=
+        COMPLEX_THREAD_WINDOW_MS)
+  )
+    return "high";
+  if (cmoStrategyStepTurn(clientTurnId)) return "low";
+  if (
+    clientTurnId.startsWith(STRATEGY_TURN_PREFIX) ||
+    isCmoBrandBrainTurn(clientTurnId, input.presetSystemKey) ||
+    (input.background &&
+      clientTurnId.startsWith(BACKGROUND_RUN_CLIENT_TURN_PREFIX)) ||
+    STRONG_REASONS.has(reason) ||
+    isComplexClassification(classification) ||
+    (input.creativeOrMultiStepProbability ?? 0) >= 0.5 ||
+    (!input.preset &&
+      (classification.route === "HIRE_AGENT" ||
+        classification.route === "MIXED"))
+  )
+    return "high";
+  if (clientTurnId.startsWith(CMO_PRODUCTION_TURN_PREFIX))
+    return isCmoMonthReviewRewriteTurn(clientTurnId) ? "high" : "low";
+  if (
+    !isWatchTurnId(clientTurnId) &&
+    (input.ownerFollowUp
+      ? input.ownerWakeEligibleFollowUp === false
+      : input.eventNotification)
+  )
+    return "low";
+  if (
+    !linked &&
+    !input.ownerFollowUp &&
+    classification.route === "DIRECT_RESPONSE" &&
+    classification.complexity?.label === "SIMPLE"
+  )
+    return "low";
+  return "medium";
 }
 
 /**

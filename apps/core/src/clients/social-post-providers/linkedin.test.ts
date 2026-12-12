@@ -474,18 +474,15 @@ describe("LinkedIn through Zernio", () => {
     firstComment: " https://acme.example/launch ",
   };
   const published = {
-    post: {
-      _id: "zpost",
-      platforms: [
-        {
-          platform: "linkedin",
-          accountId: "page-account",
-          status: "published",
-          platformPostUrl:
-            "https://www.linkedin.com/feed/update/urn:li:share:7",
-        },
-      ],
-    },
+    id: "zpost",
+    platforms: [
+      {
+        platform: "linkedin",
+        accountId: "page-account",
+        status: "published",
+        platformPostUrl: "https://www.linkedin.com/feed/update/urn:li:share:7",
+      },
+    ],
   };
 
   beforeEach(() => zernioRequestMock.mockReset());
@@ -509,7 +506,7 @@ describe("LinkedIn through Zernio", () => {
           {
             platform: "linkedin",
             accountId: "page-account",
-            platformSpecificData: {
+            platformOptions: {
               firstComment: "https://acme.example/launch",
             },
           },

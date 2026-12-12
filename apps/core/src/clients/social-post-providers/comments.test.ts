@@ -234,26 +234,30 @@ describe("Zernio comments (LinkedIn, TikTok)", () => {
 
   it("reads a LinkedIn Page post's comments through Zernio, without the Page's own", async () => {
     zernio.request.mockResolvedValue({
-      comments: [
+      data: [
         {
-          id: "urn:li:comment:1",
+          id: "acc-1:zpost-1:urn%3Ali%3Acomment%3A1",
+          platformCommentId: "urn:li:comment:1",
           message: "Which chains do you support?",
           createdTime: "2026-11-21T10:00:00.000Z",
           from: { id: "urn:li:person:9", name: "Ana Ruiz" },
         },
         {
-          id: "urn:li:comment:2",
+          id: "acc-1:zpost-1:urn%3Ali%3Acomment%3A2",
+          platformCommentId: "urn:li:comment:2",
           message: "Cardano and more.",
+          createdTime: "2026-11-21T10:05:00.000Z",
           from: { id: "urn:li:organization:7", name: "NMKR", isOwner: true },
         },
       ],
+      pagination: { nextCursor: null, hasMore: false },
     });
     const comments = await listPostComments(
       context("linkedin", "zernio:acc-1"),
       "zpost-1",
     );
     expect(zernio.request).toHaveBeenCalledWith(
-      "/inbox/comments/zpost-1?accountId=acc-1&limit=50",
+      "/comments?accountId=acc-1&postId=zpost-1&limit=50",
       expect.anything(),
     );
     expect(composio.execute).not.toHaveBeenCalled();
@@ -269,27 +273,62 @@ describe("Zernio comments (LinkedIn, TikTok)", () => {
   });
 
   it("replies under the comment through Zernio, once per comment", async () => {
-    zernio.request.mockResolvedValue({
-      success: true,
-      data: { commentId: "urn:li:comment:3", isReply: true },
-    });
+    zernio.request
+      .mockResolvedValueOnce({
+        platforms: [
+          { accountId: "other", platform: "tiktok", platformPostId: "wrong" },
+          { accountId: "acc-2", platform: "tiktok", platformPostId: "vid-1" },
+        ],
+      })
+      .mockResolvedValueOnce({
+        id: "acc-2:vid-1:urn%3Ali%3Acomment%3A3",
+        platformCommentId: "urn:li:comment:3",
+        platform: "tiktok",
+        isReply: true,
+      });
     await expect(
       replyToComment(
         context("tiktok", "zernio:acc-2"),
         {
           externalCommentId: "c-7",
-          externalPostId: "vid-1",
+          externalPostId: "zpost-1",
           idempotencyKey: "row-7",
         },
         "Thanks!",
       ),
     ).resolves.toBe("urn:li:comment:3");
-    expect(zernio.request).toHaveBeenCalledWith("/inbox/comments/vid-1", {
-      method: "POST",
-      idempotencyKey: "row-7",
+    expect(zernio.request).toHaveBeenCalledWith("/posts/zpost-1", {
       signal: undefined,
-      body: { accountId: "acc-2", commentId: "c-7", message: "Thanks!" },
     });
+    expect(zernio.request).toHaveBeenCalledWith(
+      `/comments/${encodeURIComponent("acc-2:vid-1:c-7")}/replies`,
+      {
+        method: "POST",
+        idempotencyKey: "row-7",
+        signal: undefined,
+        body: { text: "Thanks!" },
+      },
+    );
+  });
+
+  it("never replies on another account's destination", async () => {
+    zernio.request.mockResolvedValueOnce({
+      platforms: [
+        { accountId: "other", platform: "linkedin", platformPostId: "post-1" },
+      ],
+    });
+    await expect(
+      replyToComment(
+        context("linkedin", "zernio:acc-2"),
+        {
+          externalCommentId: "c-1",
+          externalPostId: "z-1",
+          idempotencyKey: "row-1",
+        },
+        "Thanks!",
+      ),
+    ).rejects.toThrow();
+    expect(zernio.request).toHaveBeenCalledTimes(1);
   });
 
   it("never reads a Composio LinkedIn account, which has no comment tool", async () => {

@@ -70,9 +70,9 @@ export const CMO_SHARE_TOLERANCE = 7;
  */
 export const CMO_MAX_VIDEOS_PER_MONTH = 4;
 /**
- * cmo-v14 plans short video every day (owner, 2026-11-21: "multiple tiktoks
- * a day"; the top month holds 196 short videos, each one file on TikTok,
- * Reels and Shorts, and at most four talking videos):
+ * cmo-v14 plans short video every day (the current top month holds 140 short
+ * videos, each one file on TikTok, Reels and Shorts, and at most four talking
+ * videos; kept at 210 so previously saved months up to 196 videos remain valid):
  * a five-second video costs about 30 credits, so the cap moves to the
  * month's top volume, and the talking videos (120 to 250 credits each)
  * keep the old four.
@@ -1107,10 +1107,10 @@ interface Volume {
 
 /**
  * The top volume per network on cmo-v14, from the plan table every plan
- * reads (`CMO_NETWORK_VOLUME.all_in`; owner, 2026-11-21: "the top truly over
- * the top"): X six a day, LinkedIn one, Instagram two picture posts or
- * carousels and two Reels, Facebook two, three TikToks and two YouTube
- * Shorts a day. A side network (another buyer) takes its network's rate too.
+ * reads (`CMO_NETWORK_VOLUME.all_in`): X five a day, LinkedIn five a week,
+ * Instagram ten picture posts or carousels a week and five Reels a day,
+ * Facebook ten a week, five TikToks and five YouTube Shorts a day. A side
+ * network (another buyer) takes its network's rate too.
  */
 export const CHANNEL_FIT_TOP: Record<string, Volume> = Object.fromEntries(
   Object.entries(CMO_NETWORK_VOLUME.all_in).map(([key, rate]) => [
@@ -1119,21 +1119,43 @@ export const CHANNEL_FIT_TOP: Record<string, Volume> = Object.fromEntries(
   ]),
 );
 
-/** "6 a day", "2 picture posts or carousels and 2 Reels a day", "3 TikToks a day". */
+/** "5 a day", "5 a week", "10 picture posts or carousels a week and 5 Reels a day", "5 TikToks a day". */
 function cmoRateCadence(key: string, rate: CmoNetworkRate): string {
-  const daily = (count: number, per: "day" | "week") =>
-    per === "day" ? count : count / 7;
-  const posts = daily(rate.posts, rate.per);
-  const videos = rate.videos === undefined ? 0 : rate.videos / 7;
   const name: Record<string, string> = {
     instagram: "Reels",
     facebook: "Reels",
     youtube: "YouTube Shorts",
     tiktok: "TikToks",
   };
-  if (posts === 0) return `${videos} ${name[key] ?? "videos"} a day`;
-  if (videos === 0) return `${posts} a day`;
-  return `${posts} picture posts or carousels and ${videos} ${name[key] ?? "videos"} a day`;
+  const postsDaily =
+    rate.per === "day"
+      ? rate.posts
+      : rate.posts % 7 === 0
+        ? rate.posts / 7
+        : null;
+  const videosRaw = rate.videos ?? 0;
+  const videosDaily = videosRaw % 7 === 0 ? videosRaw / 7 : null;
+  const videoLabel = name[key] ?? "videos";
+  if (rate.posts === 0) {
+    return videosDaily !== null
+      ? `${videosDaily} ${videoLabel} a day`
+      : `${videosRaw} ${videoLabel} a week`;
+  }
+  if (videosRaw === 0) {
+    return postsDaily !== null ? `${postsDaily} a day` : `${rate.posts} a week`;
+  }
+  if (postsDaily !== null && videosDaily !== null) {
+    return `${postsDaily} picture posts or carousels and ${videosDaily} ${videoLabel} a day`;
+  }
+  const postsPart =
+    postsDaily !== null
+      ? `${postsDaily} picture posts or carousels a day`
+      : `${rate.posts} picture posts or carousels a week`;
+  const videosPart =
+    videosDaily !== null
+      ? `${videosDaily} ${videoLabel} a day`
+      : `${videosRaw} ${videoLabel} a week`;
+  return `${postsPart} and ${videosPart}`;
 }
 
 function topVolume(
@@ -2123,8 +2145,14 @@ function crowdedNetworks(
       ? (CHANNEL_FIT_TOP[channel]?.pieces ?? MAX_PER_DAY_OTHER * 28)
       : (MAX_PER_DAY[channel] ?? MAX_PER_DAY_OTHER) * 28;
     if (!social || count <= Math.ceil(most * 1.1)) return [];
+    const capText =
+      most % 28 === 0
+        ? `${most / 28} a day`
+        : most % 4 === 0
+          ? `${most / 4} a week`
+          : `${most} a month`;
     return [
-      `${channel} has ${count} pieces, more than ${most / 28} a day; spread the pace over every network in the strategy instead.`,
+      `${channel} has ${count} pieces, more than ${capText}; spread the pace over every network in the strategy instead.`,
     ];
   });
 }
@@ -2199,32 +2227,45 @@ function cadenceRange(cadence: string): [number, number] | null {
   }
   const parts = cadenceParts(text);
   if (!parts) return null;
-  const total = (parts.pictures + parts.videos) * parts.times;
-  return [total, total];
+  return [parts.total, parts.total];
 }
+
+const CADENCE_UNIT_RE =
+  /(?:\/\s*(day|week|month)\b|\b(?:(?:a|per|each)\s+(day|week|month)|(dai|week|month)ly)\b)/;
 
 /**
  * A cadence of pictures and videos on one network, the videos named as
- * such: "2 images, 7 Reels daily", "2 picture posts and 7 Reels a day".
+ * such: "2 images, 7 Reels daily", "10 picture posts or carousels a week and 5 Reels a day".
  */
 function cadenceParts(
   cadence: string,
-): { pictures: number; videos: number; times: number } | null {
+): { pictures: number; videos: number; total: number } | null {
   const text = cadence.toLowerCase();
-  const unit = text.match(
-    /\b(?:(?:a|per|each)\s+(day|week|month)|(dai|week|month)ly)\b/,
-  );
-  const counts = [...text.matchAll(/(\d+)\s+([a-z-]+(?:\s+[a-z]+)?)/g)];
-  if (!unit || counts.length < 2) return null;
+  const sharedUnit = text.match(CADENCE_UNIT_RE);
+  if (!sharedUnit) return null;
+  const fallbackTimes =
+    TIMES[sharedUnit[1] ?? sharedUnit[2] ?? sharedUnit[3] ?? ""] ?? 1;
+  const clauses = text.split(/\band\b|[,;]/);
   let pictures = 0;
   let videos = 0;
-  for (const [, count, what] of counts) {
-    if (/reel|short|tiktok|video/.test(what ?? "")) videos += Number(count);
-    else pictures += Number(count);
+  for (const clause of clauses) {
+    const unit = clause.match(CADENCE_UNIT_RE);
+    const times = unit
+      ? (TIMES[unit[1] ?? unit[2] ?? unit[3] ?? ""] ?? 1)
+      : fallbackTimes;
+    for (const [, count, what] of clause.matchAll(
+      /(\d+)\s+([a-z-]+(?:\s+[a-z]+)?)/g,
+    )) {
+      if (/reel|short|tiktok|video/.test(what ?? "")) {
+        videos += Number(count) * times;
+      } else {
+        pictures += Number(count) * times;
+      }
+    }
   }
   // Only pictures beside videos: "4 page fixes, 2 articles monthly" is no feed.
   if (pictures === 0 || videos === 0) return null;
-  return { pictures, videos, times: TIMES[unit[1] ?? unit[2] ?? ""] ?? 1 };
+  return { pictures, videos, total: pictures + videos };
 }
 
 /**
@@ -3611,7 +3652,6 @@ export function cmoPillarFactProblems(
     (pillar) =>
       `the pillar "${pillar.name}" is a narrow support, billing, or QA checklist topic rather than a durable editorial theme people want to follow over months: lift it into a buyer-level recurring theme (real-world use cases, category shifts, launch and growth playbooks, or builder and customer proof), and move its calendar entries there.`,
   );
-  if (all.size === 0) return [...stepProblems, ...checklistProblems];
   const from =
     source === "industry" ? "the industry research" : "the Brand Brain";
   const checked = (pillar: CmoPillarFacts) =>

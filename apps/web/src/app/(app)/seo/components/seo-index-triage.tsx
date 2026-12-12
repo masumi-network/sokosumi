@@ -5,9 +5,9 @@ import { seoIndexReviewState } from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoDate } from "./seo-date";
 import { seoIndexEvidence } from "./seo-index-triage-model";
 import {
-  SeoDate,
   SeoFoldSummary,
   SeoMetaLine,
   SeoPageLink,

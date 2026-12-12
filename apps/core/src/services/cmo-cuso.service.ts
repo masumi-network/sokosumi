@@ -426,6 +426,7 @@ interface CusoOverviewLookupRow {
   presenterFileId: string | null;
   presenterConsentAt: Date | null;
   cmoVideoSettings: Prisma.JsonValue | null;
+  cmoChannelReviews: Prisma.JsonValue | null;
   testCopyOfProjectId: string | null;
   organizationId: string;
   organizationSlug: string;
@@ -465,6 +466,7 @@ export async function findCusoOverviewForMember(
       p."presenterFileId",
       p."presenterConsentAt",
       p."cmoVideoSettings",
+      p."cmoChannelReviews",
       p."testCopyOfProjectId",
       w."organizationId",
       o."slug" AS "organizationSlug",
@@ -502,6 +504,7 @@ export async function findCusoOverviewForMember(
       presenterFileId: row.presenterFileId,
       presenterConsentAt: row.presenterConsentAt,
       cmoVideoSettings: row.cmoVideoSettings,
+      cmoChannelReviews: row.cmoChannelReviews,
       testCopyOfProjectId: row.testCopyOfProjectId,
       brandBrain:
         row.brandBrainBody !== null ||

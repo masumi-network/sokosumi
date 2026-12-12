@@ -730,3 +730,4 @@ export {
   isValidHttpUrl,
   normalizeWebsiteUrl,
 } from "./website-url.js";
+export { isValidZernioCallback } from "./zernio-callback.js";

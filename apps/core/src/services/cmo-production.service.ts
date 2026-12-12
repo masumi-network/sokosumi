@@ -29,6 +29,7 @@ import { waitUntil } from "@vercel/functions";
 import pLimit from "p-limit";
 import { sendEmail } from "@/clients/email.client";
 import { getEnv } from "@/config/env";
+import { plainExcerpt } from "@/helpers/job-digest";
 import { jsonInput } from "@/helpers/prisma-json";
 import { toLocalDateKey } from "@/helpers/task-schedule";
 import { databaseNow } from "@/lib/db/database-now";
@@ -50,9 +51,11 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { getSeoAnalysisExecution } from "@/lib/seo/analysis-executor-config";
 import { evaluateWithJev } from "@/lib/soko-bot/jev";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
+import type { CmoPublishing } from "@/schemas/cmo.schema";
 import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
 import { cmoPlanLevel, isCmoSubscribed } from "@/services/cmo-billing.service";
 import { scheduleMissingCmoBrandIndex } from "@/services/cmo-brand-media.service";
+import { nextCmoCommercial } from "@/services/cmo-commercial";
 import {
   type Cuso,
   cmoRunnerUserId,
@@ -317,6 +320,15 @@ export function addCmoLocalDays(isoDate: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+function lowercaseChannels(channels: ReadonlySet<string>) {
+  return new Set([...channels].map((channel) => channel.toLowerCase()));
+}
+
+function normalizePieceChannel(piece: CmoPiece): CmoPiece {
+  const channel = piece.channel.toLowerCase();
+  return channel === piece.channel ? piece : { ...piece, channel };
+}
+
 /**
  * Splits upcoming pieces into:
  * - `active`: written, rendered, and scheduled now (within the rolling 7-day
@@ -352,9 +364,7 @@ export function cmoPartitionProductionPieces(
     horizonUntil?: string;
   } = {},
 ): { active: CmoPiece[]; parked: CmoPiece[]; upcoming: CmoPiece[] } {
-  const connectedLower = new Set(
-    [...connected].map((channel) => channel.toLowerCase()),
-  );
+  const connectedLower = lowercaseChannels(connected);
   const manualLower = new Set(
     (options.manualChannels ?? []).map((channel) => channel.toLowerCase()),
   );
@@ -416,7 +426,7 @@ export function cmoPartitionProductionPieces(
   if (activeChannels.size === 0) {
     const socialCandidates = allPieces.filter(
       (piece) =>
-        !isMarketingFilePiece(piece) &&
+        !isMarketingFilePiece(normalizePieceChannel(piece)) &&
         !dismissedLower.has(piece.channel.toLowerCase()),
     );
     const hasExistingSocialWork = socialCandidates.some(alreadyStarted);
@@ -457,7 +467,7 @@ export function cmoPartitionProductionPieces(
       active.push(piece);
       continue;
     }
-    if (isMarketingFilePiece(piece)) {
+    if (isMarketingFilePiece(normalizePieceChannel(piece))) {
       if (withinHorizon(piece)) {
         active.push(piece);
       } else {
@@ -481,7 +491,114 @@ export function cmoPartitionProductionPieces(
   return { active, parked, upcoming };
 }
 
+export function cmoProductionQueue(
+  strategy: MarketingStrategyPlan,
+  posts: MarketingStrategyPost[],
+  timeZone: string,
+  connected: ReadonlySet<string>,
+  level: CmoVolumeLevel,
+  now: Date,
+  videoSettings?: CmoVideoSettings,
+  scope?: {
+    ids: readonly string[];
+    pieceEntryIds: ReadonlyMap<string, string>;
+  },
+) {
+  const inPlan = cmoMonthAtLevel(
+    strategy.calendar,
+    level,
+    strategy.monthWriter?.start,
+  );
+  const beyondPlan = strategy.calendar
+    .filter(
+      (entry) =>
+        !inPlan.made.has(entry.id) &&
+        entry.status !== "skipped" &&
+        entry.status !== "published",
+    )
+    .map((entry) => entry.id);
+  const allInPlanPieces = cmoProductionPieces(
+    posts,
+    now,
+    strategy.calendar,
+    timeZone,
+    videoSettings,
+  ).filter((piece) => inPlan.made.has(piece.id));
+  const forceActiveIds = scope?.ids?.length
+    ? new Set(
+        allInPlanPieces
+          .filter((piece) =>
+            matchesCmoProductionEntryScope(
+              piece,
+              new Set(scope?.ids),
+              scope?.pieceEntryIds,
+            ),
+          )
+          .map((piece) => piece.id),
+      )
+    : undefined;
+  const today = toLocalDateKey(now, timeZone);
+  const horizonUntil = addCmoLocalDays(today, CMO_PRODUCTION_HORIZON_DAYS);
+  const queue = cmoPartitionProductionPieces(allInPlanPieces, connected, {
+    manualChannels: strategy.manualChannels,
+    dismissedChannels: strategy.dismissedChannels,
+    planChannels: strategy.channels,
+    forceActiveIds,
+    horizonUntil,
+  });
+  return { ...queue, inPlan, beyondPlan, horizonUntil };
+}
+
+export function cmoPublishingStatus(
+  active: readonly CmoPiece[],
+  parked: readonly CmoPiece[],
+  connected: ReadonlySet<string>,
+): CmoPublishing | undefined {
+  const connectedLower = lowercaseChannels(connected);
+  const social = active
+    .map(normalizePieceChannel)
+    .filter((piece) => !isMarketingFilePiece(piece));
+  if (!social.length && !parked.length) return undefined;
+  const scheduled = social.filter(
+    (piece) =>
+      piece.status === "scheduled" &&
+      connectedLower.has(piece.channel) &&
+      !piece.notSent,
+  );
+  const written = social.filter(
+    (piece) =>
+      (piece.status === "draft" || piece.status === "scheduled") &&
+      !connectedLower.has(piece.channel) &&
+      !piece.notSent &&
+      piece.draft?.trim() &&
+      cmoPieceReady(piece, connectedLower),
+  );
+  const needsApproval = social.filter(
+    (piece) =>
+      connectedLower.has(piece.channel) &&
+      piece.status === "draft" &&
+      !piece.notSent &&
+      (piece.socialPostStatus === "NEEDS_APPROVAL" ||
+        isCmoOwnerConfirmedChannel(piece.channel)) &&
+      cmoPieceReady(piece, connectedLower),
+  );
+  const channels = (pieces: readonly CmoPiece[]) => [
+    ...new Set(pieces.map((piece) => piece.channel.toLowerCase())),
+  ];
+  return {
+    scheduled: scheduled.length,
+    scheduledChannels: channels(scheduled),
+    written: written.length,
+    waitingChannels: channels(written),
+    needsApproval: needsApproval.length,
+    draftId: written[0]?.id ?? null,
+    paused: parked.length,
+    pausedChannels: channels(parked),
+  };
+}
+
 export interface CmoProductionStatus {
+  publishing?: CmoPublishing;
   /**
    * waiting: not approved and paid yet; planning: paid, and Core is writing
    * the month's calendar (cmo-v22); starting: approved, no run working yet
@@ -1003,8 +1120,15 @@ async function startProductionRun(
   cuso: Cuso,
   message: string,
   clientTurnId: string,
-  title = `Make ${cuso.businessName}'s month`,
-  snapshot?: CmoProductionTurnSnapshot,
+  {
+    title = `Make ${cuso.businessName}'s month`,
+    snapshot,
+    recovery,
+  }: {
+    title?: string;
+    snapshot?: CmoProductionTurnSnapshot;
+    recovery?: boolean;
+  },
 ): Promise<string> {
   const bot = await prisma.sokoBot.findUniqueOrThrow({
     where: { id: cuso.sokoBotId },
@@ -1028,6 +1152,7 @@ async function startProductionRun(
     clientTurnId,
     message,
     source: "EVENT",
+    productionRecovery: recovery,
     // Paid, owner-approved month production must never be blocked by the
     // unprompted proactive daily-turn cap or proactive pause switch.
     personStarted: true,
@@ -1405,54 +1530,28 @@ export async function readCmoProduction(
     withSocialPostCalendar(plan, posts),
     files,
   );
-  const inPlan = cmoMonthAtLevel(
-    strategy.calendar,
-    level,
-    byCore ? plan.monthWriter?.start : undefined,
-  );
-  const beyondPlan = strategy.calendar
-    .filter(
-      (entry) =>
-        !inPlan.made.has(entry.id) &&
-        entry.status !== "skipped" &&
-        entry.status !== "published",
-    )
-    .map((entry) => entry.id);
-  const allInPlanPieces = cmoProductionPieces(
-    posts,
-    now,
-    strategy.calendar,
-    timeZone,
-    videoSettings,
-  ).filter((piece) => inPlan.made.has(piece.id));
-  const forceActiveIds = context.onlyForEntryIds?.length
-    ? new Set(
-        allInPlanPieces
-          .filter((piece) =>
-            matchesCmoProductionEntryScope(
-              piece,
-              new Set(context.onlyForEntryIds),
-              pieceEntryIds,
-            ),
-          )
-          .map((piece) => piece.id),
-      )
-    : undefined;
-  const today = toLocalDateKey(now, timeZone);
-  const horizonUntil = addCmoLocalDays(today, CMO_PRODUCTION_HORIZON_DAYS);
   const {
     active: pieces,
     parked,
     upcoming,
-  } = cmoPartitionProductionPieces(allInPlanPieces, connected, {
-    manualChannels: plan.manualChannels,
-    dismissedChannels: plan.dismissedChannels,
-    planChannels: strategy.channels,
-    forceActiveIds,
+    inPlan,
+    beyondPlan,
     horizonUntil,
-  });
+  } = cmoProductionQueue(
+    strategy,
+    posts,
+    timeZone,
+    connected,
+    level,
+    now,
+    videoSettings,
+    context.onlyForEntryIds
+      ? { ids: context.onlyForEntryIds, pieceEntryIds }
+      : undefined,
+  );
   const parkedForChannel = parked.map((piece) => piece.id);
   const upcomingForHorizon = upcoming.map((piece) => piece.id);
+  const publishing = cmoPublishingStatus(pieces, parked, connected);
   const ready = cmoReadyPieceIds(pieces, connected);
   const unready = pieces.filter((piece) => !ready.has(piece.id));
   const media = new Map(
@@ -1537,6 +1636,9 @@ export async function readCmoProduction(
   ): ProductionRead => ({
     status: {
       state,
+      ...(publishing && state !== "planning" && state !== "waiting"
+        ? { publishing }
+        : {}),
       ready: ready.size,
       total: pieces.length,
       ...steps,
@@ -1787,13 +1889,10 @@ export async function advanceCmoProduction(
       ready: current.ready,
       now,
       startRewrite: (message, clientTurnId) =>
-        startProductionRun(
-          cuso,
-          message,
-          clientTurnId,
-          `Rewrite pieces that miss the strategy for ${cuso.businessName}`,
-          turnSnapshot,
-        ),
+        startProductionRun(cuso, message, clientTurnId, {
+          title: `Rewrite pieces that miss the strategy for ${cuso.businessName}`,
+          snapshot: turnSnapshot,
+        }),
     });
     return current;
   }
@@ -1835,8 +1934,10 @@ export async function advanceCmoProduction(
       cuso,
       message,
       `${runId}${runProgressSuffix(current.ready, current.written)}`,
-      undefined,
-      turnSnapshot,
+      {
+        snapshot: turnSnapshot,
+        recovery: restart || runs[0]?.status === "FAILED",
+      },
     ),
   );
   if (started && restart)
@@ -2388,6 +2489,57 @@ async function keepCmoCompetitors(cuso: Cuso, now: Date): Promise<void> {
   }
 }
 
+const commercialStarts = pLimit(2);
+const COMMERCIAL_ANGLES = [
+  "Start with a job almost done. Show the last obstacle and how the product removes it.",
+  "Open on the result. Cut back to the moment a buyer doubted it was possible. Show the step that changed their mind.",
+  "Follow one small detail the buyer cares about. Bring it back in the final reaction with a new meaning.",
+  "Show a familiar workaround going wrong. Replace it with one real product action and a visible payoff.",
+];
+
+async function keepCmoCommercials(cuso: Cuso, now: Date): Promise<void> {
+  if (!cuso.websiteUrl) return;
+  const slot = await nextCmoCommercial(prisma, cuso.projectId, now);
+  if (!slot) return;
+  const [strategy, userId] = await Promise.all([
+    approvedMarketingStrategy(cuso.projectId),
+    cmoRunnerUserId(cuso),
+  ]);
+  const plan = parseMarketingPlan(strategy?.plan);
+  if (!plan || !userId) return;
+  const rotation =
+    Math.floor(Date.parse(slot.week) / (7 * DAY_MS)) + slot.index;
+  const pillar = plan.pillars.length
+    ? plan.pillars[rotation % plan.pillars.length]
+    : null;
+  const prompt = [
+    `Make a commercial for ${cuso.businessName}.`,
+    plan.contentLanguage && `Write and speak in ${plan.contentLanguage}.`,
+    `Focus on ${pillar?.name ?? plan.goals[0]}.`,
+    plan.focus?.segment ?? plan.audience,
+    plan.focus?.problem,
+    plan.offer?.what ?? plan.summary,
+    plan.offer?.action,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const { createCommercialVideoJob } = await import(
+    "@/services/image-studio-jobs.service"
+  );
+  await createCommercialVideoJob({
+    projectId: cuso.projectId,
+    workspaceId: cuso.workspaceId,
+    userId,
+    idempotencyKey: slot.idempotencyKey,
+    forCmoMonth: true,
+    prompt: plainExcerpt(prompt, 1200),
+    angle: COMMERCIAL_ANGLES[rotation % COMMERCIAL_ANGLES.length]!,
+    durationSeconds: 30,
+    aspectRatio: "9:16",
+    maxCredits: 174,
+  });
+}
+
 const SYNC_INTERVAL_MS = 10 * 60 * 1000;
 
 /**
@@ -2453,6 +2605,13 @@ export async function syncCmoProduction(
       await retryOwedCmoScopes(cuso, now.getTime());
       await keepCmoSeo(cuso, now);
       await keepCmoCompetitors(cuso, now);
+      waitUntil(
+        runAsBackgroundWork(() =>
+          commercialStarts(async () => {
+            if (shouldContinue()) await keepCmoCommercials(cuso, now);
+          }).catch(syncStepFailed(undefined, "commercial")),
+        ),
+      );
       checked += 1;
     } catch (error) {
       skipped += 1;

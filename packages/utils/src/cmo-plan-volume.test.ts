@@ -33,15 +33,27 @@ function daily(
   ).flat();
 }
 
+/** `perWeek` pieces of one format on one network, spread across each of 4 weeks. */
+function weekly(channel: string, format: string, perWeek: number) {
+  return Array.from({ length: 4 }, (_, week) =>
+    Array.from({ length: perWeek }, (_, slot) => ({
+      id: `${channel}-${format}-${week}-${slot}`,
+      date: day(week * 7 + (slot % 7)),
+      channel,
+      format,
+    })),
+  ).flat();
+}
+
 /** A month at the top rates, the way cmo-v14 writes it. */
 const calendar = [
-  ...daily("x", "post", 3),
+  ...daily("x", "post", 2),
   ...daily("x", "image", 3),
-  ...daily("linkedin", "image", 1),
-  ...daily("instagram", "carousel", 2),
-  ...daily("facebook", "image", 2),
-  // Seven short videos a day, each one file on TikTok, Reels and Shorts.
-  ...daily("tiktok", "video", 4, ["instagram", "youtube"]),
+  ...weekly("linkedin", "image", 5),
+  ...weekly("instagram", "carousel", 10),
+  ...weekly("facebook", "image", 10),
+  // Five short videos a day, each one file on TikTok, Reels and Shorts.
+  ...daily("tiktok", "video", 2, ["instagram", "youtube"]),
   ...daily("instagram", "reel", 2, ["tiktok", "youtube"]),
   ...daily("youtube", "short", 1, ["tiktok", "instagram"]),
   { id: "ad-1", date: day(1), channel: "google_ads", format: "search_ad" },
@@ -58,10 +70,10 @@ const atLevels = (prefix: string) =>
 
 describe("cmoMonthAtLevel", () => {
   it("makes each network at its plan's rate: Starter, Growth, Scale", () => {
-    expect(atLevels("x-")).toEqual([84, 112, 168]);
-    expect(atLevels("linkedin-")).toEqual([20, 28, 28]);
-    expect(atLevels("instagram-carousel-")).toEqual([28, 28, 56]);
-    expect(atLevels("facebook-")).toEqual([20, 28, 56]);
+    expect(atLevels("x-")).toEqual([56, 84, 140]);
+    expect(atLevels("linkedin-")).toEqual([16, 20, 20]);
+    expect(atLevels("instagram-carousel-")).toEqual([20, 20, 40]);
+    expect(atLevels("facebook-")).toEqual([16, 20, 40]);
   });
 
   it("makes each plan's short videos once, across TikTok, Reels and Shorts", () => {
@@ -69,16 +81,16 @@ describe("cmoMonthAtLevel", () => {
       made(level, "tiktok-") +
       made(level, "instagram-reel-") +
       made(level, "youtube-");
-    expect(CMO_VOLUME_LEVELS.map(shortVideos)).toEqual([68, 112, 196]);
+    expect(CMO_VOLUME_LEVELS.map(shortVideos)).toEqual([52, 84, 140]);
     expect(
       CMO_VOLUME_LEVELS.map((level) => CMO_SHORT_VIDEOS_PER_WEEK[level] * 4),
-    ).toEqual([68, 112, 196]);
+    ).toEqual([52, 84, 140]);
   });
 
-  it("gives each short-video network every short video at the top: 196", () => {
+  it("gives each short-video network every short video at the top: 140", () => {
     for (const network of ["tiktok", "instagram", "youtube"] as const)
       expect(cmoNetworkMonth(CMO_NETWORK_VOLUME.all_in[network])).toBe(
-        network === "instagram" ? 56 + 196 : 196,
+        network === "instagram" ? 40 + 140 : 140,
       );
   });
 
@@ -91,11 +103,25 @@ describe("cmoMonthAtLevel", () => {
 
   it("counts posts, pictures and videos, without the ad and the issue", () => {
     const top = cmoMonthAtLevel(calendar, "all_in");
-    // 168 X + 28 LinkedIn + 56 Instagram + 56 Facebook + 196 short videos
+    // 140 X + 20 LinkedIn + 40 Instagram + 40 Facebook + 140 short videos
     // (their copies on the other two networks are posts once split).
-    expect(top.posts).toBe(504);
-    expect(top.videos).toBe(196);
-    expect(top.pictures).toBe(84 + 28 + 56 + 56);
+    expect(top.posts).toBe(380);
+    expect(top.videos).toBe(140);
+    expect(top.pictures).toBe(84 + 20 + 40 + 40);
+  });
+
+  it("keeps previously saved larger all_in months intact on Scale", () => {
+    const previousAllIn = [
+      ...daily("x", "image", 6),
+      ...daily("linkedin", "image", 1),
+      ...daily("instagram", "carousel", 2),
+      ...daily("facebook", "image", 2),
+      ...daily("tiktok", "video", 7, ["instagram", "youtube"]),
+    ];
+    const scale = cmoMonthAtLevel(previousAllIn, "all_in");
+    expect(scale.posts).toBe(504);
+    expect(scale.videos).toBe(196);
+    expect(scale.made.size).toBe(504);
   });
 
   it("only adds pieces as the level grows, and leaves skipped ones out", () => {
@@ -168,11 +194,11 @@ describe("cmoMonthFloor", () => {
     cmoMonthFloor(channels, level);
 
   it("promises each plan its networks' rates before any calendar exists", () => {
-    // Starter: X 84, LinkedIn 20, Facebook 20, Instagram 28 pictures, and
-    // 68 short videos on each of TikTok, Reels and Shorts.
-    expect(floor("steady").total).toBe(84 + 20 + 20 + 28 + 68 * 3);
-    expect(floor("active").total).toBe(112 + 28 + 28 + 28 + 112 * 3);
-    expect(floor("all_in").total).toBe(168 + 28 + 56 + 56 + 196 * 3);
+    // Starter: X 56, LinkedIn 16, Facebook 16, Instagram 20 pictures, and
+    // 52 short videos on each of TikTok, Reels and Shorts (264 total).
+    expect(floor("steady").total).toBe(56 + 16 + 16 + 20 + 52 * 3);
+    expect(floor("active").total).toBe(84 + 20 + 20 + 20 + 84 * 3);
+    expect(floor("all_in").total).toBe(140 + 20 + 40 + 40 + 140 * 3);
   });
 
   it("grows with every plan", () => {
@@ -190,22 +216,22 @@ describe("cmoMonthFloor", () => {
 
   it("counts only the networks the strategy plans", () => {
     const two = [
-      { channel: "x", cadence: "6 a day" },
-      { channel: "linkedin", cadence: "1 a day" },
+      { channel: "x", cadence: "5 a day" },
+      { channel: "linkedin", cadence: "5 a week" },
       { channel: "newsletter", cadence: "1 a week" },
     ];
     expect(floor("steady", two)).toEqual({
-      total: 104,
+      total: 72,
       byNetwork: [
-        { network: "x", posts: 84 },
-        { network: "linkedin", posts: 20 },
+        { network: "x", posts: 56 },
+        { network: "linkedin", posts: 16 },
       ],
     });
   });
 
   it("puts a short video on each short-video network the strategy plans", () => {
     const reels = floor("steady", [{ channel: "instagram", cadence: "" }]);
-    expect(reels.byNetwork).toEqual([{ network: "instagram", posts: 28 + 68 }]);
+    expect(reels.byNetwork).toEqual([{ network: "instagram", posts: 20 + 52 }]);
     expect(cmoMonthTargets([{ channel: "youtube" }], "active")).toEqual({
       networks: [],
       shortVideosPerWeek: CMO_SHORT_VIDEOS_PER_WEEK.active,
@@ -222,7 +248,7 @@ describe("cmoMonthFloor", () => {
     ]);
     expect(lowered.byNetwork).toEqual([
       { network: "x", posts: 56 },
-      { network: "facebook", posts: 56 },
+      { network: "facebook", posts: 40 },
       { network: "linkedin", posts: 12 },
     ]);
   });
@@ -231,7 +257,7 @@ describe("cmoMonthFloor", () => {
     expect(
       floor("steady", [{ channel: "x", cadence: "9 a day", setByOwner: true }])
         .total,
-    ).toBe(84);
+    ).toBe(56);
   });
 });
 
@@ -240,6 +266,11 @@ describe("cmoCadencePerWeek", () => {
     expect(cmoCadencePerWeek("1 a day")).toBe(7);
     expect(cmoCadencePerWeek("3 a week, Tue Thu Sat")).toBe(3);
     expect(cmoCadencePerWeek("2 images, 7 Reels daily")).toBe(63);
+    expect(
+      cmoCadencePerWeek(
+        "10 picture posts or carousels a week and 5 Reels a day",
+      ),
+    ).toBe(45);
     expect(cmoCadencePerWeek("often")).toBeNull();
     expect(cmoCadencePerWeek("5")).toBeNull();
   });

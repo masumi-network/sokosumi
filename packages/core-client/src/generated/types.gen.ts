@@ -10758,6 +10758,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             visualFileIds?: Array<string>;
             styleReferenceId?: string;
             pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+            imageTreatment?: 'card' | 'photo' | 'template';
             headline?: string;
             slides?: Array<string>;
             slideHeadlines?: Array<string>;
@@ -10960,6 +10961,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 visualFileIds?: Array<string>;
                 styleReferenceId?: string;
                 pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+                imageTreatment?: 'card' | 'photo' | 'template';
                 headline?: string;
                 slides?: Array<string>;
                 slideHeadlines?: Array<string>;
@@ -11244,6 +11246,7 @@ export type MarketingStrategyRequest = {
             visualFileIds?: Array<string>;
             styleReferenceId?: string;
             pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+            imageTreatment?: 'card' | 'photo' | 'template';
             headline?: string;
             slides?: Array<string>;
             slideHeadlines?: Array<string>;
@@ -11446,6 +11449,7 @@ export type MarketingStrategyRequest = {
                 visualFileIds?: Array<string>;
                 styleReferenceId?: string;
                 pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+                imageTreatment?: 'card' | 'photo' | 'template';
                 headline?: string;
                 slides?: Array<string>;
                 slideHeadlines?: Array<string>;
@@ -12583,13 +12587,9 @@ export type FinalizeProjectSocialConnectionRequest = {
     callbackProof?: string;
     connectionId: string;
     /**
-     * Returned with a LinkedIn sign-in that waits for its account: names the Pages it reaches.
+     * Zernio connection ID returned by the provider. When omitted, Core uses the ID saved at sign-in.
      */
-    pendingDataToken?: string;
-    /**
-     * Returned with a LinkedIn sign-in that waits for its account: lets Core finish it.
-     */
-    connectToken?: string;
+    zernioConnectionId?: string;
     /**
      * The `id` of the account the person picked among the sign-in's accounts (`SocialAccountChoices`).
      */
@@ -13331,6 +13331,7 @@ export type SocialPost = {
         visualFileIds?: Array<string>;
         styleReferenceId?: string;
         pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+        imageTreatment?: 'card' | 'photo' | 'template';
         headline?: string;
         slides?: Array<string>;
         slideHeadlines?: Array<string>;
@@ -13852,6 +13853,18 @@ export type CreateProjectTalkingVideoJobRequest = {
     broll?: boolean;
     music?: boolean;
     shapes?: Array<'9:16' | '4:5' | '1:1' | '16:9'>;
+    idempotencyKey: string;
+};
+
+export type CreateProjectCommercialVideoJobRequest = {
+    prompt: string;
+    product?: string;
+    angle?: string;
+    cta?: string;
+    durationSeconds?: 15 | 30;
+    aspectRatio?: '9:16' | '16:9';
+    assetIds?: Array<string>;
+    maxCredits?: number;
     idempotencyKey: string;
 };
 
@@ -17558,6 +17571,7 @@ export type CmoPlan = {
         visualFileIds?: Array<string>;
         styleReferenceId?: string;
         pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+        imageTreatment?: 'card' | 'photo' | 'template';
         headline?: string;
         slides?: Array<string>;
         slideHeadlines?: Array<string>;
@@ -17602,6 +17616,20 @@ export type CmoPlan = {
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         mediaRegenVersion?: number;
         mediaRegenNote?: string;
+        delivery?: {
+            status: 'SCHEDULED' | 'NEEDS_APPROVAL';
+            scheduledAt: Date;
+            connectionId: string;
+        };
+        /**
+         * Delivery of the first comment on a live post. Only a confirmed failure can be retried.
+         */
+        firstCommentStatus?: 'sent' | 'failed' | 'unknown' | 'manual';
+        publishedUrl?: string;
+        /**
+         * The first comment saved with the social post, including any offer or source link.
+         */
+        firstComment?: string;
     }>;
     previews?: Array<{
         kind: 'post' | 'ad' | 'seo' | 'newsletter';
@@ -17760,6 +17788,7 @@ export type CmoPlan = {
             visualFileIds?: Array<string>;
             styleReferenceId?: string;
             pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+            imageTreatment?: 'card' | 'photo' | 'template';
             headline?: string;
             slides?: Array<string>;
             slideHeadlines?: Array<string>;
@@ -17976,6 +18005,12 @@ export type CmoOverview = {
         broll?: boolean;
         defaultPresenter?: string | null;
         defaultVoice?: string | null;
+    };
+    /**
+     * Per network, review every strategy post or posts scheduled before this instant. Absent means auto-publish.
+     */
+    channelReviews?: {
+        [key: string]: 'always' | Date;
     };
     /**
      * Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.
@@ -18841,6 +18876,7 @@ export type CmoProduction = {
      * planning: paid, and Core is writing the month's calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying.
      */
     state: 'waiting' | 'planning' | 'starting' | 'running' | 'ready' | 'stuck' | 'blocked';
+    publishing?: CmoPublishing;
     ready: number;
     total: number;
     /**
@@ -18908,6 +18944,20 @@ export type CmoProduction = {
         promised: number;
         made: number;
     } | null;
+};
+
+/**
+ * Upcoming social posts on the approved plan. Scheduled requires an active connection. Written drafts can be copied. Paused posts have not been written.
+ */
+export type CmoPublishing = {
+    scheduled: number;
+    scheduledChannels: Array<string>;
+    written: number;
+    waitingChannels: Array<string>;
+    needsApproval: number;
+    draftId: string | null;
+    paused: number;
+    pausedChannels: Array<string>;
 };
 
 export type CmoComment = {
@@ -19089,6 +19139,93 @@ export type CmoAdsFinalized = {
     accounts?: Array<AvailableAdAccount>;
 };
 
+export type CmoMetaPreview = {
+    preview: {
+        entryId: string;
+        name: string;
+        currency: string;
+        maxDaily: number;
+        country: string;
+        language: string;
+        locales: Array<number>;
+        pages: Array<{
+            id: string;
+            name: string;
+        }>;
+        headline: string;
+        primary: string;
+        description: string;
+        button: string;
+        url: string;
+        media: {
+            url: string;
+            kind: 'image' | 'video';
+        };
+        account: string;
+        revision: string;
+    };
+    campaign: {
+        accountId: string;
+        campaignId: string;
+        pageId: string;
+        dailyBudget: number;
+        status: string;
+    } | null;
+};
+
+export type CmoAdReviews = {
+    reviews: Array<{
+        clicks: number;
+        impressions: number;
+        spend: number;
+        conversions: number;
+        costPerConversion: number | null;
+        campaignId: string;
+        name: string;
+        currency: string;
+        dailyBudget: number;
+        qualifiedLeads: number;
+        costPerQualifiedLead: number | null;
+        terms: Array<{
+            clicks: number;
+            impressions: number;
+            spend: number;
+            conversions: number;
+            costPerConversion: number | null;
+            text: string;
+            criterion: string | null;
+        }>;
+        keywords: Array<{
+            clicks: number;
+            impressions: number;
+            spend: number;
+            conversions: number;
+            costPerConversion: number | null;
+            text: string;
+            criterion: string | null;
+        }>;
+        proposals: Array<{
+            clicks: number;
+            impressions: number;
+            spend: number;
+            conversions: number;
+            costPerConversion: number | null;
+            text: string;
+            criterion: string | null;
+            action: 'exclude' | 'pause' | 'lower';
+            fromMicros: number | null;
+            toMicros: number | null;
+        }>;
+        id: string;
+        accountId: string;
+        reviewedAt: string;
+        decisions: Array<{
+            index: number;
+            decision: 'apply' | 'dismiss';
+        }>;
+    }>;
+};
+
 export type CmoGenerateCalendarEntryResponse = {
     queued: boolean;
     affectedEntryIds: Array<string>;
@@ -19100,9 +19237,9 @@ export type CmoPieceText = {
 
 export type CmoChannelModeRequest = {
     /**
-     * manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders.
+     * manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders. Owners and admins can require review always (review), for posts due within seven days (review-week), or auto-publish new posts (auto).
      */
-    mode: 'manual' | 'dismissed' | 'parked';
+    mode: 'manual' | 'dismissed' | 'parked' | 'review' | 'review-week' | 'auto';
 };
 
 export type CmoOverviewShell = {
@@ -19140,6 +19277,12 @@ export type CmoOverviewShell = {
         broll?: boolean;
         defaultPresenter?: string | null;
         defaultVoice?: string | null;
+    };
+    /**
+     * Per network, review every strategy post or posts scheduled before this instant. Absent means auto-publish.
+     */
+    channelReviews?: {
+        [key: string]: 'always' | Date;
     };
     /**
      * Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.
@@ -89552,6 +89695,162 @@ export type PostProjectsByIdImageStudioTalkingVideoJobsResponses = {
 
 export type PostProjectsByIdImageStudioTalkingVideoJobsResponse = PostProjectsByIdImageStudioTalkingVideoJobsResponses[keyof PostProjectsByIdImageStudioTalkingVideoJobsResponses];
 
+export type PostProjectsByIdImageStudioCommercialVideoJobsData = {
+    body: CreateProjectCommercialVideoJobRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/image-studio/commercial-video-jobs';
+};
+
+export type PostProjectsByIdImageStudioCommercialVideoJobsErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - storage unavailable
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostProjectsByIdImageStudioCommercialVideoJobsError = PostProjectsByIdImageStudioCommercialVideoJobsErrors[keyof PostProjectsByIdImageStudioCommercialVideoJobsErrors];
+
+export type PostProjectsByIdImageStudioCommercialVideoJobsResponses = {
+    /**
+     * Commercial started
+     */
+    201: {
+        data: ProjectImageJob;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostProjectsByIdImageStudioCommercialVideoJobsResponse = PostProjectsByIdImageStudioCommercialVideoJobsResponses[keyof PostProjectsByIdImageStudioCommercialVideoJobsResponses];
+
 export type PostProjectsByIdImageStudioShortVideoJobsData = {
     body: CreateProjectShortVideoJobRequest;
     headers?: {
@@ -103883,12 +104182,149 @@ export type LaunchCmoSearchAdForProjectResponses = {
 
 export type LaunchCmoSearchAdForProjectResponse = LaunchCmoSearchAdForProjectResponses[keyof LaunchCmoSearchAdForProjectResponses];
 
+export type PreviewCmoMetaAdData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query: {
+        entryId: string;
+    };
+    url: '/cmo/projects/{projectId}/ads/meta';
+};
+
+export type PreviewCmoMetaAdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not an owner or admin
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired, or the ad is unknown
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Refused: over the plan's ad budget, or not ready
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The ads provider failed
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Ads are not set up here
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PreviewCmoMetaAdError = PreviewCmoMetaAdErrors[keyof PreviewCmoMetaAdErrors];
+
+export type PreviewCmoMetaAdResponses = {
+    /**
+     * Meta ad preview
+     */
+    200: {
+        data: CmoMetaPreview;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PreviewCmoMetaAdResponse = PreviewCmoMetaAdResponses[keyof PreviewCmoMetaAdResponses];
+
 export type CreateCmoMetaCampaignForProjectData = {
     body: {
-        name?: string;
-        objective: 'OUTCOME_TRAFFIC' | 'OUTCOME_AWARENESS' | 'OUTCOME_ENGAGEMENT' | 'OUTCOME_LEADS' | 'OUTCOME_SALES';
+        entryId: string;
+        pageId: string;
+        revision: string;
         dailyBudget: number;
-        entryId?: string;
     };
     path: {
         projectId: string;
@@ -104022,6 +104458,280 @@ export type CreateCmoMetaCampaignForProjectResponses = {
 };
 
 export type CreateCmoMetaCampaignForProjectResponse = CreateCmoMetaCampaignForProjectResponses[keyof CreateCmoMetaCampaignForProjectResponses];
+
+export type ListCmoAdReviewsData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/ads/tuning';
+};
+
+export type ListCmoAdReviewsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not an owner or admin
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired, or the ad is unknown
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Refused: over the plan's ad budget, or not ready
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The ads provider failed
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Ads are not set up here
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListCmoAdReviewsError = ListCmoAdReviewsErrors[keyof ListCmoAdReviewsErrors];
+
+export type ListCmoAdReviewsResponses = {
+    /**
+     * Weekly Search reviews
+     */
+    200: {
+        data: CmoAdReviews;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListCmoAdReviewsResponse = ListCmoAdReviewsResponses[keyof ListCmoAdReviewsResponses];
+
+export type DecideCmoAdChangeData = {
+    body: {
+        reviewId: string;
+        index: number;
+        decision: 'apply' | 'dismiss';
+    };
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/ads/tuning';
+};
+
+export type DecideCmoAdChangeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not an owner or admin
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired, or the ad is unknown
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Refused: over the plan's ad budget, or not ready
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The ads provider failed
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Ads are not set up here
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DecideCmoAdChangeError = DecideCmoAdChangeErrors[keyof DecideCmoAdChangeErrors];
+
+export type DecideCmoAdChangeResponses = {
+    /**
+     * Weekly Search reviews
+     */
+    200: {
+        data: CmoAdReviews;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type DecideCmoAdChangeResponse = DecideCmoAdChangeResponses[keyof DecideCmoAdChangeResponses];
 
 export type GenerateCmoCalendarEntryForProjectData = {
     body?: never;
@@ -104219,6 +104929,99 @@ export type PauseCmoCalendarEntryForProjectResponses = {
 };
 
 export type PauseCmoCalendarEntryForProjectResponse = PauseCmoCalendarEntryForProjectResponses[keyof PauseCmoCalendarEntryForProjectResponses];
+
+export type RetryCmoFirstCommentForProjectData = {
+    body: {
+        revision: number;
+    };
+    path: {
+        projectId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/calendar/{id}/retry-first-comment';
+};
+
+export type RetryCmoFirstCommentForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The post, account or comment is no longer eligible for retry
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RetryCmoFirstCommentForProjectError = RetryCmoFirstCommentForProjectErrors[keyof RetryCmoFirstCommentForProjectErrors];
+
+export type RetryCmoFirstCommentForProjectResponses = {
+    /**
+     * Updated calendar with the delivery outcome
+     */
+    200: {
+        data: CmoOverview;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RetryCmoFirstCommentForProjectResponse = RetryCmoFirstCommentForProjectResponses[keyof RetryCmoFirstCommentForProjectResponses];
 
 export type GetCmoCalendarEntryTextForProjectData = {
     body?: never;
@@ -132939,6 +133742,103 @@ export type PostWorkspacesCalendarConnectionsByIdHideResponses = {
 };
 
 export type PostWorkspacesCalendarConnectionsByIdHideResponse = PostWorkspacesCalendarConnectionsByIdHideResponses[keyof PostWorkspacesCalendarConnectionsByIdHideResponses];
+
+export type GetWorkspacesCalendarEventsData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Words in the event title, matched case-insensitively
+         */
+        q: string;
+        /**
+         * Most events to return
+         */
+        limit?: number;
+    };
+    url: '/workspaces/calendar/events';
+};
+
+export type GetWorkspacesCalendarEventsErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetWorkspacesCalendarEventsError = GetWorkspacesCalendarEventsErrors[keyof GetWorkspacesCalendarEventsErrors];
+
+export type GetWorkspacesCalendarEventsResponses = {
+    /**
+     * The caller's matching events
+     */
+    200: {
+        data: Array<MeetingCalendarItem>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetWorkspacesCalendarEventsResponse = GetWorkspacesCalendarEventsResponses[keyof GetWorkspacesCalendarEventsResponses];
 
 export type PostWorkspacesCalendarEventsData = {
     body: CreateCalendarEventRequest;

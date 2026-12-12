@@ -18,6 +18,7 @@ export interface StartSokoBotTurnInput {
   clientTurnId: string;
   message: string;
   source?: "CHAT" | "SCHEDULE" | "ADMIN_RETRY" | "EVENT" | "INGEST";
+  productionRecovery?: boolean;
   /** Trusted occurrence batch supplied by the internal sync workers. */
   eventBatch?: {
     eventId: string;

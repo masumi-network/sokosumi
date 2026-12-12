@@ -6,13 +6,17 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
-import { FixtureApp } from "../../app/design-system/app/fixture-app";
+import {
+  FixtureApp,
+  fixtureActions,
+} from "../../app/design-system/app/fixture-app";
 import { overview } from "../../app/design-system/app/fixtures";
 import {
   cmoOverview,
   cmoStrategy,
   cmoStrategyVersion,
 } from "../../test-fixtures/cmo";
+import { CmoApp } from "./cmo-app";
 import { CommentsList, TodayPage } from "./today-page";
 import { preloadViewsInTurn } from "./view-chunks";
 
@@ -286,7 +290,7 @@ it("shows the full live creation card inside This month and updates empty upcomi
       withoutPicture: [],
       retryAt: null,
       writerFailed: false,
-      floor: { promised: 896, made: 0 },
+      floor: { promised: 660, made: 0 },
     },
   });
   await act(async () =>
@@ -306,7 +310,7 @@ it("shows the full live creation card inside This month and updates empty upcomi
   expect(planning?.textContent).toContain(
     "Planning your month, topic by topic",
   );
-  expect(planning?.textContent).toContain("at least 196 posts");
+  expect(planning?.textContent).toContain("at least 160 posts");
   // One line says it: no stage steps and no second bar.
   expect(monthCard?.querySelector(".live-gen-stages")).toBeNull();
   expect(monthCard?.querySelector('[role="progressbar"]')).toBeNull();
@@ -722,4 +726,260 @@ it("still offers See all comments when no comments came in the last 3 days but o
   await act(async () => expandBtn?.click());
   expect(container.querySelectorAll(".cmts-row")).toHaveLength(1);
   expect(container.textContent).toContain("Great walkthrough!");
+});
+
+it.each([false, true])(
+  "opens the copyable post from the publishing counts (connected X %s)",
+  async (connected) => {
+    const draft = {
+      ...cmoStrategy.calendar[0]!,
+      id: "sample",
+      date: "2026-11-10",
+      draft: "Copy this sample",
+    };
+    const plan = { ...cmoStrategy, calendar: [draft] };
+    const data = cmoOverview({
+      ...cmoStrategyVersion(new Date("2026-11-01")),
+      strategy: plan,
+      production: {
+        ...overview.production,
+        state: "ready",
+        publishing: {
+          needsApproval: 0,
+          scheduled: connected ? 2 : 0,
+          scheduledChannels: connected ? ["x"] : [],
+          written: 1,
+          waitingChannels: ["linkedin"],
+          paused: 5,
+          pausedChannels: ["instagram"],
+          draftId: draft.id,
+        },
+      },
+    });
+    await act(async () =>
+      root.render(
+        <TodayPage
+          overview={data}
+          firstName="Alice"
+          open={vi.fn()}
+          openEntry={vi.fn()}
+        />,
+      ),
+    );
+    const summary = container.querySelector(".publishing")!;
+    expect(summary.textContent).toContain(
+      connected ? "2 scheduled" : "0 scheduled",
+    );
+    expect(summary.textContent).toContain("1 written");
+    expect(summary.textContent).toContain("5 paused");
+    expect(summary.textContent).toContain("LinkedIn");
+    await act(async () =>
+      [...summary.querySelectorAll("button")]
+        .find((b) => b.textContent === "View draft")!
+        .click(),
+    );
+    expect(container.querySelector(".sheet")?.textContent).toContain(
+      "Copy this sample",
+    );
+  },
+);
+
+it("opens tomorrow's post or approves its exact revision in the Project's time zone", async () => {
+  const openEntry = vi.fn();
+  const approve = vi.fn(async () => null);
+  const entry = {
+    ...cmoStrategy.calendar[0]!,
+    id: "a",
+    socialPostId: "a",
+    draft: "A better first demo.\nThe rest",
+    date: "2026-11-10",
+    delivery: {
+      status: "NEEDS_APPROVAL" as const,
+      connectionId: "li",
+      scheduledAt: new Date("2026-11-09T23:30Z"),
+    },
+  };
+  const scheduled = {
+    ...entry,
+    id: "b",
+    socialPostId: "b",
+    status: "scheduled" as const,
+    draft: "A scheduled post",
+    delivery: {
+      ...entry.delivery,
+      status: "SCHEDULED" as const,
+      scheduledAt: new Date("2026-11-10T16:00Z"),
+    },
+  };
+  const overview = cmoOverview({
+    timeZone: "Europe/Berlin",
+    channels: [
+      {
+        provider: "LinkedIn",
+        status: "ACTIVE",
+        id: "li",
+        handle: null,
+        displayName: null,
+        personalProfile: true,
+      },
+    ],
+    approvedStrategy: { ...cmoStrategy, calendar: [scheduled, entry] },
+    postRevisions: { a: 7, b: 9 },
+    media: [
+      { kind: "image", entryId: "a", url: "https://example.com/demo.jpg" },
+    ],
+  });
+  await act(async () =>
+    root.render(
+      <TodayPage
+        overview={overview}
+        firstName="Pat"
+        open={() => {}}
+        openEntry={openEntry}
+        approve={approve}
+      />,
+    ),
+  );
+  const rows = container.querySelectorAll(".tomorrow-row");
+  expect(rows).toHaveLength(2);
+  const row = rows[0]!;
+  expect(row.textContent).toContain("LinkedIn");
+  expect(row.textContent).toContain("12:30 AM");
+  expect(row.textContent).toContain("A better first demo.");
+  expect(row.textContent).toContain("Needs approval");
+  expect(row.querySelector("img")?.src).toBe("https://example.com/demo.jpg");
+  expect(rows[1]?.textContent).toContain("Scheduled");
+  expect(rows[1]?.querySelectorAll("button")).toHaveLength(1);
+  const buttons = row.querySelectorAll("button");
+  await act(async () => buttons[0]!.click());
+  expect(openEntry).toHaveBeenCalledWith("a");
+  await act(async () => buttons[1]!.click());
+  expect(approve).toHaveBeenCalledWith("a", 7);
+});
+
+it("counts a missing reply once across Today, both navigation badges and Cuso's pill until confirmed", async () => {
+  const entry = {
+    ...cmoStrategy.calendar[0]!,
+    status: "published" as const,
+    channel: "x",
+    firstComment: "https://example.org/offer",
+    date: "2026-11-09",
+  };
+  const account = (firstCommentStatus: "failed" | "sent") =>
+    cmoOverview({
+      ...cmoStrategyVersion(new Date("2026-11-01")),
+      strategy: {
+        ...cmoStrategy,
+        calendar: [{ ...entry, firstCommentStatus }],
+      },
+      channels: [
+        {
+          id: "c1",
+          provider: "x",
+          handle: "acme",
+          displayName: "Acme",
+          status: "ACTIVE",
+          personalProfile: false,
+        },
+      ],
+      postRevisions: { a: 3 },
+    });
+  const failed = account("failed");
+  const retryFirstComment = vi
+    .fn()
+    .mockResolvedValue({ overview: account("sent"), error: null });
+  await act(async () =>
+    root.render(
+      <CmoApp
+        overview={failed}
+        messages={[]}
+        name="Alice"
+        email="alice@example.org"
+        actions={{
+          ...fixtureActions,
+          loadApp: async () => ({ overview: failed, messages: [], work: [] }),
+          retryFirstComment,
+        }}
+      />,
+    ),
+  );
+  const counts = () =>
+    [...container.querySelectorAll(".nav .count, .tab .count")].map(
+      (el) => el.textContent,
+    );
+  expect(counts()).toEqual(["1", "1"]);
+  expect(container.querySelector(".today-says")?.textContent).toContain(
+    "One thing needs you",
+  );
+  expect(container.querySelector(".cuso-says")?.textContent).toBe(
+    "One thing needs you",
+  );
+  expect(container.querySelector(".needs-row")).toBeNull();
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>(".comment-alert .button-primary")!
+      .click(),
+  );
+  expect(retryFirstComment).toHaveBeenCalledWith("a", 3);
+  expect(counts()).toEqual([]);
+  expect(container.querySelector(".comment-alert")).toBeNull();
+  expect(container.querySelector(".cuso-says")?.textContent).not.toContain(
+    "needs you",
+  );
+});
+
+it("retries only a failed live reply and asks the owner to check an unconfirmed comment", async () => {
+  const retry = vi.fn().mockResolvedValue(null);
+  const openEntry = vi.fn();
+  const entry = {
+    ...cmoStrategy.calendar[0]!,
+    status: "published" as const,
+    firstComment: "https://example.org/pricing",
+    date: "2026-11-09",
+  };
+  const strategy = {
+    ...cmoStrategy,
+    calendar: [
+      {
+        ...entry,
+        id: "x",
+        channel: "x",
+        firstCommentStatus: "failed" as const,
+      },
+      { ...entry, firstCommentStatus: "unknown" as const },
+      { ...entry, id: "sent", firstCommentStatus: "sent" as const },
+    ],
+  };
+  const render = async (viewerCanApprove: boolean) =>
+    act(async () =>
+      root.render(
+        <TodayPage
+          overview={cmoOverview({
+            strategy,
+            approvedStrategy: strategy,
+            viewerCanApprove,
+            postRevisions: { x: 4, a: 2 },
+          })}
+          firstName="Alice"
+          open={() => {}}
+          openEntry={openEntry}
+          onRetryComment={retry}
+          now={new Date()}
+        />,
+      ),
+    );
+  await render(true);
+  expect(container.querySelectorAll(".comment-alert")).toHaveLength(2);
+  expect(container.textContent).toContain("First comment unconfirmed");
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === label,
+    );
+  expect(button("Retry comment")).toBeUndefined();
+  await act(async () => button("Retry reply")!.click());
+  expect(retry).toHaveBeenCalledExactlyOnceWith("x", 4);
+  await act(async () => button("View post")!.click());
+  expect(openEntry).toHaveBeenCalledWith("x");
+  await render(false);
+  expect(button("Retry reply")).toBeUndefined();
 });

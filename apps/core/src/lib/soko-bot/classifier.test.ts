@@ -14,6 +14,7 @@ import {
   unwrapTitleTags,
 } from "@/lib/soko-bot/classifier";
 import { evaluationClassifierContext } from "@/lib/soko-bot/evaluation-dispatch";
+import { chooseTurnModel } from "@/lib/soko-bot/turn-model";
 import { expectCoreLogWhys } from "@/test/core-log";
 import { jevRoute } from "@/test/jev-routes";
 
@@ -76,6 +77,49 @@ function answering(
 
 describe("Jev route selection", () => {
   it.each([
+    ["can u turn this into a more linkedin style post pls", "MANAGE_WORK"],
+    ["Make a narrated product video from this demo", "MANAGE_WORK"],
+    [
+      "Compare the release notes, then prepare a launch brief",
+      "DIRECT_RESPONSE",
+    ],
+  ] as const)(
+    "routes demanding owner work despite a NORMAL vote: %s",
+    async (message, route) => {
+      const response = jevRoute(route, { probability: 0.94 });
+      const result = await new JevTurnClassifier(
+        answering({
+          ...response,
+          answers: {
+            ...(response.answers as object),
+            complexity: { choice: "NORMAL", probabilities: { NORMAL: 0.8 } },
+            creativeOrMultiStep: { probability: 0.93 },
+          },
+        }),
+      ).classify(message, {
+        ...EMPTY_CONTEXT,
+        previousReply: "I read the source you shared.",
+        cmoRouting: true,
+      });
+      expect(result.classification.route).toBe(route);
+      expect(result.classification.writeScope).toBeUndefined();
+      expect(
+        chooseTurnModel({
+          version: { model: "base", strongModel: "strong" },
+          clientTurnId: "chat:1",
+          ownerChat: true,
+          preset: false,
+          background: false,
+          classification: result.classification,
+          creativeOrMultiStepProbability: result.creativeOrMultiStepProbability,
+          previous: null,
+          now: new Date("2026-12-12T00:05:39Z"),
+        }),
+      ).toEqual({ model: "strong", reason: "creative_or_multi_step" });
+    },
+  );
+
+  it.each([
     "DIRECT_RESPONSE",
     "DELEGATE_TASK",
     "HIRE_AGENT",
@@ -106,6 +150,13 @@ describe("Jev route selection", () => {
       aboutMail: 0,
       aboutTasks: 0,
     });
+  });
+
+  it("treats a missing follow-up answer as uncertain when other signals arrive", async () => {
+    const result = await new JevTurnClassifier(
+      answering(jevRoute("DIRECT_RESPONSE", { signals: { aboutTasks: 0.8 } })),
+    ).classify("What is the status?", EMPTY_CONTEXT);
+    expect(result.classification.signals?.refersToEarlier).toBe(0.5);
   });
 
   it("reads how complex the work is, for the turn's model", async () => {
@@ -149,6 +200,7 @@ describe("Jev route selection", () => {
         "route",
         "writeScope",
         "complexity",
+        "creativeOrMultiStep",
         "refersToEarlier",
         "statesPreference",
         "aboutMail",
@@ -445,6 +497,27 @@ describe("pending proposals", () => {
     });
   });
 
+  it("keeps the request and closing offer when source material fills the classifier budget", async () => {
+    const evaluate = answering(jevRoute("DIRECT_RESPONSE"));
+    const source = "Full text of the original post. ".repeat(400);
+    await new JevTurnClassifier(evaluate).classify(
+      `Source: ${source} Rewrite this for a technical audience.`,
+      {
+        ...EMPTY_CONTEXT,
+        previousReply: `Original: ${source} Should I produce the video?`,
+      },
+    );
+    const { message, previousReply } = evaluate.mock.calls[0][0].state;
+    expect(message.length).toBeLessThanOrEqual(8_000);
+    expect(message).toMatch(
+      /^Source: .*Rewrite this for a technical audience\.$/s,
+    );
+    expect(previousReply?.length).toBeLessThanOrEqual(1_500);
+    expect(previousReply).toMatch(
+      /^Original: .*Should I produce the video\?$/s,
+    );
+  });
+
   it("keeps the proposal's write scope when the owner confirms it", async () => {
     const result = await new JevTurnClassifier(
       answering(jevRoute("CLARIFY", { confirmsPending: 0.95 })),
@@ -685,12 +758,16 @@ describe("failing closed", () => {
 });
 
 describe("R11-A opt-in CMO routing (cmoRouting)", () => {
-  it("keeps personal-assistant v3 questions and version when cmoRouting is omitted or false", async () => {
+  it("keeps personal-assistant questions and version when cmoRouting is omitted or false", async () => {
     const defaultQ = routeQuestions(false);
     const explicitOffQ = routeQuestions(false, { cmoRouting: false });
     expect(explicitOffQ).toEqual(defaultQ);
     expect(defaultQ.route.instructions).toContain(
       "personal project-manager assistant",
+    );
+    expect(defaultQ.route.instructions).toContain("TikTok is MANAGE_WORK");
+    expect(defaultQ.writeScope.instructions).toContain(
+      "FILE to make a video draft",
     );
 
     const evaluate = answering(jevRoute("MANAGE_WORK"));
@@ -698,7 +775,7 @@ describe("R11-A opt-in CMO routing (cmoRouting)", () => {
       "Push the launch posts to Thursday.",
       EMPTY_CONTEXT,
     );
-    expect(result.version).toBe("soko-bot-classifier-jev-seo-v3");
+    expect(result.version).toBe("soko-bot-classifier-jev-video-v1");
     expect(evaluate.mock.calls[0]?.[0].cmoRouting).toBeUndefined();
   });
 

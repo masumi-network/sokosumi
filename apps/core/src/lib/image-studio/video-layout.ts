@@ -51,7 +51,7 @@ export interface VideoLayout {
  */
 const VERTICAL: VideoLayout = {
   frame: VIDEO_SHAPE_FRAMES["9:16"],
-  safe: { left: 120, right: 960, top: 240, bottom: 1260 },
+  safe: { left: 120, right: 900, top: 240, bottom: 1260 },
   text: { caption: 100, hook: 58, label: 80, number: 200, card: 64 },
   camera: "crop",
   cameraTop: 0,

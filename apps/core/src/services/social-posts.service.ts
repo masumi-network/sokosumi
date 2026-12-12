@@ -76,6 +76,10 @@ import {
   socialPostQuoteSelect,
 } from "@/helpers/social-post-quote";
 import { summarizeSocialPostThread } from "@/helpers/social-post-thread";
+import {
+  readChannelReviews,
+  requiresChannelReview,
+} from "@/lib/cmo-channel-reviews";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { EmbedTexts } from "@/lib/embeddings";
@@ -2460,7 +2464,15 @@ export async function scheduleSocialPost(
         {
           // ADR 0077: an agent's schedule waits for a person's approval.
           status:
-            input.agent || input.coworkerId || post.status === "NEEDS_APPROVAL"
+            input.agent ||
+            input.coworkerId ||
+            post.status === "NEEDS_APPROVAL" ||
+            (post.marketingStrategyId &&
+              requiresChannelReview(
+                await readChannelReviews(tx, input.projectId),
+                provider,
+                input.scheduledAt,
+              ))
               ? "NEEDS_APPROVAL"
               : "SCHEDULED",
           scheduledAt: input.scheduledAt,

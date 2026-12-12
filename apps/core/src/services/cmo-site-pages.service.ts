@@ -20,16 +20,19 @@ import {
   extractPageLinks,
   FIRST_PARTY_CRAWL_SUBDOMAINS,
   normalizeSiteHost,
+  normalizeSiteLink,
+  pageAddress,
   pagePriorityTier,
 } from "@/lib/site-links";
 import {
-  pageAddress,
   pickSitePages,
   readRobots,
   readSitemapPages,
+  type SiteRobots,
 } from "@/lib/site-pages";
 import { gatewayCallUsage, gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { withDeadline } from "@/lib/with-deadline";
 import {
   cmoFileSlug,
   readCmoResearchJson,
@@ -360,10 +363,10 @@ async function listRecentPreApprovalCusos(
       ...LIVE_CUSO_WHERE,
       createdAt: { gte: since },
       projectId: { not: null },
-      id: excludeBotIds.size > 0 ? { notIn: [...excludeBotIds] } : undefined,
+      ...(excludeBotIds.size > 0 ? { id: { notIn: [...excludeBotIds] } } : {}),
     },
     select: { id: true, projectId: true },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     take: 10,
   });
   return bots.flatMap((bot) =>
@@ -418,6 +421,8 @@ export async function documentCmoSitePages(
   if (!drive) return;
   const site = new URL("/", cuso.websiteUrl);
   const robots = await readRobots(site.origin);
+  const allowedPage = (url: string) =>
+    allowedSitePage(url, site, robots) !== null;
   const saved = await readCmoResearchJson(
     cuso.projectId,
     SITE_INDEX,
@@ -458,8 +463,16 @@ export async function documentCmoSitePages(
       };
       // The month's re-read keeps last month's pages listed until each is read again.
       if (saved) index.pages = saved.data.pages;
+      if (index.queue.length === 0) {
+        index.failedAttemptAt = now.toISOString();
+        await writeIndex();
+        return;
+      }
     }
     const address = (page: CmoSitePage) => samePage(page.url);
+    const homeAddress = samePage(site.href);
+    const priority = (page: CmoSitePage) =>
+      address(page) === homeAddress ? 0 : pagePriorityTier(new URL(page.url));
     const thisReading = () =>
       index.pages.filter((page) => page.readAt >= index.startedAt);
     // Two addresses can lead to one page (a redirect home): read it once.
@@ -475,12 +488,15 @@ export async function documentCmoSitePages(
       });
       const read = await Promise.all(
         batch.map((url, position) =>
-          documentPage(browser, drive, url, {
-            name: names[position] as string,
-            home: url === pageAddress(site) ? readHome : null,
-            claimed,
-            failures,
-          }),
+          allowedPage(url)
+            ? documentPage(browser, drive, url, {
+                name: names[position] as string,
+                home: url === pageAddress(site) ? readHome : null,
+                allowedPage,
+                claimed,
+                failures,
+              })
+            : null,
         ),
       );
       batch.forEach((url, position) => {
@@ -534,10 +550,7 @@ export async function documentCmoSitePages(
           ? { failed: [...failedAddresses] }
           : {}),
         pages: [...kept, ...fresh].sort(
-          (a, b) =>
-            Number(new URL(a.url).pathname !== "/") -
-              Number(new URL(b.url).pathname !== "/") ||
-            a.url.localeCompare(b.url),
+          (a, b) => priority(a) - priority(b) || a.url.localeCompare(b.url),
         ),
       };
       await writeIndex();
@@ -561,6 +574,19 @@ export async function documentCmoSitePages(
   nudgeFileIndexing();
 }
 
+function allowedSitePage(
+  raw: string,
+  site: URL,
+  robots: SiteRobots,
+): URL | null {
+  const parsed = URL.parse(raw);
+  if (!parsed) return null;
+  const link = normalizeSiteLink(parsed, site);
+  if (!link || (!link.isSubdomain && !robots.allows(parsed.pathname)))
+    return null;
+  return parsed;
+}
+
 /** One key for a page however it was reached: with or without www. */
 function samePage(url: string): string {
   return pageAddress(new URL(url)).replace(/^(https?:\/\/)www\./, "$1");
@@ -574,6 +600,7 @@ async function documentPage(
   options: {
     name: string;
     home: PageCapture | null;
+    allowedPage: (url: string) => boolean;
     /** Pages read in this reading, by address after redirects. */
     claimed: Set<string>;
     failures: SaveFailure[];
@@ -582,7 +609,7 @@ async function documentPage(
   const desktop =
     options.home ??
     (await capturePage(browser, url, { ...DESKTOP, read: true }));
-  if (!desktop) return null;
+  if (!desktop || !options.allowedPage(desktop.url)) return null;
   const final = samePage(desktop.url);
   if (options.claimed.has(final)) return null;
   options.claimed.add(final);
@@ -602,9 +629,10 @@ async function documentPage(
     desktop.screenshot,
     "image/jpeg",
   );
-  const phoneFileId = phone
-    ? await save(`${name}-mobile.jpg`, phone.screenshot, "image/jpeg")
-    : null;
+  const phoneFileId =
+    phone && options.allowedPage(phone.url)
+      ? await save(`${name}-mobile.jpg`, phone.screenshot, "image/jpeg")
+      : null;
   const page: CmoSitePage = {
     url: desktop.url,
     title: desktop.title,
@@ -726,7 +754,11 @@ async function defaultFetchHtml(
   signal: AbortSignal,
 ): Promise<{ url: string; html: string } | null> {
   try {
+    let finalUrl = url;
     const response = await ssrfSafeFetch(url, {
+      onFinalUrl: (href) => {
+        finalUrl = href;
+      },
       headers: { "User-Agent": "SokosumiBot/1.0 (+https://sokosumi.com)" },
       signal,
       maxResponseBytes: PRE_CRAWL_MAX_HTML_BYTES,
@@ -737,7 +769,7 @@ async function defaultFetchHtml(
       return null;
     }
     const html = await response.text();
-    return html.trim() ? { url: response.url || url, html } : null;
+    return html.trim() ? { url: finalUrl, html } : null;
   } catch {
     return null;
   }
@@ -782,41 +814,59 @@ export async function preCrawlCmoSiteDigest(
     const site = new URL(websiteUrl);
     if (!/^https?:$/.test(site.protocol)) return null;
     const timeoutMs = options.timeoutMs ?? PRE_CRAWL_TIMEOUT_MS;
-    const maxPages = options.maxPages ?? PRE_CRAWL_MAX_PAGES;
-    const maxDigestChars = options.maxDigestChars ?? PRE_CRAWL_MAX_DIGEST_CHARS;
+    const maxPages = Math.min(
+      options.maxPages ?? PRE_CRAWL_MAX_PAGES,
+      PRE_CRAWL_MAX_PAGES,
+    );
+    const maxDigestChars = Math.min(
+      options.maxDigestChars ?? PRE_CRAWL_MAX_DIGEST_CHARS,
+      PRE_CRAWL_MAX_DIGEST_CHARS,
+    );
+    if (!(maxPages >= 1 && maxDigestChars > 0 && timeoutMs > 0)) return null;
     const fetchHtml = options.fetchHtml ?? defaultFetchHtml;
     const loadRobots = options.readRobots ?? readRobots;
     const loadSitemap = options.readSitemapPages ?? readSitemapPages;
     const deadline = Date.now() + timeoutMs;
 
     const remainingMs = () => Math.max(0, deadline - Date.now());
+    const robots = await withDeadline(
+      loadRobots(site.origin, AbortSignal.timeout(timeoutMs)),
+      remainingMs(),
+      "Site rules timed out",
+    );
+    if (!allowedSitePage(site.href, site, robots)) return null;
+    const attempted = new Set<string>();
     const stepFetch = async (url: string, capMs = 5_000) => {
       const budget = Math.min(capMs, remainingMs());
-      if (budget < 300) return null;
-      return fetchHtml(url, AbortSignal.timeout(budget)).catch(() => null);
+      const address = pageAddress(new URL(url));
+      if (budget < 300 || attempted.has(address) || attempted.size >= maxPages)
+        return null;
+      attempted.add(address);
+      const doc = await withDeadline(
+        fetchHtml(url, AbortSignal.timeout(budget)),
+        budget,
+        "Site page timed out",
+      ).catch(() => null);
+      if (!doc) return null;
+      const final = allowedSitePage(doc.url, site, robots);
+      if (!final) return null;
+      final.search = "";
+      final.hash = "";
+      return { url: final.href, html: doc.html };
     };
 
-    const homeUrl = pageAddress(new URL("/", site));
-    const [homeDoc, robots] = await Promise.all([
-      stepFetch(site.href, 5_000),
-      loadRobots(site.origin).catch(() => ({
-        allows: () => true,
-        sitemaps: [] as string[],
-      })),
+    const homeUrl = pageAddress(site);
+    const sitemapMs = Math.min(4_500, remainingMs() - 1_000);
+    const [homeDoc, sitemapUrls] = await Promise.all([
+      stepFetch(site.href),
+      sitemapMs >= 500
+        ? withDeadline(
+            loadSitemap(site.origin, robots, AbortSignal.timeout(sitemapMs)),
+            sitemapMs,
+            "Sitemap timed out",
+          ).catch(() => [] as string[])
+        : [],
     ]);
-
-    const sitemapPromise =
-      remainingMs() >= 1_500
-        ? Promise.race([
-            loadSitemap(site.origin, robots).catch(() => [] as string[]),
-            new Promise<string[]>((resolve) =>
-              setTimeout(
-                () => resolve([]),
-                Math.min(4_500, Math.max(500, remainingMs() - 1_000)),
-              ),
-            ),
-          ])
-        : Promise.resolve([] as string[]);
 
     const fetchedByAddress = new Map<string, { url: string; html: string }>();
     const anchorLabels = new Map<string, string>();
@@ -836,7 +886,6 @@ export async function preCrawlCmoSiteDigest(
       }
     }
 
-    const sitemapUrls = await sitemapPromise;
     foundUrls.push(...sitemapUrls);
 
     // 2nd-hop discovery: fetch up to 6 Tier-1/Tier-2 hub pages (e.g. /products,
@@ -886,10 +935,15 @@ export async function preCrawlCmoSiteDigest(
       }
     }
 
-    const selectedUrls = pickSitePages(websiteUrl, foundUrls, robots, maxPages);
-    const remainingToFetch = selectedUrls.filter(
-      (url) => !fetchedByAddress.has(url),
-    );
+    const discoveredUrls = [
+      ...new Set([
+        homeUrl,
+        ...pickSitePages(websiteUrl, foundUrls, robots, 45),
+      ]),
+    ].slice(0, 45);
+    const remainingToFetch = discoveredUrls
+      .filter((url) => !attempted.has(url) && !fetchedByAddress.has(url))
+      .slice(0, maxPages - attempted.size);
     if (remainingToFetch.length > 0 && remainingMs() >= 1_000) {
       const fetched = await runWithConcurrency(
         remainingToFetch,
@@ -904,27 +958,28 @@ export async function preCrawlCmoSiteDigest(
     }
 
     const pages: PreCrawledSitePage[] = [];
-    for (const url of selectedUrls) {
+    const finalPages = new Set<string>();
+    for (const url of discoveredUrls) {
       const doc = fetchedByAddress.get(url);
       if (!doc) continue;
-      const extracted = extractPreCrawlPage(doc.url || url, doc.html);
+      const key = samePage(doc.url);
+      if (finalPages.has(key)) continue;
+      const extracted = extractPreCrawlPage(
+        pageAddress(new URL(doc.url)),
+        doc.html,
+      );
       if (
         extracted.title ||
         extracted.headings.length > 0 ||
         extracted.excerpt
       ) {
+        finalPages.add(key);
         pages.push(extracted);
       }
     }
 
     if (pages.length === 0) return null;
 
-    const discoveredUrls = [
-      ...new Set([
-        ...selectedUrls,
-        ...pickSitePages(websiteUrl, foundUrls, robots, 45),
-      ]),
-    ];
     const titleByUrl = new Map<string, string>();
     for (const page of pages) {
       const addr = pageAddress(new URL(page.url));
@@ -938,39 +993,40 @@ export async function preCrawlCmoSiteDigest(
     for (const url of discoveredUrls) {
       const label = titleByUrl.get(url) ?? anchorLabels.get(url) ?? "";
       const line = label ? `- ${url} | ${label}` : `- ${url}`;
-      if (dirLen + line.length + 1 > PRE_CRAWL_MAX_DIRECTORY_CHARS) break;
+      if (dirLen + line.length + 1 > PRE_CRAWL_MAX_DIRECTORY_CHARS) continue;
       dirLines.push(line);
       dirLen += line.length + 1;
     }
     const directory = dirLines.join("\n");
 
     // Build full digest (directory + condensed page excerpts), strictly <= maxDigestChars.
-    const intro =
-      "Pre-crawled site map & subpage digest (fast text read of key pages and linked first-party subdomains; verify details and fetch deeper pages with web_fetch as needed):";
-    const sections: string[] = [intro, directory, "Condensed page summaries:"];
-    let used = sections.join("\n\n").length;
-
-    for (const page of pages) {
-      const blockLines = [
-        `### ${page.url}${page.title ? ` (${page.title})` : ""}`,
-        ...(page.headings.length > 0
-          ? [`Headings: ${page.headings.join(" | ")}`]
-          : []),
-        ...(page.excerpt ? [page.excerpt] : []),
-      ];
-      const block = blockLines.join("\n");
-      if (used + block.length + 2 > maxDigestChars) {
-        const room = maxDigestChars - used - 2;
-        if (room >= 160) {
-          sections.push(`${block.slice(0, room - 1).trimEnd()}…`);
-        }
-        break;
-      }
-      sections.push(block);
-      used += block.length + 2;
+    const sections = directory.length <= maxDigestChars / 3 ? [directory] : [];
+    let remaining = maxDigestChars - (sections[0]?.length ?? 0);
+    for (const [index, page] of pages.entries()) {
+      const room = remaining - (sections.length > 0 ? 2 : 0);
+      const budget = Math.min(
+        room,
+        Math.max(180, Math.floor(room / (pages.length - index))),
+      );
+      const heading = `### ${page.url}`;
+      if (budget < heading.length + 2) continue;
+      const block = [
+        heading,
+        page.title,
+        page.excerpt,
+        page.headings.join(" | "),
+      ]
+        .filter(Boolean)
+        .join("\n");
+      const summary =
+        block.length <= budget
+          ? block
+          : `${block.slice(0, budget - 1).trimEnd()}…`;
+      sections.push(summary);
+      remaining = room - summary.length;
     }
 
-    const digest = sections.join("\n\n").slice(0, maxDigestChars);
+    const digest = sections.join("\n\n").toWellFormed();
     return { digest, directory, pages, discoveredUrls };
   } catch {
     return null;

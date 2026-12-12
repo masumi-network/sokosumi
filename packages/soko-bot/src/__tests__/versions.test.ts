@@ -435,6 +435,7 @@ describe("versions", () => {
       "cmo-v32",
       "cmo-v33",
       "cmo-v34",
+      "cmo-v35",
     ]);
   });
 });

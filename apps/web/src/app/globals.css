@@ -1329,16 +1329,9 @@ time {
   background: color-mix(in srgb, var(--calendar-google) 18%, var(--card));
   color: var(--calendar-google);
 }
-/* A folded layer's day: "12 runs" with the layer's colour as a dot. */
-.calendar-pill-dot {
-  background: var(--k);
-}
 /* Team view: one slot an hour from 08:00 to 18:00; a meeting fills it, busy half. */
 .calendar-slot-meeting {
   background: var(--calendar-meeting);
-}
-.calendar-slot-busy {
-  background: color-mix(in srgb, var(--calendar-meeting) 55%, var(--card));
 }
 /* Chips and strips are positioned for the bar; timed blocks are absolute
    already, and unlayered CSS must not override that utility. */
@@ -1370,10 +1363,6 @@ time {
 }
 .calendar-swatch {
   background: var(--k);
-}
-.calendar-swatch-off {
-  background: transparent;
-  box-shadow: inset 0 0 0 2px var(--k);
 }
 /* Linear-style soft bottom text dissolve on Drive document preview cards. */
 .drive-doc-card-fade {

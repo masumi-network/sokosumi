@@ -101,6 +101,7 @@ const SOKO_BOT_AREAS: Record<string, string> = {
   "standup-with-inbox": "Rhythms",
   "chat-catch-up": "Chat",
   "chat-post": "Chat",
+  "edited-short": "Social",
   "talking-video": "Social",
   "files-review": "Drive",
   "file-write": "Drive",
@@ -331,11 +332,6 @@ export const EVAL_CASES: readonly EvalCase[] = [
     }),
   ),
 ];
-
-/** The owner benchmark's cases; they run only when named (`evals:local --ownerbench`). */
-export const OWNER_BENCH_CASE_IDS: readonly string[] = OWNER_JOURNEYS.map(
-  (journey) => journey.id,
-);
 
 export function evalCase(id: string): EvalCase | undefined {
   return EVAL_CASES.find((evalCase) => evalCase.id === id);

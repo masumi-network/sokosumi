@@ -73,9 +73,20 @@ const {
     () => Promise<{ bytes: Uint8Array; contentType: string } | null>
   >(async () => null),
 }));
-const { isEvalWorkspaceMock, fetchQueueStatusMock } = vi.hoisted(() => ({
+const {
+  isEvalWorkspaceMock,
+  fetchQueueStatusMock,
+  fetchQueueResultMock,
+  downloadMediaMock,
+  jobFindFirstMock,
+  startCmoProductionMock,
+} = vi.hoisted(() => ({
   isEvalWorkspaceMock: vi.fn(async (_workspaceId?: string) => false),
   fetchQueueStatusMock: vi.fn(),
+  fetchQueueResultMock: vi.fn(),
+  downloadMediaMock: vi.fn(),
+  jobFindFirstMock: vi.fn(),
+  startCmoProductionMock: vi.fn(async () => undefined),
 }));
 const observation = vi.hoisted(() => ({ reserving: false }));
 
@@ -115,6 +126,7 @@ vi.mock("@/lib/db/prisma", () => {
       aggregate: jobAggregateMock,
       count: jobCountMock,
       create: jobCreateMock,
+      findFirst: jobFindFirstMock,
       findUnique: jobFindUniqueMock,
       findUniqueOrThrow: jobFindUniqueOrThrowMock,
       findMany: jobFindManyMock,
@@ -164,7 +176,13 @@ vi.mock("@/lib/image-studio/fal-client", async () => ({
   )),
   submitToQueue: submitToQueueMock,
   fetchQueueStatus: fetchQueueStatusMock,
+  fetchQueueResult: fetchQueueResultMock,
+  downloadMedia: downloadMediaMock,
   uploadReference: uploadReferenceMock,
+}));
+
+vi.mock("@/services/cmo-cuso.service", () => ({
+  startCmoProductionForProject: startCmoProductionMock,
 }));
 
 vi.mock("@/services/file-search.service", () => ({
@@ -204,7 +222,12 @@ import {
   settleWithMedia,
   sweepStalledSubmissions,
 } from "@/services/image-studio-jobs.service";
-import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
+import {
+  coreLogEvents,
+  expectCoreLog,
+  expectCoreLogWhys,
+} from "@/test/core-log";
+import { pngBytes } from "@/test/image-bytes";
 
 /**
  * The default model's endpoints, taken from the catalog rather than written out.
@@ -684,11 +707,18 @@ describe("image studio job submission", () => {
     });
 
     it("settles a stub job without asking fal", async () => {
-      jobFindUniqueMock.mockResolvedValue(
-        jobRow({ status: "QUEUED", falRequestId: "eval-stub:job-1" }),
-      );
-      await reconcileJob({ network: "mainnet" } as MainnetScope, "job-1");
-      expect(fetchQueueStatusMock).not.toHaveBeenCalled();
+      const studioPutSpy = vi
+        .spyOn(blobStore, "studioPut")
+        .mockImplementation(async (pathname) => ({ pathname }) as never);
+      try {
+        jobFindUniqueMock.mockResolvedValue(
+          jobRow({ status: "QUEUED", falRequestId: "eval-stub:job-1" }),
+        );
+        await reconcileJob({ network: "mainnet" } as MainnetScope, "job-1");
+        expect(fetchQueueStatusMock).not.toHaveBeenCalled();
+      } finally {
+        studioPutSpy.mockRestore();
+      }
     });
   });
 
@@ -1335,6 +1365,7 @@ describe("image studio job submission", () => {
         requestedByUserId: "user-1",
         NOT: [
           { idempotencyKey: { startsWith: "cmo-media:" } },
+          { idempotencyKey: { startsWith: "cmo-commercial:" } },
           { idempotencyKey: { startsWith: "video-shape:" } },
         ],
       }),
@@ -2020,6 +2051,188 @@ describe("stalled submission sweep", () => {
           createdAt: { lt: new Date("2026-09-25T11:57:00.000Z") },
         },
       }),
+    );
+  });
+});
+
+describe("settlement gating, stranded asset repair, and reconcile deferral telemetry", () => {
+  const scope = { network: "mainnet" } as MainnetScope;
+  let studioPutSpy: MockInstance<typeof blobStore.studioPut>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getEnvMock.mockReturnValue({
+      FAL_KEY: "k",
+      BLOB_READ_WRITE_TOKEN: "shared-public-store-token",
+      IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN: "studio-private-store-token",
+    });
+    requireProjectAccessMock.mockResolvedValue({
+      projectId: "project-1",
+      workspaceId: "workspace-1",
+      userId: "user-1",
+      organizationId: null,
+    });
+    createTaskEventTransactionMock.mockResolvedValue("txn-debit-1");
+    jobFindFirstMock.mockResolvedValue(null);
+    jobFindManyMock.mockResolvedValue([]);
+    jobUpdateManyMock.mockResolvedValue({ count: 1 });
+    jobUpdateMock.mockResolvedValue({
+      statusUnreachableSince: null,
+      resultUnreachableSince: null,
+      authUnreachableSince: null,
+    });
+    assetFindUniqueMock.mockResolvedValue(null);
+    assetFindFirstMock.mockResolvedValue(null);
+    studioPutSpy = vi
+      .spyOn(blobStore, "studioPut")
+      .mockImplementation(async (pathname) => ({ pathname }) as never);
+    downloadMediaMock.mockResolvedValue({
+      bytes: pngBytes(64, 64),
+      contentType: "image/png",
+    });
+  });
+
+  afterEach(() => {
+    studioPutSpy.mockRestore();
+  });
+
+  it("does not nudge CMO when storeMedia defers due to busy lease, download error, access error, or already-settled job", async () => {
+    const cmoJob = jobRow({
+      status: "RUNNING",
+      falRequestId: "fal-1",
+      idempotencyKey: "cmo-media:ver-1:piece-1:0:image:vis-1:1",
+      asset: null,
+    });
+
+    // 1. Busy lease
+    jobFindUniqueMock.mockResolvedValue(cmoJob);
+    jobUpdateManyMock.mockResolvedValueOnce({ count: 0 });
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/a.png");
+    expect(waitUntilMock).not.toHaveBeenCalled();
+
+    // 2. Already SUCCEEDED with asset
+    jobFindUniqueMock.mockResolvedValue({
+      ...cmoJob,
+      status: "SUCCEEDED",
+      asset: { id: "asset-1" },
+    });
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/a.png");
+    expect(waitUntilMock).not.toHaveBeenCalled();
+
+    // 3. Access check unavailable
+    jobFindUniqueMock.mockResolvedValue(cmoJob);
+    jobUpdateManyMock.mockResolvedValue({ count: 1 });
+    requireProjectAccessMock.mockRejectedValueOnce(new Error("db timeout"));
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/a.png");
+    expect(waitUntilMock).not.toHaveBeenCalled();
+
+    // 4. Download unreachable
+    downloadMediaMock.mockRejectedValueOnce(new Error("socket hang up"));
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/a.png");
+    expect(waitUntilMock).not.toHaveBeenCalled();
+
+    // 5. Control: once settlement succeeds, nudgeCmoMonth fires once.
+    await settleWithMedia(scope, "job-1", "https://v3b.fal.media/a.png");
+    expect(waitUntilMock).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() =>
+      expect(startCmoProductionMock).toHaveBeenCalledWith("project-1"),
+    );
+  });
+
+  it("emits safe closed reason telemetry when reconcileJob defers settlement", async () => {
+    const cmoJob = jobRow({
+      status: "RUNNING",
+      falRequestId: "fal-1",
+      idempotencyKey: "cmo-media:ver-1:piece-1:0:image:vis-1:1",
+      asset: null,
+    });
+    jobFindUniqueMock.mockResolvedValue(cmoJob);
+    fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+    fetchQueueResultMock.mockResolvedValue({
+      kind: "media",
+      media: [{ url: "https://v3b.fal.media/a.png" }],
+    });
+
+    const warnings = expectCoreLog("warn", "Deferred settling an image job", 2);
+
+    // Lease busy during reconcile
+    jobUpdateManyMock.mockImplementation(async ({ data }) =>
+      data.settleLeaseOwner ? { count: 0 } : { count: 1 },
+    );
+    await reconcileJob(scope, "job-1");
+    expect(waitUntilMock).not.toHaveBeenCalled();
+
+    // Access check unavailable during reconcile
+    jobUpdateManyMock.mockResolvedValue({ count: 1 });
+    requireProjectAccessMock.mockRejectedValueOnce(new Error("pool timeout"));
+    await reconcileJob(scope, "job-1");
+    expect(waitUntilMock).not.toHaveBeenCalled();
+
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "image_job_settle",
+      imageJobs: [{ id: "job-1", reason: "lease_busy" }],
+    });
+    expect(warnings[1]?.event).toMatchObject({
+      operation: "image_job_settle",
+      imageJobs: [{ id: "job-1", reason: "access_unavailable" }],
+    });
+  });
+
+  it("repairs a stranded live job that already has an asset to SUCCEEDED during reconcileStaleJobs", async () => {
+    const stranded = jobRow({
+      id: "job-stranded",
+      status: "RUNNING",
+      falRequestId: "fal-stranded",
+      idempotencyKey: "cmo-media:ver-1:piece-1:0:image:vis-1:1",
+      asset: { id: "asset-existing" },
+    });
+    // recoverUnclaimedReservations -> [], finaliseCancellations -> [], stale -> [stranded]
+    jobFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: stranded.id }]);
+    jobFindUniqueMock.mockResolvedValue(stranded);
+    fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+    fetchQueueResultMock.mockResolvedValue({
+      kind: "media",
+      media: [{ url: "https://v3b.fal.media/stranded.png" }],
+    });
+
+    const repairedLogs = expectCoreLog(
+      "warn",
+      "Repaired a live image job that already had an asset",
+      1,
+    );
+
+    const summary = await reconcileStaleJobs({
+      scope,
+      olderThanMs: 60_000,
+      limit: 10,
+    });
+
+    expect(summary.reconciled).toBe(1);
+    expect(jobUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: "job-stranded",
+          status: { in: ["QUEUED", "RUNNING", "SUBMISSION_UNCERTAIN"] },
+        },
+        data: expect.objectContaining({
+          status: "SUCCEEDED",
+          settledAt: expect.any(Date),
+          settleLeaseAt: null,
+          settleLeaseOwner: null,
+        }),
+      }),
+    );
+    expect(repairedLogs[0]?.event).toMatchObject({
+      operation: "image_job_settle",
+      imageJobs: [{ id: "job-stranded", reason: "asset_already_attached" }],
+    });
+    expect(prisma.projectImageAsset.create).not.toHaveBeenCalled();
+    expect(waitUntilMock).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() =>
+      expect(startCmoProductionMock).toHaveBeenCalledWith("project-1"),
     );
   });
 });

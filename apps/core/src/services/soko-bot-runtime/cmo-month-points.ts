@@ -10,8 +10,10 @@ import { z } from "zod";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { type sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
-import { compactBrandBrain } from "@/services/brand-brain.service";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
+import { compactBrandBrainForWriter } from "@/services/brand-brain.service";
 import { cmoPieceIsTalking } from "@/services/cmo-media-maker.service";
+import { weeklyFeedChannel, withinCopyWeek } from "@/services/cmo-post-formats";
 
 /**
  * cmo-v20: Core gives every piece of the month the one point it argues before
@@ -270,6 +272,14 @@ export function cmoCapPoints(input: {
   const count = new Map<string, number>();
   const globalCount = new Map<string, number>();
   const weekUsed = new Set<string>();
+  const feedDates = new Map<string, string[]>();
+  const alreadyUsed = (entry: Entry, point: CmoPoint) =>
+    weeklyFeedChannel(entry.channel) &&
+    [point.factId, point.point].some((value) =>
+      feedDates
+        .get(key(value))
+        ?.some((date) => withinCopyWeek(entry.date, date)),
+    );
   const pieces = input.calendar.filter(ownPiece);
   const start = pieces.map((entry) => entry.date).sort()[0];
   const weekKeyOf = (channel: string, date: string, fact: string) =>
@@ -277,7 +287,11 @@ export function cmoCapPoints(input: {
   const used = (channel: string, fact: string) =>
     count.get(`${channel}|${key(fact)}`) ?? 0;
   const globalUsed = (fact: string) => globalCount.get(key(fact)) ?? 0;
-  const bump = (channel: string, date: string, fact: string) => {
+  const bump = (channel: string, date: string, fact: string, claim: string) => {
+    if (weeklyFeedChannel(channel)) {
+      for (const value of new Set([key(fact), key(claim)]))
+        feedDates.set(value, [...(feedDates.get(value) ?? []), date]);
+    }
     const fk = key(fact);
     count.set(`${channel}|${fk}`, used(channel, fact) + 1);
     globalCount.set(fk, globalUsed(fact) + 1);
@@ -296,6 +310,7 @@ export function cmoCapPoints(input: {
         entry.channel,
         entry.date,
         factOf.get(key(entry.claim)) ?? entry.claim,
+        entry.claim,
       );
   const claims = new Map<string, string>();
   for (const entry of pieces) {
@@ -307,7 +322,10 @@ export function cmoCapPoints(input: {
       weekKeyOf(entry.channel, entry.date, picked.factId),
     );
     const open = input.points
-      .filter((point) => used(entry.channel, point.factId) < cap)
+      .filter(
+        (point) =>
+          used(entry.channel, point.factId) < cap && !alreadyUsed(entry, point),
+      )
       .sort(
         (a, b) =>
           Number(b.pillar === picked.pillar) -
@@ -320,6 +338,7 @@ export function cmoCapPoints(input: {
           used(entry.channel, a.factId) - used(entry.channel, b.factId),
       );
     const pickedOk =
+      !alreadyUsed(entry, picked) &&
       used(entry.channel, picked.factId) < cap &&
       (!pickedInWeek ||
         open.every((candidate) =>
@@ -328,7 +347,7 @@ export function cmoCapPoints(input: {
     const point = pickedOk ? picked : open[0];
     if (!point) continue;
     claims.set(entry.id, point.point);
-    bump(entry.channel, entry.date, point.factId);
+    bump(entry.channel, entry.date, point.factId, point.point);
   }
   return claims;
 }
@@ -370,7 +389,7 @@ export function cmoPointsPrompt(
         .map(([channel, n]) => `${cmoPointCap(n)} pieces on ${channel}`)
         .join(
           ", ",
-        )} in the month, counting the claims already taken, and never two pieces of one network in the same week. A piece's point belongs to its pillar and suits its title and approach.`,
+        )} in the month, counting the claims already taken, and never two pieces of one network in the same week. Across X, Instagram and LinkedIn combined, use a fact only once in seven days. Choose a different documented event, number or workflow step for each piece. A piece's point belongs to its pillar and suits its title and approach.`,
       ...(industry.length > 0
         ? [
             "The industry research's items (i1, i2, …) are facts about the buyers' world, each from its source: list them among the facts under their own ids. Most points of helpful pieces (educational and the like) rest on one of them: what a buyer can do in their own work, what a piece of news or a trend means for them, a common mistake and its lesson. A point about the industry rests only on an item and never adds a number, a study or a date the item does not give; a point about the product rests only on the Brand Brain.",
@@ -380,7 +399,11 @@ export function cmoPointsPrompt(
     ].join("\n\n"),
     prompt: [
       "Brand Brain:",
-      JSON.stringify(compactBrandBrain(brain)),
+      JSON.stringify(
+        compactBrandBrainForWriter(brain, undefined, {
+          approvedProofPoints: new Set(proof),
+        }),
+      ),
       proof.length > 0
         ? ["Named proof:", ...proof.map((point) => `- ${point}`)].join("\n")
         : "",
@@ -425,8 +448,9 @@ export async function assignCmoPoints(input: {
   timeoutMs: number;
   /** cmo-v21: the industry research's items. */
   industry?: readonly CmoIndustryFact[];
+  modelId: string;
   /** Opt-in reasoning effort when `strongPostWriter` runs on `strongModel`. */
-  reasoningEffort?: "low" | "medium";
+  reasoningEffort: "low" | "medium";
 }): Promise<{
   claims: Map<string, string>;
   call: Awaited<ReturnType<typeof generateText>> | null;
@@ -446,14 +470,11 @@ export async function assignCmoPoints(input: {
   );
   const result = await generateText({
     ...input.request,
-    ...(input.reasoningEffort
-      ? {
-          providerOptions: {
-            ...input.request.providerOptions,
-            openai: { reasoningEffort: input.reasoningEffort },
-          },
-        }
-      : {}),
+    providerOptions: reasoningOptions(
+      input.modelId,
+      input.reasoningEffort,
+      input.request.providerOptions,
+    ),
     system,
     prompt,
     output: Output.object({ schema: pointsSchema }),

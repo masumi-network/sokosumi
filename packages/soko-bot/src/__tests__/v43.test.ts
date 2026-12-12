@@ -39,7 +39,7 @@ describe("v43", () => {
     expect(sokoBotReadsSlack(v43.skills)).toBe(true);
     expect(sokoBotReadsXDms(v43.skills)).toBe(true);
     for (const version of SOKO_BOT_VERSIONS)
-      if (version.id !== "v43" && version.id !== "v44")
+      if (version.id !== "v43" && version.id !== "v44" && version.id !== "v45")
         expect(sokoBotReadsSlack(version.skills), version.id).toBe(false);
   });
 

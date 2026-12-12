@@ -33,34 +33,34 @@ export interface CmoNetworkRate {
 
 /**
  * Short videos a week each plan makes, each one file posted to TikTok,
- * Instagram Reels and YouTube Shorts together (owner, 2026-11-22): as many
- * videos as before (68, 112 and 196 a month), so each network gets about
- * three times its short videos and the media cost stays.
+ * Instagram Reels and YouTube Shorts together (52, 84 and 140 a month),
+ * trimmed ~25% across all plans so monthly credit budget is preserved for
+ * daily posts, news, trends, replies, and commercials.
  */
 export const CMO_SHORT_VIDEOS_PER_WEEK: Record<CmoVolumeLevel, number> = {
-  steady: 17,
-  active: 28,
-  all_in: 49,
+  steady: 13,
+  active: 21,
+  all_in: 35,
 };
 
 /**
- * What each plan makes per network (owner, 2026-11-21: "more on every plan,
- * the top truly over the top"). Cuso writes every strategy at all_in (Scale
- * and Tester credits make all of it); Starter and Growth make their share.
+ * What each plan makes per network. Cuso writes every strategy at all_in
+ * (Scale and Tester credits make all of it); Starter and Growth make their
+ * share.
  */
 export const CMO_NETWORK_VOLUME: Record<
   CmoVolumeLevel,
   Record<CmoVolumeNetwork, CmoNetworkRate>
 > = {
   steady: {
-    x: { posts: 3, per: "day" },
-    linkedin: { posts: 5, per: "week" },
+    x: { posts: 2, per: "day" },
+    linkedin: { posts: 4, per: "week" },
     instagram: {
-      posts: 7,
+      posts: 5,
       per: "week",
       videos: CMO_SHORT_VIDEOS_PER_WEEK.steady,
     },
-    facebook: { posts: 5, per: "week" },
+    facebook: { posts: 4, per: "week" },
     tiktok: { posts: 0, per: "week", videos: CMO_SHORT_VIDEOS_PER_WEEK.steady },
     youtube: {
       posts: 0,
@@ -69,14 +69,14 @@ export const CMO_NETWORK_VOLUME: Record<
     },
   },
   active: {
-    x: { posts: 4, per: "day" },
-    linkedin: { posts: 7, per: "week" },
+    x: { posts: 3, per: "day" },
+    linkedin: { posts: 5, per: "week" },
     instagram: {
-      posts: 7,
+      posts: 5,
       per: "week",
       videos: CMO_SHORT_VIDEOS_PER_WEEK.active,
     },
-    facebook: { posts: 7, per: "week" },
+    facebook: { posts: 5, per: "week" },
     tiktok: { posts: 0, per: "week", videos: CMO_SHORT_VIDEOS_PER_WEEK.active },
     youtube: {
       posts: 0,
@@ -85,14 +85,14 @@ export const CMO_NETWORK_VOLUME: Record<
     },
   },
   all_in: {
-    x: { posts: 6, per: "day" },
-    linkedin: { posts: 7, per: "week" },
+    x: { posts: 5, per: "day" },
+    linkedin: { posts: 5, per: "week" },
     instagram: {
-      posts: 14,
+      posts: 10,
       per: "week",
       videos: CMO_SHORT_VIDEOS_PER_WEEK.all_in,
     },
-    facebook: { posts: 14, per: "week" },
+    facebook: { posts: 10, per: "week" },
     tiktok: { posts: 0, per: "week", videos: CMO_SHORT_VIDEOS_PER_WEEK.all_in },
     youtube: {
       posts: 0,
@@ -233,16 +233,40 @@ const SHORT_NETWORKS: readonly CmoVolumeNetwork[] = [
 
 /**
  * Pieces a week an owner's cadence asks for ("1 a day", "3 a week, Tue Thu
- * Sat"); null when it names no number or no day or week.
+ * Sat", "10 picture posts a week and 5 Reels a day"); null when it names no
+ * number or no day or week.
  */
 export function cmoCadencePerWeek(cadence: string): number | null {
+  const hasDay = /\b(day|daily)\b/i.test(cadence);
+  const hasWeek = /\b(week|weekly)\b/i.test(cadence);
+  if (!hasDay && !hasWeek) return null;
+  if (hasDay && hasWeek) {
+    const clauses = cadence.split(/\band\b|[,;]/i);
+    let total = 0;
+    let matched = false;
+    for (const clause of clauses) {
+      const nums = [...clause.matchAll(/\d+/g)].map((match) =>
+        Number(match[0]),
+      );
+      if (nums.length === 0) continue;
+      const sum = nums.reduce((acc, value) => acc + value, 0);
+      if (/\b(day|daily)\b/i.test(clause)) {
+        total += sum * 7;
+        matched = true;
+      } else if (/\b(week|weekly)\b/i.test(clause)) {
+        total += sum;
+        matched = true;
+      }
+    }
+    if (matched) return total;
+  }
   const numbers = [...cadence.matchAll(/\d+/g)].map((match) =>
     Number(match[0]),
   );
   if (numbers.length === 0) return null;
   const total = numbers.reduce((sum, value) => sum + value, 0);
-  if (/\b(day|daily)\b/i.test(cadence)) return total * 7;
-  if (/\b(week|weekly)\b/i.test(cadence)) return total;
+  if (hasDay) return total * 7;
+  if (hasWeek) return total;
   return null;
 }
 

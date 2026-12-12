@@ -1834,6 +1834,8 @@ model MarketingStrategyFile {
   /// Project ad account and the provider's campaign id.
   adAccountId  String? @db.Uuid
   adCampaignId String?
+  adReview     Json?
+  metaPackage  Json?
 
   @@unique([marketingStrategyId, entryId])
   @@index([fileResourceId])
@@ -2886,6 +2888,8 @@ model Project {
   /// Owner preferences for Cuso's talking and short videos:
   /// `{ music, broll, defaultPresenter, defaultVoice }`. Null uses defaults.
   cmoVideoSettings        Json?
+  /// Provider to "always" or an exclusive UTC deadline for manual review of strategy posts.
+  cmoChannelReviews       Json?
   /// The ad budget the owner set while Cuso was busy, as
   /// `{ monthly, currency, userId }`: Cuso plans it when his turn ends.
   cmoPendingAdBudget      Json?
@@ -3176,6 +3180,7 @@ model ProjectSocialConnectionIntent {
   action             String
   socialConnectionId String?                  @db.Uuid
   socialConnection   ProjectSocialConnection? @relation(fields: [socialConnectionId], references: [id], onDelete: SetNull)
+  zernioConnectionId String?
   /// Composio auth configuration ID, or the digest of the one-use Zernio callback proof.
   authConfigId       String
   callbackRedeemedAt DateTime?
@@ -3357,6 +3362,8 @@ model SocialPost {
   text         String
   /// Optional comment posted once after the post, on networks Composio supports.
   firstComment String?
+  /// Separate from publication. Null for historical posts or no first comment.
+  firstCommentStatus String?
   /// Drive files attached to the post (`SocialPostMediaRef[]`). Provider media ids are never stored.
   media        Json    @default("[]")
 
