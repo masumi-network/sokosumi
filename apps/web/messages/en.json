@@ -18145,6 +18145,28 @@
         "auditWaiting": "Waiting for the first check to start.",
         "auditFailed": "The last check failed before completing.",
         "auditLate": "The latest check is taking longer than usual."
+      },
+      "siteSearch": {
+        "refreshQueue": {
+          "title": "Content refresh queue",
+          "description": "Search Console clicks of {after} against {before} and against the same weeks a year before ({yearAfter}). An order to check, not a fault.",
+          "clicks": "Clicks: {before} before, {after} after, {yearAfter} a year before",
+          "cause": {
+            "fewerImpressions": "Fewer impressions",
+            "lowerPosition": "Lower position",
+            "fewerClicksPerImpression": "Fewer clicks per impression"
+          },
+          "explanations": "Other explanations",
+          "more": "{count, plural, one {Show # more page} other {Show # more pages}}"
+        },
+        "cannibalization": {
+          "title": "Queries that several pages share",
+          "description": "Search Console, {period}. Search context to pick one page per intent, not a fault.",
+          "impressions": "{count, plural, one {# impression} other {# impressions}}",
+          "share": "{share} of impressions",
+          "clicks": "{count, plural, one {# click} other {# clicks}}",
+          "more": "{count, plural, one {Show # more query} other {Show # more queries}}"
+        }
       }
     },
     "AdDataConsent": {

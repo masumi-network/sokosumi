@@ -38,7 +38,7 @@ import {
   readIntegrationTool,
 } from "./composio-integration-tools.service";
 import { seoOwnerData, seoOwnerUnique, sha256 } from "./project-seo-store";
-import { queueSiteEvidenceDerivation } from "./seo-derived-site-evidence";
+import { queueSavedSiteEvidenceDerivation } from "./seo-derived-site-evidence";
 import {
   assertSameSeoTaskIndexingContext,
   readSeoTaskIndexingContext,
@@ -384,78 +384,77 @@ export async function readSeoTaskIndexing(
   try {
     const payload = await collect(context);
     const receipt = payload.receipt;
-    return await serializableTransaction(async (tx) => {
-      const current = await requireSeoTaskIndexingContext(
-        auth,
-        taskId,
-        expected,
-        tx,
-        auditPageUrlHint,
-      );
-      assertSameSeoTaskIndexingContext(context, current);
-      const held = await tx.lock.updateMany({
-        where: {
-          key,
-          isLocked: true,
-          lockedBy: lock.ownerToken,
-          lockedAt: { gte: new Date(Date.now() - getEnv().LOCK_TIMEOUT) },
-        },
-        data: { lockedAt: new Date() },
-      });
-      if (!held.count)
-        throw conflict("The indexing collection lease expired. Please retry");
-      const sourceKey = receiptKey(context);
-      const stored = await withRetainedAssessments(payload, context, tx);
-      await tx.projectSeoObservation.upsert({
-        where: seoOwnerUnique(context.actor, "sourceKey", { sourceKey }),
-        create: {
-          ...seoOwnerData(context.actor),
-          sourceKey,
-          kind: "index_inspection",
-          source: "search_console",
-          sourceTaskId: taskId,
-          ownerId: context.actor.userId,
-          visibility: "PRIVATE",
-          pageIds: context.analysis.pageIds,
-          scopeVersion: context.analysis.scopeVersion,
-          artifactHash: receipt.receiptHash,
-          payload: stored,
-          observedAt: new Date(receipt.checkedAt),
-        },
-        update: {
-          payload: stored,
-          artifactHash: receipt.receiptHash,
-          observedAt: new Date(receipt.checkedAt),
-        },
-      });
-      // seo-bot reads Google's answer for each target of the Task's site evidence.
-      await queueSiteEvidenceDerivation(
-        tx,
-        await tx.projectSeoObservation.findUnique({
+    const result: { receipt: SeoTaskIndexingReceipt; retryable: boolean } =
+      await serializableTransaction(async (tx) => {
+        const current = await requireSeoTaskIndexingContext(
+          auth,
+          taskId,
+          expected,
+          tx,
+          auditPageUrlHint,
+        );
+        assertSameSeoTaskIndexingContext(context, current);
+        const held = await tx.lock.updateMany({
+          where: {
+            key,
+            isLocked: true,
+            lockedBy: lock.ownerToken,
+            lockedAt: { gte: new Date(Date.now() - getEnv().LOCK_TIMEOUT) },
+          },
+          data: { lockedAt: new Date() },
+        });
+        if (!held.count)
+          throw conflict("The indexing collection lease expired. Please retry");
+        const sourceKey = receiptKey(context);
+        const stored = await withRetainedAssessments(payload, context, tx);
+        await tx.projectSeoObservation.upsert({
+          where: seoOwnerUnique(context.actor, "sourceKey", { sourceKey }),
+          create: {
+            ...seoOwnerData(context.actor),
+            sourceKey,
+            kind: "index_inspection",
+            source: "search_console",
+            sourceTaskId: taskId,
+            ownerId: context.actor.userId,
+            visibility: "PRIVATE",
+            pageIds: context.analysis.pageIds,
+            scopeVersion: context.analysis.scopeVersion,
+            artifactHash: receipt.receiptHash,
+            payload: stored,
+            observedAt: new Date(receipt.checkedAt),
+          },
+          update: {
+            payload: stored,
+            artifactHash: receipt.receiptHash,
+            observedAt: new Date(receipt.checkedAt),
+          },
+        });
+        const assessment = await tx.projectSeoObservation.findUnique({
           where: seoOwnerUnique(context.actor, "sourceKey", {
-            sourceKey: `task-site-evidence:${taskId}`,
+            sourceKey: `task-index-triage:${taskId}:${receipt.receiptHash}`,
           }),
-        }),
-      );
-      const assessment = await tx.projectSeoObservation.findUnique({
-        where: seoOwnerUnique(context.actor, "sourceKey", {
-          sourceKey: `task-index-triage:${taskId}:${receipt.receiptHash}`,
-        }),
-      });
-      const saved = hasSavedSeoIndexingAssessment(
-        assessment,
-        receipt,
-        context.actor.userId,
-        context.auditPageUrl,
-      );
-      return {
-        receipt: saved ? { ...receipt, assessmentSaved: true } : receipt,
-        retryable:
-          (context.searchConsoleAccess === undefined ||
-            context.integration !== null) &&
-          shouldRetryInspection(payload),
-      };
-    }, "The audit changed before its indexing evidence could be saved. Please retry.");
+        });
+        const saved = hasSavedSeoIndexingAssessment(
+          assessment,
+          receipt,
+          context.actor.userId,
+          context.auditPageUrl,
+        );
+        return {
+          receipt: saved ? { ...receipt, assessmentSaved: true } : receipt,
+          retryable:
+            (context.searchConsoleAccess === undefined ||
+              context.integration !== null) &&
+            shouldRetryInspection(payload),
+        };
+      }, "The audit changed before its indexing evidence could be saved. Please retry.");
+    // seo-bot reads Google's answer for each target of the Task's site evidence.
+    await queueSavedSiteEvidenceDerivation(
+      seoOwnerUnique(context.actor, "sourceKey", {
+        sourceKey: `task-site-evidence:${taskId}`,
+      }),
+    );
+    return result;
   } finally {
     await syncLockService.releaseLock(key, lock.ownerToken);
   }

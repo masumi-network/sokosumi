@@ -9,6 +9,8 @@ import { seoIdSchema, seoUrlSchema } from "./seo-page.schema";
  */
 const text = z.string().max(2000);
 const state = z.string().max(500).nullable();
+/** URL Inspection's RFC 3339 instant, as the derived index feed reads it. */
+const crawlTime = z.iso.datetime({ offset: true }).nullable();
 const day = z.iso.date();
 const period = z.object({ first: day, last: day });
 const coverage = z.array(text).max(50);
@@ -21,7 +23,7 @@ const coverageRow = z.object({
   url: seoUrlSchema,
   verdict: state,
   coverageState: state,
-  lastCrawlTime: state,
+  lastCrawlTime: crawlTime,
   googleCanonical: z.string().max(2048).nullable(),
   userCanonical: z.string().max(2048).nullable(),
   indexingState: state.optional(),
@@ -51,7 +53,7 @@ export const seoSiteIndexActionSchema = z.object({
       z.object({
         url: seoUrlSchema,
         coverageState: state,
-        lastCrawlTime: state,
+        lastCrawlTime: crawlTime,
       }),
     )
     .min(1)

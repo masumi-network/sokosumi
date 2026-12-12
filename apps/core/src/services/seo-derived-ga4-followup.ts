@@ -84,10 +84,29 @@ export async function loadGa4PageSeries(
     pageIds: { hasSome: pages.map((p) => p.id) },
     observedAt: { lte: before },
   };
+  const order = [
+    { observedAt: "desc" },
+    { createdAt: "desc" },
+    { id: "desc" },
+  ] satisfies Prisma.ProjectSeoObservationOrderByWithRelationInput[];
+  // Each page's own newest syncs: a page's periods, and so its derivation's
+  // input, must not depend on the other pages read with it. Sequential: an
+  // interactive transaction client runs one query at a time.
+  const pageSyncs = new Map<string, Set<string>>();
+  for (const page of pages) {
+    const ids = await client.projectSeoObservation.findMany({
+      where: { ...where, pageIds: { has: page.id }, kind: "metrics" },
+      orderBy: order,
+      take: SEO_RESULT_LIMIT,
+      select: { id: true },
+    });
+    pageSyncs.set(page.id, new Set(ids.map((row) => row.id)));
+  }
+  const ids = [...new Set([...pageSyncs.values()].flatMap((set) => [...set]))];
+  if (!ids.length) return null;
   const metrics = await client.projectSeoObservation.findMany({
-    where: { ...where, kind: "metrics" },
-    orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
-    take: SEO_RESULT_LIMIT,
+    where: { ...where, id: { in: ids }, kind: "metrics" },
+    orderBy: order,
     select: { id: true, observedAt: true, pageIds: true, payload: true },
   });
   if (!metrics.length) return null;
@@ -130,7 +149,9 @@ export async function loadGa4PageSeries(
     data: nativeSeoMetricsSchema.safeParse(row.payload).data,
   }));
   for (const page of pages) {
-    const rows = parsed.filter(({ row }) => row.pageIds.includes(page.id));
+    const rows = parsed.filter(({ row }) =>
+      pageSyncs.get(page.id)?.has(row.id),
+    );
     const selected = rows[0]?.data;
     if (
       !rows[0] ||

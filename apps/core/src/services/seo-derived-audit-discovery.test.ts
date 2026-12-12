@@ -152,6 +152,42 @@ describe("seo-bot audit discovery input", () => {
       expect(args.row_limit).toBeLessThanOrEqual(400);
   });
 
+  it("reads a page list longer than 24 MiB that the row schema accepts, and trims it into the input", async () => {
+    // 5,000 rows of 4,000-character URLs at two UTF-8 bytes a character: about 40 MB.
+    const rows = Array.from({ length: 5_000 }, (_, index) => ({
+      pageUrl: `https://shop.example/${"é".repeat(4_000)}-${index}`,
+      clicks: 1,
+      impressions: 2,
+    }));
+    const large = vi.fn(async (args: Args) =>
+      args.start_date === query.from &&
+      !(args.dimensions as string[]).includes("query")
+        ? {
+            responseAggregationType: "byPage",
+            rows: rows.map(({ pageUrl, ...figures }) => ({
+              keys: [pageUrl],
+              ...figures,
+            })),
+          }
+        : searchConsole(args),
+    );
+    expect(
+      bytes(await large({ start_date: query.from, dimensions: ["page"] })),
+    ).toBeGreaterThan(24 * 1024 * 1024);
+    const evidence = auditPropertyEvidence(actor, audit);
+
+    await evidence.read(query, large);
+
+    expect(evidence.discoveryRead?.pages.period.rows).toHaveLength(5_000);
+    const input = auditDiscoveryDerivedInput(
+      derivationId,
+      evidence.discoveryRead!,
+    );
+    expect(bytes(input)).toBeLessThanOrEqual(AUDIT_DISCOVERY_INPUT_BUDGET);
+    expect(input.pages.period.truncated).toBe(true);
+    expect(seoDerivedInputSchema.safeParse(input).success).toBe(true);
+  });
+
   it("drops query rows from the end first when the input is too large", () => {
     const rows = Array.from({ length: 5_000 }, (_, index) => ({
       ...fixture.input.queries.rows[0],

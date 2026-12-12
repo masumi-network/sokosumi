@@ -84,6 +84,7 @@ export function seoAdvanced(
     indexing:
       index.pages.length > 0 ||
       index.alone.length > 0 ||
+      Boolean(data.siteSearchConsole?.indexCoverage?.action) ||
       research.has("console"),
     pages:
       hasBriefPriorities ||
@@ -91,7 +92,15 @@ export function seoAdvanced(
       data.observations.some((row) => !onTimeline.has(row.id)) ||
       Boolean(seoSummary(data).tests) ||
       research.has("checks"),
-    content: articles.groups.size > 0 || articles.singles.length > 0,
+    content:
+      articles.groups.size > 0 ||
+      articles.singles.length > 0 ||
+      Boolean(
+        data.siteSearchConsole?.refreshQueue?.rows.length ||
+          data.siteSearchConsole?.refreshQueue?.coverage.length ||
+          data.siteSearchConsole?.cannibalization?.queries.length ||
+          data.siteSearchConsole?.cannibalization?.coverage.length,
+      ),
   };
   return {
     views: SEO_ADVANCED_VIEWS.filter((view) => shown[view]),

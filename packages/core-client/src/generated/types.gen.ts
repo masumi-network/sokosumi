@@ -15530,7 +15530,7 @@ export type ProjectSeoSiteSearchConsole = {
             url: string;
             verdict: string | null;
             coverageState: string | null;
-            lastCrawlTime: string | null;
+            lastCrawlTime: Date | null;
             googleCanonical: string | null;
             userCanonical: string | null;
             indexingState?: string | null;
@@ -15553,7 +15553,7 @@ export type ProjectSeoSiteSearchConsole = {
             urls: Array<{
                 url: string;
                 coverageState: string | null;
-                lastCrawlTime: string | null;
+                lastCrawlTime: Date | null;
             }>;
             taskId: string | null;
             status: 'recommended' | 'task_created' | 'implemented';
