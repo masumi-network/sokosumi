@@ -51,7 +51,14 @@ function mapUpdate(update: CmoOverview["updates"][number]) {
   };
 }
 
-function mapShellFields(overview: CmoOverview | CmoOverviewShell) {
+export interface OverviewViewerOptions {
+  canAdminRestart?: boolean;
+}
+
+function mapShellFields(
+  overview: CmoOverview | CmoOverviewShell,
+  options?: OverviewViewerOptions,
+) {
   const { cuso } = overview;
   return {
     businessName: cuso.businessName,
@@ -78,6 +85,7 @@ function mapShellFields(overview: CmoOverview | CmoOverviewShell) {
     emailAsks: overview.emailAsks,
     subscriptionActive: overview.subscriptionActive,
     viewerCanApprove: overview.viewerCanApprove,
+    canAdminRestart: options?.canAdminRestart ?? false,
     brandBrainUpdatedAt: cuso.brandBrainUpdatedAt,
     brandBrainConfirmedAt: cuso.brandBrainConfirmedAt,
     hiredAt: overview.hiredAt,
@@ -110,9 +118,9 @@ function mapShellFields(overview: CmoOverview | CmoOverviewShell) {
   };
 }
 
-function mapOverview(overview: CmoOverview) {
+function mapOverview(overview: CmoOverview, options?: OverviewViewerOptions) {
   return cmoOverviewSchema.parse({
-    ...mapShellFields(overview),
+    ...mapShellFields(overview, options),
     brandBrain: overview.brandBrain,
     brandMedia: overview.brandMedia,
     strategy: overview.strategy,
@@ -137,18 +145,24 @@ function mapOverview(overview: CmoOverview) {
 }
 
 /** The overview of the Cuso a CMO call names. */
-export async function requireOverview(target: CusoTarget) {
+export async function requireOverview(
+  target: CusoTarget,
+  options?: OverviewViewerOptions,
+) {
   const overview = await getCmoOverview(target);
   if (!overview) throw notFound("Cuso is not hired yet");
-  return mapOverview(overview);
+  return mapOverview(overview, options);
 }
 
 /** The lightweight shell of the Cuso a CMO poll names. */
-export async function requireOverviewShell(target: CusoTarget) {
+export async function requireOverviewShell(
+  target: CusoTarget,
+  options?: OverviewViewerOptions,
+) {
   const shell = await getCmoOverviewShell(target);
   if (!shell) throw notFound("Cuso is not hired yet");
   return cmoOverviewShellSchema.parse({
-    ...mapShellFields(shell),
+    ...mapShellFields(shell, options),
     strategyVersion: shell.strategyVersion,
   });
 }

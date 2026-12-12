@@ -1,6 +1,6 @@
 # Making the month
 
-**When:** right after the owner approves the strategy and pays, and again for each new month.
+**When:** right after the owner approves the strategy and pays, immediately after strategy approval following a platform-admin in-place restart on an already-subscribed project, and again for each new month.
 
 Cuso picks relevant Brand Brain facts for each batch and keeps the screenshot IDs the writer needs. He leaves uncertain claims out of customer proof. If the final edit introduces a new link in a post or script, Core keeps the original wording for that piece.
 

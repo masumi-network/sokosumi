@@ -25,6 +25,7 @@ import {
   eventFindFirst,
   eventFindMany,
   expireTurn,
+  memoryRevisionFindFirst,
   messageFindFirst,
   postCreateMany,
   postFindFirst,
@@ -1155,6 +1156,36 @@ describe("the plan starts when the research ends", () => {
       startCmoPlanAfterResearch({ sokoBotId: "bot-1", userId: "user-1" }),
     ).resolves.toBeNull();
     expect(startTurn).not.toHaveBeenCalled();
+  });
+
+  it("starts the first plan after an admin in-place restart even when pre-restart strategy turns exist", async () => {
+    const preRestart = planTurn(30, "COMPLETED");
+    const restartedAt = new Date(preRestart.createdAt.getTime() + 60_000);
+    memoryRevisionFindFirst.mockResolvedValueOnce({ createdAt: restartedAt });
+    turnFindFirst.mockImplementationOnce(
+      async (args?: { where?: { createdAt?: { gte?: Date } } }) => {
+        if (
+          args?.where?.createdAt?.gte &&
+          preRestart.createdAt < args.where.createdAt.gte
+        ) {
+          return null;
+        }
+        return preRestart;
+      },
+    );
+    startTurn.mockResolvedValue({ turnId: "plan-after-restart" });
+
+    await expect(
+      startCmoPlanAfterResearch({ sokoBotId: "bot-1", userId: "user-1" }),
+    ).resolves.toEqual({ turnId: "plan-after-restart" });
+    expect(turnFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sokoBotId: "bot-1",
+          createdAt: { gte: restartedAt },
+        }),
+      }),
+    );
   });
 
   it("starts the first plan after a brand fix that ran before it", async () => {

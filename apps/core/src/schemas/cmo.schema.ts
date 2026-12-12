@@ -1056,6 +1056,12 @@ export const cmoOverviewSchema = z
       .describe(
         "Whether this member may approve the strategy: the organization's owners and admins only. Every other member works with Cuso but cannot.",
       ),
+    canAdminRestart: z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the caller is a Sokosumi platform admin who may restart this Cuso's onboarding from scratch in place.",
+      ),
     work: z.union([cmoWorkSchema, z.null()]),
     activity: z
       .union([cmoActivitySchema, z.null()])
@@ -1398,6 +1404,13 @@ export const cmoBrandMediaResponseSchema = z
 export const cmoTurnStartedSchema = z
   .object({ turnId: z.string() })
   .openapi("CmoTurnStarted");
+
+export const cmoAdminRestartResponseSchema = z
+  .object({
+    restarted: z.literal(true),
+    turnId: z.union([z.string(), z.null()]),
+  })
+  .openapi("CmoAdminRestartResponse");
 
 const cmoPictureAlternativeSchema = z
   .object({

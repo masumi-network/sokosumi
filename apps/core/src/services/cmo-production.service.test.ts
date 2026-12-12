@@ -122,11 +122,16 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 const productionLock = vi.hoisted(() => ({ free: true }));
 
+const lastCmoAdminRestartAt = vi.hoisted(() =>
+  vi.fn(async () => null as Date | null),
+);
+
 vi.mock("@/services/cmo-cuso.service", () => ({
   findCusoForBot: vi.fn(),
   listCusosWithApprovedStrategy: listCusos,
   cmoRunnerUserId,
   listCmoChannels,
+  lastCmoAdminRestartAt,
 }));
 vi.mock("@/services/cmo-billing.service", async () => {
   const { cmoVolumeLevelForTier } = await import("@sokosumi/utils");
@@ -400,6 +405,22 @@ describe("cmoHiredAt", () => {
     );
     turnFindFirst.mockResolvedValueOnce(null);
     expect(await cmoHiredAt("bot-1", null)).toBeNull();
+  });
+
+  it("ignores pre-restart production turns after an admin in-place restart", async () => {
+    const restartedAt = new Date("2026-11-10T09:00:00Z");
+    lastCmoAdminRestartAt.mockResolvedValueOnce(restartedAt);
+    turnFindFirst.mockResolvedValueOnce(null);
+
+    expect(await cmoHiredAt("bot-1", null)).toBeNull();
+    expect(turnFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sokoBotId: "bot-1",
+          createdAt: { gte: restartedAt },
+        }),
+      }),
+    );
   });
 });
 

@@ -564,6 +564,18 @@ export async function findCusoForBot(
   return bot ? cusoView(bot) : null;
 }
 
+/** The live, unarchived Cuso of `projectId`, or null when none exists. */
+export async function findLiveCusoByProjectId(
+  projectId: string,
+  db: Prisma.TransactionClient = prisma,
+): Promise<Cuso | null> {
+  const bot = await db.sokoBot.findFirst({
+    where: { ...LIVE_CUSO_WHERE, projectId },
+    select: CUSO_SELECT,
+  });
+  return bot ? cusoView(bot) : null;
+}
+
 /** Every live Cuso whose Project has an approved Marketing strategy. */
 export async function listCusosWithApprovedStrategy(): Promise<Cuso[]> {
   const bots = await prisma.sokoBot.findMany({
@@ -776,6 +788,32 @@ export async function requireCuso(
       : await findCusoForProject(where, db);
   if (!cuso) throw new CmoNotFoundError("Cuso is not hired yet");
   return cuso;
+}
+
+/**
+ * Memory revision source written by `resetForInPlaceRestart` so post-restart
+ * onboarding, strategy, and hire-time queries ignore pre-restart turns without
+ * colliding with a regular memory-only `admin_reset`.
+ */
+export const CMO_ADMIN_RESTART_MEMORY_SOURCE = "cmo_admin_restart";
+
+/**
+ * When an admin last restarted this Cuso in place, or `null` if never.
+ * Queries that read onboarding, strategy, or hire turns filter to
+ * `createdAt >= lastCmoAdminRestartAt` so pre-restart runs never mask a fresh
+ * restart.
+ */
+export async function lastCmoAdminRestartAt(
+  sokoBotId: string,
+  db: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<Date | null> {
+  if (typeof db.sokoBotMemoryRevision?.findFirst !== "function") return null;
+  const row = await db.sokoBotMemoryRevision.findFirst({
+    where: { sokoBotId, source: CMO_ADMIN_RESTART_MEMORY_SOURCE },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  return row?.createdAt ?? null;
 }
 
 /**

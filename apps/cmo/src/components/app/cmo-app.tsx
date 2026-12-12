@@ -208,6 +208,8 @@ export interface CmoAppActions
   ) => Promise<{ url: string | null; error: string | null }>;
   /** Archives this Cuso and opens the hiring form; a refusal comes back as text. */
   startOver: () => Promise<string | null>;
+  /** Platform admin in-place restart; a refusal comes back as text. */
+  adminRestart?: () => Promise<string | null>;
   /** Moves Cuso's routines to this time zone; a refusal comes back as text. */
   setTimeZone: (timeZone: string) => Promise<string | null>;
   /** Turns this member's asks by email on or off; a refusal comes back as text. */
@@ -1179,6 +1181,7 @@ export function CmoApp({
                       name={name}
                       email={email}
                       startOver={actions.startOver}
+                      adminRestart={actions.adminRestart}
                       mayHire={mayHire}
                       setTimeZone={actions.setTimeZone}
                       setEmailAsks={actions.setEmailAsks}

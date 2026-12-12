@@ -40,6 +40,7 @@ import {
   type Cuso,
   type CusoTarget,
   findCusoOverviewForMember,
+  lastCmoAdminRestartAt,
   listCmoChannels,
 } from "@/services/cmo-cuso.service";
 import {
@@ -561,6 +562,7 @@ export async function getCmoOverview(
       ? Promise.resolve(false)
       : limit(() => madeTestCopy(userId, cuso.projectId, prisma));
   const needBrandMedia = cuso.brandBrainConfirmedAt === null;
+  const restartAtRead = limit(() => lastCmoAdminRestartAt(cuso.sokoBotId));
   const [
     channels,
     adConnections,
@@ -672,10 +674,14 @@ export async function getCmoOverview(
       }));
     }),
     limit(() => listCmoDrafts(cuso.projectId)),
-    Promise.all([productionService, approvedCalendar]).then(
-      ([{ cmoHiredAt }, calendar]) =>
+    Promise.all([productionService, approvedCalendar, restartAtRead]).then(
+      ([{ cmoHiredAt }, calendar, restartAt]) =>
         limit(() =>
-          cmoHiredAt(cuso.sokoBotId, calendar?.version.approvedAt ?? null),
+          cmoHiredAt(
+            cuso.sokoBotId,
+            calendar?.version.approvedAt ?? null,
+            restartAt,
+          ),
         ),
     ),
     Promise.all([
@@ -716,13 +722,16 @@ export async function getCmoOverview(
     (async () => {
       // Learning and work can both expire the same stalled turn. Activity
       // reads the resulting turn state.
-      const learning = await limit(() => cmoLearningState(cuso));
+      const restartAt = await restartAtRead;
+      const learning = await limit(() => cmoLearningState(cuso, restartAt));
       const { approved } = await strategiesRead;
       const skipWork =
         cuso.brandBrainConfirmedAt !== null &&
         approved !== null &&
         bot.status !== "RUNNING";
-      const work = skipWork ? null : await limit(() => cmoWork(cuso));
+      const work = skipWork
+        ? null
+        : await limit(() => cmoWork(cuso, restartAt));
       return [learning, work, await limit(() => cmoActivity(cuso))] as const;
     })(),
     readOverviewBrand(cuso, project, brandBrain, needBrandMedia),
@@ -1398,6 +1407,7 @@ export async function getCmoOverviewShell(
     : project.testCopyOfProjectId === null
       ? Promise.resolve(false)
       : limit(() => madeTestCopy(userId, cuso.projectId, prisma));
+  const restartAtRead = limit(() => lastCmoAdminRestartAt(cuso.sokoBotId));
 
   const [
     heads,
@@ -1504,18 +1514,23 @@ export async function getCmoOverviewShell(
     ),
     subscribedRead,
     limit(() => listCmoDrafts(cuso.projectId)),
-    Promise.all([productionService, headsRead]).then(
-      ([{ cmoHiredAt }, { approved }]) =>
-        limit(() => cmoHiredAt(cuso.sokoBotId, approved?.approvedAt ?? null)),
+    Promise.all([productionService, headsRead, restartAtRead]).then(
+      ([{ cmoHiredAt }, { approved }, restartAt]) =>
+        limit(() =>
+          cmoHiredAt(cuso.sokoBotId, approved?.approvedAt ?? null, restartAt),
+        ),
     ),
     (async () => {
-      const learning = await limit(() => cmoLearningState(cuso));
+      const restartAt = await restartAtRead;
+      const learning = await limit(() => cmoLearningState(cuso, restartAt));
       const { approved } = await headsRead;
       const skipWork =
         cuso.brandBrainConfirmedAt !== null &&
         approved !== null &&
         bot.status !== "RUNNING";
-      const work = skipWork ? null : await limit(() => cmoWork(cuso));
+      const work = skipWork
+        ? null
+        : await limit(() => cmoWork(cuso, restartAt));
       return [learning, work, await limit(() => cmoActivity(cuso))] as const;
     })(),
     cmoBrandVisual(project, Promise.resolve([])),
