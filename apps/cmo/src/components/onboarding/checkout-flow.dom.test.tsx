@@ -132,6 +132,36 @@ it("shows Subscribe as the fourth step, before Launch, and starts Polar's checko
   expect(assign).toHaveBeenCalledWith("https://polar.sh/checkout/c_1");
 });
 
+it("lets the owner hold LinkedIn posts before connecting a profile", async () => {
+  const overview = paid({ viewerCanApprove: true });
+  const setChannelMode = vi.fn(async () => ({
+    overview: { ...overview, channelReviews: { linkedin: "always" as const } },
+    error: null,
+  }));
+  const connectChannel = vi.fn(async () => ({ url: null, error: null }));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        plans={cmoPlans}
+        actions={actionsFor(overview, { setChannelMode, connectChannel })}
+      />,
+    ),
+  );
+  const picker = container.querySelector<HTMLSelectElement>(
+    '[aria-label="Posting on LinkedIn"]',
+  )!;
+  expect(picker.value).toBe("auto");
+  await act(async () => {
+    picker.value = "review";
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(setChannelMode).toHaveBeenCalledWith("linkedin", "review");
+  expect(picker.value).toBe("review");
+  expect(connectChannel).not.toHaveBeenCalled();
+});
+
 it("goes on to Launch once the payment is confirmed", async () => {
   const overview = unpaid();
   let polled: CmoOverview = overview;
@@ -158,7 +188,7 @@ it("goes on to Launch once the payment is confirmed", async () => {
   await act(async () => vi.advanceTimersByTimeAsync(2_500));
   expect(assign).not.toHaveBeenCalled();
   expect(currentStep()).toContain("Launch");
-  expect(text()).toContain("Connect the channels you want active.");
+  expect(text()).toContain("Choose how I post before you connect.");
 });
 
 it("opens the chat when the payment lands for a Cuso with an account already connected", async () => {

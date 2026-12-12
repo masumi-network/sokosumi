@@ -7433,7 +7433,7 @@ export const updateCmoCalendarEntryTextForProject = <ThrowOnError extends boolea
 });
 
 /**
- * Sets how an unconnected social channel is handled in the approved month: `manual` generates copy and visuals as drafts without OAuth, `dismissed` hides its placeholder cards, and `parked` returns to default connected-only placeholders.
+ * Owners and admins can require review of strategy posts on a network always or for the next seven days, or auto-publish future posts. Waiting posts still need approval. Also sets how an unconnected social channel is handled in the approved month: `manual` generates copy and visuals as drafts without OAuth, `dismissed` hides its placeholder cards, and `parked` returns to default connected-only placeholders.
  */
 export const setCmoChannelProductionModeForProject = <ThrowOnError extends boolean = false>(options: Options<SetCmoChannelProductionModeForProjectData, ThrowOnError>): RequestResult<SetCmoChannelProductionModeForProjectResponses, SetCmoChannelProductionModeForProjectErrors, ThrowOnError> => (options.client ?? client).post<SetCmoChannelProductionModeForProjectResponses, SetCmoChannelProductionModeForProjectErrors, ThrowOnError>({
     responseTransformer: setCmoChannelProductionModeForProjectResponseTransformer,

@@ -50,6 +50,7 @@ import {
   SearchAdControl,
   WeeklySearch,
 } from "../ads";
+import type { SetChannelMode } from "../channel-review";
 import { ChunkBoundary } from "../chunk-boundary";
 import { CusoFace } from "../cuso";
 import { HowIGotHere, Working } from "../cuso-trace";
@@ -178,10 +179,7 @@ export interface CmoAppActions
   pauseEntry: (id: string) => Promise<CmoOverview>;
   retryFirstComment?: (id: string, revision: number) => Promise<DraftResult>;
   /** Sets how an unconnected social channel produces posts: manual, dismissed, or parked. */
-  setChannelMode?: (
-    channel: string,
-    mode: "manual" | "dismissed" | "parked",
-  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
+  setChannelMode?: SetChannelMode;
   /** Approve, decline or rewrite a post Cuso made outside the month. */
   approveDraft: (
     postId: string,
@@ -930,6 +928,7 @@ export function CmoApp({
                         pendingOnly
                       />
                       <TodayPage
+                        approve={draftActions.approve}
                         onRetryComment={onRetryComment}
                         overview={overview}
                         firstName={name.trim().split(/\s+/)[0] ?? ""}
@@ -1174,6 +1173,7 @@ export function CmoApp({
                     />
                   ) : (
                     <SettingsPage
+                      setChannelMode={actions.setChannelMode}
                       overview={overview}
                       compose={compose}
                       name={name}
@@ -1351,6 +1351,7 @@ function ThreadEntry({
     case "production":
       card = (
         <ProductionCard
+          canApprove={overview.viewerCanApprove}
           production={overview.production}
           connect={() => actions.open("channels")}
           month={monthMade(overview)}
@@ -1419,6 +1420,7 @@ function ApproveDraft({ approve }: { approve: () => Promise<void> }) {
  * Core, and the owner sees how far the month is and where to read it.
  */
 function ProductionCard({
+  canApprove,
   production,
   connect,
   month,
@@ -1427,6 +1429,7 @@ function ProductionCard({
   openCalendar,
   openSettings,
 }: {
+  canApprove: boolean;
   production: CmoOverview["production"];
   /** The month's posts and how many are made, as Today and the Calendar say. */
   month: { ready: number; total: number };
@@ -1480,6 +1483,7 @@ function ProductionCard({
       </p>
       {publishing ? (
         <PublishingStatus
+          canApprove={canApprove}
           status={publishing}
           openDraft={openCalendar}
           connect={connect}

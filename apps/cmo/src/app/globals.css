@@ -5319,6 +5319,32 @@ button.cal-card.cal-placeholder:hover {
   gap: 28px;
 }
 
+.tomorrow-row,
+.tomorrow-meta,
+.tomorrow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tomorrow-row .grow {
+  flex: 1 1 14rem;
+  overflow-wrap: anywhere;
+}
+
+.tomorrow-row img,
+.tomorrow-row video {
+  width: 3rem;
+  height: 3rem;
+  object-fit: cover;
+  border-radius: var(--radius);
+}
+
+.tomorrow-actions {
+  margin-inline-start: auto;
+}
+
 .today-month {
   display: grid;
   gap: 12px;

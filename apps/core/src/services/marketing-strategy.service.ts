@@ -2282,6 +2282,7 @@ export async function listMarketingStrategyPosts(
       provider: true,
       text: true,
       firstComment: true,
+      socialConnectionId: true,
       firstCommentStatus: true,
       publishedUrl: true,
       media: true,
@@ -2329,6 +2330,17 @@ export async function listMarketingStrategyPosts(
         ...planning,
         id: post.id,
         socialPostId: post.id,
+        ...(post.scheduledAt &&
+        post.socialConnectionId &&
+        (post.status === "NEEDS_APPROVAL" || post.status === "SCHEDULED")
+          ? {
+              delivery: {
+                status: post.status,
+                scheduledAt: post.scheduledAt.toISOString(),
+                connectionId: post.socialConnectionId,
+              },
+            }
+          : {}),
         ...(videoOf ? { videoOf } : {}),
         channel: post.provider,
         title,

@@ -15,6 +15,7 @@ import {
   type CmoAdsFinalized,
   type CmoBrandMedia,
   type CmoCalendar,
+  type CmoChannelModeRequest,
   type CmoComments,
   type CmoCompetitors,
   type CmoCusoList,
@@ -541,7 +542,7 @@ export async function pauseEntry(
 export async function setChannelMode(
   projectId: string,
   channel: string,
-  mode: "manual" | "dismissed" | "parked",
+  mode: CmoChannelModeRequest["mode"],
 ): Promise<{ overview: CmoOverview | null; error: string | null }> {
   const core = await requireCore();
   const { data, error } = await setCmoChannelProductionModeForProject({

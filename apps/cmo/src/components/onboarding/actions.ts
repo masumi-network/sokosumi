@@ -7,6 +7,7 @@ import type {
 import type { BrandSectionKey } from "../../lib/brand-sections";
 import type { CusoMessage } from "../../lib/chat-messages";
 import type { AdActions } from "../ads";
+import type { SetChannelMode } from "../channel-review";
 import type { WatchActions } from "../competitor-watch";
 import type { StartTopUp } from "../top-up";
 import type { Answer } from "./questions";
@@ -76,6 +77,7 @@ export interface OnboardingPlanActions {
 
 /** Connect accounts and leave hiring for the app. */
 export interface OnboardingConnectActions {
+  setChannelMode?: SetChannelMode;
   /** Records that the founder launched, so the checkout or the chat opens next. */
   finishAccounts: () => Promise<never>;
   connectChannel: (

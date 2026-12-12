@@ -17616,6 +17616,11 @@ export type CmoPlan = {
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         mediaRegenVersion?: number;
         mediaRegenNote?: string;
+        delivery?: {
+            status: 'SCHEDULED' | 'NEEDS_APPROVAL';
+            scheduledAt: Date;
+            connectionId: string;
+        };
         /**
          * Delivery of the first comment on a live post. Only a confirmed failure can be retried.
          */
@@ -18000,6 +18005,12 @@ export type CmoOverview = {
         broll?: boolean;
         defaultPresenter?: string | null;
         defaultVoice?: string | null;
+    };
+    /**
+     * Per network, review every strategy post or posts scheduled before this instant. Absent means auto-publish.
+     */
+    channelReviews?: {
+        [key: string]: 'always' | Date;
     };
     /**
      * Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.
@@ -19226,9 +19237,9 @@ export type CmoPieceText = {
 
 export type CmoChannelModeRequest = {
     /**
-     * manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders.
+     * manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders. Owners and admins can require review always (review), for posts due within seven days (review-week), or auto-publish new posts (auto).
      */
-    mode: 'manual' | 'dismissed' | 'parked';
+    mode: 'manual' | 'dismissed' | 'parked' | 'review' | 'review-week' | 'auto';
 };
 
 export type CmoOverviewShell = {
@@ -19266,6 +19277,12 @@ export type CmoOverviewShell = {
         broll?: boolean;
         defaultPresenter?: string | null;
         defaultVoice?: string | null;
+    };
+    /**
+     * Per network, review every strategy post or posts scheduled before this instant. Absent means auto-publish.
+     */
+    channelReviews?: {
+        [key: string]: 'always' | Date;
     };
     /**
      * Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.

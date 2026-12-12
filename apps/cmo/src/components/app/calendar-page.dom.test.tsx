@@ -75,9 +75,13 @@ async function render(actions: DraftActions, onConnect = vi.fn()) {
   return onConnect;
 }
 
-it.each(["running", "ready"] as const)(
-  "shows approvals alongside publishing and keeps progress while making posts (%s)",
-  async (state) => {
+it.each([
+  ["running", true],
+  ["ready", true],
+  ["ready", false],
+] as const)(
+  "shows approvals and progress for %s production (can approve %s)",
+  async (state, viewerCanApprove) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-10T12:00:00Z"));
     onTestFinished(() => {
@@ -100,7 +104,7 @@ it.each(["running", "ready"] as const)(
     await act(async () =>
       root.render(
         <CalendarPage
-          overview={{ ...overview, production }}
+          overview={{ ...overview, production, viewerCanApprove }}
           drafts={drafts()}
           onAsk={async () => {}}
           onConnect={vi.fn()}
@@ -109,7 +113,11 @@ it.each(["running", "ready"] as const)(
     );
     const header = container.querySelector(".cal-head")!;
     expect(header.textContent).toContain("2 to approve");
-    expect(header.textContent).toContain("You decide whether to publish.");
+    expect(header.textContent).toContain(
+      viewerCanApprove
+        ? "You decide whether to publish."
+        : "An owner or admin decides whether to publish.",
+    );
     if (state === "running")
       expect(header.textContent).toMatch(/\d+ ready · \d+ being made/);
     else expect(header.textContent).not.toMatch(/\d+ ready/);

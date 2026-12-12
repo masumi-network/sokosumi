@@ -11,7 +11,7 @@ import type {
   LoadCommentsResult,
 } from "../../app/cmo-actions";
 import { AGENT_NAME } from "../../lib/agent";
-import { channelLabel, formatDay } from "../../lib/calendar";
+import { channelLabel, formatDay, wholeWords } from "../../lib/calendar";
 import { channelTone, formatName } from "../../lib/channels";
 import {
   type ParkedChannelSummary,
@@ -37,6 +37,7 @@ import {
   type NeedsYou,
   todayAttention,
   todayLine,
+  tomorrowPosts,
   weekOf,
 } from "../../lib/today";
 import type { View } from "../../lib/views";
@@ -44,6 +45,7 @@ import { ChannelIcon } from "../channel-icon";
 import { LocalStamp } from "../local-day";
 import { MonthStatusLine } from "../month-progress-status";
 import { DailyAutopilotCard } from "./daily-autopilot-card";
+import type { DraftActions } from "./draft-post";
 import { FirstCommentAlert, type RetryComment } from "./first-comment-alert";
 import { PublishingStatus } from "./publishing-status";
 import { viewIntent } from "./view-chunks";
@@ -59,6 +61,7 @@ const entrySheet = lazyChunk(
 );
 
 interface TodayPageProps {
+  approve?: DraftActions["approve"];
   overview: CmoOverview;
   firstName: string;
   onRetryComment?: RetryComment;
@@ -85,6 +88,7 @@ interface TodayPageProps {
  * need the owner, parked channels, and recent comments.
  */
 export function TodayPage({
+  approve,
   overview,
   firstName,
   onRetryComment,
@@ -152,6 +156,13 @@ export function TodayPage({
         />
       ))}
 
+      <TomorrowPreview
+        overview={overview}
+        posts={tomorrowPosts(overview, now, entries)}
+        openEntry={openEntry}
+        approve={approve}
+      />
+
       {publishing || month !== null || entries.length > 0 ? (
         <section className="card today-month" aria-labelledby="today-month">
           <div className="today-section-head">
@@ -175,6 +186,7 @@ export function TodayPage({
           {publishing ? (
             <>
               <PublishingStatus
+                canApprove={overview.viewerCanApprove}
                 status={publishing}
                 connect={() => open("channels")}
                 openDraft={setSheetId}
@@ -270,6 +282,112 @@ export function TodayPage({
         ) : null}
       </AnimatePresence>
     </div>
+  );
+}
+
+function TomorrowPreview({
+  overview,
+  posts,
+  openEntry,
+  approve,
+}: Pick<TodayPageProps, "overview" | "openEntry" | "approve"> & {
+  posts: ReturnType<typeof tomorrowPosts>;
+}) {
+  const [saving, setSaving] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (!posts.length) return null;
+  return (
+    <section className="card today-month" aria-labelledby="tomorrow-title">
+      <div className="today-section-head setting-row">
+        <h2 id="tomorrow-title">Going live tomorrow</h2>
+        <span className="note muted">{overview.timeZone}</span>
+      </div>
+      <ul className="list">
+        {posts.map(({ entry, at, waiting, postId }) => {
+          const media = overview.media.find(
+            (item) => item.entryId === entry.id,
+          );
+          const revision = overview.postRevisions[postId];
+          return (
+            <li className="li tomorrow-row" key={postId}>
+              {media?.kind === "video" ? (
+                <video
+                  muted
+                  playsInline
+                  preload="metadata"
+                  src={media.url + "#t=0.1"}
+                />
+              ) : media ? (
+                <img
+                  alt=""
+                  src={media.slides?.[0] ?? media.url}
+                  loading="lazy"
+                />
+              ) : null}
+              <div className="grow">
+                <div className="tomorrow-meta">
+                  <ChannelIcon channel={entry.channel} size={16} />
+                  <b>{channelLabel(entry.channel)}</b>
+                  <time dateTime={at.toISOString()}>
+                    {at.toLocaleTimeString("en-US", {
+                      timeZone: overview.timeZone,
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </time>
+                  <span className="note">
+                    {waiting ? "Needs approval" : "Scheduled"}
+                  </span>
+                </div>
+                <p>
+                  {wholeWords(
+                    entry.draft?.trim().split("\n")[0] || entry.title,
+                    100,
+                  )}
+                </p>
+              </div>
+              <div className="tomorrow-actions">
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  onClick={() => openEntry(entry.id)}
+                >
+                  Open
+                </button>
+                {waiting &&
+                approve &&
+                revision !== undefined &&
+                overview.viewerCanApprove ? (
+                  <button
+                    type="button"
+                    className="button button-small"
+                    disabled={saving !== null}
+                    onClick={async () => {
+                      setError(null);
+                      setSaving(postId);
+                      try {
+                        setError(await approve(postId, revision));
+                      } catch {
+                        setError("Could not approve this post. Try again.");
+                      } finally {
+                        setSaving(null);
+                      }
+                    }}
+                  >
+                    {saving === postId ? "Approving…" : "Approve"}
+                  </button>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {error ? (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
   );
 }
 

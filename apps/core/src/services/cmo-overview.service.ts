@@ -12,6 +12,7 @@ import { getWebAppBaseUrl } from "@/config/env";
 import { socialProviderWorkspace } from "@/config/social-providers";
 import { cmoReportForOwner } from "@/helpers/cmo-report-card";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
+import { channelReviews } from "@/lib/cmo-channel-reviews";
 import { buildCreditsPayload } from "@/lib/credits/funding";
 import {
   createNetworkScope,
@@ -92,7 +93,7 @@ import {
   type MarketingStrategyFilePiece,
   type MarketingStrategyVersion,
   parseMarketingPlan,
-  planTimeZone,
+  planTimeZones,
   readOverviewMarketingStrategies,
   withMarketingFiles,
   withSocialPostCalendar,
@@ -170,6 +171,7 @@ export interface CmoOverview {
   presenterSet: boolean;
   /** Owner preferences for talking and short videos (music, B-roll, defaults). */
   videoSettings: CmoVideoSettings;
+  channelReviews?: Record<string, string>;
   /** Cuso's newest version move, while this member has not closed its dialog. */
   upgrade: CmoUpgrade | null;
   /** What Cuso does when, for Settings. */
@@ -480,10 +482,10 @@ export async function getCmoOverview(
     if (strategies.approved !== null) return false;
     return limit(() => isCmoFreeHiring(mainnetScope, cuso.projectId));
   });
-  const timeZone =
-    typeof prisma.sokoBotSchedule?.findMany === "function"
-      ? limit(() => planTimeZone(cuso.projectId), "high")
-      : Promise.resolve("UTC");
+  const timeZone = limit(
+    () => overviewTimeZone(cuso.projectId, bot.ingestTimezone),
+    "high",
+  );
   // Read revision tokens strictly before payload queries so a concurrent write
   // can never pair stale payload data with a newer revision token.
   const calendarRevisionRead = Promise.all([
@@ -787,9 +789,10 @@ export async function getCmoOverview(
       project.presenterFileId && project.presenterConsentAt,
     ),
     videoSettings,
+    channelReviews: channelReviews(project.cmoChannelReviews),
     upgrade,
     routines,
-    timeZone: bot.ingestTimezone,
+    timeZone: await timeZone,
     emailAsks: await emailAsksRead,
     organizationSlug,
     projectName: project.name,
@@ -1358,10 +1361,10 @@ export async function getCmoOverviewShell(
     "high",
   );
   const channelsRead = limit(() => listCmoChannels(cuso.projectId), "high");
-  const timeZone =
-    typeof prisma.sokoBotSchedule?.findMany === "function"
-      ? limit(() => planTimeZone(cuso.projectId), "high")
-      : Promise.resolve("UTC");
+  const timeZone = limit(
+    () => overviewTimeZone(cuso.projectId, bot.ingestTimezone),
+    "high",
+  );
   const schedulesRead = limit(
     () =>
       mainnetSchedules().sokoBotSchedule.findMany({
@@ -1564,9 +1567,10 @@ export async function getCmoOverviewShell(
       project.presenterFileId && project.presenterConsentAt,
     ),
     videoSettings,
+    channelReviews: channelReviews(project.cmoChannelReviews),
     upgrade,
     routines,
-    timeZone: bot.ingestTimezone,
+    timeZone: await timeZone,
     emailAsks: await emailAsksRead,
     organizationSlug,
     projectName: project.name,
@@ -1662,10 +1666,10 @@ export async function getCmoCalendar(
     if (strategies.approved !== null) return false;
     return limit(() => isCmoFreeHiring(mainnetScope, cuso.projectId));
   });
-  const timeZone =
-    typeof prisma.sokoBotSchedule?.findMany === "function"
-      ? limit(() => planTimeZone(cuso.projectId), "high")
-      : Promise.resolve("UTC");
+  const timeZone = limit(
+    () => overviewTimeZone(cuso.projectId, bot.ingestTimezone),
+    "high",
+  );
   // Read calendarRevision before posts/files/jobs/turns so a concurrent write
   // never pairs stale calendar data with a newer token.
   const calendarRevisionRead = Promise.all([
@@ -1929,4 +1933,13 @@ export async function getCmoBrandMedia(
     return null;
   });
   return { brandMedia };
+}
+
+/** A Project's rhythms set its calendar clock. Before the first rhythm, use the hiring zone. */
+async function overviewTimeZone(
+  projectId: string,
+  fallback: string,
+): Promise<string> {
+  if (typeof prisma.sokoBotSchedule?.findMany !== "function") return fallback;
+  return (await planTimeZones([projectId])).get(projectId) ?? fallback;
 }
