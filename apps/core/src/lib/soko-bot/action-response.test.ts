@@ -485,6 +485,46 @@ describe("action lines the owner reads", () => {
     expect(result.unfulfilledActions).toHaveLength(4);
   });
 
+  it.each([
+    ["generate_image", "FAILED", "REJECTED", "Image generation did not start."],
+    [
+      "generate_video",
+      "COMPLETED",
+      "REJECTED",
+      "Video generation did not start.",
+    ],
+    [
+      "generate_talking_video",
+      "FAILED",
+      "REJECTED",
+      "Talking video generation did not start.",
+    ],
+    [
+      "generate_talking_video",
+      "COMPLETED",
+      "UNKNOWN",
+      "I couldn't confirm whether talking video generation started. Check before trying again.",
+    ],
+  ] as const)(
+    "reports %s %s %s without a success label",
+    async (capability, status, disposition, message) => {
+      db.sokoBotTurn.findUnique.mockResolvedValue({ source: "CHAT" });
+      db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+        receipt({
+          capability,
+          status,
+          disposition,
+          verification: "NONE",
+          committedAt: null,
+          targetId: null,
+        }),
+      ]);
+      const result = await buildActionResponse(prisma, "turn-current", "");
+      expect(result.answerText).toBe(message);
+      expect(result.appliedReceiptIds).toEqual([]);
+    },
+  );
+
   it("drops a talking video refused for its price once a shorter one starts", async () => {
     const video = (presenter: string) => [
       receipt({
@@ -526,7 +566,9 @@ describe("action lines the owner reads", () => {
     // Another presenter is another video: the refused one still counts.
     db.sokoBotToolCall.findMany.mockResolvedValueOnce(video("jonas"));
     const other = await buildActionResponse(prisma, "turn-current", "");
-    expect(other.answerText).toContain("Not done, nothing was sent or changed");
+    expect(other.answerText).toContain(
+      "Talking video generation did not start.",
+    );
   });
 
   it("links a scheduled social post to where the owner finds it", async () => {

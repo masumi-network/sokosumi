@@ -4188,6 +4188,20 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
     const compacted = compactSystemSitePageLines(verboseSitePages, 6_000);
     // Every page keeps its path, summary, and (shot ...) ID; later pages strip Facts: ...
     expect(compacted).toHaveLength(40);
+    expect(
+      compacted.map((line) => `- ${line}`).join("\n\n").length,
+    ).toBeLessThanOrEqual(6000);
+    const longSummaries = compactSystemSitePageLines(
+      Array.from(
+        { length: 40 },
+        (_, id) => `/page-${id}: ${"x".repeat(160)} (shot photo-${id})`,
+      ),
+    );
+    expect(longSummaries).toHaveLength(40);
+    expect(longSummaries[39]).toContain("(shot photo-39)");
+    expect(
+      longSummaries.map((line) => `- ${line}`).join("\n\n").length,
+    ).toBeLessThanOrEqual(6000);
     expect(compacted[0]).toContain("Facts:");
     expect(compacted[0]).toContain("(shot shot-file-0)");
     expect(compacted[39]).toContain("/page-39: Summary for page 39.");

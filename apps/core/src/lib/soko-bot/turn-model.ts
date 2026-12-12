@@ -19,6 +19,7 @@ export type TurnModelReason =
   | "strategy"
   | "background_run"
   | "orchestration"
+  | "creative_or_multi_step"
   | "complex"
   | "complex_thread"
   | "owner_chat"
@@ -58,6 +59,7 @@ export function isCmoMonthReviewRewriteTurn(clientTurnId: string): boolean {
 
 const STRONG_REASONS: ReadonlySet<string> = new Set<TurnModelReason>([
   "orchestration",
+  "creative_or_multi_step",
   "complex",
   "complex_thread",
 ]);
@@ -66,6 +68,7 @@ const STRONG_REASONS: ReadonlySet<string> = new Set<TurnModelReason>([
  * Jev's COMPLEX share at or above which a chat turn goes up. Calibrated on
  * 120 hand-labelled production chat turns (2026-11-21): with the rules
  * below, 73% of complex turns go up, and 2 of 43 simple ones.
+ * Those figures predate the winning-label and creative work signals.
  */
 export const MIN_COMPLEX_PROBABILITY = 0.5;
 /** A follow-up this soon after a strong turn may be the same conversation. */
@@ -119,6 +122,7 @@ export interface TurnModelInput {
    * never built-in dreaming, stand-up, briefing, or CMO system rhythms).
    */
   ownerSchedule?: boolean;
+  creativeOrMultiStepProbability?: number;
   classification: Pick<TurnClassification, "route" | "complexity" | "signals">;
   /** The bot's last foreground chat turn for the same person, if any. */
   previous: { modelReason: string | null; createdAt: Date } | null;
@@ -129,6 +133,8 @@ export interface TurnModelInput {
  * Picks the turn's model once, at its start: every step of a turn runs on
  * it, so the prompt cache holds. Routines (dreaming, stand-ups, mail deltas,
  * CMO production and its review) stay on the version's model.
+ * Versions can opt into a wake model for production and a strong review
+ * writer. Strong owner chat exempts only confident standalone simple reads.
  */
 export function chooseTurnModel(input: TurnModelInput): {
   model: string;
@@ -150,7 +156,7 @@ function isWatchTurnId(clientTurnId: string): boolean {
   );
 }
 
-function isComplexScheduleClassification(
+function isComplexClassification(
   classification: Pick<TurnClassification, "complexity">,
 ): boolean {
   const complexity = classification.complexity;
@@ -166,6 +172,8 @@ function selectTurnModel(
 ): { model: string; reason: TurnModelReason } | null {
   const strong = input.version.strongModel;
   const wakeTarget = input.version.wakeModel ?? strong;
+  const creativeOrMultiStep =
+    (input.creativeOrMultiStepProbability ?? 0) >= 0.5;
   // cmo-v25: Core's step writes on the strong model; the turn only calls it.
   if (cmoStrategyStepTurn(input.clientTurnId)) return null;
   // Every strategy turn: a plan, a patch, a Brand Brain fix or a finish round
@@ -216,9 +224,12 @@ function selectTurnModel(
       }
     }
     if (input.ownerSchedule === true && !input.background) {
+      if (strong && creativeOrMultiStep) {
+        return { model: strong, reason: "creative_or_multi_step" };
+      }
       if (
         wakeTarget &&
-        (!selective || isComplexScheduleClassification(input.classification))
+        (!selective || isComplexClassification(input.classification))
       ) {
         return { model: wakeTarget, reason: "owner_schedule" };
       }
@@ -238,8 +249,11 @@ function selectTurnModel(
   if (route === "HIRE_AGENT" || route === "MIXED") {
     return { model: strong, reason: "orchestration" };
   }
-  if ((complexity?.probabilities.COMPLEX ?? 0) >= MIN_COMPLEX_PROBABILITY) {
+  if (isComplexClassification(input.classification)) {
     return { model: strong, reason: "complex" };
+  }
+  if (input.ownerChat && !input.background && creativeOrMultiStep) {
+    return { model: strong, reason: "creative_or_multi_step" };
   }
   // Stay up while the conversation is complex; drop back on a message Jev
   // reads as simple or as a new subject.
@@ -261,6 +275,15 @@ function selectTurnModel(
     input.ownerChat === true &&
     !input.background
   ) {
+    if (
+      route === "DIRECT_RESPONSE" &&
+      complexity?.label === "SIMPLE" &&
+      (complexity.probabilities.SIMPLE ?? 0) >= 0.9 &&
+      (input.creativeOrMultiStepProbability ?? 1) <= 0.1 &&
+      (input.classification.signals?.refersToEarlier ?? 1) <= 0.1
+    ) {
+      return null;
+    }
     return { model: strong, reason: "owner_chat" };
   }
   return null;

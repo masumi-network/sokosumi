@@ -3613,6 +3613,10 @@ export class SokoBotControlPlane {
             }),
         );
         scheduleProbeFailed = complexityProbe.failed;
+        if (!scheduleProbeFailed) {
+          classification.creativeOrMultiStepProbability =
+            complexityProbe.creativeOrMultiStepProbability;
+        }
         if (
           !complexityProbe.failed &&
           complexityProbe.classification.complexity
@@ -4076,6 +4080,8 @@ export class SokoBotControlPlane {
           ownerFollowUp,
           ownerWakeEligibleFollowUp,
           ownerSchedule,
+          creativeOrMultiStepProbability:
+            classification.creativeOrMultiStepProbability,
           classification: classification.classification,
           previous: previousTurn,
           now: reservedAt,

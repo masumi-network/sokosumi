@@ -208,6 +208,41 @@ describe("cmo-post-humanizer", () => {
     expect(result.pieces[3]?.draft).toBe("Original urlinject.");
   });
 
+  it.each([
+    "https://example.com/different",
+    "example.com/different",
+    "[other](https://example.org/page)",
+  ])(
+    "rejects substituted or injected links in drafts and scripts: %s",
+    async (link) => {
+      const original = piece({
+        draft: "More at https://example.com/story",
+        script: "Read the full story in the notes.",
+      });
+      const result = await humanizeCmoWrittenPieces({
+        pieces: [original],
+        contexts: [ctx()],
+        businessName: "Example",
+        request: dummyRequest,
+        deadline: Date.now() + 60_000,
+        generate: vi.fn().mockResolvedValue({
+          output: {
+            posts: [
+              {
+                id: original.id,
+                selfAudit: "Edited",
+                draft: `More at ${link}`,
+                script: `Read ${link}`,
+              },
+            ],
+          },
+        }) as never,
+      });
+      expect(result.skipped).toBe(false);
+      expect(result.pieces).toEqual([original]);
+    },
+  );
+
   it("validates talking video script bounds and fails open when the LLM call throws", async () => {
     const boundsGenerate = vi.fn().mockResolvedValue({
       output: {

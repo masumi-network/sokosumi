@@ -222,6 +222,19 @@ describe("citableSources", () => {
 });
 
 describe("extractPageLinks and fetchWebPage structured links", () => {
+  it("treats only direct approved children of the supplied host as first party", () => {
+    const links = extractPageLinks(
+      `<a href="https://docs.other.github.io/">Other tenant</a>
+       <a href="https://docs.github.io/">Sibling tenant</a>
+       <a href="https://docs.acme.github.io/">Docs</a>
+       <a href="https://acme.github.io//other.example/pricing">Path</a>`,
+      "https://acme.github.io/",
+    );
+    expect(links.map(({ url }) => url)).toEqual([
+      "https://docs.acme.github.io/",
+    ]);
+  });
+
   it("extracts internal and first-party subdomain links with placement and skips junk", () => {
     const html = `<html><body>
       <header>
@@ -272,8 +285,14 @@ describe("extractPageLinks and fetchWebPage structured links", () => {
   it("returns structured links alongside profiles and text from fetchWebPage", async () => {
     const html = `<html><body>
       <nav>
+        <a href="/de">Deutsch</a>
+        <a href="/ja/">Japanese</a>
+        <a href="/es?ref=nav">Español</a>
+        <a href="/pt-BR/">Brasil</a>
+        <a href="/agents-privacy">Privacy</a>
         <a href="/products/api">API</a>
         <a href="https://developers.acme.io/guides">Developer Guides</a>
+        <a href="/de/services">Leistungen</a>
       </nav>
       <main><p>Build faster with Acme.</p></main>
       <footer><a href="https://x.com/acme">X</a></footer>
@@ -292,6 +311,11 @@ describe("extractPageLinks and fetchWebPage structured links", () => {
     expect(result.profiles).toEqual(["https://x.com/acme"]);
     expect(result.links).toEqual([
       { url: "https://acme.io/products/api", text: "API", placement: "nav" },
+      {
+        url: "https://acme.io/de/services",
+        text: "Leistungen",
+        placement: "nav",
+      },
       {
         url: "https://developers.acme.io/guides",
         text: "Developer Guides",

@@ -645,26 +645,34 @@ const MAX_SYSTEM_INDUSTRY_ITEMS = 30;
 const SITE_PAGE_FACTS_SEGMENT_RE = /\s+Facts:\s.*?(?=\s+\(shot\s+[^)]+\)$|$)/;
 
 /**
- * Keeps every site page's `path: summary (shot fileId)` in the writer system
- * prompt so visualFileIds and site_tour shorts never lose shot IDs, and strips
- * only `Facts: ...` from later pages once cumulative size exceeds `maxChars`.
+ * Reserves paths and screenshot IDs in page order until the next label would
+ * exceed `maxChars`. Uses the remaining space for summaries first, then facts,
+ * keeping each addition whole and counting list markers and separators.
  */
 export function compactSystemSitePageLines(
   lines: readonly string[],
   maxChars = MAX_SYSTEM_SITE_PAGES_CHARS,
 ): string[] {
+  const summaries = lines.map((line) =>
+    line.replace(SITE_PAGE_FACTS_SEGMENT_RE, ""),
+  );
   const result: string[] = [];
-  let used = 0;
-  for (const line of lines) {
-    const cost = line.length + (result.length > 0 ? 3 : 2);
-    if (used + cost <= maxChars) {
-      result.push(line);
-      used += cost;
-      continue;
+  let remaining = maxChars;
+  // Reserve paths and screenshot IDs before spending the budget on summaries or facts.
+  for (const summary of summaries) {
+    const label = summary.replace(/: .*?(?= \(shot [^)]+\)$|$)/s, "");
+    const cost = label.length + (result.length ? 4 : 2);
+    if (cost > remaining) break;
+    result.push(label);
+    remaining -= cost;
+  }
+  for (const candidates of [summaries, lines]) {
+    for (let index = 0; index < result.length; index++) {
+      const extra = candidates[index]!.length - result[index]!.length;
+      if (extra > remaining) continue;
+      result[index] = candidates[index]!;
+      remaining -= extra;
     }
-    const compact = line.replace(SITE_PAGE_FACTS_SEGMENT_RE, "");
-    result.push(compact);
-    used += compact.length + (result.length > 1 ? 3 : 2);
   }
   return result;
 }
@@ -1742,7 +1750,7 @@ export async function writeCmoMonthPieces(
                 Date.now(),
                 chunkTimeoutMs,
               ),
-              industry: industry?.items ?? [],
+              industry: selectedIndustryItems,
               ...(reasoningEffort === "medium" ? { reasoningEffort } : {}),
             })
               .then(async ({ claims, call }) => {

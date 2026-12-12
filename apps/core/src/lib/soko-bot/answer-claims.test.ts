@@ -32,6 +32,37 @@ describe("claimsAction", () => {
     },
   );
 
+  it("keeps the owner's writing request separate from receipts in whole and sentence checks", async () => {
+    const request = "can u turn this into a more linkedin style post pls";
+    const copy =
+      "I gave GPT 6.3 access to Fal, Google AI Studio, and ElevenLabs to make a CMO.XYZ ad.";
+    evaluateMock
+      .mockResolvedValueOnce({
+        answers: { claimsAction: { probability: 0.01 } },
+      })
+      .mockResolvedValueOnce({
+        answers: { s0: { probability: 0.01 }, s1: { probability: 0.95 } },
+      });
+    expect(await claimsAction(copy, [], undefined, request)).toBe(false);
+    expect(
+      await claimsActionBySentence(
+        [copy, "I published it."],
+        [],
+        undefined,
+        request,
+      ),
+    ).toEqual([false, true]);
+    for (const [call] of evaluateMock.mock.calls) {
+      expect(call.state).toMatchObject({
+        ownerRequest: request,
+        confirmedChanges: [],
+      });
+      for (const question of Object.values(call.questions))
+        expect(question).toMatchObject({
+          instructions: expect.stringContaining("Inline drafts"),
+        });
+    }
+  });
   it("gives Jev the changes the turn's receipts confirm", async () => {
     evaluateMock.mockResolvedValue({
       answers: { claimsAction: { probability: 0.1 } },

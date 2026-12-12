@@ -81,6 +81,12 @@ describe("cmoIndustryDue", () => {
     items: Array.from({ length: items }, () => ({}) as never),
   });
 
+  it("refreshes invalid and future-dated snapshots", () => {
+    const now = new Date("2026-11-23T10:00:00Z");
+    expect(cmoIndustryDue(research("not-a-date"), now)).toBe(true);
+    expect(cmoIndustryDue(research("2027-03-01T00:00:00Z"), now)).toBe(true);
+  });
+
   it("researches a Cuso that has none, and again from the 25th", () => {
     expect(cmoIndustryDue(null, new Date("2026-11-23T10:00:00Z"))).toBe(true);
     const nov23 = research("2026-11-23T10:00:00Z");
@@ -193,6 +199,19 @@ describe("the research as Cuso reads it", () => {
     expect(cmoIndustryNote(research)).toContain(
       "- i1 (2026-11-10): Cardano fees fell. [News](https://news.example/a)",
     );
+  });
+
+  it("never restores topic references when no cited item was selected", () => {
+    const ctx = cmoIndustryContext({
+      ...research,
+      items: Array.from({ length: 25 }, (_, i) => ({
+        ...research.items[0]!,
+        id: "i" + (i + 1),
+      })),
+      topics: [{ name: "Fees", why: "Examples", itemIds: ["i25"] }],
+    });
+    expect(ctx.items).toHaveLength(24);
+    expect(ctx.topics).toEqual([]);
   });
 
   it("is read by cmo-v21 only", () => {
@@ -611,6 +630,21 @@ describe("localized deep multi-angle industry pool", () => {
       usage: { inputTokens: 100, outputTokens: 100 },
       providerMetadata: {},
     };
+
+    mocks.generateText.mockResolvedValueOnce(planOutput);
+    for (const _bucket of CMO_INDUSTRY_BUCKETS)
+      mocks.searchExa.mockRejectedValueOnce(new Error("offline"));
+    await expect(
+      researchCmoIndustry({
+        sokoBotId: "bot-offline",
+        projectId: "proj-offline",
+        workspaceId: "ws-offline",
+        businessName: "DevCo",
+        websiteUrl: "https://devco.ch",
+        brandBrain: brain,
+      } as never),
+    ).rejects.toThrow("offline");
+    expect(mocks.saveCmoResearchFile).not.toHaveBeenCalled();
 
     // Total round-1 synthesis failure throws instead of writing empty items:[] to Drive.
     let call = 0;

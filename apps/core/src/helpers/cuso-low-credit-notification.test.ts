@@ -10,6 +10,7 @@ const {
   captureExceptionMock,
   createNotificationMock,
   creditBucketFindManyMock,
+  evalLaneFindUniqueMock,
   cmoRunnerUserIdMock,
   getCmoCatalogMock,
   polarSubscriptionFindFirstMock,
@@ -19,6 +20,7 @@ const {
   captureExceptionMock: vi.fn(),
   createNotificationMock: vi.fn(),
   creditBucketFindManyMock: vi.fn(),
+  evalLaneFindUniqueMock: vi.fn(),
   cmoRunnerUserIdMock: vi.fn(),
   getCmoCatalogMock: vi.fn(),
   polarSubscriptionFindFirstMock: vi.fn(),
@@ -57,6 +59,7 @@ vi.mock("@/lib/db/prisma", () => ({
     creditBucket: { findMany: creditBucketFindManyMock },
   }),
   default: {
+    evalLane: { findUnique: evalLaneFindUniqueMock },
     creditBucket: {
       findMany: (...args: unknown[]) => creditBucketFindManyMock(...args),
     },
@@ -118,6 +121,19 @@ describe("notifyCusoLowCreditsAfterCharge", () => {
       topUps: [],
     });
     createNotificationMock.mockResolvedValue({ created: true });
+  });
+
+  it("never sends a low-credit alert for a newly registered eval workspace", async () => {
+    evalLaneFindUniqueMock.mockResolvedValueOnce({ lane: 1 });
+    creditBucketFindManyMock.mockResolvedValue([]);
+    await notifyCusoLowCreditsAfterCharge(
+      PROJECT_ID,
+      createNetworkScope("mainnet"),
+      NOW,
+    );
+    expect(createNotificationMock).not.toHaveBeenCalled();
+    expect(sendCusoLowCreditsEmailMock).not.toHaveBeenCalled();
+    expect(captureExceptionMock).not.toHaveBeenCalled();
   });
 
   it("tells the person who hired a subscribed Cuso once he is under a tenth of his plan's month", async () => {
