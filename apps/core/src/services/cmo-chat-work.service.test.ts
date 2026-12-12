@@ -256,6 +256,48 @@ describe("listCmoChatWork", () => {
     );
   });
 
+  it("shows recurring draft videos without a chat turn and keeps requested edits distinct", async () => {
+    const weekly = job("weekly", "", "SUCCEEDED", {
+      key: "cmo-commercial:2026-11-16:1",
+    });
+    db.projectImageJob.findMany.mockResolvedValue([weekly]);
+    await expect(listCmoChatWork(target)).resolves.toMatchObject([
+      {
+        id: "weekly",
+        kind: "video",
+        state: "ready",
+        sourceTurnId: null,
+        title: "Weekly commercial draft",
+        url: "https://blob/drive/weekly.jpg",
+      },
+    ]);
+    expect(db.projectImageJob.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          projectId: "project-1",
+          OR: [
+            {
+              idempotencyKey: { startsWith: "cmo-commercial:" },
+              kind: "TALKING_VIDEO",
+              createdAt: { gte: expect.any(Date) },
+            },
+          ],
+        },
+      }),
+    );
+    db.sokoBotToolCall.findMany.mockResolvedValue([
+      call("owner", "generate_edited_video"),
+    ]);
+    db.projectImageJob.findMany.mockResolvedValue([
+      weekly,
+      job("other", "owner", "RUNNING"),
+    ]);
+    await expect(listCmoChatWork(target)).resolves.toMatchObject([
+      { id: "weekly", state: "ready" },
+      { id: "owner", kind: "video", state: "making", sourceTurnId: TURN },
+    ]);
+  });
+
   it("shows a picture as being made until its job is done, then the file", async () => {
     db.sokoBotToolCall.findMany.mockResolvedValue([
       call("a", "generate_image"),

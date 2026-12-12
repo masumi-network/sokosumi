@@ -1,5 +1,8 @@
 import { z } from "@hono/zod-openapi";
-import { SOKO_BOT_VOICEOVER_VOICES } from "@sokosumi/soko-bot";
+import {
+  commercialVideoBriefSchema,
+  SOKO_BOT_VOICEOVER_VOICES,
+} from "@sokosumi/soko-bot";
 import {
   MAX_STUDIO_HEADLINE_LENGTH,
   SHORT_VIDEO_FORMATS,
@@ -469,6 +472,14 @@ export const createTalkingVideoJobRequestSchema = z
     idempotencyKey: z.string().trim().min(8).max(200),
   })
   .openapi("CreateProjectTalkingVideoJobRequest");
+
+export const createCommercialVideoJobRequestSchema = z
+  .strictObject({
+    ...commercialVideoBriefSchema.shape,
+    maxCredits: z.number().positive().max(10_000).optional(),
+    idempotencyKey: z.string().trim().min(8).max(180),
+  })
+  .openapi("CreateProjectCommercialVideoJobRequest");
 
 export const createShortVideoJobRequestSchema = z
   .object({

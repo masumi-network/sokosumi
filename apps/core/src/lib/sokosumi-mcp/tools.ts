@@ -1221,6 +1221,14 @@ export const MCP_TOOLS: readonly McpTool[] = [
     spendsCredits: true,
   },
   {
+    name: "projects_image_studio_commercial_video",
+    toolset: "image-studio",
+    operation: "POST /projects/{id}/image-studio/commercial-video-jobs",
+    description:
+      "Spends workspace credits. Make a 15 or 30 second commercial from body.prompt, a product, an angle and a call to action. Supply Project image asset IDs or use the website. Set body.maxCredits to cap the cost. Reuse body.idempotencyKey on retries. This makes a draft video and starts no campaign.",
+    spendsCredits: true,
+  },
+  {
     name: "projects_image_studio_short_video",
     toolset: "image-studio",
     operation: "POST /projects/{id}/image-studio/short-video-jobs",

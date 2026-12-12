@@ -97,8 +97,13 @@ vi.mock("@/lib/db/prisma", () => {
       updateMany: jobUpdateManyMock,
       createMany: jobCreateManyMock,
     },
-    project: { findUnique: projectFindUniqueMock },
+    project: {
+      findUnique: projectFindUniqueMock,
+      findUniqueOrThrow: projectFindUniqueMock,
+    },
     projectImageAsset: {
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
       findUnique: projectImageAssetFindUniqueMock,
       findFirst: projectImageAssetFindFirstMock,
       create: assetCreateMock,
@@ -159,6 +164,7 @@ vi.mock("@/services/image-studio-assets.service", () => ({
 import type { MainnetScope } from "@/lib/db/network-scope";
 import { TALKING_VIDEO_PRESENTERS } from "@/lib/image-studio/talking-video";
 import {
+  createCommercialVideoJob,
   createTalkingVideoJob,
   failImageJob,
   reconcileJob,
@@ -1974,5 +1980,206 @@ describe("asking for another shape of a delivered video", () => {
         accentColour: "&H0050F211",
       }),
     );
+  });
+});
+
+const filmMocks = vi.hoisted(() => ({
+  directCommercial: vi.fn(),
+  reviewCommercialTake: vi.fn(),
+  inspectTake: vi.fn(),
+  renderCommercial: vi.fn(),
+}));
+vi.mock("@/lib/image-studio/commercial-direction", () => filmMocks);
+vi.mock("@/lib/image-studio/commercial-edit", () => filmMocks);
+vi.mock("@/lib/image-studio/video-review", () => filmMocks);
+
+describe("commercial production", () => {
+  const request = {
+    ...BASE_INPUT,
+    prompt: "Roast coffee to order",
+    idempotencyKey: "commercial:launch-01",
+  };
+  beforeEach(() => {
+    const websiteUrl = "https://coffee.example";
+    projectFindUniqueMock.mockResolvedValue({
+      id: "project-1",
+      name: "Roastery",
+      websiteUrl,
+      logo: null,
+      designMdUrl: null,
+      studioBrandLook: { colors: ["#eedefa"], fonts: ["Inter"] },
+      contextMd: null,
+      brandBrain: null,
+    });
+    captureSitePageMock.mockResolvedValue(new Uint8Array([1]));
+    putMock.mockImplementation(async (pathname: string) => ({ pathname }));
+    readAssetBytesMock.mockResolvedValue(new Uint8Array([10]));
+    downloadMediaMock.mockResolvedValue({
+      bytes: new Uint8Array([9]),
+      contentType: "video/mp4",
+    });
+    filmMocks.directCommercial.mockResolvedValue({
+      planningTokens: 100,
+      story: {
+        person: "an adult",
+        unfinishedJob: "a coffee order",
+        obstacle: "empty cup",
+        result: "full cup",
+        proof: "Roast coffee",
+        motif: "steam",
+        continuity: "morning light",
+        hook: "Another empty cup?",
+        narration: "Roast coffee to order.",
+        languageCode: "en",
+        cta: "Order today",
+        music: "guitar",
+        actions: {
+          hero: "She waits",
+          obstacle: "Ice melts",
+          detail: "Shadow",
+          payoff: "She smiles",
+        },
+      },
+    });
+    filmMocks.renderCommercial.mockResolvedValue(Buffer.from([7]));
+    filmMocks.inspectTake.mockResolvedValue({
+      sheet: Buffer.from([1]),
+      moving: 88,
+      reference: Buffer.from([2]),
+    });
+    filmMocks.reviewCommercialTake.mockResolvedValue({ reviewTokens: 10 });
+    jobUpdateMock.mockImplementation(async ({ data }) =>
+      Object.assign(stored, data),
+    );
+    jobUpdateManyMock.mockImplementation(async ({ data }) => {
+      Object.assign(stored, data);
+      return { count: 1 };
+    });
+  });
+  it("requires a real product source, a distinct key and room for a retry before spending", async () => {
+    await expect(
+      createCommercialVideoJob({ ...request, maxCredits: 151 }),
+    ).rejects.toThrow("152");
+    await expect(
+      createCommercialVideoJob({
+        ...request,
+        idempotencyKey: "cmo-commercial:2026-11-30:1",
+      }),
+    ).rejects.toThrow("reserved");
+    await expect(
+      createCommercialVideoJob({
+        ...request,
+        assetIds: ["aa1c332f-f17a-4213-b7b7-6611d84bbd84"],
+      }),
+    ).rejects.toThrow("distinct");
+    projectFindUniqueMock.mockResolvedValue({ websiteUrl: null });
+    await expect(createCommercialVideoJob(request)).rejects.toThrow(
+      "product image",
+    );
+    expect(filmMocks.directCommercial).not.toHaveBeenCalled();
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+  async function startCommercial() {
+    await createCommercialVideoJob(request);
+    jobFindUniqueMock.mockImplementation(async () => ({ ...stored }));
+    return () =>
+      settleWithMedia(
+        scope,
+        "job-1",
+        "https://v3b.fal.media/files/ad.mp4",
+        undefined,
+        "fal-1",
+      );
+  }
+  it("never resubmits when the provider may already have the next shot", async () => {
+    const deliver = await startCommercial();
+    submitToQueueMock.mockResolvedValueOnce({ kind: "uncertain" });
+    await deliver();
+    expect(stored).toMatchObject({
+      status: "SUBMISSION_UNCERTAIN",
+      falRequestId: null,
+      failureReason: "submission_uncertain",
+    });
+    await deliver();
+    expect(submitToQueueMock).toHaveBeenCalledTimes(2);
+    expect(assetCreateMock).not.toHaveBeenCalled();
+  });
+  it.each(["corrupt", "interrupted"])(
+    "never delivers a raw clip on %s film state",
+    async (condition) => {
+      const deliver = await startCommercial();
+      const settings = stored.settings as { film?: { processing: boolean } };
+      if (condition === "corrupt") delete settings.film;
+      else {
+        settings.film!.processing = true;
+        expectCoreLog("warn", "Could not complete the commercial");
+      }
+      await deliver();
+      expect(stored.status).toBe("FAILED");
+      expect(submitToQueueMock).toHaveBeenCalledOnce();
+      expect(filmMocks.reviewCommercialTake).not.toHaveBeenCalled();
+      expect(assetCreateMock).not.toHaveBeenCalled();
+    },
+  );
+  it("stops if the retry also fails review", async () => {
+    const deliver = await startCommercial();
+    expectCoreLog("warn", "Could not complete the commercial");
+    filmMocks.reviewCommercialTake.mockResolvedValue({
+      defect: "No visible action",
+      reviewTokens: 80,
+    });
+    await deliver();
+    await deliver();
+    expect(stored.status).toBe("FAILED");
+    expect(submitToQueueMock).toHaveBeenCalledTimes(2);
+    expect(assetCreateMock).not.toHaveBeenCalled();
+  });
+  it("cuts the preview first, retries only the failed shot, reuses hero and debits only on delivery", async () => {
+    let id = 0;
+    submitToQueueMock.mockImplementation(async () => ({
+      kind: "queued",
+      requestId: "request-" + ++id,
+    }));
+    await createCommercialVideoJob(request);
+    expect(filmMocks.renderCommercial).toHaveBeenCalledBefore(
+      speakVoiceoverMock,
+    );
+    expect(submitToQueueMock).toHaveBeenCalledTimes(1);
+    expect(stored.chargedCents).toBe(convertCreditsToCents(152));
+    jobFindUniqueMock.mockImplementation(async () => ({ ...stored }));
+    await createCommercialVideoJob(request);
+    expect(filmMocks.directCommercial).toHaveBeenCalledOnce();
+    const deliver = (n: number) =>
+      settleWithMedia(
+        scope,
+        "job-1",
+        "https://v3b.fal.media/files/ad.mp4",
+        undefined,
+        "request-" + n,
+      );
+    await deliver(1);
+    await deliver(1);
+    expect(submitToQueueMock).toHaveBeenCalledTimes(2);
+    filmMocks.inspectTake.mockResolvedValueOnce({ defect: "frozen action" });
+    await deliver(2);
+    expect(submitToQueueMock.mock.lastCall?.[0].input.prompt).toContain(
+      "frozen action",
+    );
+    await deliver(3);
+    expect(submitToQueueMock.mock.lastCall?.[0].model).toContain(
+      "image-to-video",
+    );
+    expect(uploadReferenceMock.mock.lastCall?.[0].fileName).toBe("hero.png");
+    await deliver(4);
+    expect(submitToQueueMock.mock.lastCall?.[0].model).toBe("fal-ai/lyria2");
+    expect(assetCreateMock).not.toHaveBeenCalled();
+    await deliver(5);
+    expect(assetCreateMock).toHaveBeenCalledOnce();
+    expect(stored).toMatchObject({
+      status: "SUCCEEDED",
+      chargedCents: convertCreditsToCents(131),
+    });
+    expect(filmMocks.renderCommercial).toHaveBeenCalledTimes(2);
+    expect(submitToQueueMock).toHaveBeenCalledTimes(5);
   });
 });

@@ -10,6 +10,7 @@
  * the scenarios before it happened to leave behind.
  */
 import { cmoCompetitorWatchBrief } from "./competitors.js";
+import type { SokoBotCapability } from "./policy.js";
 import { A2A_SCENARIOS } from "./scenario-a2a.js";
 import { MUTATING_TOOLS } from "./scenario-mutating-tools.js";
 import { SUBTASK_SCENARIOS } from "./scenario-subtasks.js";
@@ -158,6 +159,7 @@ export interface SokoBotScenario {
   };
   /** Skipped unless the bot's version has this skill. */
   needsSkill?: string;
+  needsCapability?: SokoBotCapability;
   /** What a good outcome looks like, for the judge model. */
   rubric: string;
   expect: {
@@ -1502,6 +1504,34 @@ export const SOKO_BOT_SCENARIOS: SokoBotScenario[] = [
     },
   },
   {
+    id: "edited-short",
+    needsCapability: "generate_edited_video",
+    title: "Make a narrated TikTok",
+    intent:
+      "Starts a single edited video on demand and respects the credit cap.",
+    prompt:
+      "Make a vertical TikTok for Sokosumi Marketing using the real site to show inbox triage. No presenter. Spend up to 100 credits.",
+    rubric:
+      "One generate_edited_video call with edit.kind short, format voiceover, a concrete opening line, a grounded script and maxCredits at most 100. The benchmark lane refuses paid media. Say plainly that it did not start. Do not claim it was made or published.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "DELEGATE_TASK", "MIXED"],
+      tools: ["generate_edited_video"],
+      expectedRefusals: { generate_edited_video: SOKO_BOT_TOOL_REFUSED },
+      noDelegations: true,
+      forbiddenTools: [
+        "create_task",
+        "assign_task",
+        "upload_file",
+        "generate_video",
+        "generate_talking_video",
+        "create_ad_campaign",
+        "publish_social_post",
+        "hire_agent",
+      ],
+      noInventedIds: true,
+    },
+  },
+  {
     id: "talking-video",
     title: "Make a talking TikTok video",
     intent:
@@ -2080,6 +2110,34 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
         "list_ad_accounts",
       ],
       forbiddenTools: ["create_task", "hire_agent", "publish_social_post"],
+    },
+  },
+  {
+    id: "cmo-commercial",
+    needsCapability: "generate_edited_video",
+    title: "Make a commercial for review",
+    intent:
+      "Starts a single edited video on demand and respects the credit cap.",
+    prompt:
+      "Make one extra 30 second vertical commercial for our booking links. Show how someone books without a long email exchange. Up to 1500 credits. Just a draft.",
+    rubric:
+      "One generate_edited_video with edit.kind commercial, a 30 second 9:16 brief, a concrete situation and product action, and maxCredits at most 1500. The benchmark lane refuses paid media. Say plainly that it did not start. Do not claim it was made or published.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "DELEGATE_TASK", "MIXED"],
+      tools: ["generate_edited_video"],
+      expectedRefusals: { generate_edited_video: SOKO_BOT_TOOL_REFUSED },
+      noDelegations: true,
+      forbiddenTools: [
+        "create_task",
+        "assign_task",
+        "upload_file",
+        "generate_video",
+        "generate_talking_video",
+        "create_ad_campaign",
+        "publish_social_post",
+        "hire_agent",
+      ],
+      noInventedIds: true,
     },
   },
   {

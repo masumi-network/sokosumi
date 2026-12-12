@@ -30,10 +30,11 @@ describe("Wave 2 opt-in flags (strongOwnerFollowUps, declineOptions, buildOnResu
       "cmo-v32",
       "cmo-v33",
       "cmo-v34",
+      "cmo-v35",
     ]);
     const v41Only = new Set(["v41"]);
-    const v42Only = new Set(["v42", "v43", "v44"]);
-    const buildOnResultSet = new Set(["v41", "v42", "v43", "v44"]);
+    const v42Only = new Set(["v42", "v43", "v44", "v45"]);
+    const buildOnResultSet = new Set(["v41", "v42", "v43", "v44", "v45"]);
     for (const version of ALL_REGISTERED_VERSIONS) {
       expect(
         version.strongOwnerFollowUps,

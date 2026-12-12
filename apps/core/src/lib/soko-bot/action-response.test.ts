@@ -974,6 +974,29 @@ describe("authoritative action responses", () => {
     ]);
   });
 
+  it.each(["REJECTED", "UNKNOWN"] as const)(
+    "reports a %s edited video request without claiming it started",
+    async (disposition) => {
+      db.sokoBotTurn.findUnique.mockResolvedValue({ source: "CHAT" });
+      db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+        receipt({
+          capability: "generate_edited_video",
+          status: "FAILED",
+          disposition,
+          verification: "NONE",
+          committedAt: null,
+          targetId: null,
+        }),
+      ]);
+      const result = await buildActionResponse(prisma, "turn-current", "");
+      expect(result.answerText).toBe(
+        disposition === "REJECTED"
+          ? "Video generation did not start."
+          : "I couldn't confirm whether video generation started. Check before trying again.",
+      );
+    },
+  );
+
   it("says a refused send went nowhere instead of calling it unconfirmed", async () => {
     db.sokoBotTurn.findUnique.mockResolvedValue({ source: "CHAT" });
     db.sokoBotToolCall.findMany.mockResolvedValueOnce([

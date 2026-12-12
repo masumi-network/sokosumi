@@ -1223,6 +1223,10 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
     "image-studio-video",
     { prompt: "A red vase turning" },
   ),
+  "POST /projects/{id}/image-studio/commercial-video-jobs": studioStart(
+    "image-studio-commercial-video",
+    { prompt: "Show a late diner finding a table", durationSeconds: 15 },
+  ),
   "POST /projects/{id}/image-studio/short-video-jobs": studioStart(
     "image-studio-short-video",
     { format: "voiceover", script: "Meet the vase." },

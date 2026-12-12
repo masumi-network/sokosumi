@@ -13855,6 +13855,18 @@ export type CreateProjectTalkingVideoJobRequest = {
     idempotencyKey: string;
 };
 
+export type CreateProjectCommercialVideoJobRequest = {
+    prompt: string;
+    product?: string;
+    angle?: string;
+    cta?: string;
+    durationSeconds?: 15 | 30;
+    aspectRatio?: '9:16' | '16:9';
+    assetIds?: Array<string>;
+    maxCredits?: number;
+    idempotencyKey: string;
+};
+
 export type CreateProjectShortVideoJobRequest = {
     format: 'voiceover' | 'site_tour' | 'top_three' | 'slideshow' | 'launch';
     script: string;
@@ -89363,6 +89375,162 @@ export type PostProjectsByIdImageStudioTalkingVideoJobsResponses = {
 };
 
 export type PostProjectsByIdImageStudioTalkingVideoJobsResponse = PostProjectsByIdImageStudioTalkingVideoJobsResponses[keyof PostProjectsByIdImageStudioTalkingVideoJobsResponses];
+
+export type PostProjectsByIdImageStudioCommercialVideoJobsData = {
+    body: CreateProjectCommercialVideoJobRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/image-studio/commercial-video-jobs';
+};
+
+export type PostProjectsByIdImageStudioCommercialVideoJobsErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - storage unavailable
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostProjectsByIdImageStudioCommercialVideoJobsError = PostProjectsByIdImageStudioCommercialVideoJobsErrors[keyof PostProjectsByIdImageStudioCommercialVideoJobsErrors];
+
+export type PostProjectsByIdImageStudioCommercialVideoJobsResponses = {
+    /**
+     * Commercial started
+     */
+    201: {
+        data: ProjectImageJob;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostProjectsByIdImageStudioCommercialVideoJobsResponse = PostProjectsByIdImageStudioCommercialVideoJobsResponses[keyof PostProjectsByIdImageStudioCommercialVideoJobsResponses];
 
 export type PostProjectsByIdImageStudioShortVideoJobsData = {
     body: CreateProjectShortVideoJobRequest;

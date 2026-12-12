@@ -75,6 +75,7 @@ import { cmoV31 } from "./cmo-v31.js";
 import { cmoV32 } from "./cmo-v32.js";
 import { cmoV33 } from "./cmo-v33.js";
 import { cmoV34 } from "./cmo-v34.js";
+import { cmoV35 } from "./cmo-v35.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
 import {
   BUILD_ON_RESULT_RULE,
@@ -139,6 +140,7 @@ import { v41 } from "./v41.js";
 import { v42 } from "./v42.js";
 import { v43 } from "./v43.js";
 import { v44 } from "./v44.js";
+import { v45 } from "./v45.js";
 
 /** Newest last. To iterate, add `vN.ts` and append it here. */
 export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
@@ -186,6 +188,7 @@ export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
   v42,
   v43,
   v44,
+  v45,
 ];
 export const DEFAULT_SOKO_BOT_VERSION_ID = "v42";
 
@@ -224,6 +227,7 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   cmoV32,
   cmoV33,
   cmoV34,
+  cmoV35,
   ...CMO_MODEL_TRIALS,
 ];
 /** The Cuso version a new hire starts on. */
@@ -361,6 +365,7 @@ export function sokoBotToolDescription(
     Partial<
       Pick<
         SokoBotVersion,
+        | "capabilities"
         | "skills"
         | "cmoChatGuidance"
         | "profile"
@@ -386,6 +391,17 @@ export function sokoBotToolDescription(
         return text.replaceAll(from, to);
       }, base)
     : base;
+  if (version.capabilities?.includes("generate_edited_video")) {
+    if (capability === "generate_video") {
+      rewritten = `Generate one clip. For a commercial or a narrated TikTok, use generate_edited_video. ${rewritten}`;
+    }
+    if (capability === "get_video") {
+      rewritten = rewritten.replace(
+        "generate_video or generate_talking_video",
+        "generate_video, generate_edited_video or generate_talking_video",
+      );
+    }
+  }
   if (
     capability === "write_strategy" &&
     version.texts === "cmo" &&
@@ -627,6 +643,8 @@ export function applyVersionCapabilities(
   const routed = capabilities.filter(
     (capability) =>
       capability !== "read_skill" &&
+      (capability !== "generate_edited_video" ||
+        version.capabilities?.includes(capability)) &&
       !isSokoBotCmoCapability(capability) &&
       !isSokoBotCmoTrendCapability(capability) &&
       !isSokoBotCmoTrendWatchlistCapability(capability) &&

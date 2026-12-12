@@ -57,12 +57,14 @@ describe("deferred long-tail tools (E17 / R7-B)", () => {
       "v42",
       "v43",
       "v44",
+      "v45",
       "cmo-v29",
       "cmo-v30",
       "cmo-v31",
       "cmo-v32",
       "cmo-v33",
       "cmo-v34",
+      "cmo-v35",
     ]);
   });
 
@@ -113,6 +115,56 @@ describe("deferred long-tail tools (E17 / R7-B)", () => {
     expect(cmoSplit.deferred).toContain("save_strategy");
     expect(cmoSplit.deferred).toContain("save_brand_brain");
   });
+
+  it.each([
+    ["v45", "v44"],
+    ["cmo-v35", "cmo-v34"],
+  ])(
+    "offers edited videos only on the new version %s with a discoverable summary",
+    (id, prior) => {
+      const version = getSokoBotVersion(id);
+      const grants = applyVersionCapabilities(version, SOKO_BOT_CAPABILITIES);
+      const previous = getSokoBotVersion(prior);
+      const olderGrants = applyVersionCapabilities(
+        previous,
+        SOKO_BOT_CAPABILITIES,
+      );
+      expect(grants.sort()).toEqual(
+        [...olderGrants, "generate_edited_video"].sort(),
+      );
+      for (const tool of ["generate_video", "get_video"] as const) {
+        expect(sokoBotToolDescription(tool, version)).toContain(
+          "generate_edited_video",
+        );
+        expect(sokoBotToolDescription(tool, previous)).not.toContain(
+          "generate_edited_video",
+        );
+      }
+      const { deferred } = splitDeferredCapabilities(version, grants);
+      expect(deferredToolsPromptSection(deferred, version)).toContain(
+        "generate_edited_video: Make a multi-shot product ad or a TikTok short",
+      );
+      const schema = sokoBotToolInputSchema("generate_edited_video", version);
+      const commercial = {
+        projectId: "p",
+        maxCredits: 600,
+        edit: { kind: "commercial", prompt: "Show the first booking" },
+      };
+      expect(schema.safeParse(commercial).success).toBe(true);
+      expect(
+        schema.safeParse({
+          ...commercial,
+          edit: { ...commercial.edit, forCmoMonth: true },
+        }).success,
+      ).toBe(false);
+      expect(
+        schema.safeParse({
+          ...commercial,
+          edit: { kind: "short", format: "voiceover" },
+        }).success,
+      ).toBe(false);
+    },
+  );
 
   it("returns every capability as core when deferredTools is off", () => {
     const v36 = getSokoBotVersion("v36");

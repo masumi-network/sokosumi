@@ -2,18 +2,20 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
-import type { EnvVariables } from "@/lib/hono";
+import { defaultValidationHook, type EnvVariables } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
 
 const {
   createImageJobMock,
   createVideoJobMock,
+  createCommercialVideoJobMock,
   createShortVideoJobMock,
   createTalkingVideoJobMock,
   requestCancelMock,
 } = vi.hoisted(() => ({
   createImageJobMock: vi.fn(),
   createVideoJobMock: vi.fn(),
+  createCommercialVideoJobMock: vi.fn(),
   createShortVideoJobMock: vi.fn(),
   createTalkingVideoJobMock: vi.fn(),
   requestCancelMock: vi.fn(),
@@ -22,6 +24,7 @@ const {
 vi.mock("@/services/image-studio-jobs.service", () => ({
   createImageJob: createImageJobMock,
   createVideoJob: createVideoJobMock,
+  createCommercialVideoJob: createCommercialVideoJobMock,
   createShortVideoJob: createShortVideoJobMock,
   createTalkingVideoJob: createTalkingVideoJobMock,
   requestCancel: requestCancelMock,
@@ -33,6 +36,7 @@ vi.mock("@/services/image-studio-jobs.service", () => ({
   },
 }));
 
+import mountCommercialVideo from "./commercial-video-jobs-post";
 import mountCancel from "./job-cancel-post";
 import mount from "./jobs-post";
 import mountShortVideo from "./short-video-jobs-post";
@@ -76,7 +80,9 @@ const SESSION: AuthenticationContext = {
 };
 
 function createApp(authContext: AuthenticationContext = SESSION) {
-  const app = new OpenAPIHono<EnvVariables>();
+  const app = new OpenAPIHono<EnvVariables>({
+    defaultHook: defaultValidationHook,
+  });
   app.use("*", async (c, next) => {
     c.set("requestId", "studio-create-request");
     c.set("authContext", authContext);
@@ -90,6 +96,7 @@ function createApp(authContext: AuthenticationContext = SESSION) {
   app.onError(errorHandler);
   mount(app);
   mountVideo(app);
+  mountCommercialVideo(app);
   mountShortVideo(app);
   mountTalkingVideo(app);
   mountCancel(app);
@@ -98,6 +105,56 @@ function createApp(authContext: AuthenticationContext = SESSION) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe("commercial video briefs", () => {
+  const sendBrief = (body: Record<string, unknown>) =>
+    createApp().request(`/${PROJECT_ID}/image-studio/commercial-video-jobs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt: "Show a potter finishing a vase",
+        idempotencyKey: "cmo-commercial:example",
+        ...body,
+      }),
+    });
+
+  it("keeps public keys separate from weekly work and forwards the budget", async () => {
+    createCommercialVideoJobMock.mockResolvedValueOnce(QUEUED_JOB);
+    const brief = {
+      product: "Stoneware",
+      angle: "A handmade gift",
+      cta: "Browse the collection",
+      assetIds: [PHOTO_ID],
+      durationSeconds: 30,
+      aspectRatio: "16:9",
+      maxCredits: 750,
+    };
+    const response = await sendBrief(brief);
+    expect(response.status).toBe(201);
+    expect(createCommercialVideoJobMock).toHaveBeenCalledExactlyOnceWith({
+      ...brief,
+      prompt: "Show a potter finishing a vase",
+      idempotencyKey: "commercial:cmo-commercial:example",
+      userId: "user-a",
+      projectId: PROJECT_ID,
+      workspaceId: "workspace-a",
+    });
+  });
+
+  it.each([
+    { prompt: " " },
+    { prompt: "x".repeat(1201) },
+    { maxCredits: 0 },
+    { assetIds: [PHOTO_ID, PHOTO_ID, PHOTO_ID, PHOTO_ID, PHOTO_ID] },
+    { durationSeconds: 10 },
+    { aspectRatio: "4:3" },
+    { forCmoMonth: true },
+    { workspaceId: "another" },
+  ])("rejects invalid input %# before reserving anything", async (body) => {
+    expect((await sendBrief(body)).status).toBe(422);
+    expect(createCommercialVideoJobMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("direct Studio generation", () => {
@@ -253,6 +310,12 @@ const AGENT_CALLS = [
     fileActor: null,
   },
   {
+    path: `/${PROJECT_ID}/image-studio/commercial-video-jobs`,
+    body: { prompt: "Show a potter finishing the vase", assetIds: [PHOTO_ID] },
+    service: createCommercialVideoJobMock,
+    fileActor: null,
+  },
+  {
     path: `/${PROJECT_ID}/image-studio/short-video-jobs`,
     body: { format: "voiceover", script: SCRIPT, pictureFileIds: [PHOTO_ID] },
     service: createShortVideoJobMock,
@@ -292,6 +355,7 @@ describe("agents start and cancel Studio generations (ADR 0077)", () => {
     for (const mock of [
       createImageJobMock,
       createVideoJobMock,
+      createCommercialVideoJobMock,
       createShortVideoJobMock,
       createTalkingVideoJobMock,
     ]) {

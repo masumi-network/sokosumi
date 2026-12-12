@@ -1,0 +1,10 @@
+# Weekly commercial drafts
+
+Cuso on `cmo-v35` makes commercial drafts for a business with an approved strategy, a website and a live CMO subscription. An active trial counts. A test copy, an evaluation account or Tester credits alone cannot start weekly commercials.
+
+1. Check the week starting Monday UTC. Starter gets one slot on Monday. Growth adds Wednesday. Scale adds Friday. The production sync picks up one outstanding slot per business at a time, only within the current week.
+2. Draw the brief from the approved strategy. Vary the buyer's situation and the payoff. Show a real product or site detail that explains the result.
+3. Check the plan again before starting. If the plan changes, count the slots already used. A second sync, new strategy or failed render never buys the same slot twice.
+4. Show the 30-second vertical draft in Chat. Check the opening muted, the product demonstration, the reaction and the closing action. If it fails, show the failure.
+
+Each weekly draft needs up to 174 credits, including one possible retake. You pay for the takes and audio generated for a delivered video. A new video beyond the weekly slots needs an explicit request. A draft never starts an ad campaign, buys placement or posts to a channel.

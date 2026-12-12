@@ -186,7 +186,7 @@ describe("checkTalkingVideoRequest", () => {
 
     await expect(request()).rejects.toThrow("at most 2 videos");
     expect(countMock.mock.calls[0]![0].where.capability).toEqual({
-      in: ["generate_video", "generate_talking_video"],
+      in: ["generate_video", "generate_talking_video", "generate_edited_video"],
     });
   });
 

@@ -29,6 +29,7 @@ import { waitUntil } from "@vercel/functions";
 import pLimit from "p-limit";
 import { sendEmail } from "@/clients/email.client";
 import { getEnv } from "@/config/env";
+import { plainExcerpt } from "@/helpers/job-digest";
 import { jsonInput } from "@/helpers/prisma-json";
 import { toLocalDateKey } from "@/helpers/task-schedule";
 import { databaseNow } from "@/lib/db/database-now";
@@ -53,6 +54,7 @@ import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliat
 import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
 import { cmoPlanLevel, isCmoSubscribed } from "@/services/cmo-billing.service";
 import { scheduleMissingCmoBrandIndex } from "@/services/cmo-brand-media.service";
+import { nextCmoCommercial } from "@/services/cmo-commercial";
 import {
   type Cuso,
   cmoRunnerUserId,
@@ -2388,6 +2390,57 @@ async function keepCmoCompetitors(cuso: Cuso, now: Date): Promise<void> {
   }
 }
 
+const commercialStarts = pLimit(2);
+const COMMERCIAL_ANGLES = [
+  "Start with a job almost done. Show the last obstacle and how the product removes it.",
+  "Open on the result. Cut back to the moment a buyer doubted it was possible. Show the step that changed their mind.",
+  "Follow one small detail the buyer cares about. Bring it back in the final reaction with a new meaning.",
+  "Show a familiar workaround going wrong. Replace it with one real product action and a visible payoff.",
+];
+
+async function keepCmoCommercials(cuso: Cuso, now: Date): Promise<void> {
+  if (!cuso.websiteUrl) return;
+  const slot = await nextCmoCommercial(prisma, cuso.projectId, now);
+  if (!slot) return;
+  const [strategy, userId] = await Promise.all([
+    approvedMarketingStrategy(cuso.projectId),
+    cmoRunnerUserId(cuso),
+  ]);
+  const plan = parseMarketingPlan(strategy?.plan);
+  if (!plan || !userId) return;
+  const rotation =
+    Math.floor(Date.parse(slot.week) / (7 * DAY_MS)) + slot.index;
+  const pillar = plan.pillars.length
+    ? plan.pillars[rotation % plan.pillars.length]
+    : null;
+  const prompt = [
+    `Make a commercial for ${cuso.businessName}.`,
+    plan.contentLanguage && `Write and speak in ${plan.contentLanguage}.`,
+    `Focus on ${pillar?.name ?? plan.goals[0]}.`,
+    plan.focus?.segment ?? plan.audience,
+    plan.focus?.problem,
+    plan.offer?.what ?? plan.summary,
+    plan.offer?.action,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const { createCommercialVideoJob } = await import(
+    "@/services/image-studio-jobs.service"
+  );
+  await createCommercialVideoJob({
+    projectId: cuso.projectId,
+    workspaceId: cuso.workspaceId,
+    userId,
+    idempotencyKey: slot.idempotencyKey,
+    forCmoMonth: true,
+    prompt: plainExcerpt(prompt, 1200),
+    angle: COMMERCIAL_ANGLES[rotation % COMMERCIAL_ANGLES.length]!,
+    durationSeconds: 30,
+    aspectRatio: "9:16",
+    maxCredits: 174,
+  });
+}
+
 const SYNC_INTERVAL_MS = 10 * 60 * 1000;
 
 /**
@@ -2453,6 +2506,13 @@ export async function syncCmoProduction(
       await retryOwedCmoScopes(cuso, now.getTime());
       await keepCmoSeo(cuso, now);
       await keepCmoCompetitors(cuso, now);
+      waitUntil(
+        runAsBackgroundWork(() =>
+          commercialStarts(async () => {
+            if (shouldContinue()) await keepCmoCommercials(cuso, now);
+          }).catch(syncStepFailed(undefined, "commercial")),
+        ),
+      );
       checked += 1;
     } catch (error) {
       skipped += 1;

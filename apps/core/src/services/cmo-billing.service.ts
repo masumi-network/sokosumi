@@ -180,6 +180,15 @@ export async function cmoSubscriptionAllowsWork(
 /** Polar subscription statuses that keep Cuso running (active or 1-month free trial). */
 const LIVE_SUBSCRIPTION_STATUSES = ["active", "trialing"];
 
+export function liveCmoSubscriptionWhere(projectId: string, now: Date) {
+  return {
+    projectId,
+    endedAt: null,
+    status: { in: LIVE_SUBSCRIPTION_STATUSES },
+    OR: [{ cancelAtPeriodEnd: false }, { currentPeriodEnd: { gt: now } }],
+  } satisfies Prisma.PolarSubscriptionWhereInput;
+}
+
 /**
  * What pays for the Cuso: an active CMO subscription (a scheduled cancel
  * counts until the period ends; past due and ended do not), and Tester
@@ -201,15 +210,7 @@ export async function cmoPaidFor(
     if (txNetworkDb) {
       const [subscription, testerBuckets] = await Promise.all([
         tx.polarSubscription.findFirst({
-          where: {
-            projectId,
-            endedAt: null,
-            status: { in: LIVE_SUBSCRIPTION_STATUSES },
-            OR: [
-              { cancelAtPeriodEnd: false },
-              { currentPeriodEnd: { gt: now } },
-            ],
-          },
+          where: liveCmoSubscriptionWhere(projectId, now),
           select: { tier: true },
         }),
         // The grant and month reservation keep their funding guard in their open transaction.
@@ -227,12 +228,7 @@ export async function cmoPaidFor(
     }
     // The grant and month reservation keep their funding guard in their open transaction.
     const subscription = await tx.polarSubscription.findFirst({
-      where: {
-        projectId,
-        endedAt: null,
-        status: { in: LIVE_SUBSCRIPTION_STATUSES },
-        OR: [{ cancelAtPeriodEnd: false }, { currentPeriodEnd: { gt: now } }],
-      },
+      where: liveCmoSubscriptionWhere(projectId, now),
       select: { tier: true },
     });
     const remaining = await tx.$queryRaw<Array<{ id: string }>>`
@@ -254,12 +250,7 @@ export async function cmoPaidFor(
   }
   const [subscription, testerBuckets] = await Promise.all([
     scope.sharedDb.polarSubscription.findFirst({
-      where: {
-        projectId,
-        endedAt: null,
-        status: { in: LIVE_SUBSCRIPTION_STATUSES },
-        OR: [{ cancelAtPeriodEnd: false }, { currentPeriodEnd: { gt: now } }],
-      },
+      where: liveCmoSubscriptionWhere(projectId, now),
       select: { tier: true },
     }),
     testerFunding(scope, projectId, now),

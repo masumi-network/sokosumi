@@ -54575,6 +54575,78 @@ export const CreateProjectTalkingVideoJobRequestSchema = {
     ]
 } as const;
 
+export const CreateProjectCommercialVideoJobRequestSchema = {
+    type: 'object',
+    properties: {
+        prompt: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 1200
+        },
+        product: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 100
+        },
+        angle: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300
+        },
+        cta: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 48
+        },
+        durationSeconds: {
+            anyOf: [
+                {
+                    type: 'number',
+                    enum: [
+                        15
+                    ]
+                },
+                {
+                    type: 'number',
+                    enum: [
+                        30
+                    ]
+                }
+            ]
+        },
+        aspectRatio: {
+            type: 'string',
+            enum: [
+                '9:16',
+                '16:9'
+            ]
+        },
+        assetIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'uuid'
+            },
+            maxItems: 4
+        },
+        maxCredits: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            maximum: 10000
+        },
+        idempotencyKey: {
+            type: 'string',
+            minLength: 8,
+            maxLength: 180
+        }
+    },
+    required: [
+        'prompt',
+        'idempotencyKey'
+    ],
+    additionalProperties: false
+} as const;
+
 export const CreateProjectShortVideoJobRequestSchema = {
     type: 'object',
     properties: {

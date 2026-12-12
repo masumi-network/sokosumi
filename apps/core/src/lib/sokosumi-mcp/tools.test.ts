@@ -207,6 +207,7 @@ describe("tools that spend credits", () => {
     for (const kind of [
       "jobs",
       "video-jobs",
+      "commercial-video-jobs",
       "short-video-jobs",
       "talking-video-jobs",
     ]) {

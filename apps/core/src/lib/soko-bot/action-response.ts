@@ -1078,6 +1078,16 @@ export async function buildActionResponse(
     unfulfilledGroups.set(key, group);
   }
   for (const { reason, action, ran, targets } of unfulfilledGroups.values()) {
+    if (action === "generate_edited_video") {
+      actionText.push(
+        ran || reason === "UNKNOWN"
+          ? "I couldn't confirm whether video generation started. Check before trying again."
+          : targets.size === 1
+            ? "Video generation did not start."
+            : `Video generation did not start for ${targets.size} drafts.`,
+      );
+      continue;
+    }
     const label = countedLabel(
       (ACTION_LABELS[action] ?? action).toLowerCase(),
       targets.size,

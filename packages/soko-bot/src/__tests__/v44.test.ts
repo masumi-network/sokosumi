@@ -17,7 +17,9 @@ describe("v44", () => {
 
   it("is v43 plus the web research skill, opt-in beside the v42 default", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(SOKO_BOT_VERSIONS.at(-1)?.id).toBe("v44");
+    expect(SOKO_BOT_VERSIONS.indexOf(v44)).toBe(
+      SOKO_BOT_VERSIONS.indexOf(v43) + 1,
+    );
     expect(v44.skills).toEqual([...v43.skills, WEB_RESEARCH_SKILL_ID]);
     const behaviour = (version: typeof v43) => ({
       ...version,
@@ -31,7 +33,7 @@ describe("v44", () => {
     expect(behaviour(v44)).toEqual(behaviour(v43));
     expect(`${v44.name} ${v44.summary} ${v44.releaseNote}`).not.toMatch(/—|–/);
     for (const version of SOKO_BOT_VERSIONS)
-      if (version.id !== "v44")
+      if (version.id !== "v44" && version.id !== "v45")
         expect(version.skills, version.id).not.toContain(WEB_RESEARCH_SKILL_ID);
   });
 

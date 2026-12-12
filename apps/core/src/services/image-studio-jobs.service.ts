@@ -25,6 +25,7 @@ import {
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { HTTPException } from "hono/http-exception";
+import type { z } from "zod";
 import { LIMITS } from "@/config/constants";
 import { getBetterAuthPublicBaseUrl } from "@/config/env";
 import { DriveFileDownloadError } from "@/helpers/drive-file-download";
@@ -82,6 +83,16 @@ import { flattenSurfaceColor } from "@/lib/image-studio/brand-overlay";
 import { imageModel, resolveImageSettings } from "@/lib/image-studio/catalog";
 import { RECRAFT_VECTOR_ENDPOINT } from "@/lib/image-studio/catalog-overrides";
 import {
+  advanceFilm,
+  briefSchema,
+  commercialShots,
+  creditsPerCommercialVideo,
+  type Film,
+  filmCredits,
+  filmSchema,
+  nextTake,
+} from "@/lib/image-studio/commercial-board";
+import {
   type ImageJobFailureReason,
   imageJobFailureMessage,
 } from "@/lib/image-studio/failure-reason";
@@ -131,6 +142,7 @@ import {
   buildTalkingVideoMusicInput,
   creditsPerShortVideo,
   creditsPerTalkingVideo,
+  DEFAULT_TALKING_VIDEO_VOICE,
   findTalkingVideoPresenter,
   fitVideoPicture,
   frameTalkingVideoPresenter,
@@ -515,6 +527,13 @@ interface ReserveImageJobInput
  * which half failed.
  */
 async function reserveJob(input: ReserveImageJobInput) {
+  if (
+    input.idempotencyKey.startsWith("cmo-commercial:") &&
+    !(input.forCmoMonth && "commercialBrief" in input.settings)
+  )
+    throw unprocessableEntity(
+      "This key is reserved for scheduled commercials.",
+    );
   try {
     return await reserveJobTransaction(input);
   } catch (error) {
@@ -614,6 +633,13 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
     // The replay answer. Returning the existing row — rather than creating a
     // second one — is what makes the HTTP endpoint safe to retry.
     if (existing) return { job: existing, created: false };
+
+    if (input.forCmoMonth && "commercialBrief" in input.settings) {
+      const { requireCmoCommercialSlot } = await import(
+        "@/services/cmo-commercial"
+      );
+      await requireCmoCommercialSlot(tx, input.projectId, input.idempotencyKey);
+    }
 
     const source =
       input.parentAssetId &&
@@ -1905,6 +1931,366 @@ export async function createTalkingVideoJob(input: CreateTalkingVideoJobInput) {
   });
 }
 
+interface CommercialScope {
+  projectId: string;
+  workspaceId: string;
+  userId: string;
+  idempotencyKey: string;
+  forCmoMonth?: boolean;
+}
+
+export async function createCommercialVideoJob(
+  input: CommercialScope & z.input<typeof briefSchema>,
+) {
+  const access = await requireProjectAccess({
+    projectId: input.projectId,
+    workspaceId: input.workspaceId,
+    userId: input.userId,
+  });
+  const parsed = briefSchema.safeParse(input);
+  if (!parsed.success)
+    throw unprocessableEntity(
+      "Check the commercial brief and choose 15 or 30 seconds.",
+    );
+  const brief = parsed.data;
+  const chargedCredits = creditsPerCommercialVideo(brief.durationSeconds);
+  if (brief.maxCredits !== undefined && chargedCredits > brief.maxCredits)
+    throw unprocessableEntity(
+      `This commercial needs a limit of ${chargedCredits} credits including one possible retake.`,
+    );
+  if (posesAsCustomerTestimonial(brief.prompt))
+    throw unprocessableEntity(TALKING_VIDEO_TESTIMONIAL_MESSAGE);
+  const siteShots = await talkingVideoShowsSite(input.projectId);
+  if (!brief.assetIds.length && !siteShots)
+    throw unprocessableEntity(
+      "Add a product image or a Project website for the demonstration.",
+    );
+  if (
+    brief.assetIds.length &&
+    (await prisma.projectImageAsset.count({
+      where: {
+        id: { in: brief.assetIds },
+        projectId: input.projectId,
+        mediaType: ProjectImageMediaType.IMAGE,
+        hiddenAt: null,
+      },
+    })) !== brief.assetIds.length
+  )
+    throw notFound("Choose distinct images from this Project.");
+  requireStudioBlobToken();
+  const settings = {
+    ...readTalkingVideoSettings({
+      shape: brief.aspectRatio,
+      voice: DEFAULT_TALKING_VIDEO_VOICE,
+      music: true,
+      siteShots,
+      durationSeconds: brief.durationSeconds,
+    }),
+    commercialBrief: brief,
+  };
+  return await reserveAndSend({
+    projectId: input.projectId,
+    workspaceId: input.workspaceId,
+    userId: input.userId,
+    sessionId: null,
+    prompt: brief.prompt,
+    idempotencyKey: input.idempotencyKey,
+    forCmoMonth: input.forCmoMonth,
+    kind: ProjectImageJobKind.TALKING_VIDEO,
+    model: commercialShots(brief.durationSeconds)[0]!.model.endpoint,
+    settings,
+    referenceAssetIds: brief.assetIds,
+    parentAssetId: null,
+    organizationId: access.organizationId,
+    chargedCredits,
+  });
+}
+
+async function commercialSources(
+  job: ProjectImageJob,
+  settings: TalkingVideoSettings,
+) {
+  const project = await prisma.project.findUniqueOrThrow({
+    where: { id: job.projectId },
+    select: { id: true, name: true, websiteUrl: true, logo: true },
+  });
+  const page = shapePagePathname(settings);
+  return {
+    brand: project.name,
+    pictures: await Promise.all(
+      settings.picturePathnames.map((p) =>
+        readAssetBytes(p, LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES),
+      ),
+    ),
+    page: page ? await readAssetBytes(page) : null,
+    card: await loadTalkingVideoEndCard(project),
+  };
+}
+
+async function prepareCommercial(
+  job: ProjectImageJob,
+  organizationId: string | null,
+  step: (reason: ImageJobFailureReason) => void,
+) {
+  const { directCommercial } = await import(
+    "@/lib/image-studio/commercial-direction"
+  );
+  const { renderCommercial } = await import(
+    "@/lib/image-studio/commercial-edit"
+  );
+  const brief = briefSchema.parse(
+    readSettingsRecord(job.settings).commercialBrief,
+  );
+  const settings = readTalkingVideoSettings(job.settings);
+  const [pages, picturePathnames, brand] = await Promise.all([
+    storeTalkingVideoSitePages(job, settings),
+    storeShortVideoPictures(job, organizationId),
+    loadStudioBrand(job.projectId),
+  ]);
+  if (!picturePathnames.length && !pages.siteShots)
+    throw new Error("Missing commercial product proof");
+  Object.assign(settings, pages, { picturePathnames });
+  const sources = await commercialSources(job, settings);
+  const colors = brand.look?.colors.length
+    ? brand.look.colors
+    : (brand.designColors ?? []);
+  step("request_not_supported");
+  const { story, planningTokens } = await directCommercial(
+    brief,
+    sources.brand + "\n" + studioBrandPromptBlock(brand),
+    colors,
+  );
+  const preview = await renderCommercial({ ...sources, brief, story, colors });
+  const stored = await putStudioBlob(
+    studioObjectPath(job) + "-preview.mp4",
+    preview,
+    "video/mp4",
+    requireStudioBlobToken(),
+  );
+  const hero = nextTake(brief, story, "hero");
+  const film: Film = {
+    brief,
+    story,
+    colors,
+    planningTokens,
+    preview: stored.pathname,
+    takes: [hero],
+    processing: false,
+  };
+  step("voice_unavailable");
+  const spoken = await speakScript(
+    { ...job, prompt: story.narration },
+    { ...settings, languageCode: story.languageCode, hookLine: story.hook },
+  );
+  const voiceLimit = brief.durationSeconds === 15 ? 9.25 : 19;
+  if (
+    !spoken.words.length ||
+    spoken.words.at(-1)!.end > voiceLimit ||
+    spoken.spokenSeconds > Math.ceil(voiceLimit)
+  )
+    throw new Error("The narration leaves no room for the payoff");
+  await prisma.projectImageJob.update({
+    where: { id: job.id },
+    data: {
+      voiceBlobPathname: spoken.voiceBlobPathname,
+      settings: jsonInput({
+        ...settings,
+        commercialBrief: brief,
+        film,
+        words: spoken.words,
+        languageCode: story.languageCode,
+        hookLine: story.hook,
+      }),
+    },
+  });
+  return buildFalVideoInput(commercialShots(brief.durationSeconds)[0]!.model, {
+    prompt: hero.prompt,
+    settings: {
+      aspectRatio: brief.aspectRatio,
+      resolution: "768P",
+      durationSeconds: 5,
+    },
+    imageUrl: null,
+  });
+}
+
+async function continueCommercial(
+  job: ProjectImageJob,
+  film: Film,
+  lease: string,
+  bytes: Uint8Array,
+) {
+  const { inspectTake } = await import("@/lib/image-studio/video-review");
+  const { reviewCommercialTake } = await import(
+    "@/lib/image-studio/commercial-direction"
+  );
+  if (film.processing || job.cancelRequestedAt || !job.falRequestId)
+    throw new Error("Commercial interrupted before the next shot");
+  const take = film.takes.at(-1)!;
+  if (take.model !== job.model || take.path)
+    throw new Error("Unexpected commercial response");
+  const where = {
+    id: job.id,
+    settleLeaseOwner: lease,
+    falRequestId: job.falRequestId,
+    status: { in: [...LIVE_STATUSES] },
+  };
+  const settings = () =>
+    jsonInput({ ...readSettingsRecord(job.settings), film });
+  const checkpoint = async () => {
+    const saved = await prisma.projectImageJob.updateMany({
+      where: { ...where, cancelRequestedAt: null },
+      data: { settings: settings() },
+    });
+    if (saved.count !== 1) throw new Error("Lost commercial lease");
+  };
+  take.requestId = job.falRequestId;
+  // A lost response must never cause a second paid review or submission.
+  film.processing = true;
+  await checkpoint();
+  const prefix = studioObjectPath(job) + "-take-" + film.takes.length;
+  const token = requireStudioBlobToken();
+  const inspected = await inspectTake(bytes, film.brief.aspectRatio);
+  if ("defect" in inspected) take.defect = inspected.defect;
+  else {
+    take.sheet = (
+      await putStudioBlob(
+        prefix + "-sheet.jpg",
+        inspected.sheet,
+        "image/jpeg",
+        token,
+      )
+    ).pathname;
+    take.movingFrames = inspected.moving;
+    const reference =
+      take.name === "payoff" && film.reference
+        ? await readAssetBytes(film.reference)
+        : undefined;
+    const review = await reviewCommercialTake(take, inspected.sheet, reference);
+    Object.assign(take, review);
+    if (!take.defect) {
+      take.path = (
+        await putStudioBlob(prefix + ".mp4", bytes, "video/mp4", token)
+      ).pathname;
+      if (take.name === "hero")
+        film.reference = (
+          await putStudioBlob(
+            prefix + ".png",
+            inspected.reference,
+            "image/png",
+            token,
+          )
+        ).pathname;
+    }
+  }
+  await checkpoint();
+  const next = advanceFilm(film);
+  const model = next?.model ?? TALKING_VIDEO_MUSIC_ENDPOINT;
+  let input: Record<string, unknown>;
+  if (next) {
+    const shot = commercialShots(film.brief.durationSeconds).find(
+      (s) => s.name === next.name,
+    )!;
+    const imageUrl =
+      next.name === "payoff" && film.reference
+        ? await uploadReference({
+            bytes: await readAssetBytes(film.reference),
+            contentType: "image/png",
+            fileName: "hero.png",
+          })
+        : null;
+    input = buildFalVideoInput(shot.model, {
+      prompt: next.prompt,
+      settings: { ...shot.settings, aspectRatio: film.brief.aspectRatio },
+      imageUrl,
+    });
+  } else {
+    input = {
+      ...buildTalkingVideoMusicInput(),
+      prompt:
+        film.story.music +
+        ". Instrumental only, space for dialogue, no vocals.",
+    };
+  }
+  if (convertCreditsToCents(filmCredits(film)) > (job.chargedCents ?? 0n))
+    throw new Error("Commercial exceeds original quote");
+  await checkpoint();
+  const outcome = await submitToQueue({
+    model,
+    input,
+    webhookUrl: webhookUrl(),
+  });
+  if (outcome.kind === "uncertain") {
+    await prisma.projectImageJob.updateMany({
+      where,
+      data: {
+        model,
+        falRequestId: null,
+        status: ProjectImageJobStatus.SUBMISSION_UNCERTAIN,
+        error: imageJobFailureMessage("submission_uncertain"),
+        failureReason: "submission_uncertain",
+        settleLeaseOwner: null,
+        settleLeaseAt: null,
+      },
+    });
+    return;
+  }
+  if (outcome.kind === "rejected")
+    throw new Error("Commercial request refused");
+  film.processing = false;
+  await prisma.projectImageJob.updateMany({
+    where,
+    data: {
+      settings: settings(),
+      model,
+      falRequestId: outcome.requestId,
+      status: ProjectImageJobStatus.RUNNING,
+      settleLeaseOwner: null,
+      settleLeaseAt: null,
+    },
+  });
+}
+
+async function finishCommercial(
+  job: ProjectImageJob,
+  settings: TalkingVideoSettings,
+  film: Film,
+  music: Uint8Array,
+) {
+  const { renderCommercial } = await import(
+    "@/lib/image-studio/commercial-edit"
+  );
+  if (
+    !job.voiceBlobPathname ||
+    film.processing ||
+    convertCreditsToCents(filmCredits(film)) > (job.chargedCents ?? 0n)
+  )
+    throw new Error("Incomplete commercial");
+  const footage: Partial<Record<Film["takes"][number]["name"], Uint8Array>> =
+    {};
+  for (const take of film.takes)
+    if (take.path)
+      footage[take.name] = await readAssetBytes(
+        take.path,
+        LIMITS.IMAGE_STUDIO_MAX_VIDEO_BYTES,
+      );
+  const bytes = await renderCommercial(
+    {
+      ...(await commercialSources(job, settings)),
+      brief: film.brief,
+      story: film.story,
+      colors: film.colors,
+    },
+    {
+      footage,
+      music,
+      words: settings.words,
+      voice: await readAssetBytes(job.voiceBlobPathname),
+    },
+  );
+  return { bytes, durationSeconds: film.brief.durationSeconds };
+}
+
 export interface CreateShortVideoJobInput {
   /** Core's month media (cmo-media-maker), as for a talking video. */
   forCmoMonth?: boolean;
@@ -2631,9 +3017,11 @@ async function sendClaimedJob(
     try {
       // The voice is bought here, before the video: a few cents the studio
       // carries when a later step fails, since only a delivery is charged.
-      const prepare = readTalkingVideoSettings(job.settings).format
-        ? prepareShortVideo
-        : prepareTalkingVideo;
+      const prepare = readSettingsRecord(job.settings).commercialBrief
+        ? prepareCommercial
+        : readTalkingVideoSettings(job.settings).format
+          ? prepareShortVideo
+          : prepareTalkingVideo;
       request = await prepare(job, organizationId, (step) => {
         reason = step;
       });
@@ -3571,7 +3959,8 @@ async function startTalkingVideoSecondStep(
   });
   if (job?.kind !== ProjectImageJobKind.TALKING_VIDEO) return false;
   if (requestId && job.falRequestId !== requestId) return true;
-  if (job.pendingMediaUrl) return false;
+  if (job.pendingMediaUrl || readSettingsRecord(job.settings).commercialBrief)
+    return false;
   const candidate = readTalkingVideoSettings(job.settings);
   if (
     candidate.secondStepAttempted ||
@@ -4165,7 +4554,28 @@ async function storeLiveMedia(
       ? readTalkingVideoSettings(job.settings)
       : null;
   // A short's one paid request is its music: Core makes the video around it.
-  const short = talking?.format ? talking : null;
+  const failCommercial = async () => {
+    const updated = await finishWithoutAsset(
+      job,
+      {
+        id: job.id,
+        status: { in: [...LIVE_STATUSES] },
+        settleLeaseOwner: lease,
+        falRequestId: job.falRequestId,
+      },
+      ProjectImageJobStatus.FAILED,
+      "unknown",
+    );
+    await releaseSettlementLease(job.id, lease);
+    if (updated.count) nudgeCmoMonth(job.id);
+  };
+  let film: Film | null = null;
+  if (talking && "commercialBrief" in readSettingsRecord(job.settings)) {
+    const parsed = filmSchema.safeParse(readSettingsRecord(job.settings).film);
+    if (!parsed.success) return failCommercial();
+    film = parsed.data;
+  }
+  const short = talking?.format || film ? talking : null;
   // Core edits a clip whose words were timed. After a cut-out, `sourceUrl`
   // is the cut-out and the clip to edit is the one it was made from.
   const edits = talking !== null && !short && talking.words.length > 0;
@@ -4195,7 +4605,9 @@ async function storeLiveMedia(
             job.kind === ProjectImageJobKind.TALKING_VIDEO
               ? LIMITS.IMAGE_STUDIO_MAX_TALKING_VIDEO_BYTES
               : LIMITS.IMAGE_STUDIO_MAX_VIDEO_BYTES,
-            short ? "audio/wav" : "video/mp4",
+            short && (!film || job.model === TALKING_VIDEO_MUSIC_ENDPOINT)
+              ? "audio/wav"
+              : "video/mp4",
           )
         : streamRaster
           ? await downloadMedia(
@@ -4273,7 +4685,14 @@ async function storeLiveMedia(
   let chargedCents = job.chargedCents;
   if (short && "bytes" in downloaded) {
     try {
-      const made = await makeShortVideo(job, short, downloaded.bytes);
+      if (film && job.model !== TALKING_VIDEO_MUSIC_ENDPOINT) {
+        await continueCommercial(job, film, lease, downloaded.bytes);
+        return;
+      }
+      const made = film
+        ? await finishCommercial(job, short, film, downloaded.bytes)
+        : await makeShortVideo(job, short, downloaded.bytes);
+      if (film) chargedCents = convertCreditsToCents(filmCredits(film));
       if (!made)
         throw new Error("The short had no words to time its shots by.");
       downloaded = { bytes: made.bytes, contentType: "video/mp4" };
@@ -4286,11 +4705,14 @@ async function storeLiveMedia(
           imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
         },
         {
-          message: "Could not put a short together",
+          message: film
+            ? "Could not complete the commercial"
+            : "Could not put a short together",
           why: "Reading its pictures, voice or site, or running the edit, threw",
           fix: "The job is marked failed and nothing is charged. If this repeats, check that Core can read the studio's store and run its ffmpeg build.",
         },
       );
+      if (film) return failCommercial();
       await releaseSettlementLease(job.id, lease);
       await failImageJob(scope, job.id, "unknown");
       return;
@@ -4847,6 +5269,7 @@ export async function requestVideoShape(
     return false;
   const talking = readTalkingVideoSettings(job.settings);
   if (
+    readSettingsRecord(job.settings).commercialBrief ||
     talking.sourceJobId ||
     talking.shape === shape ||
     (!talking.format && talking.words.length === 0)

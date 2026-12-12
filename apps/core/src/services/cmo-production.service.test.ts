@@ -136,6 +136,17 @@ vi.mock("@/services/cmo-billing.service", async () => {
       cmoVolumeLevelForTier((await subscriptionFindFirst())?.tier ?? null),
   };
 });
+const nextCommercial = vi.hoisted(() => vi.fn());
+const createCommercial = vi.hoisted(() => vi.fn());
+vi.mock("@/services/cmo-commercial", () => ({
+  nextCmoCommercial: nextCommercial,
+}));
+vi.mock("@/services/image-studio-jobs.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/image-studio-jobs.service")
+  >()),
+  createCommercialVideoJob: createCommercial,
+}));
 const keepCusoFirstCompetitorCheck = vi.hoisted(() => vi.fn());
 vi.mock("@/services/cmo-competitors.service", () => ({
   keepCusoFirstCompetitorCheck,
@@ -2404,6 +2415,7 @@ describe("cmoSyncOrder", () => {
 
 describe("syncCmoProduction", () => {
   beforeEach(() => {
+    nextCommercial.mockResolvedValue(null);
     stubProduction();
     cuso([]);
   });
@@ -2476,6 +2488,43 @@ describe("syncCmoProduction", () => {
       skipped: 0,
     });
     expect(keepCusoFirstCompetitorCheck).toHaveBeenCalledWith(cuso, now);
+  });
+
+  it("starts just the next weekly commercial from the approved strategy", async () => {
+    const hire = {
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      workspaceId: "ws-1",
+      websiteUrl: "https://acme.io",
+      businessName: "acme.io",
+    };
+    listCusos.mockResolvedValue([hire]);
+    cmoRunnerUserId.mockResolvedValue("owner-1");
+    scheduleUpdateMany.mockResolvedValue({ count: 0 });
+    nextCommercial.mockResolvedValueOnce({
+      idempotencyKey: "cmo-commercial:2026-11-16:2",
+      week: "2026-11-16",
+      index: 1,
+    });
+    const now = new Date("2026-11-18T21:00:00Z");
+    await syncCmoProduction(() => true, now);
+    await syncCmoProduction(() => true, now);
+    await Promise.all(vi.mocked(waitUntil).mock.calls.map(([work]) => work));
+    expect(createCommercial).toHaveBeenCalledTimes(1);
+    expect(createCommercial).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: "project-1",
+        workspaceId: "ws-1",
+        userId: "owner-1",
+        forCmoMonth: true,
+        idempotencyKey: "cmo-commercial:2026-11-16:2",
+        maxCredits: 174,
+        durationSeconds: 30,
+        aspectRatio: "9:16",
+        prompt: expect.stringContaining("Recipes"),
+        angle: expect.any(String),
+      }),
+    );
   });
 
   it("logs each Cuso it skipped as its own event, without the error text", async () => {
