@@ -38,6 +38,7 @@ import {
   readIntegrationTool,
 } from "./composio-integration-tools.service";
 import { seoOwnerData, seoOwnerUnique, sha256 } from "./project-seo-store";
+import { queueSiteEvidenceDerivation } from "./seo-derived-site-evidence";
 import {
   assertSameSeoTaskIndexingContext,
   readSeoTaskIndexingContext,
@@ -427,6 +428,15 @@ export async function readSeoTaskIndexing(
           observedAt: new Date(receipt.checkedAt),
         },
       });
+      // seo-bot reads Google's answer for each target of the Task's site evidence.
+      await queueSiteEvidenceDerivation(
+        tx,
+        await tx.projectSeoObservation.findUnique({
+          where: seoOwnerUnique(context.actor, "sourceKey", {
+            sourceKey: `task-site-evidence:${taskId}`,
+          }),
+        }),
+      );
       const assessment = await tx.projectSeoObservation.findUnique({
         where: seoOwnerUnique(context.actor, "sourceKey", {
           sourceKey: `task-index-triage:${taskId}:${receipt.receiptHash}`,

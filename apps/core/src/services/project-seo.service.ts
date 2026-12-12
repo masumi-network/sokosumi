@@ -71,7 +71,12 @@ import {
   derivationBrandNames,
   queueSearchConsoleDerivation,
 } from "./seo-derived-claims";
-import { loadSearchDerivations } from "./seo-derived-reads";
+import {
+  derivationGa4Account,
+  queueGa4FollowupDerivations,
+} from "./seo-derived-ga4-followup";
+import { queueIndexInspectionDerivation } from "./seo-derived-index";
+import { loadSeoDerivations } from "./seo-derived-reads";
 import { loadPrivateRecommendationReviews } from "./seo-private-recommendation-reviews";
 import { privateTopicQueries } from "./seo-private-topic-queries";
 import { loadSeoReviewHistory } from "./seo-recommendation-history";
@@ -269,6 +274,7 @@ export async function recordNativeSeoMetrics(
 ) {
   const payload = nativeSeoMetricsSchema.parse(input);
   const brandNames = await derivationBrandNames(actor, payload);
+  const ga4Account = await derivationGa4Account(actor, payload);
   const write = async (client: Prisma.TransactionClient) => {
     await requireLockedSeoOwner(client, actor);
     await options.authorize?.(client);
@@ -354,6 +360,7 @@ export async function recordNativeSeoMetrics(
         : {},
     });
     await queueSearchConsoleDerivation(client, result.id, saved, brandNames);
+    await queueIndexInspectionDerivation(client, result.id, saved);
     if (options.auditTaskId && options.auditDiscovery)
       await queueAuditDiscoveryDerivation(
         client,
@@ -450,6 +457,14 @@ export async function recordNativeSeoMetrics(
         update: {},
       });
     }
+    await queueGa4FollowupDerivations(
+      client,
+      actor,
+      ga4Account,
+      pages,
+      result.id,
+      saved,
+    );
     return commitSeoMutation(client, result, options);
   };
   return options.client
@@ -553,8 +568,8 @@ export async function getProjectSeoWorkspace(
         pageCheckTaskIds: batchPageCheckTasks,
       },
     },
-    searchDerivations,
-  ] = await Promise.all([checkSnapshot, loadSearchDerivations(observations)]);
+    derivations,
+  ] = await Promise.all([checkSnapshot, loadSeoDerivations(observations)]);
   const taskRows = snapshot.filter((task) => taskIds.includes(task.id));
   const activeCheck = slots && seoActiveCheck(slots, snapshot);
   const tasks = taskRows.map((task) => ({
@@ -613,7 +628,7 @@ export async function getProjectSeoWorkspace(
     pages,
     scopes,
     observations: [...observations, ...siteIndexRows],
-    searchDerivations,
+    ...derivations,
     historyLimited,
     evidenceLimited,
     diffBaselines,
