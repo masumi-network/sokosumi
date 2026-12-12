@@ -372,15 +372,64 @@ it("calls a mostly made stopped month a detail: what is ready, what is missing, 
   const bubble = cusoBubble(stuck, "calendar", NOW);
   expect(bubble.line).toBe("1 post not made yet");
   expect(bubble.art).toBe("friendly");
-  expect(bubble.note?.title).toBe("9 of 10 posts are ready");
-  expect(bubble.note?.body).toMatch(
-    /^They go out as planned\. .+ Nothing for you to do\.$/,
+  expect(bubble.note?.title).toBe("9 of 10 posts are made");
+  expect(bubble.note?.body).toBe(
+    "The last post still needs its picture or video. My last try made nothing new, so I try again soon. Nothing for you to do.",
   );
   const html = renderToStaticMarkup(
     <CusoStatus overview={stuck} view="calendar" now={NOW} onOpen={() => {}} />,
   );
   expect(html).toContain('role="tooltip"');
-  expect(html).toContain("9 of 10 posts are ready");
+  expect(html).toContain("9 of 10 posts are made");
+});
+
+it("lists a failed first comment in the needs note, the row the count includes", () => {
+  const base = cmoOverview({ ...approved, channels: [channel] });
+  const [first, ...rest] = base.strategy?.calendar ?? [];
+  if (!first) throw new Error("fixture has an entry");
+  const failed = {
+    ...first,
+    status: "published" as const,
+    firstComment: "Link in the comments",
+    firstCommentStatus: "failed" as const,
+  };
+  const strategy = base.strategy
+    ? { ...base.strategy, calendar: [failed, ...rest] }
+    : null;
+  const overview = { ...base, strategy, approvedStrategy: strategy };
+  const bubble = cusoBubble(overview, "calendar", NOW);
+  expect(bubble.line).toBe("One thing needs you");
+  expect(bubble.note).toEqual({
+    title: "One thing needs you",
+    items: [`First comment not sent: ${first.title}`],
+    body: "Today lists each one.",
+  });
+});
+
+it("explains waiting for a channel even when no post waits on one yet", () => {
+  const base = cmoOverview();
+  const strategy = base.strategy
+    ? {
+        ...base.strategy,
+        calendar: base.strategy.calendar.map((entry) => ({
+          ...entry,
+          date: "2026-11-20",
+          status: "idea" as const,
+        })),
+      }
+    : null;
+  const waiting = cmoOverview({
+    ...approved,
+    channels: [],
+    strategy,
+    approvedStrategy: strategy,
+  });
+  const bubble = cusoBubble(waiting, "calendar", NOW);
+  expect(bubble.line).toBe("Waiting for a channel");
+  expect(bubble.note).toEqual({
+    title: "No social account connected yet",
+    body: "Connect one in Channels and I start posting your month.",
+  });
 });
 
 it("counts the month while the next run is about to start, not on schedule", () => {

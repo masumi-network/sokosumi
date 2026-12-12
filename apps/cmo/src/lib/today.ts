@@ -111,6 +111,8 @@ export interface MonthGap {
   ourSide: boolean;
   /** "at 15:00": when the next try starts. */
   when: string;
+  /** Nothing on Today waits on the owner. */
+  quiet: boolean;
 }
 
 /** The gap of a stopped month, or null while it is not stopped. */
@@ -132,6 +134,7 @@ export function monthGap(
       !production.writerFailed && production.written >= production.total,
     ourSide: production.writerFailed,
     when: retryWhen(production.retryAt, overview.timeZone, now),
+    quiet: todayAttention(overview).count === 0,
   };
 }
 
@@ -155,27 +158,42 @@ export function withMonthGap(
     countLabel: gap.givenUp
       ? `${postCount(gap.missing)} not made, our team has been told`
       : `${postCount(gap.missing)} not made yet, tries again ${gap.when}`,
-    detail: `${gap.ready} of ${gap.total} posts are ready and go out as planned. Nothing for you to do.`,
+    detail: `${gap.ready} of ${gap.total} posts are made. ${gapReason(gap, "he")}${gap.quiet ? " Nothing for you to do." : ""}`,
   };
 }
 
+const VOICE = {
+  i: { who: "I", tries: "I try", my: "My", own: "my own", wont: "I won't" },
+  he: {
+    who: "He",
+    tries: "he tries",
+    my: "His",
+    own: "his own",
+    wont: "He won't",
+  },
+} as const;
+
 /**
- * Why the last posts are missing and what happens next, in Cuso's words:
- * "The last 4 still need their picture. My last try made nothing new, so I
- * try again at 15:00."
+ * Why the last posts are missing and what happens next, in Cuso's words
+ * ("i") or Today's ("he"): "The last 4 still need their picture. My last try
+ * made nothing new, so I try again at 15:00."
  */
-export function gapReason(gap: MonthGap): string {
-  const last = gap.missing === 1 ? "The last post" : `The last ${gap.missing}`;
+export function gapReason(
+  gap: MonthGap,
+  voice: keyof typeof VOICE = "i",
+): string {
+  const v = VOICE[voice];
+  const last = gap.missing === 1 ? "the last post" : `the last ${gap.missing}`;
   if (gap.givenUp) {
-    return `I couldn't make ${gap.missing === 1 ? "the last post" : `the last ${gap.missing}`}, and our team has been told. I won't try again on my own.`;
+    return `${v.who} couldn't make ${last}, and our team has been told. ${v.wont} try again on ${v.own}.`;
   }
   if (gap.ourSide) {
-    return `Something on our side stopped ${gap.missing === 1 ? "the last post" : `the last ${gap.missing}`}. We're fixing it, and I try again ${gap.when}.`;
+    return `Something on our side stopped ${last}. We're fixing it, and ${v.tries} again ${gap.when}.`;
   }
   const what = gap.picturesOnly
     ? `${gap.missing === 1 ? "still needs its" : "still need their"} picture or video`
     : `${gap.missing === 1 ? "isn't" : "aren't"} made yet`;
-  return `${last} ${what}. My last try made nothing new, so I try again ${gap.when}.`;
+  return `T${last.slice(1)} ${what}. ${v.my} last try made nothing new, so ${v.tries} again ${gap.when}.`;
 }
 
 export function missingComment(entry: Entry): boolean {
@@ -469,7 +487,7 @@ export function todayLine(overview: CmoOverview, needs: number): string {
   if (state === "stuck") {
     const gap = monthGap(overview);
     if (gap?.mostly)
-      return `${gap.ready} of ${gap.total} posts are ready and go out as planned. ${gapReason(gap)}`;
+      return `${gap.ready} of ${gap.total} posts are made. ${gapReason(gap)}`;
     if (monthGivenUp(overview.production))
       return "I couldn't finish this month's posts. Our team has been told, and I won't try again on my own.";
     const when = retryWhen(overview.production.retryAt, overview.timeZone);

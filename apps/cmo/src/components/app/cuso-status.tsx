@@ -25,6 +25,9 @@ import {
   todayAttention,
 } from "../../lib/today";
 import type { View } from "../../lib/views";
+
+type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
+
 import { ART_CLIP, type CusoArt, type CusoClip } from "../cuso";
 import { CusoVideo } from "../cuso-video";
 import { useHoverNote } from "./hover-note";
@@ -73,12 +76,23 @@ function itemNote(item: NeedsYou | undefined): MoodNote | null {
   return item ? { title: item.title, body: item.detail } : null;
 }
 
-/** Everything waiting on the owner, listed under his pill. */
-function needsNote(line: string, items: NeedsYou[]): MoodNote {
+/** "One thing needs you" or "3 things need you". */
+function needsLine(count: number): string {
+  return count === 1 ? "One thing needs you" : `${count} things need you`;
+}
+
+/** Everything waiting on the owner, the same rows Today shows. */
+function needsNote(needs: NeedsYou[], missing: Entry[]): MoodNote {
   return {
-    title: line,
-    items: items.map((item) => item.title),
-    body: "Open Today to see them.",
+    title: needsLine(needs.length + missing.length),
+    items: [
+      ...needs.map((item) => item.title),
+      ...missing.map(
+        (entry) =>
+          `First ${entry.channel.toLowerCase() === "x" ? "reply" : "comment"} not sent: ${entry.title}`,
+      ),
+    ],
+    body: "Today lists each one.",
   };
 }
 
@@ -86,7 +100,11 @@ function needsNote(line: string, items: NeedsYou[]): MoodNote {
  * A stopped month, said by how much of it is made. Most of it made, he names
  * what is missing ("4 posts not made yet"); otherwise that it stopped.
  */
-function stoppedMood(overview: CmoOverview, now: Date): Omit<Mood, "needs"> {
+function stoppedMood(
+  overview: CmoOverview,
+  now: Date,
+  needs: number,
+): Omit<Mood, "needs"> {
   const gap = monthGap(overview, now);
   if (gap?.mostly) {
     return {
@@ -97,8 +115,8 @@ function stoppedMood(overview: CmoOverview, now: Date): Omit<Mood, "needs"> {
       busy: false,
       alarm: true,
       note: {
-        title: `${gap.ready} of ${gap.total} posts are ready`,
-        body: `They go out as planned. ${gapReason(gap)} Nothing for you to do.`,
+        title: `${gap.ready} of ${gap.total} posts are made`,
+        body: `${gapReason(gap)} ${gap.quiet ? "Nothing for you to do." : `${needsLine(needs)} on Today.`}`,
       },
     };
   }
@@ -140,7 +158,7 @@ function productionVisual(overview: CmoOverview): {
 
 /** Cuso's state: his pose, animation clip, and the one line he says about it. */
 export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
-  const { needs: needItems, count: needs } = todayAttention(overview);
+  const { needs: needItems, missing, count: needs } = todayAttention(overview);
   const state = cusoState(overview);
   const { production } = overview;
   const approved = strategyApproved(overview);
@@ -193,13 +211,13 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
       alarm: true,
       note:
         needs > 1
-          ? needsNote(`${needs} things need you`, needItems)
+          ? needsNote(needItems, missing)
           : itemNote(needItems.find((item) => item.id === "credits")),
     };
   }
 
   if (production.state === "stuck") {
-    return { ...stoppedMood(overview, now), needs };
+    return { ...stoppedMood(overview, now, needs), needs };
   }
 
   if (production.state === "blocked") {
@@ -212,7 +230,10 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
       busy: false,
       alarm: true,
       note: {
-        title: "I couldn't start this month's posts yet",
+        title:
+          production.ready > 0 || production.written > 0
+            ? "I couldn't resume this month's posts yet"
+            : "I couldn't start this month's posts yet",
         body: "I keep trying every ten minutes. Nothing for you to do.",
       },
     };
@@ -230,7 +251,10 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
       needs,
       busy: false,
       alarm: false,
-      note: itemNote(needItems.find((item) => item.id === "connect")),
+      note: itemNote(needItems.find((item) => item.id === "connect")) ?? {
+        title: "No social account connected yet",
+        body: "Connect one in Channels and I start posting your month.",
+      },
     };
   }
 
@@ -239,14 +263,14 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
       pose: "needs-you",
       art: "pointing",
       clip: "point",
-      line: needs === 1 ? "One thing needs you" : `${needs} things need you`,
+      line: needsLine(needs),
       needs,
       busy: false,
       alarm: false,
       note:
         needs === 1 && needItems[0]
           ? itemNote(needItems[0])
-          : needsNote(`${needs} things need you`, needItems),
+          : needsNote(needItems, missing),
     };
   }
 

@@ -656,18 +656,23 @@ describe("withMonthGap", () => {
     picturesOnly: true,
     ourSide: false,
     when: "at 14:00",
+    quiet: true,
   };
 
-  it("names what is missing and that the rest goes out, when most of the month is made", () => {
+  it("names what is missing and when he tries again, in the line Today renders", () => {
     expect(withMonthGap(paused, gap)).toEqual({
       ...paused,
       title: "Month almost made",
       countLabel: "4 posts not made yet, tries again at 14:00",
       detail:
-        "248 of 252 posts are ready and go out as planned. Nothing for you to do.",
+        "248 of 252 posts are made. The last 4 still need their picture or video. His last try made nothing new, so he tries again at 14:00. Nothing for you to do.",
     });
-    expect(withMonthGap(paused, { ...gap, givenUp: true })?.countLabel).toBe(
-      "4 posts not made, our team has been told",
+    // Something else on Today needs the owner: never "nothing to do".
+    expect(withMonthGap(paused, { ...gap, quiet: false })?.detail).toBe(
+      "248 of 252 posts are made. The last 4 still need their picture or video. His last try made nothing new, so he tries again at 14:00.",
+    );
+    expect(withMonthGap(paused, { ...gap, givenUp: true })?.detail).toBe(
+      "248 of 252 posts are made. He couldn't make the last 4, and our team has been told. He won't try again on his own. Nothing for you to do.",
     );
   });
 
