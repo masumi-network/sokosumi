@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 
+import { afterResponse } from "@/helpers/after-response";
 import { badRequest } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
@@ -261,7 +262,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       "Channel membership changed concurrently. Please try again.",
     );
 
-    await publishChannelMembershipEffects({ roomId: room.id, statusMessages });
+    afterResponse(() =>
+      publishChannelMembershipEffects({ roomId: room.id, statusMessages }),
+    );
 
     return ok(
       c,

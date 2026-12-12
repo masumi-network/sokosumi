@@ -591,7 +591,7 @@ export function CalendarWeek({
                 {now && nowDay === day ? (
                   <div
                     aria-hidden
-                    className="bg-primary pointer-events-none absolute inset-x-0 z-[2] h-0.5 before:absolute before:-start-1 before:-top-0.75 before:size-2 before:rounded-full before:bg-primary"
+                    className="bg-foreground pointer-events-none absolute inset-x-0 z-[2] h-0.5 before:absolute before:-start-1 before:-top-0.75 before:size-2 before:rounded-full before:bg-foreground"
                     data-testid="calendar-now"
                     style={{ top: (hourOf(now, timeZone) - from) * HOUR_PX }}
                   />

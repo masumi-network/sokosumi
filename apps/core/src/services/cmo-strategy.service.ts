@@ -18,9 +18,11 @@ import {
   networkAudiences,
 } from "@sokosumi/soko-bot";
 import {
+  extractCmoResearchIds,
   isCmoChannelFormat,
   isCmoShortVideoFormat,
   isCmoTalkingFormat,
+  stripCmoInternalIds,
 } from "@sokosumi/utils";
 import { unprocessableEntity } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
@@ -878,8 +880,38 @@ async function announceCmoStrategyReady(cuso: Cuso): Promise<void> {
     content: summary
       ? `Your strategy is ready. ${summary}`
       : "Your strategy is ready.",
-    key: `cmo-strategy-ready:${version.id}:${version.updatedAt.getTime()}`,
+    key: `${readyNoticePrefix(version.id)}${version.updatedAt.getTime()}`,
   });
+}
+
+/** The ready notices of one version: one per saved state of it. */
+function readyNoticePrefix(versionId: string): string {
+  return `cmo-strategy-ready:${versionId}:`;
+}
+
+/**
+ * Whether Cuso said in his room that this version is ready, after any of its
+ * saves. The ask emails wait for it (SOKD-706), so a strategy still being
+ * written is never asked about.
+ */
+export async function cmoStrategyAnnouncedReady(
+  roomId: string,
+  versionId: string,
+): Promise<boolean> {
+  const { sokoBotNoticeClientMessageId } = await import(
+    "@/services/soko-bot-chat.service"
+  );
+  const notice = await prisma.chatRoomMessage.findFirst({
+    where: {
+      roomId,
+      deletedAt: null,
+      clientMessageId: {
+        startsWith: sokoBotNoticeClientMessageId(readyNoticePrefix(versionId)),
+      },
+    },
+    select: { id: true },
+  });
+  return notice !== null;
 }
 
 /** How far back the sync looks for a hiring strategy left short. */
@@ -1712,6 +1744,67 @@ export function withoutDashes<T>(value: T): T {
   return value;
 }
 
+const INTERNAL_SLOT_ID_RE =
+  /\b(?:m-[a-z]+-\d{8}-\d+|(?:yt|tt|ig|fb|li|x)\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\d{2}-[a-z]{2,4}-[a-z0-9]+|w\d+-\d{1,3})\b/i;
+
+function mergeSourceIds(
+  existing: readonly string[] | undefined,
+  extracted: readonly string[],
+  max: number,
+): string[] {
+  const seen = new Set<string>();
+  for (const id of [...(existing ?? []), ...extracted]) {
+    const trimmed = id.trim();
+    if (!trimmed) continue;
+    seen.add(trimmed);
+    if (seen.size >= max) break;
+  }
+  return [...seen];
+}
+
+/**
+ * Moves any raw research IDs (`i3`, `i7`, `i11`) leaked into `pillar.why` or
+ * `calendar[].brief` into structured `sourceIds` and strips internal IDs from
+ * founder-facing prose before persistence.
+ */
+export function sanitizeCmoStrategyProvenance<T extends MarketingStrategyPlan>(
+  plan: T,
+): T {
+  const pillars = plan.pillars.map((pillar) => {
+    const extracted = extractCmoResearchIds(pillar.why);
+    const merged = mergeSourceIds(pillar.sourceIds, extracted, 12);
+    const hasLeakedWhy =
+      Boolean(pillar.why) &&
+      (extracted.length > 0 || INTERNAL_SLOT_ID_RE.test(pillar.why!));
+    const nextWhy = hasLeakedWhy
+      ? stripCmoInternalIds(pillar.why!)
+      : pillar.why;
+    const { sourceIds: _prevSourceIds, why: _prevWhy, ...rest } = pillar;
+    return {
+      ...rest,
+      ...(nextWhy ? { why: nextWhy } : {}),
+      ...(merged.length > 0 ? { sourceIds: merged } : {}),
+    };
+  });
+  const calendar = plan.calendar.map((entry) => {
+    const extracted = extractCmoResearchIds(entry.brief);
+    const merged = mergeSourceIds(entry.sourceIds, extracted, 6);
+    const hasLeakedBrief =
+      Boolean(entry.brief) &&
+      (extracted.length > 0 || INTERNAL_SLOT_ID_RE.test(entry.brief!));
+    const nextBrief = hasLeakedBrief
+      ? stripCmoInternalIds(entry.brief!)
+      : entry.brief;
+    const { sourceIds: _prevSourceIds, brief: _prevBrief, ...rest } = entry;
+    return {
+      ...rest,
+      ...(nextBrief ? { brief: nextBrief } : {}),
+      ...(merged.length > 0 ? { sourceIds: merged } : {}),
+    };
+  });
+  return { ...plan, pillars, calendar };
+}
+
 /**
  * The pieces a save sends that are Project files (an ad, a newsletter
  * issue), kept on the approved plan: a piece Cuso adds in chat joins the
@@ -2211,6 +2304,7 @@ export async function saveCmoStrategy(
       : parsed;
     stored = options.turnId ? withoutDashes(withLineBreaks(merged)) : merged;
   }
+  stored = sanitizeCmoStrategyProvenance(stored);
   if (options.turnId && !options.executing)
     stored = await withMonthShape(cuso, stored, options.turnId);
   // Only the owner lowers the pace or a cadence; Core marks what they asked for.

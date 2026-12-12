@@ -8,13 +8,14 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, test } from "vitest";
 
 // Conventions that used to live only as prose in docs/agents and .cursor/rules.
-// Each case names the rule it replaces; docs/agents/audit-2026-12.md lists them.
+// Each case names the rule it replaces.
 // CI runs this file in the required Biome job (and Test CLI) with
 // EFFECT_BASELINE_BASE_REF set, so convention-baseline.json can only shrink.
 
@@ -327,6 +328,109 @@ const RULE_CATEGORY = {
   "lint/style/noEnum": "lint/style/noEnum",
 };
 
+// An Ably publish in a Core route handler runs after the response
+// (SOKOSUMI-CORE-60). A call to an imported publisher (aliases resolved) is
+// fine only as an argument of `afterResponse(` or `waitUntil(` (through any
+// `runAsBackgroundWork(`, which only sets log context and returns the promise),
+// or under an `awaited-publish: <reason>` comment on its statement or an
+// enclosing one.
+const PUBLISHER =
+  /^publish(?:Chat|Task|Job|Notification|Cleared|Calendar|Channel|Organization|Mention)/;
+const DETACHERS = new Set(["afterResponse", "waitUntil"]);
+// typescript 7 has no JS API; core pins the 6.x build for tools like this.
+const ts = createRequire(join(ROOT, "apps/core/package.json"))(
+  "@typescript/typescript6",
+);
+
+function awaitedPublishes(text) {
+  const source = ts.createSourceFile(
+    "route.ts",
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  // Local names that publish: named and aliased imports, destructured dynamic
+  // imports, and namespaces reached as `ns.publishX(`. Imported detachers too.
+  const publishers = new Set();
+  const namespaces = new Set();
+  const detachers = new Set(DETACHERS);
+  const isImportCall = (node) => {
+    const call = ts.isAwaitExpression(node) ? node.expression : node;
+    return (
+      ts.isCallExpression(call) &&
+      call.expression.kind === ts.SyntaxKind.ImportKeyword
+    );
+  };
+  const collect = (node) => {
+    const bindings = ts.isImportDeclaration(node)
+      ? node.importClause?.namedBindings
+      : undefined;
+    if (bindings && ts.isNamespaceImport(bindings)) {
+      namespaces.add(bindings.name.text);
+    } else if (bindings && ts.isNamedImports(bindings)) {
+      for (const element of bindings.elements) {
+        const imported = (element.propertyName ?? element.name).text;
+        if (PUBLISHER.test(imported)) publishers.add(element.name.text);
+        if (DETACHERS.has(imported)) detachers.add(element.name.text);
+      }
+    }
+    if (
+      ts.isVariableDeclaration(node) &&
+      node.initializer &&
+      isImportCall(node.initializer)
+    ) {
+      if (ts.isIdentifier(node.name)) namespaces.add(node.name.text);
+      else if (ts.isObjectBindingPattern(node.name)) {
+        for (const element of node.name.elements) {
+          const imported = (element.propertyName ?? element.name).text;
+          if (PUBLISHER.test(imported)) publishers.add(element.name.text);
+        }
+      }
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(source);
+  const isPublishCall = (node) =>
+    ts.isCallExpression(node) &&
+    ((ts.isIdentifier(node.expression) &&
+      publishers.has(node.expression.text)) ||
+      (ts.isPropertyAccessExpression(node.expression) &&
+        ts.isIdentifier(node.expression.expression) &&
+        namespaces.has(node.expression.expression.text) &&
+        PUBLISHER.test(node.expression.name.text)));
+  const marked = (statement) =>
+    (ts.getLeadingCommentRanges(text, statement.getFullStart()) ?? []).some(
+      (range) => text.slice(range.pos, range.end).includes("awaited-publish:"),
+    );
+  const found = [];
+  const visit = (node) => {
+    if (isPublishCall(node)) {
+      let detached = false;
+      let allowed = false;
+      for (let child = node, up = node.parent; up; child = up, up = up.parent) {
+        if (
+          ts.isCallExpression(up) &&
+          up.arguments.includes(child) &&
+          ts.isIdentifier(up.expression) &&
+          detachers.has(up.expression.text)
+        ) {
+          detached = true;
+          break;
+        }
+        if (ts.isStatement(up) && marked(up)) allowed = true;
+      }
+      if (!detached && !allowed) {
+        found.push(
+          source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+        );
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
 describe("repo conventions", () => {
   test("registry dependencies are pinned to an exact version", () => {
     const manifests = tracked("package.json", "*/package.json");
@@ -466,6 +570,97 @@ describe("repo conventions", () => {
       wrong,
       [],
       'Every Biome-covered workspace has a biome.json with "root": false and "extends": "//" and no noEnum switch; excluded workspaces have none; @biomejs/biome is a root devDependency only.',
+    );
+  });
+
+  test("Core routes do not await an Ably publish in front of the response", () => {
+    const flagged = (...lines) =>
+      awaitedPublishes(
+        [
+          'import { publishChatRoomsChanged, publishTaskEventData as emit, publishClearedNotifications } from "x";',
+          ...lines,
+        ].join("\n"),
+      ).map((line) => line - 1);
+    assert.deepEqual(
+      flagged("await publishChatRoomsChanged({});"),
+      [1],
+      "plain await",
+    );
+    assert.deepEqual(
+      flagged("afterResponse(() => publishChatRoomsChanged({}));"),
+      [],
+      "afterResponse",
+    );
+    assert.deepEqual(
+      flagged(
+        "waitUntil(runAsBackgroundWork(async () => {",
+        '  const label = ")";',
+        "  await publishChatRoomsChanged({ label });",
+        "}));",
+      ),
+      [],
+      "waitUntil through runAsBackgroundWork, with a paren inside a string",
+    );
+    assert.deepEqual(
+      flagged("await runAsBackgroundWork(() => publishChatRoomsChanged({}));"),
+      [1],
+      "runAsBackgroundWork alone still blocks the response",
+    );
+    assert.deepEqual(flagged("await emit({});"), [1], "aliased publisher");
+    assert.deepEqual(
+      flagged("await publishClearedNotifications({});"),
+      [1],
+      "publishClearedNotifications",
+    );
+    assert.deepEqual(
+      flagged(
+        'import * as realtime from "@/lib/ably/publish";',
+        "await realtime.publishChatRoomsChanged({});",
+      ),
+      [2],
+      "namespace import",
+    );
+    assert.deepEqual(
+      flagged(
+        'const { publishChatRoomsChanged: push } = await import("@/lib/ably/publish");',
+        "await push({});",
+      ),
+      [2],
+      "dynamic import destructuring, aliased",
+    );
+    assert.deepEqual(
+      flagged(
+        'import { afterResponse as background } from "@/helpers/after-response";',
+        "background(() => publishChatRoomsChanged({}));",
+      ),
+      [],
+      "an imported detacher alias detaches",
+    );
+    assert.deepEqual(
+      flagged(
+        "// awaited-publish: ordered",
+        "const [r] = await Promise.allSettled([publishChatRoomsChanged({})]);",
+        "",
+        "await publishChatRoomsChanged({});",
+      ),
+      [4],
+      "a marker covers its statement only",
+    );
+    const routes = tracked("apps/core/src/routes/**/*.ts").filter(
+      // channel-membership.ts is the helper the handlers call, not a handler.
+      (file) => !/\.test\.ts$|\/channel-membership\.ts$/.test(file),
+    );
+    assert.ok(routes.length > 100, "core routes not found");
+    const offenders = routes.flatMap((file) => {
+      const text = read(file);
+      return text === null
+        ? []
+        : awaitedPublishes(text).map((line) => `${file}:${line}`);
+    });
+    assert.deepEqual(
+      offenders,
+      [],
+      "Run the publish after the response: afterResponse(() => publish...(...)) from @/helpers/after-response. If clients need it in request order (a full message event, a revocation), keep it awaited under an `// awaited-publish: <reason>` comment. See docs/agents/coding-conventions.md.",
     );
   });
 

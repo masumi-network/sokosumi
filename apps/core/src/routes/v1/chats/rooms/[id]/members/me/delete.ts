@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import { afterResponse } from "@/helpers/after-response";
 
 import {
   expireStalePendingInvitations,
@@ -221,10 +222,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     // After commit: the mentions this leave failed are now stale on every
     // open client until their status is republished.
-    await publishChatRoomMentionStatuses(leftBehindMentionMessageIds);
+    afterResponse(() =>
+      publishChatRoomMentionStatuses(leftBehindMentionMessageIds),
+    );
 
     // Membership already committed. Status timeline and multi-tab revoke must
     // not gate each other (or fail the leave after the row is gone).
+    // awaited-publish: Revocation notice: the removed member's open tabs must drop the room
+    // awaited-publish: before this answer says the removal happened.
     const [statusResults, revokeResult] = await Promise.allSettled([
       Promise.all(
         statusMessages.map((message) =>

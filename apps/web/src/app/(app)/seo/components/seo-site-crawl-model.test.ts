@@ -457,3 +457,23 @@ describe("crawl continuations", () => {
     expect(seoCrawlContinuations(rows, undefined)).toEqual([]);
   });
 });
+
+describe("site crawl severity", () => {
+  it("takes each check's severity from the SEO bot, and the legacy split for a report from before it", () => {
+    const crawl = cleanCrawl();
+    crawl.pageChecks!.missingH1 = { urls: [`${SITE}/faq`], total: 4 };
+    expect(row(crawl, "missingH1")).toMatchObject({ severity: "minor" });
+    crawl.checkSeverity = {
+      brokenLinks: "major",
+      noindexInSitemap: "major",
+      badCanonicals: "major",
+      missingTitle: "major",
+      redirectChains: "minor",
+      missingH1: "major",
+      duplicateTitles: "minor",
+      orphans: "minor",
+      javascript: "minor",
+    };
+    expect(row(crawl, "missingH1")).toMatchObject({ severity: "major" });
+  });
+});

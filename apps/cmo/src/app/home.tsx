@@ -64,6 +64,7 @@ import {
   loadChatWork,
   loadChatWorkTable,
   loadChatWorkText,
+  loadComments,
   loadCompetitors,
   loadCusos,
   loadMessages,
@@ -101,6 +102,7 @@ import {
   setAdBudget,
   setAdCampaignStatus,
   setChannelMode,
+  setEmailAsks,
   setNewsletterSendingDomain,
   setPresenter,
   setSeoSuggestionStatus,
@@ -441,6 +443,7 @@ export async function Home({ searchParams, view }: HomeProps) {
       measureError={measureError}
       actions={{
         loadApp: loadApp.bind(null, projectId),
+        loadComments: loadComments.bind(null, projectId),
         loadChatWorkText: loadChatWorkText.bind(null, projectId),
         loadChatWorkTable: loadChatWorkTable.bind(null, projectId),
         sendMessage: sendMessage.bind(null, projectId, room),
@@ -509,6 +512,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         setAdCampaignStatus: setAdCampaignStatus.bind(null, projectId),
         loadAdCampaigns: loadAdCampaigns.bind(null, projectId),
         setTimeZone: setTimeZone.bind(null, projectId),
+        setEmailAsks: setEmailAsks.bind(null, projectId),
         setPresenter: setPresenter.bind(null, projectId),
         clearPresenter: clearPresenter.bind(null, projectId),
         updateVideoSettings: updateVideoSettings.bind(null, projectId),

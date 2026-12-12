@@ -3,6 +3,7 @@ import {
   type SeoCrawlDeepAudit,
   type SeoSiteCrawl,
   seoBadCanonicalKindSchema,
+  seoCrawlCheckSeveritySchema,
   seoCrawlUrlSchema,
   seoSiteCrawlSchema,
   seoSnapshotIdSchema,
@@ -163,6 +164,8 @@ const botCrawl = z.object({
       }),
     })
     .optional(),
+  // A severity Sokosumi cannot read goes: the crawl stays.
+  checkSeverity: seoCrawlCheckSeveritySchema.optional().catch(undefined),
 });
 type BotCanonicals = z.infer<typeof botCrawl>["pageChecks"] & {};
 
@@ -315,8 +318,15 @@ function readSection(
 ) {
   const section = botCrawl.safeParse(raw);
   if (!section.success) return undefined;
-  const { snapshotId, crawl, links, javascript, orphans, pageChecks } =
-    section.data;
+  const {
+    snapshotId,
+    crawl,
+    links,
+    javascript,
+    orphans,
+    pageChecks,
+    checkSeverity,
+  } = section.data;
   const rawScriptPages = Math.max(
     pageChecks?.scriptPagesRawOnly ?? 0,
     javascript?.scriptPagesRawOnly ?? 0,
@@ -328,6 +338,7 @@ function readSection(
     ...(more.startUrl && { startUrl: more.startUrl }),
     ...(more.continues !== undefined && { continues: more.continues }),
     ...(more.deepAudit && { deepAudit: more.deepAudit }),
+    ...(checkSeverity && { checkSeverity }),
     fetched: crawl.fetched,
     read: crawl.read,
     stop: crawl.stop,

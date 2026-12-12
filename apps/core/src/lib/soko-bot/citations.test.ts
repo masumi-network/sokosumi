@@ -62,6 +62,27 @@ describe("dropUnverifiedLinks", () => {
     expect(dropUnverifiedLinks(text, new Set()).dropped).toBe(0);
   });
 
+  it("keeps a link to Cuso's own app pages, and the reply around it as written", () => {
+    // An emailed reply links the page where the owner approves (ADR 0093);
+    // dropping it also turned the brand's bare domain into a link.
+    const text =
+      "I prepared a proposal to reduce Cal.com's LinkedIn posts. It waits for your approval at https://app.cmo.xyz/strategy.";
+    expect(dropUnverifiedLinks(text, new Set(["cal.com"]))).toEqual({
+      text,
+      dropped: 0,
+    });
+    expect(
+      dropUnverifiedLinks(
+        "See [Strategy](https://app.cmo.xyz/strategy).",
+        new Set(),
+      ).dropped,
+    ).toBe(0);
+    expect(
+      dropUnverifiedLinks("See https://cmo.xyz.example.com/x.", new Set())
+        .dropped,
+    ).toBe(1);
+  });
+
   it("drops an invented link but keeps its text, and says so", () => {
     expect(
       dropUnverifiedLinks(

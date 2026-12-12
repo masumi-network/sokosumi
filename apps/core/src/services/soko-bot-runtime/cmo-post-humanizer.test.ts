@@ -12,7 +12,6 @@ import {
   type HumanizablePiece,
   type HumanizerPieceContext,
   humanizeCmoWrittenPieces,
-  validateHumanizedPiece,
 } from "./cmo-post-humanizer";
 
 interface TestPiece extends HumanizablePiece {
@@ -210,36 +209,51 @@ describe("cmo-post-humanizer", () => {
   });
 
   it("validates talking video script bounds and fails open when the LLM call throws", async () => {
-    expect(
-      validateHumanizedPiece({
-        original: piece({
-          draft: null,
-          script: "A ".repeat(200).trim(),
-        }),
-        rewritten: { draft: null, script: "Too short." },
-        context: ctx({
+    const boundsGenerate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          { id: "talk", selfAudit: "Cut.", draft: null, script: "Too short." },
+          {
+            id: "reel",
+            selfAudit: "Cut.",
+            draft: "Short caption.",
+            script: "Way too short.",
+          },
+        ],
+      },
+    });
+    const boundsOrig = [
+      piece({ id: "talk", draft: null, script: "A ".repeat(200).trim() }),
+      piece({
+        id: "reel",
+        draft: "Short caption.",
+        script: "A ".repeat(100).trim(),
+      }),
+    ];
+    const bounds = await humanizeCmoWrittenPieces({
+      pieces: boundsOrig,
+      contexts: [
+        ctx({
+          id: "talk",
           channel: "tiktok",
           format: "talking_video",
           isTalkingVideo: true,
         }),
-      }),
-    ).toBe("talking_script_length");
-
-    // Short video scripts (isTalkingVideo: false) must also stay within spoken length bounds.
-    expect(
-      validateHumanizedPiece({
-        original: piece({
-          draft: "Short caption.",
-          script: "A ".repeat(100).trim(),
-        }),
-        rewritten: { draft: "Short caption.", script: "Way too short." },
-        context: ctx({
+        // Short video scripts (isTalkingVideo: false) must also stay within spoken length bounds.
+        ctx({
+          id: "reel",
           channel: "instagram",
           format: "reel",
           isTalkingVideo: false,
         }),
-      }),
-    ).toBe("talking_script_length");
+      ],
+      businessName: "CMO.XYZ",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: boundsGenerate as never,
+    });
+    expect(bounds.pieces).toEqual(boundsOrig);
+    expect(bounds.humanizedCount).toBe(0);
 
     expectCoreLog(
       "warn",
@@ -425,5 +439,59 @@ describe("cmo-post-humanizer", () => {
     expect(prompt).toContain(
       `Opening hook: Start the post directly with "${opener.opener}"`,
     );
+  });
+
+  it("instructs the humanizer to preserve NEWS:/BREAKING: leads and self-contained news context", async () => {
+    const newsBp = CMO_POST_FORMATS.find(
+      (f) => f.id === "news-breaking-alert",
+    )!;
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "news-1",
+            selfAudit:
+              "Preserved BREAKING lead and concrete announcement summary.",
+            draft:
+              "BREAKING: Major exchange launches 24/7 tokenized equity venue for institutional issuers.\n\nSettlement still depends on how you handle issuance and confirmations on day 30.",
+            script: null,
+          },
+        ],
+      },
+    });
+    const result = await humanizeCmoWrittenPieces({
+      pieces: [
+        piece({
+          id: "news-1",
+          draft:
+            "BREAKING: Major exchange launches 24/7 tokenized equity venue for institutional issuers.\n\nTrading venues decide liquidity, not issuance or day-30 operations.",
+          firstComment: "https://reuters.com/markets/tokenized-venue",
+        }),
+      ],
+      contexts: [
+        ctx({
+          id: "news-1",
+          channel: "x",
+          approach: "educational",
+          angle: "breaking_news",
+          brief:
+            "Major exchange launched a 24/7 tokenized equity venue. Source: https://reuters.com/markets/tokenized-venue",
+          formatBlueprint: newsBp,
+        }),
+      ],
+      businessName: "NMKR",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+
+    expect(result.humanizedCount).toBe(1);
+    expect(result.pieces[0]?.draft).toMatch(/^BREAKING:/);
+    const system = String(generate.mock.calls[0]?.[0]?.system ?? "");
+    const prompt = String(generate.mock.calls[0]?.[0]?.prompt ?? "");
+    expect(system).toContain("Self-contained news posts:");
+    expect(system).toContain("PRESERVE any `NEWS:` or `BREAKING:` lead");
+    expect(prompt).toContain("self-contained news rule (MUST PRESERVE):");
+    expect(prompt).toContain("Self-contained news rule:");
   });
 });

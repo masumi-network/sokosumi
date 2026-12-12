@@ -455,7 +455,7 @@ export function formatDailyNewsPacket(
     "Verified fresh industry stories pre-fetched by Core (already verified, no web search or taint needed):",
   ];
   const footer =
-    "Editorial rule: When one of these stories gives this brand a sharp, timely take for buyers (contrarian angle, teardown, or practical buyer consequence), take a clear POV on the buyer tension or category shift (never write free PR praising a competitor's features), queue or swap 1 same-day or next-day post via save_strategy part pieces (include the verified fact and source URL in brief so the writer puts the URL in firstComment) and tell the owner in chat what happened, the source URL, what it means, and the post queued. Aim for 2-4 crisp reactive posts per week (max 1 per day). Skip if nothing genuinely fits.";
+    'Editorial rule: Assume readers have NOT seen the story yet. Every news post must be self-contained: explain plainly WHO did WHAT in the first 1-2 lines before any takeaway (no cryptic hot takes). Mix direct news-share / community alerts ("NEWS:", "BREAKING:" for major same-day shifts, or sharing what we spotted + why it matters) with news-plus-take posts; never write free PR for a competitor. Queue or swap 1 same-day/next-day post via save_strategy part pieces with angle "news_share" (or "breaking_news" for major same-day shifts) and the full "who did what" fact + source URL in brief (for firstComment). Tell the owner in chat what happened, source URL, why it matters, and the post queued. Aim for 2-4/week (max 1/day); skip if nothing fits.';
 
   const lines: string[] = [];
   let usedChars = header.join("\n").length + footer.length + 12;

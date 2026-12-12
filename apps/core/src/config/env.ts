@@ -232,6 +232,15 @@ const baseEnvSchema = z.object({
   // Project newsletters use a separate sending domain from transactional email.
   NEWSLETTER_FROM_DOMAIN: z.hostname().optional(),
   RESEND_NEWSLETTER_WEBHOOK_SECRET: z.string().min(1).optional(),
+
+  // Cuso answers email (ADR 0093, ADR 0094). Mail to `cuso@cmo.xyz`
+  // lands in a Resend Inbox, which signs the `inbox.email.received` webhook.
+  // The channel needs all three; unset, Cuso does not read or send email.
+  RESEND_INBOUND_WEBHOOK_SECRET: z.string().min(1).optional(),
+  // The inbox's address, without a display name.
+  CUSO_EMAIL_FROM: z.email().optional(),
+  // The inbox's id: the webhook names the inbox by id, not by address.
+  CUSO_EMAIL_INBOX_ID: z.uuid().optional(),
   /**
    * RSA private key (PEM) that signs Domain Connect apply URLs for the
    * `sokosumi.com`/`newsletter` template. Its public half is published at
@@ -670,6 +679,11 @@ const baseEnvSchema = z.object({
   JOB_FAILURE_WEBHOOK_URL: z.url().optional(),
   PREPROD_JOB_FAILURE_NOTIFICATION_EMAILS: jobFailureNotificationEmailsSchema,
   PREPROD_JOB_FAILURE_WEBHOOK_URL: z.url().optional(),
+
+  // Omi Beta (private voice capture integration)
+  OMI_API_KEY: optionalTrimmedSecretSchema,
+  OMI_MCP_API_KEY: optionalTrimmedSecretSchema,
+  OMI_WEBHOOK_SECRET: optionalTrimmedSecretSchema,
 });
 
 function isDeployedEnvironment(value: z.infer<typeof baseEnvSchema>): boolean {

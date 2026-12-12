@@ -757,12 +757,14 @@ describe("Cuso on every page", () => {
     expect(css).toMatch(/--cuso-rim:\s*light-dark\(/);
   });
 
-  it("centers his landing-style figure inside the sidebar stage without a container query", () => {
+  it("centers his landing-style figure inside the compact sidebar stage without a container query", () => {
+    expect(rule(".cuso-status")).toContain("max-height: 216px");
     expect(rule(".cuso-figure")).toMatch(
       /\n\s*left: 50%;[\s\S]*translate: -50% 0;/,
     );
     expect(rule(".cuso-status")).not.toMatch(/container/);
     expect(css).not.toMatch(/@container stage/);
+    expect(css).not.toContain("cuso-walk-in");
   });
 
   it("draws the person's avatar flat: a menu button with hover and focus, no shadow", () => {
@@ -804,6 +806,18 @@ describe("Cuso on every page", () => {
     expect(css).not.toMatch(
       /:has\([^)]*\)[^{]*\.cuso-figure \{[^}]*opacity: 0/,
     );
+  });
+
+  it("flashes what needs the owner at any window size", () => {
+    // Nested in a size query, the flash only played on short windows.
+    const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const open: string[] = [];
+    const before = plain.slice(0, plain.indexOf(".needs[data-flash]"));
+    for (const match of before.matchAll(/([^{};]*)\{|\}/g)) {
+      if (match[0] === "}") open.pop();
+      else open.push(match[1].trim());
+    }
+    expect(open).toEqual(["@media (prefers-reduced-motion: no-preference)"]);
   });
 });
 

@@ -8,6 +8,7 @@ export const SEO_VITALS = ["lcp", "inp", "cls"] as const;
 export type SeoVital = (typeof SEO_VITALS)[number];
 export type SeoSpeedMetric = SeoVital | "fcp" | "tbt" | "si" | "ttfb";
 
+// Legacy: reports from before seo-bot verdict (masumi-network/seo-bot#676). Remove when no shown report predates it.
 /** Google's Core Web Vitals limits at the 75th percentile: milliseconds for LCP and INP, CLS has no unit. */
 export const SEO_VITAL_LIMITS = {
   lcp: { good: 2500, poor: 4000 },
@@ -28,6 +29,7 @@ export function isSeoVital(key: SeoSpeedMetric): key is SeoVital {
   return key in SEO_VITAL_LIMITS;
 }
 
+// Legacy: reports from before seo-bot verdict (masumi-network/seo-bot#676). Remove when no shown report predates it.
 /** A value on a limit is inside it, as Google counts it. */
 export function seoVitalStatus(
   metric: SeoVital,
@@ -79,7 +81,14 @@ export interface SeoDeviceVerdict {
   device: SeoSpeedDevice["device"];
   /** Null: neither real visitors nor the lab test gave a Core Web Vital. */
   source: SeoSpeedSource | null;
-  vitals: { metric: SeoVital; value: number | null; status: SeoVitalStatus }[];
+  /** Each vital of the source with the limits that gave its status. */
+  vitals: {
+    metric: SeoVital;
+    value: number | null;
+    status: SeoVitalStatus;
+    good: number;
+    poor: number;
+  }[];
   verdict: SeoSpeedVerdict;
   /** The vitals over their good limit, in the order LCP, INP, CLS. */
   over: SeoVital[];
@@ -87,11 +96,27 @@ export interface SeoDeviceVerdict {
   worst: SeoVitalStatus;
 }
 
+/** A device's verdict: the SEO bot's, which Core keeps only when it read the device as the bot did. */
+export function seoDeviceVerdict(row: SeoSpeedDevice): SeoDeviceVerdict {
+  const { device, verdict } = row;
+  if (verdict)
+    return {
+      device,
+      source: verdict.source,
+      vitals: verdict.vitals,
+      verdict: verdict.verdict,
+      over: verdict.over,
+      worst: verdict.worst,
+    };
+  return legacyDeviceVerdict(row);
+}
+
+// Legacy: reports from before seo-bot verdict (masumi-network/seo-bot#676). Remove when no shown report predates it.
 /**
  * Real visitors lead when Google measured one Core Web Vital for them; the lab test is the fallback.
  * A pass needs LCP and CLS: INP may lack data, a page with few interactions has none.
  */
-export function seoDeviceVerdict({
+function legacyDeviceVerdict({
   device,
   lab,
   field,
@@ -114,6 +139,7 @@ export function seoDeviceVerdict({
     metric,
     value: values[metric] ?? null,
     status: seoVitalStatus(metric, values[metric]),
+    ...SEO_VITAL_LIMITS[metric],
   }));
   const over = vitals
     .filter(({ status }) => status === "poor" || status === "needs_improvement")
@@ -158,9 +184,20 @@ const PASS_DEVICES: readonly SeoDeviceVerdict["device"][] = [
   "desktop",
 ];
 
-/** One device over a limit puts the page over it: a good device does not hide a slow one. */
-export function seoPageVerdict(rows: SeoSpeedDevice[]): SeoPageVerdict {
+/**
+ * A page's verdict: the SEO bot's when Core kept it (`given`), else the devices' verdicts combined. One device
+ * over a limit puts the page over it: a good device does not hide a slow one.
+ */
+export function seoPageVerdict(
+  rows: SeoSpeedDevice[],
+  given?: SeoSpeedDevice["pageVerdict"],
+): SeoPageVerdict {
   const devices = rows.map(seoDeviceVerdict);
+  if (given) {
+    const { trend: _trend, ...page } = given;
+    return { ...page, devices };
+  }
+  // Legacy: reports from before seo-bot verdict (masumi-network/seo-bot#676). Remove when no shown report predates it.
   const verdict = devices.some((device) => device.verdict === "over")
     ? "over"
     : devices.some((device) => device.verdict === "pass")
@@ -256,9 +293,10 @@ export function seoSiteSpeedRows(siteSpeed: ProjectSeoSiteSpeed) {
   return siteSpeed.rows
     .map((row) => ({
       row,
-      verdict: seoPageVerdict(row.devices),
+      // Core keeps the bot's row verdict only while each shown device is the row's own with the bot's verdict.
+      verdict: seoPageVerdict(row.devices, row.verdict),
       unmeasured: seoSpeedUnmeasuredReason(row, measuredGroups),
-      trend: seoPageTrend(row.devices),
+      trend: row.verdict ? row.verdict.trend : seoPageTrend(row.devices),
       /** Core sent earlier weeks for a device, comparable or not. */
       history: row.devices.some(
         ({ field }) => field.status === "measured" && field.history != null,
@@ -283,6 +321,7 @@ export type SeoTrendDirection = "better" | "worse" | "steady";
 
 /** Weeks with a value that a trend needs: one value is a point, not a trend. */
 const SEO_TREND_MIN_POINTS = 2;
+// Legacy: reports from before seo-bot trend (masumi-network/seo-bot#676). Remove when no shown report predates it.
 /** A change under this share of the first value, or under the floor of its vital, is noise between two weeks. */
 const SEO_TREND_STEADY_SHARE = 0.1;
 const SEO_TREND_STEADY_FLOOR = { lcp: 200, inp: 25, cls: 0.02 } as const;
@@ -367,6 +406,7 @@ export function seoVitalTrend(
   );
   return {
     chart: true,
+    // Legacy: reports from before seo-bot trend (masumi-network/seo-bot#676). Remove when no shown report predates it.
     direction:
       // Float subtraction puts a change equal to the floor a little over it (0.14 - 0.12).
       Math.abs(change) - noise <= SEO_TREND_FLOAT_SLACK
@@ -413,7 +453,9 @@ export function seoSpeedOutsideTable(
 export function seoPageTrend(
   devices: SeoSpeedDevice[],
 ): SeoTrendDirection | null {
-  const directions = devices.flatMap(({ field }) => {
+  const directions = devices.flatMap(({ field, verdict }) => {
+    if (verdict) return Object.values(verdict.trend);
+    // Legacy: reports from before seo-bot verdict (masumi-network/seo-bot#676). Remove when no shown report predates it.
     const history = field.status === "measured" ? field.history : undefined;
     if (!history) return [];
     return SEO_VITALS.flatMap((metric) => {

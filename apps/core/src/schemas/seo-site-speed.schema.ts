@@ -1,7 +1,11 @@
 import { z } from "@hono/zod-openapi";
 import { dateTimeSchema } from "@/helpers/datetime";
 import { seoIdSchema, seoUrlSchema } from "./seo-page.schema";
-import { seoPageSpeedRow, speedDay } from "./seo-page-speed.schema";
+import {
+  seoPageSpeedRow,
+  speedDay,
+  speedPageVerdict,
+} from "./seo-page-speed.schema";
 
 /**
  * Core's cap on the pages of one site speed table. The worker's tiered plan holds at most 30 pages; 40 leaves
@@ -58,6 +62,11 @@ export const storedSiteSpeedRow = z.object({
    * workspace fills the other devices from pageSpeed.
    */
   devices: z.array(seoPageSpeedRow).max(2),
+  /**
+   * The SEO worker's verdict of the page. A view keeps it only while each device it shows is the row's own and
+   * carries the worker's verdict. Absent in a Report from before it.
+   */
+  verdict: speedPageVerdict.optional(),
 });
 export const storedSiteSpeed = z.object({
   rows: z.array(storedSiteSpeedRow).max(SITE_SPEED_ROWS),

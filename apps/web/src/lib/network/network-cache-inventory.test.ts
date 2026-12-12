@@ -963,6 +963,10 @@ src/app/(app)/tasks/components/use-tasks-view-model.ts#useTasksBoardModel|map|Ma
 src/app/(app)/tasks/components/use-tasks-view-model.ts#withoutPendingArchiveColumn|map|Map|1
 src/app/(app)/tasks/utils/agent-names.ts#buildAgentNameById|map|Map|1
 src/app/(app)/tasks/utils/assignee-away.ts#awayByUser|map|Map|1
+src/app/(app)/tasks/utils/board-card-reread.ts#applyBoardCardReread|map|Map|1
+src/app/(app)/tasks/utils/board-card-reread.ts#applyBoardCardReread|map|Map|2
+src/app/(app)/tasks/utils/board-card-reread.ts#findDoubtfulBoardCards|map|Map|1
+src/app/(app)/tasks/utils/board-card-reread.ts#findDoubtfulBoardCards|map|Map|2
 src/app/(app)/tasks/utils/mentioned-agents.ts#resolveMentionedAgentsById|map|Map|1
 src/app/(app)/tasks/utils/merge-tasks-on-server-refresh.ts#mergeTasksOnServerRefresh|map|Map|1
 src/app/(app)/tasks/utils/merge-tasks-on-server-refresh.ts#mergeTasksOnServerRefresh|map|Map|2
@@ -1013,6 +1017,11 @@ src/components/billing/get-featured-coworkers.ts#getFeaturedCoworkers|map|Map|1
 src/components/billing/organization-seats-card.tsx#SeatChangeDialogContent|query|useQuery|1
 src/components/chat/chat-list-store.ts#createActiveChatRoomsStore/replaceListedRooms|map|Map|1
 src/components/chat/chat-room-activity-sort.ts#withPinnedOrder|map|Map|1
+src/components/chat/cmo-room-context.tsx#CmoRoomProvider/<callback>|map|Map|1
+src/components/chat/cmo-room-context.tsx#CmoRoomProvider/queryFn|fetch|fetch|1
+src/components/chat/cmo-room-context.tsx#CmoRoomProvider|query|useQuery|1
+src/components/chat/cmo-room-context.tsx#loadCmoChatWorkTable|fetch|fetch|1
+src/components/chat/cmo-room-context.tsx#loadCmoChatWorkText|fetch|fetch|1
 src/components/chat/composer-wysiwyg-editor.tsx#ComposerWysiwygEditor/<callback>|map|Map|1
 src/components/chat/composer-wysiwyg-editor.tsx#ComposerWysiwygEditor/<callback>|map|Map|2
 src/components/chat/earlier-threads-list.tsx#EarlierThreadsList|query|useInfiniteQuery|1
@@ -1081,6 +1090,8 @@ src/contexts/notification-state.ts#mergeNotificationList|map|Map|1
 src/contexts/notification-state.ts#mergeUnreadCount|map|Map|1
 src/hooks/effects/use-account-notice-toast.ts#useAccountNoticeToast/<callback>|storage|getItem|1
 src/hooks/effects/use-account-notice-toast.ts#useAccountNoticeToast/<callback>|storage|setItem|1
+src/hooks/effects/use-board-card-reread.ts#useBoardCardReread/<callback>|map|Map|1
+src/hooks/effects/use-board-card-reread.ts#useBoardCardReread|map|Map|1
 src/hooks/effects/use-cap-table-file.ts#useCapTableFile/<callback>|fetch|fetch|1
 src/hooks/effects/use-chat-room-realtime.tsx#useChatRoomRealtime|map|Map|1
 src/hooks/effects/use-create-task-modal-data.ts#useCreateTaskModalData/<callback>/<callback>|map|Map|1
@@ -1091,6 +1102,7 @@ src/hooks/effects/use-flash-toast.ts#useFlashToast/<callback>|storage|getItem|1
 src/hooks/effects/use-flash-toast.ts#useFlashToast/<callback>|storage|removeItem|1
 src/hooks/effects/use-invalidate-project-scope-on-navigation.ts#useInvalidateProjectScopeOnNavigation/<callback>|query-client|invalidateQueries|1
 src/hooks/effects/use-live-soko-bot-poll.ts#useLiveSokoBotPoll/<callback>/ask|fetch|fetch|1
+src/hooks/effects/use-omi-auto-sync.ts#useOmiAutoSync/<callback>|fetch|fetch|1
 src/hooks/effects/use-org-presence-map.ts#<module>|map|Map|1
 src/hooks/effects/use-org-presence-map.ts#useOrgPresenceMapSync/<callback>/hydrate|map|Map|1
 src/hooks/effects/use-org-presence-map.ts#useOrgPresenceMapSync/<callback>/tearDownSubscription|map|Map|1

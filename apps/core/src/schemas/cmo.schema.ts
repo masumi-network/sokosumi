@@ -14,7 +14,10 @@ import { cmoSeoSuggestionSchema } from "@/schemas/cmo-seo.schema";
 import { marketingStrategyVersionSchema } from "@/schemas/marketing-strategy.schema";
 import { socialAccountChoiceSchema } from "@/schemas/project-social-connection.schema";
 import { tikTokPostSettingsSchema } from "@/schemas/social-post.schema";
-import { CMO_ONBOARDING_STEPS } from "@/services/cmo-overview.service";
+import {
+  CMO_ONBOARDING_STEPS,
+  parseCmoCommentCursor,
+} from "@/services/cmo-overview.service";
 
 /** An IANA time zone this server knows, such as "America/New_York". */
 export const cmoVideoSettingsResponseSchema =
@@ -552,6 +555,12 @@ export const cmoChatWorkItemSchema = z
       .describe(
         "A background run's own turn: its report in the room is this card.",
       ),
+    sourceTurnId: z
+      .union([z.string(), z.null()])
+      .optional()
+      .describe(
+        "The turn that created this work item, when tied to a turn in Cuso's room.",
+      ),
     suggestions: z
       .array(cmoChatSeoSuggestionSchema)
       .optional()
@@ -941,6 +950,20 @@ export const cmoCreditUsageSchema = z
   })
   .openapi("CmoCreditUsage");
 
+export const cmoCommentSchema = z
+  .object({
+    id: z.string(),
+    network: z.string(),
+    status: z.enum(["replied", "owner"]),
+    author: z.union([z.string(), z.null()]),
+    text: z.string(),
+    reply: z.union([z.string(), z.null()]),
+    note: z.union([z.string(), z.null()]),
+    handledAt: z.string(),
+    postUrl: z.union([z.string(), z.null()]),
+  })
+  .openapi("CmoComment");
+
 export const cmoOverviewSchema = z
   .object({
     businessName: z.string(),
@@ -1072,6 +1095,18 @@ export const cmoOverviewSchema = z
     channels: z.array(cmoChannelSchema),
     upNext: z.array(cmoUpNextItemSchema),
     connectChannelUrl: z.string(),
+    emailAsks: z
+      .object({
+        available: z
+          .boolean()
+          .describe("Cuso can send asks by email on this deployment."),
+        enabled: z
+          .boolean()
+          .describe("This member gets Cuso's asks by email too."),
+      })
+      .describe(
+        "Cuso's asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.",
+      ),
     tiktokEnabled: z
       .boolean()
       .describe(
@@ -1088,21 +1123,17 @@ export const cmoOverviewSchema = z
     ),
     mailingListSize: z.number().int(),
     comments: z
-      .array(
-        z.object({
-          id: z.string(),
-          network: z.string(),
-          status: z.enum(["replied", "owner"]),
-          author: z.union([z.string(), z.null()]),
-          text: z.string(),
-          reply: z.union([z.string(), z.null()]),
-          note: z.union([z.string(), z.null()]),
-          handledAt: z.string(),
-          postUrl: z.union([z.string(), z.null()]),
-        }),
-      )
+      .array(cmoCommentSchema)
       .describe(
         "Comments on the brand's posts that Cuso answered (replied) or left for the owner (owner) in the last three days, newest first, at most 10.",
+      ),
+    commentsTotal: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe(
+        "Total handled comments (replied or left for the owner) across all time on this Cuso's Project.",
       ),
     billing: z
       .object({
@@ -1240,6 +1271,52 @@ export const cmoUpdatesSchema = z
     updatesRevision: z.string(),
   })
   .openapi("CmoUpdates");
+
+export const cmoCommentsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  cursor: z
+    .string()
+    .trim()
+    .refine((value) => parseCmoCommentCursor(value) !== null, {
+      message: "Invalid comments pagination cursor",
+    })
+    .optional()
+    .describe(
+      "Opaque pagination cursor returned as nextCursor by the previous page.",
+    ),
+  network: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .optional()
+    .describe("Filter by social network key (e.g. x, linkedin, instagram)."),
+  status: z
+    .enum(["replied", "owner"])
+    .optional()
+    .describe(
+      "Filter by outcome: replied (answered by Cuso) or owner (left for the owner).",
+    ),
+});
+
+export const cmoCommentsSchema = z
+  .object({
+    comments: z.array(cmoCommentSchema),
+    total: z
+      .number()
+      .int()
+      .min(0)
+      .describe("Total handled comments matching the active filters."),
+    hasMore: z.boolean(),
+    nextCursor: z.union([z.string(), z.null()]),
+    networks: z
+      .array(z.string())
+      .describe(
+        "Distinct networks with handled comments on this Project, independent of the network filter.",
+      ),
+  })
+  .openapi("CmoComments");
+export type CmoComments = z.infer<typeof cmoCommentsSchema>;
 
 export const cmoBrandMediaResponseSchema = z
   .object({

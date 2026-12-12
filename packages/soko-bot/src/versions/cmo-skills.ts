@@ -10,6 +10,7 @@ import { CMO_BRAND_SECTIONS, CMO_RESEARCH_GROUPS } from "../cmo.js";
 import { CMO_BRAND_SECTION_KEYS } from "../project-marketing.js";
 import { SOKO_BOT_TOOL_DESCRIPTIONS } from "../tool-contracts.js";
 import { CMO_APPLY_CHANGES } from "./cmo-apply-changes-skill.js";
+import { CMO_EMAIL_REPLIES } from "./cmo-email-replies-skill.js";
 import { CMO_META_ADS_SKILL_DEFINITION } from "./cmo-meta-ads-skill.js";
 import { CMO_PLAYBOOKS } from "./cmo-playbooks-skill.js";
 import { productionWithStyles } from "./cmo-production-styles.js";
@@ -829,4 +830,5 @@ export const CMO_SKILLS: readonly SokoBotSkill[] = [
   CMO_TREND_WATCHLIST_SKILL_DEFINITION,
   CMO_META_ADS_SKILL_DEFINITION,
   CMO_DAILY_WATCH_V32,
+  CMO_EMAIL_REPLIES,
 ];

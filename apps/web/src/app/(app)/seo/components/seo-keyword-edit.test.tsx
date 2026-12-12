@@ -206,7 +206,7 @@ it("opens Keywords on Ideas with a handoff strip when seasonal research is the o
   // Full seasonal brief now lives inside Actions' Content & seasonal moves section.
   function ActionsHarness() {
     const model = useSeoWorkspace(workspace);
-    return <SeoActions model={model} openPage={vi.fn()} />;
+    return <SeoActions model={model} />;
   }
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },

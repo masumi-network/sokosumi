@@ -1,4 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
+import { z } from "@hono/zod-openapi";
+import { ssrfSafeFetch } from "@sokosumi/net";
 import { Resend } from "resend";
 
 import { getEnv } from "@/config/env";
@@ -31,14 +33,11 @@ function isEvalEmail(): boolean {
 }
 
 /** A simulated receipt. An explicit idempotency key identifies retries. */
-function evalEmailId(input: SendEmailInput): { id: string } {
+function evalEmailId(idempotencyKey: string | undefined): { id: string } {
   const receipt =
-    input.idempotencyKey === undefined
+    idempotencyKey === undefined
       ? randomBytes(8)
-      : createHash("sha256")
-          .update(input.idempotencyKey)
-          .digest()
-          .subarray(0, 8);
+      : createHash("sha256").update(idempotencyKey).digest().subarray(0, 8);
   return { id: `eval-email-${receipt.toString("hex")}` };
 }
 
@@ -104,7 +103,7 @@ function throwResendError(error: {
 export async function sendEmail(
   input: SendEmailInput,
 ): Promise<{ id: string }> {
-  if (isEvalEmail()) return evalEmailId(input);
+  if (isEvalEmail()) return evalEmailId(input.idempotencyKey);
   const payload = toResendPayload(input);
   const { data, error } =
     input.idempotencyKey === undefined
@@ -147,7 +146,8 @@ export async function sendEmails(
   if (inputs.length === 0) {
     return [];
   }
-  if (isEvalEmail()) return inputs.map((input) => evalEmailId(input));
+  if (isEvalEmail())
+    return inputs.map((input) => evalEmailId(input.idempotencyKey));
 
   const ids: { id: string }[] = [];
 
@@ -208,5 +208,273 @@ export async function verifyEmailDomain(id: string): Promise<void> {
 
 export async function removeEmailDomain(id: string): Promise<void> {
   const { error } = await resend().domains.remove(id);
+  if (error) throwResendError(error);
+}
+
+const authVerdictSchema = z.string().nullish();
+
+// resend@6.40.1 does not type `authentication`; Resend's docs return it. A
+// shape we do not know is kept as no verdict: it is only logged (ADR 0093).
+const receivedEmailSchema = z.object({
+  id: z.string().min(1),
+  from: z.string(),
+  subject: z.string().nullish(),
+  headers: z.record(z.string(), z.string()).nullish(),
+  text: z.string().nullish(),
+  html: z.string().nullish(),
+  raw: z.object({ download_url: z.url() }).nullish(),
+  authentication: z
+    .object({
+      spf: authVerdictSchema,
+      dkim: authVerdictSchema,
+      dmarc: authVerdictSchema,
+    })
+    .nullish()
+    .catch(null),
+  attachments: z.array(z.unknown()).nullish(),
+});
+
+export interface ReceivedEmail {
+  id: string;
+  from: string;
+  subject: string;
+  /** One value per header name: repeated headers collapse, so never verify from it. */
+  headers: Record<string, string>;
+  text: string;
+  html: string;
+  /** A signed URL to the original MIME, valid about an hour; null when Resend has none. */
+  rawDownloadUrl: string | null;
+  authentication: {
+    spf?: string | null;
+    dkim?: string | null;
+    dmarc?: string | null;
+  } | null;
+  attachmentCount: number;
+}
+
+/** An email Resend received for us (`GET /emails/receiving/{id}`). */
+export async function getReceivedEmail(id: string): Promise<ReceivedEmail> {
+  const { data, error } = await resend().emails.receiving.get(id);
+  if (error) throwResendError(error);
+  const email = receivedEmailSchema.parse(data);
+  return {
+    id: email.id,
+    from: email.from,
+    subject: email.subject ?? "",
+    headers: email.headers ?? {},
+    text: email.text ?? "",
+    html: email.html ?? "",
+    rawDownloadUrl: email.raw?.download_url ?? null,
+    authentication: email.authentication ?? null,
+    attachmentCount: email.attachments?.length ?? 0,
+  };
+}
+
+export interface ReceivedEmailAttachment {
+  id: string;
+  filename: string | null;
+  size: number;
+  contentType: string;
+  /** Shown in the body (a signature logo, a pasted image), not attached. */
+  inline: boolean;
+  /** A signed URL, valid about an hour. */
+  downloadUrl: string;
+}
+
+/** Far more files than reach Cuso (`CUSO_EMAIL_ATTACHMENT_MAX_COUNT`). */
+const RECEIVED_ATTACHMENT_PAGE = 100;
+
+/** The files of an email Resend received for us, with download URLs. */
+export async function listReceivedEmailAttachments(
+  emailId: string,
+): Promise<ReceivedEmailAttachment[]> {
+  const { data, error } = await resend().emails.receiving.attachments.list({
+    emailId,
+    limit: RECEIVED_ATTACHMENT_PAGE,
+  });
+  if (error) throwResendError(error);
+  return (data?.data ?? []).map((attachment) => ({
+    id: attachment.id,
+    filename: attachment.filename ?? null,
+    size: attachment.size,
+    contentType: attachment.content_type,
+    inline: attachment.content_disposition === "inline",
+    downloadUrl: attachment.download_url,
+  }));
+}
+
+/** Resend accepts inbound mail up to 40 MB, attachments included. */
+const RAW_EMAIL_MAX_BYTES = 40 * 1024 * 1024;
+
+/** The original MIME of a received email, from its signed download URL. */
+export async function downloadReceivedEmailRaw(url: string): Promise<Buffer> {
+  return downloadReceivedEmailFile(url, RAW_EMAIL_MAX_BYTES);
+}
+
+/** A received email's file (raw MIME or attachment) from its signed URL. */
+export async function downloadReceivedEmailFile(
+  url: string,
+  maxBytes: number,
+): Promise<Buffer> {
+  const response = await ssrfSafeFetch(url, {
+    maxResponseBytes: maxBytes,
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    throw Object.assign(new Error("Resend received email download failed"), {
+      name: "ResendReceivedEmailDownloadError",
+      statusCode: response.status,
+    });
+  }
+  return Buffer.from(await response.arrayBuffer());
+}
+
+/**
+ * A reply in a Resend Inbox thread (ADR 0094). Resend sets `In-Reply-To`,
+ * `References` and the `Re:` subject, and sends it from the inbox's address
+ * and `from_name`. Its idempotency key makes a retried reply return the first
+ * one's id for a day instead of sending again.
+ */
+export async function replyInInboxThread(input: {
+  inboxId: string;
+  threadId: string;
+  /** The email it answers. */
+  emailId: string;
+  html: string;
+  text: string;
+  headers: Record<string, string>;
+  idempotencyKey: string;
+}): Promise<{ id: string }> {
+  if (isEvalEmail()) return evalEmailId(input.idempotencyKey);
+  const { idempotencyKey, ...payload } = input;
+  const { data, error } = await resend().inboxes.threads.emails.reply(payload, {
+    idempotencyKey,
+  });
+  if (error) throwResendError(error);
+  if (!data?.id) throw new Error("Resend inbox reply returned no id");
+  return { id: data.id };
+}
+
+/**
+ * Starts a Resend Inbox thread: a draft, then its send, each with its own
+ * idempotency key so a retry sends it once. Returns the sent email's id; the
+ * send result names no thread (ADR 0094).
+ */
+export async function startInboxThread(input: {
+  inboxId: string;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  headers: Record<string, string>;
+  /** Derived per call: `<key>:draft` and `<key>:send`. */
+  idempotencyKey: string;
+}): Promise<{ id: string }> {
+  if (isEvalEmail()) return evalEmailId(input.idempotencyKey);
+  const { inboxId, headers, idempotencyKey } = input;
+  const draft = await resend().inboxes.drafts.create(
+    {
+      inboxId,
+      to: input.to,
+      subject: input.subject,
+      html: input.html,
+      text: input.text,
+    },
+    { idempotencyKey: `${idempotencyKey}:draft` },
+  );
+  if (draft.error) throwResendError(draft.error);
+  if (!draft.data?.id) throw new Error("Resend inbox draft returned no id");
+  const sent = await resend().inboxes.drafts.send(
+    { inboxId, draftId: draft.data.id, headers },
+    { idempotencyKey: `${idempotencyKey}:send` },
+  );
+  if (sent.error) throwResendError(sent.error);
+  if (!sent.data?.id) throw new Error("Resend inbox draft send returned no id");
+  return { id: sent.data.id };
+}
+
+export interface InboxThreadEmail {
+  id: string;
+  direction: "inbound" | "outbound";
+  receivedAt: string;
+}
+
+const INBOX_THREAD_PAGE = 100;
+
+/** A Resend Inbox thread's emails, oldest first, every page of them. */
+export async function listInboxThreadEmails(
+  inboxId: string,
+  threadId: string,
+): Promise<InboxThreadEmail[]> {
+  const emails: InboxThreadEmail[] = [];
+  let after: string | undefined;
+  for (;;) {
+    const { data, error } = await resend().inboxes.threads.emails.list({
+      inboxId,
+      threadId,
+      limit: INBOX_THREAD_PAGE,
+      ...(after ? { after } : {}),
+    });
+    if (error) throwResendError(error);
+    const page = data?.data ?? [];
+    for (const email of page)
+      emails.push({
+        id: email.id,
+        direction: email.direction,
+        receivedAt: email.received_at,
+      });
+    after = page.at(-1)?.id;
+    if (!data?.has_more || !after) break;
+  }
+  return emails.toSorted(
+    (a, b) =>
+      a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id),
+  );
+}
+
+/** The labels of a Resend Inbox, by name. */
+export async function listInboxLabels(
+  inboxId: string,
+): Promise<Record<string, string>> {
+  const { data, error } = await resend().inboxes.labels.list({ inboxId });
+  if (error) throwResendError(error);
+  return Object.fromEntries(
+    (data?.data ?? []).map((label) => [label.name, label.id]),
+  );
+}
+
+export async function createInboxLabel(
+  inboxId: string,
+  name: string,
+): Promise<string> {
+  const { data, error } = await resend().inboxes.labels.create({
+    inboxId,
+    name,
+  });
+  if (error) throwResendError(error);
+  if (!data?.id) throw new Error("Resend inbox label create returned no id");
+  return data.id;
+}
+
+/** Adds labels to a thread; the thread keeps its other labels. */
+export async function addInboxThreadLabels(input: {
+  inboxId: string;
+  threadId: string;
+  labelIds: string[];
+}): Promise<void> {
+  const { error } = await resend().inboxes.threads.labels.add({
+    inboxId: input.inboxId,
+    threadId: input.threadId,
+    labels: input.labelIds,
+  });
+  if (error) throwResendError(error);
+}
+
+export async function removeInboxThreadLabel(input: {
+  inboxId: string;
+  threadId: string;
+  labelId: string;
+}): Promise<void> {
+  const { error } = await resend().inboxes.threads.labels.remove(input);
   if (error) throwResendError(error);
 }

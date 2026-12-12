@@ -21,6 +21,7 @@ import prisma from "@/lib/db/prisma";
 import { readDesignMdContent } from "@/lib/design-md-blob";
 import { recordCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { shedLargestPart } from "@/lib/soko-bot/shed-largest-part";
 import {
   compactBrandBrain,
   parseBrandBrain,
@@ -368,8 +369,50 @@ export function cmoWeeklyLearnings(reports: readonly CmoUpdateRecord[]) {
 
 /** Site pages Cuso's context keeps when the packet is tight. */
 const SITE_PAGES_WHEN_TIGHT = 10;
-/** Industry items it keeps then; the rest are in Brand research/Industry/industry.md. */
-const INDUSTRY_ITEMS_WHEN_TIGHT = 12;
+/** Industry items it keeps when the packet is tight; the rest are in Brand research/Industry/industry.md. */
+const INDUSTRY_ITEMS_WHEN_TIGHT = 24;
+
+function trimIndustryResearchWhenTight(
+  industry: Record<string, unknown>,
+  limit: number,
+): Record<string, unknown> {
+  const items = Array.isArray(industry.items)
+    ? (industry.items as string[])
+    : null;
+  if (!items || items.length <= limit) return industry;
+  const keptItems = items.slice(0, limit);
+  const visibleIds = new Set(
+    keptItems
+      .map((line) => /^\s*(i\d{1,4})\b/.exec(line)?.[1])
+      .filter((id): id is string => Boolean(id)),
+  );
+  if (!Array.isArray(industry.topics) || visibleIds.size === 0) {
+    return { ...industry, items: keptItems };
+  }
+  const scopedTopics = industry.topics.flatMap((topic) => {
+    if (
+      topic &&
+      typeof topic === "object" &&
+      !Array.isArray(topic) &&
+      Array.isArray((topic as { itemIds?: unknown }).itemIds)
+    ) {
+      const rec = topic as { name?: unknown; why?: unknown; itemIds: string[] };
+      const visible = rec.itemIds.filter((id) => visibleIds.has(id));
+      return visible.length > 0 ? [{ ...rec, itemIds: visible }] : [];
+    }
+    if (typeof topic === "string") {
+      const ids = [...topic.matchAll(/\bi\d{1,4}\b/g)].map((m) => m[0]);
+      if (ids.length === 0) return [topic];
+      return ids.some((id) => visibleIds.has(id)) ? [topic] : [];
+    }
+    return [topic];
+  });
+  return {
+    ...industry,
+    items: keptItems,
+    topics: scopedTopics.length > 0 ? scopedTopics : industry.topics,
+  };
+}
 
 /** Weekly reviews whose learnings Cuso sees: about a month. */
 const WEEKLY_LEARNINGS = 4;
@@ -544,17 +587,16 @@ export function fitCmoMarketingContext(
     },
     (current) => {
       const industry = current.industryResearch as
-        | { items: string[] }
+        | Record<string, unknown>
         | undefined;
-      return industry && industry.items.length > INDUSTRY_ITEMS_WHEN_TIGHT
-        ? {
-            ...current,
-            industryResearch: {
-              ...industry,
-              items: industry.items.slice(0, INDUSTRY_ITEMS_WHEN_TIGHT),
-            },
-          }
-        : current;
+      if (!industry || !Array.isArray(industry.items)) return current;
+      const trimmed = trimIndustryResearchWhenTight(
+        industry,
+        INDUSTRY_ITEMS_WHEN_TIGHT,
+      );
+      return trimmed === industry
+        ? current
+        : { ...current, industryResearch: trimmed };
     },
     (current) =>
       calendar(
@@ -672,6 +714,17 @@ export function fitCmoMarketingContext(
   for (const step of steps) {
     if (Buffer.byteLength(JSON.stringify(fitted)) <= budget) break;
     fitted = step(fitted);
+  }
+  // The steps above name the fields they know; a field they never named (a
+  // grown Brand Brain profile, the plan's goals or journey) once kept a
+  // project over budget, and the whole packet then failed every strategy
+  // request (SOKOSUMI-CORE-5Y). The largest part goes until it fits.
+  while (Buffer.byteLength(JSON.stringify(fitted)) > budget) {
+    // `organizer` picks the turn's tools; callers add it after, but keep it.
+    const next = shedLargestPart(fitted, ["organizer"]);
+    if (!next) break;
+    fitted = next.context as MarketingContext;
+    lastResortShed = [...lastResortShed, next.shed];
   }
   if (lastResortShed.length > 0) {
     recordCoreWarning(

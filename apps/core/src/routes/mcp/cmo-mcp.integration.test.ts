@@ -87,7 +87,7 @@ const h = vi.hoisted(() => ({
   readCmoPieceText: vi.fn(),
   initiateProjectSocialConnection: vi.fn(),
   disconnectProjectSocialConnection: vi.fn(),
-  sendCmoMcpChatMessage: vi.fn(),
+  postCusoMemberMessage: vi.fn(),
   listCmoMcpChatHistory: vi.fn(),
   mayApproveMarketingStrategy: vi.fn(),
   projectSocialConnectionFindFirst: vi.fn(),
@@ -380,8 +380,10 @@ vi.mock(
   },
 );
 vi.mock("@/lib/cmo-mcp/chat", () => ({
-  sendCmoMcpChatMessage: h.sendCmoMcpChatMessage,
   listCmoMcpChatHistory: h.listCmoMcpChatHistory,
+}));
+vi.mock("@/services/cuso-room-message.service", () => ({
+  postCusoMemberMessage: h.postCusoMemberMessage,
 }));
 
 const CORE = "https://core.example.test";
@@ -505,6 +507,7 @@ function makeOverview(overrides: Record<string, unknown> = {}) {
     upgrade: null,
     routines: [],
     timeZone: "UTC",
+    emailAsks: { available: false, enabled: false },
     roomId: "77777777-7777-4777-8777-777777777777",
     subscriptionActive: true,
     viewerCanApprove: true,
@@ -820,7 +823,7 @@ beforeEach(async () => {
     connectionId: "conn-x-1",
     redirectUrl: "https://connect.composio.dev/link_xyz",
   });
-  h.sendCmoMcpChatMessage.mockResolvedValue({
+  h.postCusoMemberMessage.mockResolvedValue({
     messageId: "msg-1",
     mentionId: "mention-1",
     roomId: "room-1",
@@ -883,7 +886,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     expect(toolsText).not.toContain("—");
     expect(toolsText).not.toContain("–");
     const toolNames = toolsJson.result.tools.map((tool) => tool.name);
-    expect(toolNames).toHaveLength(33);
+    expect(toolNames).toHaveLength(34);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "cuso_plans",
@@ -898,6 +901,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         "cuso_strategy_approve",
         "cuso_ads_budget",
         "cuso_channel_mode",
+        "cuso_email_asks",
         "cuso_presenter",
         "cuso_get_checkout_link",
         "cuso_connect_channel",
@@ -1678,7 +1682,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       (await readMcpJson<{ result: { isError?: boolean } }>(unpaidChat)).data
         .result.isError,
     ).toBe(true);
-    expect(h.sendCmoMcpChatMessage).not.toHaveBeenCalled();
+    expect(h.postCusoMemberMessage).not.toHaveBeenCalled();
 
     // 7. Paid project sends chat returning waitable mentionId and connects channels with signed callback
     h.sokoBotStatus = "IDLE";

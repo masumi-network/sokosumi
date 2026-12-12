@@ -284,36 +284,10 @@ function pageLine(view: View, overview: CmoOverview, now: Date): string | null {
   }
 }
 
-/** Calm page-specific pose/clip while nothing urgent or busy is running. */
-function pageVisual(
-  view: View,
-  overview: CmoOverview,
-  fallbackArt: CusoArt,
-): { art: CusoArt; clip: CusoClip } {
-  switch (view) {
-    case "seo":
-      return { art: "researching", clip: "research" };
-    case "competitors":
-    case "trends":
-      return { art: "watching", clip: "watch" };
-    case "strategy":
-      return overview.strategy
-        ? { art: "idea", clip: "idea" }
-        : { art: fallbackArt, clip: ART_CLIP[fallbackArt] };
-    case "brain":
-      return overview.brandBrain
-        ? { art: "thinking", clip: "think" }
-        : { art: fallbackArt, clip: ART_CLIP[fallbackArt] };
-    case "chat":
-      return { art: "friendly", clip: "idle" };
-    default:
-      return { art: fallbackArt, clip: ART_CLIP[fallbackArt] };
-  }
-}
-
 /**
- * What the sidebar's Cuso shows on a page: pointing at whatever needs the
- * owner, animating his active work stage, else matching the page they are on.
+ * What the sidebar's Cuso shows on a page: his animation stays driven by his
+ * actual state across page switches; when idle, his pill line speaks about
+ * the page the owner is on.
  */
 export function cusoBubble(
   overview: CmoOverview,
@@ -329,46 +303,36 @@ export function cusoBubble(
   ) {
     return mood;
   }
-  const visual = pageVisual(view, overview, mood.art);
   return {
     ...mood,
-    art: visual.art,
-    clip: visual.clip,
     line: pageLine(view, overview, now) ?? mood.line,
   };
 }
 
 /** How long a passing pose holds before he settles back. */
-export const MOMENT_MS = { walking: 1200, correct: 2600 } as const;
+export const MOMENT_MS = { correct: 2600 } as const;
 
 /**
- * A passing pose on top of his state: he walks for a moment when the owner
- * opens another page, and shows his check mark when his work just finished.
- * Without motion he keeps the pose of his state.
+ * A passing pose on top of his state: he shows his check mark briefly when
+ * active work just finished. Page switches never interrupt his animation, and
+ * without motion he keeps the pose of his state.
  */
 export function useCusoMoment(
   art: CusoArt,
-  view: View,
   busy: boolean,
-): { art: CusoArt; clip: CusoClip; moving: boolean } {
+): { art: CusoArt; clip: CusoClip } {
   const still = useMediaQuery("(prefers-reduced-motion: reduce)", true);
-  const [seen, setSeen] = useState({ view, busy });
+  const [seenBusy, setSeenBusy] = useState(busy);
   const [moment, setMoment] = useState<keyof typeof MOMENT_MS | null>(null);
-  if (seen.view !== view || seen.busy !== busy) {
-    setSeen({ view, busy });
-    if (seen.view !== view) setMoment("walking");
-    else if (seen.busy && !busy) setMoment("correct");
+  if (seenBusy !== busy) {
+    setSeenBusy(busy);
+    setMoment(seenBusy && !busy ? "correct" : null);
   }
-  useTimeout(
-    () => setMoment(null),
-    moment ? MOMENT_MS[moment] : null,
-    `${moment}:${view}`,
-  );
+  useTimeout(() => setMoment(null), moment ? MOMENT_MS[moment] : null);
   const activeArt = still || !moment ? art : moment;
   return {
     art: activeArt,
     clip: ART_CLIP[activeArt],
-    moving: !still && moment !== null,
   };
 }
 
@@ -383,9 +347,9 @@ interface CusoStatusProps {
 }
 
 /**
- * Cuso at the foot of the sidebar on every page: large animated landing-page
- * character standing on the Iris stage. His pill says what he is doing and
- * links to Today. Clicking only acts on the pill; hovering the stage makes him hop.
+ * Cuso at the foot of the sidebar on every page: compact animated character
+ * standing on the Iris stage. His pill says what he is doing and links to
+ * Today. Clicking only acts on the pill; hovering the stage makes him hop.
  */
 export function CusoStatus({
   overview,
@@ -395,7 +359,7 @@ export function CusoStatus({
 }: CusoStatusProps) {
   const mood = cusoBubble(overview, view, now);
   const { pose, line } = mood;
-  const { art, clip, moving } = useCusoMoment(mood.art, view, mood.busy);
+  const { art, clip } = useCusoMoment(mood.art, mood.busy);
   const [hopping, setHopping] = useState(false);
   const still = useMediaQuery("(prefers-reduced-motion: reduce)", true);
   const working = pose === "reading" || pose === "thinking";
@@ -448,11 +412,7 @@ export function CusoStatus({
           {words}
         </ViewLink>
       )}
-      <span
-        className="cuso-figure"
-        aria-hidden="true"
-        data-moving={moving ? "" : undefined}
-      >
+      <span className="cuso-figure" aria-hidden="true">
         <span
           className="cuso-figure-hop"
           data-hop={hopping ? "" : undefined}
@@ -467,7 +427,7 @@ export function CusoStatus({
             <CusoVideo
               clip={clip}
               fallback={art}
-              size={240}
+              size={168}
               fluid
               className="cuso-stage-video"
             />

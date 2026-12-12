@@ -7,6 +7,7 @@ import {
   emitChatMessageNotifications,
   persistChatHumanMentions,
 } from "@/helpers/chat-human-mentions";
+import { chatMessageSource } from "@/helpers/chat-message-source";
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
 import { publishChatRoomMessageRealtimeById } from "@/helpers/chat-room-message-realtime";
 import {
@@ -314,10 +315,7 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
     const askedBySokoBot =
       mention.message.senderUserId == null && senderBot != null;
     const delegatedByMcp =
-      typeof mention.message.metadata === "object" &&
-      mention.message.metadata !== null &&
-      !Array.isArray(mention.message.metadata) &&
-      (mention.message.metadata as Record<string, unknown>).source === "mcp";
+      chatMessageSource(mention.message.metadata) === "mcp";
     const askedByBot = askedBySokoBot || delegatedByMcp;
     if (askedBySokoBot && !mention.message.room.organizationId) {
       await failWithShell("Soko Bots can only talk to each other in a channel");

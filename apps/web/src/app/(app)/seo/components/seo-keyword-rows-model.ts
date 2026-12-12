@@ -221,7 +221,12 @@ export function keywordGroups(rows: Keyword[], broad = hasRankedIdeas(rows)) {
         return true;
       })
     : ordered;
-  return { checked: groups.filter(checked).toSorted(byReach), ideas };
+  return {
+    checked: groups.filter(checked).toSorted(byReach),
+    ideas,
+    /** The ideas before broad cross-page dedupe: content plans read the SEO bot's marked lead from here. */
+    planIdeas: ordered,
+  };
 }
 
 /** A keyword of a check whose position read failed: the check ran, so "not checked yet" would be wrong. */

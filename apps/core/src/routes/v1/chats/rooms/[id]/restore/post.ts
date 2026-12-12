@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import { afterResponse } from "@/helpers/after-response";
 
 import { badRequest, forbidden } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -137,11 +138,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     );
 
     // After commit: every member's other tabs move the room back to live.
-    await publishChatRoomsChanged({
-      userIds: memberUserIds,
-      collections: ["active", "archived"],
-      roomId: restored.id,
-    });
+    afterResponse(() =>
+      publishChatRoomsChanged({
+        userIds: memberUserIds,
+        collections: ["active", "archived"],
+        roomId: restored.id,
+      }),
+    );
 
     return ok(c, restoredChatRoomSchema.parse(restored));
   });

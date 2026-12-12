@@ -607,14 +607,44 @@ export const quietOverview: CmoOverview = (() => {
   };
 })();
 
+/** A member's email to Cuso, its thread folded under it (ADR 0093). */
+const emailThread: CusoMessage = {
+  ...message(
+    "email-1",
+    false,
+    "Subject: Launch week\n\nCan you move the launch posts to Tuesday? The demo slips a day.",
+    "04T10:04:30",
+  ),
+  byEmail: true,
+  replies: [
+    message(
+      "email-2",
+      true,
+      "Done. The three launch posts now go out on Tuesday, and the X thread follows at noon.",
+      "04T10:06:00",
+    ),
+    {
+      ...message(
+        "email-3",
+        false,
+        "Thanks. Keep the LinkedIn one as it is.",
+        "04T10:09:00",
+      ),
+      byEmail: true,
+    },
+  ],
+};
+
 /**
  * The chat page's own state: a long German message, to check how the thread
- * wraps, and Cuso at work, so the typing row shows above the composer.
+ * wraps, an email thread, and Cuso at work, so the typing row shows above
+ * the composer.
  */
 export const chat = {
   overview: { ...overview, botStatus: "RUNNING" as const },
   messages: [
     ...messages,
+    emailThread,
     message(
       "m6",
       false,

@@ -240,6 +240,7 @@ export const ROUTE_MESSAGE_PATHS = {
     "PublicNewsletter.Signup",
     "PublicNewsletter.subscribe",
   ],
+  omi: ["App.Omi"],
   organization: ["App.AdDataConsent", "App.Organizations", "App.TeamStandup"],
   organizations: ["App.AdDataConsent", "App.Organizations", "App.TeamStandup"],
   "soko-bot": [

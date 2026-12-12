@@ -21,6 +21,7 @@ import {
   type CmoHookOpener,
   type CmoPostFormatBlueprint,
   formatBlueprintDirective,
+  isCmoNewsSlot,
 } from "@/services/cmo-post-formats";
 
 /** Model used for the bounded Editorial Gate / post-humanizer pass. */
@@ -107,6 +108,7 @@ export const CMO_POST_HUMANIZER_SYSTEM = [
   "- LinkedIn: put the substance before the fold and use natural, readable paragraphs (2-3 sentences per paragraph where natural) — NO one-sentence-per-line theatrics. Do not force a closing question or CTA unless the format asks for one.",
   "- X: concise, blunt, active voice. Respect `micro` length targets (55-140 chars, 1-2 crisp lines, zero padding) and keep standard X posts under 270 characters. NEVER write 'first comment' on X — use 'in the reply' or 'reply below' ONLY when `offer: yes` or `firstComment` has a URL; otherwise mention NO link at all.",
   "- Educational & humor purity: when `approach: educational` and `offer: no`, keep the piece as pure standalone audience/industry insight with ZERO brand, product, pricing, or waitlist pitch. When `angle: industry_humor` or `approach: entertainment`, preserve the deadpan comedic timing, satirical dialogue/meme labels, and punchline -- never flatten a joke into polite corporate advice or explain the joke at the end.",
+  "- Self-contained news posts: when `angle: news_share`, `angle: breaking_news`, or a piece uses a `news_share` format blueprint, PRESERVE any `NEWS:` or `BREAKING:` lead and ALWAYS keep the concrete 'who announced/launched/changed what' news context in the first 1-2 lines. Never strip out the news summary as throat-clearing and never collapse a news post into a cryptic abstract hot take that assumes the reader already saw the headline.",
   "- First-person voice: on `product-led`, `promotional`, and `social-proof` pieces, keep direct first-person voice ('we'/'our') — NEVER rewrite 'we build/crawl/check' into third-person brochure copy ('Brand offers...', 'At Brand...').",
   "- Scripts & YouTube: keep talking/short video scripts natural spoken sentences within 150-400 characters; YouTube Short drafts keep a searchable 40-70 character first-line title followed by a blank line and description; never put raw URLs in the post body if the original draft had none.",
   "- If `offer: yes`, keep the offer and call to action intact (do not drop the signup/link/bio reference).",
@@ -192,25 +194,6 @@ function validateHumanizedScript(input: {
   return null;
 }
 
-export function validateHumanizedPiece(input: {
-  original: HumanizablePiece;
-  rewritten: { draft: string | null; script: string | null };
-  context: HumanizerPieceContext;
-}): string | null {
-  return (
-    validateHumanizedDraft({
-      original: input.original,
-      draft: input.rewritten.draft,
-      context: input.context,
-    }) ??
-    validateHumanizedScript({
-      original: input.original,
-      script: input.rewritten.script,
-      context: input.context,
-    })
-  );
-}
-
 export interface HumanizeCmoWrittenPiecesOptions<T extends HumanizablePiece> {
   pieces: readonly T[];
   contexts: readonly HumanizerPieceContext[];
@@ -281,6 +264,9 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
     const sharedRefId = trimmedProductContext
       ? sharedRefIdByText.get(trimmedProductContext)
       : undefined;
+    const isNewsPiece =
+      ctx.formatBlueprint?.category === "news_share" ||
+      isCmoNewsSlot({ angle: ctx.angle, brief: ctx.brief });
     const lines = [
       `id: ${piece.id}`,
       `channel: ${ctx.channel} | format: ${ctx.format}${ctx.approach ? ` | approach: ${ctx.approach}` : ""} | voice: ${voiceProfile} | offer: ${ctx.isOffer ? "yes" : "no"}${ctx.angle ? ` | angle: ${ctx.angle}` : ""}`,
@@ -295,6 +281,11 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
                 hookOpener: ctx.hookOpener,
               },
             )}`,
+          ]
+        : []),
+      ...(isNewsPiece
+        ? [
+            "self-contained news rule (MUST PRESERVE): keep any NEWS:/BREAKING: prefix and the concrete plain-English summary of who announced/launched/changed what in the first 1-2 lines so readers who missed the article understand the news before the takeaway.",
           ]
         : []),
       ...(ctx.winningHook

@@ -19,19 +19,54 @@ export function useSeasonalClock(hasSeasonalDates: boolean) {
   });
 }
 
+/** The generated client revives instants as Dates; a plain JSON copy keeps the string. */
+const instant = (value: Date | string) => new Date(value).getTime();
+
+/** An idea seo-bot planned carries `passedAt`, even as null. */
+function isPlannedSeasonalIdea(idea: SeasonalIdea) {
+  return idea.passedAt !== undefined;
+}
+
+/** seo-bot states each window as instants on the market clock; the viewer's clock only compares them. */
 export function seasonalIdeaTiming(idea: SeasonalIdea, now: Date) {
+  const observed = (idea.observedMonths ?? []).slice(-SEASONAL_SHOWN_MONTHS);
+  if (isPlannedSeasonalIdea(idea)) {
+    const at = now.getTime();
+    // A planned window without an end cannot be timed: neither upcoming nor passed.
+    const ended = (w: SeasonalIdea["windows"][number]) =>
+      !!w.endsAt && at >= instant(w.endsAt);
+    const upcoming = idea.windows.filter((w) => !!w.endsAt && !ended(w));
+    const first = upcoming[0];
+    const isNow = !!first?.startsAt && at >= instant(first.startsAt);
+    return {
+      upcoming: upcoming.map((w) => w.targetPeriod),
+      passedMonths: idea.windows.filter(ended).map((w) => w.targetPeriod),
+      passed: idea.passedAt != null && at >= instant(idea.passedAt),
+      isNow,
+      // Shown only beside an upcoming window.
+      prepareFrom:
+        (first && isNow ? first.targetPeriod : first?.prepareFrom) ?? "",
+      signal: first?.planningSignal ?? null,
+      observed,
+    };
+  }
+  // Legacy: reports from before seo-bot passedAt (masumi-network/seo-bot#678). Remove when no shown report predates it.
   const timing = seoSeasonalTiming(idea, now);
   const target = timing.upcoming.toSorted()[0];
   const preparation = target && new Date(target + "-01T12:00:00Z");
   if (preparation) preparation.setUTCMonth(preparation.getUTCMonth() - 1);
   const previous = preparation ? preparation.toISOString().slice(0, 7) : null;
   return {
-    ...timing,
+    upcoming: timing.upcoming,
+    passedMonths: timing.passedMonths,
+    passed: timing.passed,
+    isNow: timing.upcoming.includes(timing.currentMonth),
     prepareFrom:
       previous && previous > timing.currentMonth
         ? previous
         : timing.currentMonth,
-    observed: (idea.observedMonths ?? []).slice(-SEASONAL_SHOWN_MONTHS),
+    signal: seasonalPlanningSignal(idea, timing.upcoming),
+    observed,
   };
 }
 
@@ -51,15 +86,15 @@ export function activeSeasonalIdea(
     if (normalizeQuery(idea.keyword) !== key) continue;
     const timing = seasonalIdeaTiming(idea, now);
     if (timing.passed) continue;
-    if (timing.upcoming.includes(timing.currentMonth))
-      return { idea, timing, isNow: true };
+    if (timing.isNow) return { idea, timing, isNow: true };
     upcoming ??= { idea, timing, isNow: false };
   }
   return upcoming;
 }
 
+// Legacy: reports from before seo-bot passedAt (masumi-network/seo-bot#678). Remove when no shown report predates it.
 /** Summarize identical comparisons once. A zero baseline supports an absolute count only. */
-export function seasonalPlanningSignal(idea: SeasonalIdea, upcoming: string[]) {
+function seasonalPlanningSignal(idea: SeasonalIdea, upcoming: string[]) {
   const windows = idea.windows.filter((w) => upcoming.includes(w.targetPeriod));
   const first = windows[0];
   if (!first) return null;
@@ -109,12 +144,19 @@ export function seasonalPlanningOrder(idea: SeasonalIdea, now: Date) {
 
 export function canDraftSeoAction(
   data: SeoWorkspaceModel["data"],
-  action: ProjectSeoAction,
+  action: Pick<ProjectSeoAction, "id" | "status">,
   now: Date,
 ) {
   if (!data.availableActions.canEdit || action.status !== "recommended")
     return false;
   if (!action.id.startsWith("seasonal:")) return true;
   const idea = data.seasonalIdeas?.find((row) => row.actionId === action.id);
-  return !!idea && !seasonalUpdateHasPassed(idea, now);
+  if (!idea) return false;
+  if (isPlannedSeasonalIdea(idea))
+    return (
+      idea.draftableUntil == null ||
+      now.getTime() < instant(idea.draftableUntil)
+    );
+  // Legacy: reports from before seo-bot passedAt (masumi-network/seo-bot#678). Remove when no shown report predates it.
+  return !seasonalUpdateHasPassed(idea, now);
 }

@@ -165,6 +165,7 @@ describe("listCusosForUser", () => {
     ]);
     await expect(listCusosForUser("user-1")).resolves.toEqual([
       {
+        sokoBotId: "bot-2",
         projectId: "project-bot-2",
         businessName: "acme.io",
         websiteUrl: "https://www.acme.io/about",

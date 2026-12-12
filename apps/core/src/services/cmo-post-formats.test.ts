@@ -6,16 +6,20 @@ import {
   CMO_HOOK_OPENERS,
   CMO_POST_FORMATS,
   formatBlueprintDirective,
+  isCmoNewsSlot,
 } from "./cmo-post-formats";
 
 describe("cmo-post-formats", () => {
-  it("defines 110 unique, brand-agnostic format blueprints (including 10 industry humor/meme formats)", () => {
-    expect(CMO_POST_FORMATS).toHaveLength(110);
+  it("defines 115 unique, brand-agnostic format blueprints (100 core + 10 humor + 5 news_share)", () => {
+    expect(CMO_POST_FORMATS).toHaveLength(115);
     const ids = new Set(CMO_POST_FORMATS.map((f) => f.id));
-    expect(ids.size).toBe(110);
+    expect(ids.size).toBe(115);
     expect(CMO_POST_FORMATS.filter((f) => f.category === "humor")).toHaveLength(
       10,
     );
+    expect(
+      CMO_POST_FORMATS.filter((f) => f.category === "news_share"),
+    ).toHaveLength(5);
 
     const brandLeakRe =
       /\b(cmo\.xyz|cuso|nmkr|sokosumi|brand brain|jev|cardano|\$7,800|\$167|\$500)\b/i;
@@ -218,6 +222,150 @@ describe("cmo-post-formats", () => {
     });
     expect(formalAssigned.get("humor-x")?.category).not.toBe("humor");
     expect(formalAssigned.get("ent-li")?.category).not.toBe("humor");
+  });
+
+  it("routes news_share, breaking_news, and news-signaled slots exclusively to news_share blueprints and respects voiceProfile", () => {
+    const slots = [
+      {
+        id: "news-share-x",
+        channel: "x",
+        approach: "educational",
+        angle: "news_share",
+        date: "2026-12-11",
+        format: "post",
+      },
+      {
+        id: "breaking-li",
+        channel: "linkedin",
+        approach: "educational",
+        angle: "breaking_news",
+        date: "2026-12-12",
+        format: "post",
+      },
+      {
+        id: "news-why-fb",
+        channel: "facebook",
+        approach: "educational",
+        angle: "contrarian",
+        why: "Reacting to today's industry news shift on settlement rules",
+        date: "2026-12-13",
+        format: "post",
+      },
+      {
+        id: "news-brief-ig",
+        channel: "instagram",
+        approach: "educational",
+        brief:
+          "[dn-a1b2c3d4] Major exchange announces tokenized equities venue. Source: https://reuters.com/example",
+        date: "2026-12-14",
+        format: "post",
+      },
+      {
+        id: "evergreen-x",
+        channel: "x",
+        approach: "educational",
+        angle: "teardown",
+        brief: "Explain why manual QA breaks down at scale.",
+        date: "2026-12-15",
+        format: "post",
+      },
+    ];
+
+    expect(isCmoNewsSlot(slots[0]!)).toBe(true);
+    expect(isCmoNewsSlot(slots[1]!)).toBe(true);
+    expect(isCmoNewsSlot(slots[2]!)).toBe(true);
+    expect(isCmoNewsSlot(slots[3]!)).toBe(true);
+    expect(isCmoNewsSlot(slots[4]!)).toBe(false);
+
+    const balanced = assignCmoPostFormats(slots, {
+      voiceProfile: "balanced",
+      seedKey: "news-test",
+    });
+    expect(balanced.get("news-share-x")?.category).toBe("news_share");
+    expect(balanced.get("breaking-li")?.category).toBe("news_share");
+    expect(balanced.get("breaking-li")?.id).toBe("news-breaking-alert");
+    expect(balanced.get("news-why-fb")?.category).toBe("news_share");
+    expect(balanced.get("news-brief-ig")?.category).toBe("news_share");
+    expect(balanced.get("evergreen-x")?.category).not.toBe("news_share");
+
+    const formal = assignCmoPostFormats(slots, {
+      voiceProfile: "formal",
+      seedKey: "news-test-formal",
+    });
+    expect(formal.get("news-share-x")?.category).toBe("news_share");
+    expect(formal.get("breaking-li")?.category).toBe("news_share");
+    // Formal brands never draw hyped BREAKING: alerts.
+    expect(formal.get("breaking-li")?.id).not.toBe("news-breaking-alert");
+    for (const id of [
+      "news-share-x",
+      "breaking-li",
+      "news-why-fb",
+      "news-brief-ig",
+    ]) {
+      const bp = formal.get(id)!;
+      expect(bp.voices === "all" || bp.voices.includes("formal")).toBe(true);
+    }
+
+    const directive = formatBlueprintDirective(balanced.get("breaking-li")!, {
+      channel: "linkedin",
+      approach: "educational",
+      hasOfferLink: false,
+    });
+    expect(directive).toContain("Self-contained news rule:");
+    expect(directive).toContain("Assume the reader has NOT seen the story yet");
+    expect(directive).not.toMatch(/[\u2014\u2013]/);
+  });
+
+  it("skips generic evergreen hook openers on news_share and breaking_news slots", () => {
+    const newsBp = CMO_POST_FORMATS.find((f) => f.category === "news_share")!;
+    const sceneBp = CMO_POST_FORMATS.find(
+      (f) => f.category === "scene" && f.shape === "prose",
+    )!;
+    const slots = [
+      {
+        id: "news-angle-x",
+        channel: "x",
+        approach: "educational",
+        angle: "news_share",
+        date: "2026-12-01",
+        format: "post",
+        bp: sceneBp,
+      },
+      {
+        id: "breaking-angle-li",
+        channel: "linkedin",
+        approach: "educational",
+        angle: "breaking_news",
+        date: "2026-12-02",
+        format: "post",
+        bp: sceneBp,
+      },
+      {
+        id: "news-bp-x",
+        channel: "x",
+        approach: "educational",
+        date: "2026-12-03",
+        format: "post",
+        bp: newsBp,
+      },
+      {
+        id: "news-why-li",
+        channel: "linkedin",
+        approach: "educational",
+        why: "Daily news reaction on new industry pricing rule",
+        date: "2026-12-04",
+        format: "post",
+        bp: sceneBp,
+      },
+    ];
+
+    const formatsById = new Map(slots.map((s) => [s.id, s.bp]));
+    const assigned = assignCmoHookOpeners(slots, {
+      voiceProfile: "bold",
+      seedKey: "news-hook-exclusion",
+      formatsById,
+    });
+    expect(assigned.size).toBe(0);
   });
 
   it("curates brand-safe, non-repetitive opening hooks free of banned traps and em dashes", () => {

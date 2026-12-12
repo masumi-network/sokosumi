@@ -7,9 +7,6 @@ import {
 import type { MainnetScope, NetworkScope } from "@/lib/db/network-scope";
 import { chargesCredits } from "./policy";
 
-/** What a refund reads of the charge, with `COMPENSATED_SPEND_CONSUMPTIONS_SELECT`. */
-export { COMPENSATED_SPEND_CONSUMPTIONS_SELECT } from "@/helpers/compensating-refund";
-
 /** The debit a refund gives back, as the caller read it in its transaction. */
 export interface RefundedCharge {
   /** Negative cents, as the debit stores them. */

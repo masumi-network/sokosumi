@@ -12,6 +12,7 @@ import { mapControlPlaneError } from "@/routes/v1/soko-bots/helpers";
 import {
   cmoBrandMediaResponseSchema,
   cmoCalendarSchema,
+  cmoCommentsSchema,
   cmoOverviewSchema,
   cmoOverviewShellSchema,
   cmoUpdatesSchema,
@@ -28,6 +29,7 @@ import {
   type CmoOverviewShell,
   getCmoBrandMedia,
   getCmoCalendar,
+  getCmoComments,
   getCmoOverview,
   getCmoOverviewShell,
   getCmoUpdates,
@@ -72,6 +74,7 @@ function mapShellFields(overview: CmoOverview | CmoOverviewShell) {
     onboardingStep: overview.onboardingStep,
     routines: overview.routines,
     timeZone: overview.timeZone,
+    emailAsks: overview.emailAsks,
     subscriptionActive: overview.subscriptionActive,
     viewerCanApprove: overview.viewerCanApprove,
     brandBrainUpdatedAt: cuso.brandBrainUpdatedAt,
@@ -89,6 +92,9 @@ function mapShellFields(overview: CmoOverview | CmoOverviewShell) {
     measurement: overview.measurement,
     mailingListSize: overview.mailingListSize,
     comments: overview.comments,
+    ...(overview.commentsTotal !== undefined
+      ? { commentsTotal: overview.commentsTotal }
+      : {}),
     billing: overview.billing,
     posts: {
       draft: overview.posts.DRAFT ?? 0,
@@ -169,6 +175,21 @@ export async function requireUpdates(
     nextCursorId: page.nextCursorId,
     updatesRevision: page.updatesRevision,
   });
+}
+
+/** Paginated handled social comments across all connected networks. */
+export async function requireComments(
+  target: CusoTarget,
+  options?: {
+    limit?: number;
+    cursor?: string;
+    network?: string;
+    status?: "replied" | "owner";
+  },
+) {
+  const page = await getCmoComments(target, options);
+  if (!page) throw notFound("Cuso is not hired yet");
+  return cmoCommentsSchema.parse(page);
 }
 
 /** On-demand onboarding brand research media. */

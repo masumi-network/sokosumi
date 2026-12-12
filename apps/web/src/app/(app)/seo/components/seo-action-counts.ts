@@ -22,10 +22,7 @@ import {
   seoPlanStepLever,
   seoStepLeverMap,
 } from "./seo-plan-message-model";
-import {
-  type SeoReviewDismissals,
-  seoReviewDismissals,
-} from "./seo-review-dismissals";
+import { type SeoReviewDismissals } from "./seo-review-dismissals";
 import {
   type SeoEvidenceAction,
   seoWorklistEvidence,
@@ -61,7 +58,7 @@ export function seoFixesQueue({
   const onFocus = <T>(rows: T[], lever: (row: T) => SeoPlanLeverKey | null) =>
     focus ? rows.filter((row) => lever(row) === focus) : rows;
   const stepLever = (step: SeoPlanMessageModel["steps"][number]) =>
-    seoPlanStepLever(step.kind);
+    seoPlanStepLever(step);
   const planSteps = planMessage ? onFocus(planMessage.steps, stepLever) : [];
   const planDismissed = planMessage
     ? onFocus(planMessage.dismissedSteps, stepLever)
@@ -96,6 +93,9 @@ export function seoFixesQueue({
   );
   const health = seoHealthFindings(data, overview);
   const leverOpen = (lever: SeoPlanLeverKey) => !focus || focus === lever;
+  const keywordIdeas = leverOpen("content")
+    ? workspaceKeywordGroups(data)
+    : null;
   const queue = {
     overview,
     planMessage,
@@ -108,8 +108,8 @@ export function seoFixesQueue({
     evidence,
     unplanned: focus ? [] : health.unplanned,
     earlier: focus ? [] : health.earlierShown,
-    contentPlans: leverOpen("content")
-      ? contentPlanningIdeas(workspaceKeywordGroups(data).ideas)
+    contentPlans: keywordIdeas
+      ? contentPlanningIdeas(keywordIdeas.ideas, keywordIdeas.planIdeas)
       : [],
     // Passed seasonal ideas stay listed with their passed label, so they count too.
     seasonalIdeas: leverOpen("content") ? (data.seasonalIdeas ?? []) : [],
@@ -253,7 +253,7 @@ export function useSeoFixesQueue(
     data: model.data,
     report,
     result,
-    dismissals: model.reviewDismissals ?? seoReviewDismissals(model.data),
+    dismissals: model.reviewDismissals,
     pageScoped: Boolean(model.filters.pageId || model.filters.scopeId),
   };
   const queue = seoFixesQueue({ ...input, focus });

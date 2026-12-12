@@ -125,6 +125,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
     });
 
+    // awaited-publish: Full-DTO events are incoming-wins on the client; a detached copy that lands after
+    // awaited-publish: a later edit or delete of this message would overwrite it. Keep them in request order.
     await publishChatRoomMessageRealtime(message, "update");
 
     if (contentChanged) {

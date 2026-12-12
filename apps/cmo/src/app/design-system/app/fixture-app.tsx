@@ -28,6 +28,24 @@ import {
 export const fixtureActions: CmoAppActions = {
   // The same data every time, so the app's polling never changes the screen.
   loadApp: async () => ({ overview, messages, work: [] }),
+  loadComments: async (options = {}) => {
+    const all = overview.comments;
+    const filtered = all.filter(
+      (comment) =>
+        (!options.network || comment.network === options.network) &&
+        (!options.status || comment.status === options.status),
+    );
+    return {
+      data: {
+        comments: filtered,
+        total: filtered.length,
+        hasMore: false,
+        nextCursor: null,
+        networks: [...new Set(all.map((comment) => comment.network))].sort(),
+      },
+      error: null,
+    };
+  },
   loadChatWorkText: async () =>
     "## Three trends\n\n- Loyalty passes replace one-off drops\n- Brands mint on their own site\n- Buyers pay by card",
   loadChatWorkTable: async () => ({
@@ -274,6 +292,7 @@ export const fixtureActions: CmoAppActions = {
   // Both would leave the preview.
   startOver: async () => null,
   setTimeZone: async () => null,
+  setEmailAsks: async () => null,
   setPresenter: async () => ({ error: null }),
   clearPresenter: async () => ({ error: null }),
   updateVideoSettings: async () => ({ overview, error: null }),

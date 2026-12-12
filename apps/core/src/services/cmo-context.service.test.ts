@@ -1028,4 +1028,100 @@ describe("fitCmoMarketingContext", () => {
       expect.arrayContaining(["brandPictures", "recentUpdates", "sitePages"]),
     );
   });
+
+  it("fits a project whose oversized fields no shedding step names (SOKOSUMI-CORE-5Y)", () => {
+    expectCoreLog(
+      "warn",
+      "CMO marketing context required last-resort shedding to fit",
+    );
+    // Brand Brain profile, offers and voice, and the plan's goals and journey,
+    // are never in a named step; together they once kept the context over
+    // budget and failed every strategy request for that project.
+    const oversized = {
+      brandBrain: {
+        summary: "A shop",
+        voice: "v".repeat(12_000),
+        offers: Array.from(
+          { length: 40 },
+          (_, i) => `offer-${i} ${"o".repeat(400)}`,
+        ),
+        profile: {
+          buyers: { headline: "Teams", answer: "b".repeat(20_000) },
+        },
+      },
+      strategy: {
+        summary: "Plan",
+        goals: Array.from({ length: 30 }, () => "g".repeat(600)),
+        journey: Array.from({ length: 30 }, () => "j".repeat(600)),
+        calendar: [entry("soon", "2026-11-02")],
+      },
+    };
+    const fitted = fitCmoMarketingContext(oversized, now) as {
+      brandBrain: Record<string, unknown>;
+      strategy: Record<string, unknown>;
+      storedNotShown?: string[];
+    };
+    expect(Buffer.byteLength(JSON.stringify(fitted))).toBeLessThanOrEqual(
+      CMO_CONTEXT_BUDGET_BYTES,
+    );
+    // Small facts stay; only what had to go is gone, and it says so.
+    expect(fitted.brandBrain.summary).toBe("A shop");
+    expect(fitted.strategy.summary).toBe("Plan");
+    expect(fitted.brandBrain.profile).toEqual({
+      buyers: { headline: "Teams" },
+    });
+    expect(fitted.storedNotShown).toEqual([
+      "strategy.goals",
+      "strategy.journey",
+    ]);
+  });
+
+  it("keeps 24 bucket-balanced industry items and re-scopes structured topics to visible IDs when tight", () => {
+    const items = Array.from(
+      { length: 36 },
+      (_, index) =>
+        `i${index + 1} · trend · 2026-12-01 · Industry point ${index + 1} ${"x".repeat(40)}`,
+    );
+    const tight = {
+      brandBrain: { summary: "NMKR", profile: {} },
+      industryResearch: {
+        researchedAt: "2026-12-01",
+        industry: "Token launches",
+        buyer: "Creators and teams",
+        items,
+        topics: [
+          {
+            name: "Creator Launch Playbooks",
+            why: "How launches convert demand",
+            itemIds: ["i1", "i18", "i35"],
+          },
+          {
+            name: "Out-of-window Topic",
+            why: "Only past 24",
+            itemIds: ["i30", "i36"],
+          },
+        ],
+      },
+      strategy: {
+        summary: "Plan",
+        calendar: [entry("soon", "2026-11-02")],
+      },
+    };
+    const rawBytes = Buffer.byteLength(JSON.stringify(tight));
+    const fitted = fitCmoMarketingContext(tight, now, rawBytes - 400) as {
+      industryResearch: {
+        items: string[];
+        topics: { name: string; why: string; itemIds: string[] }[];
+      };
+    };
+
+    expect(fitted.industryResearch.items).toHaveLength(24);
+    expect(fitted.industryResearch.topics).toEqual([
+      {
+        name: "Creator Launch Playbooks",
+        why: "How launches convert demand",
+        itemIds: ["i1", "i18"],
+      },
+    ]);
+  });
 });

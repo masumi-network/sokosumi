@@ -1,6 +1,7 @@
 import {
   type PageSpeedRows,
   seoPageSpeedRow,
+  speedPageVerdict,
 } from "@/schemas/seo-page-speed.schema";
 import {
   SITE_SPEED_CAUSES,
@@ -94,6 +95,7 @@ function readCheck(value: unknown, stored = false) {
     : data;
 }
 
+// Legacy: reports from before seo-bot verdict (masumi-network/seo-bot#676). Remove when no shown report predates it.
 /** The values the web verdict reads (seoDeviceVerdict): a field with one Core Web Vital, a lab with LCP or CLS. */
 const VERDICT_FIELD = ["lcp", "inp", "cls"] as const;
 const VERDICT_LAB = ["lcp", "cls"] as const;
@@ -109,7 +111,14 @@ const TREND_MIN_WEEKS = 2;
  * shows more (review pass 25). A read with other values only (another timing, a weekly trend, a Lighthouse
  * score or insight) ranks above a gap and a read without any value (review pass 38 to 41).
  */
-function speedEvidence({ field, lab }: PageSpeedRows[number]) {
+function speedEvidence({ field, lab, verdict }: PageSpeedRows[number]) {
+  // The worker's verdict says whose values decide and whether they give a verdict.
+  if (verdict?.source)
+    return (
+      (verdict.verdict === "unknown" ? 0 : 2) +
+      (verdict.source === "lab" ? 2 : 3)
+    );
+  // Legacy: reports from before seo-bot verdict (masumi-network/seo-bot#676). Remove when no shown report predates it.
   const visitors =
     field.status === "measured" &&
     VERDICT_FIELD.some((metric) => field.p75[metric] != null)
@@ -123,7 +132,7 @@ function speedEvidence({ field, lab }: PageSpeedRows[number]) {
       : null;
   const values: Partial<Record<keyof typeof VERDICT_GOOD, number | null>> =
     visitors ?? test ?? {};
-  if (!visitors && !test) {
+  if (verdict || (!visitors && !test)) {
     const some = (values: readonly unknown[]) =>
       values.some((value) => value != null);
     const history = field.status === "measured" ? field.history : undefined;
@@ -172,13 +181,38 @@ function readNotChecked(value: unknown): StoredSiteSpeed["notChecked"] {
   const raw = reportObject(value);
   if (!raw || !Number.isSafeInteger(raw.count) || Number(raw.count) < 0)
     return undefined;
+  // The worker's own code: the page limit of the speed check.
+  if (raw.code === "limit")
+    return { count: Number(raw.count), reason: "limit" };
   // A reason that is no string has no code: String() can throw on it.
   const text = typeof raw.reason === "string" ? raw.reason : "";
   const code = gapCode(text);
   return {
     count: Number(raw.count),
+    // Legacy: reports from before seo-bot code (masumi-network/seo-bot#676). Remove when no shown report predates it.
     reason: code === "other" && /limit|up to/i.test(text) ? "limit" : code,
   };
+}
+
+/**
+ * The worker's verdict of a table row, for a view: only while each device the row can show is the row's own
+ * measurement and carries the worker's verdict. Else each device's verdict decides (gate 3 of seo-bot#676).
+ */
+function rowVerdict(
+  verdict: StoredSiteSpeed["rows"][number]["verdict"],
+  own: readonly PageSpeedRows[number][],
+  shown: readonly PageSpeedRows[number][],
+  allowed: readonly string[],
+) {
+  return verdict &&
+    allowed.length > 0 &&
+    allowed.every((device) =>
+      shown.some(
+        (row) => row.device === device && row.verdict && own.includes(row),
+      ),
+    )
+    ? { verdict }
+    : {};
 }
 
 /**
@@ -230,17 +264,23 @@ export function readSiteSpeed(
         url,
         undefined,
         speedRowDevices(tier, check),
-      ).filter(
-        (own) =>
-          !audited.has(url) ||
-          !pageSpeed.some(
-            (measured) =>
-              measured.device === own.device &&
-              speedEvidence(measured) >= speedEvidence(own) &&
-              [measured.pageUrl, measured.testedUrl]
-                .map(auditedSeoPageKey)
-                .includes(url),
-          ),
+      )
+        // The row has its own verdict of the page: a device carries none.
+        .map(({ pageVerdict: _pageVerdict, ...own }) => own)
+        .filter(
+          (own) =>
+            !audited.has(url) ||
+            !pageSpeed.some(
+              (measured) =>
+                measured.device === own.device &&
+                speedEvidence(measured) >= speedEvidence(own) &&
+                [measured.pageUrl, measured.testedUrl]
+                  .map(auditedSeoPageKey)
+                  .includes(url),
+            ),
+        );
+      const verdict = speedPageVerdict.safeParse(
+        reportObject(row.speed)?.verdict,
       );
       // One row the stored table cannot hold must not cost the other rows.
       const stored = storedSiteSpeedRow.safeParse({
@@ -252,6 +292,7 @@ export function readSiteSpeed(
         ...(tier && { tier }),
         ...(check && { check }),
         devices,
+        ...(verdict.success && { verdict: verdict.data }),
       });
       // An unreadable row does not take the URL from a later, readable row.
       if (stored.success) {
@@ -291,8 +332,11 @@ export function readableStoredSiteSpeed(value: unknown) {
       group: _group,
       cause: _cause,
       tier: _tier,
+      verdict: _verdict,
       ...rest
     } = row;
+    // A verdict Core cannot read goes, the row stays.
+    const verdict = speedPageVerdict.safeParse(row.verdict);
     // A tier or a cause Core does not know goes, the row stays.
     const tier = SITE_SPEED_TIERS.find((value) => value === row.tier);
     const cause = SITE_SPEED_CAUSES.find((value) => value === row.cause);
@@ -328,6 +372,7 @@ export function readableStoredSiteSpeed(value: unknown) {
       ...(tier && { tier }),
       ...(check && { check }),
       devices,
+      ...(verdict.success && { verdict: verdict.data }),
     });
     // An unreadable row does not take the URL from a later, readable row.
     if (stored.success) {
@@ -390,38 +435,44 @@ export function scopedSiteSpeed(
     observationId: row.id,
     observedAt: row.observedAt.toISOString(),
     dropped: data.siteSpeed.dropped + data.siteSpeed.rows.length - rows.length,
-    rows: rows.map((item) => {
+    rows: rows.map(({ verdict, ...item }) => {
       const allowed = speedRowDevices(item.tier, item.check);
-      if (!item.audited)
+      if (!item.audited) {
+        const devices = item.devices.filter((row) =>
+          allowed.includes(row.device),
+        );
         return {
           ...item,
-          devices: item.devices.filter((row) => allowed.includes(row.device)),
+          devices,
+          ...rowVerdict(verdict, item.devices, devices, allowed),
         };
+      }
       // One measurement per device, the one that shows the most (`speedEvidence`), as the import kept it. On a tie:
       // the page's own, else the one of a page that redirects to it (in the audit's order), else the report's own.
+      const devices = SPEED_DEVICES.flatMap((device) => {
+        if (!allowed.includes(device)) return [];
+        const on = (key: "pageUrl" | "testedUrl") =>
+          speed.filter(
+            (row) =>
+              row.device === device && auditedSeoPageKey(row[key]) === item.url,
+          );
+        const found = [
+          ...on("pageUrl"),
+          ...on("testedUrl"),
+          ...item.devices.filter((row) => row.device === device),
+        ];
+        return (
+          found.reduce<(typeof found)[number] | undefined>(
+            (best, row) =>
+              best && speedEvidence(best) >= speedEvidence(row) ? best : row,
+            undefined,
+          ) ?? []
+        );
+      });
       return {
         ...item,
-        devices: SPEED_DEVICES.flatMap((device) => {
-          if (!allowed.includes(device)) return [];
-          const on = (key: "pageUrl" | "testedUrl") =>
-            speed.filter(
-              (row) =>
-                row.device === device &&
-                auditedSeoPageKey(row[key]) === item.url,
-            );
-          const found = [
-            ...on("pageUrl"),
-            ...on("testedUrl"),
-            ...item.devices.filter((row) => row.device === device),
-          ];
-          return (
-            found.reduce<(typeof found)[number] | undefined>(
-              (best, row) =>
-                best && speedEvidence(best) >= speedEvidence(row) ? best : row,
-              undefined,
-            ) ?? []
-          );
-        }),
+        devices,
+        ...rowVerdict(verdict, item.devices, devices, allowed),
       };
     }),
   };

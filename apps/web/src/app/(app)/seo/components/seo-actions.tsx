@@ -21,7 +21,6 @@ import {
   partitionPromotionPlaces,
   SeoPromotionPlaces,
 } from "./seo-promotion-places";
-import { seoReviewDismissals } from "./seo-review-dismissals";
 import type { SeoActionSection } from "./seo-shared";
 import { seoDismissedEvidence } from "./seo-worklist-evidence";
 import { useSelectedSeoPlan } from "./use-selected-seo-plan";
@@ -29,12 +28,9 @@ import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
 
 export function SeoActions({
   model,
-  openPage: _openPage,
   onOpenSiteHealth,
 }: {
   model: SeoWorkspaceModel;
-  /** @deprecated Advanced is its own top-level tab; kept optional for standalone callers/tests. */
-  openPage?: (pageId: string) => void;
   /** Switches to the top-level Advanced tab, opens the sub tab of the target and scrolls to it. */
   onOpenSiteHealth?: (target: SeoSiteHealthJumpTarget) => void;
 }) {
@@ -48,7 +44,7 @@ export function SeoActions({
   const searchLoaded = model.data.searchQueries !== null;
   // The recheck rule matters only once a Task exists for an action.
   const tracked = overview.actions.some((action) => Boolean(action.taskId));
-  const dismissals = model.reviewDismissals ?? seoReviewDismissals(model.data);
+  const dismissals = model.reviewDismissals;
   const allDismissedEvidence = seoDismissedEvidence(
     model.data,
     searchResult,

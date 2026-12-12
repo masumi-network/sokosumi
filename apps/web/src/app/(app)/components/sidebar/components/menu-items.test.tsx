@@ -73,6 +73,7 @@ function renderMenu(
   isMobile = true,
   newsletterEnabled = false,
   companyManage = false,
+  omiBetaEnabled = false,
 ) {
   sidebarIsMobile = isMobile;
   return render(
@@ -81,6 +82,7 @@ function renderMenu(
         <MenuItems
           newsletterEnabled={newsletterEnabled}
           companyManage={companyManage}
+          omiBetaEnabled={omiBetaEnabled}
         />
       </OrganizationSeatContext>
     </TestQueryProvider>,
@@ -417,6 +419,16 @@ describe("MenuItems groups", () => {
       "aria-current",
       "page",
     );
+  });
+
+  it("leaves the Omi Beta row hidden by default and shows it only when omiBetaEnabled is true", () => {
+    const { unmount } = renderMenu(true, false, false, false, false);
+    expect(screen.queryByRole("link", { name: /omi/i })).toBeNull();
+    unmount();
+
+    renderMenu(true, false, false, false, true);
+    const omiLink = screen.getByRole("link", { name: /omi.*beta/i });
+    expect(omiLink).toHaveAttribute("href", "/omi");
   });
 
   // The phone keeps Home on the Sokosumi icon in its top bar.

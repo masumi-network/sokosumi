@@ -66,6 +66,26 @@ const taskStatusQuerySchema = z
     example: "READY,COMPLETED",
   });
 
+// A board that holds pages it loaded earlier asks again for the cards a
+// refresh could not place, under the same filters, to learn which still match.
+const taskIdsQuerySchema = z
+  .preprocess(
+    preprocessMultiValueQueryInput,
+    z
+      .array(z.uuid())
+      .min(1)
+      .max(50)
+      .optional()
+      .transform(deduplicateQueryValues),
+  )
+  .openapi({
+    param: { name: "ids", in: "query" },
+    description:
+      "Comma-separated Task ids, at most 50. Only these Tasks are listed, and only those that also match every other filter.",
+    example:
+      "01960001-0001-7001-8001-000000000001,01960001-0001-7001-8001-000000000002",
+  });
+
 const taskNameQuerySchema = z
   .string()
   .trim()
@@ -214,6 +234,7 @@ const query = z
       description: "Only Tasks with this visible topic tag.",
     }),
     status: taskStatusQuerySchema,
+    ids: taskIdsQuerySchema,
     scope: taskScopeQuerySchema,
     projectId: projectIdQuerySchema,
     sort: taskSortQuerySchema,
@@ -499,6 +520,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       );
     }
 
+    if (queryParams.ids) {
+      where.id = { in: queryParams.ids };
+    }
     if (queryParams.workspaceTagId) {
       where.workspaceTags = { some: { labelId: queryParams.workspaceTagId } };
     }

@@ -64,6 +64,16 @@ interface LoadMoreTasksColumnParams extends TasksLoadMoreFilters {
   cursor: string | null;
 }
 
+interface RereadTasksColumnParams extends TasksLoadMoreFilters {
+  columnId: KanbanColumnId;
+  ids: string[];
+}
+
+/** Core takes at most this many ids in one list read. */
+const REREAD_TASK_IDS_LIMIT = 50;
+const TASK_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 interface LoadMoreTasksListParams extends TasksLoadMoreFilters {
   cursor: string | null;
 }
@@ -156,6 +166,32 @@ export async function loadMoreTasksColumn({
     tasks: page.tasks,
     nextCursor: page.nextCursor,
   };
+}
+
+/**
+ * Reads the named cards of one board column again, under the board's
+ * filters. A card missing from the result has left the column: deleted,
+ * archived, moved, or no longer matching a filter.
+ */
+export async function rereadTasksColumn({
+  columnId,
+  ids,
+  ...filters
+}: RereadTasksColumnParams) {
+  const taskIds = [
+    ...new Set(ids.filter((id) => TASK_ID_PATTERN.test(id))),
+  ].slice(0, REREAD_TASK_IDS_LIMIT);
+  if (taskIds.length === 0) return { tasks: [], ids: taskIds };
+
+  const page = await getTasksColumnPage({
+    columnId,
+    cursor: null,
+    limit: taskIds.length,
+    ids: taskIds,
+    ...(await loadSanitizedTasksPageFilters(filters)),
+  });
+
+  return { tasks: page.tasks, ids: taskIds };
 }
 
 export async function loadMoreTasksList({

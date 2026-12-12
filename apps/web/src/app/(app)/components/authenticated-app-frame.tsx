@@ -1,5 +1,5 @@
 import type { Notice } from "@sokosumi/core-client";
-import { hasAdminRole } from "@sokosumi/utils";
+import { hasAdminRole, isOmiBetaUserEmail } from "@sokosumi/utils";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -150,6 +150,7 @@ export default async function AuthenticatedAppFrame({
   // The Company rows that are the owner's and admins' (ADR 0088).
   const companyManage =
     activeWorkspace?.role === "owner" || activeWorkspace?.role === "admin";
+  const omiBetaEnabled = isOmiBetaUserEmail(session.user.email);
   const [hasAssignedSeat, newsletterEnabled] = await Promise.all([
     hasAssignedSeatRead,
     newsletterEnabledRead,
@@ -252,6 +253,7 @@ export default async function AuthenticatedAppFrame({
                               }}
                               newsletterEnabled={newsletterEnabled}
                               companyManage={companyManage}
+                              omiBetaEnabled={omiBetaEnabled}
                             />
                             <PrivateCachedAppSidebar
                               sessionUser={session.user}
@@ -259,6 +261,7 @@ export default async function AuthenticatedAppFrame({
                               adminMenuEnabled={adminMenuEnabled}
                               newsletterEnabled={newsletterEnabled}
                               companyManage={companyManage}
+                              omiBetaEnabled={omiBetaEnabled}
                             />
                             {/* Right after the sidebar: it follows the sidebar's
                           `data-state` as its peer. */}

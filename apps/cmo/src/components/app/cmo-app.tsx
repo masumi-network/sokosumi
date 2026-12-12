@@ -1,5 +1,9 @@
 "use client";
 
+import type {
+  LoadCommentsOptions,
+  LoadCommentsResult,
+} from "../../app/cmo-actions";
 import type { SeoActions } from "./seo-page";
 import "../onboarding/onboarding.css";
 
@@ -115,6 +119,8 @@ export interface CmoAppActions
     messages?: CusoMessage[];
     work?: ChatWork[];
   }>;
+  /** Paginated handled comments across all connected channels. */
+  loadComments?: (options?: LoadCommentsOptions) => Promise<LoadCommentsResult>;
   /** The full words of a file Cuso wrote or of work he handed on. */
   loadChatWorkText: (id: string) => Promise<string | null>;
   /** All the rows of a table Cuso made or filled. */
@@ -199,6 +205,8 @@ export interface CmoAppActions
   startOver: () => Promise<string | null>;
   /** Moves Cuso's routines to this time zone; a refusal comes back as text. */
   setTimeZone: (timeZone: string) => Promise<string | null>;
+  /** Turns this member's asks by email on or off; a refusal comes back as text. */
+  setEmailAsks: (enabled: boolean) => Promise<string | null>;
   /** Uploads the owner's consented selfie to front talking videos. */
   setPresenter?: (photo: string) => Promise<{ error: string | null }>;
   /** Removes the owner's presenter photo so stock presenters speak again. */
@@ -399,10 +407,10 @@ export function CmoApp({
       if (wanted.current === next) show();
     });
   }, []);
-  // Another page fades in over the old one inside the main column only, so
-  // the sidebar stays live; staying on the same page changes nothing. Once a
-  // page has turned, pages arrive whole: their own entrance is for the first
-  // load only, or it plays on after the fade.
+  // Another page steps in in place of the old one, in the main column only,
+  // so the sidebar stays live; staying on the same page changes nothing. Once
+  // a page has turned, pages arrive whole: their own entrance is for the first
+  // load only, or it plays on after the turn.
   const mainRef = useRef<HTMLElement>(null);
   const turnPage = useCallback(
     (next: View, update: () => void) => {
@@ -909,6 +917,7 @@ export function CmoApp({
                       open={go}
                       openEntry={openOnCalendar}
                       loadText={actions.loadPieceText}
+                      loadComments={actions.loadComments}
                       onConnectChannel={async (channel) => {
                         const key = channel.toLowerCase();
                         if (isSocialProvider(key)) {
@@ -1151,6 +1160,7 @@ export function CmoApp({
                       startOver={actions.startOver}
                       mayHire={mayHire}
                       setTimeZone={actions.setTimeZone}
+                      setEmailAsks={actions.setEmailAsks}
                       signOut={actions.signOut}
                       topUp={topUp}
                       plans={plans}
@@ -1266,44 +1276,16 @@ function ThreadEntry({
 }) {
   let card: React.ReactNode = null;
   switch (item.kind) {
-    case "message": {
-      if (!item.message.fromCuso) {
-        return (
-          <div className="msg">
-            <span className="mav user" aria-hidden="true">
-              {initial(item.message.author || name)}
-            </span>
-            <div className="mbody">
-              <MessageMeta author={item.message.author || name} at={item.at} />
-              <p className="txt">{item.message.content}</p>
-              {item.message.sending ? (
-                <p className="note msg-sending" role="status">
-                  Sending…
-                </p>
-              ) : null}
-            </div>
-          </div>
-        );
-      }
-      if (item.message.week) {
-        return (
-          <CusoSays at={item.at}>
-            <CompetitorWeekCard week={item.message.week} actions={actions} />
-          </CusoSays>
-        );
-      }
+    case "message":
       return (
-        <CusoSays at={item.at}>
-          <MessageText
-            content={item.message.content}
-            inline={(text) => renderInline(text, webOriginOf(overview))}
-          />
-          {item.message.trace ? (
-            <HowIGotHere trace={item.message.trace} />
-          ) : null}
-        </CusoSays>
+        <ChatMessage
+          message={item.message}
+          at={item.at}
+          name={name}
+          overview={overview}
+          actions={actions}
+        />
       );
-    }
     case "work":
       return (
         <CusoSays at={item.at}>
@@ -1527,6 +1509,95 @@ function ProductionCard({
   );
 }
 
+/**
+ * A message in the chat. One that came in by email says so, and the rest of
+ * its email thread is folded under it (ADR 0093 decision 3).
+ */
+function ChatMessage({
+  message,
+  at,
+  name,
+  overview,
+  actions,
+}: {
+  message: CusoMessage;
+  at: string;
+  name: string;
+  overview: CmoOverview;
+  actions: CardActions;
+}) {
+  const thread = message.replies?.length ? (
+    <EmailThread count={message.replies.length}>
+      {message.replies.map((reply) => (
+        <ChatMessage
+          key={reply.id}
+          message={reply}
+          at={reply.createdAt}
+          name={name}
+          overview={overview}
+          actions={actions}
+        />
+      ))}
+    </EmailThread>
+  ) : null;
+  if (!message.fromCuso) {
+    return (
+      <div className="msg">
+        <span className="mav user" aria-hidden="true">
+          {initial(message.author || name)}
+        </span>
+        <div className="mbody">
+          <MessageMeta
+            author={message.author || name}
+            at={at}
+            byEmail={message.byEmail}
+          />
+          <p className="txt">{message.content}</p>
+          {message.sending ? (
+            <p className="note msg-sending" role="status">
+              Sending…
+            </p>
+          ) : null}
+          {thread}
+        </div>
+      </div>
+    );
+  }
+  if (message.week) {
+    return (
+      <CusoSays at={at}>
+        <CompetitorWeekCard week={message.week} actions={actions} />
+      </CusoSays>
+    );
+  }
+  return (
+    <CusoSays at={at}>
+      <MessageText
+        content={message.content}
+        inline={(text) => renderInline(text, webOriginOf(overview))}
+      />
+      {message.trace ? <HowIGotHere trace={message.trace} /> : null}
+      {thread}
+    </CusoSays>
+  );
+}
+
+/** An email thread's replies, closed until opened, like "How I got here". */
+function EmailThread({
+  count,
+  children,
+}: {
+  count: number;
+  children: React.ReactNode;
+}) {
+  return (
+    <details className="trace email-thread">
+      <summary>{count === 1 ? "1 reply" : `${count} replies`}</summary>
+      <div className="email-thread-body">{children}</div>
+    </details>
+  );
+}
+
 interface CusoSaysProps {
   at?: string;
   children: React.ReactNode;
@@ -1544,11 +1615,20 @@ function CusoSays({ at, children }: CusoSaysProps) {
   );
 }
 
-function MessageMeta({ author, at }: { author: string; at?: string }) {
+function MessageMeta({
+  author,
+  at,
+  byEmail = false,
+}: {
+  author: string;
+  at?: string;
+  byEmail?: boolean | undefined;
+}) {
   return (
     <span className="meta">
       <b>{author}</b>
       {at ? <LocalStamp at={at} /> : null}
+      {byEmail ? <span className="meta-via">by email</span> : null}
     </span>
   );
 }

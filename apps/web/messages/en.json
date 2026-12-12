@@ -444,6 +444,15 @@
         "Input": {
           "title": "Input",
           "failedToParseInput": "Failed to parse input",
+          "x402Endpoint": "Endpoint",
+          "x402Body": "Body",
+          "x402Paid": "Paid",
+          "x402PaidUsdcBase": "{amount} USDC on Base",
+          "x402PaidRaw": "{amount} ({asset})",
+          "x402Technical": "Technical details",
+          "x402PayTo": "Pay to",
+          "x402Asset": "Asset",
+          "x402Network": "Network",
           "none": "No input",
           "expand": "Expand",
           "collapse": "Show less",
@@ -453,6 +462,12 @@
         "Output": {
           "result": "Result",
           "failedToParseResult": "Failed to parse result",
+          "open": "Open",
+          "showAll": "Show all {count}",
+          "showLess": "Show less",
+          "rawResponse": "Raw response",
+          "listTruncated": "Showing the first {shown} of {total}. The raw response has all of them.",
+          "rawResponseSize": "{size} KB",
           "none": "No result available",
           "download": "Download",
           "copy": "Copy",
@@ -1167,6 +1182,163 @@
         "selected": "Selected {name}",
         "failed": "Could not send your choice. Please try again.",
         "selectedProject": "Selected project"
+      },
+      "cmoReport": {
+        "titles": {
+          "daily": "Daily update",
+          "weekly": "Weekly results",
+          "monthly": "Next month's strategy",
+          "brand": "Brand Brain refreshed",
+          "request": "Request update",
+          "production": "Your month"
+        },
+        "changeLabels": {
+          "daily": "What changed today",
+          "weekly": "What changed in the strategy",
+          "monthly": "What changes from this month",
+          "brand": "What changed in the Brand Brain"
+        },
+        "openCmo": {
+          "daily": "Open in CMO",
+          "weekly": "Open results in CMO",
+          "monthly": "Open strategy in CMO",
+          "brand": "Open Brand Brain in CMO",
+          "request": "Open in CMO",
+          "production": "See calendar in CMO"
+        },
+        "reverted": "Reverted",
+        "awaitsApproval": "Waiting for approval",
+        "resultsLabel": "Results",
+        "noResultsYet": "No numbers from the providers yet.",
+        "doneToday": "Done today",
+        "done": "Done",
+        "proposed": "Proposed",
+        "upNext": "Up next",
+        "changed": "Changed",
+        "revertedNote": "Reverted. The strategy is back to how it was.",
+        "replyToChange": "Reply to change anything.",
+        "openProject": "Open project",
+        "production": {
+          "readyTitle": "Your month is ready",
+          "planningTitle": "Cuso is planning your month",
+          "stuckTitle": "Making your month stopped",
+          "blockedResumeTitle": "Cuso couldn't resume your month",
+          "blockedStartTitle": "Cuso couldn't start your month",
+          "startingTitle": "Cuso is about to make your month",
+          "makingTitle": "Cuso is making your month",
+          "readyCount": "{ready} of {total} ready",
+          "stagesLabel": "Generation stages",
+          "progressLabel": "Month progress",
+          "stages": {
+            "planning": "Plan",
+            "writing": "Write",
+            "media": "Visuals",
+            "scheduling": "Schedule"
+          },
+          "stepsWithPictures": "Words {written} of {total}, pictures {pictured} of {needPictures}",
+          "stepsWordsOnly": "Words {written} of {total}",
+          "withoutPictures": "{count, plural, one {# post has no picture: none made fit your brand, so it stays a draft.} other {# posts have no picture: none made fit your brand, so they stay drafts.}}"
+        }
+      },
+      "cmoCompetitorWeek": {
+        "title": "What your competitors did this week",
+        "meaningLabel": "What this means for you:",
+        "moveLabel": "Suggested move:",
+        "footerNote": "Each move with what it means for you and what to do.",
+        "openCmo": "Open in CMO",
+        "seeAll": "See every move"
+      },
+      "cmoWork": {
+        "tableEmpty": "No rows yet.",
+        "tablePartial": "{shown} of {total} rows",
+        "tableTotal": "{count, plural, one {# row} other {# rows}}",
+        "loadFailed": "Could not open this item. Try again in a moment.",
+        "showAll": "Show all",
+        "showLess": "Show less",
+        "contactsEmpty": "Nobody on it yet.",
+        "andMore": "and {count} more",
+        "seoKeyword": "For the search \"{keyword}\".",
+        "seoWrittenReady": "Written, ready to copy.",
+        "openSeoInCmo": "Open SEO in CMO",
+        "seoNow": "Now",
+        "seoAfter": "After",
+        "copy": "Copy",
+        "copied": "Copied.",
+        "copyFailed": "Could not copy.",
+        "defaultHelper": "A helper",
+        "runReady": "Done",
+        "runStopped": "Stopped",
+        "runFailed": "This did not finish",
+        "runMaking": "Working on this in the background",
+        "questionAnswered": "{who} answered",
+        "questionAsked": "Asked {who}",
+        "helperWorking": "{who} is working on this",
+        "helperWaiting": "{who} needs an answer from you",
+        "helperDone": "{who} is done",
+        "helperFailed": "{who} could not finish this",
+        "waitingQuestion": "Cuso will post here when the answer is in.",
+        "waitingAudit": "It takes about ten minutes. Findings appear in SEO.",
+        "waitingDefault": "Cuso will post here when it is done.",
+        "readIt": "Read it",
+        "close": "Close"
+      },
+      "cmoStrip": {
+        "statusPaused": "Cuso is paused",
+        "statusOutOfCredits": "Out of credits",
+        "statusWaitingApproval": "Strategy waits for approval",
+        "statusConnectChannel": "Connect a channel to publish",
+        "statusPlanning": "Planning your month",
+        "statusMaking": "Making your month",
+        "statusStopped": "Making your month paused",
+        "statusReady": "Your month is ready",
+        "statusActive": "CMO active",
+        "readyCount": "{ready} of {total} ready",
+        "progressLabel": "Month progress",
+        "strategyButton": "Strategy",
+        "brandBrainButton": "Brand Brain",
+        "reviewStrategyInCmo": "Review in CMO",
+        "connectChannelInCmo": "Connect in CMO",
+        "openCmo": "Open in CMO",
+        "strategyTitle": "Your strategy",
+        "dateRange": "{start} to {end}",
+        "approved": "Approved",
+        "waitingApproval": "Waiting for approval",
+        "openFullStrategy": "Open full strategy in CMO",
+        "goalLabel": "Goal",
+        "audienceLabel": "Audience",
+        "positioningLabel": "Positioning",
+        "channelsLabel": "Channels",
+        "calendarLabel": "Calendar",
+        "examplesLabel": "Examples",
+        "weekdays": {
+          "mon": "M",
+          "tue": "T",
+          "wed": "W",
+          "thu": "T",
+          "fri": "F",
+          "sat": "S",
+          "sun": "S"
+        },
+        "calendarKinds": {
+          "post": "Post",
+          "ad": "Ad",
+          "article": "SEO article",
+          "newsletter": "Newsletter"
+        },
+        "previewKinds": {
+          "post": "Post",
+          "ad": "Ad",
+          "seo": "SEO article",
+          "newsletter": "Newsletter"
+        },
+        "brandBrainTitle": "Brand Brain",
+        "saved": "Saved",
+        "openBrandBrain": "Open in CMO",
+        "businessLabel": "Business",
+        "voiceLabel": "Voice",
+        "competitorsLabel": "Competitors",
+        "notFoundYet": "Not found yet",
+        "brandBrainFooter": "Something off? Tell Cuso in the chat to fix it."
       }
     },
     "ConnectLink": {
@@ -6256,7 +6428,9 @@
           "yourSokoBot": "Your Soko Bot",
           "sokoBotsTeam": "Team",
           "sokoBotNav": "Soko Bot",
-          "agentsNav": "Agents"
+          "agentsNav": "Agents",
+          "omi": "Omi",
+          "beta": "Beta"
         },
         "ChatLists": {
           "title": "Recent chats",
@@ -10918,6 +11092,7 @@
         "markAllRead": "Mark all as read",
         "markAllReadError": "Could not mark everything as read.",
         "caughtUp": "All caught up",
+        "showAll": "Show all",
         "justRead": "Read just now",
         "elsewhereLabel": "Unread in other workspaces",
         "elsewhereMore": "{count} more in other workspaces"
@@ -12997,6 +13172,7 @@
         "join": "Join",
         "edit": "Edit",
         "duplicate": "Duplicate",
+        "followUp": "Follow up",
         "delete": "Delete",
         "more": "More"
       },
@@ -13152,7 +13328,13 @@
         "sokoBot": "What your Soko Bots run and when",
         "social": "Scheduled and published posts"
       },
-      "offline": "You're offline. Changes won't save until you're back."
+      "offline": "You're offline. Changes won't save until you're back.",
+      "followUp": {
+        "untitled": "Meeting",
+        "name": "Follow up: {title}",
+        "from": "Follow-up from the meeting “{title}” on {when}.",
+        "event": "Event"
+      }
     },
     "You": {
       "Metadata": {
@@ -15199,12 +15381,10 @@
           "related": "Review these related searches in the same edit: {queries}.",
           "rising": "Relative interest in “{keyword}” rose over the period. Review the existing answer and confirm current demand before setting a publication date.",
           "falling": "Relative interest in “{keyword}” fell over the period. Check market demand alongside page impressions before attributing a decline to the content.",
-          "heading": "Next content move",
           "badge": {
             "gap": "Competitor gap",
             "idea": "Related search"
-          },
-          "morePlans": "{count, plural, one {Show # more content move} other {Show # more content moves}}"
+          }
         },
         "seasonal": {
           "draft": "Outline an answer for “{keyword}” and the decision a reader faces next. Test that outline against related queries before adding a section.",
@@ -15221,15 +15401,12 @@
           "prepareFor": "Prepare in {start} for {months}",
           "keywordTest": "Keyword ideas to test: {queries}",
           "hypothesis": "Working hypothesis: {reason}",
-          "whyTest": "Why try this content idea?",
           "checkOutcome": "How to test it: {check}",
           "datedEvent": "{event} · {date}",
-          "evidence": "See why",
           "above_baseline": "Local searches exceeded the earlier median last year.",
           "no_observed_rise": "Local searches did not rise above the earlier median last year.",
           "windowOther": "For {target}, {prior} had {volume, number} estimated local searches. The median was {baseline, number} across the other observed months ({months}).",
           "incompleteComparison": "Available local search estimates from last year: {counts}. There is too little data to compare demand.",
-          "title": "Seasonal content planning",
           "audit": "{market} · Audit on {date}",
           "improve_existing_page": "Update the existing page for {audience}.",
           "window": "For {target}, review {prior}: {volume, number} estimated local searches. The earlier three-month median was {baseline, number}.",
@@ -15413,6 +15590,7 @@
           "difficultyUnknown": "Difficulty has not been measured.",
           "competition": "Competition is too high for a recommendation.",
           "gainUnknown": "There is no click estimate for position 3.",
+          "rankUnknown": "The current position is not known, so the gain at position 3 is not known.",
           "noGain": "Reaching position 3 would add no estimated clicks.",
           "smallGain": "Position 3 would add fewer than {min, number} clicks/month.",
           "gainCondition": "Estimated gains assume the page reaches the position shown.",
@@ -16972,7 +17150,11 @@
         },
         "lastCrawl": "Last crawl:",
         "otherCanonical": "Google chose another canonical page:",
-        "unanswered": "{count, plural, one {No index status yet for # page in view.} other {No index status yet for # pages in view.}}"
+        "unanswered": "{count, plural, one {No index status yet for # page in view.} other {No index status yet for # pages in view.}}",
+        "siteAction": {
+          "urls": "{count, plural, one {# URL} other {# URLs}}",
+          "reason": "Google: {reason}"
+        }
       },
       "setup": {
         "pausedStart": "Start audit",
@@ -17982,7 +18164,6 @@
         "contentRelated": "Related search opportunity closely connected to your tracked keywords.",
         "seasonalPrepare": "Peak search season is approaching — publish or update content now to rank in time.",
         "seasonalUpcoming": "Seasonal demand is further out; plan content ahead of the peak window.",
-        "seasonalPassed": "This seasonal peak recently passed; plan ahead for the next cycle.",
         "mapTracked": "Keyword you are currently tracking in rankings.",
         "mapIdea": "Suggested keyword opportunity not yet tracked.",
         "postureFocus": "Active priority in the current strategy wave.",
@@ -18095,6 +18276,76 @@
         "enabled": "Your week is in the stand-up.",
         "disabled": "Your week is left out of the stand-up.",
         "error": "Could not save. Try again."
+      }
+    },
+    "Omi": {
+      "Metadata": {
+        "title": "Omi",
+        "description": "Private Omi voice captures and daily summaries."
+      },
+      "title": "Omi",
+      "betaBadge": "Beta",
+      "subtitle": "Voice captures, concise summaries, and your daily brief.",
+      "today": "Today",
+      "lastSynced": "Last synced {time}",
+      "actions": {
+        "syncNow": "Sync now",
+        "refreshSummary": "Refresh summary",
+        "generateSummary": "Generate summary"
+      },
+      "webhookSetup": {
+        "toggle": "Webhook setup",
+        "title": "Omi webhook setup",
+        "description": "Paste this URL into Omi developer mode and replace YOUR_OMI_WEBHOOK_SECRET with your configured secret.",
+        "modesNote": "Supports raw PCM16 audio bytes, real-time transcript segments, and completed memory webhooks on the same endpoint.",
+        "copy": "Copy URL",
+        "copied": "Copied",
+        "webhookReady": "Webhook ready",
+        "webhookMissing": "Webhook secret missing",
+        "apiSyncReady": "API sync ready",
+        "apiSyncMissing": "API key missing",
+        "copyFailed": "Failed to copy webhook URL"
+      },
+      "days": {
+        "label": "Days"
+      },
+      "dailySummary": {
+        "title": "Summary of the day",
+        "highlights": "Key highlights",
+        "actionItems": "Action items",
+        "pendingTitle": "Daily summary not generated yet",
+        "pendingDescription": "Generate a summary of the day from the voice snippets captured on this date."
+      },
+      "stats": {
+        "summaryMeta": "{count, plural, one {# snippet} other {# snippets}} · {cost}"
+      },
+      "empty": {
+        "title": "No voice snippets for this day",
+        "description": "Configure your Omi developer mode webhook or click Sync now to pull recent conversations."
+      },
+      "snippets": {
+        "title": "Voice snippets",
+        "empty": "Voice captures for this date will appear here.",
+        "actionItems": "Action items",
+        "showTranscript": "Show transcript",
+        "hideTranscript": "Hide transcript"
+      },
+      "sources": {
+        "audioWebhook": "Live audio",
+        "transcriptWebhook": "Live transcript",
+        "memoryWebhook": "Memory",
+        "apiSync": "API sync"
+      },
+      "status": {
+        "pending": "Processing",
+        "failed": "Failed"
+      },
+      "toasts": {
+        "syncImported": "Synced {imported} new and summarized {summarized} snippets",
+        "syncUpToDate": "Omi is already up to date",
+        "syncFailed": "Failed to sync Omi conversations",
+        "summaryRefreshed": "Summary of the day refreshed",
+        "summaryFailed": "Failed to refresh summary of the day"
       }
     }
   },
@@ -18457,6 +18708,8 @@
     "unavailableDescription": "Sokosumi could not load your workspace status right now. This is temporary — you are not locked out for missing a workspace.",
     "unavailableBody": "Try again in a moment. If this keeps happening, sign out and log back in, or contact support. Sign out is always available here.",
     "retry": "Try again",
+    "loadingTitle": "Setting up your account",
+    "loadingDescription": "This takes a few seconds.",
     "Identity": {
       "choiceLabel": "How do you want to work?",
       "choiceHint": "You can add another workspace at any time.",
@@ -18485,7 +18738,7 @@
       "activateRetry": "Try switching again"
     },
     "Assistant": {
-      "metadataTitle": "Set up your assistant",
+      "metadataTitle": "Set up your Soko Bot",
       "later": "Later",
       "laterHint": "Set it up any time from Home.",
       "skip": "Skip",

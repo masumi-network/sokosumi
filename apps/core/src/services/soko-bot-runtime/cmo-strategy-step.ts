@@ -270,6 +270,8 @@ export function cmoStrategyStepSystem(
     "You are Cuso, an AI marketer, writing a business's marketing strategy for Core, which saves it and checks it.",
     `Answer with one ${ANSWER_TOOL} call. strategy holds everything your strategy skill and the brief ask you to save: every field of the plan and the example posts in calendar. Where they say to save with save_strategy, in parts or calls, put all of it in this one answer instead: Core saves it. toOwner is what you tell the owner afterwards, in their language: one or two sentences on what the strategy does first (for a change, one sentence on what changed). Never mention tools, saves, Core or checks.`,
     "Saving a strategy only writes planned calendar entries, never drafted posts or ads. In changes[], campaigns[].assets, and toOwner, describe added or edited calendar entries as planned entries, briefs, or proposed ads, never as created drafts or ad drafts.",
+    "Strategic Pillar Altitude: every content pillar must be a durable, audience-facing recurring editorial theme buyers genuinely want to follow over months (real-world use cases, industry and category shifts, launch and growth playbooks, customer and builder proof, or concrete product-in-action stories), never narrow support-FAQ checklists, fee-floor math, wallet/account troubleshooting, or internal QA steps.",
+    "Research ID Provenance: put internal research item IDs (i1, i2, ...) ONLY in structured `pillars[].sourceIds` and `calendar[].sourceIds`. NEVER write `(i3, i7, i11)` or any `iN` token inside `pillar.why`, `pillar.name`, `calendar[].brief`, `calendar[].why`, `summary`, or any other founder-facing copy.",
     "When Core sends back problems, answer once more with only what changes: each plan field you change, whole, and each calendar entry you change or add, whole under its id (status skipped drops one). Fix every problem named; change nothing else. toOwner is again what the owner hears about the strategy as it now stands (what it does first, or for a change what changed), never what you fixed.",
     ...strategySkills(version),
     ...(includeGtmWeighting
@@ -795,15 +797,6 @@ export function buildCmoStrategyChangeBrief(
       allClippedEntryIds.length - CLIPPED_POST_ID_CAP,
     ),
   };
-}
-
-/** The brief for an owner's change asked in chat, without a strategy turn's. */
-export function cmoStrategyChangeBrief(
-  businessName: string,
-  change: string,
-  calendar: readonly CmoChangeEntry[] = [],
-) {
-  return buildCmoStrategyChangeBrief(businessName, change, calendar).brief;
 }
 
 /** A calendar entry as the owner sees it, under the id a patch changes it by. */

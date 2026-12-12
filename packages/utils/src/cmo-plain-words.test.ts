@@ -107,6 +107,34 @@ describe("stripCmoInternalIds & extractCmoResearchIds", () => {
       "Reuse the cleared vertical footage from yt1209 unchanged, with a saveable caption.",
       "Reuse the cleared vertical footage unchanged, with a saveable caption.",
     ],
+    [
+      "Separate project setup from confirmed delivery (i3, i7, i11).",
+      "Separate project setup from confirmed delivery.",
+    ],
+    [
+      "Budget what a launch costs and keeps (i5, i8 and i9).",
+      "Budget what a launch costs and keeps.",
+    ],
+    [
+      "Plan for wallet setup, purchase approval and recovery (i2, i6, and i10).",
+      "Plan for wallet setup, purchase approval and recovery.",
+    ],
+    [
+      "Weigh checkout rules and cash access before selling (i3 & i7).",
+      "Weigh checkout rules and cash access before selling.",
+    ],
+    [
+      "Compare enterprise tokenization benchmarks (sources: i3, i7, i11).",
+      "Compare enterprise tokenization benchmarks.",
+    ],
+    [
+      "Break down recurring launch blockers [i3, i7] before drop day.",
+      "Break down recurring launch blockers before drop day.",
+    ],
+    [
+      "Show how real creator launches avoid bottlenecks citing i3, i7 and i11.",
+      "Show how real creator launches avoid bottlenecks.",
+    ],
   ])("cleans leaked internal brief %j into plain English", (raw, expected) => {
     expect(stripCmoInternalIds(raw)).toBe(expected);
   });

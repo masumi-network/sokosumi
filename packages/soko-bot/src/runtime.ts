@@ -44,6 +44,12 @@ export interface SokoBotContextPacket {
      */
     hints?: string[];
     /**
+     * Where the message came from when it was not typed in the app: `email`
+     * means it was emailed to Cuso and his answer goes back as an email reply
+     * (ADR 0093). Absent for every other turn.
+     */
+    channel?: "email";
+    /**
      * Who is on the other side of this turn. The turn always runs as the
      * owner — their bot, their credits — so `actor` is the owner whatever
      * happens, and this is the only field that tells a colleague asking in a

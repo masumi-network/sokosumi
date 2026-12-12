@@ -7,14 +7,12 @@ import { createError } from "evlog";
 import { v4 as uuidv4, v7 as uuidv7 } from "uuid";
 
 import { masumiClients } from "@/clients/masumi";
+import { COMPENSATED_SPEND_CONSUMPTIONS_SELECT } from "@/helpers/compensating-refund";
 import { conflict } from "@/helpers/error";
 import { masumiPaymentWritesAllowed } from "@/helpers/mainnet-masumi-payment";
 import { networkStamp, readPreprodControl } from "@/helpers/preprod-control";
 import { chargesCredits } from "@/lib/credits/policy";
-import {
-  COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
-  refund,
-} from "@/lib/credits/refund";
+import { refund } from "@/lib/credits/refund";
 import {
   assertMainnetScope,
   type NetworkDb,

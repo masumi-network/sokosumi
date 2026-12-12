@@ -47,26 +47,6 @@ export function runsOnDays(cron: string, days: readonly number[]): boolean {
   return true;
 }
 
-export function cronDays(cron: string): number[] {
-  const field = cron.trim().split(/\s+/)[4] ?? "*";
-  if (field === "*" || field === "?") return [0, 1, 2, 3, 4, 5, 6];
-  const day = (value: string) => {
-    const named = DOW_NAMES.indexOf(value.toLowerCase().slice(0, 3));
-    return named >= 0 ? named : Number(value) % 7;
-  };
-  const days = new Set<number>();
-  for (const part of field.split(",")) {
-    const [range = "", step = "1"] = part.split("/");
-    const [from = "", to] = range.split("-");
-    const start = range === "*" ? 0 : day(from);
-    const end = range === "*" ? 6 : to === undefined ? start : day(to);
-    const last = end < start ? end + 7 : end;
-    for (let value = start; value <= last; value += Number(step))
-      days.add(value % 7);
-  }
-  return [...days].sort();
-}
-
 function cronTime(cron: string): { minute: number; hour: number } | null {
   const [minute, hour] = cron.trim().split(/\s+/);
   return /^\d+$/.test(minute ?? "") && /^\d+$/.test(hour ?? "")
