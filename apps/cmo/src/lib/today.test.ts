@@ -519,9 +519,23 @@ describe("todayLine", () => {
     expect(todayLine(at("stuck"), 2)).toBe(
       "2 things need you. Your month continues soon.",
     );
+    // Posts already made: it started, then could not resume.
     expect(todayLine(at("blocked"), 1)).toBe(
-      "One thing needs you. Your month hasn't started yet.",
+      "One thing needs you. I couldn't resume your month yet.",
     );
+    // Nothing made or written: it has not started.
+    const unstarted = at("blocked");
+    expect(
+      todayLine(
+        {
+          ...unstarted,
+          strategy: null,
+          approvedStrategy: null,
+          production: { ...unstarted.production, ready: 0, written: 0 },
+        },
+        1,
+      ),
+    ).toBe("One thing needs you. Your month hasn't started yet.");
     const givenUp = at("stuck");
     expect(
       todayLine(
@@ -657,22 +671,20 @@ describe("withMonthGap", () => {
     picturesOnly: true,
     ourSide: false,
     when: "at 14:00",
-    quiet: true,
   };
 
   it("names what is missing and when he tries again, in the line Today renders", () => {
-    expect(withMonthGap(paused, gap)).toEqual({
+    expect(withMonthGap(paused, gap, true)).toEqual({
       ...paused,
       title: "Month almost made",
-      countLabel: "4 posts not created yet, tries again at 14:00",
       detail:
         "248 of 252 posts are created. The last 4 still need their picture or video. His last try made nothing new, so he tries again at 14:00. Nothing for you to do.",
     });
     // Something else on Today needs the owner: never "nothing to do".
-    expect(withMonthGap(paused, { ...gap, quiet: false })?.detail).toBe(
+    expect(withMonthGap(paused, gap, false)?.detail).toBe(
       "248 of 252 posts are created. The last 4 still need their picture or video. His last try made nothing new, so he tries again at 14:00.",
     );
-    expect(withMonthGap(paused, { ...gap, givenUp: true })?.detail).toBe(
+    expect(withMonthGap(paused, { ...gap, givenUp: true }, true)?.detail).toBe(
       "248 of 252 posts are created. He couldn't create the last 4, and our team has been told. He won't try again on his own. Nothing for you to do.",
     );
   });
@@ -684,7 +696,7 @@ describe("withMonthGap", () => {
   });
 
   it("keeps the stopped line when much of the month is missing", () => {
-    expect(withMonthGap(paused, { ...gap, mostly: false })).toBe(paused);
-    expect(withMonthGap(paused, null)).toBe(paused);
+    expect(withMonthGap(paused, { ...gap, mostly: false }, true)).toBe(paused);
+    expect(withMonthGap(paused, null, true)).toBe(paused);
   });
 });

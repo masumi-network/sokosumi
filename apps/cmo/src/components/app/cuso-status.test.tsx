@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { todayLine } from "../../lib/today";
 import { cmoOverview, cmoStrategyVersion } from "../../test-fixtures/cmo";
 import { CusoStatus, cusoBubble } from "./cuso-status";
@@ -371,15 +371,9 @@ it("calls a mostly made stopped month a detail: what is ready, what is missing, 
   });
   const bubble = cusoBubble(stuck, "calendar", NOW);
   expect(bubble.line).toBe("1 post not created yet");
-  // Today's greeting reads the clock, so pin it to the calendar's month.
-  vi.useFakeTimers({ now: NOW });
-  try {
-    expect(todayLine(stuck, 1)).toBe(
-      "One thing needs you. I try the last post again soon.",
-    );
-  } finally {
-    vi.useRealTimers();
-  }
+  expect(todayLine(stuck, 1, NOW)).toBe(
+    "One thing needs you. I try the last post again soon.",
+  );
   expect(bubble.art).toBe("friendly");
   expect(bubble.note?.title).toBe("9 of 10 posts are created");
   expect(bubble.note?.body).toBe(
@@ -390,6 +384,24 @@ it("calls a mostly made stopped month a detail: what is ready, what is missing, 
   );
   expect(html).toContain('role="tooltip"');
   expect(html).toContain("9 of 10 posts are created");
+});
+
+it("speaks as I in a stopped month's note when little is made and Core gave up", () => {
+  const stuck = cmoOverview({
+    ...approved,
+    channels: [channel],
+    production: production({
+      state: "stuck",
+      ready: 4,
+      writerFailed: true,
+      retryAt: null,
+    }),
+  });
+  const bubble = cusoBubble(stuck, "calendar", NOW);
+  expect(bubble.line).toBe("Month unfinished");
+  expect(bubble.note?.body).toBe(
+    "I couldn't create the rest, and our team has been told. I won't try again on my own.",
+  );
 });
 
 it("lists a failed first comment in the needs note, the row the count includes", () => {

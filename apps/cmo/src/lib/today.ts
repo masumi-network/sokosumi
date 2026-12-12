@@ -111,8 +111,6 @@ export interface MonthGap {
   ourSide: boolean;
   /** "at 15:00": when the next try starts. */
   when: string;
-  /** Nothing on Today waits on the owner. */
-  quiet: boolean;
 }
 
 /** The gap of a stopped month, or null while it is not stopped. */
@@ -134,7 +132,6 @@ export function monthGap(
       !production.writerFailed && production.written >= production.total,
     ourSide: production.writerFailed,
     when: retryWhen(production.retryAt, overview.timeZone, now),
-    quiet: todayAttention(overview).count === 0,
   };
 }
 
@@ -150,15 +147,14 @@ export function postCount(count: number): string {
 export function withMonthGap(
   status: MonthStatus | null,
   gap: MonthGap | null,
+  /** Nothing on Today waits on the owner. */
+  quiet: boolean,
 ): MonthStatus | null {
   if (status?.stage !== "paused" || !gap?.mostly) return status;
   return {
     ...status,
     title: "Month almost made",
-    countLabel: gap.givenUp
-      ? `${postCount(gap.missing)} couldn't be created, our team has been told`
-      : `${postCount(gap.missing)} not created yet, tries again ${gap.when}`,
-    detail: `${gap.ready} of ${gap.total} posts are created. ${gapReason(gap, "he")}${gap.quiet ? " Nothing for you to do." : ""}`,
+    detail: `${gap.ready} of ${gap.total} posts are created. ${gapReason(gap, "he")}${quiet ? " Nothing for you to do." : ""}`,
   };
 }
 
@@ -469,21 +465,25 @@ export function greeting(timeZone: string, now: Date = new Date()): string {
  * What Cuso says on top of the day, in one line. "Nothing needs you" only
  * once the month is made: a month that stopped half made says so.
  */
-export function todayLine(overview: CmoOverview, needs: number): string {
+export function todayLine(
+  overview: CmoOverview,
+  needs: number,
+  now: Date = new Date(),
+): string {
   const publishingReady =
     overview.production.publishing && overview.production.state === "ready";
   if (needs > 0) {
     const asks =
       needs === 1 ? "One thing needs you." : `${needs} things need you.`;
     if (publishingReady) return asks;
-    return `${asks} ${monthNote(overview) ?? "The rest is on me."}`;
+    return `${asks} ${monthNote(overview, now) ?? "The rest is on me."}`;
   }
   if (overview.botStatus === "RUNNING") {
     return `I'm on it: ${overview.activity?.step ?? "working"}.`;
   }
   if (publishingReady) return "Here's your publishing schedule.";
   const { state } = overview.production;
-  const { ready, total } = monthMade(overview);
+  const { ready, total } = monthMade(overview, now);
   if (state === "planning") {
     return "I'm planning your month, topic by topic. It takes a few minutes, then I make every post.";
   }
@@ -491,12 +491,12 @@ export function todayLine(overview: CmoOverview, needs: number): string {
     return `I'm making your month: ${ready} of ${total} ready.`;
   }
   if (state === "stuck") {
-    const gap = monthGap(overview);
+    const gap = monthGap(overview, now);
     if (gap?.mostly)
       return `${gap.ready} of ${gap.total} posts are created. ${gapReason(gap)}`;
     if (monthGivenUp(overview.production))
       return "I couldn't finish this month's posts. Our team has been told, and I won't try again on my own.";
-    const when = retryWhen(overview.production.retryAt, overview.timeZone);
+    const when = retryWhen(overview.production.retryAt, overview.timeZone, now);
     if (overview.production.writerFailed)
       return `Your month is delayed at ${ready} of ${total}. Something on our side stopped it; I try again ${when}.`;
     return `I stopped making your month at ${ready} of ${total}. My last try made nothing new, so I try the rest again ${when}.`;
@@ -511,23 +511,27 @@ export function todayLine(overview: CmoOverview, needs: number): string {
 }
 
 /** The month while it is not made, said beside what needs the owner. */
-function monthNote(overview: CmoOverview): string | null {
+function monthNote(overview: CmoOverview, now: Date): string | null {
   // Only a month Today's card shows (the strip only while it is made): never past the paused banners.
   if (!monthStatus(overview)) return null;
   const { state } = overview.production;
-  const { ready, total } = monthMade(overview);
+  const { ready, total } = monthMade(overview, now);
   if (state === "planning") return "I'm still planning your month.";
   if (state === "running" || state === "starting") {
     return `I'm still making your month: ${ready} of ${total} ready.`;
   }
   if (state === "stuck") {
-    const gap = monthGap(overview);
+    const gap = monthGap(overview, now);
     if (gap?.mostly && !gap.givenUp)
       return `I try ${gap.missing === 1 ? "the last post" : `the last ${gap.missing} posts`} again ${gap.when}.`;
     return monthGivenUp(overview.production)
       ? "I couldn't finish this month's posts."
-      : `Your month continues ${retryWhen(overview.production.retryAt, overview.timeZone)}.`;
+      : `Your month continues ${retryWhen(overview.production.retryAt, overview.timeZone, now)}.`;
   }
-  if (state === "blocked") return "Your month hasn't started yet.";
+  if (state === "blocked") {
+    return ready > 0 || overview.production.written > 0
+      ? "I couldn't resume your month yet."
+      : "Your month hasn't started yet.";
+  }
   return null;
 }

@@ -119,7 +119,7 @@ export function TodayPage({
   const upcomingNote = upcomingHorizonNote(overview);
   const horizonDays = rollingHorizonDays(overview);
   const month = monthStatus(overview);
-  const monthLine = withMonthGap(month, monthGap(overview, now));
+  const monthLine = withMonthGap(month, monthGap(overview, now), count === 0);
   const media = mediaEntryIds(overview);
   const livePlanning = month?.stage === "planning";
   // Planning live, the status line says it; otherwise the plain line does.
@@ -139,7 +139,7 @@ export function TodayPage({
           {greeting(overview.timeZone, now)}
           {firstName ? `, ${firstName}` : ""}.
         </h1>
-        <p className="today-says">{todayLine(overview, count)}</p>
+        <p className="today-says">{todayLine(overview, count, now)}</p>
       </header>
       {sent ? <FirstCommentAlert entry={sent} overview={overview} /> : null}
       {missing.map((entry) => (
