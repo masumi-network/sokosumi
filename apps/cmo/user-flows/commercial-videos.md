@@ -1,6 +1,6 @@
 # Reviewing a commercial
 
-A founder with Cuso on `cmo-v35` wants a product ad to review before choosing where it runs.
+A founder with Cuso on `cmo-v35` (the live hire default) wants a product ad to review before choosing where it runs.
 
 1. Open Chat. Look for a weekly commercial draft, even if no social account is connected. Starter gets a Monday slot, Growth adds Wednesday and Scale adds Friday, subject to available credits. If you activate Scale on Friday, only Friday’s draft can start that week. Each 30-second draft needs up to 174 credits.
 2. Play the video muted. Check that the opening shows a problem, the product changes what happens and the final action is easy to read. Replay with sound to check the voice, captions and music.
