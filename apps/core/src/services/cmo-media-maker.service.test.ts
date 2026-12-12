@@ -940,6 +940,7 @@ describe("advanceCmoMedia", () => {
         "@/services/cuso-project-files.service"
       );
       vi.mocked(saveCusoProjectFile).mockResolvedValueOnce(null);
+      expectCoreLog("warn", "Skipped a CMO piece whose media step threw");
       const card = piece({
         imageTreatment: "card",
         channel: "linkedin",
@@ -952,6 +953,68 @@ describe("advanceCmoMedia", () => {
       expect(updateSocialPost).not.toHaveBeenCalled();
       await advanceCmoMedia(picked, [card]);
       expect(updateSocialPost).toHaveBeenCalledTimes(2);
+      expect(createImageJob).not.toHaveBeenCalled();
+    });
+    it("bounds null saves, refused attachments and throws per coded slide and visual", async () => {
+      const { saveCusoProjectFile } = await import(
+        "@/services/cuso-project-files.service"
+      );
+      const card = piece({
+        imageTreatment: "card",
+        styleReferenceId: "ref",
+        channel: "linkedin",
+        format: "images",
+        slides: ["one", "two", "three"],
+        slideHeadlines: ["One", "Two", "Three"],
+        media: ["drive/cover.png"],
+      });
+      jobCount.mockResolvedValue(1000);
+      jobFindMany.mockImplementation(async () =>
+        jobs.create.mock.calls.map(([request], index) => ({
+          ...request!.data,
+          id: String(index),
+          createdAt: new Date(index),
+          asset: null,
+        })),
+      );
+      vi.mocked(saveCusoProjectFile).mockResolvedValueOnce(null);
+      postFindUnique.mockResolvedValueOnce(null);
+      updateSocialPost.mockRejectedValueOnce(
+        new Error("private storage failure"),
+      );
+      const warnings = expectCoreLog(
+        "warn",
+        "Skipped a CMO piece whose media step threw",
+        3,
+      );
+      const readJobs = () => listCmoMediaJobs("project-1", "version-1");
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        await advanceCmoMedia(picked, [card]);
+        expect(jobs.create).toHaveBeenNthCalledWith(attempt, {
+          data: expect.objectContaining({
+            status: "FAILED",
+            model: "cmo-failed",
+            error: "Card failed",
+            idempotencyKey: `cmo-media:version-1:post-1:1:image:${cmoVisualKey(card)}:${attempt}`,
+          }),
+        });
+        expect(cmoMediaState(card, await readJobs())).toBe(
+          attempt < 3 ? "making" : "failed",
+        );
+      }
+      await advanceCmoMedia(picked, [card]);
+      expect(saveCusoProjectFile).toHaveBeenCalledTimes(3);
+      expect(jobs.create).toHaveBeenCalledTimes(3);
+      expect(updateSocialPost).toHaveBeenCalledTimes(1);
+      expect(warnings[0]?.event).toMatchObject({ stage: "card" });
+      expect(JSON.stringify(coreLogEvents())).not.toContain(
+        "private storage failure",
+      );
+      expect(cmoFailedVisuals(card, await readJobs())).toBe(1);
+      const revised = { ...card, slideHeadlines: ["One", "Revised", "Three"] };
+      expect(cmoMediaState(revised, await readJobs())).toBe("making");
+      await advanceCmoMedia(picked, [revised]);
+      expect(updateSocialPost).toHaveBeenCalledTimes(3);
       expect(createImageJob).not.toHaveBeenCalled();
     });
     it("keeps explicit brand assets and owner art direction on the styled route", () => {

@@ -858,9 +858,11 @@ function feedTreatment(piece: CmoMediaPiece) {
 
 /** A styled picture gets one try per entry of the style models; any other, two. */
 function attemptsFor(piece: CmoMediaPiece): number {
-  return piece.styleReferenceId &&
-    !feedTreatment(piece) &&
-    !isCmoMemePiece(piece)
+  const treatment = feedTreatment(piece);
+  // Cards have no provider job to hold an attach counter. Each failed
+  // render or attachment consumes one persisted attempt for this slot.
+  if (treatment === "card") return MAX_CMO_ATTACH_FAILURES;
+  return piece.styleReferenceId && !treatment && !isCmoMemePiece(piece)
     ? REFERENCE_STYLE_MODELS.length
     : ATTEMPTS;
 }
@@ -2207,8 +2209,19 @@ export async function advanceCmoMedia(
         currentAction = null;
         currentStartAttempt = null;
         pickFailedJobIds = [];
+        const pick = pickOf(piece, slot);
+        const existingJobs = slotJobs(piece, slot, jobs);
+        let rejectionReasons: (string | null | undefined)[] = existingJobs
+          .filter((candidate) => candidate.rejected)
+          .map((candidate) => candidate.rejectionReason);
+        let action = cmoSlotAction(piece, existingJobs, {
+          picker: picker && styled(piece),
+          pick,
+        });
+        currentAction = action;
         if (feedTreatment(piece) === "card") {
-          stage = "attach";
+          if (action.kind !== "start") break;
+          stage = "card";
           const file = await saveFeedCard(drive, cardName(piece, slot), {
             brand: feedBrand(context, await brandFor()),
             aspectRatio: aspectRatio(piece),
@@ -2223,19 +2236,9 @@ export async function advanceCmoMedia(
             !file ||
             !(await attachDriveFile(resolvedContext, drive, piece, file))
           )
-            break;
+            throw new Error("Could not save or attach the feed card");
           continue;
         }
-        const pick = pickOf(piece, slot);
-        const existingJobs = slotJobs(piece, slot, jobs);
-        let rejectionReasons: (string | null | undefined)[] = existingJobs
-          .filter((candidate) => candidate.rejected)
-          .map((candidate) => candidate.rejectionReason);
-        let action = cmoSlotAction(piece, existingJobs, {
-          picker: picker && styled(piece),
-          pick,
-        });
-        currentAction = action;
         if (action.kind === "pick") {
           stage = "pick";
           const picked = await pickPicture(
@@ -2416,7 +2419,12 @@ export async function advanceCmoMedia(
           piece,
           step: currentAction.step,
           model: "cmo-failed",
-          errorLabel: stage === "layout" ? "Layout failed" : "Start failed",
+          errorLabel:
+            stage === "card"
+              ? "Card failed"
+              : stage === "layout"
+                ? "Layout failed"
+                : "Start failed",
         });
       } else if (currentAction?.kind === "attach") {
         await recordCmoJobProcessingFailure(
@@ -2445,6 +2453,7 @@ export async function advanceCmoMedia(
 }
 
 type CmoMediaStage =
+  | "card"
   | "plan"
   | "pick"
   | "attach"
