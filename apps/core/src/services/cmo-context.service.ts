@@ -30,6 +30,7 @@ import { isCmoSubscribed } from "@/services/cmo-billing.service";
 import { listCmoBrandPictures } from "@/services/cmo-brand-media.service";
 import {
   type CmoTurn,
+  cmoTurnKind,
   organizeCmoContext,
 } from "@/services/cmo-context-organizer";
 import {
@@ -71,8 +72,12 @@ import { recentCompetitorMoves } from "@/services/competitor-feed.service";
 import {
   approvedMarketingStrategy,
   newestMarketingStrategy,
+  parseMarketingPlan,
   readMarketingPlan,
+  withMarketingFiles,
+  withSocialPostCalendar,
 } from "@/services/marketing-strategy.service";
+import { weeklySearchPacket } from "./cmo-ad-tuning.service";
 
 function calendarWindow(
   strategy: MarketingStrategyPlan,
@@ -89,6 +94,10 @@ function calendarWindow(
 export interface CmoContextSources {
   cuso: Cuso;
   versionId: string | null;
+  publishingCalendar?: Pick<
+    import("./cmo-production.service").CmoProductionCalendar,
+    "posts" | "timeZone"
+  > & { strategy: MarketingStrategyPlan };
   strategyVersion: MarketingStrategy | null;
   /** The plan with its Social posts under their ids (ADR 0062). */
   strategy: MarketingStrategyPlan | null;
@@ -110,6 +119,23 @@ export interface CmoContextSources {
   industry: Awaited<ReturnType<typeof readCmoIndustry>> | null;
 }
 
+async function readPublishingCalendar(newest: MarketingStrategy) {
+  const version = newest.approvedAt
+    ? newest
+    : await approvedMarketingStrategy(newest.projectId);
+  const plan = parseMarketingPlan(version?.plan);
+  if (!version || !plan) return null;
+  const { readCmoProductionCalendar } = await import(
+    "./cmo-production.service"
+  );
+  const { posts, files, timeZone } = await readCmoProductionCalendar(version);
+  return {
+    posts,
+    timeZone,
+    strategy: withMarketingFiles(withSocialPostCalendar(plan, posts), files),
+  };
+}
+
 /**
  * Reads what Cuso's context is built from. Rhythms and production
  * (`executing`) read only the approved version; other turns the newest. Null
@@ -118,7 +144,7 @@ export interface CmoContextSources {
 export async function readCmoContextSources(
   sokoBotId: string,
   now: Date,
-  options: { executing?: boolean } = {},
+  options: { executing?: boolean; turn?: CmoTurn } = {},
 ): Promise<CmoContextSources | null> {
   const cuso = await findCusoForBot(sokoBotId);
   if (!cuso) return null;
@@ -126,8 +152,15 @@ export async function readCmoContextSources(
     cuso.projectId,
     options.executing ?? false,
   );
+  const publishingRead =
+    options.turn &&
+    cmoTurnKind(options.turn, null) === "chat" &&
+    strategyVersion
+      ? readPublishingCalendar(strategyVersion)
+      : null;
   const [
     strategy,
+    publishingCalendar,
     project,
     brandPictures,
     reports,
@@ -137,7 +170,10 @@ export async function readCmoContextSources(
     subscriptionActive,
     bot,
   ] = await Promise.all([
-    readMarketingPlan(strategyVersion),
+    publishingRead && strategyVersion?.approvedAt
+      ? publishingRead.then((calendar) => calendar?.strategy ?? null)
+      : readMarketingPlan(strategyVersion),
+    publishingRead,
     prisma.project.findUnique({
       where: { id: cuso.projectId },
       select: {
@@ -171,6 +207,7 @@ export async function readCmoContextSources(
   return {
     cuso,
     versionId,
+    ...(publishingCalendar ? { publishingCalendar } : {}),
     strategyVersion,
     strategy,
     brandBrain: parseBrandBrain(cuso.brandBrain),
@@ -369,8 +406,50 @@ export function cmoWeeklyLearnings(reports: readonly CmoUpdateRecord[]) {
 
 /** Site pages Cuso's context keeps when the packet is tight. */
 const SITE_PAGES_WHEN_TIGHT = 10;
-/** Industry items it keeps then; the rest are in Brand research/Industry/industry.md. */
-const INDUSTRY_ITEMS_WHEN_TIGHT = 12;
+/** Industry items it keeps when the packet is tight; the rest are in Brand research/Industry/industry.md. */
+const INDUSTRY_ITEMS_WHEN_TIGHT = 24;
+
+function trimIndustryResearchWhenTight(
+  industry: Record<string, unknown>,
+  limit: number,
+): Record<string, unknown> {
+  const items = Array.isArray(industry.items)
+    ? (industry.items as string[])
+    : null;
+  if (!items || items.length <= limit) return industry;
+  const keptItems = items.slice(0, limit);
+  const visibleIds = new Set(
+    keptItems
+      .map((line) => /^\s*(i\d{1,4})\b/.exec(line)?.[1])
+      .filter((id): id is string => Boolean(id)),
+  );
+  if (!Array.isArray(industry.topics) || visibleIds.size === 0) {
+    return { ...industry, items: keptItems };
+  }
+  const scopedTopics = industry.topics.flatMap((topic) => {
+    if (
+      topic &&
+      typeof topic === "object" &&
+      !Array.isArray(topic) &&
+      Array.isArray((topic as { itemIds?: unknown }).itemIds)
+    ) {
+      const rec = topic as { name?: unknown; why?: unknown; itemIds: string[] };
+      const visible = rec.itemIds.filter((id) => visibleIds.has(id));
+      return visible.length > 0 ? [{ ...rec, itemIds: visible }] : [];
+    }
+    if (typeof topic === "string") {
+      const ids = [...topic.matchAll(/\bi\d{1,4}\b/g)].map((m) => m[0]);
+      if (ids.length === 0) return [topic];
+      return ids.some((id) => visibleIds.has(id)) ? [topic] : [];
+    }
+    return [topic];
+  });
+  return {
+    ...industry,
+    items: keptItems,
+    topics: scopedTopics.length > 0 ? scopedTopics : industry.topics,
+  };
+}
 
 /** Weekly reviews whose learnings Cuso sees: about a month. */
 const WEEKLY_LEARNINGS = 4;
@@ -545,17 +624,16 @@ export function fitCmoMarketingContext(
     },
     (current) => {
       const industry = current.industryResearch as
-        | { items: string[] }
+        | Record<string, unknown>
         | undefined;
-      return industry && industry.items.length > INDUSTRY_ITEMS_WHEN_TIGHT
-        ? {
-            ...current,
-            industryResearch: {
-              ...industry,
-              items: industry.items.slice(0, INDUSTRY_ITEMS_WHEN_TIGHT),
-            },
-          }
-        : current;
+      if (!industry || !Array.isArray(industry.items)) return current;
+      const trimmed = trimIndustryResearchWhenTight(
+        industry,
+        INDUSTRY_ITEMS_WHEN_TIGHT,
+      );
+      return trimmed === industry
+        ? current
+        : { ...current, industryResearch: trimmed };
     },
     (current) =>
       calendar(
@@ -817,6 +895,17 @@ export async function buildCmoBeatPacket(
       })
     : [];
   const adaptationSections: string[] = [];
+  if (
+    lastWeek &&
+    approvedShown &&
+    sources.subscriptionActive &&
+    sources.strategy?.ads
+  ) {
+    const search = await weeklySearchPacket(cuso, now).catch(
+      () => "Google Search results unavailable. Do not infer results.",
+    );
+    if (search) adaptationSections.push("", search);
+  }
   if (cmoUsesWeeklyMetricsAdaptation(version)) {
     if (key === "cmo-weekly-review") {
       const performance = await buildWeeklyPerformancePacket({

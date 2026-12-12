@@ -199,7 +199,7 @@ const FINISH = {
   finishReason: { unified: "stop", raw: "stop" },
   usage: {
     inputTokens: { total: 1_000, cacheRead: 200 },
-    outputTokens: { total: 50 },
+    outputTokens: { total: 50, reasoning: 17 },
   },
   providerMetadata: {
     gateway: {
@@ -580,6 +580,7 @@ describe("sandbox turn service", () => {
       usage: {
         inputTokens: 1_000,
         outputTokens: 50,
+        reasoningTokens: 17,
         cacheReadTokens: 200,
         costUsd: 0.004,
       },
@@ -890,25 +891,51 @@ describe("sandbox turn service", () => {
     );
   });
 
-  it("thinks less on a chat turn Jev read as simple or normal, never on others", async () => {
+  it("pins the stored tier across steps and ignores the runner's effort and retention", async () => {
     fetchMock.mockImplementation(async () => gatewayAnswer());
-    const authorized = (complexity?: string) => ({
+    authorizeMock.mockResolvedValue({
       turn: { id: claims.turnId, versionId: "v16" },
       grant: { capabilities: [] },
-      ...(complexity ? { complexity } : {}),
+      reasoningEffort: "high",
     });
-    authorizeMock
-      .mockResolvedValueOnce(authorized("SIMPLE"))
-      .mockResolvedValueOnce(authorized("COMPLEX"))
-      .mockResolvedValueOnce(authorized());
-    for (let call = 0; call < 3; call++)
-      await proxySandboxModelCall(claims, modelRequest());
-    const [simple, complex, scheduled] = fetchMock.mock.calls.map(
-      ([, init]) => JSON.parse(String(init?.body)).providerOptions,
+    for (const thinkingLevel of ["low", "minimal"]) {
+      await proxySandboxModelCall(claims, {
+        ...modelRequest(),
+        body: JSON.stringify({
+          prompt: [],
+          reasoning: "max",
+          maxOutputTokens: thinkingLevel === "low" ? 1_000_000 : 400,
+          providerOptions: {
+            google: {
+              thinkingConfig: {
+                includeThoughts: true,
+                thinkingLevel,
+                thinkingBudget: 30000,
+              },
+            },
+            openai: {
+              reasoningEffort: "high",
+              promptCacheKey: "v16:0123456789abcdef",
+              promptCacheRetention: "in-memory",
+            },
+          },
+        }),
+      });
+    }
+    const payloads = fetchMock.mock.calls.map(([, init]) =>
+      JSON.parse(String(init?.body)),
     );
-    expect(simple.openai).toEqual({ reasoningEffort: "low" });
-    expect(complex.openai).toBeUndefined();
-    expect(scheduled.openai).toBeUndefined();
+    expect(payloads.map((call) => call.maxOutputTokens)).toEqual([32000, 400]);
+    for (const call of payloads) expect(call).not.toHaveProperty("reasoning");
+    const calls = payloads.map((call) => call.providerOptions);
+    expect(calls[0]).toEqual(calls[1]);
+    expect(calls[0].google).toEqual({
+      thinkingConfig: { includeThoughts: true, thinkingLevel: "high" },
+    });
+    expect(calls[0].openai).toEqual({
+      promptCacheKey: "v16:0123456789abcdef",
+      promptCacheRetention: "24h",
+    });
   });
 
   it("sets OpenAI parallelToolCalls only when version.parallelReads is true on an OpenAI model", async () => {
@@ -920,7 +947,7 @@ describe("sandbox turn service", () => {
     authorizeMock.mockResolvedValue({
       turn: { id: claims.turnId, versionId: "v37" },
       grant: { capabilities: [] },
-      complexity: "COMPLEX",
+      reasoningEffort: "low",
     });
 
     resolveMock
@@ -959,8 +986,11 @@ describe("sandbox turn service", () => {
       fetchMock.mock.calls.map(
         ([, init]) => JSON.parse(String(init?.body)).providerOptions,
       );
-    expect(flaggedOpenAi.openai).toEqual({ parallelToolCalls: true });
-    expect(unflaggedOpenAi.openai).toBeUndefined();
+    expect(flaggedOpenAi.openai).toEqual({
+      parallelToolCalls: true,
+      reasoningEffort: "low",
+    });
+    expect(unflaggedOpenAi.openai).toEqual({ reasoningEffort: "low" });
     expect(flaggedGemini.openai).toBeUndefined();
   });
 

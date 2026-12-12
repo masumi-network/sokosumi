@@ -1,6 +1,6 @@
 import type { ModelMessage, ToolResultPart } from "ai";
 import { describe, expect, it } from "vitest";
-import { compactHistory } from "./history";
+import { compactHistory, HISTORY_BUDGET_CHARS } from "./history";
 
 function toolRound(id: string, value: string): ModelMessage[] {
   return [
@@ -163,14 +163,17 @@ describe("compactHistory", () => {
 
   it("counts only what the turn added after its first message", () => {
     // A strategy turn's preloaded skills and packet open its first message.
-    const opening = `${"skill ".repeat(15_000)}LATE RULE`;
+    const opening = `${"skill ".repeat(25_000)}LATE RULE`;
     const messages: ModelMessage[] = [
       { role: "user", content: opening },
       ...Array.from({ length: 8 }, (_, i) =>
         toolRound(`c${i}`, "small"),
       ).flat(),
     ];
-    expect(JSON.stringify(messages).length).toBeGreaterThan(80_000);
+    expect(HISTORY_BUDGET_CHARS).toBe(140_000);
+    expect(JSON.stringify(messages).length).toBeGreaterThan(
+      HISTORY_BUDGET_CHARS,
+    );
     expect(compactHistory(messages)).toBeNull();
   });
 
@@ -255,7 +258,7 @@ describe("compactHistory", () => {
         ? first.content.map((part) => part.type)
         : [],
     ).toEqual(["tool-call"]);
-    expect(JSON.stringify(first).length).toBeLessThan(1_000);
+    expect(JSON.stringify(first).length).toBeLessThan(2_000);
     expect(compacted.at(-2)).toEqual(messages.at(-2));
   });
 

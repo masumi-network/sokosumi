@@ -406,7 +406,7 @@ describe("Social account statistics", () => {
     mocks.storedPosts.mockResolvedValue([
       {
         externalId: providerPost.externalId,
-        metrics: { ...metrics, likes: 7 },
+        metrics: { ...metrics, likes: 7, clicks: 14 },
         additionalMetrics: [],
       },
     ]);
@@ -433,14 +433,14 @@ describe("Social account statistics", () => {
         contentType: "video",
         postKind: "quote",
         media,
-        metrics: { impressions: 0, likes: 7 },
+        metrics: { impressions: 0, likes: 7, clicks: 14 },
       });
     }
     expect(mocks.published).toHaveBeenCalledWith(
       expect.objectContaining({
         data: {
           statistics: expect.objectContaining({
-            metrics: { ...metrics, impressions: 0, likes: 7 },
+            metrics: { ...metrics, impressions: 0, likes: 7, clicks: 14 },
           }),
         },
       }),

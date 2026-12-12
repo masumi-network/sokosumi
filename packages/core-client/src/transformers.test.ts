@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   getCmoCompetitorsForProjectResponseTransformer,
+  getOmiResponseTransformer,
   getProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignIdResponseTransformer,
   getProjectsByIdAdsMarketAdsResponseTransformer,
   getProjectsByIdAdsMarketResponseTransformer,
@@ -10,6 +11,7 @@ import {
   getSeoAuditWorkspaceResponseTransformer,
   getStudioComparePairResponseTransformer,
   getWorkspacesCalendarResponseTransformer,
+  postOmiDailySummaryResponseTransformer,
   postProjectsByIdAdsConnectionsFinalizeResponseTransformer,
   postSeoImpactClaimsResponseTransformer,
   postTasksByIdSeoPlanHistoryContextV1ResponseTransformer,
@@ -354,3 +356,63 @@ it("SEO plan history keeps an absent previous plan null", async () => {
   expect(result.data.previousPlan).toBeNull();
   expect(result.meta.timestamp).toBeInstanceOf(Date);
 });
+
+it.each([
+  null,
+  {
+    id: "sum_1",
+    date: "2026-12-11",
+    headline: "Product sync",
+    summary: "Short recap",
+    highlights: ["Shipped Omi"],
+    actionItems: [],
+    snippetCount: 1,
+    lastSnippetAt: meta.timestamp,
+    costUsd: 0.0001,
+    createdAt: meta.timestamp,
+    updatedAt: meta.timestamp,
+  },
+])(
+  "Omi overview and daily summary keep null dailySummary safe and revive dates (%j)",
+  async (dailySummary) => {
+    const overview = await getOmiResponseTransformer({
+      data: {
+        enabled: true,
+        webhookPath: "/v1/webhooks/omi",
+        timezone: "America/Los_Angeles",
+        apiSyncConfigured: true,
+        webhookConfigured: true,
+        selectedDate: "2026-12-11",
+        days: [],
+        dailySummary: dailySummary ? { ...dailySummary } : null,
+        snippets: [],
+        stats: {
+          totalSnippets: 0,
+          daySnippets: 0,
+          dayDurationSeconds: 0,
+          dayCostUsd: 0,
+          totalCostUsd: 0,
+        },
+        lastSyncedAt: null,
+      },
+      meta: { ...meta },
+    });
+
+    const refreshed = await postOmiDailySummaryResponseTransformer({
+      data: dailySummary ? { ...dailySummary } : null,
+      meta: { ...meta },
+    });
+
+    if (dailySummary) {
+      expect(overview.data.dailySummary?.lastSnippetAt).toEqual(
+        new Date(meta.timestamp),
+      );
+      expect(overview.data.dailySummary?.createdAt).toBeInstanceOf(Date);
+      expect(refreshed.data?.lastSnippetAt).toEqual(new Date(meta.timestamp));
+      expect(refreshed.data?.updatedAt).toBeInstanceOf(Date);
+    } else {
+      expect(overview.data.dailySummary).toBeNull();
+      expect(refreshed.data).toBeNull();
+    }
+  },
+);

@@ -4,11 +4,19 @@ import type {
   Contact,
   FileResource,
   HistoryItem,
+  MeetingCalendarItem,
   TaskListItem,
   WorkspaceLabel,
 } from "@sokosumi/core-client";
 import { useIsFetching } from "@tanstack/react-query";
-import { Copy, FileText, ListTodo, SquarePen, TextSearch } from "lucide-react";
+import {
+  CalendarDays,
+  Copy,
+  FileText,
+  ListTodo,
+  SquarePen,
+  TextSearch,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   type ReactNode,
@@ -29,6 +37,11 @@ import {
 import { getHistorySearchItemHref } from "@/app/components/history-search-item-href";
 import { HistorySearchItemStatus } from "@/app/components/history-search-item-status";
 import { useOptionalNewTaskWizard } from "@/app/components/new-task-wizard-provider";
+import {
+  calendarEventHref,
+  formatCalendarEventWhen,
+  useCalendarEventSearchGroup,
+} from "@/app/components/use-calendar-event-search-group";
 import { useContactSearchGroup } from "@/app/components/use-contact-search-group";
 import { useFileSearchGroup } from "@/app/components/use-file-search-group";
 import { useHistorySearchCorpus } from "@/app/components/use-history-search-corpus";
@@ -49,6 +62,7 @@ import {
   matchesMediaQuery,
   subscribeMediaQuery,
 } from "@/hooks/use-media-query";
+import { getDefaultTimezone } from "@/lib/schedules/timezones";
 import { useLocalizedDateTime } from "@/lib/utils/datetime.client";
 import { escapeMarkdownDisplayText } from "@/lib/utils/mention-parser";
 
@@ -65,6 +79,8 @@ interface HistorySearchDialogLabels {
   tasksSeeAll: (query: string) => string;
   filesFilenameMatch: string;
   peopleGroup: string;
+  eventsGroup: string;
+  eventAllDay: string;
   copyEmail: (email: string) => string;
   emailCopied: string;
   emailCopyFailed: string;
@@ -96,7 +112,7 @@ export function HistorySearchDialog({
   activeOrganizationId,
 }: HistorySearchDialogProps) {
   const router = useRouter();
-  const { formatDateWithYear } = useLocalizedDateTime();
+  const { formatDateWithYear, locale } = useLocalizedDateTime();
   const showOwner = activeOrganizationId !== null;
   const {
     query,
@@ -124,6 +140,11 @@ export function HistorySearchDialog({
     activeOrganizationId,
     debouncedQuery,
   });
+  const { events, isLoading: eventsLoading } = useCalendarEventSearchGroup({
+    open,
+    activeOrganizationId,
+    debouncedQuery,
+  });
   // Until the debounce settles, People still shows the previous query's
   // contacts: they open, but their quick actions wait.
   const contactsStale = query.trim() !== debouncedQuery.trim();
@@ -135,9 +156,12 @@ export function HistorySearchDialog({
   });
   // Tags or People still loading, or Tags failed, never read as "No
   // results found".
-  const searching = [isLoading, contactsLoading, tagsState === "loading"].some(
-    Boolean,
-  );
+  const searching = [
+    isLoading,
+    contactsLoading,
+    eventsLoading,
+    tagsState === "loading",
+  ].some(Boolean);
   const offerTasksSearch = query.trim() !== "" && !searching && !contactsStale;
   // The Schedules group reads inside its list; a read with no rows yet
   // still counts as the search running.
@@ -150,7 +174,9 @@ export function HistorySearchDialog({
   const nothingFound =
     !searching &&
     tagsState !== "error" &&
-    [history, tags, files, contacts].every((group) => group.length === 0);
+    [history, tags, files, contacts, events].every(
+      (group) => group.length === 0,
+    );
 
   const { listRef, listMaxHeight } = useListFitsVisibleViewport(open);
 
@@ -199,6 +225,10 @@ export function HistorySearchDialog({
 
   function handleSelectContact(contact: Contact) {
     closeAndGo(`/contacts?contact=${encodeURIComponent(contact.id)}`);
+  }
+
+  function handleSelectEvent(event: MeetingCalendarItem) {
+    closeAndGo(calendarEventHref(event, getDefaultTimezone()));
   }
 
   function handleCopyEmail(email: string) {
@@ -267,7 +297,8 @@ export function HistorySearchDialog({
             (isSearchPending || contactsLoading || tagsState === "loading")) ||
           contactsStale ||
           filesLoading ||
-          schedulesLoading
+          schedulesLoading ||
+          eventsLoading
         }
       />
       <GoToSearchList
@@ -310,6 +341,13 @@ export function HistorySearchDialog({
           onSelect={handleSelectContact}
           onCopyEmail={handleCopyEmail}
           onMentionInTask={wizard ? handleMentionInTask : undefined}
+        />
+
+        <EventsSearchGroup
+          events={events}
+          labels={labels}
+          locale={locale}
+          onSelect={handleSelectEvent}
         />
 
         {history.length > 0 ? (
@@ -604,6 +642,47 @@ function PeopleSearchGroup({
           </div>
         );
       })}
+    </CommandGroup>
+  );
+}
+
+/** The viewer's own Calendar events; picking one opens it on its day. */
+function EventsSearchGroup({
+  events,
+  labels,
+  locale,
+  onSelect,
+}: {
+  events: MeetingCalendarItem[];
+  labels: Pick<HistorySearchDialogLabels, "eventsGroup" | "eventAllDay">;
+  locale: string | undefined;
+  onSelect: (event: MeetingCalendarItem) => void;
+}) {
+  if (events.length === 0) return null;
+  const timeZone = getDefaultTimezone();
+  return (
+    <CommandGroup heading={labels.eventsGroup}>
+      {events.map((event) => (
+        <CommandItem
+          key={event.id}
+          value={`event:${event.id}`}
+          onSelect={() => onSelect(event)}
+          className="flex items-start gap-2"
+        >
+          <CalendarDays aria-hidden className="mt-0.5 size-4" />
+          <div className="min-w-0 flex-1">
+            <span className="block truncate">{event.title}</span>
+            <span className="text-muted-foreground block truncate text-xs tabular-nums">
+              {formatCalendarEventWhen(
+                event,
+                locale,
+                timeZone,
+                labels.eventAllDay,
+              )}
+            </span>
+          </div>
+        </CommandItem>
+      ))}
     </CommandGroup>
   );
 }

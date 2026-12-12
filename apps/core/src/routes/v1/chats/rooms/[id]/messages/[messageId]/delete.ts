@@ -214,9 +214,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // Soft-deleted replies drop out of parent threadReplyCount — re-publish
     // the parent so room timeline / open-thread header stay in sync.
     // Independent of the reply delete event; publish in parallel to cut DELETE latency.
+    // awaited-publish: Full-DTO events are incoming-wins on the client; a detached copy that lands after
+    // awaited-publish: a later edit or delete of this message would overwrite it. Keep them in request order.
     const publishes: Array<Promise<void>> = [
       publishChatRoomMessageRealtime(message, "delete"),
     ];
+    // awaited-publish: same reason, the parent update is a full message event.
     if (newlySoftDeleted && message.parentMessageId != null) {
       publishes.push(
         publishChatRoomMessageRealtimeById(message.parentMessageId, "update"),
@@ -235,6 +238,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
 
     if (unpinned) {
+      // awaited-publish: A pin then unpin in quick succession must reach clients in that order;
+      // awaited-publish: a detached pin that lands after the unpin shows a stale pinned count.
       await publishChatRoomPinnedMessageRealtime({
         action: "unpin",
         roomId: id,

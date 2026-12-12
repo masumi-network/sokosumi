@@ -18,13 +18,19 @@ import {
   networkAudiences,
 } from "@sokosumi/soko-bot";
 import {
+  extractCmoResearchIds,
   isCmoChannelFormat,
+  isCmoOwnerConfirmedChannel,
   isCmoShortVideoFormat,
   isCmoTalkingFormat,
+  stripCmoInternalIds,
 } from "@sokosumi/utils";
-import { unprocessableEntity } from "@/helpers/error";
+import { isProjectSocialProvider } from "@/config/social-providers";
+import { badRequest, unprocessableEntity } from "@/helpers/error";
+import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { jsonInput } from "@/helpers/prisma-json";
 import { keepAnswers, sameQuestion } from "@/helpers/question-answers";
+import { readChannelReviews } from "@/lib/cmo-channel-reviews";
 import {
   createNetworkScope,
   type NetworkDb,
@@ -60,6 +66,7 @@ import {
   type CusoTarget,
   cmoRunnerUserId,
   findCusoForBot,
+  findCusoOverviewForMember,
   ONBOARDING_TURN_PREFIX,
   requireCuso,
   startCmoProduction,
@@ -83,6 +90,7 @@ import {
   cmoCalendarWeeks,
   cmoFitMonthToCalendar,
   cmoFollowCadenceChange,
+  cmoLanguageProblem,
   cmoMonthShortfall,
   cmoPillarFactProblems,
   cmoPillarFacts,
@@ -124,6 +132,7 @@ import {
   readMarketingPieceText,
   writeMarketingStrategyFiles,
 } from "@/services/marketing-strategy-files.service";
+import { requireLockedOpenProject } from "@/services/project-social-connections.service";
 import { referenceLibraryAvailable } from "@/services/reference-library.service";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 import {
@@ -878,8 +887,38 @@ async function announceCmoStrategyReady(cuso: Cuso): Promise<void> {
     content: summary
       ? `Your strategy is ready. ${summary}`
       : "Your strategy is ready.",
-    key: `cmo-strategy-ready:${version.id}:${version.updatedAt.getTime()}`,
+    key: `${readyNoticePrefix(version.id)}${version.updatedAt.getTime()}`,
   });
+}
+
+/** The ready notices of one version: one per saved state of it. */
+function readyNoticePrefix(versionId: string): string {
+  return `cmo-strategy-ready:${versionId}:`;
+}
+
+/**
+ * Whether Cuso said in his room that this version is ready, after any of its
+ * saves. The ask emails wait for it (SOKD-706), so a strategy still being
+ * written is never asked about.
+ */
+export async function cmoStrategyAnnouncedReady(
+  roomId: string,
+  versionId: string,
+): Promise<boolean> {
+  const { sokoBotNoticeClientMessageId } = await import(
+    "@/services/soko-bot-chat.service"
+  );
+  const notice = await prisma.chatRoomMessage.findFirst({
+    where: {
+      roomId,
+      deletedAt: null,
+      clientMessageId: {
+        startsWith: sokoBotNoticeClientMessageId(readyNoticePrefix(versionId)),
+      },
+    },
+    select: { id: true },
+  });
+  return notice !== null;
 }
 
 /** How far back the sync looks for a hiring strategy left short. */
@@ -1712,6 +1751,67 @@ export function withoutDashes<T>(value: T): T {
   return value;
 }
 
+const INTERNAL_SLOT_ID_RE =
+  /\b(?:m-[a-z]+-\d{8}-\d+|(?:yt|tt|ig|fb|li|x)\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\d{2}-[a-z]{2,4}-[a-z0-9]+|w\d+-\d{1,3})\b/i;
+
+function mergeSourceIds(
+  existing: readonly string[] | undefined,
+  extracted: readonly string[],
+  max: number,
+): string[] {
+  const seen = new Set<string>();
+  for (const id of [...(existing ?? []), ...extracted]) {
+    const trimmed = id.trim();
+    if (!trimmed) continue;
+    seen.add(trimmed);
+    if (seen.size >= max) break;
+  }
+  return [...seen];
+}
+
+/**
+ * Moves any raw research IDs (`i3`, `i7`, `i11`) leaked into `pillar.why` or
+ * `calendar[].brief` into structured `sourceIds` and strips internal IDs from
+ * founder-facing prose before persistence.
+ */
+export function sanitizeCmoStrategyProvenance<T extends MarketingStrategyPlan>(
+  plan: T,
+): T {
+  const pillars = plan.pillars.map((pillar) => {
+    const extracted = extractCmoResearchIds(pillar.why);
+    const merged = mergeSourceIds(pillar.sourceIds, extracted, 12);
+    const hasLeakedWhy =
+      Boolean(pillar.why) &&
+      (extracted.length > 0 || INTERNAL_SLOT_ID_RE.test(pillar.why!));
+    const nextWhy = hasLeakedWhy
+      ? stripCmoInternalIds(pillar.why!)
+      : pillar.why;
+    const { sourceIds: _prevSourceIds, why: _prevWhy, ...rest } = pillar;
+    return {
+      ...rest,
+      ...(nextWhy ? { why: nextWhy } : {}),
+      ...(merged.length > 0 ? { sourceIds: merged } : {}),
+    };
+  });
+  const calendar = plan.calendar.map((entry) => {
+    const extracted = extractCmoResearchIds(entry.brief);
+    const merged = mergeSourceIds(entry.sourceIds, extracted, 6);
+    const hasLeakedBrief =
+      Boolean(entry.brief) &&
+      (extracted.length > 0 || INTERNAL_SLOT_ID_RE.test(entry.brief!));
+    const nextBrief = hasLeakedBrief
+      ? stripCmoInternalIds(entry.brief!)
+      : entry.brief;
+    const { sourceIds: _prevSourceIds, brief: _prevBrief, ...rest } = entry;
+    return {
+      ...rest,
+      ...(nextBrief ? { brief: nextBrief } : {}),
+      ...(merged.length > 0 ? { sourceIds: merged } : {}),
+    };
+  });
+  return { ...plan, pillars, calendar };
+}
+
 /**
  * The pieces a save sends that are Project files (an ad, a newsletter
  * issue), kept on the approved plan: a piece Cuso adds in chat joins the
@@ -1885,6 +1985,7 @@ export async function saveCmoStrategy(
   where: CusoTarget | { sokoBotId: string },
   save: CmoStrategySave,
   options: {
+    requestedLanguage?: string;
     turnId?: string;
     now?: Date;
     /**
@@ -2211,6 +2312,7 @@ export async function saveCmoStrategy(
       : parsed;
     stored = options.turnId ? withoutDashes(withLineBreaks(merged)) : merged;
   }
+  stored = sanitizeCmoStrategyProvenance(stored);
   if (options.turnId && !options.executing)
     stored = await withMonthShape(cuso, stored, options.turnId);
   // Only the owner lowers the pace or a cadence; Core marks what they asked for.
@@ -2279,6 +2381,14 @@ export async function saveCmoStrategy(
     throw unprocessableEntity(
       `The talking video ${unscripted.id} has no script. Give it script (the spoken words: a hook first, one point, one next step, 150 to 400 characters, never as a customer), presenter and voice, then save again.`,
     );
+  if (options.requestedLanguage) {
+    const problem = cmoLanguageProblem(
+      stored.contentLanguage,
+      options.requestedLanguage,
+    );
+    if (problem)
+      throw unprocessableEntity(`save_strategy saved nothing: ${problem}`);
+  }
   if (options.rules) {
     // A plan part saved before its calendar is checked with the calendar.
     const sendsCalendar =
@@ -3072,6 +3182,98 @@ export async function pauseCmoCalendarEntry(
   });
 }
 
+type ReviewMode = "review" | "review-week" | "auto";
+
+async function setChannelReview(
+  target: CusoTarget,
+  channel: string,
+  mode: ReviewMode,
+): Promise<void> {
+  const found = await findCusoOverviewForMember(target);
+  if (!found) throw new CmoNotFoundError("Cuso is not hired yet");
+  if (!isOrganizationOwnerOrAdmin(found.memberRole))
+    throw new CmoForbiddenError(
+      "Only an owner or admin can change publishing permissions.",
+    );
+  const provider = channel.trim().toLowerCase();
+  if (
+    !isProjectSocialProvider(provider) ||
+    isCmoOwnerConfirmedChannel(provider)
+  )
+    throw badRequest("This network does not support automatic publishing.");
+  const { projectId, workspaceId } = found.cuso;
+  await prisma.$transaction(async (tx) => {
+    await requireLockedOpenProject(tx, {
+      projectId,
+      workspaceId,
+    });
+    const reviews = await readChannelReviews(tx, projectId);
+    const until =
+      mode === "review-week" ? new Date(Date.now() + 7 * 86_400_000) : null;
+    if (mode === "auto") delete reviews[provider];
+    else reviews[provider] = until?.toISOString() ?? "always";
+    await tx.project.update({
+      where: { id: projectId },
+      data: { cmoChannelReviews: reviews },
+    });
+    // The scheduler takes the same Project lock. A switch to auto never approves a waiting post.
+    if (mode !== "auto") {
+      await tx.socialPost.updateMany({
+        where: {
+          projectId,
+          marketingStrategyId: { not: null },
+          provider: { equals: provider, mode: "insensitive" },
+          status: "SCHEDULED",
+          ...(until ? { scheduledAt: { lt: until } } : {}),
+        },
+        data: { status: "NEEDS_APPROVAL", revision: { increment: 1 } },
+      });
+    }
+  });
+}
+
+type ChannelProductionMode = "manual" | "dismissed" | "parked";
+
+async function updateChannelMode(
+  projectId: string,
+  channel: string,
+  mode: ChannelProductionMode | "connected",
+): Promise<void> {
+  const key = channel.trim().toLowerCase();
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${projectId}::uuid FOR NO KEY UPDATE`;
+    await tx.$executeRaw`SELECT 1 FROM ${sharedTable("marketing_strategy")} WHERE "projectId" = ${projectId}::uuid AND "approvedAt" IS NOT NULL FOR UPDATE`;
+    const approved = await approvedMarketingStrategy(projectId, tx);
+    const plan = parseMarketingPlan(approved?.plan);
+    if (!approved || !plan) {
+      if (mode === "connected") return;
+      throw new CmoConflictError("No strategy is approved yet");
+    }
+    const dismissed = new Set(
+      plan.dismissedChannels?.map((item) => item.toLowerCase()),
+    );
+    const removed = dismissed.delete(key);
+    if (mode === "connected" && !removed) return;
+    if (mode === "dismissed") dismissed.add(key);
+    if (dismissed.size) plan.dismissedChannels = [...dismissed];
+    else delete plan.dismissedChannels;
+
+    if (mode !== "connected") {
+      const manual = new Set(
+        plan.manualChannels?.map((item) => item.toLowerCase()),
+      );
+      manual.delete(key);
+      if (mode === "manual") manual.add(key);
+      if (manual.size) plan.manualChannels = [...manual];
+      else delete plan.manualChannels;
+    }
+    await tx.marketingStrategy.update({
+      where: { id: approved.id },
+      data: { plan: jsonInput(plan) },
+    });
+  });
+}
+
 /**
  * Updates how an unconnected social channel is handled in the approved month:
  * - `manual`: opt in to generating copy & visuals without OAuth (kicks production).
@@ -3081,39 +3283,17 @@ export async function pauseCmoCalendarEntry(
 export async function setCmoChannelProductionMode(
   input: CusoTarget & {
     channel: string;
-    mode: "manual" | "dismissed" | "parked";
+    mode: ChannelProductionMode | ReviewMode;
   },
 ): Promise<void> {
+  if (
+    input.mode === "auto" ||
+    input.mode === "review" ||
+    input.mode === "review-week"
+  )
+    return setChannelReview(input, input.channel, input.mode);
   const cuso = await requireCuso(input);
-  const approved = await approvedMarketingStrategy(cuso.projectId);
-  const plan = parseMarketingPlan(approved?.plan);
-  if (!approved || !plan) {
-    throw new CmoConflictError("No strategy is approved yet");
-  }
-  const key = input.channel.trim().toLowerCase();
-  const manual = new Set(
-    (plan.manualChannels ?? []).map((item) => item.toLowerCase()),
-  );
-  const dismissed = new Set(
-    (plan.dismissedChannels ?? []).map((item) => item.toLowerCase()),
-  );
-  manual.delete(key);
-  dismissed.delete(key);
-  if (input.mode === "manual") manual.add(key);
-  if (input.mode === "dismissed") dismissed.add(key);
-
-  const nextPlan: MarketingStrategyPlan = {
-    ...plan,
-    ...(manual.size > 0 ? { manualChannels: [...manual] } : {}),
-    ...(dismissed.size > 0 ? { dismissedChannels: [...dismissed] } : {}),
-  };
-  if (manual.size === 0) delete nextPlan.manualChannels;
-  if (dismissed.size === 0) delete nextPlan.dismissedChannels;
-
-  await prisma.marketingStrategy.update({
-    where: { id: approved.id },
-    data: { plan: jsonInput(nextPlan) },
-  });
+  await updateChannelMode(cuso.projectId, input.channel, input.mode);
 
   if (input.mode === "manual") {
     const { kickCmoProduction } = await import(
@@ -3131,21 +3311,7 @@ export async function clearDismissedCmoChannel(
   projectId: string,
   channel: string,
 ): Promise<void> {
-  const approved = await approvedMarketingStrategy(projectId);
-  const plan = parseMarketingPlan(approved?.plan);
-  if (!approved || !plan?.dismissedChannels?.length) return;
-  const key = channel.trim().toLowerCase();
-  const remaining = plan.dismissedChannels.filter(
-    (item) => item.toLowerCase() !== key,
-  );
-  if (remaining.length === plan.dismissedChannels.length) return;
-  const nextPlan: MarketingStrategyPlan = { ...plan };
-  if (remaining.length > 0) nextPlan.dismissedChannels = remaining;
-  else delete nextPlan.dismissedChannels;
-  await prisma.marketingStrategy.update({
-    where: { id: approved.id },
-    data: { plan: jsonInput(nextPlan) },
-  });
+  await updateChannelMode(projectId, channel, "connected");
 }
 
 /**

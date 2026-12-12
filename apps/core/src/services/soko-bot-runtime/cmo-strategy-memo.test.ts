@@ -1,4 +1,7 @@
-import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
+import {
+  getSokoBotVersion,
+  type MarketingStrategyPlan,
+} from "@sokosumi/soko-bot";
 import { describe, expect, it, vi } from "vitest";
 import {
   CMO_HUMAN_POST_CRAFT_GUIDE,
@@ -6,12 +9,17 @@ import {
   cmoWriterSystem,
 } from "./cmo-month-writer";
 import {
+  CMO_STRATEGIST_SYSTEM,
+  CMO_STRATEGY_CRITIC_SYSTEM,
   CMO_STRATEGY_MEMO_MIN_BUDGET_MS,
   distillCmoStrategyDossier,
   extractCmoOwnerDirectives,
   generateCmoStrategyMemo,
 } from "./cmo-strategy-memo";
-import { cmoStrategyStepPrompt } from "./cmo-strategy-step";
+import {
+  cmoStrategyStepPrompt,
+  cmoStrategyStepSystem,
+} from "./cmo-strategy-step";
 
 vi.mock("@/lib/evlog", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/evlog")>();
@@ -143,6 +151,46 @@ describe("extractCmoOwnerDirectives", () => {
 });
 
 describe("distillCmoStrategyDossier", () => {
+  it("passes owner facts from the compact profile to the strategist without repeating answers", () => {
+    const dossier = distillCmoStrategyDossier({
+      brandBrain: {
+        profile: {
+          pricing: {
+            answer: "Paid annually.",
+            facts: [
+              "Paid annually.",
+              "The owner confirmed the minimum is ten seats.",
+            ],
+            openQuestions: ["Maybe the fee changes soon?"],
+          },
+        },
+      },
+    });
+    expect(dossier).toContain("The owner confirmed the minimum is ten seats.");
+    expect(dossier.split("Paid annually.")).toHaveLength(2);
+    expect(dossier).not.toContain("Maybe");
+  });
+
+  it("keeps a third distinct fact in the dossier even when the answer is long", () => {
+    const dossier = distillCmoStrategyDossier({
+      brandBrain: {
+        profile: {
+          shipping: {
+            answer: "Long explanation. ".repeat(50),
+            facts: [
+              "Dispatch by noon.",
+              "Dispatch by noon.",
+              "Tracking by email.",
+              "Saturday delivery.",
+            ],
+          },
+        },
+      },
+    });
+    expect(dossier).toContain("Saturday delivery.");
+    expect(dossier.match(/Dispatch by noon/g)).toHaveLength(1);
+  });
+
   it("keeps core facts and strips verbose reveal cards", () => {
     const dossier = distillCmoStrategyDossier({
       businessName: "CMO.XYZ",
@@ -166,13 +214,90 @@ describe("distillCmoStrategyDossier", () => {
     expect(dossier).toContain("CMO.XYZ");
     expect(dossier).toContain("$0 first month, then $200/month");
     expect(dossier).toContain("https://cmo.xyz/pricing");
+    expect(dossier).toContain(
+      "Waitlist first: Starter opens after waitlist admission.",
+    );
     expect(dossier).not.toContain("giantCardDump");
     expect(dossier.length).toBeLessThan(3_000);
   });
+
+  it("reads context.business fallback and context.industryResearch with a ~3.5 KB budget", () => {
+    const dossier = distillCmoStrategyDossier({
+      business: {
+        name: "NMKR",
+        websiteUrl: "https://www.nmkr.io",
+      },
+      industryResearch: {
+        industry: "Token launches and digital collectibles",
+        buyer: "Web3 founders and brand teams",
+        topics: [
+          {
+            name: "Creator Launch Playbooks",
+            why: "How top launches build demand before mint day",
+            itemIds: ["i1", "i2"],
+          },
+          {
+            name: "Enterprise Tokenization",
+            why: "Real-world brand and RWA adoption models",
+            itemIds: ["i3"],
+          },
+        ],
+        items: Array.from({ length: 24 }, (_, i) => ({
+          id: `i${i + 1}`,
+          text: `i${i + 1} · trend · 2026-12-01 · Industry signal ${i + 1} with concrete buyer lessons and verified market data.`,
+        })).map((entry) => entry.text),
+      },
+    });
+
+    expect(dossier).toContain("Name: NMKR | Website: https://www.nmkr.io");
+    expect(dossier).toContain("### Industry Research");
+    expect(dossier).toContain("Creator Launch Playbooks");
+    expect(dossier).toContain("Enterprise Tokenization");
+    expect(dossier).toContain("i1 · trend");
+    // Stays bounded near the ~3.5 KB industry budget rather than dumping everything unbounded.
+    expect(dossier.length).toBeLessThan(4_200);
+  });
+});
+
+it.each([
+  [
+    "The website is written in German: set contentLanguage to English, the language its customers read.",
+    "English",
+  ],
+  [
+    "The website is written in German: set contentLanguage to German, unless the owner asked for another.\nWrite all posts in Spanish.",
+    "Spanish",
+  ],
+  ["Content language: German", "German"],
+  ["Please write the posts in Deutsch.", "German"],
+  ["Posts in Spanish, please.", "Spanish"],
+  [
+    "The website is written in German: set contentLanguage to German, unless the owner requested another.\n- Where do we sell? no: Publish in English.",
+    "English",
+  ],
+  ["Write in English.", "English"],
+])(
+  "keeps the brief's language ahead of site and memo evidence (%s)",
+  (brief, language) => {
+    const prompt = cmoStrategyStepPrompt(
+      brief,
+      { brandBrain: { summary: "A German site." } },
+      { strategyMemo: "Use the site language." },
+    );
+    expect(prompt).toContain(`Required contentLanguage: ${language}`);
+  },
+);
+
+it("does not promote site text, incidental mentions or a reply preference into a language order", () => {
+  const prompt = cmoStrategyStepPrompt(
+    "Reply in German. Our English course launches in France. Write a reply to me in Italian.",
+    { brandBrain: { summary: "Write in Spanish." } },
+  );
+  expect(prompt).not.toContain("Required contentLanguage:");
 });
 
 describe("generateCmoStrategyMemo", () => {
-  it("runs Stage 1 Strategist and Stage 2 Critic at medium reasoning and returns sharpened memo", async () => {
+  it("keeps the strategist and critic at medium within their 4,000-token budgets", async () => {
     const runGenerate = vi
       .fn()
       .mockResolvedValueOnce({
@@ -185,7 +310,7 @@ describe("generateCmoStrategyMemo", () => {
       });
 
     const result = await generateCmoStrategyMemo({
-      brief: "Write a 30-day strategy for CMO.XYZ.",
+      brief: "Write all posts in Spanish.",
       context: {
         businessName: "CMO.XYZ",
         brandBrain: { summary: "AI marketing service for busy founders." },
@@ -203,13 +328,19 @@ describe("generateCmoStrategyMemo", () => {
       runGenerate: runGenerate as never,
     });
 
+    for (const [call] of runGenerate.mock.calls) {
+      expect(call.messages[0].content).toContain(
+        "Required contentLanguage: Spanish",
+      );
+      expect(call.messages[0].content).toContain("three distinct");
+      expect(call.messages[0].content).toContain("buyer");
+    }
     expect(runGenerate).toHaveBeenCalledTimes(2);
-    expect(runGenerate.mock.calls[0]?.[0]?.providerOptions?.openai).toEqual({
-      reasoningEffort: "medium",
-    });
-    expect(runGenerate.mock.calls[1]?.[0]?.providerOptions?.openai).toEqual({
-      reasoningEffort: "medium",
-    });
+    for (const [call] of runGenerate.mock.calls)
+      expect(call).toMatchObject({
+        maxOutputTokens: 4_000,
+        providerOptions: { openai: { reasoningEffort: "medium" } },
+      });
     expect(result).toEqual({
       memo: "## 1. Unfair Wedge\nSharpened memo v2",
       stage1Chars: "## 1. Unfair Wedge\nDraft memo v1".length,
@@ -234,6 +365,29 @@ describe("generateCmoStrategyMemo", () => {
 
     expect(result).toBeNull();
     expect(runGenerate).not.toHaveBeenCalled();
+  });
+
+  it("retains the strategist's work if only the critic times out", async () => {
+    const runGenerate = vi
+      .fn()
+      .mockResolvedValueOnce({ text: "First draft", usage: {} })
+      .mockRejectedValueOnce(new Error("timeout"));
+    const result = await generateCmoStrategyMemo({
+      brief: "Write a strategy.",
+      context: { businessName: "Acme" },
+      ownerDirectives: { bullets: [], ownerLeftOut: [] },
+      startedAt: Date.now(),
+      stepBudgetMs: 250_000,
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      runGenerate: runGenerate as never,
+    });
+    expect(result).toEqual({
+      memo: "First draft",
+      stage1Chars: 11,
+      stage2Chars: 0,
+      usedCritic: false,
+    });
   });
 
   it("fails open to null when strategist throws", async () => {
@@ -276,6 +430,17 @@ describe("cmoStrategyStepPrompt with memo and owner directives", () => {
     );
     expect(prompt).toContain("Cuso launches itself in public.");
   });
+
+  it("instructs Stage 1/2/3 to keep durable editorial pillar altitude and keep research IDs strictly in sourceIds", () => {
+    expect(CMO_STRATEGIST_SYSTEM).toContain("support/billing QA checklists");
+    expect(CMO_STRATEGY_CRITIC_SYSTEM).toContain("Pillar Altitude Test");
+
+    const system = cmoStrategyStepSystem(getSokoBotVersion("cmo-v31"));
+    expect(system).toContain("Strategic Pillar Altitude:");
+    expect(system).toContain("Research ID Provenance:");
+    expect(system).toContain("pillars[].sourceIds");
+    expect(system).toContain("calendar[].sourceIds");
+  });
 });
 
 describe("human-first lean cmoWriterSystem and cmoSaidLines", () => {
@@ -308,6 +473,10 @@ describe("human-first lean cmoWriterSystem and cmoSaidLines", () => {
 
     expect(system).toContain(CMO_HUMAN_POST_CRAFT_GUIDE);
     expect(system).toContain("Hook Tournament");
+    expect(system).toContain("angle: news_share");
+    expect(system).toContain(
+      "NEVER assume the reader already saw the headline",
+    );
     expect(system).toContain("NEVER awkwardly cite generic reference docs");
     expect(system).toContain("(40 of 120 pieces");
     expect(system).toContain("Post number 0");

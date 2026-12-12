@@ -114,6 +114,16 @@ export interface RuntimeOperations {
   generateVideo: (
     ...args: RuntimeOperationArguments<typeof mediaGeneration.generateVideo>
   ) => ReturnType<typeof mediaGeneration.generateVideo>;
+  checkEditedVideoRequest: (
+    ...args: RuntimeOperationArguments<
+      typeof mediaChecks.checkEditedVideoRequest
+    >
+  ) => ReturnType<typeof mediaChecks.checkEditedVideoRequest>;
+  generateEditedVideo: (
+    ...args: RuntimeOperationArguments<
+      typeof mediaGeneration.generateEditedVideo
+    >
+  ) => ReturnType<typeof mediaGeneration.generateEditedVideo>;
   checkTalkingVideoRequest: (
     ...args: RuntimeOperationArguments<
       typeof mediaChecks.checkTalkingVideoRequest

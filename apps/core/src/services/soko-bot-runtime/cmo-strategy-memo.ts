@@ -1,11 +1,16 @@
 import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
 import { generateText } from "ai";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import {
+  cmoLanguageDirective,
+  cmoRequestedLanguage,
+} from "@/lib/cmo-strategy-language";
 import { emitCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import { RuntimeEventLog, runtimeEvent } from "@/lib/soko-bot/turn-loop";
 
 /** Model used for the once-a-month strategy memo pre-pass (matches CMO_STRATEGY_STEP_MODEL). */
@@ -17,6 +22,7 @@ const OWNER_LEFT_OUT_RE = /^\s*owner:/i;
 export const CMO_STRATEGY_MEMO_MIN_BUDGET_MS = 140_000;
 /** Per-stage timeout ceiling for Stage 1 (Strategist) and Stage 2 (Critic). */
 const MEMO_STAGE_TIMEOUT_MS = 55_000;
+const MEMO_EFFORT = "medium";
 /** Budget floor (ms) required to run the Stage 2 Critic pass after Stage 1 finishes. */
 const CRITIC_MIN_REMAINING_MS = 95_000;
 
@@ -107,9 +113,22 @@ export function distillCmoStrategyDossier(
       ? (context.brandBrain as Record<string, unknown>)
       : null;
 
-  if (context.businessName || context.websiteUrl) {
+  const business =
+    context.business && typeof context.business === "object"
+      ? (context.business as { name?: string; websiteUrl?: string })
+      : undefined;
+  const businessName =
+    (typeof context.businessName === "string" && context.businessName.trim()) ||
+    (typeof business?.name === "string" && business.name.trim()) ||
+    "";
+  const websiteUrl =
+    (typeof context.websiteUrl === "string" && context.websiteUrl.trim()) ||
+    (typeof business?.websiteUrl === "string" && business.websiteUrl.trim()) ||
+    "";
+
+  if (businessName || websiteUrl) {
     lines.push(
-      `### Business\nName: ${String(context.businessName ?? "Unknown")} | Website: ${String(context.websiteUrl ?? "none")}`,
+      `### Business\nName: ${businessName || "Unknown"} | Website: ${websiteUrl || "none"}`,
     );
   }
   if (Array.isArray(context.existingAccounts)) {
@@ -169,7 +188,8 @@ export function distillCmoStrategyDossier(
           {
             headline?: string;
             answer?: string;
-            findings?: Array<{ point?: string; url?: string }>;
+            facts?: string[];
+            findings?: Array<{ sourceUrl?: string; url?: string }>;
           }
         >
       | undefined;
@@ -177,15 +197,22 @@ export function distillCmoStrategyDossier(
       const profileBullets: string[] = [];
       for (const [key, section] of Object.entries(profile)) {
         if (!section || typeof section !== "object") continue;
-        const head = section.headline ? `${section.headline}: ` : "";
+        const head = section.headline ? `${section.headline}:` : "";
         const ans = section.answer ?? "";
+        const facts = [...new Set(section.facts ?? [])].filter(
+          (fact) => fact && fact !== ans && fact !== section.headline,
+        );
         const urls = (section.findings ?? [])
-          .map((finding) => finding.url)
+          .map((finding) => finding.sourceUrl ?? finding.url)
           .filter(Boolean)
           .slice(0, 2);
-        if (head || ans) {
+        if (head || ans || facts.length) {
+          const detail = [head, ...facts.slice(0, 3), ans, ...facts.slice(3)]
+            .filter(Boolean)
+            .join(" ")
+            .slice(0, 360);
           profileBullets.push(
-            `- **${key}**: ${head}${ans.slice(0, 280)}${urls.length > 0 ? ` (${urls.join(", ")})` : ""}`,
+            `- **${key}**: ${detail}${urls.length > 0 ? ` (${urls.join(", ")})` : ""}`,
           );
         }
       }
@@ -203,12 +230,49 @@ export function distillCmoStrategyDossier(
   if (context.competitorMoves) {
     pushJson("Recent Competitor Moves", context.competitorMoves, 1000);
   }
-  if (context.industry) {
-    pushJson("Industry Research", context.industry, 1600);
+  const industry = context.industryResearch ?? context.industry;
+  if (industry) {
+    if (typeof industry === "object" && !Array.isArray(industry)) {
+      const rec = industry as {
+        industry?: unknown;
+        buyer?: unknown;
+        language?: unknown;
+        geography?: unknown;
+        topics?: unknown[];
+        items?: unknown[];
+      };
+      const summary: Record<string, unknown> = {
+        ...(rec.industry ? { industry: rec.industry } : {}),
+        ...(rec.buyer ? { buyer: rec.buyer } : {}),
+        ...(rec.language ? { language: rec.language } : {}),
+        ...(rec.geography ? { geography: rec.geography } : {}),
+        ...(Array.isArray(rec.topics) ? { topics: rec.topics } : {}),
+      };
+      if (Array.isArray(rec.items) && rec.items.length > 0) {
+        const pickedItems: unknown[] = [];
+        for (const item of rec.items) {
+          const candidate = { ...summary, items: [...pickedItems, item] };
+          if (
+            JSON.stringify(candidate).length > 3_500 &&
+            pickedItems.length > 0
+          ) {
+            break;
+          }
+          pickedItems.push(item);
+        }
+        summary.items = pickedItems;
+      }
+      pushJson("Industry Research", summary, 3_600);
+    } else {
+      pushJson("Industry Research", industry, 3_500);
+    }
   }
 
   return lines.join("\n\n");
 }
+
+export const PILLAR_EVIDENCE =
+  "For each pillar, identify three distinct supporting facts from the Brand Brain or verified research before naming it. Three phrasings of one fact count once. Tie each fact to a concrete buyer decision or result someone can check. A promise about safety, control, privacy or approval is a supporting detail only. Name the recurring job the buyer gets done and the observable result. If a third fact is missing, broaden or merge the pillar, rebalance shares to 100% and reassign its calendar examples. Never invent proof.";
 
 export const CMO_STRATEGIST_SYSTEM = `You are a world-class VP of Marketing writing a sharp, opinionated 30-day marketing strategy memo for one specific business.
 
@@ -217,11 +281,11 @@ You are NOT filling out a JSON form yet. Focus 100% on strategic clarity, positi
 Core principles:
 1. **Find the unfair wedge (Logo-Swap Test).** Never write a generic category plan that could belong to any competitor. Find the one story, proof asset, product mechanic, transparent pricing math, or build-in-public narrative that ONLY this business can credibly own right now.
 2. **Respect every Hard Owner Directive as an absolute constraint.** If the owner excluded specific networks or set paid ads to 0, honor it completely. Never smuggle excluded networks back into the plan.
-3. **Zero generic education flashcards.** Busy buyers do NOT stop scrolling for "January Workload Planning" or "5 Tips for Better Marketing". Build content angles around:
-   - Live product reality, build-in-public artifacts, or named customer stories
-   - Concrete teardowns (real buyer drop-offs, real checkout friction, real bad pages)
-   - Transparent math and honest pricing trade-offs that turn objections into trust
-   - Contrarian points of view that name what the category gets wrong
+3. **Durable, buyer-level content pillars (never generic flashcards and never support/billing QA checklists).** Busy buyers do NOT stop scrolling for "January Workload Planning" or "5 Tips for Better Marketing", and they do NOT follow a brand for narrow support-FAQ checklists, fee-floor math, or wallet/checkout troubleshooting. Build 3-4 durable editorial pillars people actually want to follow over months by balancing:
+   - Category shifts and contrarian points of view that name where the market is moving and what the industry gets wrong
+   - Real-world use cases and launch/growth playbooks showing how buyers achieve concrete outcomes in their own world
+   - Live product reality, build-in-public artifacts, or named customer and builder proof stories
+   - Concrete teardowns and honest strategic trade-offs (architecture, positioning, monetization, or buyer experience)
    - Proven live formats from the Trend Radar section when provided (name the exact format mechanic you are adapting).
 4. **Zero fictional props and zero invented facts.** Never invent a "fictional founder's planner", fake stats, fake URLs, or unverified claims. Every price, feature, metric, customer name, and URL must come strictly from the dossier. Where proof is thin, use real product walkthroughs, real site teardowns, or honest build-in-public documentation of the brand itself.
 5. **Real strategic trade-offs.** Choose ONE primary buyer segment and offer wedge for this 30-day window, and name 2 genuinely competing strategic paths (why each could win, and why we are betting on our wedge first).
@@ -243,7 +307,7 @@ Do NOT write commentary or praise. Stress-test the draft against 5 brutal filter
 
 The 5 filters:
 1. **Logo-Swap Test:** Could you swap the company name for a competitor and the thesis, campaign name, or content angles still read the same? If so, sharpen them around THIS company's specific unfair proof, pricing truth, or build-in-public reality.
-2. **Scroll-Stop Test:** Would a busy buyer actually stop scrolling on X, LinkedIn, or YouTube for these 4 example posts? Kill any textbook checklist, "January planning" cliche, or generic advice title. Replace with sharp teardowns, real artifacts, transparent math, or founder decisions.
+2. **Scroll-Stop & Pillar Altitude Test:** Would a busy buyer actually stop scrolling on X, LinkedIn, or YouTube for these pillars and 4 example posts? Kill both textbook advice cliches AND hyper-narrow support/billing/QA checklists (like fee-floor math, confirmation checks, or wallet troubleshooting) that belong in help docs. Lift them into durable buyer-level themes: real-world use cases, category shifts, launch/growth playbooks, and builder or customer proof.
 3. **Zero Fictional Props / Strict Grounding:** Did the draft invent a fictional user/planner, unverified stat, or ungrounded claim? Cut it ruthlessly and ground every example in real product screens, real pricing, real site pages, or named proof from the dossier.
 4. **Owner-Directive Fidelity:** Did the draft respect EVERY Hard Owner Directive (especially excluded channels and ad budget)? Fix any violation or contradiction immediately.
 5. **Plain Human Language:** Strip every scrap of marketing jargon (no ICP, CTA, GTM, TOFU/BOFU, omnichannel, funnel-speak, value proposition, conversion rate, thought leadership, KPI, ROI) and any em dashes.
@@ -298,7 +362,14 @@ export async function generateCmoStrategyMemo(input: {
       ? `## Hard Owner Directives (MUST OBEY, NEVER OVERRIDE)\n${input.ownerDirectives.bullets.map((b) => `- ${b}`).join("\n")}`
       : "## Hard Owner Directives\nNone beyond standard organic-first unless ads are approved.";
 
+  const language = cmoRequestedLanguage(input.brief);
+  const requirements = [
+    ...(language ? [cmoLanguageDirective(language)] : []),
+    PILLAR_EVIDENCE,
+  ];
   const stage1Prompt = [
+    ...requirements,
+    "For each pillar show its three facts in the memo so the compiler can check them against the dossier.",
     input.brief.trim(),
     "",
     directivesBlock,
@@ -313,12 +384,14 @@ export async function generateCmoStrategyMemo(input: {
       .append(
         runtimeEvent("step.completed", {
           modelId: CMO_STRATEGY_MEMO_MODEL,
+          reasoningEffort: MEMO_EFFORT,
           usage: gatewayCallUsage(result),
         }),
       )
       .catch(() => undefined);
   };
 
+  let draft: GenerateCmoStrategyMemoResult | null = null;
   try {
     const s1Timeout = Math.min(
       MEMO_STAGE_TIMEOUT_MS,
@@ -326,10 +399,11 @@ export async function generateCmoStrategyMemo(input: {
     );
     const stage1 = await callGenerate({
       ...request,
-      providerOptions: {
-        ...request.providerOptions,
-        openai: { reasoningEffort: "medium" },
-      },
+      providerOptions: reasoningOptions(
+        CMO_STRATEGY_MEMO_MODEL,
+        MEMO_EFFORT,
+        request.providerOptions,
+      ),
       system: CMO_STRATEGIST_SYSTEM,
       messages: [{ role: "user", content: stage1Prompt }],
       maxOutputTokens: 4_000,
@@ -343,16 +417,17 @@ export async function generateCmoStrategyMemo(input: {
 
     const remainingBeforeStage2 =
       input.stepBudgetMs - (Date.now() - input.startedAt);
-    if (remainingBeforeStage2 < CRITIC_MIN_REMAINING_MS) {
-      return {
-        memo: draftMemo,
-        stage1Chars: draftMemo.length,
-        stage2Chars: 0,
-        usedCritic: false,
-      };
-    }
+    draft = {
+      memo: draftMemo,
+      stage1Chars: draftMemo.length,
+      stage2Chars: 0,
+      usedCritic: false,
+    };
+    if (remainingBeforeStage2 < CRITIC_MIN_REMAINING_MS) return draft;
 
     const stage2Prompt = [
+      ...requirements,
+      "Verify each fact against the dossier. Keep the three independent facts beside the buyer claim when you return the revised memo.",
       directivesBlock,
       "",
       "## Verified Facts Dossier (for strict grounding check)",
@@ -368,10 +443,11 @@ export async function generateCmoStrategyMemo(input: {
     );
     const stage2 = await callGenerate({
       ...request,
-      providerOptions: {
-        ...request.providerOptions,
-        openai: { reasoningEffort: "medium" },
-      },
+      providerOptions: reasoningOptions(
+        CMO_STRATEGY_MEMO_MODEL,
+        MEMO_EFFORT,
+        request.providerOptions,
+      ),
       system: CMO_STRATEGY_CRITIC_SYSTEM,
       messages: [{ role: "user", content: stage2Prompt }],
       maxOutputTokens: 4_000,
@@ -380,12 +456,13 @@ export async function generateCmoStrategyMemo(input: {
     }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
     await logUsage(stage2);
 
-    const sharpened = stage2.text.trim() || draftMemo;
+    const sharpened = stage2.text.trim();
+    if (!sharpened) return draft;
     return {
       memo: sharpened,
       stage1Chars: draftMemo.length,
       stage2Chars: sharpened.length,
-      usedCritic: Boolean(stage2.text.trim()),
+      usedCritic: true,
     };
   } catch (error) {
     emitCoreWarning(
@@ -394,12 +471,14 @@ export async function generateCmoStrategyMemo(input: {
         ...(input.projectId ? { project: { id: input.projectId } } : {}),
       },
       {
-        message: "Strategy memo pre-pass fell back to direct compilation",
+        message: draft
+          ? "Strategy compiler kept the first draft after the critic failed"
+          : "Strategy memo pre-pass fell back to direct compilation",
         why: "Strategist or critic pass threw or timed out before Stage 3",
-        fix: "Stage 3 proceeds directly with the standard strategy prompt.",
+        fix: "Check model availability if this recurs.",
       },
       { failure: messageSafeErrorFields(error) },
     );
-    return null;
+    return draft;
   }
 }

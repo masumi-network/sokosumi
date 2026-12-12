@@ -41,6 +41,8 @@ const draftText = z.string().trim().min(1).max(4_000);
 export const CMO_BRAND_SECTION_KEYS = [
   "company",
   "offer",
+  "useCases",
+  "technology",
   "problems",
   "customers",
   "buyers",
@@ -53,6 +55,7 @@ export const CMO_BRAND_SECTION_KEYS = [
   "content",
   "proof",
   "reputation",
+  "team",
   "momentum",
   "opportunities",
 ] as const;
@@ -81,7 +84,7 @@ export const cmoBrandSectionSchema = z.object({
   /** The section's answer in one or two sentences. */
   answer: shortText,
   /** Left out or empty on a save, the stored findings stay. */
-  findings: z.array(cmoBrandFindingSchema).max(6).default([]),
+  findings: z.array(cmoBrandFindingSchema).max(10).default([]),
   /** What still needs the owner or a source to confirm. */
   openQuestions: z.array(shortText).max(3).default([]),
   /**
@@ -104,6 +107,8 @@ const section = cmoBrandSectionSchema.optional();
 export const cmoBrandProfileSchema = z.object({
   company: section,
   offer: section,
+  useCases: section,
+  technology: section,
   problems: section,
   customers: section,
   buyers: section,
@@ -116,6 +121,7 @@ export const cmoBrandProfileSchema = z.object({
   content: section,
   proof: section,
   reputation: section,
+  team: section,
   momentum: section,
   opportunities: section,
 } satisfies Record<CmoBrandSectionKey, typeof section>);
@@ -283,7 +289,7 @@ const brandBrainFields = {
     examples: z.array(longText).max(8),
   }),
   audience: z.array(shortText).max(8),
-  products: z.array(shortText).max(12),
+  products: z.array(shortText).max(20),
   /** What the business sells, main offer first, with its published price. */
   offers: z
     .array(
@@ -297,7 +303,7 @@ const brandBrainFields = {
         url: z.string().url().max(500).optional(),
       }),
     )
-    .max(10),
+    .max(16),
   competitors: z.array(cmoCompanyLinkSchema).max(10),
   /**
    * Customers' exact words from reviews, forums and the site, so hooks and
@@ -399,7 +405,8 @@ export const CMO_CONTENT_APPROACHES = [
 /**
  * Timeless editorial framing angles assigned per slot so a 30-day calendar
  * varies tension, hooks, and perspective instead of repeating polite checklists,
- * plus `trend_adapted` when a slot dynamically binds to a live Trend Radar format.
+ * plus `trend_adapted` when a slot dynamically binds to a live Trend Radar format,
+ * and `news_share` / `breaking_news` for self-contained daily news posts.
  */
 export const CMO_POST_ANGLES = [
   "contrarian",
@@ -411,6 +418,8 @@ export const CMO_POST_ANGLES = [
   "walkthrough",
   "industry_humor",
   "trend_adapted",
+  "news_share",
+  "breaking_news",
 ] as const;
 export type CmoPostAngle = (typeof CMO_POST_ANGLES)[number];
 
@@ -548,6 +557,7 @@ export const cmoCalendarEntrySchema = z.object({
    * is what keeps a month's pictures varied.
    */
   pictureKind: z.enum(PICTURE_KINDS).optional(),
+  imageTreatment: z.enum(["card", "photo", "template"]).optional(),
   /**
    * The few words lettered into a styled picture, spelled exactly; left out,
    * the picture carries no words.
@@ -662,6 +672,8 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     brief: true,
     why: true,
     approach: true,
+    angle: true,
+    trendFormat: true,
     pillar: true,
     stage: true,
     campaignId: true,
@@ -669,6 +681,7 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     visualFileIds: true,
     styleReferenceId: true,
     pictureKind: true,
+    imageTreatment: true,
     headline: true,
     slides: true,
     slideHeadlines: true,
@@ -1109,6 +1122,8 @@ export const cmoPillarsSchema = z.preprocess(
         share: z.number().int().min(5).max(100),
         /** What these pieces do for this business, in one plain line. */
         why: shortText.optional(),
+        /** Internal industry research provenance ids (e.g. "i3"), kept out of founder-facing copy. */
+        sourceIds: z.array(z.string().trim().min(1).max(24)).max(12).optional(),
       }),
     )
     .max(6),

@@ -68,6 +68,8 @@ describe("autoResultCards (E14)", () => {
       "v41",
       "v42",
       "v43",
+      "v44",
+      "v45",
     ]);
     for (const version of SOKO_BOT_PRODUCT_VERSIONS) {
       expect(versionShowsResultCards(version)).toBe(false);

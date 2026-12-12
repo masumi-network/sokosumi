@@ -51,7 +51,8 @@ import {
   SeoAuditOnboarding,
 } from "./seo-audit-onboarding";
 import { seoAuditRowState } from "./seo-audit-status";
-import { SeoDate, SeoTooltip } from "./seo-shared";
+import { SeoDate } from "./seo-date";
+import { SeoTooltip } from "./seo-shared";
 import { loadSeoWorkspace } from "./seo-workspace-entry";
 import { useCreateSeoAudit } from "./use-create-seo-audit";
 import { useSeoAuditList } from "./use-seo-audit-list";

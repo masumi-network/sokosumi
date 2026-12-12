@@ -1,8 +1,16 @@
 import { z } from "@hono/zod-openapi";
 import type { NativeSeoMetrics } from "@/schemas/project-seo-native-metrics.schema";
-import { SEO_SEARCH_QUERY_ROW_LIMIT } from "@/schemas/project-seo-traffic.schema";
+import {
+  SEO_SEARCH_QUERY_ROW_LIMIT,
+  seoSearchQueryRowSchema,
+} from "@/schemas/project-seo-traffic.schema";
+import {
+  SEO_DERIVED_MAX_DISCOVERY_ROWS,
+  type SeoDerivedAuditDiscoveryInput,
+} from "@/schemas/seo-derived.schema";
 import { seoUrlSchema } from "@/schemas/seo-page.schema";
 import {
+  auditPageDiscoveryComplete,
   MAX_DISCOVERED_PAGES,
   MAX_TOP_CLICKED_PAGES,
   type SeoPageDiscovery,
@@ -16,6 +24,7 @@ import {
   previousSeoPeriod,
   readGscPropertyTotals,
   SEO_STATS_MAX_ROWS,
+  SEO_STATS_PAYLOAD_LIMIT,
   unwrapNativeStatistics,
   withinSearchConsoleRetention,
 } from "./native-statistics";
@@ -39,6 +48,9 @@ const MIN_CLICK_LOSS = 3;
 const MIN_RELATIVE_CHANGE = 0.2;
 const reasons = ["lostClicks", "gainingImpressions", "lowCtr"] as const;
 const counts = gscNumberSchema.pipe(z.number().int().safe());
+// A full discovery list of long URLs can pass the 2 MB a page-scoped read is allowed.
+// 5,000 rows of URLs up to 4,096 characters fit; the claim input trims what it sends.
+const DISCOVERY_PAYLOAD_LIMIT = 12 * SEO_STATS_PAYLOAD_LIMIT;
 const report = z.object({
   rows: z
     .array(
@@ -48,15 +60,30 @@ const report = z.object({
         impressions: counts,
       }),
     )
-    .max(SEO_STATS_MAX_ROWS)
+    .max(SEO_DERIVED_MAX_DISCOVERY_ROWS)
+    .default([]),
+});
+const queryReport = z.object({
+  rows: z
+    .array(
+      z.object({
+        keys: z.tuple([z.string(), seoUrlSchema]),
+        clicks: gscNumberSchema,
+        impressions: gscNumberSchema,
+        ctr: gscNumberSchema,
+        position: gscNumberSchema,
+      }),
+    )
+    .max(SEO_DERIVED_MAX_DISCOVERY_ROWS)
     .default([]),
 });
 
-function byPage(input: unknown) {
-  const body = unwrapNativeStatistics(input, [
-    "rows",
-    "responseAggregationType",
-  ]);
+function byPage(input: unknown, limit = SEO_STATS_PAYLOAD_LIMIT) {
+  const body = unwrapNativeStatistics(
+    input,
+    ["rows", "responseAggregationType"],
+    limit,
+  );
   if (
     (body.responseAggregationType !== undefined &&
       body.responseAggregationType !== "byPage") ||
@@ -66,7 +93,12 @@ function byPage(input: unknown) {
   return body;
 }
 
-async function pagesIn(query: Query, read: Read, pageUrl?: string) {
+async function pagesIn(
+  query: Query,
+  read: Read,
+  pageUrl?: string,
+  rowLimit = SEO_STATS_MAX_ROWS,
+) {
   const args = pageUrl
     ? gscSearchAnalyticsArguments(
         nativeQuery(query, pageUrl),
@@ -74,13 +106,12 @@ async function pagesIn(query: Query, read: Read, pageUrl?: string) {
         1,
         "equals",
       )
-    : gscReportArguments(
-        { ...query, searchType: "web" },
-        ["page"],
-        SEO_STATS_MAX_ROWS,
-      );
+    : gscReportArguments({ ...query, searchType: "web" }, ["page"], rowLimit);
   const { rows } = report.parse(
-    byPage(await read({ ...args, aggregation_type: "byPage" })),
+    byPage(
+      await read({ ...args, aggregation_type: "byPage" }),
+      rowLimit > SEO_STATS_MAX_ROWS ? DISCOVERY_PAYLOAD_LIMIT : undefined,
+    ),
   );
   const pages = new Map<string, Counts>();
   for (const {
@@ -143,11 +174,8 @@ function scores(totals: Counts, recent: Counts, previous: Counts) {
   };
 }
 
-export async function discoverAuditPages(
-  query: Query,
-  read: Read,
-  saved?: SeoPageDiscovery,
-): Promise<SeoPageDiscovery> {
+/** The recent 28 days ending with the audit period, and the 28 days before them. */
+function comparisonWindows(query: Query) {
   const recent = {
     from: new Date(Date.parse(query.to) - (DAYS_TO_COMPARE - 1) * DAY_MS)
       .toISOString()
@@ -157,6 +185,104 @@ export async function discoverAuditPages(
   const previous = previousSeoPeriod(recent.from, recent.to);
   if (previous.from < query.from || !withinSearchConsoleRetention(query.from))
     throw new Error("Audit dates do not cover both comparison periods");
+  return { recent, previous };
+}
+
+/** The Search Console lists of one audit that seo-bot screens; Core adds the derivation's id and brand names. */
+export type AuditDiscoveryRead = Omit<
+  SeoDerivedAuditDiscoveryInput,
+  "schema" | "feed" | "derivationId" | "brandNames"
+>;
+
+const pageList = (pages: ReadonlyMap<string, Counts>) => ({
+  rows: Array.from(pages, ([pageUrl, counts]) => ({ pageUrl, ...counts })),
+  truncated: pages.size >= SEO_DERIVED_MAX_DISCOVERY_ROWS,
+});
+
+/** The property's query/page rows of one window, in Google's order. */
+async function queriesIn(query: Query, read: Read) {
+  const args = gscReportArguments(
+    { ...query, searchType: "web" },
+    ["query", "page"],
+    SEO_DERIVED_MAX_DISCOVERY_ROWS,
+  );
+  const { rows } = queryReport.parse(
+    byPage(
+      await read({ ...args, aggregation_type: "byPage" }),
+      DISCOVERY_PAYLOAD_LIMIT,
+    ),
+  );
+  const seen = new Set<string>();
+  return {
+    rows: rows.map(({ keys: [text, pageUrl], position, ...figures }) => {
+      const identity = JSON.stringify([text, pageUrl]);
+      if (seen.has(identity) || !gscPropertyCovers(query.propertyId, [pageUrl]))
+        throw new Error("Unexpected Search Console query row");
+      seen.add(identity);
+      return seoSearchQueryRowSchema.parse({
+        query: text,
+        pageUrl,
+        ...figures,
+        averagePosition: position,
+      });
+    }),
+    truncated: rows.length >= SEO_DERIVED_MAX_DISCOVERY_ROWS,
+  };
+}
+
+/**
+ * The four reads seo-bot's page discovery needs (masumi-network/seo-bot#681),
+ * all at once and with no threshold: the page lists of the audit period, the
+ * recent and the previous window, and the recent window's query/page list. A
+ * failed audit-period read fails it; another failed read is null.
+ */
+export async function readAuditDiscoveryLists(
+  query: Query,
+  read: Read,
+): Promise<AuditDiscoveryRead> {
+  const { recent, previous } = comparisonWindows(query);
+  const optional = <T>(list: Promise<T>) => list.catch(() => null);
+  const [period, now, before, queries] = await Promise.all([
+    pagesIn(query, read, undefined, SEO_DERIVED_MAX_DISCOVERY_ROWS),
+    optional(
+      pagesIn(
+        { ...query, ...recent },
+        read,
+        undefined,
+        SEO_DERIVED_MAX_DISCOVERY_ROWS,
+      ),
+    ),
+    optional(
+      pagesIn(
+        { ...query, ...previous },
+        read,
+        undefined,
+        SEO_DERIVED_MAX_DISCOVERY_ROWS,
+      ),
+    ),
+    optional(queriesIn({ ...query, ...recent }, read)),
+  ]);
+  return {
+    property: query.propertyId,
+    observedAt: new Date().toISOString(),
+    period: { from: query.from, to: query.to },
+    recent,
+    previous,
+    pages: {
+      period: pageList(period),
+      recent: now && pageList(now),
+      previous: before && pageList(before),
+    },
+    queries,
+  };
+}
+
+export async function discoverAuditPages(
+  query: Query,
+  read: Read,
+  saved?: SeoPageDiscovery,
+): Promise<SeoPageDiscovery> {
+  const { recent, previous } = comparisonWindows(query);
   const windows = [query, { ...query, ...recent }, { ...query, ...previous }];
   const [audit, currentWindow, priorWindow] = await Promise.allSettled(
     windows.map((period) => pagesIn(period, read)),
@@ -297,6 +423,9 @@ async function checkDiscoveredQueries(
       let suggestion: string | null = null;
       let expectedEffect: string | undefined;
       for (const row of rows) {
+        // The low click-rate screen runs at audit start, so it stays in Core after
+        // seo-bot took the sync opportunities (masumi-network/seo-bot#679). With the
+        // dispatch on, seo-bot picks the evidence query (masumi-network/seo-bot#681).
         const opportunity = searchOpportunityForRow(row, { ...scope, rows });
         if (!page.recent.impressions || !opportunity) continue;
         evidence = row;
@@ -318,13 +447,38 @@ async function checkDiscoveredQueries(
   return { ...discovery, limited, pages };
 }
 
+/**
+ * With `derived`, seo-bot screens the pages: Core reads the lists for a new
+ * derivation unless one waits for its result or the stored discovery is
+ * complete, and shows the stored discovery until the result comes.
+ */
 async function readPageDiscovery(
   query: Query,
   read: Read,
   approved: boolean,
   saved?: SeoPageDiscovery,
+  derived?: { pending: boolean },
+): Promise<{
+  discovery?: SeoPageDiscovery;
+  discoveryRead?: AuditDiscoveryRead;
+}> {
+  if (!approved) return { discovery: saved };
+  if (derived)
+    return derived.pending || auditPageDiscoveryComplete(saved)
+      ? { discovery: saved }
+      : {
+          discovery: saved,
+          discoveryRead: await readAuditDiscoveryLists(query, read),
+        };
+  // Legacy: audits from before seo-bot audit discovery (masumi-network/seo-bot#681). Remove when no shown audit predates it.
+  return { discovery: await screenAuditPages(query, read, saved) };
+}
+
+async function screenAuditPages(
+  query: Query,
+  read: Read,
+  saved?: SeoPageDiscovery,
 ) {
-  if (!approved) return saved;
   if (!saved || saved.comparisonIncomplete)
     return discoverAuditPages(query, read, saved);
   const recovered = saved.pages.some((page) => page.queryUnavailable)
@@ -342,24 +496,37 @@ async function readPageDiscovery(
   }
 }
 
+/** `discoveryRead` is not part of the stored metrics: the caller queues it for seo-bot. */
 export async function readAuditPropertyEvidence(
   query: Query,
   read: Read,
   enabled: boolean,
   discover: boolean,
   cached?: Pick<NativeSeoMetrics, "auditPageDiscovery" | "auditPropertyTotals">,
+  derived?: { pending: boolean },
 ) {
-  const [auditPropertyTotals, auditPageDiscovery] = await Promise.all([
+  const [
+    auditPropertyTotals,
+    { discovery: auditPageDiscovery, discoveryRead },
+  ] = await Promise.all([
     cached?.auditPropertyTotals ??
       (enabled
         ? readGscPropertyTotals(query, read).catch(() => undefined)
         : undefined),
-    readPageDiscovery(query, read, discover, cached?.auditPageDiscovery).catch(
-      () => cached?.auditPageDiscovery,
-    ),
+    readPageDiscovery(
+      query,
+      read,
+      discover,
+      cached?.auditPageDiscovery,
+      derived,
+    ).catch(() => ({
+      discovery: cached?.auditPageDiscovery,
+      discoveryRead: undefined,
+    })),
   ]);
   return {
     ...(auditPropertyTotals && { auditPropertyTotals }),
     ...(auditPageDiscovery && { auditPageDiscovery }),
+    ...(discoveryRead && { discoveryRead }),
   };
 }

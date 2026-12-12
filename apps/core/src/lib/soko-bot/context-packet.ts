@@ -170,6 +170,8 @@ export interface BuildContextPacketInput extends ContextPacketReaderInput {
   extraHints?: readonly string[];
   /** The lasting preference saved from this message before the turn. */
   capturedPreference?: string | null;
+  /** The message was emailed: the answer goes back as an email (ADR 0093). */
+  viaEmail?: boolean;
   /** The message as the classifier read it: Cuso's organizer picks from it. */
   turnMessage?: string;
   /** The bot's own last reply here, for a message that only answers it. */
@@ -1580,6 +1582,7 @@ export class ContextPacketBuilder {
           ? { unsureRoute: input.classification.unsureRoute }
           : {}),
         ...(hints.length ? { hints } : {}),
+        ...(input.viaEmail ? { channel: "email" as const } : {}),
         requestedOutcome:
           sanitizeText(
             triggerRequestedOutcome(input, scheduleKey),

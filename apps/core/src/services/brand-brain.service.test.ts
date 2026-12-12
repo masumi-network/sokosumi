@@ -20,10 +20,12 @@ import {
   answerBrandBrainQuestion,
   brandBrainCorrections,
   compactBrandBrain,
+  compactBrandBrainForWriter,
   parseBrandBrain,
   requestBrandBrainFix,
   saveBrandBrain,
   saveStudioBrandCopy,
+  selectBrandBrainFindingsForChunk,
 } from "./brand-brain.service";
 
 const PROJECT_ID = "project-1";
@@ -1048,6 +1050,69 @@ describe("compactBrandBrain", () => {
     questions: [],
   };
 
+  it("keeps rejected customer material out of the writer even when echoed in a headline or answer", () => {
+    const complaint = "Support kept me waiting for weeks.";
+    const brain = parseBrandBrain({
+      ...baseBrain,
+      voiceOfCustomer: [{ kind: "pain", quote: complaint }],
+      profile: {
+        proof: {
+          headline: complaint,
+          answer: complaint,
+          openQuestions: [],
+          findings: [
+            { point: complaint, evidence: "fact", confidence: "high" },
+          ],
+        },
+      },
+    });
+    expect(brain).not.toBeNull();
+    const options = { approvedProofPoints: new Set<string>() };
+    expect(
+      JSON.stringify(compactBrandBrainForWriter(brain, undefined, options)),
+    ).not.toContain(complaint);
+    expect(
+      selectBrandBrainFindingsForChunk(
+        brain,
+        [{ title: "Support" }],
+        undefined,
+        options,
+      ),
+    ).toBe("");
+  });
+
+  it("keeps tiny JSON budgets and avoids clipped duplicates and speculative topic matches", () => {
+    const point =
+      "The launch window opens " + "on a confirmed date ".repeat(11);
+    const brain = parseBrandBrain({
+      ...baseBrain,
+      summary: 'Quoted "text" '.repeat(20),
+      profile: {
+        offer: {
+          answer: "Flight windows",
+          openQuestions: [],
+          findings: [
+            { point, evidence: "fact", confidence: "high" },
+            {
+              point: "A second launch is rumored.",
+              evidence: "inference",
+              confidence: "low",
+            },
+          ],
+        },
+      },
+    });
+    expect(brain).not.toBeNull();
+    for (const budget of [2, 32, 90]) {
+      expect(
+        JSON.stringify(compactBrandBrainForWriter(brain, budget)).length,
+      ).toBeLessThanOrEqual(budget);
+    }
+    expect(selectBrandBrainFindingsForChunk(brain, [{ title: "launch" }])).toBe(
+      "",
+    );
+  });
+
   it("keeps Core's mark on the promise out of Cuso's packet", () => {
     const packet = compactBrandBrain({
       ...baseBrain,
@@ -1570,5 +1635,196 @@ describe("compactBrandBrain", () => {
         },
       }),
     ).rejects.toThrow(/Save the complete essentials in brandBrain first/);
+  });
+
+  it("supports 19 Brand Brain sections (useCases, technology, team), expanded caps, bounded writer summary, and chunk finding selection", () => {
+    const makeFindings = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, idx) => ({
+        point: `${prefix} verified detail number ${idx + 1} with concrete specifics for marketing.`,
+        evidence: "fact" as const,
+        confidence: "high" as const,
+        sourceUrl: `https://acme.io/${prefix.toLowerCase()}/${idx + 1}`,
+        implication: `Use ${prefix} detail ${idx + 1} in campaigns.`,
+      }));
+
+    const richBrain = parseBrandBrain({
+      summary:
+        "Acme builds programmable minting and payment rails for web3 studios and enterprises.",
+      voice: {
+        tone: "Direct, technical, grounded.",
+        do: ["Name exact APIs", "Cite real customer outcomes"],
+        dont: ["Use hype buzzwords"],
+        examples: [
+          "Ship a minting pipeline in one API call without managing wallet keys.",
+        ],
+      },
+      audience: ["Web3 developers", "Enterprise product teams"],
+      products: Array.from({ length: 20 }, (_, i) => `Acme Module ${i + 1}`),
+      offers: Array.from({ length: 16 }, (_, i) => ({
+        name: `Offer ${i + 1}`,
+        what: `Complete workflow package ${i + 1} for production teams`,
+        price: `$${(i + 1) * 29}/month`,
+      })),
+      competitors: [
+        {
+          name: "RivalMint",
+          url: "https://rivalmint.example/",
+          promise: "Simple drops",
+          price: "$99/mo",
+          weakness: "No fiat checkout",
+        },
+      ],
+      channels: [{ name: "Website", url: "https://acme.io/" }],
+      reveal: {
+        positioning: "Programmable minting infrastructure for studios",
+        insights: [],
+        buyers: [],
+      },
+      profile: {
+        company: {
+          headline: "Founded 2021 in Berlin",
+          answer: "Founded in 2021 in Berlin serving global web3 builders.",
+          findings: makeFindings("Company", 10),
+          openQuestions: ["Any new regional offices?"],
+        },
+        offer: {
+          headline: "Studio + Minting API",
+          answer: "No-code Studio and REST API for minting and fiat checkout.",
+          findings: makeFindings("Offer", 10),
+          openQuestions: [],
+        },
+        useCases: {
+          headline: "Event ticketing & loyalty",
+          answer:
+            "Powers event ticketing, gaming asset drops, and brand loyalty passes.",
+          findings: [
+            ...makeFindings("UseCase", 6),
+            {
+              point:
+                "Ticketing workflow issues QR-backed passes with Apple Pay checkout in under 30 seconds.",
+              evidence: "fact" as const,
+              confidence: "high" as const,
+              sourceUrl: "https://acme.io/use-cases/ticketing",
+            },
+          ],
+          openQuestions: [],
+        },
+        technology: {
+          headline: "REST API, webhooks, Cardano & EVM",
+          answer:
+            "Runs multi-chain minting over REST API with signed webhooks and SOC 2 controls.",
+          findings: [
+            ...makeFindings("Tech", 6),
+            {
+              point:
+                "Signed webhooks retry with exponential backoff across Cardano, Ethereum, and Polygon.",
+              evidence: "fact" as const,
+              confidence: "high" as const,
+              sourceUrl: "https://docs.acme.io/webhooks",
+            },
+          ],
+          openQuestions: [],
+        },
+        proof: {
+          headline: "2M+ assets minted",
+          answer: "Over 2M assets minted for brands like StudioNova.",
+          findings: [
+            ...makeFindings("Proof", 5),
+            {
+              point:
+                "StudioNova minted 45,000 event passes with zero downtime during Berlin Tech Week.",
+              evidence: "fact" as const,
+              confidence: "high" as const,
+              sourceUrl: "https://acme.io/case-studies/studionova",
+            },
+          ],
+          openQuestions: [],
+        },
+        customers: {
+          headline: "Studios and enterprise brands",
+          answer: "Gaming studios, event organizers, and digital agencies.",
+          findings: makeFindings("Customer", 5),
+          openQuestions: [],
+        },
+        buyers: {
+          headline: "CTOs and lead engineers",
+          answer: "CTOs evaluate security while lead engineers test the SDK.",
+          findings: makeFindings("Buyer", 5),
+          openQuestions: [],
+        },
+        competition: {
+          headline: "Wins on fiat checkout",
+          answer:
+            "Differentiates via built-in fiat checkout and multi-chain API.",
+          findings: makeFindings("Competition", 5),
+          openQuestions: [],
+        },
+        team: {
+          headline: "Built by protocol engineers",
+          answer:
+            "Founded by Patrick and Lena after building open-source minting tooling.",
+          findings: [
+            ...makeFindings("Team", 5),
+            {
+              point:
+                "Founders published the open-source metadata standard adopted by 120 wallets.",
+              evidence: "fact" as const,
+              confidence: "high" as const,
+              sourceUrl: "https://acme.io/about",
+            },
+          ],
+          openQuestions: [],
+        },
+      },
+    });
+
+    expect(richBrain).not.toBeNull();
+    expect(richBrain!.products).toHaveLength(20);
+    expect(richBrain!.offers).toHaveLength(16);
+    expect(richBrain!.profile.company?.findings).toHaveLength(10);
+
+    // compactBrandBrain preserves core & secondary high-signal sections cleanly.
+    const compact = compactBrandBrain(richBrain) as {
+      profile: Record<string, { facts?: string[] }>;
+    };
+    expect(compact.profile.useCases?.facts).toHaveLength(4);
+    expect(compact.profile.technology?.facts).toHaveLength(4);
+    expect(compact.profile.proof?.facts).toHaveLength(4);
+    expect(compact.profile.customers?.facts).toHaveLength(3);
+    expect(compact.profile.buyers?.facts).toHaveLength(3);
+    expect(compact.profile.competition?.facts).toHaveLength(3);
+    expect(compact.profile.team?.facts).toHaveLength(3);
+
+    // compactBrandBrainForWriter stays strictly under maxChars and drops noise.
+    const writerBrain = compactBrandBrainForWriter(richBrain);
+    expect(writerBrain).not.toBeNull();
+    const writerJson = JSON.stringify(writerBrain);
+    expect(writerJson.length).toBeLessThanOrEqual(7_500);
+    expect(writerJson).not.toContain("openQuestions");
+    expect(writerJson).not.toContain("findingsStored");
+    expect(writerJson).not.toContain("soWhat");
+
+    // Tight maxChars backstop also holds strictly.
+    const tightWriter = compactBrandBrainForWriter(richBrain, 1_500);
+    expect(JSON.stringify(tightWriter).length).toBeLessThanOrEqual(1_500);
+
+    // selectBrandBrainFindingsForChunk surfaces deeper topic-matched findings
+    // (beyond the first 2-3 facts in the base summary) within 2,400 chars.
+    const chunkFindings = selectBrandBrainFindingsForChunk(richBrain, [
+      {
+        pillar: "Developer architecture",
+        title: "Why signed webhooks matter for multi-chain drops",
+        claim: "Webhooks prevent dropped mint confirmations on Cardano and EVM",
+        brief: "Explain webhook retries and ticketing checkout reliability.",
+        approach: "product-led",
+        angle: "walkthrough",
+      },
+    ]);
+    expect(chunkFindings.length).toBeGreaterThan(0);
+    expect(chunkFindings.length).toBeLessThanOrEqual(2_400);
+    expect(chunkFindings).toContain("Signed webhooks retry");
+    expect(chunkFindings).toContain("QR-backed passes");
+    // Base-summary facts are deduplicated out of the chunk supplement.
+    expect(chunkFindings).not.toContain("Tech verified detail number 1");
   });
 });

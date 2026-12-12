@@ -21,11 +21,11 @@
       "maxDuration": 300
     },
     "dist/index.js": {
-      "includeFiles": "{dist/*.js.map,dist/soko-bot-runner.mjs,node_modules/pdfjs-dist/legacy/build/**}"
+      "includeFiles": "{dist/*.js.map,dist/soko-bot-runner.mjs,node_modules/pdfjs-dist/legacy/build/**,assets/fonts/**}"
     },
     "api/sync.mjs": {
       "maxDuration": 300,
-      "includeFiles": "{dist-sync/*.js.map,dist-sync/soko-bot-runner.mjs,node_modules/pdfjs-dist/legacy/build/**}"
+      "includeFiles": "{dist-sync/*.js.map,dist-sync/soko-bot-runner.mjs,node_modules/pdfjs-dist/legacy/build/**,assets/fonts/**}"
     }
   },
   "routes": [
@@ -159,6 +159,10 @@
     {
       "path": "/sync/calendar-invalidations",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/sync/cuso-email-inbound",
+      "schedule": "*/10 * * * *"
     },
     {
       "path": "/sync/task-x402-payment-headers-purge",

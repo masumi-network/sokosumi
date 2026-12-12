@@ -64,6 +64,7 @@ import {
   setCmoAdBudget,
   setCmoChannelProductionMode,
 } from "@/services/cmo-strategy.service";
+import { postCusoMemberMessage } from "@/services/cuso-room-message.service";
 import {
   answerMarketingStrategyQuestion,
   approveMarketingStrategy,
@@ -87,7 +88,7 @@ import {
   createCmoHumanApprovalLink,
   signCmoSocialCallbackState,
 } from "./callbacks";
-import { listCmoMcpChatHistory, sendCmoMcpChatMessage } from "./chat";
+import { listCmoMcpChatHistory } from "./chat";
 import { registerCmoMcpIntelligenceSurface } from "./intelligence";
 import {
   CmoMcpRegisterError,
@@ -1208,6 +1209,45 @@ export function createCmoMcpServer(
   );
 
   // ===========================================================================
+  // 8c2. cuso_email_asks (SOKD-706: the member's asks by email, opt-in)
+  // ===========================================================================
+  server.registerTool(
+    "cuso_email_asks",
+    {
+      title: "Read or set asks by email",
+      description:
+        "Whether Cuso also emails the signed-in member when something waits for them (a strategy to approve, posts waiting for their OK), at most 3 emails a day. Pass enabled to turn it on or off; omit it to read. Off by default. available is false while Cuso cannot send email.",
+      inputSchema: z.object({
+        projectId: z.string().uuid(),
+        enabled: z.boolean().optional(),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (args) =>
+      runTool(async () => {
+        const caller = requireOperationalCaller(context);
+        const cuso = await requireCmoMcpCuso(caller, args.projectId);
+        const { readCusoEmailAsks, setCusoEmailAsks } = await import(
+          "@/services/cuso-email-asks.service"
+        );
+        if (args.enabled !== undefined)
+          await setCusoEmailAsks(
+            { userId: caller.userId, projectId: cuso.projectId },
+            args.enabled,
+          );
+        return jsonToolResult({
+          projectId: cuso.projectId,
+          ...(await readCusoEmailAsks(caller.userId, cuso.sokoBotId)),
+        });
+      }),
+  );
+
+  // ===========================================================================
   // 8d. cuso_presenter (Phase 2: upload or clear owner selfie for talking videos)
   // ===========================================================================
   server.registerTool(
@@ -1509,8 +1549,8 @@ export function createCmoMcpServer(
         const caller = requireOperationalCaller(context);
         const cuso = await requireCmoMcpCuso(caller, args.projectId);
         await assertCmoMcpPaidForWork(cuso);
-        const sent = await sendCmoMcpChatMessage({
-          cuso,
+        const sent = await postCusoMemberMessage({
+          sokoBotId: cuso.sokoBotId,
           userId: caller.userId,
           content: args.message,
           clientMessageId: args.clientMessageId,

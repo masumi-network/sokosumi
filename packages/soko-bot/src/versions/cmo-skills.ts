@@ -10,6 +10,7 @@ import { CMO_BRAND_SECTIONS, CMO_RESEARCH_GROUPS } from "../cmo.js";
 import { CMO_BRAND_SECTION_KEYS } from "../project-marketing.js";
 import { SOKO_BOT_TOOL_DESCRIPTIONS } from "../tool-contracts.js";
 import { CMO_APPLY_CHANGES } from "./cmo-apply-changes-skill.js";
+import { CMO_EMAIL_REPLIES } from "./cmo-email-replies-skill.js";
 import { CMO_META_ADS_SKILL_DEFINITION } from "./cmo-meta-ads-skill.js";
 import { CMO_PLAYBOOKS } from "./cmo-playbooks-skill.js";
 import { productionWithStyles } from "./cmo-production-styles.js";
@@ -362,7 +363,7 @@ ${CMO_BRAND_SECTION_KEYS.map(
 Each section has:
 - headline: the answer at a glance, at most eight words, concrete ("Free to start, 12 dollars a seat", "Revenue teams and product builders"). The owner reads the headlines first, so they must say something specific to this business.
 - answer: the section's answer in one or two plain sentences, as a marketer would brief a colleague.
-- findings: two to five, each one sentence (point) with
+- findings: three to ten, each one sentence (point) with
   - evidence: fact (a source shows it, such as a price on the pricing page or a named customer), claim (the company says it about itself, such as "the fastest setup"), or inference (your reading of the evidence).
   - confidence: high when three or more independent sources agree, or it is the business's own published fact (a price, a plan); medium with one or two sources; low for an inference from indirect signals.
   - sourceUrl: the page it came from. An inference may have none.
@@ -375,13 +376,13 @@ Write only what you found. A section you could not research gets a plain answer 
 `;
 
 const BRAND_BRAIN_SERIAL_SAVING = `## Saving
-Save as you go with save_brand_brain, so the owner watches the profile fill in. Send each group in \`sections\` as soon as you have researched it, in this order: company, offer, pricing; problems, customers, buyers, value; positioning, competition, sales; marketing, content, proof, reputation; momentum, opportunities. A save replaces only the sections it sends.
+Save as you go with save_brand_brain, so the owner watches the profile fill in. Send each group in \`sections\` as soon as you have researched it, in this order: company, offer, useCases, technology, pricing; problems, customers, buyers, value; positioning, competition, sales; marketing, content, proof, reputation; team, momentum, opportunities. A save replaces only the sections it sends.
 
 Then send the essentials in \`brandBrain\`, drawn from the profile and your step 9:`;
 
 /** The essentials, reveal, questions and corrections, from "a plain summary" on. */
 const BRAND_BRAIN_ESSENTIALS = ` a plain summary (one full sentence saying what the business is, what it sells and to whom, never a page title or a product name alone like "FREITAG lab."), the voice, audience, products, offers, competitors and alternatives with links, and the channels. The owner sees the Brand Brain once the essentials are saved. Send the essentials with \`reveal\` and \`questions\` when you can. Whatever comes later (\`reveal\`, \`questions\`, \`marketingToday\`) goes alone in its own save_brand_brain call, never by re-sending \`brandBrain\`.
-- offers are everything the business sells, one to ten, the main offer first: its name, what it is in one plain line, the price exactly as the site or a source publishes it, in at most eight words ("€9 a month", "From $49", "Free plan, then €19 a month", "Free; 3% per minted token"), who it is for, and its page. Read the pricing page for this. With no published price write "On request" when the site says to ask, otherwise "Not public". Never guess a price. A shop with many items: give each line its price range from the collection page ("Leggings £30 to £55", "From $98"), never "prices vary", and name its best-known products with their prices in products ("Vital Seamless Leggings, £45"): the posts are made from these facts.
+- offers are everything the business sells, one to sixteen, the main offer first: its name, what it is in one plain line, the price exactly as the site or a source publishes it, in at most eight words ("€9 a month", "From $49", "Free plan, then €19 a month", "Free; 3% per minted token"), who it is for, and its page. Read the pricing page for this. With no published price write "On request" when the site says to ask, otherwise "Not public". Never guess a price. A shop with many items: give each line its price range from the collection page ("Leggings £30 to £55", "From $98"), never "prices vary", and name its best-known products with their prices in products ("Vital Seamless Leggings, £45"): the posts are made from these facts.
   A business with several product lines or services lists each line as its own offer, from its navigation and product pages, never only the one the homepage features today: Apple is iPhone, Mac, iPad, Watch, AirPods, Vision, TV and Home and services, each "From" its lowest published price. The main offer is the line the business leads with. Then make the first question which line this month's marketing focuses on ("Should this month's marketing focus on iPhone?"), with section offer; a no and its note name the line instead.
 - competitors are the six to ten firms selling the same thing to the same buyer. A brand of the same owner or group (a sister brand), a supplier and a partner are never competitors: name them in company. the three closest carry promise, price, strength and weakness. Never say a competitor is worse at something unless a review or a published fact shows it. alternatives are three to five well-known names the buyer weighs instead, wherever they are: global platforms, large consultancies, popular tools, or hiring someone (Zapier, Accenture or UiPath for an automation studio). Never leave alternatives empty.
 - voice: tone starts with three plain words and a full stop ("Clear, direct, practical."), then at most one sentence; do and don't are three short rules each ("Name the feature", "No hype words"); examples are real lines from their site or posts that sound like them, the best one first.
@@ -418,8 +419,8 @@ ${OBVIOUS_WRITING}
  * side. Each brief ends with what its hand-over carries to the essentials.
  */
 const GROUP_BRIEFS: Record<string, string> = {
-  website: `Up to 2 searches and 6 page reads. Start with web_fetch on the homepage, then read the pages its navigation links to: pricing (or plans, shop or menu), product or features, about, customers or case studies, careers. Shops, restaurants and makers publish prices on product, shop or menu pages: open one before you give up. An app or browser extension with no price on its site takes only its price from the app store listings the site links to: a free download is priced "Free". The offer stays the product on every platform the site names (phone, desktop, browser), never one store's listing, and its price is the price alone, with no platform or hedge in it. A price is "Not public" only after you read the pricing page or a product page, and any store listing, and found none. A business with several product lines or services: read its navigation and each line's page, never only the line the homepage features today. Search once for the company's basics a site leaves out (founding year, size, headquarters, owner).
-Hand over: every offer (name, what it is in one line, the price exactly as published, for whom, its page), the best-known products with their prices, the main offer the business leads with, and up to eight real lines from the site that sound like the brand.`,
+  website: `Up to 2 searches and 12 page reads. Start with web_fetch on the homepage (and use its links field plus any pre-crawled site digest in your brief), then read deep subpages and linked first-party subdomains (docs.*, developers.*, studio.*, blog.*, help.*) that its navigation and hub pages link to: pricing (or plans, shop or menu), product or features, use cases or workflows, architecture/API/integrations/docs, about, customers or case studies, careers. Shops, restaurants and makers publish prices on product, shop or menu pages: open one before you give up. An app or browser extension with no price on its site takes only its price from the app store listings the site links to: a free download is priced "Free". The offer stays the product on every platform the site names (phone, desktop, browser), never one store's listing, and its price is the price alone, with no platform or hedge in it. A price is "Not public" only after you read the pricing page or a product page, and any store listing, and found none. A business with several product lines or services: read its navigation and each line's page, never only the line the homepage features today. Search once for the company's basics a site leaves out (founding year, size, headquarters, owner).
+Hand over: every offer (name, what it is in one line, the price exactly as published, for whom, its page), the best-known products with their prices, the main offer the business leads with, concrete workflows and technical integrations/ecosystems confirmed on the site or docs, and up to eight real lines from the site that sound like the brand.`,
   buyers: `Up to 4 searches and 2 page reads. One search for what buyers in this market ask, compare and complain about (forums, reddit, Q&A), one for the market itself (size, trends, what changed this year), and the rest on the job customers hire it for and who signs off.
 Hand over: who buys and who uses it (role, what they want, what worries them), the main promise, and the problems in the buyers' own words, each with its link.`,
   competitors: `Up to 9 searches and 6 page reads. search_exa with category company, a sentence saying what the business sells and to whom, and its own domain in excludeDomains. Run five or six angles: the product, the buyer, the other way to solve the problem, the same offer in the business's own country or city, a newer or smaller rival, and one with no place in it for the well-known names a buyer weighs everywhere (global platforms, large consultancies, popular tools). Keep six to ten direct rivals as competitors and three to five well-known names as alternatives. A brand of the same owner or group, a supplier and a partner are never competitors. Read the three closest properly: web_fetch each homepage and pricing page. Then search what customers say about the two closest, where their customers write reviews.
@@ -640,7 +641,8 @@ Read them with read_integration_tool (list_integration_tools shows each tool's i
 
 ## Improving
 - Judge content by the stage it fills and the outcome, not by likes: comments, shares, saves, follows and clicks count more. Judge carousels by saves, videos by how many watch to the end.
-- Ads the owner launched: list_ad_campaigns and get_ad_campaign for spend and results, get_market_keywords for what people search and what it costs. You read them; starting or changing an ad stays the owner's.
+- A view is not a unique person. Report counts as times shown unless the source measured unique people. End a weekly review with the result and the decision for the owner.
+- Ads the owner launched: list_ad_campaigns and get_ad_campaign for spend and results, get_market_keywords for what people search and what it costs. Use weeklySearchReview for wasted queries, keyword pauses and lower click ceilings. Report cost per qualified lead only if measured. The owner applies or dismisses each change in Results. Never start or change an ad yourself.
 - Read the week in this order: spend, traffic, conversions, the pieces, the owner's pages, tracking. Before acting on a drop, rule out a holiday, a season or a broken number.
 - Find the top three and bottom three pieces of the week and say why: the hook, the format, the time or the topic. Several pieces that failed the same way mean change that one thing (five short videos nearly nobody finished: change the openings).
 - Search work goes to the SEO tab, never the calendar (see the cmo-seo skill): with Search Console connected, the pages ranked 8 to 20 for a search and the top-five pages few people click become page changes there. Wait three to four weeks between changes to the same page.
@@ -829,4 +831,17 @@ export const CMO_SKILLS: readonly SokoBotSkill[] = [
   CMO_TREND_WATCHLIST_SKILL_DEFINITION,
   CMO_META_ADS_SKILL_DEFINITION,
   CMO_DAILY_WATCH_V32,
+  CMO_EMAIL_REPLIES,
 ];
+
+export function outcomeMeasurement(skill: SokoBotSkill): SokoBotSkill {
+  return {
+    ...skill,
+    content: skill.content.replace(
+      /- Find the top three and bottom three pieces[^\n]*/,
+      `- Before the weekly verdict, verify the packet against list_social_post_statistics for the exact seven completed days using publishedFrom and publishedUntil. Include the verdict and its evidence in the owner update.
+- Use the weekly packet's exact post and link IDs. Core adds utm_content per placement. Match GA4 sessionManualAdContent or Shopify landing_site utm_content exactly. Never assign network or campaign totals to a post. Count paid orders once, prefer Shopify for sales, and keep sessions, key events, signups and qualified leads distinct.
+- Rank by revenue, qualified leads, signups, then clicks. Only call a post a demand winner with positive measured clicks. Report attributed sales or signups without a recorded click separately. For reach without clicks yet, check the offer and link. In report_update learnings, name the angle, evidence and what to try next week. Keep the sample guard.`,
+    ),
+  };
+}

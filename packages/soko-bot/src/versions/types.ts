@@ -211,6 +211,7 @@ export interface SokoBotVersion {
    * playbook.
    */
   weeklyMetricsAdaptation?: true;
+  outcomeMeasurement?: true;
   /**
    * CMO only: enables CMO Trend Radar breakout pattern adaptation and exposes
    * the `trend-adaptation` playbook.

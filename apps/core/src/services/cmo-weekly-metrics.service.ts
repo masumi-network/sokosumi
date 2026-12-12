@@ -4,7 +4,6 @@ import type {
   CmoWeeklyExperiment,
   MarketingStrategyPlan,
 } from "@sokosumi/soko-bot";
-import { z } from "zod";
 import prisma from "@/lib/db/prisma";
 import { socialPostStatisticsSchema } from "@/schemas/social-post-statistics.schema";
 import {
@@ -12,6 +11,12 @@ import {
   listCmoReports,
 } from "@/services/cmo-reports.service";
 import { parseSocialPostPlanning } from "@/services/marketing-strategy.service";
+import {
+  compareDemand,
+  hasConversion,
+  loadPostOutcomes,
+  type PostOutcomes,
+} from "./cmo-outcomes";
 
 const DAY_MS = 86_400_000;
 
@@ -54,7 +59,7 @@ export type WeeklyDiagnosticSignalCode =
   | "high_er_zero_clicks"
   | "publishing_failures";
 
-export interface WeeklyMetricPostInput {
+export interface WeeklyMetricPostInput extends PostOutcomes {
   id: string;
   provider: string;
   status: string;
@@ -132,11 +137,11 @@ export interface WeeklyDiagnosticSignal {
   action: string;
 }
 
-export interface WeeklyPostHighlight {
+export interface WeeklyPostHighlight extends PostOutcomes {
   postId: string;
   provider: string;
   hook: string;
-  impressions: number;
+  impressions: number | null;
   engagements: number | null;
   engagementRate: number | null;
   clicks: number | null;
@@ -158,6 +163,8 @@ export interface WeeklyPerformanceRollup {
   channels: WeeklyChannelRollup[];
   signals: WeeklyDiagnosticSignal[];
   topWinners: WeeklyPostHighlight[];
+  reachStandouts: WeeklyPostHighlight[];
+  conversionsWithoutClicks: WeeklyPostHighlight[];
   bottomUnderperformers: WeeklyPostHighlight[];
   priorExperiment: PriorWeeklyExperiment | null;
 }
@@ -187,16 +194,6 @@ interface MeasuredPost {
   clicks: number | null;
   missingStats: boolean;
 }
-
-const optionalClicksSchema = z
-  .object({
-    metrics: z
-      .object({
-        clicks: z.number().int().min(0).nullable().optional(),
-      })
-      .optional(),
-  })
-  .passthrough();
 
 /** Exact statistical median of finite numeric values; null when empty. */
 export function median(values: readonly number[]): number | null {
@@ -303,17 +300,15 @@ function parsePostMetrics(raw: unknown): {
     };
   }
   const { metrics, error } = parsed.data;
-  const clicksParsed = optionalClicksSchema.safeParse(raw);
-  const clicks = clicksParsed.success
-    ? (clicksParsed.data.metrics?.clicks ?? null)
-    : null;
+  const clicks = metrics.clicks ?? null;
   const hasAnyMetric =
     metrics.impressions !== null ||
     metrics.views !== null ||
     metrics.likes !== null ||
     metrics.comments !== null ||
     metrics.shares !== null ||
-    metrics.saves !== null;
+    metrics.saves !== null ||
+    clicks !== null;
   return {
     hasStats: error === null && hasAnyMetric,
     statsError: error,
@@ -347,7 +342,8 @@ function measurePost(
   const comments = sanitizeMetric(post.comments);
   const shares = sanitizeMetric(post.shares);
   const saves = sanitizeMetric(post.saves);
-  const clicks = sanitizeMetric(post.clicks);
+  const clicks =
+    post.hasStats && !post.statsError ? sanitizeMetric(post.clicks) : null;
   // Video platforms often record impressions: 0 alongside positive views; treat
   // positive views as reach whenever impressions is null or 0.
   const reach =
@@ -368,7 +364,10 @@ function measurePost(
   const missingStats =
     !post.hasStats ||
     post.statsError !== null ||
-    (reach === null && engagements === null);
+    (reach === null &&
+      engagements === null &&
+      clicks === null &&
+      !hasConversion(post));
   return {
     post,
     inWeek,
@@ -444,9 +443,18 @@ function buildSegmentRollups(
 function toHighlight(item: MeasuredPost): WeeklyPostHighlight {
   return {
     postId: item.post.id,
+    trackedLinks: item.post.trackedLinks,
+    signups: item.post.signups,
+    leads: item.post.leads,
+    qualifiedLeads: item.post.qualifiedLeads,
+    orders: item.post.orders,
+    revenue: item.post.revenue,
+    currency: item.post.currency,
+    sessions: item.post.sessions,
+    keyEvents: item.post.keyEvents,
     provider: item.post.provider,
     hook: extractFirstLineHook(item.post.text),
-    impressions: item.reach ?? 0,
+    impressions: item.reach,
     engagements: item.engagements,
     engagementRate: item.engagementRate,
     clicks: item.clicks,
@@ -776,7 +784,7 @@ export function computeWeeklyPerformanceRollup(
                 ),
                 erRatio: roundTo(ratio, 2),
               },
-              action: `Scale ${dimension} "${segment.key}" share by +15% to +20% next week.`,
+              action: `Strong engagement on ${dimension} "${segment.key}". Only repeat angles with measured demand. Otherwise test a clearer offer.`,
             });
           } else if (ratio < UNDERPERFORMING_SEGMENT_RATIO) {
             signals.push({
@@ -810,7 +818,8 @@ export function computeWeeklyPerformanceRollup(
       const highErZeroClicks = clickTracked.filter(
         (item) =>
           (item.engagementRate ?? 0) >= baselineMedianEngagementRate &&
-          item.clicks === 0,
+          item.clicks === 0 &&
+          !hasConversion(item.post),
       );
       if (
         highErZeroClicks.length >= MIN_ZERO_CLICK_POSTS &&
@@ -842,13 +851,37 @@ export function computeWeeklyPerformanceRollup(
   }
 
   const measuredWeekPosts = allWeekPublished.filter(
-    (item) => item.reach !== null && item.reach > 0,
+    (item) =>
+      item.post.hasStats &&
+      !item.post.statsError &&
+      ((item.reach ?? 0) > 0 || (item.engagements ?? 0) > 0) &&
+      !item.clicks &&
+      !hasConversion(item.post),
   );
-  const topCandidates = [...measuredWeekPosts].sort(compareHighlightsDesc);
-  const topWinners = topCandidates.slice(0, 3).map(toHighlight);
-  const topWinnerIds = new Set(topWinners.map((item) => item.postId));
+  const demand = allWeekPublished
+    .filter((item) => item.clicks || hasConversion(item.post))
+    .sort(
+      (a, b) =>
+        compareDemand(
+          { ...a.post, clicks: a.clicks },
+          { ...b.post, clicks: b.clicks },
+        ) || compareHighlightsDesc(a, b),
+    );
+  const topWinners = demand
+    .filter((item) => item.clicks)
+    .slice(0, 3)
+    .map(toHighlight);
+  const conversionsWithoutClicks = demand
+    .filter((item) => !item.clicks)
+    .slice(0, 3)
+    .map(toHighlight);
+  const reachStandouts = [...measuredWeekPosts]
+    .sort(compareHighlightsDesc)
+    .slice(0, 3)
+    .map(toHighlight);
+  const reachStandoutIds = new Set(reachStandouts.map((item) => item.postId));
   const bottomUnderperformers = [...measuredWeekPosts]
-    .filter((item) => !topWinnerIds.has(item.post.id))
+    .filter((item) => !reachStandoutIds.has(item.post.id))
     .sort(compareHighlightsAsc)
     .slice(0, 3)
     .map(toHighlight);
@@ -894,6 +927,8 @@ export function computeWeeklyPerformanceRollup(
     channels,
     signals: cappedSignals,
     topWinners,
+    reachStandouts,
+    conversionsWithoutClicks,
     bottomUnderperformers,
     priorExperiment: input.priorExperiment ?? null,
   };
@@ -1038,6 +1073,17 @@ export function formatWeeklyPerformancePacket(
           "- none recorded yet (set experiment.priorOutcome to none when logging your next experiment).",
         ]),
     "",
+    "Verify the seven days above with list_social_post_statistics before reporting. Give the owner the verdict and the evidence behind it.",
+    "### Demand winners (positive clicks only)",
+    ...(rollup.topWinners.length
+      ? rollup.topWinners.map(formatHighlightLine)
+      : ["- none"]),
+    "### Attributed conversions without a recorded click",
+    ...rollup.conversionsWithoutClicks.map(formatHighlightLine),
+    "### Reach / conversation standouts",
+    ...rollup.reachStandouts.map(formatHighlightLine),
+    "Record the angle and measured outcome in report_update learnings for next week. Follow the sample guard. Prioritize revenue, qualified leads, signups, then clicks. For reach without clicks yet, improve the offer and its link before repeating a format. Unknown clicks are not zero. Sessions and generic key events do not prove a signup.",
+    "",
     "### Channel medians (median-based, outlier-resilient)",
     ...(rollup.channels.length > 0
       ? rollup.channels.flatMap((channel) => {
@@ -1110,11 +1156,6 @@ export function formatWeeklyPerformancePacket(
         })
       : ["- none"]),
     "",
-    "### Top 3 winners (last 7 days)",
-    ...(rollup.topWinners.length > 0
-      ? rollup.topWinners.map(formatHighlightLine)
-      : ["- none"]),
-    "",
     "### Bottom 3 underperformers (last 7 days)",
     ...(rollup.bottomUnderperformers.length > 0
       ? rollup.bottomUnderperformers.map(formatHighlightLine)
@@ -1128,9 +1169,25 @@ function formatHighlightLine(item: WeeklyPostHighlight): string {
     .filter((tag): tag is string => Boolean(tag))
     .map(clipSegmentKey)
     .join("/");
-  const clicksPart = item.clicks !== null ? `, clicks=${item.clicks}` : "";
+  const clicksPart =
+    `, clicks=${item.clicks ?? "unknown"}${item.clicks === 0 && !hasConversion(item) ? " (reach without clicks yet)" : ""}` +
+    (
+      [
+        "sessions",
+        "keyEvents",
+        "leads",
+        "qualifiedLeads",
+        "signups",
+        "orders",
+        "revenue",
+        "currency",
+      ] as const
+    )
+      .map((key) => (item[key] === undefined ? "" : `, ${key}=${item[key]}`))
+      .join("") +
+    (item.trackedLinks?.map((link) => ` ${link.utmContent}`).join("") ?? "");
   const tagPart = tags ? ` [${tags}]` : "";
-  return `- ${item.postId} (${item.provider}${tagPart}): views=${item.impressions}, reactions=${formatNumber(item.engagements)}, ER=${formatPercent(item.engagementRate)}${clicksPart} | "${item.hook}"`;
+  return `- ${item.postId} (${item.provider}${tagPart}): views=${formatNumber(item.impressions)}, reactions=${formatNumber(item.engagements)}, ER=${formatPercent(item.engagementRate)}${clicksPart} | "${item.hook}"`;
 }
 
 /** Formats the recent weekly experiment ledger for `cmo-monthly-strategy`. */
@@ -1175,6 +1232,10 @@ const WEEKLY_METRIC_POST_SELECT = {
   scheduledAt: true,
   text: true,
   statistics: true,
+  firstComment: true,
+  createdAt: true,
+  project: { select: { websiteUrl: true } },
+  threadParts: { orderBy: { position: "asc" }, select: { text: true } },
   planning: true,
 } as const;
 
@@ -1287,6 +1348,12 @@ export async function buildWeeklyPerformancePacket(
     }
   }
 
+  const outcomes = await loadPostOutcomes(
+    input.sokoBotId,
+    weekPublishedRows,
+    weekStart,
+    new Date(weekEnd.getTime() - 1),
+  );
   const posts: WeeklyMetricPostInput[] = rawPosts.map((post) => {
     const stats = parsePostMetrics(post.statistics);
     const planning = parseSocialPostPlanning(post.planning);
@@ -1295,6 +1362,7 @@ export async function buildWeeklyPerformancePacket(
       (planning?.id ? calendarByEntryId.get(planning.id) : undefined) ??
       calendarByEntryId.get(post.id);
     return {
+      ...outcomes.get(post.id),
       id: post.id,
       provider: post.provider,
       status: post.status,

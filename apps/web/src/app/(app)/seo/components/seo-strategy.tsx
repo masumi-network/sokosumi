@@ -13,8 +13,9 @@ import {
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoActionCardHead } from "./seo-card-head";
+import { SeoDate } from "./seo-date";
 import type { SeoReviewTarget } from "./seo-review-dismissals";
-import { SeoDate, SeoFoldSummary, SeoPageLink, SeoSource } from "./seo-shared";
+import { SeoFoldSummary, SeoPageLink, SeoSource } from "./seo-shared";
 import { SeoStrategyForumQuestions } from "./seo-strategy-forum-questions";
 import {
   SEO_STRATEGY_PLACE_FORMS,

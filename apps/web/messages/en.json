@@ -99,7 +99,6 @@
       },
       "Rating": {
         "title": "Ratings",
-        "noRatings": "No ratings yet",
         "averageRating": "{average} out of 5 stars",
         "totalRatings": "{count} ratings",
         "submitRating": "Rate this agent",
@@ -107,21 +106,17 @@
         "updateRating": "Update rating",
         "commentLabel": "Comment (optional)",
         "commentPlaceholder": "Share your experience...",
-        "commentTooLong": "Comment must be 1000 characters or less",
         "submitButton": "Submit rating",
         "submitting": "Submitting...",
         "successMessage": "Thank you for your feedback!",
         "errorMessage": "Failed to submit rating",
         "selectRating": "Please select a rating",
-        "eligibilityMessage": "Complete a job to rate this agent",
         "star": "{count} star",
         "percentage": "{percentage}%"
       },
       "Reviews": {
         "customerReviews": "Customer reviews",
-        "noReviewsYet": "No reviews yet",
         "beFirstToReview": "Be the first to write a review!",
-        "signInToReview": "Log in to write a review",
         "signIn": "Log in",
         "readMore": "Read more",
         "showLess": "Show less",
@@ -167,8 +162,6 @@
       "acceptableUse": "Acceptable Use",
       "settings": "Settings",
       "logout": "Log out",
-      "lowCreditsLabel": "Low credits {credits, number}",
-      "creditsSummary": "Credits summary:",
       "monthlyUsageLimit": "Monthly usage limit",
       "additionalCreditsHero": "{credits, number}",
       "additionalCreditsLabel": "Additional credits",
@@ -186,7 +179,6 @@
       "personalAccount": "Personal account",
       "createWorkspace": "Create workspace",
       "organizationsHeading": "Organizations",
-      "createOrJoinOrganization": "Create or join organization",
       "userAvatarAlt": "User avatar",
       "inviteMembers": "Invite members",
       "organizationSettings": "Settings",
@@ -414,7 +406,6 @@
             "privateAccessTitle": "Private access",
             "privateAccessDescription": "Only you can view",
             "allowSearchIndexing": "Allow this result to be indexed by Search Engines",
-            "getLink": "Get the link",
             "copyLink": "Copy link",
             "close": "Close",
             "Success": {
@@ -430,7 +421,6 @@
               "unauthenticated": "You must be logged in.",
               "unauthenticatedAction": "Log in",
               "jobNotFound": "Job not found",
-              "jobShareNotFound": "Job Share not found",
               "unauthorized": "You are not the owner of this job."
             }
           }
@@ -444,6 +434,15 @@
         "Input": {
           "title": "Input",
           "failedToParseInput": "Failed to parse input",
+          "x402Endpoint": "Endpoint",
+          "x402Body": "Body",
+          "x402Paid": "Paid",
+          "x402PaidUsdcBase": "{amount} USDC on Base",
+          "x402PaidRaw": "{amount} ({asset})",
+          "x402Technical": "Technical details",
+          "x402PayTo": "Pay to",
+          "x402Asset": "Asset",
+          "x402Network": "Network",
           "none": "No input",
           "expand": "Expand",
           "collapse": "Show less",
@@ -453,6 +452,12 @@
         "Output": {
           "result": "Result",
           "failedToParseResult": "Failed to parse result",
+          "open": "Open",
+          "showAll": "Show all {count}",
+          "showLess": "Show less",
+          "rawResponse": "Raw response",
+          "listTruncated": "Showing the first {shown} of {total}. The raw response has all of them.",
+          "rawResponseSize": "{size} KB",
           "none": "No result available",
           "download": "Download",
           "copy": "Copy",
@@ -1822,28 +1827,17 @@
       "title": "Chat",
       "description": "Chat with your AI coworkers",
       "Chat": {
-        "newChat": "New chat",
-        "conversationSwitcher": "Conversations",
-        "noChats": "No chats yet",
-        "welcomeSendFailed": "Your message could not be sent. Please try again.",
         "emptyState": {
           "title": "Start a conversation",
-          "titleWithName": "Start a conversation with {name}",
           "description": "This chat is empty.{specialization} Send a message to get started!",
           "suggestionTitle": "Try asking:"
         },
-        "introducingCoworkers": "Introducing: agentic coworkers",
         "emptyTitle": "Start a conversation",
         "emptyDescription": "Ask me anything and I'll help you out. You can start a new chat or continue an existing one.",
-        "inputPlaceholder": "Type your message...",
-        "inputHint": "Press Enter to send, Shift+Enter for new line",
         "assistant": "Assistant",
         "filterAll": "All",
         "filterActive": "Active",
-        "filterAwaiting": "Awaiting",
         "statusActive": "Active",
-        "statusAwaiting": "Awaiting",
-        "statusResolved": "Resolved",
         "justNow": "Just now",
         "minutesAgo": "{count} mins ago",
         "hoursAgo": "{count} hours ago",
@@ -1857,8 +1851,7 @@
         "comingSoon": "Coming soon",
         "attachmentMenu": {
           "trigger": "Add",
-          "uploadFile": "Upload file",
-          "createImage": "Create image"
+          "uploadFile": "Upload file"
         },
         "createImageChip": {
           "label": "Create image",
@@ -1869,9 +1862,6 @@
           "clearSearch": "Clear search",
           "resultsCount": "{found} of {total}",
           "noResults": "No matching conversations",
-          "noConversations": "No conversations yet",
-          "untitledChat": "Untitled chat",
-          "deleteChatAriaLabel": "Delete chat",
           "deleteDialog": {
             "title": "Delete chat",
             "description": "Are you sure you want to delete this chat? This action cannot be undone.",
@@ -1907,8 +1897,6 @@
         "reasoning": {
           "processing": "Processing...",
           "thinking": "Thinking...",
-          "searchingFiles": "Searching files...",
-          "callingTools": "Calling tools...",
           "thoughtForDuration": "Thought for {duration}",
           "expandSteps": "Show thought"
         },
@@ -2174,7 +2162,6 @@
         "assignedToMe": "My tasks",
         "scopeWorkspace": "Workspace",
         "coworkerLabel": "Coworker",
-        "humanLabel": "Human",
         "statusLabel": "Status",
         "statusOptions": {
           "DRAFT": "Draft",
@@ -3944,24 +3931,12 @@
           "add": "Add job",
           "remove": "Remove job",
           "viewAll": "View all jobs",
-          "pickerTitle": "Add job",
-          "pickerDescription": "Choose an unassigned job to link to this project.",
-          "pickerSearchPlaceholder": "Search jobs...",
-          "pickerEmpty": "No unassigned jobs found.",
-          "pickerLoading": "Loading jobs...",
-          "pickerError": "Failed to load jobs.",
           "untitled": "Untitled job"
         },
         "tasks": {
           "title": "Tasks",
           "empty": "No tasks linked yet. Add one to keep it with this project.",
           "add": "Add task",
-          "pickerTitle": "Add task",
-          "pickerDescription": "Choose an unassigned task to link to this project.",
-          "pickerSearchPlaceholder": "Search tasks...",
-          "pickerEmpty": "No unassigned tasks found.",
-          "pickerLoading": "Loading tasks...",
-          "pickerError": "Failed to load tasks.",
           "viewAll": "View all"
         },
         "actions": {
@@ -6443,7 +6418,7 @@
     },
     "HistorySearchDialog": {
       "title": "Search",
-      "description": "Search for tasks, tags, people, projects, channels, schedules, coworkers, jobs, job results, images or files",
+      "description": "Search for tasks, tags, people, events, projects, channels, schedules, coworkers, jobs, job results, images or files",
       "searchPlaceholder": "Search...",
       "empty": "No results found",
       "loading": "Loading...",
@@ -6454,6 +6429,8 @@
       "tasksSeeAll": "Search tasks and results for “{query}”",
       "filesFilenameMatch": "Filename match",
       "peopleGroup": "People",
+      "eventsGroup": "Events",
+      "eventAllDay": "All day",
       "copyEmail": "Copy {email}",
       "emailCopied": "Email copied",
       "emailCopyFailed": "Failed to copy email",
@@ -9043,8 +9020,6 @@
       "billingPortalDescription": "Update billing address, tax ID, payment methods, invoice email, and subscriptions in Stripe.",
       "manageYourBilling": "Manage in Stripe",
       "purchasedSeatsLabel": "Purchased seats",
-      "assignedSeatsLabel": "Assigned",
-      "unusedSeatsLabel": "Unused seats",
       "orgAccessRestrictedTitle": "Billing access restricted",
       "orgAccessRestrictedDescription": "Only organization owners and admins can view billing details for this organization.",
       "orgAccessRestrictedHint": "Switch to a personal context or contact an organization owner/admin if you need access.",
@@ -9073,8 +9048,7 @@
       },
       "Error": {
         "title": "Something went wrong",
-        "message": "We encountered an issue loading billing details. Please try again later.",
-        "retryButton": "Try again"
+        "message": "We encountered an issue loading billing details. Please try again later."
       },
       "PurchaseSuccess": {
         "creditsTitle": "You're all set!",
@@ -9089,7 +9063,6 @@
       }
     },
     "Credits": {
-      "billingPortalCta": "Manage purchases",
       "topUpTitle": "Top up your credits",
       "topUpDescription": "Choose an amount or enter a custom value",
       "paidSubscriptionRequiredDescription": "A paid subscription is required to buy additional credits.",
@@ -9110,13 +9083,9 @@
       "purchaseForOrganization": "{organization} (Organization)",
       "couponLabel": "Coupon code",
       "couponPlaceholder": "Enter coupon",
-      "creditsCleared": "Credits cleared for coupon entry",
-      "couponCleared": "Coupon cleared for credit entry",
-      "couponOrCreditsError": "Please enter either credits or a coupon code",
       "Error": {
         "title": "Something went wrong",
-        "message": "We encountered an issue processing your request. Please try again later.",
-        "retryButton": "Try again"
+        "message": "We encountered an issue processing your request. Please try again later."
       },
       "Cancel": {
         "title": "Payment cancelled",
@@ -9993,13 +9962,9 @@
           }
         },
         "Subscription": {
-          "currentPlanLabel": "Current plan",
-          "currentSeatsLabel": "Current seats",
-          "membersLabel": "Active members",
           "seatsInputLabel": "Purchased seats",
           "seatsInputHint": "Choose how many seats to buy with a paid plan. Organization has {members, plural, =1 {# member} other {# members}}. Members without a paid seat receive free monthly credits.",
           "includedCreditsPerSeat": "{credits, plural, =0 {No credits per seat} =1 {# credit per seat} other {# credits per seat}}",
-          "noActivePlan": "No active plan",
           "seatsUpdatedSuccess": "Seats updated.",
           "seatsScheduledSuccess": "Seat removal scheduled for your next renewal.",
           "currentPlanCta": "Current plan",
@@ -10339,8 +10304,6 @@
       "generateButton": "Generate",
       "regenerateButton": "Regenerate",
       "downloadButton": "Download",
-      "previewButton": "Preview",
-      "removeButton": "Remove",
       "autoLabel": "Auto",
       "autoDescription": "Generate from the website URL. Turn off to upload manually.",
       "actionsMenuLabel": "Open DESIGN.md actions",
@@ -11230,7 +11193,6 @@
         "loading": "Loading channels…",
         "empty": "No channels to join.",
         "join": "Join",
-        "joinAria": "Join {name}",
         "joinSuccess": "You joined {name}.",
         "joinError": "Could not join channel.",
         "loadError": "Could not load channels.",
@@ -11737,7 +11699,6 @@
       "downloadAction": "Download",
       "renameAction": "Rename",
       "deleteAction": "Delete",
-      "saveAction": "Save",
       "cancelAction": "Cancel",
       "deleteDialogTitle": "Delete file",
       "deleteDialogDescription": "Are you sure you want to delete {fileName}? This action cannot be undone.",
@@ -11746,10 +11707,8 @@
       "loadFilesError": "Failed to load files",
       "uploadError": "Failed to upload file",
       "renameError": "Failed to rename file",
-      "renameFileToFolderConflictError": "A folder with this name already exists",
       "renameFolderAction": "Rename “{name}”",
       "renameFolderButton": "Rename folder",
-      "renameFolderToFileConflictError": "A file with this name already exists",
       "renameConflictError": "A file or folder with this name already exists",
       "deleteError": "Failed to delete file",
       "organizationDriveFallback": "Organization",
@@ -12546,10 +12505,7 @@
         "composer": {
           "label": "Message",
           "placeholder": "Message {bot}…",
-          "workingPlaceholder": "Your Soko Bot is working…",
-          "pausedPlaceholder": "Your Soko Bot is paused by an operator.",
           "hint": "Enter to send, Shift+Enter for a new line",
-          "workingHint": "Wait for this turn or stop it before sending more",
           "send": "Send",
           "stop": "Stop",
           "hints": {
@@ -12561,7 +12517,6 @@
         },
         "welcome": {
           "title": "Ready when you are",
-          "titleNamed": "Ready when you are, {name}",
           "hint": "{bot} manages work for you: it answers directly when it can, delegates Tasks to Coworkers, and hires Agents for Jobs. It asks before anything that costs credits.",
           "suggestions": {
             "0": "What's the status of my open Tasks?",
@@ -12814,8 +12769,6 @@
       "Skills": {
         "builtIn": "Included",
         "addTitle": "Add a skill from skills.sh",
-        "installedTitle": "Installed from skills.sh",
-        "installedEmpty": "No installed skills yet.",
         "sourcePlaceholder": "owner/repo/skill or skills.sh link",
         "sourceLabel": "Skill source",
         "install": "Install",
@@ -15573,6 +15526,7 @@
           "difficultyUnknown": "Difficulty has not been measured.",
           "competition": "Competition is too high for a recommendation.",
           "gainUnknown": "There is no click estimate for position 3.",
+          "rankUnknown": "The current position is not known, so the gain at position 3 is not known.",
           "noGain": "Reaching position 3 would add no estimated clicks.",
           "smallGain": "Position 3 would add fewer than {min, number} clicks/month.",
           "gainCondition": "Estimated gains assume the page reaches the position shown.",
@@ -17132,7 +17086,11 @@
         },
         "lastCrawl": "Last crawl:",
         "otherCanonical": "Google chose another canonical page:",
-        "unanswered": "{count, plural, one {No index status yet for # page in view.} other {No index status yet for # pages in view.}}"
+        "unanswered": "{count, plural, one {No index status yet for # page in view.} other {No index status yet for # pages in view.}}",
+        "siteAction": {
+          "urls": "{count, plural, one {# URL} other {# URLs}}",
+          "reason": "Google: {reason}"
+        }
       },
       "setup": {
         "pausedStart": "Start audit",

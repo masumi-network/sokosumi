@@ -1,6 +1,6 @@
 # Zero-website onboarding and operation via MCP (`mcp.cmo.xyz`)
 
-An owner who works through an AI agent (Claude, OpenClaw, Codex, Cursor, or another MCP host) hires and runs Cuso directly through `https://mcp.cmo.xyz` (Core `/mcp/cmo`) without visiting `app.cmo.xyz`.
+An owner who works through an AI agent (Claude, OpenClaw, Codex, Cursor, or another MCP host) hires and runs Cuso directly through `https://mcp.cmo.xyz` (Core `/mcp/cmo`) without visiting `app.cmo.xyz`. Existing web owners can also connect their own agent anytime via OAuth 2.1 from the **"Connect your own agent"** CTA at the bottom of the sidebar (which opens a setup modal with client snippets and a brand-tailored starter prompt) or under **"Connect your agent"** in Settings.
 
 ## Expected flow
 

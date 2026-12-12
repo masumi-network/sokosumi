@@ -73,7 +73,12 @@ import {
   seoCostPlusPriceSchema,
   seoFullAuditLimitsSchema,
 } from "./seo-audit-price.schema";
+import { seoWorkspaceDerived } from "./seo-derived.schema";
 import { seoEditorialKeywordSchema } from "./seo-editorial-keyword.schema";
+import {
+  seoContentPlanSchema,
+  seoIdeaRecommendationSchema,
+} from "./seo-idea-decision.schema";
 import { seoLandingEngagementChange } from "./seo-landing-engagement.schema";
 import {
   hasValidSeoLightAuditScope,
@@ -96,6 +101,7 @@ import {
   seoUrlSchema,
 } from "./seo-page.schema";
 import { workspaceSiteEvidenceFields } from "./seo-site-evidence.schema";
+import { workspaceSiteSearchConsoleFields } from "./seo-site-search-console.schema";
 import { workspaceSiteSpeedFields } from "./seo-site-speed.schema";
 
 export {
@@ -433,6 +439,10 @@ export const seoKeywordSchema = z
     volume: z.number().nullable(),
     editorial: seoEditorialKeywordSchema.optional(),
     ideaRank: seoIdeaRankSchema,
+    /** The SEO bot's decision on an idea (gap or opportunity row); absent on other rows and in a Report from before. */
+    recommendation: seoIdeaRecommendationSchema.optional(),
+    /** Set by the SEO bot on the opportunity row that leads a content plan; absent otherwise. */
+    contentPlan: seoContentPlanSchema.optional(),
     /** DataForSEO keyword difficulty, 0 to 100: how hard a top 10 place is, from the link profiles of the top 10. */
     difficulty: z.number().nullable(),
     /**
@@ -520,6 +530,7 @@ export const seoMetricSchema = z
     previous: seoPreviousPeriodSchema.optional(),
     /** The Search Console search type. Absent for Google Analytics. */
     searchType: seoSearchTypeSchema.optional(),
+    ...seoWorkspaceDerived.metric,
   })
   .openapi("ProjectSeoMetric");
 export const SEO_KEYWORD_SERIES_ROW_LIMIT = 10_000;
@@ -587,7 +598,7 @@ export const seoIndexStatusSchema = z
   .object({
     /** The newest verdict per selected page, each with the time its sync ran. */
     pages: z
-      .array(seoIndexedPageSchema.extend({ checkedAt: dateTimeSchema }))
+      .array(seoIndexedPageSchema.extend(seoWorkspaceDerived.indexStatusPage))
       .max(SEO_MAX_PAGES),
   })
   .openapi("ProjectSeoIndexStatus");
@@ -618,6 +629,19 @@ export const seoIndexAssessmentSchema = z
         expectedEffect: z.string().min(1).max(600),
       })
       .optional(),
+    /** The Google read the SEO bot judged, as fields. Older assessments have none: Web then reads the evidence lines. */
+    inspection: seoIndexedPageSchema
+      .omit({ pageUrl: true })
+      .extend({
+        indexingState: z.string().max(100).nullable(),
+        pageFetchState: z.string().max(100).nullable(),
+      })
+      .strict()
+      .optional(),
+    /** The SEO bot's call that Google's verdict needs no fix. Older assessments have none. */
+    fine: z.boolean().optional(),
+    /** The evidence lines the SEO bot says are worth showing. Older assessments have none. */
+    details: z.array(z.string().max(2000)).max(20).optional(),
   })
   .strict()
   .refine((value) => value.report === (value.status === "issue"))
@@ -717,6 +741,7 @@ export const projectSeoWorkspaceSchema = z
     /** The newest site audit's strategy results in the period: verdict, keyword groups, actions off the site. */
     strategy: z.union([seoStrategySchema, z.null()]).optional(),
     ...workspaceSiteSpeedFields,
+    ...workspaceSiteSearchConsoleFields,
     landingEngagementChange: seoLandingEngagementChange.optional(),
     articleDates: z.array(seoArticleDates).optional(),
     topicLaunches: z.array(seoTopicLaunch).optional(),

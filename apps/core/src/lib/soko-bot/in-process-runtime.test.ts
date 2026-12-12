@@ -169,6 +169,16 @@ function recordedEvents(): { type: string; data: Record<string, unknown> }[] {
   return createEventMock.mock.calls.map((call) => call[0].data);
 }
 
+function expectWebTaintBeforeModel(): void {
+  const taintIndex = recordedEvents().findIndex(
+    (event) => event.type === "sandbox.untrusted_input",
+  );
+  expect(taintIndex).toBeGreaterThanOrEqual(0);
+  expect(createEventMock.mock.invocationCallOrder[taintIndex]).toBeLessThan(
+    streamModelCallMock.mock.invocationCallOrder[0]!,
+  );
+}
+
 beforeEach(() => {
   evalLaneFindUniqueMock.mockResolvedValue(null);
   sokoBotTurnFindUniqueMock.mockResolvedValue({ source: "CHAT" });
@@ -204,6 +214,7 @@ describe("InProcessSokoBotRuntime", () => {
         usage: {
           inputTokens: 20,
           outputTokens: 5,
+          outputTokenDetails: { reasoningTokens: 3 },
           inputTokenDetails: { cacheReadTokens: 7, cacheWriteTokens: 0 },
         },
         providerMetadata: { gateway: { cost: "0.0136" } },
@@ -351,9 +362,54 @@ describe("InProcessSokoBotRuntime", () => {
     }
   });
 
+  it.each([
+    ["cmo-brand-refresh", true],
+    ["cmo-daily-run", false],
+  ] as const)(
+    "applies pre-turn web taint for the %s schedule when needed",
+    async (presetSystemKey, tainted) => {
+      authorizeMock.mockResolvedValue({
+        scope: { network: "mainnet" },
+        turn: {
+          id: TURN_ID,
+          sokoBotId: "bot_1",
+          chainDepth: 0,
+          versionId: "cmo-v32",
+          source: "SCHEDULE",
+          clientTurnId:
+            "schedule:01960001-0001-7001-8001-000000000045:2026-12-15T08:00:00.000Z",
+          presetSystemKey,
+        },
+        grant: { capabilities: ["web_fetch"] },
+      });
+      await new InProcessSokoBotRuntime().createSession({
+        sessionId: null,
+        turnId: TURN_ID,
+        message: "Run the scheduled review",
+        userId: "user_1",
+        sokoBotId: "bot_1",
+        workspaceId: "workspace_1",
+      });
+      await Promise.all(pendingTurns);
+
+      expect(streamModelCallMock).toHaveBeenCalled();
+      if (tainted) {
+        expectWebTaintBeforeModel();
+      } else {
+        expect(recordedEvents().map((event) => event.type)).not.toContain(
+          "sandbox.untrusted_input",
+        );
+      }
+    },
+  );
+
   it("runs a Cuso first read's parts side by side, then the turn with their hand-overs", async () => {
     authorizeMock.mockResolvedValue({
-      turn: { id: TURN_ID, versionId: "cmo-v2" },
+      turn: {
+        id: TURN_ID,
+        versionId: "cmo-v2",
+        clientTurnId: "cmo:onboarding:bot_1",
+      },
       grant: { capabilities: ["create_task"] },
     });
     cmoTurnPartsMock.mockResolvedValue([
@@ -398,12 +454,13 @@ describe("InProcessSokoBotRuntime", () => {
     });
     await Promise.all(pendingTurns);
 
+    expectWebTaintBeforeModel();
     expect(cmoTurnPartsMock).toHaveBeenCalledWith(TURN_ID);
     const calls = streamModelCallMock.mock.calls.map((call) => call[0]);
     expect(calls).toHaveLength(3);
     expect(most).toBe(2);
     // Parts get a short step cap; the turn keeps its own.
-    expect(calls[0].stopWhen[0]).toBe(12);
+    expect(calls[0].stopWhen[0]).toBe(16);
     // A part never gets the turn's outward tools.
     expect(Object.keys(calls[0].tools)).toEqual([]);
     expect(Object.keys(calls[2].tools)).toEqual(["create_task"]);
@@ -655,6 +712,7 @@ describe("InProcessSokoBotRuntime", () => {
     expect(completed?.data.usage).toEqual({
       inputTokens: 20,
       outputTokens: 5,
+      reasoningTokens: 3,
       cacheReadTokens: 7,
       cacheWriteTokens: 0,
       costUsd: 0.0136,
@@ -1273,6 +1331,7 @@ describe("InProcessSokoBotRuntime", () => {
       async ({ inputTokens, exhausted }) => {
         authorizeMock.mockResolvedValueOnce({
           askedByKind: "OWNER",
+          reasoningEffort: "high",
           scope: { network: "mainnet" },
           turn: { id: TURN_ID, versionId: "cmo-v24", sokoBotId: "bot_1" },
           grant: { capabilities: ["save_strategy"] },
@@ -1321,6 +1380,13 @@ describe("InProcessSokoBotRuntime", () => {
         );
         expect(calls).toHaveLength(2);
         const [short, next] = calls;
+        expect(short.maxOutputTokens).toBe(32000);
+        expect(short.providerOptions.openai.reasoningSummary).toBe("auto");
+        for (const call of calls)
+          expect(call.providerOptions.openai).toMatchObject({
+            reasoningEffort: "high",
+            promptCacheOptions: { ttl: "12h" },
+          });
         expect(short.tools.save_strategy.inputSchema).not.toBe(
           next.tools.save_strategy.inputSchema,
         );

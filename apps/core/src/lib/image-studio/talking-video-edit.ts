@@ -12,8 +12,10 @@ import {
 
 import { CAPTION_FONT_FAMILY, captionFontsDir, runFfmpeg } from "@/lib/ffmpeg";
 
+import { relativeLuminance } from "./palette";
 import { renderVideoCards, type VideoCardBrand } from "./video-cards";
 import { VIDEO_LAYOUTS, type VideoLayout } from "./video-layout";
+import { verifyVideoMaster } from "./video-review";
 
 /**
  * The edit every talking video gets after its presenter clip comes back:
@@ -115,7 +117,7 @@ const TAIL_SECONDS = 0.1;
 const FINAL_TAIL_SECONDS = 0.25;
 const SENTENCE_ZOOMS = [1, 1.2] as const;
 const WORDS_PER_CAPTION = 2;
-const HOOK_SECONDS = 3;
+const HOOK_SECONDS = 2;
 /** How long the presenter is seen before the B-roll, and the clip's bounds. */
 const BROLL_LEAD_SECONDS = 1;
 const BROLL_MIN_SECONDS = 0.8;
@@ -127,7 +129,7 @@ const LOUDNESS_LUFS = -14;
 export const END_CARD_SECONDS = 1.7;
 export const TALKING_VIDEO_HOOK_MAX_LENGTH = 48;
 
-const SENTENCE_END = /[.!?]["')\]]*$/;
+const SENTENCE_END = /[.!?。！？]["')\]]*$/;
 
 /**
  * Cuts the B-roll into the hook: the presenter opens to camera for a second,
@@ -178,7 +180,7 @@ export function hookTakesBroll(
 }
 
 /** Plans the cuts and captions for a clip from its spoken words. */
-export function planTalkingVideoEdit(
+function planSpeech(
   spoken: readonly SpokenWord[],
   clipSeconds: number,
   options: { siteShots?: boolean; endCard?: boolean; broll?: boolean } = {},
@@ -186,7 +188,18 @@ export function planTalkingVideoEdit(
   const words = spoken.filter(
     (word) => word.text.trim() && word.end > word.start,
   );
-  if (words.length === 0) return null;
+  if (
+    !words.length ||
+    !Number.isFinite(clipSeconds) ||
+    words.some(
+      (word, index) =>
+        word.start < 0 ||
+        word.start >= clipSeconds ||
+        !Number.isFinite(word.end) ||
+        (index > 0 && word.start <= words[index - 1]!.start),
+    )
+  )
+    return null;
   const sentences =
     words.filter((word) => SENTENCE_END.test(word.text.trim())).length +
     (SENTENCE_END.test(words.at(-1)!.text.trim()) ? 0 : 1);
@@ -230,6 +243,8 @@ export function planTalkingVideoEdit(
     if (endsSentence) sentence += 1;
   });
 
+  if (cuts.some((cut) => cut.end <= cut.start || cut.end > clipSeconds))
+    return null;
   if (options.broll) showBrollInHook(cuts, cutSentence, words, wordCut);
 
   const offsets: number[] = [];
@@ -245,46 +260,62 @@ export function planTalkingVideoEdit(
       Math.max(0, sourceTime - cuts[cut]!.start),
     );
 
-  const captions: CaptionEvent[] = [];
-  let index = 0;
-  while (index < words.length) {
+  const groups = cuts.map((): SpokenWord[] => []);
+  words.forEach((word, index) => {
     const cut = wordCut[index]!;
-    const group = [index];
-    while (
-      group.length < WORDS_PER_CAPTION &&
-      wordCut[index + group.length] === cut &&
-      !SENTENCE_END.test(words[group.at(-1)!]!.text.trim())
-    )
-      group.push(index + group.length);
-    const after = index + group.length;
-    const groupEnd =
-      wordCut[after] === cut
-        ? outTime(cut, words[after]!.start - LEAD_SECONDS)
-        : offsets[cut]! + cuts[cut]!.end - cuts[cut]!.start;
-    group.forEach((wordIndex, active) => {
-      const next = group[active + 1];
-      captions.push({
-        start: outTime(cut, words[wordIndex]!.start - LEAD_SECONDS),
-        end:
-          next === undefined
-            ? groupEnd
-            : outTime(cut, words[next]!.start - LEAD_SECONDS),
-        words: group.map((each) => words[each]!.text.trim()),
-        active,
-      });
+    const next = words[index + 1];
+    groups[cut]!.push({
+      text: word.text.trim(),
+      start: outTime(cut, word.start - LEAD_SECONDS),
+      end: outTime(
+        cut,
+        next && wordCut[index + 1] === cut
+          ? next.start - LEAD_SECONDS
+          : cuts[cut]!.end,
+      ),
     });
-    index = after;
-  }
+  });
   return {
     cuts,
     cutSentence,
-    captions: captions.filter((caption) => caption.end > caption.start),
+    captions: groups.flatMap(videoCaptions),
     lines: [],
     captionBox: false,
     hookSeconds: Math.min(HOOK_SECONDS, speechSeconds),
     speechSeconds,
     durationSeconds: speechSeconds + (options.endCard ? END_CARD_SECONDS : 0),
   };
+}
+
+/** Keep absolute cue times, including silence around a reaction or product reveal. */
+export function videoCaptions(words: readonly SpokenWord[]): CaptionEvent[] {
+  const captions: CaptionEvent[] = [];
+  for (let index = 0; index < words.length; ) {
+    const first = words[index]!;
+    const group = [first];
+    const limit = first.end - first.start < 0.24 ? 3 : WORDS_PER_CAPTION;
+    while (group.length < limit) {
+      const next = words[index + group.length];
+      const last = group.at(-1)!;
+      if (
+        !next ||
+        SENTENCE_END.test(last.text) ||
+        next.start - last.end > MAX_PAUSE_SECONDS ||
+        next.end - first.start > (group.length === 2 ? 0.55 : 1.4) ||
+        [...group, next].map((word) => word.text).join(" ").length > 15
+      )
+        break;
+      group.push(next);
+    }
+    const text = group.map((word) => word.text.trim());
+    group.forEach((word, active) => {
+      const end = group[active + 1]?.start ?? word.end;
+      if (end > word.start)
+        captions.push({ start: word.start, end, words: text, active });
+    });
+    index += group.length;
+  }
+  return captions;
 }
 
 /** A short cuts to a new shot at least this often, inside a long sentence. */
@@ -298,6 +329,88 @@ const TOP_THREE_POINTS = 3;
  * blurred copy of itself: a punch-in cut the page's text at its sides.
  */
 const SHORT_TOUR_INSET = 0.84;
+
+const OPENING_SHOT_SECONDS = 1.6;
+const MIN_SHOT_SECONDS = 0.75;
+
+/** Prefer a clause boundary near the cut. Keep the sound and captions continuous. */
+function paceCuts(
+  plan: TalkingVideoEditPlan,
+  words: readonly SpokenWord[],
+): Pick<TalkingVideoEditPlan, "cuts" | "cutSentence"> {
+  const cuts: EditCut[] = [];
+  const cutSentence: number[] = [];
+  plan.cuts.forEach((cut, index) => {
+    const add = (start: number, end: number) => {
+      cuts.push({ ...cut, start, end });
+      cutSentence.push(plan.cutSentence[index]!);
+    };
+    let start = cut.start;
+    while (
+      cut.shot !== "broll" &&
+      cut.end - start >
+        (cuts.length === 0 ? HOOK_SECONDS : SHORT_SHOT_MAX_SECONDS)
+    ) {
+      const remaining = cut.end - start;
+      const target =
+        start +
+        (cuts.length === 0
+          ? OPENING_SHOT_SECONDS
+          : remaining / Math.ceil(remaining / SHORT_SHOT_MAX_SECONDS));
+      let boundary = Math.min(target, cut.end - MIN_SHOT_SECONDS);
+      let best = Infinity;
+      for (const [i, word] of words.entries()) {
+        if (
+          word.start < start + MIN_SHOT_SECONDS ||
+          word.start > cut.end - MIN_SHOT_SECONDS ||
+          word.start - start >
+            (cuts.length === 0 ? HOOK_SECONDS : SHORT_SHOT_MAX_SECONDS) ||
+          Math.abs(word.start - target) > 0.45
+        )
+          continue;
+        const score =
+          Math.abs(word.start - target) -
+          (/[,;:，、]$/.test(words[i - 1]?.text ?? "") ? 0.35 : 0);
+        if (score < best) {
+          best = score;
+          boundary = word.start;
+        }
+      }
+      add(start, boundary);
+      start = boundary;
+    }
+    add(start, cut.end);
+  });
+  return { cuts, cutSentence };
+}
+
+export function planTalkingVideoEdit(
+  spoken: readonly SpokenWord[],
+  clipSeconds: number,
+  options: { siteShots?: boolean; endCard?: boolean; broll?: boolean } = {},
+): TalkingVideoEditPlan | null {
+  const base = planSpeech(spoken, clipSeconds, options);
+  if (!base) return null;
+  const { cuts, cutSentence } = paceCuts(base, spoken);
+  let pages = 0;
+  cuts.forEach((cut, index) => {
+    const previous = cuts[index - 1];
+    if (
+      previous &&
+      previous.end === cut.start &&
+      cutSentence[index] === cutSentence[index - 1] &&
+      previous.shot === cut.shot &&
+      cut.shot !== "broll"
+    ) {
+      if (options.siteShots)
+        cut.shot = previous.shot === "page" ? "camera" : "page";
+      else cut.zoom = previous.zoom === 1 ? 1.2 : 1;
+    }
+    if (cut.shot === "page")
+      cut.pageFrom = PAGE_PAN_FROM + pages++ * SHORT_PAGE_STEP;
+  });
+  return { ...base, cuts, cutSentence };
+}
 
 export interface ShortVideoPlanOptions {
   format: ShortVideoFormat;
@@ -374,25 +487,12 @@ export function planShortVideo(
   clipSeconds: number,
   options: ShortVideoPlanOptions,
 ): TalkingVideoEditPlan | null {
-  const base = planTalkingVideoEdit(spoken, clipSeconds, {
+  const base = planSpeech(spoken, clipSeconds, {
     endCard: options.endCard,
   });
   if (!base) return null;
   const onScreen = SHORT_VIDEO_TEXT_FORMATS.includes(options.format);
-  const cuts: EditCut[] = [];
-  const cutSentence: number[] = [];
-  base.cuts.forEach((cut, index) => {
-    const length = cut.end - cut.start;
-    const pieces = Math.max(1, Math.ceil(length / SHORT_SHOT_MAX_SECONDS));
-    for (let piece = 0; piece < pieces; piece += 1) {
-      cuts.push({
-        ...cut,
-        start: cut.start + (piece * length) / pieces,
-        end: cut.start + ((piece + 1) * length) / pieces,
-      });
-      cutSentence.push(base.cutSentence[index]!);
-    }
-  });
+  const { cuts, cutSentence } = paceCuts(base, spoken);
   const sentences = (cutSentence.at(-1) ?? 0) + 1;
   const shots = cuts.map((cut, index) => ({
     start: cut.start,
@@ -445,7 +545,7 @@ export function planShortVideo(
     hookSeconds:
       (options.format === "top_three" || options.format === "launch") &&
       sentences > 1
-        ? (spans[0]?.end ?? base.hookSeconds)
+        ? Math.min(spans[0]?.end ?? base.hookSeconds, base.hookSeconds)
         : base.hookSeconds,
   };
 }
@@ -512,14 +612,6 @@ const SPOKEN = "&H0000E6FF";
 const INK_LUMINANCE = 0.005181516702;
 const MIN_ACCENT_CONTRAST = 4.5;
 
-function relativeLuminance(hex: string): number {
-  const channel = (at: number) => {
-    const srgb = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
-    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
-}
-
 /**
  * Picks the brand's first non-neutral colour with high WCAG contrast (>= 4.5)
  * against the dark caption outline/box (`#101010`), formatted as ASS
@@ -558,7 +650,14 @@ export function talkingVideoSubtitles(
   const spoken = accentColour ?? SPOKEN;
   const { frame, text: sizes } = layout;
   const { left, right, top, bottom } = layout.safe;
-  const sideMargin = Math.max(left, frame.width - right);
+  const rightMargin = frame.width - right;
+  const fit = (text: string, size: number) => {
+    const longest = Math.max(
+      ...text.split(/\s+/).map((word) => Array.from(word).length),
+    );
+    const fitted = Math.floor((right - left - 44) / Math.max(1, longest));
+    return fitted < size ? `{\\fs${fitted}}` : "";
+  };
   const style = (
     name: string,
     values: {
@@ -571,23 +670,23 @@ export function talkingVideoSubtitles(
       marginV: number;
     },
   ) =>
-    `Style: ${name},${CAPTION_FONT_FAMILY},${values.size},${values.colour},${values.colour},${values.outlineColour},${values.outlineColour},0,0,0,0,100,100,0,0,${values.borderStyle},${values.outline},0,${values.alignment},${sideMargin},${sideMargin},${values.marginV},1`;
+    `Style: ${name},${CAPTION_FONT_FAMILY},${values.size},${values.colour},${values.colour},${values.outlineColour},${values.outlineColour},0,0,0,0,100,100,0,0,${values.borderStyle},${values.outline},0,${values.alignment},${left},${rightMargin},${values.marginV},1`;
   const hook = hookLine ? assText(hookLine) : "";
   const events = [
     ...(hook && plan.hookSeconds > 0
       ? [
-          `Dialogue: 1,${assTime(0)},${assTime(plan.hookSeconds)},Hook,,0,0,0,,${hook}`,
+          `Dialogue: 1,${assTime(0)},${assTime(plan.hookSeconds)},Hook,,0,0,0,,${fit(hook, sizes.hook)}${hook}`,
         ]
       : []),
     ...(endCard && assText(endCard.text)
       ? [
-          `Dialogue: 1,${assTime(plan.speechSeconds)},${assTime(plan.durationSeconds)},Card,,0,0,0,,${assText(endCard.text)}`,
+          `Dialogue: 1,${assTime(plan.speechSeconds)},${assTime(plan.durationSeconds)},Card,,0,0,0,,${fit(endCard.text, sizes.card)}${assText(endCard.text)}`,
         ]
       : []),
     ...plan.lines.flatMap((line) =>
       assText(line.text)
         ? [
-            `Dialogue: 1,${assTime(line.start)},${assTime(line.end)},${line.style},,0,0,0,,${assText(line.text)}`,
+            `Dialogue: 1,${assTime(line.start)},${assTime(line.end)},${line.style},,0,0,0,,${fit(line.text, line.style === "Label" ? sizes.label : sizes.number)}${assText(line.text)}`,
           ]
         : [],
     ),
@@ -600,7 +699,7 @@ export function talkingVideoSubtitles(
             : word,
         )
         .join(" ");
-      return `Dialogue: 0,${assTime(caption.start)},${assTime(caption.end)},Caption,,0,0,0,,${text}`;
+      return `Dialogue: 0,${assTime(caption.start)},${assTime(caption.end)},Caption,,0,0,0,,${fit(caption.words.join(" "), sizes.caption)}${text}`;
     }),
   ];
   return [
@@ -669,7 +768,7 @@ export function talkingVideoSubtitles(
 }
 
 /** A path as a value inside an ffmpeg filter argument. */
-function filterPath(value: string): string {
+export function filterPath(value: string): string {
   return value.replace(/[\\:',[\];]/g, (character) => `\\${character}`);
 }
 
@@ -704,6 +803,34 @@ const CARD_FADE_SECONDS = 0.25;
 
 /** Music under a voice is a bed; without one, it carries the short. */
 const MUSIC_UNDER_WORDS_VOLUME = 0.9;
+const STEREO =
+  "aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo";
+
+export function videoMusicMix({
+  voice,
+  music,
+  seconds,
+  hasVoice,
+}: {
+  voice: string;
+  music: string;
+  seconds: number;
+  hasVoice: boolean;
+}): string[] {
+  const fadeFrom = Math.max(0, seconds - MUSIC_FADE_SECONDS);
+  // FFmpeg 6 can hang after muxing a looped input. Loop decoded samples for at most one edit.
+  const trim = `aloop=loop=-1:size=${Math.ceil(44100 * seconds)},atrim=duration=${seconds.toFixed(3)},afade=t=out:st=${fadeFrom.toFixed(3)}:d=${MUSIC_FADE_SECONDS}`;
+  return [
+    `[${music}]${STEREO},volume=${hasVoice ? MUSIC_VOLUME : MUSIC_UNDER_WORDS_VOLUME},${trim}[${hasVoice ? "score" : "bed"}]`,
+    ...(hasVoice
+      ? [
+          `[${voice}]asplit=2[dialogue][key]`,
+          "[score][key]sidechaincompress=threshold=0.025:ratio=4:attack=10:release=240[bed]",
+        ]
+      : []),
+    `[${hasVoice ? "dialogue" : voice}][bed]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[mix]`,
+  ];
+}
 
 /**
  * The shot a cut can show with the files there are. A presenter video falls
@@ -741,11 +868,10 @@ export function talkingVideoEditArgs(
     return inputCount++;
   };
   const size = `${frame.width}:${frame.height}`;
-  const sound =
-    "aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo";
   const graph: string[] = [];
   const parts: string[] = [];
   const pictures = files.pictures ?? [];
+  let pictureIndex = 0;
 
   plan.cuts.forEach((cut, index) => {
     const seconds = (cut.end - cut.start).toFixed(3);
@@ -801,9 +927,15 @@ export function talkingVideoEditArgs(
         pictures[(cut.picture ?? index) % pictures.length]!,
       );
       // Every other picture pans up instead of down.
-      const along = index % 2 === 0 ? `t/${seconds}` : `(1-t/${seconds})`;
+      const motion = pictureIndex++;
+      const along = motion % 4 === 0 ? `t/${seconds}` : `(1-t/${seconds})`;
+      const pan = `scale=${picturePan.width}:${picturePan.height},crop=${size}:(iw-ow)/2:'(ih-oh)*${along}'`;
+      const frames = Math.max(1, Math.round(Number(seconds) * 30) - 1);
+      const progress =
+        motion % 4 === 1 ? `min(1,on/${frames})` : `max(0,1-on/${frames})`;
+      const push = `format=yuv444p,zoompan=z='1+0.08*${progress}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':s=${frame.width}x${frame.height}:d=1:fps=30`;
       graph.push(
-        `[${picture}:v]scale=${picturePan.width}:${picturePan.height},crop=${size}:(iw-ow)/2:'(ih-oh)*${along}',setsar=1,fps=30[v${index}]`,
+        `[${picture}:v]${motion % 2 === 0 ? pan : push},setsar=1,fps=30[v${index}]`,
       );
     } else if (shot === "card") {
       const card = addInput(
@@ -846,8 +978,14 @@ export function talkingVideoEditArgs(
         `[b${index}][c${index}]overlay=${overPage.presenterX}:H-h:shortest=1,setsar=1,fps=30[v${index}]`,
       );
     }
-    graph.push(`[${audio}:a]${sound}[a${index}]`);
-    parts.push(`[v${index}][a${index}]`);
+    // Concat pads sound to the longer stream. Round pictures down here and
+    // restore 30 fps after joining, or fractional frames cut off the last word.
+    const wholeFrames = Math.max(1, Math.floor(Number(seconds) * 30));
+    graph.push(
+      `[v${index}]trim=end_frame=${wholeFrames}[shot${index}]`,
+      `[${audio}:a]${STEREO}[a${index}]`,
+    );
+    parts.push(`[shot${index}][a${index}]`);
   });
 
   if (files.endCard) {
@@ -867,24 +1005,29 @@ export function talkingVideoEditArgs(
     );
     graph.push(
       `[${card}:v][${logo}:v]overlay=(W-w)/2:${layout.endCard.logoCentre}-h/2:shortest=1,setsar=1,fps=30[vcard]`,
-      `[${silence}:a]${sound}[acard]`,
+      `[${silence}:a]${STEREO}[acard]`,
     );
     parts.push("[vcard][acard]");
   }
 
   if (files.music) {
-    const music = addInput("-stream_loop", "-1", "-i", files.music);
-    const fadeFrom = Math.max(0, plan.durationSeconds - MUSIC_FADE_SECONDS);
+    const music = addInput("-i", files.music);
     graph.push(
       `${parts.join("")}concat=n=${parts.length}:v=1:a=1[cut][voice]`,
-      `[${music}:a]${sound},volume=${files.clip || files.voice ? MUSIC_VOLUME : MUSIC_UNDER_WORDS_VOLUME},afade=t=out:st=${fadeFrom.toFixed(3)}:d=${MUSIC_FADE_SECONDS}[bed]`,
-      "[voice][bed]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[mix]",
+      ...videoMusicMix({
+        voice: "voice",
+        music: `${music}:a`,
+        seconds: plan.durationSeconds,
+        hasVoice: Boolean(files.clip || files.voice),
+      }),
     );
   } else {
     graph.push(`${parts.join("")}concat=n=${parts.length}:v=1:a=1[cut][mix]`);
   }
   // As loud as the feeds play their own videos (about -14 LUFS).
-  graph.push(`[mix]loudnorm=I=${LOUDNESS_LUFS}:TP=-1.5:LRA=11,${sound}[audio]`);
+  graph.push(
+    `[mix]loudnorm=I=${LOUDNESS_LUFS}:TP=-1.5:LRA=11,${STEREO}[audio]`,
+  );
   // Each card fades in and out over the cut, under the captions.
   let picture = "cut";
   (files.cards ?? []).forEach((card, index) => {
@@ -905,7 +1048,7 @@ export function talkingVideoEditArgs(
     picture = `over${index}`;
   });
   graph.push(
-    `[${picture}]ass=${filterPath(files.subtitles)}:fontsdir=${filterPath(files.fontsDir)}[video]`,
+    `[${picture}]fps=30,ass=${filterPath(files.subtitles)}:fontsdir=${filterPath(files.fontsDir)}[video]`,
   );
   return [
     ...inputs,
@@ -914,7 +1057,7 @@ export function talkingVideoEditArgs(
     ...["-map", "[video]", "-map", "[audio]"],
     ...["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"],
     ...["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k"],
-    ...["-movflags", "+faststart"],
+    ...["-movflags", "+faststart", "-t", plan.durationSeconds.toFixed(3)],
     files.output,
   ];
 }
@@ -1054,8 +1197,10 @@ async function renderEdit(
       ),
       { cwd: dir, timeoutMs: EDIT_TIMEOUT_MS },
     );
+    const master = path.join(dir, "edited.mp4");
+    await verifyVideoMaster(master, plan.durationSeconds, 30);
     return {
-      bytes: await readFile(path.join(dir, "edited.mp4")),
+      bytes: await readFile(master),
       durationSeconds: plan.durationSeconds,
     };
   } finally {
@@ -1084,6 +1229,10 @@ export async function editTalkingVideo(
 export async function editShortVideo(
   input: ShortVideoEditInput,
 ): Promise<EditResult | null> {
+  if (!input.page && !input.pictures.length)
+    throw new Error("The short has no real pictures or site to show.");
+  if (!SHORT_VIDEO_TEXT_FORMATS.includes(input.format) && !input.voice)
+    throw new Error("The short is missing its narration.");
   const plan = planShortVideo(input.words, input.seconds, {
     format: input.format,
     pictures: input.pictures.length,

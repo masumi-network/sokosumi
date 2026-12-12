@@ -5,9 +5,9 @@ import { seoIndexReviewState } from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoDate } from "./seo-date";
 import { seoIndexEvidence } from "./seo-index-triage-model";
 import {
-  SeoDate,
   SeoFoldSummary,
   SeoMetaLine,
   SeoPageLink,
@@ -46,7 +46,7 @@ export function SeoIndexNote({
   const result = useSeoResultTranslations("App.Seo.indexReview");
   const tIndex = useSeoResultTranslations("App.Seo.index");
   const state = seoIndexReviewState(assessment);
-  const google = seoIndexEvidence(assessment.evidence);
+  const google = seoIndexEvidence(assessment);
   // Google's status was read on a later day than the review: the day says the note may describe an older result.
   // Calendar days in UTC: a sync seconds after the review comes from another writer and is not a newer result.
   const older =

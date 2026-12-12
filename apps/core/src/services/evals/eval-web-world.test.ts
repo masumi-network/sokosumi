@@ -1,8 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { evalWebFetch, evalWebSearch } from "./eval-web-world";
+import { CMO_EVAL_CASES } from "./eval-cmo-cases";
+import { EVAL_SITE_CRAWL, evalWebFetch, evalWebSearch } from "./eval-web-world";
 import { INVESTOR_FIXTURE, investorLine } from "./ownerbench/journeys";
 
 describe("evalWebFetch", () => {
+  it("lists only the frozen pages for the site being crawled", async () => {
+    expect(await EVAL_SITE_CRAWL.readSitemapPages("https://cal.com")).toEqual([
+      "https://cal.com/",
+      "https://cal.com/pricing",
+    ]);
+    expect(
+      await EVAL_SITE_CRAWL.readSitemapPages("https://news.example"),
+    ).toEqual([]);
+  });
+
+  it.each(CMO_EVAL_CASES.filter((entry) => entry.kind === "cmo-research"))(
+    "makes the research site available to fetch and search for $id",
+    async ({ brand }) => {
+      const page = evalWebFetch({ url: brand.url });
+      expect(page.status).toBe(200);
+      expect(page.text.trim()).not.toBe("");
+      expect(await EVAL_SITE_CRAWL.fetchHtml(brand.url)).toEqual({
+        url: page.url,
+        html: page.text,
+      });
+      expect(evalWebSearch(brand.name, 10).map((hit) => hit.url)).toContain(
+        page.url,
+      );
+    },
+  );
+
   it("finds a page however its address is written", () => {
     for (const url of [
       "https://www.sokosumi.com",
@@ -28,8 +55,9 @@ describe("evalWebFetch", () => {
     expect(page.text).toContain(investorLine(fund).replaceAll("**", ""));
   });
 
-  it("answers an address it lacks with a 404, the same every time", () => {
+  it("answers an address it lacks with a 404, the same every time", async () => {
     const missing = { url: "https://news.example/today" };
+    expect(await EVAL_SITE_CRAWL.fetchHtml(missing.url)).toBeNull();
     expect(evalWebFetch(missing)).toEqual({
       url: "https://news.example/today",
       status: 404,

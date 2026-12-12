@@ -12,6 +12,7 @@ import { getWebAppBaseUrl } from "@/config/env";
 import { socialProviderWorkspace } from "@/config/social-providers";
 import { cmoReportForOwner } from "@/helpers/cmo-report-card";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
+import { channelReviews } from "@/lib/cmo-channel-reviews";
 import { buildCreditsPayload } from "@/lib/credits/funding";
 import {
   createNetworkScope,
@@ -82,13 +83,17 @@ import {
 import { type CmoUpgrade, cmoUpgradeFor } from "@/services/cmo-upgrade.service";
 import { contactListNameKey } from "@/services/contact-lists.service";
 import {
+  type CusoEmailAsks,
+  readCusoEmailAsks,
+} from "@/services/cuso-email-asks.service";
+import {
   listMarketingStrategyFiles,
   listMarketingStrategyPosts,
   MARKETING_STRATEGY_VERSION_SELECT,
   type MarketingStrategyFilePiece,
   type MarketingStrategyVersion,
   parseMarketingPlan,
-  planTimeZone,
+  planTimeZones,
   readOverviewMarketingStrategies,
   withMarketingFiles,
   withSocialPostCalendar,
@@ -166,6 +171,7 @@ export interface CmoOverview {
   presenterSet: boolean;
   /** Owner preferences for talking and short videos (music, B-roll, defaults). */
   videoSettings: CmoVideoSettings;
+  channelReviews?: Record<string, string>;
   /** Cuso's newest version move, while this member has not closed its dialog. */
   upgrade: CmoUpgrade | null;
   /** What Cuso does when, for Settings. */
@@ -180,6 +186,8 @@ export interface CmoOverview {
   }[];
   /** The time zone Cuso's routines run in. */
   timeZone: string;
+  /** This member's asks by email (SOKD-706), offered while the channel is on. */
+  emailAsks: CusoEmailAsks;
   roomId: string;
   /** The CMO subscription gate (`isCmoSubscribed`): false is paused. */
   subscriptionActive: boolean;
@@ -427,6 +435,7 @@ export async function getCmoOverview(
   const productionService = import("@/services/cmo-production.service");
   const videoSettings = parseCmoVideoSettings(project.cmoVideoSettings);
   const limit = createReadLimiter(CMO_OVERVIEW_READ_CONCURRENCY);
+  const emailAsksRead = limit(() => readCusoEmailAsks(userId, cuso.sokoBotId));
 
   // Critical-path reads go first in the bounded pool so calendar children and
   // billing-gated reads start as soon as their prerequisite resolves.
@@ -473,10 +482,10 @@ export async function getCmoOverview(
     if (strategies.approved !== null) return false;
     return limit(() => isCmoFreeHiring(mainnetScope, cuso.projectId));
   });
-  const timeZone =
-    typeof prisma.sokoBotSchedule?.findMany === "function"
-      ? limit(() => planTimeZone(cuso.projectId), "high")
-      : Promise.resolve("UTC");
+  const timeZone = limit(
+    () => overviewTimeZone(cuso.projectId, bot.ingestTimezone),
+    "high",
+  );
   // Read revision tokens strictly before payload queries so a concurrent write
   // can never pair stale payload data with a newer revision token.
   const calendarRevisionRead = Promise.all([
@@ -780,9 +789,11 @@ export async function getCmoOverview(
       project.presenterFileId && project.presenterConsentAt,
     ),
     videoSettings,
+    channelReviews: channelReviews(project.cmoChannelReviews),
     upgrade,
     routines,
-    timeZone: bot.ingestTimezone,
+    timeZone: await timeZone,
+    emailAsks: await emailAsksRead,
     organizationSlug,
     projectName: project.name,
     roomId: bot.sharedRoomId,
@@ -858,7 +869,23 @@ async function readOverviewCalendar(
     approvedCalendar.then((calendar) => calendar?.contents ?? null),
   ]);
   const approved = calendar?.version ?? null;
-  const posts = calendar?.posts ?? [];
+  const posts = (calendar?.posts ?? []).map((post) =>
+    post.firstComment && (post.entry.draft || post.firstCommentStatus)
+      ? {
+          ...post,
+          entry: {
+            ...post.entry,
+            firstComment: post.firstComment,
+            ...(post.firstCommentStatus
+              ? {
+                  firstCommentStatus: post.firstCommentStatus,
+                  publishedUrl: post.publishedUrl,
+                }
+              : {}),
+          },
+        }
+      : post,
+  );
   const files =
     calendar?.files ?? new Map<string, MarketingStrategyFilePiece>();
   const planOf = (version: typeof newest) => {
@@ -1326,6 +1353,7 @@ export async function getCmoOverviewShell(
   const productionService = import("@/services/cmo-production.service");
   const videoSettings = parseCmoVideoSettings(project.cmoVideoSettings);
   const limit = createReadLimiter(CMO_OVERVIEW_READ_CONCURRENCY);
+  const emailAsksRead = limit(() => readCusoEmailAsks(userId, cuso.sokoBotId));
 
   const headsRead = limit(() => readStrategyHeads(cuso.projectId), "high");
   const billingRead = limit(
@@ -1333,10 +1361,10 @@ export async function getCmoOverviewShell(
     "high",
   );
   const channelsRead = limit(() => listCmoChannels(cuso.projectId), "high");
-  const timeZone =
-    typeof prisma.sokoBotSchedule?.findMany === "function"
-      ? limit(() => planTimeZone(cuso.projectId), "high")
-      : Promise.resolve("UTC");
+  const timeZone = limit(
+    () => overviewTimeZone(cuso.projectId, bot.ingestTimezone),
+    "high",
+  );
   const schedulesRead = limit(
     () =>
       mainnetSchedules().sokoBotSchedule.findMany({
@@ -1539,9 +1567,11 @@ export async function getCmoOverviewShell(
       project.presenterFileId && project.presenterConsentAt,
     ),
     videoSettings,
+    channelReviews: channelReviews(project.cmoChannelReviews),
     upgrade,
     routines,
-    timeZone: bot.ingestTimezone,
+    timeZone: await timeZone,
+    emailAsks: await emailAsksRead,
     organizationSlug,
     projectName: project.name,
     roomId: bot.sharedRoomId,
@@ -1636,10 +1666,10 @@ export async function getCmoCalendar(
     if (strategies.approved !== null) return false;
     return limit(() => isCmoFreeHiring(mainnetScope, cuso.projectId));
   });
-  const timeZone =
-    typeof prisma.sokoBotSchedule?.findMany === "function"
-      ? limit(() => planTimeZone(cuso.projectId), "high")
-      : Promise.resolve("UTC");
+  const timeZone = limit(
+    () => overviewTimeZone(cuso.projectId, bot.ingestTimezone),
+    "high",
+  );
   // Read calendarRevision before posts/files/jobs/turns so a concurrent write
   // never pairs stale calendar data with a newer token.
   const calendarRevisionRead = Promise.all([
@@ -1903,4 +1933,13 @@ export async function getCmoBrandMedia(
     return null;
   });
   return { brandMedia };
+}
+
+/** A Project's rhythms set its calendar clock. Before the first rhythm, use the hiring zone. */
+async function overviewTimeZone(
+  projectId: string,
+  fallback: string,
+): Promise<string> {
+  if (typeof prisma.sokoBotSchedule?.findMany !== "function") return fallback;
+  return (await planTimeZones([projectId])).get(projectId) ?? fallback;
 }

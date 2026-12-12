@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
+  readPiece,
   mayApprove,
   approved,
   files,
@@ -15,6 +16,7 @@ const {
   adConnectionFind,
   adAccountCount,
 } = vi.hoisted(() => ({
+  readPiece: vi.fn(),
   mayApprove: vi.fn(),
   approved: vi.fn(),
   files: vi.fn(),
@@ -30,9 +32,46 @@ const {
   adAccountCount: vi.fn(),
 }));
 
+const { findPackage, launchPackage } = vi.hoisted(() => ({
+  findPackage: vi.fn(),
+  launchPackage: vi.fn(),
+}));
+const verifyCurrency = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/ads/google-ads", () => ({
+  verifyGoogleCurrency: verifyCurrency,
+}));
+vi.mock("@/services/sync-lock.service", () => ({
+  syncLockService: {
+    acquireLock: vi.fn(async () => ({ key: "ads", ownerToken: "me" })),
+    releaseLock: vi.fn(),
+  },
+}));
+vi.mock("@/services/cmo-media.service", () => ({
+  cmoCalendarMedia: vi.fn(async () => [
+    { url: "https://example.com/image.png", kind: "image" },
+  ]),
+}));
+vi.mock("@/services/marketing-strategy-files.service", () => ({
+  readMarketingPieceText: readPiece,
+}));
+vi.mock("@/services/project-ad-market.service", () => ({
+  getProjectAdMarketProfile: vi.fn(async () => ({
+    countryCode: "DE",
+    languageCode: "de",
+  })),
+}));
+vi.mock("@/lib/ads/meta-ads", async (original) => ({
+  ...(await original<typeof import("@/lib/ads/meta-ads")>()),
+  metaAudience: vi.fn(async () => ({
+    locales: [5],
+    pages: [{ id: "42", name: "Shop" }],
+  })),
+  launchMetaPackage: launchPackage,
+  createPausedMetaAd: vi.fn(async () => ({ campaignId: "camp-meta-1" })),
+}));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    marketingStrategyFile: { update: fileUpdate },
+    marketingStrategyFile: { update: fileUpdate, findFirst: findPackage },
     projectAdConnection: { findUnique: adConnectionFind },
     projectAdAccount: { count: adAccountCount },
   },
@@ -40,6 +79,7 @@ vi.mock("@/lib/db/prisma", () => ({
 vi.mock("@/services/cmo-cuso.service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/services/cmo-cuso.service")>()),
   requireCuso: vi.fn(async () => ({
+    websiteUrl: "https://acme.de",
     sokoBotId: "bot-1",
     projectId: "project-1",
     workspaceId: "ws-1",
@@ -59,6 +99,11 @@ vi.mock("@/services/marketing-strategy.service", async (importOriginal) => ({
   parseMarketingPlan: (plan: unknown) => plan,
 }));
 vi.mock("@/services/project-ad-accounts.service", () => ({
+  requireActiveAdAccount: vi.fn(async () => ({
+    currency: "EUR",
+    externalAccountId: "act_1",
+    connected: {},
+  })),
   attachProjectAdAccounts: attach,
   createProjectAdCampaign: createCampaign,
   finalizeProjectAdConnection: finalize,
@@ -81,6 +126,7 @@ import {
   createCmoMetaCampaign,
   finalizeCmoAds,
   launchCmoSearchAd,
+  previewCmoMetaAd,
   setCmoAdCampaignStatus,
 } from "./cmo-ads.service";
 import { CmoConflictError, CmoForbiddenError } from "./cmo-cuso.service";
@@ -224,6 +270,18 @@ describe("launching a search ad", () => {
     expect(createCampaign).not.toHaveBeenCalled();
   });
 
+  it("checks Google's actual billing currency before launch", async () => {
+    verifyCurrency.mockRejectedValueOnce(new Error("different currency"));
+    await expect(
+      launchCmoSearchAd({
+        projectId: "project-1",
+        userId: "user-1",
+        entryId: "ad-1",
+      }),
+    ).rejects.toThrow("different currency");
+    expect(createCampaign).not.toHaveBeenCalled();
+  });
+
   it("refuses an ad account that bills in another currency", async () => {
     accounts.mockResolvedValue([{ ...google, currency: "USD" }]);
     await expect(
@@ -349,208 +407,199 @@ describe("finishing an ad connection", () => {
 });
 
 describe("createCmoMetaCampaign", () => {
-  it("creates a PAUSED Meta campaign linked to a calendar entry without activating or consuming Google budget room", async () => {
-    mayApprove.mockResolvedValue(true);
-    approved.mockResolvedValue({
-      id: "strat-1",
-      plan: {
-        ads: { monthly: 600, currency: "EUR" },
-        calendar: [{ id: "m1", channel: "meta_ads", title: "Spring offer" }],
-      },
-    });
-    files.mockResolvedValue(
-      new Map([
-        ["m1", { fileId: "f1", media: [], searchAd: null, adCampaign: null }],
-      ]),
+  const target = { projectId: "project-1", userId: "user-1" };
+  const request = {
+    ...target,
+    entryId: "m1",
+    pageId: "42",
+    dailyBudget: 5,
+    revision: "stale",
+  };
+  const account = { ...google, id: "acc-meta", provider: "meta_ads" };
+  const piece = {
+    fileId: "f1",
+    media: ["file"],
+    searchAd: null,
+    adCampaign: null,
+  };
+  beforeEach(() => {
+    readPiece.mockResolvedValue(
+      "Primary text: Order today\nHeadline: Autumn\nDescription: Limited\nButton: Shop now",
     );
-    accounts.mockResolvedValue([
-      {
-        id: "acc-meta",
-        provider: "meta_ads",
-        currency: "EUR",
-        name: "Acme Meta",
+    accounts.mockResolvedValue([account]);
+    files.mockResolvedValue(new Map([["m1", piece]]));
+    approved.mockResolvedValue({
+      id: "s1",
+      plan: {
+        ...plan,
+        calendar: [{ id: "m1", channel: "meta_ads", title: "Spring" }],
       },
-    ]);
-    createCampaign.mockResolvedValue({ id: "camp-meta-1" });
-
-    const res = await createCmoMetaCampaign({
-      projectId: "project-1",
-      userId: "user-1",
-      entryId: "m1",
-      objective: "OUTCOME_LEADS",
-      dailyBudget: 15,
     });
-
-    expect(res).toEqual({ accountId: "acc-meta", campaignId: "camp-meta-1" });
-    expect(createCampaign).toHaveBeenCalledWith(
-      expect.objectContaining({
+  });
+  it("keeps Markdown sections and unrelated notes out of Meta ad fields", async () => {
+    readPiece.mockResolvedValueOnce(
+      [
+        "**Primary text:** Meet your team",
+        "Pick a time.",
+        "## Production",
+        "Keep this private.",
+        "Headline: Book a demo",
+        "Internal note",
+        "Description: Reserve a slot",
+        "Free this month.",
+        "Audience notes: Founders",
+        "Do not publish.",
+        "Button: Book now",
+        "More instructions",
+        "Destination URL: https://acme.de/demo",
+        "Draft only",
+      ].join("\n"),
+    );
+    const { preview } = await previewCmoMetaAd(target, "m1");
+    expect(preview).toMatchObject({
+      primary: "Meet your team\nPick a time.",
+      headline: "Book a demo",
+      description: "Reserve a slot\nFree this month.",
+      button: "BOOK_NOW",
+    });
+    expect(new URL(preview.url).pathname).toBe("/demo");
+  });
+  it.each(["---", "***", "_ _ _"])(
+    "ends multi-line Meta copy at %s",
+    async (rule) => {
+      readPiece.mockResolvedValueOnce(
+        ["Headline: Demo", "Primary text: Book now", rule, "Design notes"].join(
+          "\n",
+        ),
+      );
+      expect((await previewCmoMetaAd(target, "m1")).preview.primary).toBe(
+        "Book now",
+      );
+    },
+  );
+  it.each(["meta_ads", "meta", "ads"])(
+    "links the reviewed %s package and never starts spending",
+    async (channel) => {
+      approved.mockResolvedValue({
+        id: "s1",
+        plan: { ...plan, calendar: [{ id: "m1", channel, title: "Spring" }] },
+      });
+      const { preview } = await previewCmoMetaAd(target, "m1");
+      expect(preview).toMatchObject({
+        country: "DE",
+        language: "de",
+        headline: "Autumn",
+        primary: "Order today",
+        button: "SHOP_NOW",
+        maxDaily: 10,
+      });
+      expect(preview.url).toContain("utm_content=m1");
+      const result = await createCmoMetaCampaign({
+        ...request,
+        revision: preview.revision,
+      });
+      expect(result).toEqual({
         accountId: "acc-meta",
-        name: "Spring offer (CMO)",
-        dailyBudget: 15,
-        objective: "OUTCOME_LEADS",
-      }),
+        campaignId: "camp-meta-1",
+      });
+      // Must stay PAUSED: never auto-activated.
+      expect(updateCampaign).not.toHaveBeenCalled();
+      expect(campaigns).not.toHaveBeenCalled();
+      expect(fileUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            metaPackage: { campaignId: "camp-meta-1" },
+          }),
+        }),
+      );
+    },
+  );
+  it("refuses stale copy, missing media, unrelated entries and duplicates", async () => {
+    await expect(createCmoMetaCampaign(request)).rejects.toThrow(/changed/);
+    await expect(
+      createCmoMetaCampaign({ ...request, entryId: "other" }),
+    ).rejects.toThrow(/not written/);
+    files.mockResolvedValue(new Map([["m1", { ...piece, media: [] }]]));
+    await expect(createCmoMetaCampaign(request)).rejects.toThrow(
+      /picture or video/,
     );
-    // Must stay PAUSED: never auto-activated.
+    files.mockResolvedValue(
+      new Map([["m1", { ...piece, adCampaign: { campaignId: "duplicate" } }]]),
+    );
+    await expect(createCmoMetaCampaign(request)).rejects.toThrow(
+      /already exists/,
+    );
+    expect(fileUpdate).not.toHaveBeenCalled();
+  });
+  it("requires owner, connected account, currency and the exact cap", async () => {
+    mayApprove.mockResolvedValueOnce(false);
+    await expect(createCmoMetaCampaign(request)).rejects.toThrow(
+      /owner or admin/,
+    );
+    accounts.mockResolvedValueOnce([]);
+    await expect(createCmoMetaCampaign(request)).rejects.toThrow(
+      /Connect a Meta/,
+    );
+    accounts.mockResolvedValueOnce([{ ...account, currency: "USD" }]);
+    await expect(createCmoMetaCampaign(request)).rejects.toThrow(
+      /bills in USD/,
+    );
+    await expect(
+      createCmoMetaCampaign({ ...request, dailyBudget: 10.001 }),
+    ).rejects.toThrow(/exceeds/);
+    expect(fileUpdate).not.toHaveBeenCalled();
+  });
+  it("launches only a linked package with room under the shared cap", async () => {
+    const { preview } = await previewCmoMetaAd(target, "m1");
+    const campaign = { id: "22", status: "PAUSED", dailyBudget: 5 };
+    const pack = {
+      preview,
+      campaignId: "22",
+      adSetId: "33",
+      creativeId: "44",
+      adId: "55",
+      pageId: "42",
+      dailyBudget: 5,
+    };
+    const launch = () =>
+      setCmoAdCampaignStatus({
+        ...target,
+        accountId: account.id,
+        campaignId: "22",
+        status: "ACTIVE",
+      });
+    const other = { id: "11", status: "ACTIVE", dailyBudget: 5 };
+    campaigns.mockResolvedValue({ campaigns: [campaign, other] });
+    findPackage
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ metaPackage: { ...pack, dailyBudget: 4 } })
+      .mockResolvedValue({ metaPackage: pack });
+    await expect(launch()).rejects.toThrow(/Ads Manager/);
+    await expect(launch()).rejects.toThrow(/Ads Manager/);
+    other.dailyBudget = 5.01;
+    await expect(launch()).rejects.toThrow(/strategy allows/);
+    expect(launchPackage).not.toHaveBeenCalled();
+    other.dailyBudget = 5;
+    await launch();
+    expect(launchPackage).toHaveBeenCalledWith(
+      expect.objectContaining({ currency: "EUR", adAccountId: "act_1" }),
+      pack,
+    );
     expect(updateCampaign).not.toHaveBeenCalled();
-    expect(campaigns).not.toHaveBeenCalled();
-    expect(fileUpdate).toHaveBeenCalledWith({
-      where: {
-        marketingStrategyId_entryId: {
-          marketingStrategyId: "strat-1",
-          entryId: "m1",
-        },
-      },
-      data: { adAccountId: "acc-meta", adCampaignId: "camp-meta-1" },
-    });
   });
 
-  it("refuses daily budgets above the plan's daily cap or duplicate entry campaigns", async () => {
-    mayApprove.mockResolvedValue(true);
-    approved.mockResolvedValue({
-      id: "strat-1",
-      plan: {
-        ads: { monthly: 300, currency: "EUR" },
-        calendar: [{ id: "m1", channel: "meta_ads", title: "Spring offer" }],
-      },
+  it("never treats an unknown daily budget as free", async () => {
+    campaigns.mockResolvedValue({
+      campaigns: [{ id: "42", status: "PAUSED", dailyBudget: null }],
     });
-    accounts.mockResolvedValue([
-      {
-        id: "acc-meta",
-        provider: "meta_ads",
-        currency: "EUR",
-        name: "Acme Meta",
-      },
-    ]);
     await expect(
-      createCmoMetaCampaign({
-        projectId: "project-1",
-        userId: "user-1",
-        name: "Spring",
-        objective: "OUTCOME_TRAFFIC",
-        dailyBudget: 25,
+      setCmoAdCampaignStatus({
+        ...target,
+        accountId: "acc-meta",
+        campaignId: "42",
+        status: "ACTIVE",
       }),
-    ).rejects.toThrow(/exceeds your strategy's/i);
-
-    files.mockResolvedValue(
-      new Map([
-        [
-          "m1",
-          {
-            fileId: "f1",
-            media: [],
-            searchAd: null,
-            adCampaign: { accountId: "acc-meta", campaignId: "existing" },
-          },
-        ],
-      ]),
-    );
-    await expect(
-      createCmoMetaCampaign({
-        projectId: "project-1",
-        userId: "user-1",
-        entryId: "m1",
-        objective: "OUTCOME_TRAFFIC",
-        dailyBudget: 5,
-      }),
-    ).rejects.toThrow(/already exists/i);
-    expect(createCampaign).not.toHaveBeenCalled();
-  });
-
-  it("refuses non-owners, missing Meta account, currency mismatch, and non-Meta calendar entries", async () => {
-    mayApprove.mockResolvedValue(false);
-    await expect(
-      createCmoMetaCampaign({
-        projectId: "project-1",
-        userId: "user-1",
-        name: "Spring",
-        objective: "OUTCOME_TRAFFIC",
-        dailyBudget: 5,
-      }),
-    ).rejects.toThrow(/owner or admin/i);
-
-    mayApprove.mockResolvedValue(true);
-    approved.mockResolvedValue({
-      id: "strat-1",
-      plan: {
-        ads: { monthly: 600, currency: "EUR" },
-        calendar: [{ id: "g1", channel: "google_ads", title: "Search ad" }],
-      },
-    });
-    accounts.mockResolvedValue([
-      { id: "acc-g", provider: "google_ads", currency: "EUR", name: "Google" },
-    ]);
-    await expect(
-      createCmoMetaCampaign({
-        projectId: "project-1",
-        userId: "user-1",
-        name: "Spring",
-        objective: "OUTCOME_TRAFFIC",
-        dailyBudget: 5,
-      }),
-    ).rejects.toThrow(/Connect a Meta Ads account first/i);
-
-    accounts.mockResolvedValue([
-      { id: "acc-m", provider: "meta_ads", currency: "USD", name: "Meta USD" },
-    ]);
-    await expect(
-      createCmoMetaCampaign({
-        projectId: "project-1",
-        userId: "user-1",
-        name: "Spring",
-        objective: "OUTCOME_TRAFFIC",
-        dailyBudget: 5,
-      }),
-    ).rejects.toThrow(/bills in USD/i);
-
-    accounts.mockResolvedValue([
-      { id: "acc-m", provider: "meta_ads", currency: "EUR", name: "Meta EUR" },
-    ]);
-    files.mockResolvedValue(
-      new Map([
-        ["g1", { fileId: "f1", media: [], searchAd: null, adCampaign: null }],
-      ]),
-    );
-    await expect(
-      createCmoMetaCampaign({
-        projectId: "project-1",
-        userId: "user-1",
-        entryId: "g1",
-        objective: "OUTCOME_TRAFFIC",
-        dailyBudget: 5,
-      }),
-    ).rejects.toThrow(/not written yet/i);
-    expect(createCampaign).not.toHaveBeenCalled();
-  });
-
-  it("accepts legacy meta and ads calendar channel keys", async () => {
-    mayApprove.mockResolvedValue(true);
-    approved.mockResolvedValue({
-      id: "strat-1",
-      plan: {
-        ads: { monthly: 600, currency: "EUR" },
-        calendar: [{ id: "legacy-1", channel: "meta", title: "Legacy Meta" }],
-      },
-    });
-    files.mockResolvedValue(
-      new Map([
-        [
-          "legacy-1",
-          { fileId: "f1", media: [], searchAd: null, adCampaign: null },
-        ],
-      ]),
-    );
-    accounts.mockResolvedValue([
-      { id: "acc-meta", provider: "meta_ads", currency: "EUR", name: "Meta" },
-    ]);
-    createCampaign.mockResolvedValue({ id: "camp-legacy" });
-
-    const res = await createCmoMetaCampaign({
-      projectId: "project-1",
-      userId: "user-1",
-      entryId: "legacy-1",
-      objective: "OUTCOME_AWARENESS",
-      dailyBudget: 10,
-    });
-    expect(res).toEqual({ accountId: "acc-meta", campaignId: "camp-legacy" });
+    ).rejects.toThrow();
+    expect(updateCampaign).not.toHaveBeenCalled();
   });
 });

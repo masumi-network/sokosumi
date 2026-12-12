@@ -16,11 +16,15 @@ import {
   socialPostFormattingError,
   stackedCaveatsProblem,
 } from "@/lib/social-post-writing";
+import { urlsIn } from "@/lib/soko-bot/citations";
 import type { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import {
   type CmoHookOpener,
   type CmoPostFormatBlueprint,
   formatBlueprintDirective,
+  isCmoNewsSlot,
+  X_SINGLE_POST_TARGET,
 } from "@/services/cmo-post-formats";
 
 /** Model used for the bounded Editorial Gate / post-humanizer pass. */
@@ -31,7 +35,11 @@ export const CMO_POST_HUMANIZER_MIN_REMAINING_MS = 25_000;
 export const CMO_POST_HUMANIZER_TIMEOUT_MS = 40_000;
 
 const DASH_RE = /[\u2014\u2013]/;
-const URL_RE = /https?:\/\/\S+/i;
+
+function addsUrl(original: string, edited: string): boolean {
+  const allowed = new Set(urlsIn(original));
+  return urlsIn(edited).some((url) => !allowed.has(url));
+}
 const VALID_PROVIDERS = new Set<SocialPostProvider>([
   "x",
   "linkedin",
@@ -105,8 +113,9 @@ export const CMO_POST_HUMANIZER_SYSTEM = [
   "Platform, approach & shape rules:",
   "- PRESERVE ASSIGNED FORMAT SHAPE & HOOK: When a piece lists an assigned format blueprint (`shape=bullets`, `numbered`, `qa`, `labeled-pair`, `one-liner`, `two-line`, `question`), an `Opening hook:` directive, or `winningHook`, preserve that exact visual structure, assigned opening hook phrase, length target, and opening tension instead of flattening it into plain prose or stripping the opening hook as throat-clearing.",
   "- LinkedIn: put the substance before the fold and use natural, readable paragraphs (2-3 sentences per paragraph where natural) — NO one-sentence-per-line theatrics. Do not force a closing question or CTA unless the format asks for one.",
-  "- X: concise, blunt, active voice. Respect `micro` length targets (55-140 chars, 1-2 crisp lines, zero padding) and keep standard X posts under 270 characters. NEVER write 'first comment' on X — use 'in the reply' or 'reply below' ONLY when `offer: yes` or `firstComment` has a URL; otherwise mention NO link at all.",
+  `- X: concise, blunt, active voice. Respect micro length targets (55-140 chars, 1-2 crisp lines, zero padding) and keep standard X posts at or below ${X_SINGLE_POST_TARGET} weighted characters. NEVER write 'first comment' on X. Use 'in the reply' or 'reply below' ONLY when offer: yes or firstComment has a URL; otherwise mention NO link at all.`,
   "- Educational & humor purity: when `approach: educational` and `offer: no`, keep the piece as pure standalone audience/industry insight with ZERO brand, product, pricing, or waitlist pitch. When `angle: industry_humor` or `approach: entertainment`, preserve the deadpan comedic timing, satirical dialogue/meme labels, and punchline -- never flatten a joke into polite corporate advice or explain the joke at the end.",
+  "- Self-contained news posts: when `angle: news_share`, `angle: breaking_news`, or a piece uses a `news_share` format blueprint, PRESERVE any `NEWS:` or `BREAKING:` lead and ALWAYS keep the concrete 'who announced/launched/changed what' news context in the first 1-2 lines. Never strip out the news summary as throat-clearing and never collapse a news post into a cryptic abstract hot take that assumes the reader already saw the headline.",
   "- First-person voice: on `product-led`, `promotional`, and `social-proof` pieces, keep direct first-person voice ('we'/'our') — NEVER rewrite 'we build/crawl/check' into third-person brochure copy ('Brand offers...', 'At Brand...').",
   "- Scripts & YouTube: keep talking/short video scripts natural spoken sentences within 150-400 characters; YouTube Short drafts keep a searchable 40-70 character first-line title followed by a blank line and description; never put raw URLs in the post body if the original draft had none.",
   "- If `offer: yes`, keep the offer and call to action intact (do not drop the signup/link/bio reference).",
@@ -144,7 +153,7 @@ function validateHumanizedDraft(input: {
   if (DASH_RE.test(nextDraft)) return "dash_in_draft";
   if (bannedCopyProblems(nextDraft).length > 0) return "banned_copy";
   if (stackedCaveatsProblem(nextDraft)) return "stacked_caveats";
-  if (!URL_RE.test(original.draft) && URL_RE.test(nextDraft)) {
+  if (addsUrl(original.draft, nextDraft)) {
     return "injected_url_in_body";
   }
   if (provider) {
@@ -152,7 +161,8 @@ function validateHumanizedDraft(input: {
       provider,
       context.subscriptionType ?? null,
     );
-    if (socialPostTextLength(provider, nextDraft) > limit) {
+    const target = provider === "x" ? X_SINGLE_POST_TARGET : limit;
+    if (socialPostTextLength(provider, nextDraft) > target) {
       return "over_channel_limit";
     }
     const fmtErr = socialPostFormattingError(provider, {
@@ -176,6 +186,7 @@ function validateHumanizedScript(input: {
   const origScript = original.script.trim();
   const nextScript = script.trim();
   if (!nextScript) return "empty_script";
+  if (addsUrl(origScript, nextScript)) return "injected_url_in_script";
   if (DASH_RE.test(nextScript)) return "dash_in_script";
   if (bannedCopyProblems(nextScript).length > 0) return "banned_script";
   const enforcesSpokenBounds =
@@ -262,6 +273,9 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
     const sharedRefId = trimmedProductContext
       ? sharedRefIdByText.get(trimmedProductContext)
       : undefined;
+    const isNewsPiece =
+      ctx.formatBlueprint?.category === "news_share" ||
+      isCmoNewsSlot({ angle: ctx.angle, brief: ctx.brief });
     const lines = [
       `id: ${piece.id}`,
       `channel: ${ctx.channel} | format: ${ctx.format}${ctx.approach ? ` | approach: ${ctx.approach}` : ""} | voice: ${voiceProfile} | offer: ${ctx.isOffer ? "yes" : "no"}${ctx.angle ? ` | angle: ${ctx.angle}` : ""}`,
@@ -276,6 +290,11 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
                 hookOpener: ctx.hookOpener,
               },
             )}`,
+          ]
+        : []),
+      ...(isNewsPiece
+        ? [
+            "self-contained news rule (MUST PRESERVE): keep any NEWS:/BREAKING: prefix and the concrete plain-English summary of who announced/launched/changed what in the first 1-2 lines so readers who missed the article understand the news before the takeaway.",
           ]
         : []),
       ...(ctx.winningHook
@@ -322,10 +341,11 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
     const call = await runGenerate({
       ...options.request,
       telemetry: { functionId: "cmo-post-humanizer" },
-      providerOptions: {
-        ...options.request.providerOptions,
-        openai: { reasoningEffort: "low" },
-      },
+      providerOptions: reasoningOptions(
+        CMO_POST_HUMANIZER_MODEL,
+        "low",
+        options.request.providerOptions,
+      ),
       system: [
         CMO_POST_HUMANIZER_SYSTEM,
         `Brand: ${options.businessName}.${options.voice?.trim() ? ` Brand voice: ${options.voice.trim()}` : ""}`,

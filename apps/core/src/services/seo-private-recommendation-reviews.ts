@@ -1,39 +1,21 @@
 import prisma from "@/lib/db/prisma";
 import type { SeoActor, SeoWorkspaceQuery } from "@/schemas/project-seo.schema";
 import type { PublicSeoDecision } from "@/schemas/project-seo-action.schema";
-import { nativeSeoMetricsSchema } from "@/schemas/project-seo-native-metrics.schema";
 import { seoBriefContent } from "@/schemas/seo-audit-brief.schema";
-import { privateLandingOutcomeSchema } from "@/schemas/seo-landing-outcomes.schema";
-import {
-  matchesSeoPeriod,
-  SEO_RESULT_LIMIT,
-  seoOwnerWhere,
-} from "./project-seo-store";
+import type { SeoDerivedGa4FollowupResult } from "@/schemas/seo-derived.schema";
+import { matchesSeoPeriod, seoOwnerWhere } from "./project-seo-store";
 import { currentBrief } from "./seo-audit-brief.service";
-import { SEO_LANDING_OUTCOMES_KIND } from "./seo-brief-landing-outcomes";
 import {
-  connectionVersion,
-  resolveSeoStatisticsIntegration,
-} from "./seo-connections.service";
-import { completeLandingWindow } from "./seo-landing-engagement";
-import { landingOutcomeAccountKey } from "./seo-statistics-landing";
+  ga4FollowupAccount,
+  loadGa4FollowupDerivations,
+  loadGa4PageSeries,
+  type Ga4Sample as Sample,
+} from "./seo-derived-ga4-followup";
 
 type Metric =
   | "engagement_changed"
   | "purchase_rate_changed"
   | "signup_rate_changed";
-type Sample = {
-  id: string;
-  from: string;
-  to: string;
-  at: Date;
-  dataset: string;
-  zone: string;
-  sessions: number;
-  engagement: number;
-  purchases?: number;
-  signups?: number;
-};
 const DAY = 86_400_000;
 const WEEK = 7;
 const MIN_SESSIONS = 30;
@@ -66,7 +48,37 @@ const period = (s: Sample) => ({
   sessions: s.sessions,
 });
 
+/**
+ * seo-bot's review of an action on this day: the metric the page's goal
+ * measures the decision by, and the range the action's day falls in.
+ */
+function derivedReview(
+  derived: SeoDerivedGa4FollowupResult,
+  decisionKind: string,
+  goal: string | null | undefined,
+  anchor: Date,
+  query: SeoWorkspaceQuery,
+) {
+  const metric = derived.measures.find(
+    (m) => m.decisionKind === decisionKind && m.goal === (goal || null),
+  )?.metric;
+  if (!metric || !derived.timeZone) return;
+  const day = new Intl.DateTimeFormat("en-CA", {
+    timeZone: derived.timeZone,
+  }).format(anchor);
+  const review = derived.metrics
+    .find((m) => m.metric === metric)
+    ?.ranges.find(
+      (r) =>
+        (r.fromDay === null || r.fromDay <= day) &&
+        (r.toDay === null || day <= r.toDay),
+    )?.review;
+  if (review && matchesSeoPeriod(new Date(review.observedAt), query))
+    return review;
+}
+
 /** Pin the baseline to the action's day, then retain the first period of each continuous material change. */
+// Legacy: reports from before seo-bot ga4_followup (masumi-network/seo-bot#680). Remove when no shown report predates it.
 export function privateMetricEpisode(
   samples: Sample[],
   kind: Metric,
@@ -141,157 +153,49 @@ export async function loadPrivateRecommendationReviews(
 ) {
   if (actor.sokoBotId || !pages.length || query.channel === "ai_assistant")
     return;
-  const where = {
-    ...seoOwnerWhere(actor),
-    ownerId: actor.userId,
-    source: "ga4",
-    pageIds: { hasSome: pages.map((p) => p.id) },
-    observedAt: {
-      lte: query.to
-        ? new Date(
-            Math.min(Date.now(), Date.parse(query.to + "T23:59:59.999Z")),
-          )
-        : new Date(),
-    },
-  };
-  const metrics = await prisma.projectSeoObservation.findMany({
-    where: { ...where, kind: "metrics" },
-    orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
-    take: SEO_RESULT_LIMIT,
-    select: { id: true, observedAt: true, pageIds: true, payload: true },
-  });
-  if (!metrics.length) return;
-  // Multiple inherited accounts cannot establish which receipts belong to the selected account.
-  const account = await resolveSeoStatisticsIntegration(actor, "ga4").catch(
-    (err: unknown) => {
-      if (
-        typeof err === "object" &&
-        err &&
-        "status" in err &&
-        (err.status === 403 || err.status === 404 || err.status === 409)
-      )
-        return null;
-      throw err;
-    },
+  const cutoff = query.to
+    ? new Date(Math.min(Date.now(), Date.parse(query.to + "T23:59:59.999Z")))
+    : new Date();
+  const series = await loadGa4PageSeries(prisma, actor, pages, cutoff, () =>
+    ga4FollowupAccount(actor),
   );
-  if (!account) return;
-  const [brief, outcomeRows] = await Promise.all([
+  if (!series) return;
+  // A past view keeps Core's own reviews when a later sync exists: seo-bot's
+  // ranges read every synced period, and a later one can end an episode the
+  // view showed.
+  const [brief, later] = await Promise.all([
     currentBrief(actor, prisma),
-    prisma.projectSeoObservation.findMany({
-      where: {
-        ...where,
-        kind: SEO_LANDING_OUTCOMES_KIND,
-        visibility: "PRIVATE",
-        OR: metrics.map((m) => ({
-          payload: { path: ["metricObservationId"], equals: m.id },
-        })),
-      },
-      select: { payload: true },
-    }),
+    query.to
+      ? prisma.projectSeoObservation.findFirst({
+          where: {
+            ...seoOwnerWhere(actor),
+            ownerId: actor.userId,
+            source: "ga4",
+            kind: "metrics",
+            pageIds: { hasSome: pages.map((p) => p.id) },
+            observedAt: { gt: cutoff },
+          },
+          select: { id: true },
+        })
+      : null,
   ]);
-  const accountKey = landingOutcomeAccountKey(account);
-  const outcomes = new Map<
-    string,
-    NonNullable<
-      ReturnType<typeof privateLandingOutcomeSchema.safeParse>["data"]
-    > | null
-  >();
-  for (const row of outcomeRows) {
-    const data = privateLandingOutcomeSchema.safeParse(row.payload).data;
-    if (!data?.metricObservationId || data.accountKey !== accountKey) continue;
-    const prior = outcomes.get(data.metricObservationId);
-    // Ambiguous named events must never be attributed to a recommendation.
-    outcomes.set(
-      data.metricObservationId,
-      prior !== undefined && JSON.stringify(prior) !== JSON.stringify(data)
-        ? null
-        : data,
-    );
-  }
+  const derived = later ? new Map() : await loadGa4FollowupDerivations(series);
   const goals = seoBriefContent.safeParse(brief?.payload).data?.pages;
-  const version = connectionVersion(account);
   const available = new Map<
     string,
-    { samples: Sample[]; goal?: string | null }
-  >();
-  const parsed = metrics.map((row) => ({
-    row,
-    data: nativeSeoMetricsSchema.safeParse(row.payload).data,
-  }));
-  for (const page of pages) {
-    const rows = parsed.filter(({ row }) => row.pageIds.includes(page.id));
-    const selected = rows[0]?.data;
-    if (
-      !selected ||
-      selected.landingEngagementEvidence?.connectionVersion !== version ||
-      !selected.landingPages?.verifiedHost
-    )
-      continue;
-    const series = new Map<string, Sample>();
-    const revised = new Set<string>();
-    for (const { row, data } of rows) {
-      if (
-        !data ||
-        data.propertyId !== selected.propertyId ||
-        data.timeZone !== selected.timeZone ||
-        data.landingEngagementEvidence?.connectionVersion !== version
-      )
-        break;
-      const window = completeLandingWindow({
-        id: row.id,
-        ownerId: actor.userId,
-        data,
-      });
-      const landing = window?.rows.get(page.url);
-      // If the most recently selected source is incomplete, do not surface a superseded signal.
-      if (!landing) {
-        if (row === rows[0]?.row) break;
-        continue;
-      }
-      const receipt = outcomes.get(row.id);
-      const counts =
-        receipt &&
-        receipt.propertyId === data.propertyId &&
-        receipt.verifiedHost === data.landingPages?.verifiedHost &&
-        receipt.from === data.from &&
-        receipt.to === data.to &&
-        receipt.timeZone === data.timeZone
-          ? receipt.rows.filter((r) => r.pageUrl === page.url)
-          : [];
-      const sample: Sample = {
-        id: row.id,
-        at: new Date(data.collectedAt ?? data.observedAt),
-        from: data.from,
-        to: data.to,
-        zone: data.timeZone,
-        dataset: JSON.stringify([version, data.propertyId, data.timeZone]),
-        sessions: landing.sessions,
-        engagement: landing.engagementSeconds,
-        purchases: counts.find((r) => r.event === "purchase")?.count,
-        signups: counts.find((r) => r.event === "sign_up")?.count,
-      };
-      const key = data.from + ":" + data.to;
-      const existing = series.get(key);
-      // Repeat selections and unchanged fresh reads are the same measurement. A real revision stops this search.
-      if (!existing) series.set(key, sample);
-      else if (!revised.has(key)) {
-        const sameValues =
-          existing.sessions === sample.sessions &&
-          existing.engagement === sample.engagement &&
-          existing.purchases === sample.purchases &&
-          existing.signups === sample.signups;
-        if (sample.at.getTime() === existing.at.getTime() || sameValues)
-          series.set(key, sample);
-        else revised.add(key);
-      }
+    {
+      samples: Sample[];
+      goal?: string | null;
+      derived?: SeoDerivedGa4FollowupResult;
     }
-    const samples = [...series.values()].sort(
-      (a, b) => a.to.localeCompare(b.to) || a.from.localeCompare(b.from),
-    );
-    if (samples.length >= 2)
+  >();
+  for (const page of pages) {
+    const entry = series.get(page.url);
+    if (entry && entry.samples.length >= 2)
       available.set(page.url, {
-        samples,
+        samples: entry.samples,
         goal: goals?.find((g) => g.pageId === page.id)?.action,
+        derived: derived.get(page.url),
       });
   }
   const candidates = new Map<
@@ -307,6 +211,15 @@ export async function loadPrivateRecommendationReviews(
         !["content_opportunity", "offer_availability"].includes(decision.kind)
       )
         return;
+      if (site.derived)
+        return derivedReview(
+          site.derived,
+          decision.kind,
+          site.goal,
+          anchor,
+          query,
+        );
+      // Legacy: reports from before seo-bot ga4_followup (masumi-network/seo-bot#680). Remove when no shown report predates it.
       const kind =
         site.goal === "buy"
           ? "purchase_rate_changed"

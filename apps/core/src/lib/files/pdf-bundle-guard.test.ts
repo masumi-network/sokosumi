@@ -61,6 +61,20 @@ describe("the pdfjs packaging guard", () => {
     );
   });
 
+  it.each(["api", "sync"])(
+    "ships both static Inter faces in the %s function",
+    (target) => {
+      const result = spawnSync(process.execPath, [SCRIPT, target], {
+        cwd: PACKAGE_ROOT,
+        encoding: "utf8",
+      });
+      expect(result.status, result.stderr).toBe(0);
+      for (const weight of ["Regular", "Bold"]) {
+        expect(result.stdout).toContain(`assets/fonts/Inter-${weight}.ttf`);
+      }
+    },
+  );
+
   it("fails when it cannot see the config it guards", () => {
     /**
      * Run from the repository root, `require.resolve` still succeeds —

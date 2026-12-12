@@ -30,6 +30,7 @@ import { cusoPath, type View } from "../../lib/views";
 import { type AdActions, AdsPanel, ConnectAdsButton } from "../ads";
 import { hostOf } from "../brand-profile";
 import { ChannelIcon } from "../channel-icon";
+import { ChannelReview, type SetChannelMode } from "../channel-review";
 import type { WatchActions } from "../competitor-watch";
 import { LocalDay } from "../local-day";
 import { BrandStep } from "../onboarding/brand-step";
@@ -41,6 +42,7 @@ import { MeasureFunnel } from "../strategy-core";
 import type { StartTopUp } from "../top-up";
 import { ConnectAgentCard } from "./connect-agent-card";
 import { CreditsCard, monthSpendSummary } from "./credits-card";
+import { EmailAsksSetting, type SetEmailAsks } from "./email-asks";
 import { ResultsRoiCard } from "./results-roi-card";
 import {
   type ChangePlan,
@@ -90,7 +92,12 @@ export function ResultsPage({
   measureError?: string | null;
   ads: Pick<
     AdActions,
-    "loadAdCampaigns" | "setAdCampaignStatus" | "createMetaCampaign"
+    | "loadAdCampaigns"
+    | "setAdCampaignStatus"
+    | "createMetaCampaign"
+    | "loadAdReviews"
+    | "decideAdChange"
+    | "loadMetaPreview"
   >;
   onChange: (overview: CmoOverview) => void;
 }) {
@@ -186,6 +193,12 @@ export function ResultsPage({
         openView={openView}
       />
       <ResultsRoiCard
+        trackingConnected={overview.measurement.some(
+          (source) =>
+            source.status === "connected" &&
+            (source.provider === "google_analytics" ||
+              source.provider === "shopify"),
+        )}
         projectId={overview.projectId}
         loadResults={loadResults}
         fallback={
@@ -272,12 +285,15 @@ function ComingUp({
 }) {
   const from = now.toISOString().slice(0, 10);
   const until = new Date(now.getTime() + WEEK_MS).toISOString().slice(0, 10);
+  const connected = connectedNetworks(overview.channels);
   const coming = (
     (overview.approvedStrategy ?? overview.strategy)?.calendar ?? []
   )
     .filter(
       (entry) =>
         entry.status === "scheduled" &&
+        !entry.notSent &&
+        connected.includes(entry.channel.toLowerCase()) &&
         entry.date >= from &&
         entry.date < until,
     )
@@ -829,12 +845,14 @@ function MailingList({ size, openNewsletter }: MailingListProps) {
 }
 
 export function SettingsPage({
+  setChannelMode,
   overview,
   name,
   email,
   startOver,
   mayHire = false,
   setTimeZone,
+  setEmailAsks,
   signOut,
   topUp,
   plans,
@@ -851,6 +869,7 @@ export function SettingsPage({
   /** The person may hire another Cuso; without it the offer is left out. */
   mayHire?: boolean;
   setTimeZone: SetTimeZone;
+  setEmailAsks: SetEmailAsks;
   signOut: () => Promise<void>;
   /** The top-up checkout, or null when this Cuso may not top up. */
   topUp: StartTopUp | null;
@@ -862,10 +881,14 @@ export function SettingsPage({
   subscribe: StartTopUp;
   /** Opens every picture Cuso made. */
   openPictures?: () => void;
+  setChannelMode?: SetChannelMode;
   /** Talking/short video and presenter photo controls. */
   videoSettings?: VideoSettingsActions;
   onChange?: (overview: CmoOverview) => void;
 }) {
+  const [saving, setSaving] = useState<string | null>(null);
+  const [reviewNotice, setReviewNotice] = useState<string | null>(null);
+  const connected = connectedNetworks(overview.channels);
   return (
     <div className="page-body">
       <SubscriptionCard
@@ -906,10 +929,67 @@ export function SettingsPage({
         />
       ) : null}
       <section className="card">
-        <h3>Autonomy</h3>
+        <h3>Posting permissions</h3>
         <p className="muted">
-          Full autopilot. You approve the strategy; {AGENT_NAME} runs everything
-          inside it and tells you what he did.
+          Choose which strategy posts need your approval. Review includes
+          scheduled posts. Switching back to auto-publish leaves waiting drafts
+          for you to approve.
+        </p>
+        <ul className="list">
+          {SOCIAL_PROVIDERS.filter(
+            (provider) =>
+              provider !== "tiktok" ||
+              connected.includes(provider) ||
+              overview.tiktokEnabled,
+          ).map((provider) => {
+            const active = connected.includes(provider);
+            return (
+              <li key={provider} className="li setting-row">
+                <ChannelIcon channel={provider} size={18} />
+                <span className="grow">
+                  <b>{channelLabel(provider)}</b>
+                  {!active ? (
+                    <span className="note muted"> · Not connected</span>
+                  ) : null}
+                </span>
+                <ChannelReview
+                  provider={provider}
+                  overview={overview}
+                  busy={saving !== null}
+                  save={
+                    setChannelMode && onChange
+                      ? async (mode) => {
+                          setSaving(provider);
+                          setReviewNotice(null);
+                          try {
+                            const result = await setChannelMode(provider, mode);
+                            if (result.overview) {
+                              onChange(result.overview);
+                              setReviewNotice(
+                                `Saved for ${channelLabel(provider)}.`,
+                              );
+                            } else
+                              setReviewNotice(
+                                result.error ??
+                                  "Could not save your choice. Try again.",
+                              );
+                          } catch {
+                            setReviewNotice(
+                              "Could not save your choice. Try again.",
+                            );
+                          } finally {
+                            setSaving(null);
+                          }
+                        }
+                      : undefined
+                  }
+                />
+              </li>
+            );
+          })}
+        </ul>
+        <p className="note" role="status">
+          {saving ? "Saving…" : reviewNotice}
         </p>
       </section>
       <section className="card">
@@ -953,6 +1033,16 @@ export function SettingsPage({
             ))}
         </ul>
       </section>
+      {overview.emailAsks.available ? (
+        <section className="card">
+          <h3>Email</h3>
+          <EmailAsksSetting
+            enabled={overview.emailAsks.enabled}
+            email={email}
+            setEmailAsks={setEmailAsks}
+          />
+        </section>
+      ) : null}
       <ConnectAgentCard businessName={overview.businessName} />
       {mayHire ? (
         <section className="card">

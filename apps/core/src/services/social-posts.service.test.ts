@@ -18,6 +18,7 @@ import { expectCoreLogWhys } from "@/test/core-log";
 
 const {
   projectFindFirstMock,
+  projectReviewMock,
   workspaceFindUniqueOrThrowMock,
   socialConnectionFindFirstMock,
   socialAccountPostFindFirstMock,
@@ -36,6 +37,7 @@ const {
   recordAdEventsMock,
 } = vi.hoisted(() => ({
   projectFindFirstMock: vi.fn(),
+  projectReviewMock: vi.fn(),
   workspaceFindUniqueOrThrowMock: vi.fn(),
   socialConnectionFindFirstMock: vi.fn(),
   socialAccountPostFindFirstMock: vi.fn(),
@@ -77,7 +79,8 @@ vi.mock("@/lib/db/prisma", () => ({
     $queryRaw: queryRawMock,
     project: {
       findFirst: projectFindFirstMock,
-      findUnique: vi.fn().mockResolvedValue({ websiteUrl: null }),
+      findUniqueOrThrow: projectReviewMock,
+      findUnique: vi.fn(async () => ({ websiteUrl: "https://example.org" })),
     },
     projectSocialConnection: { findFirst: socialConnectionFindFirstMock },
     socialAccountPost: { findFirst: socialAccountPostFindFirstMock },
@@ -238,6 +241,7 @@ describe("social posts service", () => {
     );
     queryRawMock.mockResolvedValue([{ id: PROJECT_ID }]);
     projectFindFirstMock.mockResolvedValue({ id: PROJECT_ID });
+    projectReviewMock.mockResolvedValue({ cmoChannelReviews: null });
     workspaceFindUniqueOrThrowMock.mockResolvedValue({ organizationId: null });
     socialConnectionFindFirstMock.mockResolvedValue(activeConnection);
     socialPostFindManyMock.mockImplementation(async ({ where }) =>
@@ -338,6 +342,49 @@ describe("social posts service", () => {
     ).resolves.toMatchObject({ id: POST_ID });
     expect(recordAdEventsMock).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [null, "strategy", "SCHEDULED"],
+    [{ x: "always" }, "strategy", "NEEDS_APPROVAL"],
+    [
+      { x: new Date(FUTURE.getTime() + 1).toISOString() },
+      "strategy",
+      "NEEDS_APPROVAL",
+    ],
+    [{ x: FUTURE.toISOString() }, "strategy", "SCHEDULED"],
+    [{ linkedin: "always" }, "strategy", "SCHEDULED"],
+    [{ x: "always" }, null, "SCHEDULED"],
+  ] as const)(
+    "checks the locked Project's review rule %j for %s",
+    async (cmoChannelReviews, marketingStrategyId, status) => {
+      const { scheduleSocialPost } = await loadService();
+      projectReviewMock.mockResolvedValue({ cmoChannelReviews });
+      const post = {
+        ...draftPost,
+        marketingStrategyId,
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+      };
+      socialPostFindFirstMock.mockResolvedValue(post);
+      socialPostFindUniqueMock.mockResolvedValue(post);
+      await scheduleSocialPost({
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        userId: USER_ID,
+        postId: POST_ID,
+        scheduledAt: FUTURE,
+        revision: 0,
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+      });
+      expect(projectReviewMock).toHaveBeenCalledTimes(
+        marketingStrategyId ? 1 : 0,
+      );
+      expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status, scheduledAt: FUTURE }),
+        }),
+      );
+    },
+  );
 
   it("does not count a draft awaiting approval as scheduled", async () => {
     const { scheduleSocialPost } = await loadService();
@@ -1099,6 +1146,47 @@ describe("social posts service", () => {
         }),
       ).rejects.toMatchObject({ status: 400 });
     });
+
+    it.each(["edit", "schedule"])(
+      "updates only untagged stored reply text during %s when parts are omitted",
+      async (operation) => {
+        const post = {
+          ...scheduledPost,
+          status: "DRAFT",
+          marketingStrategyId: "version-1",
+          threadParts: [
+            parts[0],
+            {
+              ...parts[1],
+              text: "https://example.org/book?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11",
+            },
+          ],
+        };
+        socialPostFindFirstMock.mockResolvedValue(post);
+        socialPostUpdateMock.mockResolvedValue(post);
+        const { updateSocialPost, scheduleSocialPost } = await loadService();
+        const target = { ...input, postId: POST_ID, revision: 1 };
+        if (operation === "edit") await updateSocialPost(target);
+        else await scheduleSocialPost({ ...target, scheduledAt: FUTURE });
+        expect(socialPostUpdateMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({ id: POST_ID }),
+            data: {
+              threadParts: {
+                update: [
+                  {
+                    where: { id: parts[1]!.id },
+                    data: {
+                      text: `https://example.org/book?utm_source=x&utm_medium=social&utm_campaign=cmo-2026-11&utm_content=post_${POST_ID}_thread2_1`,
+                    },
+                  },
+                ],
+              },
+            },
+          }),
+        );
+      },
+    );
 
     it("replaces a scheduled thread's parts under the existing revision transaction", async () => {
       socialPostFindFirstMock.mockResolvedValue({
@@ -3734,6 +3822,23 @@ describe("social posts service", () => {
     expect(socialPostCreateMock).toHaveBeenCalled();
   });
 
+  it("saves the allocated post ID on each CMO offer placement before publishing", async () => {
+    const { createSocialPost } = await loadService();
+    await createSocialPost({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      organizationId: null,
+      userId: USER_ID,
+      text: "Visit https://example.org",
+      firstComment: "https://example.org/go",
+      cmo: true,
+    });
+    const { id, text, firstComment } =
+      socialPostCreateMock.mock.calls[0]![0].data;
+    expect(id).toBeTruthy();
+    expect(text).toContain(`utm_content=post_${id}_body_1`);
+    expect(firstComment).toContain(`utm_content=post_${id}_comment_1`);
+  });
   it("stores a first comment on create", async () => {
     socialPostCreateMock.mockResolvedValue({
       ...draftPost,

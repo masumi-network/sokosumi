@@ -1,0 +1,201 @@
+/**
+ * Core's side of seo-bot's GA4 follow-up feed. The fixture is seo-bot's
+ * test/fixtures/derived-ga4-followup.json (masumi-network/seo-bot#680).
+ */
+import type { Prisma } from "@sokosumi/database";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { getEnv } from "@/config/env";
+import type { SeoActor } from "@/schemas/project-seo.schema";
+import type { PublicSeoDecision } from "@/schemas/project-seo-action.schema";
+import type { NativeSeoMetrics } from "@/schemas/project-seo-native-metrics.schema";
+import {
+  seoDerivedGa4FollowupResultSchema,
+  seoDerivedInputSchema,
+} from "@/schemas/seo-derived.schema";
+import fixture from "@/test-fixtures/seo-derived-ga4-followup.json";
+
+const mocks = vi.hoisted(() => ({
+  later: vi.fn(),
+  derivations: vi.fn(),
+  series: vi.fn(),
+}));
+vi.mock("@/lib/db/prisma", () => ({
+  default: {
+    projectSeoObservation: { findFirst: mocks.later },
+    projectSeoDerivation: { findMany: mocks.derivations },
+  },
+}));
+vi.mock("./seo-audit-brief.service", () => ({
+  currentBrief: vi.fn(async () => null),
+}));
+vi.mock("./seo-derived-ga4-followup", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./seo-derived-ga4-followup")>()),
+  loadGa4PageSeries: mocks.series,
+}));
+
+const {
+  derivationGa4Account,
+  ga4FollowupDerivedInput,
+  queueGa4FollowupDerivations,
+} = await import("./seo-derived-ga4-followup");
+const { loadPrivateRecommendationReviews, privateMetricEpisode } = await import(
+  "./seo-private-recommendation-reviews"
+);
+
+const env = getEnv();
+const previous = env.SEO_DERIVED_DISPATCH_ENABLED;
+beforeEach(() => {
+  env.SEO_DERIVED_DISPATCH_ENABLED = true;
+  mocks.later.mockReset().mockResolvedValue(null);
+  mocks.derivations.mockReset();
+  mocks.series.mockReset();
+});
+afterEach(() => {
+  env.SEO_DERIVED_DISPATCH_ENABLED = previous;
+});
+
+const pageUrl = fixture.input.pageUrl;
+const page = { id: "kettle", url: pageUrl };
+const samples = fixture.input.samples.map((s) => ({
+  id: s.observationId,
+  at: new Date(s.observedAt),
+  from: s.from,
+  to: s.to,
+  zone: s.timeZone,
+  dataset: s.dataset,
+  sessions: s.sessions,
+  engagement: s.engagementSeconds,
+  purchases: s.purchases,
+  signups: s.signups,
+}));
+const newest = samples.at(-1)!.id;
+const sync = {
+  provider: "ga4",
+  observedAt: fixture.input.observedAt,
+} as NativeSeoMetrics;
+const actor: SeoActor = {
+  owner: { kind: "project", id: "project" },
+  workspaceId: "workspace",
+  userId: "owner",
+  organizationId: null,
+};
+const result = seoDerivedGa4FollowupResultSchema.parse(fixture.result);
+const engagement = result.metrics.find(
+  (m) => m.metric === "engagement_changed",
+)!;
+/** Noon on the first day of the range, in the account's zone. */
+const anchorOf = (fromDay: string) => new Date(`${fromDay}T11:00:00Z`);
+const decision = (kind: string) =>
+  ({ kind, targetUrl: pageUrl }) as PublicSeoDecision;
+/** seo-bot's stored result, with every review's `after` marked so a read shows which side answered. */
+const marked = {
+  ...result,
+  metrics: result.metrics.map((m) => ({
+    ...m,
+    ranges: m.ranges.map((r) => ({
+      ...r,
+      ...(r.review && { review: { ...r.review, after: -1 } }),
+    })),
+  })),
+};
+function stored(input: unknown = fixture.input) {
+  mocks.series.mockResolvedValue(
+    new Map([[pageUrl, { pageId: page.id, observationId: newest, samples }]]),
+  );
+  mocks.derivations.mockResolvedValue([
+    {
+      observationId: newest,
+      feed: `ga4_followup:${page.id}`,
+      input,
+      result: marked,
+    },
+  ]);
+}
+const reviewOn = async (day: string, query = {}) =>
+  (await loadPrivateRecommendationReviews(actor, [page], query))?.measure(
+    decision("content_opportunity"),
+    anchorOf(day),
+  );
+
+describe("GA4 follow-up derivation", () => {
+  it("sends seo-bot's fixture input: the page's periods as the reviews compare them", () => {
+    const input = ga4FollowupDerivedInput(
+      fixture.input.derivationId,
+      pageUrl,
+      sync,
+      samples,
+    );
+    expect(input).toEqual(fixture.input);
+    expect(seoDerivedInputSchema.parse(input)).toEqual(fixture.input);
+  });
+
+  it("stores what Core's own rules find for each range", () => {
+    for (const metric of result.metrics)
+      for (const range of metric.ranges)
+        if (range.review && range.fromDay)
+          expect(
+            privateMetricEpisode(
+              samples,
+              metric.metric,
+              anchorOf(range.fromDay),
+              {},
+            ),
+          ).toEqual(range.review);
+  });
+
+  it("shows the stored review of the range the action's day falls in", async () => {
+    stored();
+    const range = engagement.ranges.find((r) => r.review)!;
+    expect(await reviewOn(range.fromDay!)).toMatchObject({
+      kind: "engagement_changed",
+      after: -1,
+    });
+    // An offer with no goal has no measure, on both sides.
+    expect(
+      (await loadPrivateRecommendationReviews(actor, [page], {}))?.measure(
+        decision("offer_availability"),
+        anchorOf(range.fromDay!),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("reads the old way where the stored input is not the page's periods now, or a later sync follows a past view", async () => {
+    const range = engagement.ranges.find((r) => r.review)!;
+    stored({ ...fixture.input, samples: fixture.input.samples.slice(1) });
+    expect(await reviewOn(range.fromDay!)).toEqual(range.review);
+    stored();
+    mocks.derivations.mockClear();
+    mocks.later.mockResolvedValue({ id: "later" });
+    expect(await reviewOn(range.fromDay!, { to: "2026-12-08" })).toEqual(
+      range.review,
+    );
+    expect(mocks.derivations).not.toHaveBeenCalled();
+  });
+
+  it("queues nothing while the dispatch is off, and reviews come from Core's rules", async () => {
+    env.SEO_DERIVED_DISPATCH_ENABLED = false;
+    expect(await derivationGa4Account(actor, sync)).toBeNull();
+    const create = vi.fn();
+    const client = {
+      projectSeoObservation: { findMany: vi.fn(async () => []) },
+      projectSeoDerivation: { create, findUnique: vi.fn() },
+    } as unknown as Prisma.TransactionClient;
+    // The account a sync would resolve while on still queues nothing.
+    await queueGa4FollowupDerivations(
+      client,
+      actor,
+      {} as Parameters<typeof queueGa4FollowupDerivations>[2],
+      [page],
+      newest,
+      sync,
+    );
+    expect(create).not.toHaveBeenCalled();
+    mocks.series.mockResolvedValue(
+      new Map([[pageUrl, { pageId: page.id, observationId: newest, samples }]]),
+    );
+    mocks.derivations.mockResolvedValue([]);
+    const range = engagement.ranges.find((r) => r.review)!;
+    expect(await reviewOn(range.fromDay!)).toEqual(range.review);
+  });
+});

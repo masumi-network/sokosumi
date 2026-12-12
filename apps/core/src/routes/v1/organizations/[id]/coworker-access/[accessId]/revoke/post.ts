@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { MemberRole } from "@sokosumi/database";
+import { afterResponse } from "@/helpers/after-response";
 
 import { publishChatRoomMembershipStatusMessagesBestEffort } from "@/helpers/chat-room-message-realtime";
 import {
@@ -82,9 +83,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     );
 
     // Membership already committed; status publish must not fail the revoke.
-    await publishChatRoomMembershipStatusMessagesBestEffort(
-      membershipStatusMessages,
-      { logContext: "chat membership status after coworker access revoke" },
+    afterResponse(() =>
+      publishChatRoomMembershipStatusMessagesBestEffort(
+        membershipStatusMessages,
+        { logContext: "chat membership status after coworker access revoke" },
+      ),
     );
 
     return ok(

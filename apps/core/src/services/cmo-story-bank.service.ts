@@ -10,6 +10,7 @@ import { emitCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { gatewayCallUsage, gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import { socialPostStatisticsSchema } from "@/schemas/social-post-statistics.schema";
 import { compactBrandBrain } from "@/services/brand-brain.service";
 import {
@@ -1260,10 +1261,11 @@ export async function resolveCmoStoryBank(input: {
     const call = await generateText({
       ...request,
       telemetry: { functionId: "cmo-story-bank" },
-      providerOptions: {
-        ...request.providerOptions,
-        openai: { reasoningEffort: "low" },
-      },
+      providerOptions: reasoningOptions(
+        CMO_STORY_BANK_MODEL,
+        "low",
+        request.providerOptions,
+      ),
       system: CMO_STORY_BANK_SYSTEM,
       prompt: `${directive}\n\n${packet.prompt}`,
       output: Output.object({ schema: cmoStoryBankOutputSchema }),

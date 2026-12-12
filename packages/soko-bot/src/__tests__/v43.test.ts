@@ -20,7 +20,7 @@ describe("v43", () => {
 
   it("is v42 plus the Slack skill, opt-in beside the v42 default", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(SOKO_BOT_VERSIONS.at(-1)?.id).toBe("v43");
+    expect(SOKO_BOT_VERSIONS.map((v) => v.id)).toContain("v43");
     expect(v43.skills).toEqual([...v42.skills, SLACK_INBOX_SKILL_ID]);
     const behaviour = (version: typeof v42) => ({
       ...version,
@@ -39,7 +39,7 @@ describe("v43", () => {
     expect(sokoBotReadsSlack(v43.skills)).toBe(true);
     expect(sokoBotReadsXDms(v43.skills)).toBe(true);
     for (const version of SOKO_BOT_VERSIONS)
-      if (version.id !== "v43")
+      if (version.id !== "v43" && version.id !== "v44" && version.id !== "v45")
         expect(sokoBotReadsSlack(version.skills), version.id).toBe(false);
   });
 

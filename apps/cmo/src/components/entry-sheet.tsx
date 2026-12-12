@@ -21,10 +21,16 @@ import { type ReactNode, useMemo, useState, useTransition } from "react";
 import { useEventListener } from "../hooks/effects/use-event-listener";
 import { useLoaded } from "../hooks/effects/use-loaded";
 import { AGENT_NAME } from "../lib/agent";
-import { channelLabel, formatDay, isSocialProvider } from "../lib/calendar";
+import {
+  channelLabel,
+  formatDay,
+  isSocialProvider,
+  placementLabel,
+} from "../lib/calendar";
 import { formatHasImage, formatHasVideo, formatName } from "../lib/channels";
 import { BusinessMark, businessDisplayName, handleOf } from "./business-mark";
 import { ChannelIcon } from "./channel-icon";
+import { CopyButton } from "./copy-button";
 import { DraftText } from "./draft-text";
 import { withoutLabel } from "./showcases";
 
@@ -696,6 +702,7 @@ function PostPreview({
           </>
         ) : (
           <>
+            <CopyButton key={text} text={text} label="Copy post" />
             {savedText === text.trim() ? (
               <span className="note" role="status">
                 Saved.
@@ -762,6 +769,42 @@ function PostPreview({
           </>
         )}
       </div>
+      {entry.firstComment ? (
+        <section className="post">
+          <div className="post-foot">
+            <b>{channel === "x" ? "First reply" : "First comment"}</b>
+            <span className="sp" />
+            <CopyButton
+              key={entry.firstComment}
+              label={channel === "x" ? "Copy reply" : "Copy comment"}
+              text={entry.firstComment}
+            />
+          </div>
+          <div className="post-text txt">{entry.firstComment}</div>
+        </section>
+      ) : null}
+      {entry.trackedLinks?.map((link, index) => {
+        const placement = placementLabel(link.placement, channel);
+        return (
+          <div key={link.utmContent} className="stack-sm">
+            <div className="post-foot">
+              <span className="note">
+                {placement} · Link {index + 1}
+              </span>
+              <span className="sp" />
+              <CopyButton
+                key={link.url}
+                text={link.url}
+                label="Copy tracked link"
+                detail={`${index + 1} for ${placement}`}
+              />
+            </div>
+            {link.placement === "bio" ? (
+              <div className="post-text note">{link.url}</div>
+            ) : null}
+          </div>
+        );
+      })}
       {onRegenerateVisual && supportsRegenNote && regenNoteOpen && !editing ? (
         <form
           className="sheet-change"

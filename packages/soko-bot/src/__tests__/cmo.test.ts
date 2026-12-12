@@ -184,8 +184,8 @@ describe("CMO version", () => {
     );
   });
 
-  it("makes cmo-v32 the version a new hire gets", () => {
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v32");
+  it("makes cmo-v35 the version a new hire gets", () => {
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v35");
   });
 
   it("has cmo-v8 build on cmo-v7 with claims, varied pictures and LinkedIn openings", () => {
@@ -367,9 +367,9 @@ describe("CMO version", () => {
       ),
     );
     const strategy = getSokoBotSkill(CMO_CHANNEL_FIT_STRATEGY_SKILL).content;
-    expect(strategy).toContain("six a day on X");
-    expect(strategy).toContain("one a day on LinkedIn, never more");
-    expect(strategy).toContain("seven short videos a day");
+    expect(strategy).toContain("five a day on X");
+    expect(strategy).toContain("five a week on LinkedIn, never more");
+    expect(strategy).toContain("five short videos a day");
     expect(strategy).toContain("Never a buyer's inner thought");
     expect(strategy).toContain("never the whole calendar");
     expect(strategy).toContain(
@@ -427,6 +427,22 @@ describe("CMO version", () => {
     expect(socialPostPlanningSchema.parse(entry).claim).toBe(
       "Minting takes no code",
     );
+  });
+
+  it("preserves news_share and breaking_news angles on plan entries and Social posts", () => {
+    for (const angle of ["news_share", "breaking_news"] as const) {
+      const entry = {
+        id: `news-${angle}`,
+        date: "2026-12-11",
+        channel: "x",
+        title: "Exchange launches tokenized venue",
+        format: "post",
+        status: "idea",
+        angle,
+      };
+      expect(cmoCalendarEntrySchema.parse(entry).angle).toBe(angle);
+      expect(socialPostPlanningSchema.parse(entry).angle).toBe(angle);
+    }
   });
 
   it("gives CMO tools to Cuso on every route and to nobody else", () => {

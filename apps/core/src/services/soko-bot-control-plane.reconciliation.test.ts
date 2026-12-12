@@ -212,19 +212,34 @@ describe("SokoBotControlPlane reconciliation", () => {
       {
         startIndex: 0,
         event: runtimeEvent("step.completed", "usage_1", {
-          usage: { inputTokens: 1, costUsd: 0.1 },
+          usage: {
+            inputTokens: 1,
+            outputTokens: 9,
+            reasoningTokens: 6,
+            costUsd: 0.1,
+          },
         }),
       },
       {
         startIndex: 1,
         event: runtimeEvent("step.completed", "usage_1", {
-          usage: { inputTokens: 1, costUsd: 0.1 },
+          usage: {
+            inputTokens: 1,
+            outputTokens: 9,
+            reasoningTokens: 6,
+            costUsd: 0.1,
+          },
         }),
       },
       {
         startIndex: 2,
         event: runtimeEvent("step.completed", "usage_2", {
-          usage: { inputTokens: 2, costUsd: 0.2 },
+          usage: {
+            inputTokens: 2,
+            outputTokens: 4,
+            reasoningTokens: 2,
+            costUsd: 0.2,
+          },
         }),
       },
       { startIndex: 3, event: runtimeEvent("turn.completed", "done_1") },
@@ -243,6 +258,8 @@ describe("SokoBotControlPlane reconciliation", () => {
     expect(usageWrites).toHaveLength(2);
     expect(usageWrites.at(-1)).toMatchObject({
       inputTokens: 3,
+      outputTokens: 13,
+      reasoningTokens: 8,
       costUsd: expect.closeTo(0.3),
     });
   });

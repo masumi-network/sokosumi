@@ -23,8 +23,8 @@ import {
   cmoShortVideoFormat,
   isCmoShortVideoFormat,
 } from "@sokosumi/utils";
-
 import { z } from "zod";
+import { cmoLanguageName } from "@/lib/cmo-strategy-language";
 
 import {
   type AskCompetitorModel,
@@ -70,9 +70,9 @@ export const CMO_SHARE_TOLERANCE = 7;
  */
 export const CMO_MAX_VIDEOS_PER_MONTH = 4;
 /**
- * cmo-v14 plans short video every day (owner, 2026-11-21: "multiple tiktoks
- * a day"; the top month holds 196 short videos, each one file on TikTok,
- * Reels and Shorts, and at most four talking videos):
+ * cmo-v14 plans short video every day (the current top month holds 140 short
+ * videos, each one file on TikTok, Reels and Shorts, and at most four talking
+ * videos; kept at 210 so previously saved months up to 196 videos remain valid):
  * a five-second video costs about 30 credits, so the cap moves to the
  * month's top volume, and the talking videos (120 to 250 credits each)
  * keep the old four.
@@ -1107,10 +1107,10 @@ interface Volume {
 
 /**
  * The top volume per network on cmo-v14, from the plan table every plan
- * reads (`CMO_NETWORK_VOLUME.all_in`; owner, 2026-11-21: "the top truly over
- * the top"): X six a day, LinkedIn one, Instagram two picture posts or
- * carousels and two Reels, Facebook two, three TikToks and two YouTube
- * Shorts a day. A side network (another buyer) takes its network's rate too.
+ * reads (`CMO_NETWORK_VOLUME.all_in`): X five a day, LinkedIn five a week,
+ * Instagram ten picture posts or carousels a week and five Reels a day,
+ * Facebook ten a week, five TikToks and five YouTube Shorts a day. A side
+ * network (another buyer) takes its network's rate too.
  */
 export const CHANNEL_FIT_TOP: Record<string, Volume> = Object.fromEntries(
   Object.entries(CMO_NETWORK_VOLUME.all_in).map(([key, rate]) => [
@@ -1119,21 +1119,43 @@ export const CHANNEL_FIT_TOP: Record<string, Volume> = Object.fromEntries(
   ]),
 );
 
-/** "6 a day", "2 picture posts or carousels and 2 Reels a day", "3 TikToks a day". */
+/** "5 a day", "5 a week", "10 picture posts or carousels a week and 5 Reels a day", "5 TikToks a day". */
 function cmoRateCadence(key: string, rate: CmoNetworkRate): string {
-  const daily = (count: number, per: "day" | "week") =>
-    per === "day" ? count : count / 7;
-  const posts = daily(rate.posts, rate.per);
-  const videos = rate.videos === undefined ? 0 : rate.videos / 7;
   const name: Record<string, string> = {
     instagram: "Reels",
     facebook: "Reels",
     youtube: "YouTube Shorts",
     tiktok: "TikToks",
   };
-  if (posts === 0) return `${videos} ${name[key] ?? "videos"} a day`;
-  if (videos === 0) return `${posts} a day`;
-  return `${posts} picture posts or carousels and ${videos} ${name[key] ?? "videos"} a day`;
+  const postsDaily =
+    rate.per === "day"
+      ? rate.posts
+      : rate.posts % 7 === 0
+        ? rate.posts / 7
+        : null;
+  const videosRaw = rate.videos ?? 0;
+  const videosDaily = videosRaw % 7 === 0 ? videosRaw / 7 : null;
+  const videoLabel = name[key] ?? "videos";
+  if (rate.posts === 0) {
+    return videosDaily !== null
+      ? `${videosDaily} ${videoLabel} a day`
+      : `${videosRaw} ${videoLabel} a week`;
+  }
+  if (videosRaw === 0) {
+    return postsDaily !== null ? `${postsDaily} a day` : `${rate.posts} a week`;
+  }
+  if (postsDaily !== null && videosDaily !== null) {
+    return `${postsDaily} picture posts or carousels and ${videosDaily} ${videoLabel} a day`;
+  }
+  const postsPart =
+    postsDaily !== null
+      ? `${postsDaily} picture posts or carousels a day`
+      : `${rate.posts} picture posts or carousels a week`;
+  const videosPart =
+    videosDaily !== null
+      ? `${videosDaily} ${videoLabel} a day`
+      : `${videosRaw} ${videoLabel} a week`;
+  return `${postsPart} and ${videosPart}`;
 }
 
 function topVolume(
@@ -2033,6 +2055,19 @@ export async function cmoSideChannelFit(
   }
 }
 
+export function cmoLanguageProblem(
+  actual: string | undefined,
+  required: string,
+): string | null {
+  if (
+    actual &&
+    (cmoLanguageName(actual) ?? actual.trim()).toLowerCase() ===
+      (cmoLanguageName(required) ?? required).toLowerCase()
+  )
+    return null;
+  return `The brief requires ${required}, but contentLanguage is ${actual || "missing"}. Set the text first: rewrite the pillar names, titles, briefs, claims, stories and offer action in ${required}, then set contentLanguage to ${required}.`;
+}
+
 /** Titles Jev reads to tell a calendar's language. */
 const LANGUAGE_TITLES_READ = 20;
 
@@ -2044,10 +2079,21 @@ const LANGUAGE_TITLES_READ = 20;
  * month. A failed check is no finding.
  */
 export async function cmoCalendarLanguage(
-  strategy: MarketingStrategyPlan,
+  strategy: Pick<
+    MarketingStrategyPlan,
+    "contentLanguage" | "calendar" | "pillars"
+  >,
   earlier: MarketingStrategyPlan | null,
+  requestedLanguage?: string,
 ): Promise<{ problems: string[]; costUsd: number }> {
-  const language = strategy.contentLanguage?.trim();
+  if (requestedLanguage) {
+    const mismatch = cmoLanguageProblem(
+      strategy.contentLanguage,
+      requestedLanguage,
+    );
+    if (mismatch) return { problems: [mismatch], costUsd: 0 };
+  }
+  const language = requestedLanguage ?? strategy.contentLanguage?.trim();
   const earlierLanguage = earlier?.contentLanguage?.trim();
   const languageChanged = Boolean(
     language &&
@@ -2063,11 +2109,17 @@ export async function cmoCalendarLanguage(
     .filter(
       (entry) =>
         entry.status !== "skipped" &&
-        (languageChanged || earlierTitles.get(entry.id) !== entry.title.trim()),
+        (requestedLanguage ||
+          languageChanged ||
+          earlierTitles.get(entry.id) !== entry.title.trim()),
     )
     .slice(0, LANGUAGE_TITLES_READ)
     .map((entry) => entry.title);
-  if (!language || titles.length === 0) return { problems: [], costUsd: 0 };
+  if (
+    !language ||
+    (!titles.length && !(requestedLanguage && strategy.pillars.length))
+  )
+    return { problems: [], costUsd: 0 };
   const pillars = strategy.pillars.map((pillar) => pillar.name);
   try {
     const { answers, costUsd } = await evaluateWithJev({
@@ -2123,8 +2175,14 @@ function crowdedNetworks(
       ? (CHANNEL_FIT_TOP[channel]?.pieces ?? MAX_PER_DAY_OTHER * 28)
       : (MAX_PER_DAY[channel] ?? MAX_PER_DAY_OTHER) * 28;
     if (!social || count <= Math.ceil(most * 1.1)) return [];
+    const capText =
+      most % 28 === 0
+        ? `${most / 28} a day`
+        : most % 4 === 0
+          ? `${most / 4} a week`
+          : `${most} a month`;
     return [
-      `${channel} has ${count} pieces, more than ${most / 28} a day; spread the pace over every network in the strategy instead.`,
+      `${channel} has ${count} pieces, more than ${capText}; spread the pace over every network in the strategy instead.`,
     ];
   });
 }
@@ -2199,32 +2257,45 @@ function cadenceRange(cadence: string): [number, number] | null {
   }
   const parts = cadenceParts(text);
   if (!parts) return null;
-  const total = (parts.pictures + parts.videos) * parts.times;
-  return [total, total];
+  return [parts.total, parts.total];
 }
+
+const CADENCE_UNIT_RE =
+  /(?:\/\s*(day|week|month)\b|\b(?:(?:a|per|each)\s+(day|week|month)|(dai|week|month)ly)\b)/;
 
 /**
  * A cadence of pictures and videos on one network, the videos named as
- * such: "2 images, 7 Reels daily", "2 picture posts and 7 Reels a day".
+ * such: "2 images, 7 Reels daily", "10 picture posts or carousels a week and 5 Reels a day".
  */
 function cadenceParts(
   cadence: string,
-): { pictures: number; videos: number; times: number } | null {
+): { pictures: number; videos: number; total: number } | null {
   const text = cadence.toLowerCase();
-  const unit = text.match(
-    /\b(?:(?:a|per|each)\s+(day|week|month)|(dai|week|month)ly)\b/,
-  );
-  const counts = [...text.matchAll(/(\d+)\s+([a-z-]+(?:\s+[a-z]+)?)/g)];
-  if (!unit || counts.length < 2) return null;
+  const sharedUnit = text.match(CADENCE_UNIT_RE);
+  if (!sharedUnit) return null;
+  const fallbackTimes =
+    TIMES[sharedUnit[1] ?? sharedUnit[2] ?? sharedUnit[3] ?? ""] ?? 1;
+  const clauses = text.split(/\band\b|[,;]/);
   let pictures = 0;
   let videos = 0;
-  for (const [, count, what] of counts) {
-    if (/reel|short|tiktok|video/.test(what ?? "")) videos += Number(count);
-    else pictures += Number(count);
+  for (const clause of clauses) {
+    const unit = clause.match(CADENCE_UNIT_RE);
+    const times = unit
+      ? (TIMES[unit[1] ?? unit[2] ?? unit[3] ?? ""] ?? 1)
+      : fallbackTimes;
+    for (const [, count, what] of clause.matchAll(
+      /(\d+)\s+([a-z-]+(?:\s+[a-z]+)?)/g,
+    )) {
+      if (/reel|short|tiktok|video/.test(what ?? "")) {
+        videos += Number(count) * times;
+      } else {
+        pictures += Number(count) * times;
+      }
+    }
   }
   // Only pictures beside videos: "4 page fixes, 2 articles monthly" is no feed.
   if (pictures === 0 || videos === 0) return null;
-  return { pictures, videos, times: TIMES[unit[1] ?? unit[2] ?? ""] ?? 1 };
+  return { pictures, videos, total: pictures + videos };
 }
 
 /**
@@ -3583,6 +3654,8 @@ export interface CmoPillarFacts {
   reassurance?: boolean;
   /** The pillar is a step of using the product, not a topic of the buyer's world (cmo-v21). */
   productStep?: boolean;
+  /** The pillar is a narrow support, billing, fee-math, or QA checklist rather than a durable editorial theme. */
+  supportChecklist?: boolean;
 }
 
 /**
@@ -3602,11 +3675,17 @@ export function cmoPillarFactProblems(
     (pillar) =>
       `the pillar "${pillar.name}" is a step of using the product, not a topic the buyers care about in their own work: reframe it around the buyers' own world from industryResearch (running their work well, what is changing, common mistakes, the market), and move its calendar entries there. The product comes in inside the topics, where it helps.`,
   );
-  if (all.size === 0) return stepProblems;
+  const checklists = pillars.filter(
+    (pillar) => !pillar.productStep && pillar.supportChecklist,
+  );
+  const checklistProblems = checklists.map(
+    (pillar) =>
+      `the pillar "${pillar.name}" is a narrow support, billing, or QA checklist topic rather than a durable editorial theme people want to follow over months: lift it into a buyer-level recurring theme (real-world use cases, category shifts, launch and growth playbooks, or builder and customer proof), and move its calendar entries there.`,
+  );
   const from =
     source === "industry" ? "the industry research" : "the Brand Brain";
   const checked = (pillar: CmoPillarFacts) =>
-    !pillar.reassurance && !pillar.productStep;
+    !pillar.reassurance && !pillar.productStep && !pillar.supportChecklist;
   const trust = pillars.filter((pillar) => pillar.reassurance);
   const thin = pillars.filter(
     (pillar) => checked(pillar) && pillar.facts.length < CMO_PILLAR_MIN_FACTS,
@@ -3620,6 +3699,7 @@ export function cmoPillarFactProblems(
   );
   return [
     ...stepProblems,
+    ...checklistProblems,
     ...trust.map(
       (pillar) =>
         `the pillar "${pillar.name}" is a reassurance line, not something the buyer gets or does: a few posts may carry it as a supporting line, but it is never a pillar. Give its share to a pillar about a job the buyer gets done, an audience or a feature that solves something, and move its calendar entries there.`,
@@ -3703,42 +3783,55 @@ const topicFactsSchema = z.object({
       id: z.string(),
       itemIds: z.array(z.string()),
       productStep: z.boolean(),
+      supportChecklist: z.boolean(),
     }),
   ),
 });
 
 /**
- * cmo-v21: each pillar against the industry research's items, and whether
- * it is a step of using the product. NMKR's cmo-v20 pillars were NMKR
- * Studio's workflow steps ("Prepare Token Assets", "Choose Minting Setup").
+ * cmo-v21: each pillar against the industry research's items (plus optional
+ * Brand Brain / site proof so legitimate product-led, customer-proof, or
+ * category-POV pillars are never rejected just because industry.json is
+ * narrow), flagging product workflow steps and hyper-narrow support/billing
+ * QA checklists.
  */
 export async function cmoTopicPillarFacts(
   strategy: Pick<MarketingStrategyPlan, "pillars" | "offer">,
   items: readonly { id: string; point: string }[],
   ask: AskCompetitorModel = askCompetitorModel,
+  brandFacts: readonly { id: string; point: string }[] = [],
 ): Promise<{ pillars: CmoPillarFacts[]; costUsd: number }> {
   if (strategy.pillars.length === 0) return { pillars: [], costUsd: 0 };
   const answer = await ask({
     label: "cmo-topic-pillar-facts",
     system: [
-      "You check a marketing plan's content pillars against research into the buyers' industry.",
-      "For each pillar, by its id (p1, p2, …), give the ids of the research items (i1, i2, …) its posts could rest on: only items about that pillar's own topic, not items that could be squeezed in.",
-      'And say whether the pillar is a product step: a step of using the business\'s own product, one of its features or screens ("Prepare token assets", "Choose a minting setup", "Set up your dashboard"), rather than a topic in the buyers\' own world (running their work well, what is changing in their field, common mistakes, the market).',
+      "You check a marketing plan's content pillars against research into the buyers' industry and (when provided) Brand Brain and site proof.",
+      "For each pillar, by its id (p1, p2, …), give the ids of the evidence items (industry i1, i2, … and brand b1, b2, … when provided) its posts could rest on: only items genuinely about that pillar's own topic, not items that could be squeezed in. Legitimate product-led, customer-proof, or category-POV pillars may draw evidence from Brand Brain & site proof (b1, b2, …) alongside industry research.",
+      'Say whether the pillar is a product step (`productStep`): a step of using the business\'s own product, one of its features or screens ("Prepare token assets", "Choose a minting setup", "Set up your dashboard"), rather than a durable topic in the buyers\' own world.',
+      'Say whether the pillar is a support/billing QA checklist (`supportChecklist`): a hyper-narrow troubleshooting, fee-floor math, account/wallet readiness, or verification checklist ("Mint Confirmation Checks", "Fee Floor Math", "Buyer Wallet Readiness", "Website Sale Tradeoffs", "API Error Codes") that belongs in help docs rather than a durable, buyer-level recurring editorial theme people want to follow over months (real-world use cases, category shifts, launch and growth playbooks, builder and customer proof).',
     ].join("\n"),
     prompt: [
       "The business's offer:",
       JSON.stringify(strategy.offer ?? null),
       "Industry research:",
       ...items.map((item) => `- ${item.id}: ${item.point}`),
+      ...(brandFacts.length > 0
+        ? [
+            "Brand Brain & site proof:",
+            ...brandFacts.map((item) => `- ${item.id}: ${item.point}`),
+          ]
+        : []),
       "Pillars:",
       ...strategy.pillars.map(
         (pillar, index) =>
-          `- p${index + 1}: ${pillar.name}: ${pillar.why ?? ""}`,
+          `- p${index + 1}: ${pillar.name}: ${pillar.why ?? ""}${pillar.sourceIds?.length ? ` [sourceIds: ${pillar.sourceIds.join(", ")}]` : ""}`,
       ),
     ].join("\n"),
     schema: topicFactsSchema,
   });
-  const known = new Map(items.map((item) => [item.id, item.point]));
+  const known = new Map(
+    [...items, ...brandFacts].map((item) => [item.id, item.point]),
+  );
   return {
     pillars: strategy.pillars.map((pillar, index) => {
       const named = answer.output.pillars.find(
@@ -3748,6 +3841,7 @@ export async function cmoTopicPillarFacts(
         name: pillar.name,
         share: pillar.share,
         ...(named?.productStep ? { productStep: true } : {}),
+        ...(named?.supportChecklist ? { supportChecklist: true } : {}),
         facts: [
           ...new Set(
             (named?.itemIds ?? []).flatMap((id) => known.get(id.trim()) ?? []),

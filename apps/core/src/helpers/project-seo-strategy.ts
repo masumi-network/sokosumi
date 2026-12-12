@@ -11,10 +11,12 @@ import {
   seoStrategyMissingDemand,
   seoStrategyOpportunity,
   seoStrategyPayloadSchema,
+  seoStrategyPlaceEase,
   seoStrategyPlaceSchema,
   seoStrategyPurpose,
   seoStrategyPurposeSource,
 } from "@/schemas/project-seo-strategy.schema";
+import { seoAuditPlanLevers } from "@/schemas/seo-audit-plan.schema";
 import { publicSeoKeywordReach } from "./project-seo-keyword-reach";
 import { publicSeoMarkets } from "./project-seo-markets";
 import { publicSeoBusiness } from "./project-seo-product-competitors";
@@ -22,6 +24,12 @@ import { publicSeoBusiness } from "./project-seo-product-competitors";
 import { auditedSeoPageKey } from "./project-seo-site-findings";
 
 const count = z.number().finite().nullable();
+/** A place's ease, reason and reads: one Core cannot read is dropped, not the place. */
+const placeEase = {
+  ease: seoStrategyPlaceEase.ease.catch(undefined),
+  easeReason: seoStrategyPlaceEase.easeReason.catch(undefined),
+  reads: seoStrategyPlaceEase.reads.catch(undefined),
+};
 /** The fields Core reads from a site report. Zod drops every other field of the strategy block. */
 const source = z.object({
   pages: z.array(z.unknown()).optional().catch(undefined),
@@ -68,6 +76,10 @@ const source = z.object({
           whatToExpect: z.string(),
           effort: z.enum(["low", "medium", "high"]),
           limit: z.string().nullable(),
+          // Ratings and ease Core cannot read are dropped, not the action.
+          priority: z.literal("suggestions").optional().catch(undefined),
+          lever: z.enum(seoAuditPlanLevers).optional().catch(undefined),
+          ...placeEase,
           // Core kept neither field before, so a form it cannot read loses the field, not the strategy.
           place: z
             .object({ name: z.string(), url: z.string(), form: z.string() })
@@ -82,6 +94,7 @@ const source = z.object({
               // Core kept no count before, so a count it cannot read loses the count, not the target.
               serps: z.number().int().nonnegative().nullish().catch(undefined),
               state: z.string().optional(),
+              ...placeEase,
             }),
           ),
         }),

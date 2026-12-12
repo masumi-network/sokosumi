@@ -291,12 +291,16 @@ describe("cancellation", () => {
       userId: "user-1",
     });
     downloadMediaMock.mockRejectedValue(new Error("stop after the decision"));
+    const deferred = expectCoreLog("warn", "Deferred settling an image job");
 
     await reconcileJob(scope, "job-1");
 
     // Reaching the download at all is the assertion: the job was not treated
     // as over because somebody asked for it to stop.
     expect(downloadMediaMock).toHaveBeenCalled();
+    expect(deferred[0]?.event).toMatchObject({
+      imageJobs: [{ id: "job-1", reason: "download_unreachable" }],
+    });
   });
 });
 

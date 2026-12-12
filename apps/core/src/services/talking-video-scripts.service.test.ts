@@ -17,7 +17,10 @@ vi.mock("@/lib/soko-bot/model-policy", () => ({
   sokoBotModelRequest: () => ({ model: "test-model" }),
 }));
 
-import { writeTalkingVideoScripts } from "./talking-video-scripts.service";
+import {
+  writeTalkingVideoHookLine,
+  writeTalkingVideoScripts,
+} from "./talking-video-scripts.service";
 
 const GOOD = {
   hook: "Your coffee is stale before you open it.",
@@ -107,5 +110,45 @@ describe("writeTalkingVideoScripts", () => {
     });
 
     expect(scripts).toEqual([GOOD]);
+  });
+});
+
+describe("muted opening", () => {
+  it("rejects a hook that repeats the read or takes too long to scan", async () => {
+    const options = {
+      script: "Coffee turned stale? Try the new roast.",
+      languageCode: "en",
+    };
+    for (const line of [
+      "Coffee turned stale",
+      "Try the best new roast in your morning coffee",
+      "I bought this coffee.",
+    ]) {
+      generateTextMock.mockResolvedValueOnce({ output: { line } });
+      expect(await writeTalkingVideoHookLine(options)).toBeNull();
+    }
+    generateTextMock.mockResolvedValueOnce({
+      output: { line: "Fresh this week." },
+    });
+    expect(await writeTalkingVideoHookLine(options)).toBe("Fresh this week");
+  });
+  it("keeps the opening tied to the script and the slideshow free of duplicate titles", async () => {
+    generateTextMock.mockResolvedValue({
+      output: {
+        scripts: [
+          { ...GOOD, hook: "Hello!" },
+          { ...GOOD, hookLine: "Overlapping title" },
+        ],
+      },
+    });
+    const scripts = await writeTalkingVideoScripts({
+      projectId: "project",
+      languageCode: "en",
+      format: "slideshow",
+    });
+    expect(scripts).toEqual([GOOD]);
+    expect(generateTextMock.mock.calls[0]![0].system).toContain(
+      "first two seconds",
+    );
   });
 });

@@ -10,10 +10,10 @@ import { useTranslations } from "next-intl";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoDate } from "./seo-date";
 import { SeoIndexNote } from "./seo-index-triage";
 import { seoIndexEvidence, seoIndexStatusView } from "./seo-index-triage-model";
 import {
-  SeoDate,
   SeoFoldSummary,
   SeoPageLink,
   SeoSection,
@@ -46,6 +46,39 @@ export function seoOtherCanonical(page: ProjectSeoIndexedPage) {
   return chosen === (page.userCanonical ?? page.pageUrl) ? null : chosen;
 }
 
+type IndexStatusView = ReturnType<typeof seoIndexStatusView>;
+
+/** Whether a page's index verdict reads as fine. */
+export function seoIndexPageFine(
+  page: IndexStatusView["pages"][number],
+  pageNotes: IndexStatusView["notes"],
+) {
+  const state = STATE[page.verdict];
+  // Google's verdict "Indexed" reads as fine, even beside the badge of a note that asks for a check. A page Google left out
+  // reads as fine only when every review expects the exclusion for the reason Google gives now: a note about an
+  // earlier reason says nothing about the current one.
+  // A synced verdict seo-bot assessed carries its own answer, unless the audit reviewed the page: seo-bot never sees
+  // those notes, so the rule above still decides.
+  const derived =
+    "derived" in page && !pageNotes.length ? page.derived : undefined;
+  if (derived) return derived.fine;
+  // Legacy: reports from before seo-bot index_inspection (masumi-network/seo-bot#680). Remove when no shown report predates it.
+  return (
+    state === "indexed" ||
+    (state === "notIndexed" &&
+      page.coverageState != null &&
+      pageNotes.length > 0 &&
+      pageNotes.every((note) =>
+        note.inspection
+          ? note.fine === true &&
+            note.inspection.coverageState === page.coverageState
+          : // Legacy: reports from before seo-bot fine and inspection (https://github.com/masumi-network/seo-bot/pull/674). Remove when no shown report predates it.
+            note.status === "expected_exclusion" &&
+            seoIndexEvidence(note).reason === page.coverageState,
+      ))
+  );
+}
+
 /**
  * Google's index verdict per page from the newest Search Console sync that inspected them, with the agent's review
  * notes of the page under it. A note of a URL without a verdict, such as a related URL, is a row of its own.
@@ -76,20 +109,8 @@ export function SeoIndexStatus({
           const state = STATE[page.verdict];
           const canonical = seoOtherCanonical(page);
           const pageNotes = notesOf(page.pageUrl);
-          // Google's verdict "Indexed" reads as fine, even beside the badge of a note that asks for a check. A page Google left out
-          // reads as fine only when every review expects the exclusion for the reason Google gives now: a note about an
-          // earlier reason says nothing about the current one.
-          const fine =
-            state === "indexed" ||
-            (state === "notIndexed" &&
-              page.coverageState != null &&
-              pageNotes.length > 0 &&
-              pageNotes.every(
-                (note) =>
-                  note.status === "expected_exclusion" &&
-                  seoIndexEvidence(note.evidence).reason === page.coverageState,
-              ));
-          const icon = fine ? "fine" : state;
+          const fine = seoIndexPageFine(page, pageNotes);
+          const icon = fine || state === "indexed" ? "fine" : state;
           const Icon = ICON[icon];
           // Notes of one state share a badge on the verdict line; notes of different states each carry their own.
           const noteStates = [

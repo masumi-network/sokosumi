@@ -64,6 +64,7 @@ describe("fetchSocialPostStatistics", () => {
       toolResult({
         data: {
           id: "123",
+          organic_metrics: { url_link_clicks: 9 },
           public_metrics: {
             impression_count: 42,
             like_count: 0,
@@ -77,6 +78,7 @@ describe("fetchSocialPostStatistics", () => {
     await expect(fetchSocialPostStatistics(input)).resolves.toEqual({
       ...unavailable,
       impressions: 42,
+      clicks: 9,
       likes: 0,
       comments: 2,
       shares: 4,
@@ -93,7 +95,7 @@ describe("fetchSocialPostStatistics", () => {
         tool_slug: "TWITTER_POST_LOOKUP_BY_POST_ID",
         arguments: {
           id: "123",
-          tweet_fields: ["public_metrics"],
+          tweet_fields: ["public_metrics", "organic_metrics"],
         },
       },
     ]);

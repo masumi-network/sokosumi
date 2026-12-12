@@ -381,6 +381,43 @@ describe("Newsletter environment", () => {
   );
 });
 
+describe("Cuso email environment", () => {
+  const variables = [
+    "RESEND_INBOUND_WEBHOOK_SECRET",
+    "CUSO_EMAIL_FROM",
+    "CUSO_EMAIL_INBOX_ID",
+  ] as const;
+
+  it("allows a deployment without Cuso email settings", () => {
+    for (const variable of variables) vi.stubEnv(variable, undefined);
+
+    const env = validateEnv();
+
+    for (const variable of variables) expect(env[variable]).toBeUndefined();
+  });
+
+  it("accepts a complete configuration", () => {
+    vi.stubEnv("RESEND_INBOUND_WEBHOOK_SECRET", "whsec_inbound");
+    vi.stubEnv("CUSO_EMAIL_FROM", "cuso@sokosumi.com");
+    vi.stubEnv("CUSO_EMAIL_INBOX_ID", "1d6d290f-2aca-4de9-86ea-e9e83c8e4964");
+
+    expect(validateEnv()).toMatchObject({
+      RESEND_INBOUND_WEBHOOK_SECRET: "whsec_inbound",
+      CUSO_EMAIL_FROM: "cuso@sokosumi.com",
+      CUSO_EMAIL_INBOX_ID: "1d6d290f-2aca-4de9-86ea-e9e83c8e4964",
+    });
+  });
+
+  it.each([
+    ["RESEND_INBOUND_WEBHOOK_SECRET", ""],
+    ["CUSO_EMAIL_FROM", "Cuso <cuso@sokosumi.com>"],
+    ["CUSO_EMAIL_INBOX_ID", "cuso@sandbox.cmo.xyz"],
+  ])("rejects an invalid %s", (variable, value) => {
+    vi.stubEnv(variable, value);
+    expectInvalidEnvironment(variable);
+  });
+});
+
 describe("Polar environment", () => {
   it("allows a deployment without Polar settings", () => {
     vi.stubEnv("POLAR_ACCESS_TOKEN", undefined);

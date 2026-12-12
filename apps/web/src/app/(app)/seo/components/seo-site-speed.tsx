@@ -18,11 +18,11 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoDate } from "./seo-date";
 import { seoFoldCount } from "./seo-list-model";
 import { SeoSpeedDetail } from "./seo-page-speed";
 import {
   SEO_STACKED_TABLE_CLASS,
-  SeoDate,
   SeoPageLink,
   SeoSection,
   SeoShowMore,

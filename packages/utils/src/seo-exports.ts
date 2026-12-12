@@ -57,6 +57,9 @@ export {
 } from "./seo-impact-window.js";
 export {
   newerSeoAuditVerdict,
+  type SeoInspectionSource,
+  seoAssessmentCrawlTime,
+  seoAssessmentInspection,
   seoIndexReviewState,
   seoInspectionCrawlTime,
   seoInspectionEvidence,

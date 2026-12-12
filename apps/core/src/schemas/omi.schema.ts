@@ -53,6 +53,15 @@ export const omiDailySummarySchema = z
   })
   .openapi("OmiDailySummary");
 
+// Union-with-null instead of `omiDailySummarySchema.nullable()`: `.nullable()`
+// on a named `.openapi(...)` schema leaks `| null` into `OmiDailySummary` and
+// makes `@hey-api/openapi-ts` call the date transformer unconditionally,
+// crashing when `dailySummary` is null.
+export const nullableOmiDailySummarySchema = z.union([
+  omiDailySummarySchema,
+  z.null(),
+]);
+
 export const omiDayEntrySchema = z
   .object({
     date: omiDateStringSchema,
@@ -80,7 +89,7 @@ export const omiOverviewSchema = z
     webhookConfigured: z.boolean(),
     selectedDate: omiDateStringSchema,
     days: z.array(omiDayEntrySchema),
-    dailySummary: omiDailySummarySchema.nullable(),
+    dailySummary: nullableOmiDailySummarySchema,
     snippets: z.array(omiSnippetSchema),
     stats: omiStatsSchema,
     lastSyncedAt: dateTimeSchema.nullable(),

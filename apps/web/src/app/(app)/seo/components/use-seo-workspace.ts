@@ -53,8 +53,6 @@ import { useSeoConnectionStatus } from "./use-seo-connection";
 import { SEO_FILTER_RESETS, useSeoFilters } from "./use-seo-filters";
 import { useSeoPlanPick } from "./use-seo-plan-pick";
 
-export { seoSameSelection } from "./seo-workspace-selection";
-
 const SEO_RUNNING_REFRESH_MS = 15_000;
 
 export type SeoDialog =
@@ -581,7 +579,9 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       success,
     );
   }
-  function createActionTask(action: ProjectSeoAction) {
+  function createActionTask(
+    action: Pick<ProjectSeoAction, "observationId" | "id">,
+  ) {
     return execute({
       kind: "create_action_task",
       body: {

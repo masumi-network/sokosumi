@@ -197,6 +197,18 @@ for (const specifier of SPECIFIERS) {
   }
 }
 
+for (const font of ["Inter-Regular.ttf", "Inter-Bold.ttf"]) {
+  const file = `assets/fonts/${font}`;
+  if (
+    !included.matched.has(file) ||
+    !statSync(file, { throwIfNoEntry: false })?.isFile()
+  ) {
+    failures.push(
+      `${file}: missing or not matched by the includeFiles glob for "${FUNCTION_KEY}"`,
+    );
+  }
+}
+
 for (const { file, why } of BUILD_OUTPUTS) {
   if (included.covers(file)) continue;
   failures.push(

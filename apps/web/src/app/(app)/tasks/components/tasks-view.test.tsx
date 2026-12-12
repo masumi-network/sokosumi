@@ -24,7 +24,11 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadMoreTasksColumn, loadMoreTasksList } from "@/app/tasks/actions";
+import {
+  loadMoreTasksColumn,
+  loadMoreTasksList,
+  rereadTasksColumn,
+} from "@/app/tasks/actions";
 import type {
   KanbanColumnId,
   TaskWithCoworker,
@@ -49,7 +53,11 @@ const {
   replaceMock,
   searchParamsRef,
   showCalendarClientUpgradeModalMock,
+  taskChannelHandlerRef,
 } = vi.hoisted(() => ({
+  taskChannelHandlerRef: {
+    current: null as ((message: { data: unknown }) => void) | null,
+  },
   searchParamsRef: { current: new URLSearchParams() },
   dndContextPropsSpy: vi.fn(),
   openCreateTaskMock: vi.fn(),
@@ -153,10 +161,31 @@ vi.mock("@/lib/actions/task/action", () => ({
 vi.mock("@/app/tasks/actions", () => ({
   loadMoreTasksColumn: vi.fn(),
   loadMoreTasksList: vi.fn(),
+  rereadTasksColumn: vi.fn(),
   exportTasks: vi.fn(),
   previewTasksExport: vi.fn(async () => ({ rows: [], matched: 0 })),
   saveTasksView: vi.fn(async () => true),
 }));
+
+vi.mock("@/contexts/lazy-ably-provider", () => ({
+  default: ({ children }: { children: ReactNode }) => children,
+}));
+
+vi.mock("ably/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("ably/react")>()),
+  ChannelProvider: ({ children }: { children: ReactNode }) => children,
+  useChannel: (
+    _channelName: string,
+    onMessage: (message: { data: unknown }) => void,
+  ) => {
+    taskChannelHandlerRef.current = onMessage;
+  },
+}));
+
+// A re-read the test does not answer stays in flight.
+beforeEach(() => {
+  vi.mocked(rereadTasksColumn).mockReturnValue(new Promise(() => {}));
+});
 
 vi.mock("./create-task-modal", () => ({
   CreateTaskModal: () => null,
@@ -2787,4 +2816,202 @@ it("clears a pending archive pin when a complete server snapshot replaces the co
   } finally {
     settleTaskArchive(archived.id);
   }
+});
+
+describe("loaded cards the first pages cannot place", () => {
+  afterEach(() => {
+    searchParamsRef.current = new URLSearchParams();
+    taskChannelHandlerRef.current = null;
+  });
+
+  function sortedBoard(tasks: TaskWithCoworker[], sort?: "priority") {
+    searchParamsRef.current = new URLSearchParams(sort ? { sort } : {});
+    return cloneElement(boardView(tasks, undefined, "done-cursor"), {
+      initialFilters: { ...EMPTY_FILTERS, ...(sort ? { sort } : {}) },
+    });
+  }
+
+  it("reads a loaded card again when a refresh leaves it inside the first page, and drops it when Core no longer lists it", async () => {
+    const high = {
+      ...CANCELED_TASK,
+      id: "done-high",
+      priority: "HIGH" as const,
+    };
+    const low = { ...CANCELED_TASK, id: "done-low", priority: "LOW" as const };
+    const none = {
+      ...CANCELED_TASK,
+      id: "done-none",
+      priority: "NONE" as const,
+    };
+    vi.mocked(loadMoreTasksColumn).mockResolvedValue({
+      tasks: [low],
+      nextCursor: "done-cursor-2",
+    });
+    vi.mocked(rereadTasksColumn).mockResolvedValueOnce({
+      tasks: [],
+      ids: [low.id],
+    });
+    const { rerender } = render(sortedBoard([TASK, high], "priority"));
+    act(() => screen.getByRole("button", { name: "Load more" }).click());
+    expect(
+      await screen.findByTestId(`board-card-${low.id}`),
+    ).toBeInTheDocument();
+
+    // The first page now ends at a card without priority, so a LOW card
+    // that Core still lists would be on it.
+    rerender(sortedBoard([TASK, high, none], "priority"));
+
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId(`board-card-${low.id}`),
+      ).not.toBeInTheDocument(),
+    );
+    expect(rereadTasksColumn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        columnId: "done",
+        ids: [low.id],
+        sort: "priority",
+      }),
+    );
+    expect(boardCard(high.id)).toBeInTheDocument();
+    expect(boardCard(none.id)).toBeInTheDocument();
+  });
+
+  it("reads more than 50 doubtful cards in batches Core accepts", async () => {
+    const high = {
+      ...CANCELED_TASK,
+      id: "done-high",
+      priority: "HIGH" as const,
+    };
+    const none = {
+      ...CANCELED_TASK,
+      id: "done-none",
+      priority: "NONE" as const,
+    };
+    const loaded = Array.from({ length: 51 }, (_, index) => ({
+      ...CANCELED_TASK,
+      id: `done-low-${String(index).padStart(2, "0")}`,
+      priority: "LOW" as const,
+    }));
+    vi.mocked(loadMoreTasksColumn).mockResolvedValue({
+      tasks: loaded,
+      nextCursor: "done-cursor-2",
+    });
+    const { rerender } = render(sortedBoard([TASK, high], "priority"));
+    act(() => screen.getByRole("button", { name: "Load more" }).click());
+    expect(
+      await screen.findByTestId("board-card-done-low-50"),
+    ).toBeInTheDocument();
+
+    rerender(sortedBoard([TASK, high, none], "priority"));
+
+    await waitFor(() => expect(rereadTasksColumn).toHaveBeenCalledTimes(2));
+    const asked = vi
+      .mocked(rereadTasksColumn)
+      .mock.calls.map(([params]) => params.ids);
+    expect(asked.map((ids) => ids.length)).toEqual([50, 1]);
+    expect(asked.flat().toSorted()).toEqual(loaded.map((task) => task.id));
+  });
+
+  it("reads a loaded card again when a realtime event names it", async () => {
+    const loaded = { ...CANCELED_TASK, id: "done-loaded" };
+    vi.mocked(loadMoreTasksColumn).mockResolvedValue({
+      tasks: [loaded],
+      nextCursor: null,
+    });
+    vi.mocked(rereadTasksColumn).mockResolvedValueOnce({
+      tasks: [],
+      ids: [loaded.id],
+    });
+    render(cloneElement(sortedBoard([TASK]), { userId: "user-1" }));
+    act(() => screen.getByRole("button", { name: "Load more" }).click());
+    expect(
+      await screen.findByTestId(`board-card-${loaded.id}`),
+    ).toBeInTheDocument();
+
+    act(() =>
+      taskChannelHandlerRef.current?.({
+        data: { taskId: loaded.id, eventType: "task_event" },
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId(`board-card-${loaded.id}`),
+      ).not.toBeInTheDocument(),
+    );
+    expect(rereadTasksColumn).toHaveBeenCalledWith(
+      expect.objectContaining({ columnId: "done", ids: [loaded.id] }),
+    );
+  });
+
+  it("shows the newest answer when a second read starts before the first lands", async () => {
+    const loaded = { ...CANCELED_TASK, id: "done-loaded" };
+    const first =
+      Promise.withResolvers<Awaited<ReturnType<typeof rereadTasksColumn>>>();
+    const second =
+      Promise.withResolvers<Awaited<ReturnType<typeof rereadTasksColumn>>>();
+    vi.mocked(loadMoreTasksColumn).mockResolvedValue({
+      tasks: [loaded],
+      nextCursor: null,
+    });
+    vi.mocked(rereadTasksColumn)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    render(cloneElement(sortedBoard([TASK]), { userId: "user-1" }));
+    act(() => screen.getByRole("button", { name: "Load more" }).click());
+    expect(
+      await screen.findByTestId(`board-card-${loaded.id}`),
+    ).toBeInTheDocument();
+    const event = { data: { taskId: loaded.id, eventType: "task_event" } };
+
+    act(() => taskChannelHandlerRef.current?.(event));
+    // The first answer is queued but not yet on screen when the second
+    // event asks again, so both reads start from the same card.
+    await act(async () => {
+      first.resolve({
+        tasks: [{ ...loaded, statusSince: "2026-06-02T08:00:00.000Z" }],
+        ids: [loaded.id],
+      });
+      await first.promise;
+      await Promise.resolve();
+      taskChannelHandlerRef.current?.(event);
+    });
+    expect(rereadTasksColumn).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      second.resolve({
+        tasks: [{ ...loaded, statusSince: "2026-06-03T08:00:00.000Z" }],
+        ids: [loaded.id],
+      });
+      await second.promise;
+    });
+
+    expect(boardCard(loaded.id)).toHaveAttribute(
+      "data-status-since",
+      "2026-06-03T08:00:00.000Z",
+    );
+  });
+
+  // A refresh can read its first page before a Load more and land after it.
+  it("keeps a card a Load more just brought when the next refresh does not list it", async () => {
+    const first = { ...CANCELED_TASK, id: "done-first" };
+    const newer = {
+      ...CANCELED_TASK,
+      id: "done-newer",
+      updatedAt: "2026-06-05T08:00:00.000Z",
+    };
+    vi.mocked(loadMoreTasksColumn).mockResolvedValue({
+      tasks: [newer],
+      nextCursor: "done-cursor-2",
+    });
+    const { rerender } = render(sortedBoard([TASK, first]));
+    act(() => screen.getByRole("button", { name: "Load more" }).click());
+    expect(
+      await screen.findByTestId(`board-card-${newer.id}`),
+    ).toBeInTheDocument();
+
+    rerender(sortedBoard([TASK, { ...first }]));
+
+    expect(boardCard(newer.id)).toBeInTheDocument();
+  });
 });

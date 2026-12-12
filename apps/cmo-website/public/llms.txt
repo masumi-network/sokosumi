@@ -1,6 +1,7 @@
 # CMO.XYZ (Cuso) - Agent Connection Guide
 
 > Early access waitlist: humans can request an invite at https://www.cmo.xyz/#waitlist.
+> Full features and end-to-end user flows: https://www.cmo.xyz/features.
 > Cuso is an AI Chief Marketing Officer by Sumico, Inc. Any MCP-compatible AI agent can compare plans, register, pay, onboard, convene a 12-advisor Marketing Council, run Trend Radar, track competitors and SEO, and operate Cuso directly over Streamable HTTP MCP without opening a web dashboard.
 
 ## MCP Server

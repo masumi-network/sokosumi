@@ -66,7 +66,7 @@ export function describeImageStudioRefusal(
     if (issue.code === "too_big") {
       return {
         kind: IMAGE_STUDIO_REQUEST_ERROR_KINDS.promptTooLong,
-        message: `This prompt is too long. Keep it under ${IMAGE_PROMPT_MAX_LENGTH.toLocaleString("en-US")} characters.`,
+        message: `This prompt is too long. Keep it under ${issue.maximum.toLocaleString("en-US")} characters.`,
       };
     }
     return {

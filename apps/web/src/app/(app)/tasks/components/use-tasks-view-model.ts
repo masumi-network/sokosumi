@@ -35,6 +35,10 @@ import {
   normalizeTaskSearch,
   type TasksFilters,
 } from "@/app/tasks/utils/tasks-filters";
+import {
+  type TaskEventListeners,
+  useBoardCardReread,
+} from "@/hooks/effects/use-board-card-reread";
 import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { usePendingCreatedTasks } from "@/hooks/effects/use-pending-created-tasks";
 import { useRefreshWhenShown } from "@/hooks/effects/use-refresh-when-shown";
@@ -218,6 +222,8 @@ export interface TasksBoardModelProps
   viewMode: TasksViewMode;
   serverTasksFiltersResetKey: string;
   isTaskPaginationInSync: boolean;
+  /** Realtime Task events, so a loaded card past the first page is read again. */
+  taskEventListeners?: TaskEventListeners;
 }
 
 export function useTasksBoardModel({
@@ -235,6 +241,7 @@ export function useTasksBoardModel({
   viewMode,
   serverTasksFiltersResetKey,
   isTaskPaginationInSync,
+  taskEventListeners,
 }: TasksBoardModelProps) {
   const tTasks = useTranslations("App.Tasks");
   const aliveRef = useTasksBoardAlive();
@@ -359,6 +366,24 @@ export function useTasksBoardModel({
     [serverTasksFiltersResetKey, viewMode],
   );
   const pagingContextRef = useLatestRef(pagingContext);
+
+  useBoardCardReread({
+    boardData,
+    setBoardData,
+    // Where the server sync keeps loaded cards across refreshes.
+    enabled:
+      viewMode === "board" &&
+      isTaskPaginationInSync &&
+      !routeFilters.search &&
+      !routeFilters.tag &&
+      !routeFilters.needsMe &&
+      !routeFilters.mentions,
+    routeFilters,
+    archivedTaskIds,
+    pendingMoveByTaskIdRef,
+    pagingContextRef,
+    taskEventListeners,
+  });
 
   const handleLoadMoreColumn = useCallback(
     async (columnId: KanbanColumnId) => {

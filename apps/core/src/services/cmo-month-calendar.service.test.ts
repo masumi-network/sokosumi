@@ -3,6 +3,8 @@ import type {
   MarketingStrategyPlan,
 } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
+import * as reasoning from "@/lib/soko-bot/reasoning-effort";
 
 const generateText = vi.hoisted(() => vi.fn());
 const findRepeats = vi.hoisted(() => vi.fn());
@@ -193,8 +195,8 @@ describe("writeCmoMonthCalendar", () => {
   it("writes every post of the month on the strong model, in parallel calls", async () => {
     answerEvery();
     const result = await writeCmoMonthCalendar(context());
-    // LinkedIn at Starter: five a week, the example is one of week one's.
-    expect(result.entries).toHaveLength(5 * 4 - 1);
+    // LinkedIn at Starter: four a week, the example is one of week one's.
+    expect(result.entries).toHaveLength(4 * 4 - 1);
     expect(result.missing).toBe(0);
     expect(generateText).toHaveBeenCalledTimes(4);
     for (const [call] of generateText.mock.calls)
@@ -218,30 +220,46 @@ describe("writeCmoMonthCalendar", () => {
     const pillars = new Map<string, number>();
     for (const entry of entries)
       pillars.set(entry.pillar!, (pillars.get(entry.pillar!) ?? 0) + 1);
-    // With the example (Launch planning), 20 posts split 10 and 10.
-    expect(pillars.get("Launch planning")).toBe(9);
-    expect(pillars.get("Fees and costs")).toBe(10);
+    // With the example (Launch planning), 16 posts split 8 and 8.
+    expect(pillars.get("Launch planning")).toBe(7);
+    expect(pillars.get("Fees and costs")).toBe(8);
     expect(cmoMonthCalendarProblems(plan(), [...examples, ...entries])).toEqual(
       [],
     );
   });
 
   it("leaves a chunk that fails twice for the next write, and saves the rest", async () => {
+    const options = vi.spyOn(reasoning, "reasoningOptions");
     answerEvery();
     const answer = generateText.getMockImplementation()!;
-    let calls = 0;
     generateText.mockImplementation(async (input: { prompt: string }) => {
-      calls += 1;
       if (input.prompt.includes("2026-12-08")) throw new Error("timeout");
       return answer(input);
     });
     const result = await writeCmoMonthCalendar(context());
-    expect(result.missing).toBe(5);
-    expect(result.entries).toHaveLength(14);
-    expect(calls).toBe(4 + 1);
+    expect(result.missing).toBe(4);
+    expect(result.entries).toHaveLength(11);
+    expect(generateText).toHaveBeenCalledTimes(4 + 1);
+    expect(options.mock.calls.map(([, tier]) => tier)).toEqual([
+      "low",
+      "low",
+      "low",
+      "low",
+      "high",
+    ]);
+  });
+
+  it("never retries a calendar chunk after a Gateway budget refusal", async () => {
+    const error = new AiGatewayBudgetError();
+    generateText.mockRejectedValue(error);
+    await expect(writeCmoMonthCalendar(context())).rejects.toBe(error);
+    expect(generateText).toHaveBeenCalledTimes(4);
+    for (const [call] of generateText.mock.calls)
+      expect(call.providerOptions).not.toHaveProperty("openai");
   });
 
   it("rewrites a post that repeats another, and keeps the example", async () => {
+    const options = vi.spyOn(reasoning, "reasoningOptions");
     answerEvery((id) =>
       id.endsWith("20261202-1")
         ? "Plan the mint day backwards again"
@@ -256,6 +274,14 @@ describe("writeCmoMonthCalendar", () => {
     const result = await writeCmoMonthCalendar(context());
     // Four weeks, then one repair call per round for the repeating post.
     expect(generateText).toHaveBeenCalledTimes(4 + 2);
+    expect(options.mock.calls.map(([, tier]) => tier)).toEqual([
+      "low",
+      "low",
+      "low",
+      "low",
+      "high",
+      "high",
+    ]);
     const repair = generateText.mock.calls.at(-1)?.[0] as { prompt: string };
     expect(repair.prompt.match(/^- m-/gm)).toHaveLength(1);
     expect(result.repeats).toBe(1);
@@ -528,6 +554,75 @@ describe("cmoPillarSeeds", () => {
     expect(pool).toHaveLength(40);
     expect(pool.find((item) => item.id === "i1")?.pillars).toContain(
       "Launch planning",
+    );
+  });
+
+  it("reads pillar.sourceIds before falling back to legacy pillar.why IDs in cmoPillarSeeds and cmoIndustrySeedPool", () => {
+    const items = [
+      {
+        id: "i1",
+        kind: "trend" as const,
+        bucket: "news_shifts" as const,
+        point: "Creator launches move to hybrid drops.",
+        date: null,
+        sourceTitle: "Src",
+        sourceUrl: "https://example.test/1",
+      },
+      {
+        id: "i2",
+        kind: "problem" as const,
+        bucket: "buyer_debates" as const,
+        point: "Hidden marketplace royalties frustrate artists.",
+        date: null,
+        sourceTitle: "Src",
+        sourceUrl: "https://example.test/2",
+      },
+      {
+        id: "i3",
+        kind: "news" as const,
+        bucket: "stats_benchmarks" as const,
+        point: "Enterprise RWA tokenization grew 40% this year.",
+        date: null,
+        sourceTitle: "Src",
+        sourceUrl: "https://example.test/3",
+      },
+    ];
+    const strategyPlan = plan({
+      pillars: [
+        {
+          name: "Creator Launch Playbooks",
+          share: 50,
+          why: "How creators ship drops that sell out.",
+          sourceIds: ["i1", "i2"],
+        },
+        {
+          name: "Enterprise Tokenization",
+          share: 50,
+          why: "Legacy stored pillar referencing i3.",
+        },
+      ],
+    });
+
+    const seeds = cmoPillarSeeds(strategyPlan, { items, topics: [] });
+    expect(Object.fromEntries(seeds)).toEqual({
+      "Creator Launch Playbooks": [
+        "i1: Creator launches move to hybrid drops.",
+        "i2: Hidden marketplace royalties frustrate artists.",
+      ],
+      "Enterprise Tokenization": [
+        "i3: Enterprise RWA tokenization grew 40% this year.",
+      ],
+    });
+
+    const pool = cmoIndustrySeedPool(strategyPlan, { items, topics: [] });
+    expect(pool.find((item) => item.id === "i1")?.pillars).toContain(
+      "Creator Launch Playbooks",
+    );
+    expect(pool.find((item) => item.id === "i2")?.pillars).toContain(
+      "Creator Launch Playbooks",
+    );
+    expect(pool.find((item) => item.id === "i3")?.pillars).toContain(
+      "Enterprise Tokenization",
     );
   });
 
@@ -858,7 +953,7 @@ describe("the brief", () => {
       deadlineMs: -1,
       spreadPoints,
     });
-    expect(result.entries).toHaveLength(5 * 4 - 1);
+    expect(result.entries).toHaveLength(4 * 4 - 1);
     expect(result.missing).toBe(0);
     expect(findRepeats).not.toHaveBeenCalled();
     expect(spreadPoints).not.toHaveBeenCalled();

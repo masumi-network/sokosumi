@@ -86,6 +86,7 @@ const PAID_CAPABILITIES = new Set<string>([
   "check_competitors",
   "generate_image",
   "generate_video",
+  "generate_edited_video",
   "generate_talking_video",
   "generate_voiceover",
 ]);
@@ -278,6 +279,7 @@ async function runTool(
     case "get_image":
     case "generate_video":
     case "get_video":
+    case "generate_edited_video":
     case "generate_talking_video":
     case "read_file":
       return dispatchFilesTools(runtime, input, authorized);

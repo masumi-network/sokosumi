@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import type {
   Prisma,
   ProjectSocialConnection,
@@ -76,14 +77,19 @@ import {
   socialPostQuoteSelect,
 } from "@/helpers/social-post-quote";
 import { summarizeSocialPostThread } from "@/helpers/social-post-thread";
+import {
+  readChannelReviews,
+  requiresChannelReview,
+} from "@/lib/cmo-channel-reviews";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { EmbedTexts } from "@/lib/embeddings";
 import { findRepeats, similarities } from "@/lib/repeats";
 import {
+  postLinkTagger,
   socialPostFormattingError,
   stackedCaveatsProblem,
-  tagOwnLinks,
+  trackedPostLinks,
 } from "@/lib/social-post-writing";
 import { evaluateWithJev } from "@/lib/soko-bot/jev";
 import type { CursorPaginationMeta } from "@/schemas/pagination.schema";
@@ -110,6 +116,7 @@ import {
 } from "@/services/social-post-media-preparation.service";
 import { recordSocialStudioAdEvents } from "@/services/social-studio-events.service";
 import { resolveXSubscriptionType } from "@/services/x-subscription-tier.service";
+import { cmoLinkSite } from "./cmo-link-site";
 
 const REVISION_CONFLICT_MESSAGE = "Social post was modified, reload and retry";
 const CONNECTION_REQUIRED_MESSAGE =
@@ -301,6 +308,7 @@ export interface CreateSocialPostInput
   /** ADR 0077: no person at the keyboard (API key, OAuth or MCP token, Coworker); the write waits for a person's approval. */
   agent?: boolean;
   sokoBotId?: string;
+  cmo?: boolean;
   text: string;
   firstComment?: string;
   media?: SocialPostMediaRef[];
@@ -324,6 +332,7 @@ export interface UpdateSocialPostInput
   agent?: boolean;
   /** The Soko Bot editing it: its writing is checked for formatting mistakes. */
   sokoBotId?: string;
+  cmo?: boolean;
   postId: string;
   text?: string;
   firstComment?: string;
@@ -701,23 +710,23 @@ function requireBotFormatting(
  */
 async function cmoLinkTags(
   tx: Prisma.TransactionClient,
-  input: { sokoBotId?: string | null },
   post: {
+    id: string;
     projectId: string;
-    marketingStrategyId: string | null;
-    scheduledAt: Date | null;
+    scheduledAt?: Date | null;
+    createdAt?: Date;
   },
-  provider: SocialPostProvider,
-): Promise<(text: string) => string> {
-  if (!input.sokoBotId || !post.marketingStrategyId) return (text) => text;
-  const project = await tx.project.findUnique({
-    where: { id: post.projectId },
-    select: { websiteUrl: true },
-  });
-  const siteUrl = project?.websiteUrl;
-  if (!siteUrl) return (text) => text;
-  const campaign = `cmo-${(post.scheduledAt ?? new Date()).toISOString().slice(0, 7)}`;
-  return (text) => tagOwnLinks(text, { siteUrl, source: provider, campaign });
+  provider: string,
+  enabled: boolean,
+) {
+  const site = enabled ? await cmoLinkSite(tx, post.projectId) : null;
+  return postLinkTagger(
+    site?.siteUrl,
+    post.id,
+    provider,
+    post.scheduledAt ?? post.createdAt ?? new Date(),
+    site?.offers,
+  );
 }
 
 /** Talking-video posts shared across networks intentionally carry the same copy and video. */
@@ -1337,26 +1346,28 @@ function normalizeThreadParts(
   });
 }
 
-function requireStoredThreadParts(
+function storedThreadChanges(
   post: SocialPostRecord,
   provider: SocialPostProvider,
+  tag: (text: string, placement: string) => string,
   subscriptionType?: string | null,
-): void {
+): Prisma.SocialPostUpdateInput["threadParts"] {
+  const update: Prisma.SocialPostThreadPartUpdateWithWhereUniqueWithoutPostInput[] =
+    [];
   requireThreadPartsAllowed(provider, post.threadParts.length);
-  for (const part of post.threadParts) {
+  for (const [index, part] of post.threadParts.entries()) {
     if (part.externalPostId) continue;
     const media = parseSocialPostMedia(part.media, part.id);
-    requireTextWithinLimit(
-      part.text,
-      provider,
-      media.length > 0,
-      subscriptionType,
-    );
+    const text = tag(part.text, `thread${index + 1}`);
+    requireTextWithinLimit(text, provider, media.length > 0, subscriptionType);
+    if (text !== part.text)
+      update.push({ where: { id: part.id }, data: { text } });
     const validation = validateSocialPostMedia(provider, media);
     if (!validation.ok) {
       throw badRequest(mediaValidationMessage(provider, validation.reason));
     }
   }
+  return update.length ? { update } : undefined;
 }
 
 function hasStartedThread(post: SocialPostRecord): boolean {
@@ -1466,6 +1477,7 @@ function resolveSocialPostTextAndPlanning(input: {
   hasMedia: boolean;
   subscriptionType?: string | null;
   nextText?: string;
+  tag?: (text: string) => string;
 }): {
   text: string;
   textChanged: boolean;
@@ -1508,7 +1520,9 @@ function resolveSocialPostTextAndPlanning(input: {
         ? regeneratedPlaceholder
         : input.post.text;
   const text = requireTextWithinLimit(
-    rawText,
+    input.tag && (wasWritten || input.nextText !== undefined)
+      ? input.tag(rawText)
+      : rawText,
     input.provider,
     input.hasMedia,
     input.subscriptionType,
@@ -1544,7 +1558,9 @@ function resolveSocialPostTextAndPlanning(input: {
   return {
     text,
     textChanged:
-      input.nextText !== undefined || regeneratedPlaceholder !== undefined,
+      input.nextText !== undefined ||
+      regeneratedPlaceholder !== undefined ||
+      text !== input.post.text,
     planning,
   };
 }
@@ -1611,6 +1627,7 @@ async function writeWithRevision(
   data: Prisma.SocialPostUncheckedUpdateManyInput,
   tx: Prisma.TransactionClient,
   expectedMarketingStrategyId?: string,
+  threadParts?: Prisma.SocialPostUpdateInput["threadParts"],
 ): Promise<SocialPostRecord> {
   const result = await tx.socialPost.updateMany({
     where: {
@@ -1627,6 +1644,16 @@ async function writeWithRevision(
       kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
     });
   }
+  if (threadParts)
+    return tx.socialPost.update({
+      where: {
+        id: input.postId,
+        projectId: input.projectId,
+        workspaceId: input.workspaceId,
+      },
+      data: { threadParts },
+      include: socialPostInclude,
+    });
   return requireScopedPost(input, tx);
 }
 
@@ -1899,21 +1926,31 @@ export async function createSocialPost(
     provider,
     media: input.media ?? [],
   });
+  const id = randomUUID();
+  const tag = await cmoLinkTags(
+    tx,
+    { ...input, id },
+    provider,
+    Boolean(input.cmo),
+  );
   const text = requireTextWithinLimit(
-    input.text,
+    tag(input.text),
     provider,
     media.length > 0,
     connection?.subscriptionType,
   );
   const firstComment = requireFirstCommentWithinLimit(
-    input.firstComment,
+    input.firstComment && tag(input.firstComment, "comment"),
     provider,
     connection?.subscriptionType,
   );
   const threadParts = normalizeThreadParts({
     ...input,
     provider,
-    threadParts: input.threadParts ?? [],
+    threadParts: (input.threadParts ?? []).map((part, i) => ({
+      ...part,
+      text: tag(part.text, `thread${i + 1}`),
+    })),
     subscriptionType: connection?.subscriptionType,
   });
   if (input.sokoBotId)
@@ -1937,6 +1974,7 @@ export async function createSocialPost(
 
   const post = await tx.socialPost.create({
     data: {
+      ...(input.cmo ? { id } : {}),
       projectId: input.projectId,
       workspaceId: input.workspaceId,
       socialConnectionId: connection?.id ?? null,
@@ -2150,18 +2188,26 @@ export async function updateSocialPost(
     });
     data.media = mediaJson(media);
   }
-  const tag = await cmoLinkTags(tx, input, post, provider);
+  const tag = await cmoLinkTags(
+    tx,
+    { ...post, scheduledAt: input.scheduledAt ?? post.scheduledAt },
+    provider,
+    Boolean(
+      input.cmo || post.marketingStrategyId || trackedPostLinks(post).length,
+    ),
+  );
   const resolved = resolveSocialPostTextAndPlanning({
     post,
     currentProvider,
     provider,
     hasMedia: media.length > 0,
     subscriptionType,
-    nextText: input.text !== undefined ? tag(input.text) : undefined,
+    nextText: input.text,
+    tag,
   });
   const text = resolved.text;
   if (
-    input.text !== undefined ||
+    resolved.textChanged ||
     input.media !== undefined ||
     input.socialConnectionId !== undefined ||
     providerChanged
@@ -2187,12 +2233,16 @@ export async function updateSocialPost(
 
   const firstComment = requireFirstCommentWithinLimit(
     input.firstComment !== undefined
-      ? input.firstComment && tag(input.firstComment)
-      : post.firstComment,
+      ? input.firstComment && tag(input.firstComment, "comment")
+      : post.firstComment && tag(post.firstComment, "comment"),
     provider,
     subscriptionType,
   );
-  if (input.firstComment !== undefined || providerChanged) {
+  if (
+    input.firstComment !== undefined ||
+    firstComment !== post.firstComment ||
+    providerChanged
+  ) {
     data.firstComment = firstComment;
   }
 
@@ -2201,12 +2251,17 @@ export async function updateSocialPost(
       ? normalizeThreadParts({
           ...input,
           provider,
-          threadParts: input.threadParts,
+          threadParts: input.threadParts.map((part, i) => ({
+            ...part,
+            text: tag(part.text, `thread${i + 1}`),
+          })),
           subscriptionType,
         })
       : undefined;
-  if (threadParts === undefined)
-    requireStoredThreadParts(post, provider, subscriptionType);
+  const threadChanges =
+    threadParts === undefined
+      ? storedThreadChanges(post, provider, tag, subscriptionType)
+      : { deleteMany: {}, create: threadParts };
   if (
     input.sokoBotId &&
     (input.text !== undefined ||
@@ -2308,20 +2363,8 @@ export async function updateSocialPost(
     },
     tx,
     pinnedStrategyId,
+    threadChanges,
   );
-  if (threadParts !== undefined) {
-    return {
-      ...mapSocialPost(
-        await tx.socialPost.update({
-          where: { id: post.id },
-          data: { threadParts: { deleteMany: {}, create: threadParts } },
-          include: socialPostInclude,
-        }),
-      ),
-      movedQuotes,
-    };
-  }
-
   return { ...mapSocialPost(updated), movedQuotes };
 }
 
@@ -2404,7 +2447,19 @@ export async function scheduleSocialPost(
   );
   const provider = requireProvider(connection.provider);
   requirePreparedSocialPostProvider(media, provider);
-  requireStoredThreadParts(post, provider, connection.subscriptionType);
+  const tag = await cmoLinkTags(
+    tx,
+    { ...post, scheduledAt: input.scheduledAt },
+    provider,
+    !post.publishedExternalId &&
+      Boolean(post.marketingStrategyId || trackedPostLinks(post).length),
+  );
+  const threadChanges = storedThreadChanges(
+    post,
+    provider,
+    tag,
+    connection.subscriptionType,
+  );
   let resolvedOnSchedule:
     | ReturnType<typeof resolveSocialPostTextAndPlanning>
     | undefined;
@@ -2419,11 +2474,12 @@ export async function scheduleSocialPost(
       provider,
       hasMedia: media.length > 0,
       subscriptionType: connection.subscriptionType,
+      tag,
     });
     requireMediaRequirement(provider, media);
   }
-  requireFirstCommentWithinLimit(
-    post.firstComment,
+  const firstComment = requireFirstCommentWithinLimit(
+    post.firstComment && tag(post.firstComment, "comment"),
     provider,
     connection.subscriptionType,
   );
@@ -2460,7 +2516,15 @@ export async function scheduleSocialPost(
         {
           // ADR 0077: an agent's schedule waits for a person's approval.
           status:
-            input.agent || input.coworkerId || post.status === "NEEDS_APPROVAL"
+            input.agent ||
+            input.coworkerId ||
+            post.status === "NEEDS_APPROVAL" ||
+            (post.marketingStrategyId &&
+              requiresChannelReview(
+                await readChannelReviews(tx, input.projectId),
+                provider,
+                input.scheduledAt,
+              ))
               ? "NEEDS_APPROVAL"
               : "SCHEDULED",
           scheduledAt: input.scheduledAt,
@@ -2468,6 +2532,7 @@ export async function scheduleSocialPost(
           socialConnectionId: connection.id,
           ...(input.media ? { media: mediaJson(media) } : {}),
           ...(provider !== currentProvider ? { provider } : {}),
+          ...(firstComment !== post.firstComment ? { firstComment } : {}),
           ...(resolvedOnSchedule?.textChanged
             ? { text: resolvedOnSchedule.text }
             : {}),
@@ -2487,6 +2552,7 @@ export async function scheduleSocialPost(
         },
         tx,
         pinnedStrategyId,
+        threadChanges,
       ),
     ),
     movedQuotes,
@@ -2879,7 +2945,14 @@ export async function createPlannedSocialPost(
     if (connection && connection.provider !== input.provider)
       throw conflict("That connection is on another network");
     const scopedProvider = requireProvider(input.provider);
-    const suppliedText = input.text?.trim();
+    const id = randomUUID();
+    const tag = await cmoLinkTags(
+      tx,
+      { id, projectId: input.projectId, scheduledAt: input.plannedAt },
+      scopedProvider,
+      Boolean(input.text?.includes("://")),
+    );
+    const suppliedText = input.text && tag(input.text.trim());
     if (suppliedText) {
       const limit = socialPostTextLimit(
         scopedProvider,
@@ -2896,6 +2969,7 @@ export async function createPlannedSocialPost(
       data: {
         projectId: input.projectId,
         workspaceId: input.workspaceId,
+        id,
         marketingStrategyId: input.marketingStrategyId,
         socialConnectionId: connection?.id ?? null,
         provider: scopedProvider,
@@ -3300,8 +3374,18 @@ export async function duplicateSocialPost(
           tx,
         )
       : null;
+  const id = randomUUID();
+  const tracked = Boolean(
+    source.marketingStrategyId || trackedPostLinks(source).length,
+  );
+  const tag = await cmoLinkTags(
+    tx,
+    { id, projectId: input.projectId },
+    provider,
+    tracked,
+  );
   const text = requireTextWithinLimit(
-    source.text,
+    tag(source.text),
     provider,
     media.length > 0,
     connection?.subscriptionType,
@@ -3309,15 +3393,15 @@ export async function duplicateSocialPost(
   const threadParts = normalizeThreadParts({
     ...input,
     provider,
-    threadParts: source.threadParts.map((part) => ({
-      text: part.text,
+    threadParts: source.threadParts.map((part, i) => ({
+      text: tag(part.text, `thread${i + 1}`),
       media: parseSocialPostMedia(part.media, part.id),
     })),
     subscriptionType: connection?.subscriptionType,
   });
   requireMediaRequirement(provider, media);
   const firstComment = requireFirstCommentWithinLimit(
-    source.firstComment,
+    source.firstComment && tag(source.firstComment, "comment"),
     provider,
     connection?.subscriptionType,
   );
@@ -3330,6 +3414,7 @@ export async function duplicateSocialPost(
       provider,
       text,
       firstComment,
+      ...(tracked ? { id } : {}),
       quotedPostId: source.quotedPostId,
       needsAttentionReason: source.needsAttentionReason,
       media: mediaJson(media),

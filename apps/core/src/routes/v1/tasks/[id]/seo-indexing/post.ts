@@ -19,6 +19,7 @@ const params = z.object({ id: z.string().min(1).max(128) });
 const RETRYABLE_HEADER = "X-SEO-Indexing-Retryable";
 const PUBLIC_EVIDENCE_HEADER = "X-SEO-Indexing-Public-Evidence";
 const ISSUE_RATING_HEADER = "X-SEO-Indexing-Issue-Rating";
+const VERDICT_FIELDS_HEADER = "X-SEO-Indexing-Verdict-Fields";
 const errors = {
   400: jsonErrorResponse("Bad Request"),
   401: jsonErrorResponse("Unauthorized"),
@@ -56,6 +57,11 @@ const readRoute = createRoute({
         [ISSUE_RATING_HEADER]: {
           description:
             "A value of 1 permits the SEO bot's issue rating on each submitted assessment.",
+          schema: { type: "string", enum: ["1"] },
+        },
+        [VERDICT_FIELDS_HEADER]: {
+          description:
+            "A value of 1 permits the SEO bot's inspection, fine and details fields on each submitted assessment.",
           schema: { type: "string", enum: ["1"] },
         },
         [RETRYABLE_HEADER]: {
@@ -107,6 +113,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     c.header(RETRYABLE_HEADER, String(result.retryable));
     c.header(PUBLIC_EVIDENCE_HEADER, "1");
     c.header(ISSUE_RATING_HEADER, "1");
+    c.header(VERDICT_FIELDS_HEADER, "1");
     return ok(c, result.receipt);
   });
   app.openapi(resultRoute, async (c) => {

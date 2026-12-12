@@ -132,11 +132,16 @@ describe("version integrity", () => {
       "v41",
       "v42",
       "v43",
+      "v44",
+      "v45",
       "cmo-v29",
       "cmo-v30",
       "cmo-v31",
       "cmo-v32",
       "cmo-v33",
+      "cmo-v34",
+      "cmo-v35",
+      "cmo-v36",
     ]);
 
     const v33 = getSokoBotVersion("v33");
@@ -177,7 +182,16 @@ describe("version integrity", () => {
       VERSIONS.filter((version) => version.strongPostWriter === true).map(
         (version) => version.id,
       ),
-    ).toEqual(["cmo-v29", "cmo-v30", "cmo-v31", "cmo-v32", "cmo-v33"]);
+    ).toEqual([
+      "cmo-v29",
+      "cmo-v30",
+      "cmo-v31",
+      "cmo-v32",
+      "cmo-v33",
+      "cmo-v34",
+      "cmo-v35",
+      "cmo-v36",
+    ]);
 
     const v36 = getSokoBotVersion("v36");
     expect(
@@ -212,6 +226,9 @@ describe("version integrity", () => {
     ).toEqual([
       ["cmo-v32", "deepseek/deepseek-v4.1-flash"],
       ["cmo-v33", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v34", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v35", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v36", "deepseek/deepseek-v4.1-flash"],
     ]);
 
     const v36 = getSokoBotVersion("v36");
@@ -244,7 +261,16 @@ describe("version integrity", () => {
         VERSIONS.filter((version) => version.cmoChatGuidance === true).map(
           (version) => version.id,
         ),
-      ).toEqual(["cmo-v29", "cmo-v30", "cmo-v31", "cmo-v32", "cmo-v33"]);
+      ).toEqual([
+        "cmo-v29",
+        "cmo-v30",
+        "cmo-v31",
+        "cmo-v32",
+        "cmo-v33",
+        "cmo-v34",
+        "cmo-v35",
+        "cmo-v36",
+      ]);
     });
 
     it("appends general review and unconnected-channel guidance only on opted-in CMO versions", () => {
@@ -473,7 +499,10 @@ describe("version integrity", () => {
           version.id === "cmo-v30" ||
           version.id === "cmo-v31" ||
           version.id === "cmo-v32" ||
-          version.id === "cmo-v33"
+          version.id === "cmo-v33" ||
+          version.id === "cmo-v34" ||
+          version.id === "cmo-v35" ||
+          version.id === "cmo-v36"
         )
           continue;
         expect(version.skills, version.id).not.toContain(CMO_APPLY_CHANGES.id);

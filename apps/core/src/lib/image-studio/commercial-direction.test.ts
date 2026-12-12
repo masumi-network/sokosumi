@@ -1,0 +1,89 @@
+import { expect, it, vi } from "vitest";
+import { briefSchema, nextTake, type Story } from "./commercial-board";
+import { directCommercial, reviewCommercialTake } from "./commercial-direction";
+
+const generate = vi.hoisted(() => vi.fn());
+vi.mock("ai", async (original) => ({
+  ...(await original<typeof import("ai")>()),
+  generateText: generate,
+}));
+vi.mock("@/lib/soko-bot/model-policy", () => ({
+  sokoBotModelRequest: vi.fn(),
+}));
+
+const brief = briefSchema.parse({
+  prompt: "Pack the travel mug.",
+  cta: "Choose a colour",
+});
+const brand = "Leakproof lid. Holds 150 ml.";
+const story: Story = {
+  person: "Commuter in a blue coat",
+  unfinishedJob: "Packing a bag",
+  obstacle: "A damp notebook",
+  result: "Dry pages",
+  proof: "Leakproof lid",
+  motif: "Squared paper",
+  continuity: "Rain, blue hour",
+  hook: "Another wet page?",
+  narration:
+    "Your notebook travels with your coffee. Give the mug a leakproof lid.",
+  languageCode: "en",
+  cta: "Shop today",
+  music: "Pizzicato",
+  actions: {
+    hero: "Check the notebook",
+    obstacle: "Droplets bead",
+    detail: "Rain hits glass",
+    payoff: "Open a dry notebook",
+  },
+};
+
+it("uses the brand as evidence and keeps the owner's CTA", async () => {
+  generate.mockResolvedValueOnce({
+    output: story,
+    usage: { totalTokens: 700 },
+  });
+  const result = await directCommercial(brief, brand, ["#112244"]);
+  expect(result.planningTokens).toBe(700);
+  expect(result.story.cta).toBe(brief.cta);
+  expect(generate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      prompt: expect.stringContaining(brand),
+      maxRetries: 0,
+    }),
+  );
+});
+it.each([
+  { proof: "Free returns" },
+  { narration: "Holds 50 ml" },
+  { proof: "It changed my life." },
+  { hook: "How do you keep the pages dry?" },
+  { narration: "voice ".repeat(24) },
+])("rejects unsupported or overlong copy %j", async (variant) => {
+  generate.mockResolvedValueOnce({
+    output: { ...story, ...variant },
+    usage: {},
+  });
+  await expect(
+    directCommercial(brief, brand + " It changed my life.", []),
+  ).rejects.toThrow("Unsupported");
+});
+
+it("judges the payoff against the original performer and retains the correction", async () => {
+  const take = nextTake(brief, story, "payoff");
+  generate.mockResolvedValueOnce({
+    output: { accepted: false, reason: "Restore the blue coat" },
+    usage: { totalTokens: 300 },
+  });
+  const sheet = Uint8Array.of(1);
+  const reference = Uint8Array.of(2);
+  expect(await reviewCommercialTake(take, sheet, reference)).toEqual({
+    defect: "Restore the blue coat",
+    reviewTokens: 300,
+  });
+  expect(generate.mock.lastCall?.[0].messages[0].content).toEqual([
+    { type: "text", text: take.prompt },
+    { type: "image", image: sheet },
+    { type: "image", image: reference },
+  ]);
+});

@@ -322,5 +322,51 @@
       "linkInstructions": "Or copy and paste this URL into your browser:",
       "footer": "You get this once per person. Turn it off in the room's settings."
     }
+  },
+  "cusoReply": {
+    "title": "Your message to Cuso",
+    "openInApp": "Open in {product}",
+    "footer": "Reply to this email to keep talking with Cuso. {product} by Sumico, Inc.",
+    "failure": {
+      "cancelled": "The reply stopped before it finished.",
+      "usageLimit": "Your assistant has reached its usage limit. It can respond again when the limit is raised or resets.",
+      "failed": "Something went wrong on our side. Try again. If it keeps happening, contact support."
+    }
+  },
+  "cusoFixedReply": {
+    "footer": "{product} by Sumico, Inc.",
+    "chooseBusiness": {
+      "body": "You work with me for more than one business. Which business is this about?",
+      "after": "Reply with its number or its name, and I'll answer your message.",
+      "link": "Open {product}"
+    },
+    "unknownSender": {
+      "body": "I couldn't find a {product} account with a confirmed email for this address, so I can't help by email yet. Sign in to {product} with this address, then write to me again.",
+      "link": "Open {product}"
+    },
+    "unverifiedMail": {
+      "body": "I couldn't verify that this email came from you, so I didn't act on it. Please write to me in {product} instead.",
+      "link": "Open {product}"
+    },
+    "noCuso": {
+      "body": "You haven't hired me for a business yet. Hire me in {product}, and I'll answer your emails too.",
+      "link": "Hire Cuso in {product}"
+    },
+    "inviteOnly": {
+      "body": "{product} is invite-only for now. Once you're invited, hire me in {product}, and I'll answer your emails too.",
+      "link": "Open {product}"
+    }
+  },
+  "cusoAsk": {
+    "strategy": {
+      "subject": "Your strategy for {business} is ready",
+      "body": "I wrote your strategy for {business}. Approve it and I make the month. Nothing goes out until you approve. Reply to this email if you want me to change something.",
+      "link": "Review strategy"
+    },
+    "drafts": {
+      "subject": "{count, plural, one {# post for {business} waits} other {# posts for {business} wait}} for your OK",
+      "body": "{count, plural, one {# post I made for {business} waits} other {# posts I made for {business} wait}} for your OK. Nothing goes out until you approve. Reply to this email if you want me to change something.",
+      "link": "Review posts"
+    }
   }
 }

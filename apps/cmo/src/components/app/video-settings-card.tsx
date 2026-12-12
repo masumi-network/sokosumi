@@ -113,7 +113,7 @@ export function VideoSettingsCard({
       ) : null}
       {hasVideoActions ? (
         <ul className="list">
-          <li className="li video-setting-row">
+          <li className="li setting-row">
             <span className="grow">
               <b>Background music</b>
               <br />
@@ -122,7 +122,7 @@ export function VideoSettingsCard({
               </span>
             </span>
             <span
-              className="video-setting-toggle"
+              className="setting-toggle"
               role="group"
               aria-label="Background music"
             >
@@ -150,7 +150,7 @@ export function VideoSettingsCard({
               </button>
             </span>
           </li>
-          <li className="li video-setting-row">
+          <li className="li setting-row">
             <span className="grow">
               <b>Hook B-roll</b>
               <br />
@@ -159,7 +159,7 @@ export function VideoSettingsCard({
               </span>
             </span>
             <span
-              className="video-setting-toggle"
+              className="setting-toggle"
               role="group"
               aria-label="Hook B-roll"
             >
@@ -187,7 +187,7 @@ export function VideoSettingsCard({
               </button>
             </span>
           </li>
-          <li className="li video-setting-row">
+          <li className="li setting-row">
             <span className="grow">
               <label htmlFor="video-default-presenter">
                 <b>Default presenter</b>
@@ -220,7 +220,7 @@ export function VideoSettingsCard({
               ))}
             </select>
           </li>
-          <li className="li video-setting-row">
+          <li className="li setting-row">
             <span className="grow">
               <label htmlFor="video-default-voice">
                 <b>Default voice</b>

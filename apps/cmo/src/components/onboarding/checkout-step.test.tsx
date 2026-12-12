@@ -109,6 +109,8 @@ describe("CheckoutStep", () => {
     await render();
     expect(button("Monthly").getAttribute("aria-pressed")).toBe("true");
     expect(button("Start Growth for $500 a month")).toBeTruthy();
+    expect(text()).toContain("manual drafts on any network");
+    expect(text()).toContain("Nothing posts until you connect an account.");
     await press("Yearly");
     expect(button("Yearly").getAttribute("aria-pressed")).toBe("true");
     expect(button("Start Growth for $5,000 a year")).toBeTruthy();
@@ -134,9 +136,9 @@ describe("CheckoutStep", () => {
 
   it("says what each plan posts as the landing page does, without unbuilt team review claims", async () => {
     await render();
-    expect(cards()[0]).toContain("About 360 posts a month on six networks");
-    expect(cards()[1]).toContain("About 530 posts a month on six networks");
-    expect(cards()[2]).toContain("About 900 posts a month on six networks");
+    expect(cards()[0]).toContain("About 260 posts a month on six networks");
+    expect(cards()[1]).toContain("About 400 posts a month on six networks");
+    expect(cards()[2]).toContain("About 660 posts a month on six networks");
     expect(text()).not.toContain("Our team checks every post");
   });
 
@@ -171,7 +173,7 @@ describe("CheckoutStep", () => {
   });
 
   it("says how many posts each plan makes a month, and marks the smallest that makes all of it", async () => {
-    // Six X posts a day for a week: Starter makes three a day, Growth four, Scale six.
+    // Six X posts a day for a week: Starter makes two a day, Growth three, Scale all 42.
     const week: Strategy = {
       ...strategy,
       channels: [{ channel: "x", cadence: "6 a day", role: "main" }],
@@ -187,8 +189,8 @@ describe("CheckoutStep", () => {
       ).flat(),
     };
     await render({ plan: week });
-    expect(cards()[0]).toContain("About 20 posts a month");
-    expect(cards()[1]).toContain("About 30 posts a month");
+    expect(cards()[0]).toContain("About 14 posts a month");
+    expect(cards()[1]).toContain("About 20 posts a month");
     expect(cards()[2]).toContain("All 42 posts a month");
     expect(cards()[2]).toContain("Makes all of it");
     expect(cards()[1]).not.toContain("Makes all of it");
@@ -202,16 +204,16 @@ describe("CheckoutStep", () => {
       plan: {
         ...strategy,
         channels: [
-          { channel: "x", cadence: "6 a day", role: "main" },
-          { channel: "linkedin", cadence: "1 a day", role: "main" },
+          { channel: "x", cadence: "5 a day", role: "main" },
+          { channel: "linkedin", cadence: "5 a week", role: "main" },
         ],
         calendar: strategy.calendar.slice(0, 3),
         monthWriter: { state: "examples", attempts: 0 },
       },
     });
-    expect(cards()[0]).toContain("At least 104 posts a month");
-    expect(cards()[1]).toContain("At least 140 posts a month");
-    expect(cards()[2]).toContain("At least 196 posts a month");
+    expect(cards()[0]).toContain("At least 72 posts a month");
+    expect(cards()[1]).toContain("At least 104 posts a month");
+    expect(cards()[2]).toContain("At least 160 posts a month");
     expect(text()).not.toContain("About ");
     // The plan's networks, not the examples' networks.
     expect(

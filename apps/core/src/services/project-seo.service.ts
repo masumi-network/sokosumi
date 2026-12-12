@@ -6,6 +6,7 @@ import { buildSeoProductCompetitors } from "@/helpers/project-seo-product-compet
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { findSeoAnalysisExecutor } from "@/lib/seo/analysis-dispatch";
+import type { AuditDiscoveryRead } from "@/lib/seo/audit-page-discovery";
 import { preserveAuditPerformance } from "@/lib/seo/audit-performance-retry";
 import {
   SEO_DATA_VISIBILITY,
@@ -65,9 +66,21 @@ import { readSeoActionState } from "./seo-action-review-store";
 import { readAuditPerformanceSummaries } from "./seo-audit-performance-summary";
 import { SEO_LANDING_OUTCOMES_KIND } from "./seo-brief-landing-outcomes";
 import { seoDispatchInputs } from "./seo-crawl-next.service";
+import { queueAuditDiscoveryDerivation } from "./seo-derived-audit-discovery";
+import {
+  derivationBrandNames,
+  queueSearchConsoleDerivation,
+} from "./seo-derived-claims";
+import {
+  derivationGa4Account,
+  queueGa4FollowupDerivations,
+} from "./seo-derived-ga4-followup";
+import { queueIndexInspectionDerivation } from "./seo-derived-index";
+import { loadSeoDerivations } from "./seo-derived-reads";
 import { loadPrivateRecommendationReviews } from "./seo-private-recommendation-reviews";
 import { privateTopicQueries } from "./seo-private-topic-queries";
 import { loadSeoReviewHistory } from "./seo-recommendation-history";
+import { loadSiteIndexLinkRows } from "./seo-site-search-console";
 import { loadSeoWorkspaceObservations } from "./seo-workspace-observations";
 
 export async function addProjectSeoPage(
@@ -252,12 +265,16 @@ export async function recordNativeSeoMetrics(
   options: SeoMutationHooks & {
     client?: Prisma.TransactionClient;
     auditTaskId?: string;
+    /** The audit's lists for seo-bot's page discovery, read in this collection. */
+    auditDiscovery?: AuditDiscoveryRead;
     outcomes?: PrivateLandingOutcomes;
     outcomeAccountKey?: string;
     scope?: { id: string | null; version: number; pageIds: string[] };
   } = {},
 ) {
   const payload = nativeSeoMetricsSchema.parse(input);
+  const brandNames = await derivationBrandNames(actor, payload);
+  const ga4Account = await derivationGa4Account(actor, payload);
   const write = async (client: Prisma.TransactionClient) => {
     await requireLockedSeoOwner(client, actor);
     await options.authorize?.(client);
@@ -342,6 +359,15 @@ export async function recordNativeSeoMetrics(
           }
         : {},
     });
+    await queueSearchConsoleDerivation(client, result.id, saved, brandNames);
+    await queueIndexInspectionDerivation(client, result.id, saved);
+    if (options.auditTaskId && options.auditDiscovery)
+      await queueAuditDiscoveryDerivation(
+        client,
+        result.id,
+        options.auditDiscovery,
+        brandNames,
+      );
     const named = options.outcomes
       ? privateLandingOutcomeSchema.parse(options.outcomes)
       : null;
@@ -431,6 +457,14 @@ export async function recordNativeSeoMetrics(
         update: {},
       });
     }
+    await queueGa4FollowupDerivations(
+      client,
+      actor,
+      ga4Account,
+      pages,
+      result.id,
+      saved,
+    );
     return commitSeoMutation(client, result, options);
   };
   return options.client
@@ -501,17 +535,14 @@ export async function getProjectSeoWorkspace(
     loadSeoRankSources(actor, scope.pageIds, query),
     loadSeoBrandTerms(actor),
   ]);
+  const siteIndexRows = await loadSiteIndexLinkRows(
+    actor,
+    actionTasks,
+    observations,
+    privateMetricsAllowed && options.includePrivateIndexing !== false,
+  );
   // One snapshot for the active check, the checks and their Tasks and batches: they never disagree.
-  const {
-    slots,
-    analyses,
-    taskIds,
-    tasks: snapshot,
-    batches: {
-      batches: analysisBatches,
-      pageCheckTaskIds: batchPageCheckTasks,
-    },
-  } = await readSeoCheckSnapshot(actor, {
+  const checkSnapshot = readSeoCheckSnapshot(actor, {
     pageIds: scope.pageIds,
     taskIds: [
       // A source Task shows its id only to a reader who can open it.
@@ -526,6 +557,19 @@ export async function getProjectSeoWorkspace(
     includeActiveCheck: options.includeActiveCheck !== false,
     includePrivateIndexing: options.includePrivateIndexing !== false,
   });
+  const [
+    {
+      slots,
+      analyses,
+      taskIds,
+      tasks: snapshot,
+      batches: {
+        batches: analysisBatches,
+        pageCheckTaskIds: batchPageCheckTasks,
+      },
+    },
+    derivations,
+  ] = await Promise.all([checkSnapshot, loadSeoDerivations(observations)]);
   const taskRows = snapshot.filter((task) => taskIds.includes(task.id));
   const activeCheck = slots && seoActiveCheck(slots, snapshot);
   const tasks = taskRows.map((task) => ({
@@ -583,7 +627,8 @@ export async function getProjectSeoWorkspace(
     scope,
     pages,
     scopes,
-    observations,
+    observations: [...observations, ...siteIndexRows],
+    ...derivations,
     historyLimited,
     evidenceLimited,
     diffBaselines,

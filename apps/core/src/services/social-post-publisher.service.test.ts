@@ -122,6 +122,11 @@ vi.mock("@/clients/social-post-providers/first-comment", () => ({
   publishSocialPostFirstComment: publishFirstCommentMock,
 }));
 
+const memberMock = vi.hoisted(() => vi.fn());
+vi.mock("@/services/cmo-cuso.service", async (original) => ({
+  ...(await original<typeof import("@/services/cmo-cuso.service")>()),
+  findCusoOverviewForMember: memberMock,
+}));
 vi.mock("@/services/cmo-billing.service", () => ({
   isCmoSubscribed: isCmoSubscribedMock,
 }));
@@ -262,7 +267,7 @@ describe("social post publisher service", () => {
       publishedUrl: "https://x.com/sokosumi/status/1907",
       toolSlug: "TWITTER_CREATION_OF_A_POST",
     });
-    publishFirstCommentMock.mockResolvedValue(undefined);
+    publishFirstCommentMock.mockResolvedValue("sent");
     getSocialPostMock.mockResolvedValue({ id: POST_ID, status: "PUBLISHED" });
     ssrfSafeFetchMock.mockImplementation(async () =>
       mediaResponse(new Uint8Array([1, 2, 3]), "image/png"),
@@ -1726,6 +1731,111 @@ describe("social post publisher service", () => {
     expect(publishFirstCommentMock).not.toHaveBeenCalled();
   });
 
+  describe("retry a live offer reply", () => {
+    const request = {
+      userId: USER_ID,
+      projectId: PROJECT_ID,
+      postId: POST_ID,
+      revision: 3,
+    };
+    const live = {
+      ...duePost,
+      revision: 3,
+      marketingStrategyId: "plan",
+      status: "PUBLISHED",
+      publishedExternalId: "parent",
+      firstCommentStatus: "failed",
+      firstComment: "https://example.org/pricing",
+      threadParts: [{ externalPostId: "last" }],
+    };
+    beforeEach(() => {
+      memberMock.mockResolvedValue({
+        memberRole: "owner",
+        cuso: { workspaceId: WORKSPACE_ID },
+      });
+      isCmoSubscribedMock.mockResolvedValue(true);
+      socialPostFindFirstMock.mockReset().mockResolvedValue(live);
+    });
+    it("claims only the matching project, revision and failure and replies to the last thread part once", async () => {
+      const { retryCmoFirstComment } = await loadService();
+      await retryCmoFirstComment(request);
+      expect(socialPostFindFirstMock.mock.calls[0]?.[0].where).toMatchObject({
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        status: "PUBLISHED",
+        revision: 3,
+        firstCommentStatus: "failed",
+      });
+      expect(claimCall()).toMatchObject({
+        where: {
+          revision: 3,
+          firstCommentStatus: "failed",
+          socialConnectionId: SOCIAL_CONNECTION_ID,
+        },
+        data: { firstCommentStatus: "unknown" },
+      });
+      expect(publishFirstCommentMock).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          text: live.firstComment,
+          externalId: "last",
+          connectedAccountId: "ca_123",
+        }),
+      );
+      expect(settleCall().data.firstCommentStatus).toBe("sent");
+      expect(publishXPostMock).not.toHaveBeenCalled();
+      expect(attemptCreateMock).not.toHaveBeenCalled();
+    });
+    it.each([
+      "member",
+      "paused",
+      "test copy",
+      "disconnected",
+      "stale",
+      "lost claim",
+      "no parent id",
+    ])("never sends for %s", async (cause) => {
+      if (cause === "member")
+        memberMock.mockResolvedValue({
+          memberRole: "member",
+          cuso: { workspaceId: WORKSPACE_ID },
+        });
+      if (cause === "paused") isCmoSubscribedMock.mockResolvedValue(false);
+      if (cause === "test copy")
+        projectFindFirstMock.mockResolvedValue({
+          id: PROJECT_ID,
+          testCopyOfProjectId: "original",
+        });
+      if (cause === "disconnected")
+        socialPostFindFirstMock.mockResolvedValue({
+          ...live,
+          socialConnection: { ...activeConnection, status: "disconnected" },
+        });
+      if (cause === "stale") socialPostFindFirstMock.mockResolvedValue(null);
+      if (cause === "lost claim")
+        socialPostUpdateManyMock.mockResolvedValue({ count: 0 });
+      if (cause === "no parent id")
+        socialPostFindFirstMock.mockResolvedValue({
+          ...live,
+          threadParts: [],
+          publishedExternalId: null,
+        });
+      const { retryCmoFirstComment } = await loadService();
+      await expect(retryCmoFirstComment(request)).rejects.toThrow();
+      expect(publishFirstCommentMock).not.toHaveBeenCalled();
+    });
+    it("keeps a timeout unconfirmed instead of enabling blind retries", async () => {
+      expectCoreLog(
+        "warn",
+        "Published a Social post without its first comment",
+      );
+      publishFirstCommentMock.mockRejectedValue(
+        new ComposioPublishOutcomeUnknownError("X"),
+      );
+      const { retryCmoFirstComment } = await loadService();
+      await retryCmoFirstComment(request);
+      expect(settleCall().data.firstCommentStatus).toBe("unknown");
+    });
+  });
   it("posts the first comment after the post is live", async () => {
     socialPostFindFirstMock.mockReset();
     socialPostFindFirstMock
@@ -1735,6 +1845,10 @@ describe("social post publisher service", () => {
 
     await publishDueSocialPosts(syncContext);
 
+    expect(settleCall().data.firstCommentStatus).toBe("unknown");
+    expect(
+      socialPostUpdateManyMock.mock.calls.at(-1)?.[0].data.firstCommentStatus,
+    ).toBe("sent");
     expect(publishFirstCommentMock).toHaveBeenCalledWith({
       provider: "x",
       subscriptionType: "Premium",
@@ -1800,6 +1914,43 @@ describe("social post publisher service", () => {
     });
   });
 
+  it("requires a separate receipt for a CMO LinkedIn offer via Zernio", async () => {
+    socialPostFindFirstMock
+      .mockReset()
+      .mockResolvedValueOnce({
+        ...duePost,
+        marketingStrategyId: "strategy",
+        provider: "linkedin",
+        firstComment: "https://acme.example/launch",
+        socialConnection: {
+          ...activeConnection,
+          provider: "linkedin",
+          composioConnectedAccountId: "zernio:abcdef0123456789abcdef01",
+          externalAccountId: "urn:li:organization:42",
+        },
+      })
+      .mockResolvedValue(null);
+    publishXPostMock.mockResolvedValue({
+      externalId: "zpost",
+      publishedUrl: null,
+      toolSlug: "ZERNIO_LINKEDIN_CREATE_POST",
+    });
+    const { publishDueSocialPosts } = await loadService();
+    await publishDueSocialPosts(syncContext);
+    expect(publishXPostMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "firstComment",
+    );
+    expect(publishFirstCommentMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        externalId: "zpost",
+        provider: "linkedin",
+        text: "https://acme.example/launch",
+      }),
+    );
+    expect(
+      socialPostUpdateManyMock.mock.calls.at(-1)?.[0].data.firstCommentStatus,
+    ).toBe("sent");
+  });
   it("keeps the post published when the first comment fails", async () => {
     expectCoreLog("warn", "Published a Social post without its first comment");
     socialPostFindFirstMock.mockReset();
@@ -1815,6 +1966,9 @@ describe("social post publisher service", () => {
 
     expect(result).toMatchObject({ published: 1, failed: 0 });
     expect(settleCall().data.status).toBe("PUBLISHED");
+    expect(
+      socialPostUpdateManyMock.mock.calls.at(-1)?.[0].data.firstCommentStatus,
+    ).toBe("failed");
     // The provider's error can quote the comment: only its name reaches the log.
     expect(JSON.stringify(coreLogEvents())).not.toContain("SECRET-COMMENT");
     expect(coreLogEvents()).toContainEqual(
@@ -2497,6 +2651,7 @@ describe("social post publisher service", () => {
     expect(settleCall().data).toMatchObject({
       status: "PUBLISHED",
       publishedExternalId: null,
+      firstCommentStatus: "manual",
       publishedUrl: null,
       lastError: null,
     });

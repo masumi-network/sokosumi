@@ -1287,6 +1287,73 @@ model ContactLinkedInConnection {
   @@map("contact_linkedin_connection")
 }
 
+// Email threads with Cuso (ADR 0093, ADR 0094).
+
+enum CusoEmailThreadState {
+  /// The thread has a Cuso; its emails run turns in his shared room.
+  ROUTED
+  /// The sender has several Cusos and has not yet said which business.
+  NEEDS_CHOICE
+}
+
+
+/// One Email thread: a Resend Inbox thread that reached a member's Cuso, or
+/// waits for their choice of business (ADR 0094). Resend keeps the emails;
+/// this row keeps what Resend cannot hold.
+model CusoEmailThread {
+  id                String               @id @default(uuid(7)) @db.Uuid
+  resendInboxId     String
+  /// Null only for an ask nobody has answered yet: Resend's send result has
+  /// no thread, so the member's first reply tells Core.
+  resendThreadId    String?
+  userId            String
+  /// Null while the thread waits for the business choice.
+  sokoBotId         String?              @db.Uuid
+  /// Cuso's shared room. Null until routed.
+  roomId            String?              @db.Uuid
+  /// The top-level room message every later email and answer replies under.
+  rootChatMessageId String?              @db.Uuid
+  state             CusoEmailThreadState
+  /// Set when Cuso started the thread with a "Needs you" ask (SOKD-706): the
+  /// ask it emailed, so each ask goes to a member once.
+  askKey            String?
+  /// The ask's sent email, until a reply tells Core its thread.
+  askEmailId        String?              @unique
+  /// The email that named the business. It is never posted.
+  choiceEmailId     String?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sokoBot         SokoBot?         @relation(fields: [sokoBotId], references: [id], onDelete: SetNull)
+  room            ChatRoom?        @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  rootChatMessage ChatRoomMessage? @relation("CusoEmailThreadRoot", fields: [rootChatMessageId], references: [id], onDelete: SetNull)
+
+  @@unique([resendInboxId, resendThreadId])
+  @@unique([userId, askKey])
+  @@index([userId, createdAt])
+  @@index([sokoBotId])
+  @@index([roomId])
+  @@index([rootChatMessageId])
+  @@map("cuso_email_thread")
+}
+
+
+/// A member who wants Cuso's "Needs you" asks by email too (SOKD-706). A row
+/// is the opt-in for that Cuso; none means off, the default.
+model CusoEmailAskOptIn {
+  userId    String
+  sokoBotId String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sokoBot SokoBot @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
+
+  @@id([userId, sokoBotId])
+  @@index([sokoBotId])
+  @@map("cuso_email_ask_opt_in")
+}
+
 /// Where a data room's bytes are. Moving runs in batches from a cron, so a
 /// room spends a while in a moving state and readers look in both stores.
 enum DataRoomStorage {
@@ -1767,6 +1834,8 @@ model MarketingStrategyFile {
   /// Project ad account and the provider's campaign id.
   adAccountId  String? @db.Uuid
   adCampaignId String?
+  adReview     Json?
+  metaPackage  Json?
 
   @@unique([marketingStrategyId, entryId])
   @@index([fileResourceId])
@@ -2819,6 +2888,8 @@ model Project {
   /// Owner preferences for Cuso's talking and short videos:
   /// `{ music, broll, defaultPresenter, defaultVoice }`. Null uses defaults.
   cmoVideoSettings        Json?
+  /// Provider to "always" or an exclusive UTC deadline for manual review of strategy posts.
+  cmoChannelReviews       Json?
   /// The ad budget the owner set while Cuso was busy, as
   /// `{ monthly, currency, userId }`: Cuso plans it when his turn ends.
   cmoPendingAdBudget      Json?
@@ -3109,6 +3180,7 @@ model ProjectSocialConnectionIntent {
   action             String
   socialConnectionId String?                  @db.Uuid
   socialConnection   ProjectSocialConnection? @relation(fields: [socialConnectionId], references: [id], onDelete: SetNull)
+  zernioConnectionId String?
   /// Composio auth configuration ID, or the digest of the one-use Zernio callback proof.
   authConfigId       String
   callbackRedeemedAt DateTime?
@@ -3290,6 +3362,8 @@ model SocialPost {
   text         String
   /// Optional comment posted once after the post, on networks Composio supports.
   firstComment String?
+  /// Separate from publication. Null for historical posts or no first comment.
+  firstCommentStatus String?
   /// Drive files attached to the post (`SocialPostMediaRef[]`). Provider media ids are never stored.
   media        Json    @default("[]")
 
@@ -4354,6 +4428,8 @@ model SokoBot {
   eventInbox           SokoBotEventInbox[]      @relation("EventInboxBot")
   designatedEventInbox SokoBotEventInbox[]      @relation("EventInboxHandler")
   taskActionClaims     SokoBotTaskActionClaim[]
+  cusoEmailThreads     CusoEmailThread[]
+  cusoEmailAskOptIns   CusoEmailAskOptIn[]
   id                   String                   @id @default(uuid(7)) @db.Uuid
   createdAt            DateTime                 @default(now())
   updatedAt            DateTime                 @updatedAt
@@ -5844,6 +5920,7 @@ model ChatRoom {
   sharedSokoBot    SokoBot?                  @relation("SokoBotSharedRoom")
   messageSignals   ChatMessageSignal[]
   teamStandups     TeamStandup[]
+  cusoEmailThreads CusoEmailThread[]
 
   // The Channel/Direct slug and directKey CHECKs live in SQL migrations only:
   // Prisma cannot express CHECK constraints.
@@ -6022,6 +6099,7 @@ model ChatRoomMessage {
   saves                ChatRoomSavedMessage[]
   threadReadStates     ChatRoomThreadReadState[]
   attachedSkills       ChatRoomMessageSkill[]
+  cusoEmailThreadRoots CusoEmailThread[]         @relation("CusoEmailThreadRoot")
   signal               ChatMessageSignal?
 
   // DB uniqueness is the safety net for concurrent stream POSTs (Redis lock is
@@ -8144,6 +8222,7 @@ model ProjectSeoObservation {
   needsAuditRecheck Boolean @default(false)
   rankPoints   ProjectSeoRankPoint[]
   actionStatuses ProjectSeoAuditActionStatus[]
+  derivations  ProjectSeoDerivation[]
 
   @@unique([projectId, sourceKey])
   @@unique([auditId, sourceKey])
@@ -8366,6 +8445,41 @@ model ProjectSeoImpactVerdict {
   @@unique([pageUrl, recheckAuditId])
   @@index([state])
   @@map("project_seo_impact_verdict")
+}
+
+
+/// What seo-bot derived from one stored Google sync (masumi-network/seo-bot#679): for the search_console feed, the
+/// opportunities and the clicks insight of one Search Console sync. Core queues a row after each sync while
+/// SEO_DERIVED_DISPATCH_ENABLED is on; the global SEO worker claims it and posts the result. Reads show `result` and
+/// never call seo-bot. A sync with no row is from before the bridge: reads compute it the old way.
+model ProjectSeoDerivation {
+  id            String                @id @default(uuid(7)) @db.Uuid
+  observationId String                @db.Uuid
+  observation   ProjectSeoObservation @relation(fields: [observationId], references: [id], onDelete: Cascade)
+  /// search_console | audit_discovery | site_evidence | index_inspection, or ga4_followup:<pageId> for one page of a
+  /// GA4 sync
+  feed          String
+  /// pending | derived | failed. A sync changed in place goes back to pending and keeps its last result meanwhile.
+  state         String                @default("pending")
+  /// Why the row failed, as a code: worker_failed | input_invalid.
+  reason        String?
+  /// Claims of the current input: after the last one ends without a result, the row fails.
+  attempts      Int                   @default(0)
+  /// The worker's current claim, and when it ends. A changed input clears claimedUntil, so its result gets 409.
+  claimId       String?               @unique @db.Uuid
+  claimedUntil  DateTime?
+  /// The "sokosumi.seo-derived-input/1" document the worker answers. Null when Core could not build a valid one.
+  input         Json?
+  /// The worker's "sokosumi.seo-derived/1" result, as posted.
+  result        Json?
+  resultAt      DateTime?
+  rulesVersion  Int?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  @@unique([observationId, feed])
+  @@index([state, feed])
+  @@map("project_seo_derivation")
 }
 
 
@@ -9020,6 +9134,8 @@ model User {
   pushOptIn          Boolean @default(false) // Whether the user wants OS banners while Sokosumi is closed
 
   pushDeviceConsents      PushDeviceConsent[]
+  cusoEmailThreads        CusoEmailThread[]
+  cusoEmailAskOptIns      CusoEmailAskOptIn[]
   notificationPreferences NotificationPreference[]
   notifications           Notification[]
 

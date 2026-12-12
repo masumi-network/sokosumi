@@ -19,6 +19,7 @@ import { SeoPageDetails } from "./seo-page-details";
 import { SeoEmpty } from "./seo-shared";
 import { SeoSiteCrawl } from "./seo-site-crawl";
 import { SeoCrawlNextButton } from "./seo-site-crawl-next";
+import { SeoSiteIndexAction } from "./seo-site-index-action";
 import { SeoSiteSpeed } from "./seo-site-speed";
 import {
   SeoStrategicPlanning,
@@ -120,6 +121,7 @@ export function SeoSiteHealthTab({
     ),
     indexing: (
       <>
+        <SeoSiteIndexAction model={model} />
         <SeoIndexStatus workspace={model.data} />
         <SeoAuditResearch
           workspace={model.data}

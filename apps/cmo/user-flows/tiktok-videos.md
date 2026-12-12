@@ -13,10 +13,11 @@
 
 **They expect**
 
-- It looks native to TikTok, not like an ad.
+- On `cmo-v35` (the live hire default), ask in Chat for a short edit from the business's own images or website. The finished video plays in Chat. A separate post still needs confirmation.
+- The hook lands in the first two seconds. The words stay clear of the controls on the right and the caption at the bottom.
 - Any screen in it is their real website, never a made-up one.
 - They never have to film or edit.
 - Nothing reaches TikTok without their own tap, and nothing is ticked for them.
 - The AI label is set for them.
 
-**Today:** a TikTok video has no posting time: it goes out when the owner posts it, not on the planned day by itself. Only public videos can be posted. Comments on TikTok are not read or answered. Paid partnerships cannot be declared.
+**Today:** a TikTok video has no posting time: it goes out when the owner posts it, not on the planned day by itself. Only public videos can be posted. Comments on TikTok are read and answered daily (up to 20 replies/day across channels) for accounts connected through Zernio; sensitive comments stay on Today for the owner. Paid partnerships cannot be declared.

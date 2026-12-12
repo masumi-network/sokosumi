@@ -4,7 +4,6 @@ import {
   activeSeasonalIdea,
   type SeasonalIdea,
   seasonalIdeaTiming,
-  seasonalPlanningSignal,
   useSeasonalClock,
 } from "./seo-seasonal-ideas-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -26,7 +25,7 @@ export function SeoSeasonalEvidence({
   timing: ReturnType<typeof seasonalIdeaTiming>;
 }) {
   const t = useSeoResultTranslations("App.Seo.keywords.seasonal");
-  const signal = seasonalPlanningSignal(idea, timing.upcoming);
+  const signal = timing.signal;
   const status = idea.comparison?.status;
   const hasComparison =
     status === "above_baseline" || status === "no_observed_rise";

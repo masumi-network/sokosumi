@@ -4,6 +4,7 @@ import {
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
+import { isValidZernioCallback } from "@sokosumi/utils";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -60,8 +61,7 @@ const socialChoiceTokenSchema = z.object({
   provider: z.string().min(1),
   connectionId: z.string().min(1),
   callbackProof: z.string().min(1).optional(),
-  pendingDataToken: z.string().min(1).optional(),
-  connectToken: z.string().min(1).optional(),
+  zernioConnectionId: z.string().min(1).optional(),
   exp: z.number().int().positive(),
 });
 
@@ -940,13 +940,24 @@ export function createCmoMcpCallbacksRouter(): Hono {
     const failed =
       /fail|error|cancel/i.test(c.req.query("status") ?? "") ||
       c.req.query("error") !== undefined;
-    const connectionId =
-      c.req.query("connectedAccountId") ??
-      c.req.query("connected_account_id") ??
-      c.req.query("connectionId") ??
-      c.req.query("connection");
+    // A Zernio sign-in waiting for a pick also carries Zernio's own `connectionId`.
+    const ownZernioConnection = c.req.query("connection");
+    const connectionId = ownZernioConnection?.startsWith("zernio:")
+      ? ownZernioConnection
+      : (c.req.query("connectedAccountId") ??
+        c.req.query("connected_account_id") ??
+        c.req.query("connectionId") ??
+        ownZernioConnection);
 
-    if (failed || !connectionId) {
+    if (
+      failed ||
+      !connectionId ||
+      (connectionId.startsWith("zernio:") &&
+        ((state.provider !== "linkedin" && state.provider !== "tiktok") ||
+          (c.req.query("connected") !== undefined &&
+            c.req.query("connected") !== state.provider) ||
+          !isValidZernioCallback(new URL(c.req.url).searchParams)))
+    ) {
       return htmlResponse(
         renderCallbackHtml({
           title: "Connection not finished",
@@ -962,9 +973,12 @@ export function createCmoMcpCallbacksRouter(): Hono {
     const isZernio = connectionId.startsWith("zernio:");
     const sessionUri =
       c.req.query("session_uri") ?? c.req.query("sessionUri") ?? undefined;
-    const callbackProof = c.req.query("proof") ?? undefined;
-    const pendingDataToken = c.req.query("pendingDataToken") ?? undefined;
-    const connectToken = c.req.query("connect_token") ?? undefined;
+    const callbackProof = isZernio ? c.req.query("proof") : undefined;
+    // Zernio names its connection only when the sign-in waits for a pick.
+    // Hosted selections can also include it on completion.
+    const zernioConnectionId = isZernio
+      ? (c.req.query("connectionId") ?? undefined)
+      : undefined;
 
     if (!isZernio && !sessionUri) {
       return htmlResponse(
@@ -1011,8 +1025,7 @@ export function createCmoMcpCallbacksRouter(): Hono {
         userId: state.userId,
         connectionId,
         ...(callbackProof ? { callbackProof } : {}),
-        ...(pendingDataToken ? { pendingDataToken } : {}),
-        ...(connectToken ? { connectToken } : {}),
+        ...(zernioConnectionId ? { zernioConnectionId } : {}),
         offerChoice: true,
       });
       await scheduleSocialAccountRefresh({
@@ -1040,8 +1053,7 @@ export function createCmoMcpCallbacksRouter(): Hono {
           provider: state.provider,
           connectionId,
           ...(callbackProof ? { callbackProof } : {}),
-          ...(pendingDataToken ? { pendingDataToken } : {}),
-          ...(connectToken ? { connectToken } : {}),
+          ...(zernioConnectionId ? { zernioConnectionId } : {}),
         });
         const actionPath = new URL(c.req.url).pathname.replace(
           /\/social\/?$/,
@@ -1140,10 +1152,9 @@ export function createCmoMcpCallbacksRouter(): Hono {
         ...(payload.callbackProof
           ? { callbackProof: payload.callbackProof }
           : {}),
-        ...(payload.pendingDataToken
-          ? { pendingDataToken: payload.pendingDataToken }
+        ...(payload.zernioConnectionId
+          ? { zernioConnectionId: payload.zernioConnectionId }
           : {}),
-        ...(payload.connectToken ? { connectToken: payload.connectToken } : {}),
         accountChoiceId,
         offerChoice: true,
       });

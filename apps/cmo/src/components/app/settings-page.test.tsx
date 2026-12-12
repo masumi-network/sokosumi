@@ -43,6 +43,7 @@ function markup(
       email="ada@acme.io"
       startOver={async () => null}
       setTimeZone={async () => null}
+      setEmailAsks={async () => null}
       signOut={async () => {}}
       topUp={null}
       plans={cmoPlans}
@@ -89,6 +90,7 @@ describe("Settings: the time zone", () => {
         email="ada@acme.io"
         startOver={async () => null}
         setTimeZone={async () => null}
+        setEmailAsks={async () => null}
         signOut={async () => {}}
         topUp={null}
         plans={cmoPlans}
@@ -99,6 +101,39 @@ describe("Settings: the time zone", () => {
     ).replace(/<[^>]+>/g, " ");
     expect(text).toContain(`${AGENT_NAME} works on America/Los Angeles time.`);
     expect(text).toContain("Change");
+  });
+});
+
+describe("Settings: asks by email", () => {
+  function emailCard(emailAsks: CmoOverview["emailAsks"]) {
+    return renderToStaticMarkup(
+      <SettingsPage
+        overview={{ ...cmoOverview(), emailAsks }}
+        compose={() => {}}
+        name="Ada"
+        email="ada@acme.io"
+        startOver={async () => null}
+        setTimeZone={async () => null}
+        setEmailAsks={async () => null}
+        signOut={async () => {}}
+        topUp={null}
+        plans={cmoPlans}
+        changePlan={async () => ({ change: null, error: null })}
+        openPortal={async () => ({ url: null, error: null })}
+        subscribe={async () => ({ url: null, error: null })}
+      />,
+    );
+  }
+
+  it("offers On and Off, off by default, while Cuso can send email", () => {
+    const html = emailCard({ available: true, enabled: false });
+    expect(html).toContain(`Email me when ${AGENT_NAME} needs me`);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Off</);
+  });
+
+  it("leaves the card out while the email channel is off", () => {
+    const html = emailCard({ available: false, enabled: true });
+    expect(html).not.toContain("Email me when");
   });
 });
 
@@ -255,4 +290,25 @@ describe("Settings: connect your agent (MCP)", () => {
     expect(html).toContain("https://www.cmo.xyz/connect");
     expect(html).toContain("Check my Cuso status for Acme");
   });
+});
+
+it("shows per-network review, the legacy default and TikTok's required confirmation", () => {
+  const html = markup(
+    {},
+    false,
+    cmoOverview({
+      channelReviews: { linkedin: "always" },
+      tiktokEnabled: true,
+    }),
+  );
+  expect(html).toContain("Posting permissions");
+  expect(html).not.toContain("Full autopilot");
+  expect(html).toMatch(
+    /Posting on LinkedIn"[^>]*><option value="review" selected/,
+  );
+  expect(html).toMatch(
+    /Posting on X"[^<]*(?:(?!<\/select>).)*value="auto" selected/,
+  );
+  expect(html).toContain("Confirm each video");
+  expect(html).not.toContain("Posting on TikTok");
 });

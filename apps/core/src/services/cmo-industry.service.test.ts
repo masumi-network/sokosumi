@@ -81,6 +81,12 @@ describe("cmoIndustryDue", () => {
     items: Array.from({ length: items }, () => ({}) as never),
   });
 
+  it("refreshes invalid and future-dated snapshots", () => {
+    const now = new Date("2026-11-23T10:00:00Z");
+    expect(cmoIndustryDue(research("not-a-date"), now)).toBe(true);
+    expect(cmoIndustryDue(research("2027-03-01T00:00:00Z"), now)).toBe(true);
+  });
+
   it("researches a Cuso that has none, and again from the 25th", () => {
     expect(cmoIndustryDue(null, new Date("2026-11-23T10:00:00Z"))).toBe(true);
     const nov23 = research("2026-11-23T10:00:00Z");
@@ -174,7 +180,7 @@ describe("the research as Cuso reads it", () => {
     ],
   };
 
-  it("gives each item its id, date and source in one line", () => {
+  it("gives each item its id, date and source in one line with structured topics", () => {
     expect(cmoIndustryContext(research)).toEqual({
       researchedAt: "2026-11-23",
       industry: "Token launches on Cardano",
@@ -182,11 +188,30 @@ describe("the research as Cuso reads it", () => {
       items: [
         "i1 · news · 2026-11-10 · Cardano fees fell. (source: News, https://news.example/a)",
       ],
-      topics: ["Launch costs: What a launch costs (i1)"],
+      topics: [
+        {
+          name: "Launch costs",
+          why: "What a launch costs",
+          itemIds: ["i1"],
+        },
+      ],
     });
     expect(cmoIndustryNote(research)).toContain(
       "- i1 (2026-11-10): Cardano fees fell. [News](https://news.example/a)",
     );
+  });
+
+  it("never restores topic references when no cited item was selected", () => {
+    const ctx = cmoIndustryContext({
+      ...research,
+      items: Array.from({ length: 25 }, (_, i) => ({
+        ...research.items[0]!,
+        id: "i" + (i + 1),
+      })),
+      topics: [{ name: "Fees", why: "Examples", itemIds: ["i25"] }],
+    });
+    expect(ctx.items).toHaveLength(24);
+    expect(ctx.topics).toEqual([]);
   });
 
   it("is read by cmo-v21 only", () => {
@@ -275,6 +300,8 @@ describe("research of the buyer's job", () => {
     expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("buyer_debates");
     expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("practical_craft");
     expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("stats_benchmarks");
+    expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("strategic buyer outcomes");
+    expect(CMO_INDUSTRY_PLAN_SYSTEM).toContain("support-FAQ troubleshooting");
     expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).toContain(
       "Keep only items that touch the buyer's day-to-day job",
     );
@@ -284,9 +311,12 @@ describe("research of the buyer's job", () => {
     expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).toContain(
       "unsupported platform, chain, or ecosystem",
     );
+    expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).toContain(
+      "chain-agnostic buyer, creator, and brand strategy insights",
+    );
     expect(CMO_INDUSTRY_SYNTHESIS_SYSTEM).not.toContain("Write in English.");
     expect(CMO_INDUSTRY_COVERAGE_SYSTEM).toContain("At most four searches");
-    expect(CMO_INDUSTRY_RESEARCH_VERSION).toBe(5);
+    expect(CMO_INDUSTRY_RESEARCH_VERSION).toBe(6);
   });
 
   it("numbers a gap round's results on from the first, each canonical address once", () => {
@@ -479,7 +509,13 @@ describe("localized deep multi-angle industry pool", () => {
       ],
     });
     expect(ctx.items).toHaveLength(24);
-    expect(ctx.topics).toEqual(["Visible topic: Has sliced items (i1)"]);
+    expect(ctx.topics).toEqual([
+      {
+        name: "Visible topic",
+        why: "Has sliced items",
+        itemIds: ["i1"],
+      },
+    ]);
   });
 
   it("avoids false non-English locale detection on English brands, supports English on local ccTLDs, Unicode markers, and BCP-47 paths", () => {
@@ -594,6 +630,21 @@ describe("localized deep multi-angle industry pool", () => {
       usage: { inputTokens: 100, outputTokens: 100 },
       providerMetadata: {},
     };
+
+    mocks.generateText.mockResolvedValueOnce(planOutput);
+    for (const _bucket of CMO_INDUSTRY_BUCKETS)
+      mocks.searchExa.mockRejectedValueOnce(new Error("offline"));
+    await expect(
+      researchCmoIndustry({
+        sokoBotId: "bot-offline",
+        projectId: "proj-offline",
+        workspaceId: "ws-offline",
+        businessName: "DevCo",
+        websiteUrl: "https://devco.ch",
+        brandBrain: brain,
+      } as never),
+    ).rejects.toThrow("offline");
+    expect(mocks.saveCmoResearchFile).not.toHaveBeenCalled();
 
     // Total round-1 synthesis failure throws instead of writing empty items:[] to Drive.
     let call = 0;

@@ -75,6 +75,32 @@ describe("cmo-post-humanizer", () => {
     expect(cmoHumanizerVoiceForChannel("youtube")).toBe("casual");
   });
 
+  it("preserves a concise X original if the edit consumes the link reserve", async () => {
+    const original = piece();
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: original.id,
+            draft: "界".repeat(128),
+            script: null,
+            selfAudit: "edited",
+          },
+        ],
+      },
+    });
+    const result = await humanizeCmoWrittenPieces({
+      pieces: [original],
+      contexts: [ctx({ channel: "X" })],
+      businessName: "Studio",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+    expect(result.pieces[0]?.draft).toBe(original.draft);
+    expect(result.humanizedCount).toBe(0);
+  });
+
   it("rewrites drafts and scripts cleanly while preserving metadata and invoking onCall", async () => {
     const generate = vi.fn().mockResolvedValue({
       output: {
@@ -207,6 +233,41 @@ describe("cmo-post-humanizer", () => {
     expect(result.pieces[2]?.draft).toBe("Original overlimit.");
     expect(result.pieces[3]?.draft).toBe("Original urlinject.");
   });
+
+  it.each([
+    "https://example.com/different",
+    "example.com/different",
+    "[other](https://example.org/page)",
+  ])(
+    "rejects substituted or injected links in drafts and scripts: %s",
+    async (link) => {
+      const original = piece({
+        draft: "More at https://example.com/story",
+        script: "Read the full story in the notes.",
+      });
+      const result = await humanizeCmoWrittenPieces({
+        pieces: [original],
+        contexts: [ctx()],
+        businessName: "Example",
+        request: dummyRequest,
+        deadline: Date.now() + 60_000,
+        generate: vi.fn().mockResolvedValue({
+          output: {
+            posts: [
+              {
+                id: original.id,
+                selfAudit: "Edited",
+                draft: `More at ${link}`,
+                script: `Read ${link}`,
+              },
+            ],
+          },
+        }) as never,
+      });
+      expect(result.skipped).toBe(false);
+      expect(result.pieces).toEqual([original]);
+    },
+  );
 
   it("validates talking video script bounds and fails open when the LLM call throws", async () => {
     const boundsGenerate = vi.fn().mockResolvedValue({
@@ -439,5 +500,59 @@ describe("cmo-post-humanizer", () => {
     expect(prompt).toContain(
       `Opening hook: Start the post directly with "${opener.opener}"`,
     );
+  });
+
+  it("instructs the humanizer to preserve NEWS:/BREAKING: leads and self-contained news context", async () => {
+    const newsBp = CMO_POST_FORMATS.find(
+      (f) => f.id === "news-breaking-alert",
+    )!;
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "news-1",
+            selfAudit:
+              "Preserved BREAKING lead and concrete announcement summary.",
+            draft:
+              "BREAKING: Major exchange launches 24/7 tokenized equity venue for institutional issuers.\n\nSettlement still depends on how you handle issuance and confirmations on day 30.",
+            script: null,
+          },
+        ],
+      },
+    });
+    const result = await humanizeCmoWrittenPieces({
+      pieces: [
+        piece({
+          id: "news-1",
+          draft:
+            "BREAKING: Major exchange launches 24/7 tokenized equity venue for institutional issuers.\n\nTrading venues decide liquidity, not issuance or day-30 operations.",
+          firstComment: "https://reuters.com/markets/tokenized-venue",
+        }),
+      ],
+      contexts: [
+        ctx({
+          id: "news-1",
+          channel: "x",
+          approach: "educational",
+          angle: "breaking_news",
+          brief:
+            "Major exchange launched a 24/7 tokenized equity venue. Source: https://reuters.com/markets/tokenized-venue",
+          formatBlueprint: newsBp,
+        }),
+      ],
+      businessName: "NMKR",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+
+    expect(result.humanizedCount).toBe(1);
+    expect(result.pieces[0]?.draft).toMatch(/^BREAKING:/);
+    const system = String(generate.mock.calls[0]?.[0]?.system ?? "");
+    const prompt = String(generate.mock.calls[0]?.[0]?.prompt ?? "");
+    expect(system).toContain("Self-contained news posts:");
+    expect(system).toContain("PRESERVE any `NEWS:` or `BREAKING:` lead");
+    expect(prompt).toContain("self-contained news rule (MUST PRESERVE):");
+    expect(prompt).toContain("Self-contained news rule:");
   });
 });

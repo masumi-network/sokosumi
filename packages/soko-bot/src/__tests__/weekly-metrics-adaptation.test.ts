@@ -10,6 +10,7 @@ import {
   cmoWritingSkills,
   composeSystemPrompt,
   composeTurnPreamble,
+  getSokoBotSkillForVersion,
   getSokoBotVersion,
   isWritingSkillEnabled,
   renderWritingSkill,
@@ -33,7 +34,10 @@ describe("weeklyMetricsAdaptation opt-in flag and playbook", () => {
         version.id === "cmo-v30" ||
           version.id === "cmo-v31" ||
           version.id === "cmo-v32" ||
-          version.id === "cmo-v33"
+          version.id === "cmo-v33" ||
+          version.id === "cmo-v34" ||
+          version.id === "cmo-v35" ||
+          version.id === "cmo-v36"
           ? true
           : undefined,
       );
@@ -258,4 +262,12 @@ describe("weeklyMetricsAdaptation opt-in flag and playbook", () => {
       }).success,
     ).toBe(false);
   });
+});
+
+it("joins exact placement tags in v36 without changing v35", () => {
+  const skill = (id: string) =>
+    getSokoBotSkillForVersion("cmo-measurement", getSokoBotVersion(id)).content;
+  expect(skill("cmo-v36")).toContain("sessionManualAdContent");
+  expect(skill("cmo-v36")).toContain("positive measured clicks");
+  expect(skill("cmo-v35")).not.toContain("sessionManualAdContent");
 });

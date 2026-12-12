@@ -1,3 +1,10 @@
 {
-  "excluded": "Machine callbacks from payment and media providers."
+  "excluded": "Machine callbacks from payment, media and email providers.",
+  "operations": {
+    "POST /webhooks/resend/inbound": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Resend's signed callback for email sent to Cuso; members write by email, not through an agent."
+    }
+  }
 }

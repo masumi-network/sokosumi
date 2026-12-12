@@ -7,6 +7,7 @@ import {
   talkingVideoCaptionAccent,
   talkingVideoEditArgs,
   talkingVideoSubtitles,
+  videoCaptions,
 } from "./talking-video-edit";
 import { VIDEO_LAYOUTS } from "./video-layout";
 
@@ -131,7 +132,7 @@ describe("talkingVideoSubtitles", () => {
         name: "Style: Caption",
         alignment: 2,
         left: 120,
-        right: 120,
+        right: 180,
         vertical: 690,
       },
       // Top-centred, below the top bar.
@@ -139,7 +140,7 @@ describe("talkingVideoSubtitles", () => {
         name: "Style: Hook",
         alignment: 8,
         left: 120,
-        right: 120,
+        right: 180,
         vertical: 290,
       },
       // A short's label over a picture, at the hook's place.
@@ -147,7 +148,7 @@ describe("talkingVideoSubtitles", () => {
         name: "Style: Label",
         alignment: 8,
         left: 120,
-        right: 120,
+        right: 180,
         vertical: 290,
       },
       // A list point's number, at the top.
@@ -155,7 +156,7 @@ describe("talkingVideoSubtitles", () => {
         name: "Style: Number",
         alignment: 8,
         left: 120,
-        right: 120,
+        right: 180,
         vertical: 260,
       },
       // The end card's line, under its logo.
@@ -163,7 +164,7 @@ describe("talkingVideoSubtitles", () => {
         name: "Style: Card",
         alignment: 8,
         left: 120,
-        right: 120,
+        right: 180,
         vertical: 1010,
       },
     ]);
@@ -177,7 +178,7 @@ describe("talkingVideoSubtitles", () => {
       .filter((line) => line.startsWith("Dialogue: "));
 
     expect(events[0]).toBe(
-      "Dialogue: 1,0:00:00.00,0:00:02.87,Hook,,0,0,0,,Fresh this week",
+      "Dialogue: 1,0:00:00.00,0:00:02.00,Hook,,0,0,0,,Fresh this week",
     );
     expect(events[1]).toMatch(
       /^Dialogue: 0,0:00:00\.00,0:00:00\.15,Caption,,0,0,0,,\{\\c&H0000E6FF&\}We\{\\c&H00FFFFFF&\} roast$/,
@@ -234,8 +235,12 @@ describe("talkingVideoEditArgs", () => {
     const graph = args[args.indexOf("-filter_complex") + 1]!;
     expect(graph).toContain("[0:v]scale=1080:1920,crop=1080:1920:");
     expect(graph).toContain("[1:v]scale=1080:1920,crop=900:1600:");
-    expect(graph).toContain("[v0][a0][v1][a1]concat=n=2:v=1:a=1[cut][mix]");
-    expect(graph).toContain("[cut]ass=captions.ass:fontsdir=/tmp/fonts[video]");
+    expect(graph).toContain(
+      "[shot0][a0][shot1][a1]concat=n=2:v=1:a=1[cut][mix]",
+    );
+    expect(graph).toContain(
+      "[cut]fps=30,ass=captions.ass:fontsdir=/tmp/fonts[video]",
+    );
     expect(args.at(-1)).toBe("edited.mp4");
   });
 
@@ -261,7 +266,7 @@ describe("talkingVideoEditArgs", () => {
       "[cut][k0]overlay=0:0:enable='between(t,0.200,1.400)'[over0]",
     );
     expect(graph).toContain(
-      "[over0]ass=captions.ass:fontsdir=/tmp/fonts[video]",
+      "[over0]fps=30,ass=captions.ass:fontsdir=/tmp/fonts[video]",
     );
     // A card from before the video starts shows from its start; one with
     // no real end is left out.
@@ -318,7 +323,7 @@ describe("talkingVideoEditArgs", () => {
     expect(args).toContain("anullsrc=r=44100:cl=stereo");
     const graph = args[args.indexOf("-filter_complex") + 1]!;
     expect(graph).toContain(
-      "[v0][a0][v1][a1][vcard][acard]concat=n=3:v=1:a=1[cut][mix]",
+      "[shot0][a0][shot1][a1][vcard][acard]concat=n=3:v=1:a=1[cut][mix]",
     );
   });
 });
@@ -372,13 +377,14 @@ describe("the B-roll clip and the music", () => {
     });
 
     expect(args.join(" ")).toContain("-t 3.060 -i broll.mp4");
-    expect(args.join(" ")).toContain("-stream_loop -1 -i music.wav");
+    expect(args.join(" ")).toContain("-i music.wav");
+    expect(args.join(" ")).toContain("aloop=loop=-1:size=");
     const graph = args[args.indexOf("-filter_complex") + 1]!;
     expect(graph).toContain(
       "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
     );
     expect(graph).toContain(
-      "[voice][bed]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[mix]",
+      "[dialogue][bed]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[mix]",
     );
   });
 });
@@ -723,5 +729,85 @@ describe("other shapes", () => {
     // 80 high, 30 above the safe area's bottom, inside its sides.
     expect(caption.split(",")[2]).toBe("80");
     expect(caption.endsWith(",2,100,100,120,1")).toBe(true);
+  });
+});
+
+describe("the social cut", () => {
+  it("keeps rapid words together and leaves the reaction silent", () => {
+    const words = ["Did", "you", "see", "that?", "Again."].map((text, i) => {
+      const start = i === 4 ? 3 : i * 0.15;
+      return { text, start, end: start + 0.14 };
+    });
+    const cues = videoCaptions(words);
+    expect(cues[0]!.words).toEqual(["Did", "you", "see"]);
+    expect(cues[3]!.end).toBeCloseTo(0.59);
+    expect(cues[4]).toMatchObject({ start: 3, words: ["Again."] });
+  });
+
+  it("cuts from the scene to product proof inside two seconds on a spoken beat", () => {
+    const words = Array.from({ length: 12 }, (_, i) => ({
+      text: i === 2 ? "wait," : "word",
+      start: i * 0.45,
+      end: i * 0.45 + 0.4,
+    }));
+    const plan = planShortVideo(words, 5.5, {
+      format: "voiceover",
+      pictures: 2,
+      page: true,
+      endCard: false,
+    })!;
+    expect(plan.cuts[0]!.end).toBeCloseTo(words[3]!.start);
+    expect(plan.cuts[1]!.shot).toBe("page");
+    expect(plan.cuts.every((cut) => cut.end - cut.start <= 2.61)).toBe(true);
+    expect(plan.cuts.at(-1)!.end).toBeCloseTo(5.5);
+    expect(plan.hookSeconds).toBe(2);
+    const presenter = planTalkingVideoEdit(words, 5.5, { siteShots: true })!;
+    expect(presenter.cuts[1]!.shot).toBe("page");
+    expect(presenter.captions.map((c) => c.words[c.active])).toEqual(
+      words.map((w) => w.text),
+    );
+  });
+
+  it("varies the movement of photos even when a page separates them", () => {
+    const plan = planShortVideo(readingTimings("First. Second. Third."), 5, {
+      format: "voiceover",
+      pictures: 2,
+      page: true,
+      endCard: false,
+    })!;
+    const args = talkingVideoEditArgs(plan, {
+      subtitles: "x.ass",
+      fontsDir: "fonts",
+      output: "out.mp4",
+      voice: "voice.wav",
+      pictures: ["a.jpg", "b.jpg"],
+      page: "page.jpg",
+      music: "music.wav",
+    });
+    const graph = args[args.indexOf("-filter_complex") + 1]!;
+    expect(graph).toContain("zoompan=");
+    expect(graph).toContain("sidechaincompress=");
+    expect(graph).toContain("atrim=duration=");
+  });
+
+  it("fits a long product name inside the margins and keeps multilingual sentence breaks", () => {
+    const plan = planTalkingVideoEdit(
+      [
+        { start: 0, end: 1, text: "Thermocompression。" },
+        { start: 1.1, end: 2, text: "Now!" },
+      ],
+      2,
+    )!;
+    expect(plan.cuts).toHaveLength(2);
+    const subtitles = talkingVideoSubtitles(plan, null);
+    expect(subtitles).toMatch(
+      /Caption,,0,0,0,,\{\\fs4[0-9]\}.*Thermocompression。/,
+    );
+  });
+
+  it("declines unusable source clocks instead of submitting broken seeks", () => {
+    expect(planTalkingVideoEdit(WORDS, 0.1)).toBeNull();
+    expect(planTalkingVideoEdit([...WORDS].reverse(), 4)).toBeNull();
+    expect(planTalkingVideoEdit(WORDS, Number.NaN)).toBeNull();
   });
 });

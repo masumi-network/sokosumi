@@ -23,7 +23,10 @@ import { generateText, Output } from "ai";
 import { z } from "zod";
 import { jsonInput } from "@/helpers/prisma-json";
 import { toLocalDateKey } from "@/helpers/task-schedule";
-import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import {
+  AiGatewayBudgetError,
+  rethrowAiGatewayFailure,
+} from "@/lib/ai-gateway-budget";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { isEvalCusoProject } from "@/lib/evals/eval-guard";
@@ -37,6 +40,7 @@ import { findRepeats } from "@/lib/repeats";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { gatewayCallUsage, gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import {
   compactBrandBrain,
   getBrandBrain,
@@ -176,9 +180,9 @@ export function cmoMonthStart(
 }
 
 /**
- * What each pillar's posts build on, in turn: the research items its why
- * names (cmo-v21 pillars rest on them), else the items of the research
- * topic it is named after, else none.
+ * What each pillar's posts build on, in turn: the research items in its
+ * structured `sourceIds`, falling back to legacy IDs in `pillar.why`, else the
+ * items of the research topic it is named after, else none.
  */
 export function cmoPillarSeeds(
   plan: Pick<MarketingStrategyPlan, "pillars">,
@@ -188,9 +192,13 @@ export function cmoPillarSeeds(
   if (!research) return seeds;
   const items = new Map(research.items.map((item) => [item.id, item]));
   for (const pillar of plan.pillars) {
-    const named = [...(pillar.why ?? "").matchAll(/\bi\d+\b/g)].map(
-      (match) => match[0],
-    );
+    const fromSourceIds = (pillar.sourceIds ?? [])
+      .map((id) => id.trim())
+      .filter((id) => /^i\d{1,4}$/.test(id));
+    const named =
+      fromSourceIds.length > 0
+        ? [...new Set(fromSourceIds)]
+        : extractCmoResearchIds(pillar.why);
     const topic = research.topics.find(
       (item) =>
         item.name.trim().toLowerCase() === pillar.name.trim().toLowerCase(),
@@ -341,8 +349,9 @@ function normalizedContentTokens(text: string): Set<string> {
 /**
  * Full month-wide industry seed pool: every distinct item from the deep
  * research pool (interleaved across all four angle buckets), tagged with its
- * matching pillars via `pillar.why` item IDs, matching research topics, and
- * normalized keyword overlap so no post recycles a 3-item subset modulo-style.
+ * matching pillars via `pillar.sourceIds` (falling back to legacy `pillar.why`
+ * item IDs), matching research topics, and normalized keyword overlap so no
+ * post recycles a 3-item subset modulo-style.
  */
 export function cmoIndustrySeedPool(
   plan: Pick<MarketingStrategyPlan, "pillars">,
@@ -361,8 +370,15 @@ export function cmoIndustrySeedPool(
   }));
 
   for (const pillar of plan.pillars) {
-    for (const match of (pillar.why ?? "").matchAll(/\bi\d+\b/g)) {
-      addPillar(match[0], pillar.name);
+    const fromSourceIds = (pillar.sourceIds ?? [])
+      .map((id) => id.trim())
+      .filter((id) => /^i\d{1,4}$/.test(id));
+    const pillarIds =
+      fromSourceIds.length > 0
+        ? fromSourceIds
+        : extractCmoResearchIds(pillar.why);
+    for (const id of pillarIds) {
+      addPillar(id, pillar.name);
     }
     const topic = research.topics.find(
       (item) =>
@@ -800,10 +816,11 @@ async function writeSlots(
         const call = await generateText({
           ...request,
           telemetry: { functionId: "cmo-month-calendar" },
-          providerOptions: {
-            ...request.providerOptions,
-            openai: { reasoningEffort: "low" },
-          },
+          providerOptions: reasoningOptions(
+            model,
+            attempt > 1 || options.repair ? "high" : "low",
+            request.providerOptions,
+          ),
           system,
           prompt: cmoMonthChunkPrompt(
             chunk,
@@ -840,7 +857,8 @@ async function writeSlots(
           return entry ? [entry] : [];
         });
       } catch (error) {
-        if (attempt >= CHUNK_TRIES) throw error;
+        if (error instanceof AiGatewayBudgetError || attempt >= CHUNK_TRIES)
+          throw error;
       }
     }
   };

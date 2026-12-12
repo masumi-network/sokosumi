@@ -29,6 +29,7 @@ const BRANCH_LIST_LIMIT = 10_000;
  * @property {string} apiKey
  * @property {string} projectId
  * @property {string} [parentBranchName]
+ * @property {boolean} [parentBranchExplicit] NEON_PARENT_BRANCH was set
  * @property {string} [databaseName]
  * @property {string} [roleName]
  * @property {typeof fetch} [fetchImpl]
@@ -46,7 +47,12 @@ export function readNeonConfig(env = process.env) {
   return {
     apiKey,
     projectId,
-    parentBranchName: env.NEON_PARENT_BRANCH?.trim() || "main",
+    // Presence, not content, decides "set": a blank value is refused later.
+    parentBranchName:
+      env.NEON_PARENT_BRANCH === undefined
+        ? "main"
+        : env.NEON_PARENT_BRANCH.trim(),
+    parentBranchExplicit: env.NEON_PARENT_BRANCH !== undefined,
     databaseName: env.NEON_DATABASE_NAME?.trim() || "neondb",
     roleName: env.NEON_ROLE_NAME?.trim() || "neondb_owner",
   };
@@ -132,11 +138,20 @@ export async function findBranchByName(config, name) {
  * @param {(name: string) => boolean} isAgentName
  */
 export async function resolveParentBranch(config, isAgentName) {
+  if (config.parentBranchExplicit && !config.parentBranchName?.trim()) {
+    throw new Error(
+      "NEON_PARENT_BRANCH is set but blank; unset it to use the default branch or name an existing branch",
+    );
+  }
   const branches = await listBranches(config);
   const parentName = config.parentBranchName || "main";
+  // A configured name that does not exist is a typo, not a request for the
+  // default branch; only an unset NEON_PARENT_BRANCH falls back to it.
   const parent =
     branches.find((branch) => branch.name === parentName) ??
-    branches.find((branch) => branch.default === true) ??
+    (config.parentBranchExplicit
+      ? null
+      : branches.find((branch) => branch.default === true)) ??
     null;
 
   if (!parent) {
@@ -149,11 +164,6 @@ export async function resolveParentBranch(config, isAgentName) {
     throw new Error(
       `Refusing to use agent branch "${parent.name}" as parent; set NEON_PARENT_BRANCH to production/main`,
     );
-  }
-
-  if (parent.protected === false && parent.default !== true) {
-    // Non-default unprotected parents are allowed only when explicitly named
-    // (e.g. a dedicated "production" branch). Default/main is preferred.
   }
 
   return parent;

@@ -67,7 +67,7 @@ export async function listSocialPostStatistics(
         AND NOT EXISTS (
           SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(statistics->'metrics') = 'object'
             THEN statistics->'metrics' ELSE '{}'::jsonb END)
-          WHERE key IN ('views', 'impressions', 'likes', 'comments', 'shares', 'saves')
+          WHERE key IN ('views', 'impressions', 'likes', 'comments', 'shares', 'saves','clicks')
             AND NOT CASE
               WHEN jsonb_typeof(value) = 'null' THEN true
               WHEN jsonb_typeof(value) = 'number' THEN
@@ -89,7 +89,7 @@ export async function listSocialPostStatistics(
       count(*) FILTER (WHERE
         metrics->>'views' IS NOT NULL OR metrics->>'impressions' IS NOT NULL OR
         metrics->>'likes' IS NOT NULL OR metrics->>'comments' IS NOT NULL OR
-        metrics->>'shares' IS NOT NULL OR metrics->>'saves' IS NOT NULL
+        metrics->>'shares' IS NOT NULL OR metrics->>'saves' IS NOT NULL OR metrics->>'clicks' IS NOT NULL
       )::integer AS "measuredPostCount",
       jsonb_build_object(
         'views', sum((metrics->>'views')::numeric),
@@ -97,7 +97,8 @@ export async function listSocialPostStatistics(
         'likes', sum((metrics->>'likes')::numeric),
         'comments', sum((metrics->>'comments')::numeric),
         'shares', sum((metrics->>'shares')::numeric),
-        'saves', sum((metrics->>'saves')::numeric)
+        'saves', sum((metrics->>'saves')::numeric),
+        'clicks', sum((metrics->>'clicks')::numeric)
       ) AS metrics
     FROM snapshots
     GROUP BY provider

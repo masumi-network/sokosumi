@@ -4,14 +4,19 @@ import {
   sokoBotGenerateImageInputSchema as generateImageInputSchema,
   sokoBotGetImageInputSchema as getImageInputSchema,
 } from "@sokosumi/soko-bot";
+import { convertCreditsToCents } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { createCoreLogger, logCoreWarning } from "@/lib/evlog";
 import { requireProjectAccess } from "@/lib/image-studio/access";
-import { resolveTalkingVideoVoice } from "@/lib/image-studio/talking-video";
+import {
+  DEFAULT_TALKING_VIDEO_VOICE,
+  resolveTalkingVideoVoice,
+} from "@/lib/image-studio/talking-video";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { dailyCreditCapRefusalNow } from "@/lib/soko-bot/daily-credit-cap";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import {
   cmoLayoutPrompt,
@@ -33,7 +38,9 @@ import { loadLiveResources } from "@/services/file-search.service";
 import { getJob } from "@/services/image-studio-assets.service";
 import { ensureStudioAssetDriveFile } from "@/services/image-studio-drive.service";
 import {
+  createCommercialVideoJob,
   createImageJob,
+  createShortVideoJob,
   createTalkingVideoJob,
   createVideoJob,
   DEFAULT_SETTINGS,
@@ -212,34 +219,44 @@ export async function generateImage(
     parentAssetId: null,
     idempotencyKey: `soko-bot:${authorized.turn.id}:${toolCallId}`,
   });
-  const uncertain =
-    "The provider did not confirm this request. Do not start it again; tell the owner.";
-  if (style)
-    return {
-      jobId: job.id,
-      projectId: input.projectId,
-      status: job.status,
-      model: model.id,
-      credits,
-      note:
-        job.status === "SUBMISSION_UNCERTAIN"
-          ? uncertain
-          : "Started in the look of that reference. Core checks the picture against it and places the brand's logo; one the check turns down is made again, at most four tries. It takes a minute or two: wait_for its jobId, then get_image.",
-    };
   return {
     jobId: job.id,
     projectId: input.projectId,
     status: job.status,
     model: model.id,
     credits,
-    studioUrl: studioLink(input.projectId),
-    note:
-      job.status === "SUBMISSION_UNCERTAIN"
-        ? uncertain
-        : job.status === "SUCCEEDED"
-          ? "Ready now: call get_image in this turn for its fileId and link (do not call wait_for)."
-          : "Started. An image takes about a minute; check it with get_image.",
+    ...(style ? {} : { studioUrl: studioLink(input.projectId) }),
+    note: imageNote(job.status, Boolean(style)),
   };
+}
+
+const UNCERTAIN_MEDIA =
+  "The provider did not confirm this request. Do not start it again; tell the owner.";
+
+function imageNote(status: string, styled: boolean): string {
+  if (status === "SUBMISSION_UNCERTAIN") return UNCERTAIN_MEDIA;
+  if (status === "FAILED")
+    return styled
+      ? "Failed. Tell the owner. Do not start another job or call get_image just to check why, as it can retry the render."
+      : "Failed. Call get_image for the reason before deciding how to proceed.";
+  if (status === "SUCCEEDED")
+    return styled
+      ? "Rendered. Call get_image now for the brand check. Only use the file once the check passes."
+      : "Ready now: call get_image in this turn for its fileId and link (do not call wait_for).";
+  return styled
+    ? "Started in the look of that reference. Core checks the picture against it and places the brand's logo; one the check turns down is made again, at most four tries. It takes a minute or two: wait_for its jobId, then get_image."
+    : "Started. An image takes about a minute; check it with get_image.";
+}
+
+function videoNote(status: string, talking: boolean): string {
+  if (status === "SUBMISSION_UNCERTAIN") return UNCERTAIN_MEDIA;
+  if (status === "FAILED")
+    return "Failed. Call get_video for the reason before deciding how to proceed.";
+  if (status === "SUCCEEDED")
+    return "Ready now. Call get_video for the result without waiting.";
+  return talking
+    ? "Started. A talking video takes a few minutes; call wait_for with its jobId, then get_video."
+    : "Started. A video takes a few minutes; check it with get_video.";
 }
 
 /** Starts a studio image; a refusal before sending is the model's to read. */
@@ -518,10 +535,74 @@ export async function generateVideo(
     credits,
     durationSeconds: settings.durationSeconds,
     studioUrl: studioLink(input.projectId),
+    note: videoNote(job.status, false),
+  };
+}
+
+export async function generateEditedVideo(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  raw: unknown,
+  toolCallId: string,
+) {
+  const { input, credits } = await runtime
+    .checkEditedVideoRequest(authorized, raw, toolCallId)
+    .catch((error: unknown) => {
+      throw new SokoBotImageRefusedError(
+        error instanceof Error ? error.message : "Video refused",
+        { cause: error },
+      );
+    });
+  const capped = await dailyCreditCapRefusalNow(
+    authorized.turn.sokoBotId,
+    convertCreditsToCents(credits),
+  );
+  if (capped) throw new SokoBotImageRefusedError(capped);
+  const scope = {
+    projectId: input.projectId,
+    workspaceId: authorized.turn.workspaceId,
+    userId: actingMemberOf(authorized),
+    idempotencyKey: `soko-bot:${authorized.turn.id}:${toolCallId}`,
+  };
+  const { edit } = input;
+  let job: Awaited<ReturnType<typeof createShortVideoJob>>;
+  try {
+    if (edit.kind === "commercial") {
+      const { kind: _kind, ...brief } = edit;
+      job = await createCommercialVideoJob({
+        ...scope,
+        ...brief,
+        maxCredits: input.maxCredits,
+      });
+    } else {
+      job = await createShortVideoJob({
+        ...scope,
+        format: edit.format,
+        script: edit.script,
+        hookLine: edit.hookLine ?? null,
+        ...(edit.launchDate ? { launchDate: edit.launchDate } : {}),
+        voice: edit.voice ?? DEFAULT_TALKING_VIDEO_VOICE,
+        languageCode: edit.languageCode ?? "en",
+        pictures: { assetIds: edit.assetIds ?? [], fileIds: [] },
+      });
+    }
+  } catch (error) {
+    if (error instanceof HTTPException)
+      throw new SokoBotImageRefusedError(error.message, { cause: error });
+    throw error;
+  }
+  return {
+    jobId: job.id,
+    projectId: input.projectId,
+    status: job.status,
+    credits,
+    studioUrl: studioLink(input.projectId),
     note:
       job.status === "SUBMISSION_UNCERTAIN"
-        ? "The provider did not confirm this request. Do not start it again; tell the owner."
-        : "Started. A video takes a few minutes; check it with get_video.",
+        ? "The provider did not confirm the request. Do not start it again."
+        : job.status === "FAILED"
+          ? "The video could not start. Use get_video for the reason."
+          : "Call wait_for with this jobId, then get_video to check the draft.",
   };
 }
 
@@ -576,12 +657,7 @@ export async function generateTalkingVideo(
     status: job.status,
     credits,
     studioUrl: studioLink(input.projectId),
-    note:
-      job.status === "SUBMISSION_UNCERTAIN"
-        ? "The provider did not confirm this request. Do not start it again; tell the owner."
-        : job.status === "FAILED"
-          ? "The video could not be started and nothing was charged; get_video says why."
-          : "Started. A talking video takes a few minutes; call wait_for with its jobId, then get_video.",
+    note: videoNote(job.status, true),
   };
 }
 
@@ -597,7 +673,7 @@ export async function getStudioJob(
   const input = getImageInputSchema.parse(raw);
   if (!STUDIO_JOB_ID.test(input.jobId)) {
     throw new SokoBotRuntimeValidationError(
-      `"${input.jobId.slice(0, 80)}" is not a Content Studio job id. get_image and get_video only check jobs started with generate_image, generate_video or generate_talking_video, by the jobId they returned. A YouTube or other web video is not a studio job: read its page with web_fetch on the full link, or use a video file the owner uploaded (list_files).`,
+      `"${input.jobId.slice(0, 80)}" is not a Content Studio job id. get_image and get_video only check jobs started with generate_image, generate_video, generate_edited_video or generate_talking_video, by the jobId they returned. A YouTube or other web video is not a studio job: read its page with web_fetch on the full link, or use a video file the owner uploaded (list_files).`,
     );
   }
   runtime.requireImageProject(authorized, input.projectId);

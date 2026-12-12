@@ -14,7 +14,7 @@ export const CMO_CHANNEL_FIT_STRATEGY_SKILL = "cmo-strategy-channel-fit";
 const REVISIONS: readonly (readonly [string, string])[] = [
   [
     '  - goal: what people do at this stage, for this business, at most 10 words ("Parents see a five-minute recipe");',
-    '  - goal: what this step means for the business, in plain words, at most 12 words, naming the business or its product and who: awareness, the right people find out it exists ("Project leads planning a token launch find out NMKR exists"); interest, they look at what the product does ("They look at what NMKR Studio does for a launch"); desire, they want it from proof, customers or results ("They see teams like theirs launch with NMKR Studio"); action, the one thing they do ("They open a free NMKR Studio account"). Never a buyer\'s inner thought ("see a decision they face", "work out which steps they can hand off"). Each play is one short line naming the format and topic ("Seven YouTube Shorts a day, one Studio setup step each"), and metric is the one number you watch there;',
+    '  - goal: what this step means for the business, in plain words, at most 12 words, naming the business or its product and who: awareness, the right people find out it exists ("Project leads planning a token launch find out NMKR exists"); interest, they look at what the product does ("They look at what NMKR Studio does for a launch"); desire, they want it from proof, customers or results ("They see teams like theirs launch with NMKR Studio"); action, the one thing they do ("They open a free NMKR Studio account"). Never a buyer\'s inner thought ("see a decision they face", "work out which steps they can hand off"). Each play is one short line naming the format and topic ("Five YouTube Shorts a day, one Studio setup step each"), and metric is the one number you watch there;',
   ],
   [
     "and a why of at most 12 words saying what those pieces do for the business.",
@@ -30,7 +30,7 @@ const REVISIONS: readonly (readonly [string, string])[] = [
   ],
   [
     "all_in: three a day on X and two a day on LinkedIn, Facebook and Instagram.",
-    "all_in: each network at its own rate, because each feed moves at its own speed: six a day on X, at least one in two with a picture; one a day on LinkedIn, never more, because its feed buries a company that posts often; two picture posts or carousels a day on Instagram; two a day on Facebook, pictures and Reels; and seven short videos a day, each one entry with alsoOn, so TikTok, Instagram Reels and YouTube Shorts each get all seven. A side network (another buyer) takes its network's rate too.",
+    "all_in: each network at its own rate, because each feed moves at its own speed: five a day on X, at least one in two with a picture; five a week on LinkedIn, never more, because its feed buries a company that posts often; ten picture posts or carousels a week on Instagram; ten a week on Facebook, pictures and Reels; and five short videos a day, each one entry with alsoOn, so TikTok, Instagram Reels and YouTube Shorts each get all five. A side network (another buyer) takes its network's rate too.",
   ],
   [
     "(the strategy review refuses more than three a day on X or two on another network, and more than three a week on a side channel)",
@@ -38,19 +38,19 @@ const REVISIONS: readonly (readonly [string, string])[] = [
   ],
   [
     "So every main network takes its top rate (three a day on X, two on LinkedIn, Facebook and Instagram) and every side channel three a week;",
-    "So every network takes its top rate (six a day on X, one on LinkedIn, two picture posts on Instagram, two on Facebook, and seven short videos a day shared by TikTok, Reels and Shorts), a side network too;",
+    "So every network takes its top rate (five a day on X, five a week on LinkedIn, ten picture posts a week on Instagram, ten a week on Facebook, and five short videos a day shared by TikTok, Reels and Shorts), a side network too;",
   ],
   [
     "(all_in with Instagram as the main channel and LinkedIn as a side channel: 14 + 3 = 17)",
-    "(all_in on X, LinkedIn, Instagram, TikTok and YouTube: 42 + 7 + 14 + 49 = 112 entries, the 49 short videos each on three networks)",
+    "(all_in on X, LinkedIn, Instagram, TikTok and YouTube: 35 + 5 + 10 + 35 = 85 entries, the 35 short videos each on three networks)",
   ],
   [
     "(all_in on two main networks and a side channel is about 33 a week, not 7)",
-    "(all_in on X, LinkedIn, Instagram, TikTok and YouTube is about 112 a week, not 17)",
+    "(all_in on X, LinkedIn, Instagram, TikTok and YouTube is about 85 a week, not 17)",
   ],
   [
     "A video costs about 30 credits, as much as four pictures, so plan at most four a month, only where movement shows what a still picture cannot: a product in use, a before and after, a screen changing. The strategy review refuses more.",
-    "A video costs about 30 credits, as much as four pictures, and short video is where people watch most: plan seven a day, each one entry with the other short-video networks in alsoOn, each showing something that moves: a product in use, a before and after, a screen changing, one step of a how-to.",
+    "A video costs about 30 credits, as much as four pictures, and short video is where people watch most: plan five a day, each one entry with the other short-video networks in alsoOn, each showing something that moves: a product in use, a before and after, a screen changing, one step of a how-to.",
   ],
   [
     "It counts as one of the four videos and costs about",

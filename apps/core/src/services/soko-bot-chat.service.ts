@@ -385,6 +385,11 @@ async function announceBotMessage(roomId: string, messageId: string) {
   ]);
 }
 
+/** A notice's message id in its room: one message per key. */
+export function sokoBotNoticeClientMessageId(key: string): string {
+  return `soko-bot:notice:${key}`;
+}
+
 /**
  * A fixed message from the bot outside any turn: nothing is classified and
  * nothing wakes the bot. `key` makes it idempotent, so a retry posts once.
@@ -416,12 +421,12 @@ export async function postSokoBotOwnerNotice(input: {
       where: {
         roomId_clientMessageId: {
           roomId: room.id,
-          clientMessageId: `soko-bot:notice:${input.key}`,
+          clientMessageId: sokoBotNoticeClientMessageId(input.key),
         },
       },
       create: {
         roomId: room.id,
-        clientMessageId: `soko-bot:notice:${input.key}`,
+        clientMessageId: sokoBotNoticeClientMessageId(input.key),
         senderSokoBotId: bot.id,
         content,
       },

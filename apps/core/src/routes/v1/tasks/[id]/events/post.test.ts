@@ -670,7 +670,7 @@ describe("POST /{id}/events", () => {
     });
 
     expect(response.status).toBe(201);
-    expect(waitUntilCapturedPromises).toHaveLength(1);
+    expect(waitUntilCapturedPromises).toHaveLength(2);
     await waitUntilCapturedPromises[0];
 
     // A status change takes no credits, so it never checks the balance.
@@ -1258,7 +1258,7 @@ describe("POST /{id}/events", () => {
     expect(tx.task.updateMany).not.toHaveBeenCalled();
     // Each committed charge checks the wallet it came out of, after the
     // response, on the task owner's wallet rather than the caller's.
-    expect(waitUntilCapturedPromises).toHaveLength(2);
+    expect(waitUntilCapturedPromises).toHaveLength(4);
     await Promise.all(waitUntilCapturedPromises);
     expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledTimes(2);
     expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith(

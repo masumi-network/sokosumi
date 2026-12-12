@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import { dateTimeSchema } from "@/helpers/datetime";
 import { seoMarketNote, seoMarkets } from "./project-seo-markets.schema";
 import { seoStrategyBusinessSchema } from "./project-seo-product-competitors.schema";
+import { seoAuditPlanLevers } from "./seo-audit-plan.schema";
 
 /** The longest text field of a stored strategy. */
 export const SEO_STRATEGY_TEXT_MAX_LENGTH = 20_000;
@@ -23,6 +24,18 @@ export const seoStrategyPlaceSchema = z.object({
   url,
   form: label,
 });
+
+/** How hard a place is to act on, and why (seo-bot place-ease.ts). Reports from before it have none. */
+export const seoStrategyPlaceEase = {
+  ease: z.enum(["easy", "medium", "hard"]).optional(),
+  easeReason: z
+    .enum(["text", "self", "answer", "review", "mention", "author"])
+    .optional(),
+  /** Of the sets of Google results the action rests on, the ones that show the place. */
+  reads: z
+    .object({ seen: z.number().int().min(0), total: z.number().int().min(0) })
+    .optional(),
+};
 
 /** At most this many rows of a feature reach or article idea section; the SEO bot reads at most 10. */
 export const SEO_KEYWORD_REACH_ROWS_MAX = 10;
@@ -201,6 +214,11 @@ const seoStrategyFields = z.object({
         expectedEffect: text,
         effort: z.enum(["low", "medium", "high"]),
         limit: text.nullable(),
+        /** The SEO worker's worklist group: always "suggestions" for a strategy action. Older rows have none. */
+        priority: z.literal("suggestions").optional(),
+        /** The SEO worker's growth lever for the action. Older rows have none. */
+        lever: z.enum(seoAuditPlanLevers).optional(),
+        ...seoStrategyPlaceEase,
         /** A promotion action names one place to post in or to get listed on. Older rows have none. */
         place: seoStrategyPlaceSchema.optional(),
         /** The text the audit wrote for the place, for the owner to read and post. */
@@ -214,6 +232,7 @@ const seoStrategyFields = z.object({
               /** How many of the audit's SERP reads list the page. Older rows have none. */
               serps: z.number().int().nonnegative().nullable().optional(),
               state: label.nullable(),
+              ...seoStrategyPlaceEase,
             }),
           )
           .max(20),

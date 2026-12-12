@@ -7794,7 +7794,7 @@ export type OmiOverview = {
     webhookConfigured: boolean;
     selectedDate: string;
     days: Array<OmiDayEntry>;
-    dailySummary: OmiDailySummary;
+    dailySummary: OmiDailySummary | null;
     snippets: Array<OmiSnippet>;
     stats: OmiStats;
     lastSyncedAt: Date | null;
@@ -7818,7 +7818,7 @@ export type OmiDailySummary = {
     costUsd: number;
     createdAt: Date;
     updatedAt: Date;
-} | null;
+};
 
 export type OmiSnippet = {
     id: string;
@@ -9208,6 +9208,42 @@ export type BrandBrain = {
                     fixed: boolean;
                 };
             };
+            useCases?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
+            technology?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             problems?: {
                 headline?: string;
                 answer: string;
@@ -9424,6 +9460,24 @@ export type BrandBrain = {
                     fixed: boolean;
                 };
             };
+            team?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             momentum?: {
                 headline?: string;
                 answer: string;
@@ -9519,7 +9573,7 @@ export type BrandBrain = {
             id: string;
             question: string;
             statement: string;
-            section: 'company' | 'offer' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'momentum' | 'opportunities';
+            section: 'company' | 'offer' | 'useCases' | 'technology' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'team' | 'momentum' | 'opportunities';
             answer?: 'yes' | 'no' | 'unsure';
             note?: string;
             corrected?: boolean;
@@ -9624,6 +9678,42 @@ export type BrandBrainRequest = {
                     fixed: boolean;
                 };
             };
+            useCases?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
+            technology?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             problems?: {
                 headline?: string;
                 answer: string;
@@ -9840,6 +9930,24 @@ export type BrandBrainRequest = {
                     fixed: boolean;
                 };
             };
+            team?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             momentum?: {
                 headline?: string;
                 answer: string;
@@ -9935,7 +10043,7 @@ export type BrandBrainRequest = {
             id: string;
             question: string;
             statement: string;
-            section: 'company' | 'offer' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'momentum' | 'opportunities';
+            section: 'company' | 'offer' | 'useCases' | 'technology' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'team' | 'momentum' | 'opportunities';
             answer?: 'yes' | 'no' | 'unsure';
             note?: string;
             corrected?: boolean;
@@ -10431,6 +10539,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             name: string;
             share: number;
             why?: string;
+            sourceIds?: Array<string>;
         }>;
         channels: Array<{
             channel: string;
@@ -10649,6 +10758,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             visualFileIds?: Array<string>;
             styleReferenceId?: string;
             pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+            imageTreatment?: 'card' | 'photo' | 'template';
             headline?: string;
             slides?: Array<string>;
             slideHeadlines?: Array<string>;
@@ -10686,7 +10796,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
             trendFormat?: string;
             sourceIds?: Array<string>;
             pillar?: string;
@@ -10851,6 +10961,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 visualFileIds?: Array<string>;
                 styleReferenceId?: string;
                 pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+                imageTreatment?: 'card' | 'photo' | 'template';
                 headline?: string;
                 slides?: Array<string>;
                 slideHeadlines?: Array<string>;
@@ -10888,7 +10999,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 taskId?: string;
                 campaignId?: string;
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
+                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
                 trendFormat?: string;
                 sourceIds?: Array<string>;
                 pillar?: string;
@@ -10916,6 +11027,7 @@ export type MarketingStrategyRequest = {
             name: string;
             share: number;
             why?: string;
+            sourceIds?: Array<string>;
         }>;
         channels: Array<{
             channel: string;
@@ -11134,6 +11246,7 @@ export type MarketingStrategyRequest = {
             visualFileIds?: Array<string>;
             styleReferenceId?: string;
             pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+            imageTreatment?: 'card' | 'photo' | 'template';
             headline?: string;
             slides?: Array<string>;
             slideHeadlines?: Array<string>;
@@ -11171,7 +11284,7 @@ export type MarketingStrategyRequest = {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
             trendFormat?: string;
             sourceIds?: Array<string>;
             pillar?: string;
@@ -11336,6 +11449,7 @@ export type MarketingStrategyRequest = {
                 visualFileIds?: Array<string>;
                 styleReferenceId?: string;
                 pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+                imageTreatment?: 'card' | 'photo' | 'template';
                 headline?: string;
                 slides?: Array<string>;
                 slideHeadlines?: Array<string>;
@@ -11373,7 +11487,7 @@ export type MarketingStrategyRequest = {
                 taskId?: string;
                 campaignId?: string;
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
+                angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
                 trendFormat?: string;
                 sourceIds?: Array<string>;
                 pillar?: string;
@@ -12359,6 +12473,7 @@ export type SocialPostMetrics = {
     comments: number | null;
     shares: number | null;
     saves: number | null;
+    clicks?: number | null;
 };
 
 export type SocialPerformanceHeadline = {
@@ -12473,13 +12588,9 @@ export type FinalizeProjectSocialConnectionRequest = {
     callbackProof?: string;
     connectionId: string;
     /**
-     * Returned with a LinkedIn sign-in that waits for its account: names the Pages it reaches.
+     * Zernio connection ID returned by the provider. When omitted, Core uses the ID saved at sign-in.
      */
-    pendingDataToken?: string;
-    /**
-     * Returned with a LinkedIn sign-in that waits for its account: lets Core finish it.
-     */
-    connectToken?: string;
+    zernioConnectionId?: string;
     /**
      * The `id` of the account the person picked among the sign-in's accounts (`SocialAccountChoices`).
      */
@@ -13212,6 +13323,8 @@ export type SocialPost = {
         brief?: string;
         why?: string;
         approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
+        angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
+        trendFormat?: string;
         pillar?: string;
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         campaignId?: string;
@@ -13219,6 +13332,7 @@ export type SocialPost = {
         visualFileIds?: Array<string>;
         styleReferenceId?: string;
         pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+        imageTreatment?: 'card' | 'photo' | 'template';
         headline?: string;
         slides?: Array<string>;
         slideHeadlines?: Array<string>;
@@ -13743,6 +13857,18 @@ export type CreateProjectTalkingVideoJobRequest = {
     idempotencyKey: string;
 };
 
+export type CreateProjectCommercialVideoJobRequest = {
+    prompt: string;
+    product?: string;
+    angle?: string;
+    cta?: string;
+    durationSeconds?: 15 | 30;
+    aspectRatio?: '9:16' | '16:9';
+    assetIds?: Array<string>;
+    maxCredits?: number;
+    idempotencyKey: string;
+};
+
 export type CreateProjectShortVideoJobRequest = {
     format: 'voiceover' | 'site_tour' | 'top_three' | 'slideshow' | 'launch';
     script: string;
@@ -13908,6 +14034,7 @@ export type ProjectSeoWorkspace = {
     auditSiteEvidence?: Array<ProjectSeoSiteEvidence>;
     strategy?: ProjectSeoStrategy | null;
     siteSpeed?: ProjectSeoSiteSpeed | null;
+    siteSearchConsole?: ProjectSeoSiteSearchConsole | null;
     landingEngagementChange?: {
         propertyId: string;
         timeZone: string;
@@ -14044,7 +14171,31 @@ export type ProjectSeoWorkspace = {
                 baselineMedian: number;
                 referenceMonths?: Array<string>;
             };
+            prepareFrom?: string;
+            startsAt?: Date;
+            endsAt?: Date;
+            planningSignal?: {
+                key: 'singleSignal' | 'repeatSignal' | 'zeroSignal';
+                rise: number | null;
+                count: number;
+                months: Array<string>;
+                trends: Array<{
+                    historicalPeriod: string;
+                    peak: boolean;
+                }>;
+            };
         }>;
+        passedAt?: Date | null;
+        draftableUntil?: Date | null;
+        seasonalAction?: {
+            id: string;
+            title: string;
+            why: string;
+            expectedEffect: string;
+            effort: 'unknown';
+            kind: 'opportunity';
+            evidence: Array<string>;
+        } | null;
         observedMonths?: Array<{
             period: string;
             volume: number;
@@ -14275,6 +14426,7 @@ export type ProjectSeoObservation = {
             pageGap?: boolean;
         };
     }>;
+    planOrder?: 'worker';
     planSignals?: Array<{
         query: string;
         pageUrl: string;
@@ -14384,6 +14536,42 @@ export type ProjectSeoObservation = {
                 cls?: Array<number | null>;
             };
         };
+        verdict?: {
+            verdict: 'pass' | 'over' | 'unknown';
+            source: 'field' | 'fieldOrigin' | 'fieldGroup' | 'lab' | null;
+            vitals: Array<{
+                metric: 'lcp' | 'inp' | 'cls';
+                value: number | null;
+                status: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+                good: number;
+                poor: number;
+            }>;
+            over: Array<'lcp' | 'inp' | 'cls'>;
+            worst: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+            trend: {
+                lcp?: 'better' | 'worse' | 'steady';
+                inp?: 'better' | 'worse' | 'steady';
+                cls?: 'better' | 'worse' | 'steady';
+            };
+        };
+        pageVerdict?: {
+            verdict: 'pass' | 'over' | 'unknown';
+            over: Array<'lcp' | 'inp' | 'cls'>;
+            worst: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+            worstLcp: number | null;
+            source: 'field' | 'fieldOrigin' | 'fieldGroup' | 'lab' | 'mixed' | null;
+            passOn: Array<'mobile' | 'desktop'> | null;
+            trend: 'better' | 'worse' | 'steady' | null;
+        };
+        recommendation?: {
+            action: 'fixLcp' | 'retest';
+            priority: 'high' | 'low' | 'suggestion';
+            labLcpMs: number;
+            insight: {
+                detail: string;
+                action: string;
+            } | null;
+        };
     }>;
     pageSpeedRecoveryFileId?: string;
     siteCrawl?: ProjectSeoSiteCrawl;
@@ -14424,6 +14612,7 @@ export type SeoAuditPlan = {
     steps: Array<{
         pageUrl?: string;
         kind?: 'access' | 'fix' | 'content' | 'links' | 'offsite' | 'measure';
+        lever?: 'foundations' | 'content' | 'internal_links' | 'authority' | 'measurement';
         priority?: 'high' | 'medium' | 'low' | 'uncertain';
         action: string;
         why: string;
@@ -14554,6 +14743,17 @@ export type ProjectSeoSiteCrawl = {
             reason: string;
         }>;
     };
+    checkSeverity?: {
+        brokenLinks: 'major' | 'minor';
+        noindexInSitemap: 'major' | 'minor';
+        badCanonicals: 'major' | 'minor';
+        missingTitle: 'major' | 'minor';
+        redirectChains: 'major' | 'minor';
+        missingH1: 'major' | 'minor';
+        duplicateTitles: 'major' | 'minor';
+        orphans: 'major' | 'minor';
+        javascript: 'major' | 'minor';
+    };
     gaps: Array<{
         item: string;
         reason: string;
@@ -14582,6 +14782,14 @@ export type ProjectSeoKeyword = {
         };
     };
     ideaRank?: number | null;
+    recommendation?: {
+        recommended: boolean;
+        reason: 'recommended' | 'needsAssessment' | 'medium' | 'low' | 'difficultyUnknown' | 'competition' | 'gainUnknown' | 'rankUnknown' | 'noGain' | 'smallGain';
+    };
+    contentPlan?: {
+        gap: boolean;
+        related: Array<string>;
+    };
     difficulty: number | null;
     clicks: {
         now: number;
@@ -14682,6 +14890,9 @@ export type ProjectSeoAction = {
         after: string;
     } | null;
     bodyDraft?: ProjectSeoBodyDraft;
+    siteRank?: number;
+    priority?: 'high' | 'low' | 'suggestions';
+    lever?: 'foundations' | 'content' | 'internal_links' | 'authority' | 'measurement';
     decision?: {
         kind: 'content_opportunity' | 'internal_link_opportunity' | 'offer_availability' | 'open_strategy_opportunity';
         alternative: string;
@@ -14776,6 +14987,7 @@ export type ProjectSeoMetric = {
     notes: Array<string>;
     previous?: ProjectSeoPreviousPeriod;
     searchType?: 'web' | 'image' | 'video' | 'news' | 'discover' | 'googleNews';
+    derivedInsight?: SeoDerivedInsight;
 };
 
 export type ProjectSeoPreviousPeriod = {
@@ -14783,6 +14995,24 @@ export type ProjectSeoPreviousPeriod = {
     to: string;
     value: number | null;
 };
+
+export type SeoDerivedInsight = {
+    kind: 'clicks_fell_position_held';
+    previous: {
+        from: string;
+        to: string;
+    };
+    current: {
+        from: string;
+        to: string;
+    };
+    beforeClicks: number;
+    afterClicks: number;
+    beforeImpressions: number;
+    afterImpressions: number;
+    beforePosition: number;
+    afterPosition: number;
+} | null;
 
 export type ProjectSeoSearchQueries = {
     observationId: string;
@@ -14874,7 +15104,26 @@ export type ProjectSeoLandingPages = {
 export type ProjectSeoIndexStatus = {
     pages: Array<ProjectSeoIndexedPage & {
         checkedAt: Date;
+        derived?: SeoDerivedIndexPage;
     }>;
+};
+
+export type SeoDerivedIndexPage = {
+    status: 'indexed' | 'issue' | 'review' | 'expected_exclusion' | 'unavailable';
+    report: boolean;
+    reason: string;
+    suggestedFix: string | null;
+    evidence: Array<string>;
+    issue?: {
+        code: string;
+        title: string;
+        action: string;
+        severity: 'critical' | 'major' | 'minor';
+        effort: 'low' | 'medium' | 'high';
+        expectedEffect: string;
+    };
+    fine: boolean;
+    details: Array<string>;
 };
 
 export type ProjectSeoIndexedPage = {
@@ -14907,6 +15156,18 @@ export type ProjectSeoIndexAssessedPage = {
         effort: 'low' | 'medium' | 'high';
         expectedEffect: string;
     };
+    inspection?: {
+        verdict: 'PASS' | 'PARTIAL' | 'FAIL' | 'NEUTRAL' | 'VERDICT_UNSPECIFIED';
+        coverageState: string | null;
+        robotsTxtState: string | null;
+        lastCrawlTime: Date | null;
+        googleCanonical: string | null;
+        userCanonical: string | null;
+        indexingState: string | null;
+        pageFetchState: string | null;
+    };
+    fine?: boolean;
+    details?: Array<string>;
     taskId: string;
     checkedAt: Date;
     googleReturnedUnknown?: true;
@@ -15044,6 +15305,14 @@ export type ProjectSeoStrategy = {
         expectedEffect: string;
         effort: 'low' | 'medium' | 'high';
         limit: string | null;
+        priority?: 'suggestions';
+        lever?: 'foundations' | 'content' | 'internal_links' | 'authority' | 'measurement';
+        ease?: 'easy' | 'medium' | 'hard';
+        easeReason?: 'text' | 'self' | 'answer' | 'review' | 'mention' | 'author';
+        reads?: {
+            seen: number;
+            total: number;
+        };
         place?: {
             name: string;
             url: string;
@@ -15056,6 +15325,12 @@ export type ProjectSeoStrategy = {
             type: string;
             serps?: number | null;
             state: string | null;
+            ease?: 'easy' | 'medium' | 'hard';
+            easeReason?: 'text' | 'self' | 'answer' | 'review' | 'mention' | 'author';
+            reads?: {
+                seen: number;
+                total: number;
+            };
         }>;
     }>;
     placesNotes?: Array<string>;
@@ -15184,7 +15459,52 @@ export type ProjectSeoSiteSpeed = {
                     cls?: Array<number | null>;
                 };
             };
+            verdict?: {
+                verdict: 'pass' | 'over' | 'unknown';
+                source: 'field' | 'fieldOrigin' | 'fieldGroup' | 'lab' | null;
+                vitals: Array<{
+                    metric: 'lcp' | 'inp' | 'cls';
+                    value: number | null;
+                    status: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+                    good: number;
+                    poor: number;
+                }>;
+                over: Array<'lcp' | 'inp' | 'cls'>;
+                worst: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+                trend: {
+                    lcp?: 'better' | 'worse' | 'steady';
+                    inp?: 'better' | 'worse' | 'steady';
+                    cls?: 'better' | 'worse' | 'steady';
+                };
+            };
+            pageVerdict?: {
+                verdict: 'pass' | 'over' | 'unknown';
+                over: Array<'lcp' | 'inp' | 'cls'>;
+                worst: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+                worstLcp: number | null;
+                source: 'field' | 'fieldOrigin' | 'fieldGroup' | 'lab' | 'mixed' | null;
+                passOn: Array<'mobile' | 'desktop'> | null;
+                trend: 'better' | 'worse' | 'steady' | null;
+            };
+            recommendation?: {
+                action: 'fixLcp' | 'retest';
+                priority: 'high' | 'low' | 'suggestion';
+                labLcpMs: number;
+                insight: {
+                    detail: string;
+                    action: string;
+                } | null;
+            };
         }>;
+        verdict?: {
+            verdict: 'pass' | 'over' | 'unknown';
+            over: Array<'lcp' | 'inp' | 'cls'>;
+            worst: 'good' | 'needs_improvement' | 'poor' | 'too_little_data';
+            worstLcp: number | null;
+            source: 'field' | 'fieldOrigin' | 'fieldGroup' | 'lab' | 'mixed' | null;
+            passOn: Array<'mobile' | 'desktop'> | null;
+            trend: 'better' | 'worse' | 'steady' | null;
+        };
     }>;
     dropped: number;
     notChecked?: {
@@ -15193,6 +15513,108 @@ export type ProjectSeoSiteSpeed = {
     };
     observationId: string;
     observedAt: Date;
+};
+
+export type ProjectSeoSiteSearchConsole = {
+    observationId: string;
+    observedAt: Date;
+    indexCoverage?: {
+        property: string;
+        batch: number;
+        batches: number;
+        total: number;
+        counts: {
+            [key: string]: number;
+        };
+        rows: Array<{
+            url: string;
+            verdict: string | null;
+            coverageState: string | null;
+            lastCrawlTime: string | null;
+            googleCanonical: string | null;
+            userCanonical: string | null;
+            indexingState?: string | null;
+            robotsTxtState?: string | null;
+            pageFetchState?: string | null;
+            status?: 'indexed' | 'issue' | 'review' | 'expected_exclusion' | 'unavailable';
+        }>;
+        coverage: Array<string>;
+        action?: {
+            id: string;
+            scope: 'site';
+            code: string;
+            title: string;
+            action: string;
+            severity: 'critical' | 'major' | 'minor';
+            effort: 'low' | 'medium' | 'high';
+            expectedEffect: string;
+            why: string;
+            steps: Array<string>;
+            urls: Array<{
+                url: string;
+                coverageState: string | null;
+                lastCrawlTime: string | null;
+            }>;
+            taskId: string | null;
+            status: 'recommended' | 'task_created' | 'implemented';
+        };
+    };
+    refreshQueue?: {
+        before: {
+            first: Date;
+            last: Date;
+        };
+        after: {
+            first: Date;
+            last: Date;
+        };
+        yearBefore: {
+            first: Date;
+            last: Date;
+        };
+        yearAfter: {
+            first: Date;
+            last: Date;
+        };
+        rows: Array<{
+            url: string;
+            clicks: {
+                before: number;
+                after: number;
+                yearBefore: number;
+                yearAfter: number;
+            };
+            impressions: {
+                before: number;
+                after: number;
+            };
+            position: {
+                before: number | null;
+                after: number | null;
+            };
+            cause: 'fewer impressions' | 'lower position' | 'fewer clicks per impression';
+            explanations: Array<string>;
+            step: string;
+        }>;
+        coverage: Array<string>;
+    };
+    cannibalization?: {
+        period: {
+            first: Date;
+            last: Date;
+        };
+        queries: Array<{
+            query: string;
+            impressions: number;
+            pages: Array<{
+                url: string;
+                clicks: number;
+                impressions: number;
+                share: number;
+            }>;
+        }>;
+        coverage: Array<string>;
+    };
 };
 
 export type ProjectSeoSerpSeries = {
@@ -16002,6 +16424,365 @@ export type DisconnectSeoConnectionResponse = {
     disconnected: true;
 };
 
+export type SeoDerivedClaim = {
+    claimId: string;
+    claimedUntil: Date;
+    input: ({
+        feed: 'search_console';
+    } & SeoDerivedSearchConsoleInput) | ({
+        feed: 'audit_discovery';
+    } & SeoDerivedAuditDiscoveryInput) | ({
+        feed: 'site_evidence';
+    } & SeoDerivedSiteEvidenceInput) | ({
+        feed: 'index_inspection';
+    } & SeoDerivedIndexInput) | ({
+        feed: 'ga4_followup';
+    } & SeoDerivedGa4FollowupInput);
+};
+
+export type SeoDerivedSearchConsoleInput = {
+    schema: 'sokosumi.seo-derived-input/1';
+    feed: 'search_console';
+    derivationId: string;
+    property: string;
+    from: string;
+    to: string;
+    timeZone: string;
+    searchType?: string;
+    observedAt: string;
+    coverage: 'complete' | 'partial' | 'unavailable';
+    lostData: boolean;
+    rows: Array<{
+        query: string;
+        pageUrl: string;
+        clicks: number;
+        impressions: number;
+        averagePosition: number;
+        [key: string]: unknown;
+    }>;
+    daily?: Array<{
+        date: string;
+        clicks: number | null;
+        impressions: number | null;
+        position: number | null;
+    }>;
+    brandNames?: Array<string>;
+};
+
+export type SeoDerivedAuditDiscoveryInput = {
+    schema: 'sokosumi.seo-derived-input/1';
+    feed: 'audit_discovery';
+    derivationId: string;
+    property: string;
+    observedAt: string;
+    period: {
+        from: string;
+        to: string;
+    };
+    recent: {
+        from: string;
+        to: string;
+    };
+    previous: {
+        from: string;
+        to: string;
+    };
+    pages: {
+        period: {
+            rows: Array<{
+                pageUrl: string;
+                clicks: number;
+                impressions: number;
+            }>;
+            truncated: boolean;
+        };
+        recent: {
+            rows: Array<{
+                pageUrl: string;
+                clicks: number;
+                impressions: number;
+            }>;
+            truncated: boolean;
+        } | null;
+        previous: {
+            rows: Array<{
+                pageUrl: string;
+                clicks: number;
+                impressions: number;
+            }>;
+            truncated: boolean;
+        } | null;
+    };
+    queries: {
+        rows: Array<{
+            query: string;
+            pageUrl: string;
+            clicks: number;
+            impressions: number;
+            averagePosition: number;
+            [key: string]: unknown;
+        }>;
+        truncated: boolean;
+    } | null;
+    brandNames?: Array<string>;
+};
+
+export type SeoDerivedSiteEvidenceInput = {
+    schema: 'sokosumi.seo-derived-input/1';
+    feed: 'site_evidence';
+    derivationId: string;
+    observedAt: string;
+    complete: boolean;
+    sampledPages: Array<string>;
+    targets: Array<{
+        targetUrl: string;
+        donorUrls: Array<string>;
+        contentDonorUrls: Array<string>;
+        sitemapUrls: Array<string>;
+        response?: {
+            status: number;
+            finalUrl?: string;
+            declaredCanonical?: string;
+        };
+        google?: {
+            verdict: 'PASS' | 'PARTIAL' | 'FAIL' | 'NEUTRAL' | 'VERDICT_UNSPECIFIED';
+            coverageState: string | null;
+            googleCanonical: string | null;
+        };
+        earlier?: Array<{
+            at: string;
+            donorUrls: Array<string>;
+        }>;
+    }>;
+};
+
+export type SeoDerivedIndexInput = {
+    schema: 'sokosumi.seo-derived-input/1';
+    feed: 'index_inspection';
+    derivationId: string;
+    observedAt: string;
+    pages: Array<{
+        pageUrl: string;
+        verdict: 'PASS' | 'PARTIAL' | 'FAIL' | 'NEUTRAL' | 'VERDICT_UNSPECIFIED';
+        coverageState: string | null;
+        indexingState?: string | null;
+        robotsTxtState?: string | null;
+        lastCrawlTime: Date | null;
+        googleCanonical: string | null;
+        userCanonical: string | null;
+    }>;
+};
+
+export type SeoDerivedGa4FollowupInput = {
+    schema: 'sokosumi.seo-derived-input/1';
+    feed: 'ga4_followup';
+    derivationId: string;
+    observedAt: string;
+    pageUrl: string;
+    samples: Array<{
+        observationId: string;
+        observedAt: string;
+        from: string;
+        to: string;
+        timeZone: string;
+        dataset: string;
+        sessions: number;
+        engagementSeconds: number;
+        purchases?: number;
+        signups?: number;
+    }>;
+};
+
+export type SeoDerivedClaimRequest = {
+    feeds: Array<string>;
+};
+
+export type SeoDerivedReceipt = {
+    derivationId: string;
+    feed: 'search_console' | 'audit_discovery' | 'site_evidence' | 'index_inspection' | 'ga4_followup';
+    state: 'derived';
+};
+
+export type SeoDerivedSearchConsoleResult = {
+    schema: 'sokosumi.seo-derived/1';
+    feed: 'search_console';
+    rulesVersion: number;
+    derivationId: string;
+    observedAt: string;
+    minImpressions: number;
+    opportunities: Array<{
+        id: string;
+        aliasIds: Array<string>;
+        kind: 'opportunity';
+        rule: 'snippet_review' | 'striking_distance';
+        pageUrl: string;
+        query: string;
+        position: number;
+        impressions: number;
+        clicks: number;
+        findingIds: Array<string>;
+        title: string;
+        why: string;
+        effort: 'low' | 'medium';
+        expectedEffect: string;
+        edit: null;
+        evidence: Array<string>;
+    }>;
+    insight: SeoDerivedInsight;
+    [key: string]: unknown;
+};
+
+export type SeoDerivedAuditDiscoveryResult = {
+    schema: 'sokosumi.seo-derived/1';
+    feed: 'audit_discovery';
+    rulesVersion: number;
+    derivationId: string;
+    observedAt: string;
+    minImpressions: number;
+    discovery: {
+        recent: {
+            from: Date;
+            to: Date;
+        };
+        previous: {
+            from: Date;
+            to: Date;
+        };
+        limited: boolean;
+        comparisonIncomplete?: true;
+        topClickedPages?: Array<{
+            clicks: number;
+            impressions: number;
+            pageUrl: string;
+        }>;
+        pages: Array<{
+            pageUrl: string;
+            reason: 'lostClicks' | 'gainingImpressions' | 'lowCtr';
+            totals: {
+                clicks: number;
+                impressions: number;
+            };
+            recent: {
+                clicks: number;
+                impressions: number;
+            };
+            previous: {
+                clicks: number;
+                impressions: number;
+            };
+            query: {
+                query: string;
+                pageUrl: string;
+                clicks: number;
+                impressions: number;
+                ctr: number;
+                averagePosition: number;
+            } | null;
+            queryUnavailable?: true;
+            expectedEffect?: string;
+            suggestion: string | null;
+        }>;
+    };
+    [key: string]: unknown;
+};
+
+export type SeoDerivedSiteEvidenceResult = {
+    schema: 'sokosumi.seo-derived/1';
+    feed: 'site_evidence';
+    rulesVersion: number;
+    derivationId: string;
+    observedAt: string;
+    targets: Array<{
+        targetUrl: string;
+        status: 'fix_link' | 'review_redirect' | 'strengthen_links' | 'review' | 'observed';
+        action: string;
+        trend?: {
+            previousAt: string;
+            previousCount: number;
+            currentCount: number;
+            decline?: {
+                points: Array<{
+                    at: string;
+                    count: number;
+                }>;
+                missingDonorUrls: Array<string>;
+            };
+        };
+        [key: string]: unknown;
+    }>;
+    [key: string]: unknown;
+};
+
+export type SeoDerivedIndexResult = {
+    schema: 'sokosumi.seo-derived/1';
+    feed: 'index_inspection';
+    rulesVersion: number;
+    derivationId: string;
+    observedAt: string;
+    pages: Array<{
+        pageUrl: string;
+        status: 'indexed' | 'issue' | 'review' | 'expected_exclusion' | 'unavailable';
+        report: boolean;
+        reason: string;
+        suggestedFix: string | null;
+        evidence: Array<string>;
+        issue?: {
+            code: string;
+            title: string;
+            action: string;
+            severity: 'critical' | 'major' | 'minor';
+            effort: 'low' | 'medium' | 'high';
+            expectedEffect: string;
+        };
+        fine: boolean;
+        details: Array<string>;
+        [key: string]: unknown;
+    }>;
+    [key: string]: unknown;
+};
+
+export type SeoDerivedGa4FollowupResult = {
+    schema: 'sokosumi.seo-derived/1';
+    feed: 'ga4_followup';
+    rulesVersion: number;
+    derivationId: string;
+    observedAt: string;
+    pageUrl: string;
+    timeZone: string | null;
+    measures: Array<{
+        decisionKind: 'content_opportunity' | 'offer_availability';
+        goal: string | null;
+        metric: 'engagement_changed' | 'purchase_rate_changed' | 'signup_rate_changed';
+    }>;
+    metrics: Array<{
+        metric: 'engagement_changed' | 'purchase_rate_changed' | 'signup_rate_changed';
+        ranges: Array<{
+            fromDay: string | null;
+            toDay: string | null;
+            review: {
+                kind: 'engagement_changed' | 'purchase_rate_changed' | 'signup_rate_changed';
+                before: number;
+                after: number;
+                baselineObservationId: string;
+                baselineObservedAt: string;
+                observationId: string;
+                observedAt: string;
+                beforePeriod: {
+                    from: string;
+                    to: string;
+                    sessions: number;
+                };
+                afterPeriod: {
+                    from: string;
+                    to: string;
+                    sessions: number;
+                };
+            };
+        }>;
+    }>;
+    [key: string]: unknown;
+};
+
 export type SeoImpactClaim = {
     claimId: string;
     claimedUntil: Date;
@@ -16572,6 +17353,7 @@ export type CmoPlan = {
         name: string;
         share: number;
         why?: string;
+        sourceIds?: Array<string>;
     }>;
     channels: Array<{
         channel: string;
@@ -16790,6 +17572,7 @@ export type CmoPlan = {
         visualFileIds?: Array<string>;
         styleReferenceId?: string;
         pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+        imageTreatment?: 'card' | 'photo' | 'template';
         headline?: string;
         slides?: Array<string>;
         slideHeadlines?: Array<string>;
@@ -16827,13 +17610,32 @@ export type CmoPlan = {
         taskId?: string;
         campaignId?: string;
         approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-        angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
+        angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
         trendFormat?: string;
         sourceIds?: Array<string>;
         pillar?: string;
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         mediaRegenVersion?: number;
         mediaRegenNote?: string;
+        trackedLinks?: Array<{
+            url: string;
+            utmContent: string;
+            placement: string;
+        }>;
+        delivery?: {
+            status: 'SCHEDULED' | 'NEEDS_APPROVAL';
+            scheduledAt: Date;
+            connectionId: string;
+        };
+        /**
+         * Delivery of the first comment on a live post. Only a confirmed failure can be retried.
+         */
+        firstCommentStatus?: 'sent' | 'failed' | 'unknown' | 'manual';
+        publishedUrl?: string;
+        /**
+         * The first comment saved with the social post, including any offer or source link.
+         */
+        firstComment?: string;
     }>;
     previews?: Array<{
         kind: 'post' | 'ad' | 'seo' | 'newsletter';
@@ -16992,6 +17794,7 @@ export type CmoPlan = {
             visualFileIds?: Array<string>;
             styleReferenceId?: string;
             pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
+            imageTreatment?: 'card' | 'photo' | 'template';
             headline?: string;
             slides?: Array<string>;
             slideHeadlines?: Array<string>;
@@ -17029,7 +17832,7 @@ export type CmoPlan = {
             taskId?: string;
             campaignId?: string;
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
-            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted';
+            angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
             trendFormat?: string;
             sourceIds?: Array<string>;
             pillar?: string;
@@ -17210,6 +18013,12 @@ export type CmoOverview = {
         defaultVoice?: string | null;
     };
     /**
+     * Per network, review every strategy post or posts scheduled before this instant. Absent means auto-publish.
+     */
+    channelReviews?: {
+        [key: string]: 'always' | Date;
+    };
+    /**
      * Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.
      */
     upgrade: {
@@ -17290,6 +18099,42 @@ export type CmoOverview = {
                 };
             };
             offer?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
+            useCases?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
+            technology?: {
                 headline?: string;
                 answer: string;
                 findings?: Array<{
@@ -17523,6 +18368,24 @@ export type CmoOverview = {
                     fixed: boolean;
                 };
             };
+            team?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             momentum?: {
                 headline?: string;
                 answer: string;
@@ -17618,7 +18481,7 @@ export type CmoOverview = {
             id: string;
             question: string;
             statement: string;
-            section: 'company' | 'offer' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'momentum' | 'opportunities';
+            section: 'company' | 'offer' | 'useCases' | 'technology' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'team' | 'momentum' | 'opportunities';
             answer?: 'yes' | 'no' | 'unsure';
             note?: string;
             corrected?: boolean;
@@ -17686,6 +18549,19 @@ export type CmoOverview = {
     channels: Array<CmoChannel>;
     upNext: Array<CmoUpNextItem>;
     connectChannelUrl: string;
+    /**
+     * Cuso's asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.
+     */
+    emailAsks: {
+        /**
+         * Cuso can send asks by email on this deployment.
+         */
+        available: boolean;
+        /**
+         * This member gets Cuso's asks by email too.
+         */
+        enabled: boolean;
+    };
     /**
      * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
      */
@@ -17773,7 +18649,7 @@ export type CmoWork = {
      * Brand Brain sections Cuso has saved, in profile order.
      */
     sections: Array<{
-        key: 'company' | 'offer' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'momentum' | 'opportunities';
+        key: 'company' | 'offer' | 'useCases' | 'technology' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'team' | 'momentum' | 'opportunities';
         /**
          * The section's answer at a glance.
          */
@@ -18006,6 +18882,7 @@ export type CmoProduction = {
      * planning: paid, and Core is writing the month's calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying.
      */
     state: 'waiting' | 'planning' | 'starting' | 'running' | 'ready' | 'stuck' | 'blocked';
+    publishing?: CmoPublishing;
     ready: number;
     total: number;
     /**
@@ -18073,6 +18950,20 @@ export type CmoProduction = {
         promised: number;
         made: number;
     } | null;
+};
+
+/**
+ * Upcoming social posts on the approved plan. Scheduled requires an active connection. Written drafts can be copied. Paused posts have not been written.
+ */
+export type CmoPublishing = {
+    scheduled: number;
+    scheduledChannels: Array<string>;
+    written: number;
+    waitingChannels: Array<string>;
+    needsApproval: number;
+    draftId: string | null;
+    paused: number;
+    pausedChannels: Array<string>;
 };
 
 export type CmoComment = {
@@ -18254,6 +19145,93 @@ export type CmoAdsFinalized = {
     accounts?: Array<AvailableAdAccount>;
 };
 
+export type CmoMetaPreview = {
+    preview: {
+        entryId: string;
+        name: string;
+        currency: string;
+        maxDaily: number;
+        country: string;
+        language: string;
+        locales: Array<number>;
+        pages: Array<{
+            id: string;
+            name: string;
+        }>;
+        headline: string;
+        primary: string;
+        description: string;
+        button: string;
+        url: string;
+        media: {
+            url: string;
+            kind: 'image' | 'video';
+        };
+        account: string;
+        revision: string;
+    };
+    campaign: {
+        accountId: string;
+        campaignId: string;
+        pageId: string;
+        dailyBudget: number;
+        status: string;
+    } | null;
+};
+
+export type CmoAdReviews = {
+    reviews: Array<{
+        clicks: number;
+        impressions: number;
+        spend: number;
+        conversions: number;
+        costPerConversion: number | null;
+        campaignId: string;
+        name: string;
+        currency: string;
+        dailyBudget: number;
+        qualifiedLeads: number;
+        costPerQualifiedLead: number | null;
+        terms: Array<{
+            clicks: number;
+            impressions: number;
+            spend: number;
+            conversions: number;
+            costPerConversion: number | null;
+            text: string;
+            criterion: string | null;
+        }>;
+        keywords: Array<{
+            clicks: number;
+            impressions: number;
+            spend: number;
+            conversions: number;
+            costPerConversion: number | null;
+            text: string;
+            criterion: string | null;
+        }>;
+        proposals: Array<{
+            clicks: number;
+            impressions: number;
+            spend: number;
+            conversions: number;
+            costPerConversion: number | null;
+            text: string;
+            criterion: string | null;
+            action: 'exclude' | 'pause' | 'lower';
+            fromMicros: number | null;
+            toMicros: number | null;
+        }>;
+        id: string;
+        accountId: string;
+        reviewedAt: string;
+        decisions: Array<{
+            index: number;
+            decision: 'apply' | 'dismiss';
+        }>;
+    }>;
+};
+
 export type CmoGenerateCalendarEntryResponse = {
     queued: boolean;
     affectedEntryIds: Array<string>;
@@ -18265,9 +19243,9 @@ export type CmoPieceText = {
 
 export type CmoChannelModeRequest = {
     /**
-     * manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders.
+     * manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders. Owners and admins can require review always (review), for posts due within seven days (review-week), or auto-publish new posts (auto).
      */
-    mode: 'manual' | 'dismissed' | 'parked';
+    mode: 'manual' | 'dismissed' | 'parked' | 'review' | 'review-week' | 'auto';
 };
 
 export type CmoOverviewShell = {
@@ -18307,6 +19285,12 @@ export type CmoOverviewShell = {
         defaultVoice?: string | null;
     };
     /**
+     * Per network, review every strategy post or posts scheduled before this instant. Absent means auto-publish.
+     */
+    channelReviews?: {
+        [key: string]: 'always' | Date;
+    };
+    /**
      * Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.
      */
     upgrade: {
@@ -18338,6 +19322,19 @@ export type CmoOverviewShell = {
     drafts: Array<CmoDraft>;
     channels: Array<CmoChannel>;
     connectChannelUrl: string;
+    /**
+     * Cuso's asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.
+     */
+    emailAsks: {
+        /**
+         * Cuso can send asks by email on this deployment.
+         */
+        available: boolean;
+        /**
+         * This member gets Cuso's asks by email too.
+         */
+        enabled: boolean;
+    };
     /**
      * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
      */
@@ -18913,6 +19910,13 @@ export type CmoTestCopyTeardown = {
     check: CmoTestCopyCheck;
 };
 
+export type CmoEmailAsks = {
+    /**
+     * Whether Cuso also emails this member his asks that need them.
+     */
+    enabled: boolean;
+};
+
 export type CmoTimeZone = {
     timeZone: string;
 };
@@ -18926,11 +19930,12 @@ export type CmoResults = {
     social: {
         publishedPosts: number;
         measuredPosts: number;
-        totalViews: number;
-        totalReactions: number;
+        totalViews: number | null;
+        totalReactions: number | null;
         totalClicks: number | null;
         byNetwork: Array<CmoResultsNetwork>;
         topPosts: Array<CmoResultsTopPost>;
+        posts?: Array<CmoResultsTopPost>;
     };
     search: {
         from: string;
@@ -18947,8 +19952,8 @@ export type CmoResultsNetwork = {
     provider: string;
     publishedPosts: number;
     measuredPosts: number;
-    views: number;
-    reactions: number;
+    views: number | null;
+    reactions: number | null;
     clicks: number | null;
 };
 
@@ -18957,9 +19962,30 @@ export type CmoResultsTopPost = {
     provider: string;
     title: string;
     publishedAt: Date;
-    views: number;
-    reactions: number;
+    views: number | null;
+    reactions: number | null;
     clicks: number | null;
+    trackedLinks?: Array<{
+        url: string;
+        utmContent: string;
+        placement: string;
+        sessions?: number;
+        keyEvents?: number;
+        signups?: number;
+        leads?: number;
+        qualifiedLeads?: number;
+        orders?: number;
+        revenue?: number;
+        currency?: string;
+    }>;
+    sessions?: number;
+    keyEvents?: number;
+    signups?: number;
+    leads?: number;
+    qualifiedLeads?: number;
+    orders?: number;
+    revenue?: number;
+    currency?: string;
 };
 
 export type CmoSeo = {
@@ -19207,7 +20233,7 @@ export type CmoBrandFixStarted = {
 };
 
 export type CmoBrandFixRequest = {
-    section: 'company' | 'offer' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'momentum' | 'opportunities';
+    section: 'company' | 'offer' | 'useCases' | 'technology' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'team' | 'momentum' | 'opportunities';
     /**
      * What is true instead, in the owner's words.
      */
@@ -20680,6 +21706,18 @@ export type ProjectSeoIndexAssessment = {
         effort: 'low' | 'medium' | 'high';
         expectedEffect: string;
     };
+    inspection?: {
+        verdict: 'PASS' | 'PARTIAL' | 'FAIL' | 'NEUTRAL' | 'VERDICT_UNSPECIFIED';
+        coverageState: string | null;
+        robotsTxtState: string | null;
+        lastCrawlTime: Date | null;
+        googleCanonical: string | null;
+        userCanonical: string | null;
+        indexingState: string | null;
+        pageFetchState: string | null;
+    };
+    fine?: boolean;
+    details?: Array<string>;
     publicEvidenceAvailable?: boolean;
 };
 
@@ -61713,7 +62751,7 @@ export type PostOmiDailySummaryResponses = {
      * Daily summary regenerated
      */
     200: {
-        data: OmiDailySummary;
+        data: OmiDailySummary | null;
         meta: {
             timestamp: Date;
             requestId: string;
@@ -88685,6 +89723,162 @@ export type PostProjectsByIdImageStudioTalkingVideoJobsResponses = {
 
 export type PostProjectsByIdImageStudioTalkingVideoJobsResponse = PostProjectsByIdImageStudioTalkingVideoJobsResponses[keyof PostProjectsByIdImageStudioTalkingVideoJobsResponses];
 
+export type PostProjectsByIdImageStudioCommercialVideoJobsData = {
+    body: CreateProjectCommercialVideoJobRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/image-studio/commercial-video-jobs';
+};
+
+export type PostProjectsByIdImageStudioCommercialVideoJobsErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - storage unavailable
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostProjectsByIdImageStudioCommercialVideoJobsError = PostProjectsByIdImageStudioCommercialVideoJobsErrors[keyof PostProjectsByIdImageStudioCommercialVideoJobsErrors];
+
+export type PostProjectsByIdImageStudioCommercialVideoJobsResponses = {
+    /**
+     * Commercial started
+     */
+    201: {
+        data: ProjectImageJob;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostProjectsByIdImageStudioCommercialVideoJobsResponse = PostProjectsByIdImageStudioCommercialVideoJobsResponses[keyof PostProjectsByIdImageStudioCommercialVideoJobsResponses];
+
 export type PostProjectsByIdImageStudioShortVideoJobsData = {
     body: CreateProjectShortVideoJobRequest;
     headers?: {
@@ -97161,6 +98355,179 @@ export type FinalizeSeoConnectionResponses = {
 
 export type FinalizeSeoConnectionResponse = FinalizeSeoConnectionResponses[keyof FinalizeSeoConnectionResponses];
 
+export type PostSeoDerivedClaimsData = {
+    body: SeoDerivedClaimRequest;
+    path?: never;
+    query?: never;
+    url: '/seo-derived/claims';
+};
+
+export type PostSeoDerivedClaimsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostSeoDerivedClaimsError = PostSeoDerivedClaimsErrors[keyof PostSeoDerivedClaimsErrors];
+
+export type PostSeoDerivedClaimsResponses = {
+    /**
+     * A claim, or null
+     */
+    200: {
+        data: SeoDerivedClaim | null;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostSeoDerivedClaimsResponse = PostSeoDerivedClaimsResponses[keyof PostSeoDerivedClaimsResponses];
+
+export type PostSeoDerivedClaimsByClaimIdResultData = {
+    body: ({
+        feed: 'search_console';
+    } & SeoDerivedSearchConsoleResult) | ({
+        feed: 'audit_discovery';
+    } & SeoDerivedAuditDiscoveryResult) | ({
+        feed: 'site_evidence';
+    } & SeoDerivedSiteEvidenceResult) | ({
+        feed: 'index_inspection';
+    } & SeoDerivedIndexResult) | ({
+        feed: 'ga4_followup';
+    } & SeoDerivedGa4FollowupResult);
+    path: {
+        claimId: string;
+    };
+    query?: never;
+    url: '/seo-derived/claims/{claimId}/result';
+};
+
+export type PostSeoDerivedClaimsByClaimIdResultErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostSeoDerivedClaimsByClaimIdResultError = PostSeoDerivedClaimsByClaimIdResultErrors[keyof PostSeoDerivedClaimsByClaimIdResultErrors];
+
+export type PostSeoDerivedClaimsByClaimIdResultResponses = {
+    /**
+     * Result saved
+     */
+    200: {
+        data: SeoDerivedReceipt;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostSeoDerivedClaimsByClaimIdResultResponse = PostSeoDerivedClaimsByClaimIdResultResponses[keyof PostSeoDerivedClaimsByClaimIdResultResponses];
+
 export type PostSeoImpactClaimsData = {
     body?: never;
     path?: never;
@@ -102843,12 +104210,149 @@ export type LaunchCmoSearchAdForProjectResponses = {
 
 export type LaunchCmoSearchAdForProjectResponse = LaunchCmoSearchAdForProjectResponses[keyof LaunchCmoSearchAdForProjectResponses];
 
+export type PreviewCmoMetaAdData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query: {
+        entryId: string;
+    };
+    url: '/cmo/projects/{projectId}/ads/meta';
+};
+
+export type PreviewCmoMetaAdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not an owner or admin
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired, or the ad is unknown
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Refused: over the plan's ad budget, or not ready
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The ads provider failed
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Ads are not set up here
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PreviewCmoMetaAdError = PreviewCmoMetaAdErrors[keyof PreviewCmoMetaAdErrors];
+
+export type PreviewCmoMetaAdResponses = {
+    /**
+     * Meta ad preview
+     */
+    200: {
+        data: CmoMetaPreview;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PreviewCmoMetaAdResponse = PreviewCmoMetaAdResponses[keyof PreviewCmoMetaAdResponses];
+
 export type CreateCmoMetaCampaignForProjectData = {
     body: {
-        name?: string;
-        objective: 'OUTCOME_TRAFFIC' | 'OUTCOME_AWARENESS' | 'OUTCOME_ENGAGEMENT' | 'OUTCOME_LEADS' | 'OUTCOME_SALES';
+        entryId: string;
+        pageId: string;
+        revision: string;
         dailyBudget: number;
-        entryId?: string;
     };
     path: {
         projectId: string;
@@ -102982,6 +104486,280 @@ export type CreateCmoMetaCampaignForProjectResponses = {
 };
 
 export type CreateCmoMetaCampaignForProjectResponse = CreateCmoMetaCampaignForProjectResponses[keyof CreateCmoMetaCampaignForProjectResponses];
+
+export type ListCmoAdReviewsData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/ads/tuning';
+};
+
+export type ListCmoAdReviewsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not an owner or admin
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired, or the ad is unknown
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Refused: over the plan's ad budget, or not ready
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The ads provider failed
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Ads are not set up here
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListCmoAdReviewsError = ListCmoAdReviewsErrors[keyof ListCmoAdReviewsErrors];
+
+export type ListCmoAdReviewsResponses = {
+    /**
+     * Weekly Search reviews
+     */
+    200: {
+        data: CmoAdReviews;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListCmoAdReviewsResponse = ListCmoAdReviewsResponses[keyof ListCmoAdReviewsResponses];
+
+export type DecideCmoAdChangeData = {
+    body: {
+        reviewId: string;
+        index: number;
+        decision: 'apply' | 'dismiss';
+    };
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/ads/tuning';
+};
+
+export type DecideCmoAdChangeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not an owner or admin
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired, or the ad is unknown
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Refused: over the plan's ad budget, or not ready
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The ads provider failed
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Ads are not set up here
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DecideCmoAdChangeError = DecideCmoAdChangeErrors[keyof DecideCmoAdChangeErrors];
+
+export type DecideCmoAdChangeResponses = {
+    /**
+     * Weekly Search reviews
+     */
+    200: {
+        data: CmoAdReviews;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type DecideCmoAdChangeResponse = DecideCmoAdChangeResponses[keyof DecideCmoAdChangeResponses];
 
 export type GenerateCmoCalendarEntryForProjectData = {
     body?: never;
@@ -103179,6 +104957,99 @@ export type PauseCmoCalendarEntryForProjectResponses = {
 };
 
 export type PauseCmoCalendarEntryForProjectResponse = PauseCmoCalendarEntryForProjectResponses[keyof PauseCmoCalendarEntryForProjectResponses];
+
+export type RetryCmoFirstCommentForProjectData = {
+    body: {
+        revision: number;
+    };
+    path: {
+        projectId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/calendar/{id}/retry-first-comment';
+};
+
+export type RetryCmoFirstCommentForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The post, account or comment is no longer eligible for retry
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RetryCmoFirstCommentForProjectError = RetryCmoFirstCommentForProjectErrors[keyof RetryCmoFirstCommentForProjectErrors];
+
+export type RetryCmoFirstCommentForProjectResponses = {
+    /**
+     * Updated calendar with the delivery outcome
+     */
+    200: {
+        data: CmoOverview;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RetryCmoFirstCommentForProjectResponse = RetryCmoFirstCommentForProjectResponses[keyof RetryCmoFirstCommentForProjectResponses];
 
 export type GetCmoCalendarEntryTextForProjectData = {
     body?: never;
@@ -107378,6 +109249,96 @@ export type TearDownCmoTestCopyForProjectResponses = {
 };
 
 export type TearDownCmoTestCopyForProjectResponse = TearDownCmoTestCopyForProjectResponses[keyof TearDownCmoTestCopyForProjectResponses];
+
+export type SetCmoEmailAsksForProjectData = {
+    body: CmoEmailAsks;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/email-asks';
+};
+
+export type SetCmoEmailAsksForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * No choice in the body
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetCmoEmailAsksForProjectError = SetCmoEmailAsksForProjectErrors[keyof SetCmoEmailAsksForProjectErrors];
+
+export type SetCmoEmailAsksForProjectResponses = {
+    /**
+     * The member's choice
+     */
+    200: {
+        data: CmoEmailAsks;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SetCmoEmailAsksForProjectResponse = SetCmoEmailAsksForProjectResponses[keyof SetCmoEmailAsksForProjectResponses];
 
 export type SetCmoTimeZoneForProjectData = {
     body: CmoTimeZone;
@@ -119306,6 +121267,10 @@ export type GetTasksData = {
          */
         status?: Array<TaskStatus>;
         /**
+         * Comma-separated Task ids, at most 50. Only these Tasks are listed, and only those that also match every other filter.
+         */
+        ids?: Array<string>;
+        /**
          * workspace visibility scope. Defaults to 'owned'. Use 'workspace' to include all tasks in the active workspace, or 'mine' for tasks the caller owns or is assigned to as a workspace member.
          */
         scope?: 'workspace' | 'owned' | 'mine';
@@ -130612,6 +132577,81 @@ export type PostWebhooksResendNewsletterResponses = {
 
 export type PostWebhooksResendNewsletterResponse = PostWebhooksResendNewsletterResponses[keyof PostWebhooksResendNewsletterResponses];
 
+export type PostWebhooksResendInboundData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/webhooks/resend/inbound';
+};
+
+export type PostWebhooksResendInboundErrors = {
+    /**
+     * Invalid webhook signature
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Internal Server Error
+     */
+    500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * A temporary failure: Resend retries the event
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostWebhooksResendInboundError = PostWebhooksResendInboundErrors[keyof PostWebhooksResendInboundErrors];
+
+export type PostWebhooksResendInboundResponses = {
+    /**
+     * Received
+     */
+    200: {
+        data: {
+            received: boolean;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostWebhooksResendInboundResponse = PostWebhooksResendInboundResponses[keyof PostWebhooksResendInboundResponses];
+
 export type PostWebhooksOmiData = {
     body?: never;
     path?: never;
@@ -131730,6 +133770,103 @@ export type PostWorkspacesCalendarConnectionsByIdHideResponses = {
 };
 
 export type PostWorkspacesCalendarConnectionsByIdHideResponse = PostWorkspacesCalendarConnectionsByIdHideResponses[keyof PostWorkspacesCalendarConnectionsByIdHideResponses];
+
+export type GetWorkspacesCalendarEventsData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Words in the event title, matched case-insensitively
+         */
+        q: string;
+        /**
+         * Most events to return
+         */
+        limit?: number;
+    };
+    url: '/workspaces/calendar/events';
+};
+
+export type GetWorkspacesCalendarEventsErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetWorkspacesCalendarEventsError = GetWorkspacesCalendarEventsErrors[keyof GetWorkspacesCalendarEventsErrors];
+
+export type GetWorkspacesCalendarEventsResponses = {
+    /**
+     * The caller's matching events
+     */
+    200: {
+        data: Array<MeetingCalendarItem>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetWorkspacesCalendarEventsResponse = GetWorkspacesCalendarEventsResponses[keyof GetWorkspacesCalendarEventsResponses];
 
 export type PostWorkspacesCalendarEventsData = {
     body: CreateCalendarEventRequest;

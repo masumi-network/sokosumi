@@ -2294,6 +2294,9 @@ describe.skipIf(!enabled)(
       // mainnetOnly guard), preventing unrelated handlers from calling external
       // providers or mutating seeded rows while still triggering any erroneous
       // mainnetOnly gate immediately after authMiddleware.
+      // Cuso email is off here, so the sweep's call to the Resend inbound
+      // webhook is acknowledged and logged (SOKOSUMI-CORE-63).
+      expectCoreLog("warn", "Ignored an inbound Cuso email: Cuso email is off");
       const gatedViolations: string[] = [];
       for (const route of ungatedRoutes) {
         const res = await loaded.app.request(`${ORIGIN}${route.fullPath}`, {

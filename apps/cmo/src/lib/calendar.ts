@@ -51,7 +51,7 @@ export function waitsForNetwork(
   connected: readonly string[],
 ): SocialProvider | null {
   const channel = entry.channel.toLowerCase();
-  return entry.status === "draft" &&
+  return (entry.status === "draft" || entry.status === "scheduled") &&
     isSocialProvider(channel) &&
     !connected.includes(channel)
     ? channel
@@ -200,4 +200,13 @@ export function excerpt(entry: Pick<Entry, "draft" | "brief">): string {
       .trim(),
     320,
   );
+}
+
+export function placementLabel(placement: string, provider: string): string {
+  if (placement === "comment")
+    return provider === "x" ? "First reply" : "First comment";
+  if (placement === "bio") return "Profile link";
+  if (placement.startsWith("thread"))
+    return `Thread reply ${placement.slice(6)}`;
+  return "Post";
 }

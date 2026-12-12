@@ -14,7 +14,6 @@ import {
 import { conflict, unprocessableEntity } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { auditClickHistoryFromSearchAnalytics } from "@/lib/seo/audit-click-history";
-import { readAuditPropertyEvidence } from "@/lib/seo/audit-page-discovery";
 import {
   GSC_LIST_SITEMAPS,
   type inspectionDiscoverySources,
@@ -99,6 +98,7 @@ import {
 } from "./project-seo-statistics-inspections";
 import { requireSeoOwner, type SeoMutationHooks } from "./project-seo-store";
 import { collectAuditDiscovery } from "./seo-audit-discovery";
+import { auditPropertyEvidence } from "./seo-derived-audit-discovery";
 import {
   collectLandingPages,
   landingOutcomeAccountKey,
@@ -325,6 +325,7 @@ export async function syncProjectSeoStatistics(
       channel: input.provider === "search_console" ? "organic" : input.channel,
       ...(input.searchType !== "web" ? { searchType: input.searchType } : {}),
     });
+  const propertyEvidence = auditPropertyEvidence(actor, audit);
   const retain = async (
     snapshot: Parameters<typeof recordNativeSeoMetrics>[1],
     mutationHooks: SeoMutationHooks,
@@ -345,6 +346,7 @@ export async function syncProjectSeoStatistics(
     await recordNativeSeoMetrics(actor, snapshot, {
       ...mutationHooks,
       auditTaskId: audit?.taskId,
+      auditDiscovery: propertyEvidence.discoveryRead,
       outcomes,
       ...(input.provider === "ga4" && {
         outcomeAccountKey: landingOutcomeAccountKey(integration),
@@ -425,13 +427,7 @@ export async function syncProjectSeoStatistics(
         integration,
         input.provider === "ga4" ? GA4_STATS_TOOL : GSC_STATS_TOOL,
       );
-      const property = await readAuditPropertyEvidence(
-        input,
-        readStats,
-        !!audit?.propertyTotals,
-        !!audit?.pageDiscovery,
-        cached,
-      );
+      const property = await propertyEvidence.read(input, readStats, cached);
       if (
         cached &&
         audit &&
@@ -622,6 +618,7 @@ export async function syncProjectSeoStatistics(
       if (
         !property.auditPropertyTotals &&
         !property.auditPageDiscovery &&
+        !propertyEvidence.discoveryRead &&
         period.status === "rejected" &&
         daily.status === "rejected"
       ) {

@@ -142,6 +142,7 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
           loadAdCampaigns: async () => [],
           startOver: async () => null,
           setTimeZone: async () => null,
+          setEmailAsks: async () => null,
           markUpgradeSeen: async () => undefined,
           startTopUp: none,
           subscribe: none,

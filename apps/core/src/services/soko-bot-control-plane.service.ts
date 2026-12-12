@@ -204,7 +204,11 @@ import {
   presetRouteAllows,
   withOwnScheduleTools,
 } from "@/lib/soko-bot/system-routes";
-import { chooseTurnModel } from "@/lib/soko-bot/turn-model";
+import {
+  chooseTurnModel,
+  chooseTurnReasoningEffort,
+  type TurnModelInput,
+} from "@/lib/soko-bot/turn-model";
 import type {
   SokoBotTurnStartResult,
   StartSokoBotTurnInput,
@@ -535,6 +539,7 @@ interface SokoBotUsageBySource {
 }
 
 interface SokoBotTurnUsage {
+  reasoningTokens: number;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
@@ -560,6 +565,7 @@ function parseTurnUsage(value: unknown): SokoBotTurnUsage {
       outputTokens: 0,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
+      reasoningTokens: 0,
       costUsd: 0,
     };
   }
@@ -567,6 +573,10 @@ function parseTurnUsage(value: unknown): SokoBotTurnUsage {
   return {
     inputTokens: nonnegativeNumber(usage.inputTokens),
     outputTokens: nonnegativeNumber(usage.outputTokens),
+    reasoningTokens: Math.min(
+      nonnegativeNumber(usage.outputTokens),
+      nonnegativeNumber(usage.reasoningTokens),
+    ),
     cacheReadTokens: nonnegativeNumber(usage.cacheReadTokens),
     cacheWriteTokens: nonnegativeNumber(usage.cacheWriteTokens),
     costUsd: nonnegativeNumber(usage.costUsd),
@@ -608,6 +618,7 @@ function addTurnUsage(
     },
     inputTokens: current.inputTokens + increment.inputTokens,
     outputTokens: current.outputTokens + increment.outputTokens,
+    reasoningTokens: current.reasoningTokens + increment.reasoningTokens,
     cacheReadTokens: current.cacheReadTokens + increment.cacheReadTokens,
     cacheWriteTokens: current.cacheWriteTokens + increment.cacheWriteTokens,
     costUsd: current.costUsd + increment.costUsd,
@@ -3613,6 +3624,10 @@ export class SokoBotControlPlane {
             }),
         );
         scheduleProbeFailed = complexityProbe.failed;
+        if (!scheduleProbeFailed) {
+          classification.creativeOrMultiStepProbability =
+            complexityProbe.creativeOrMultiStepProbability;
+        }
         if (
           !complexityProbe.failed &&
           complexityProbe.classification.complexity
@@ -3893,6 +3908,7 @@ export class SokoBotControlPlane {
         : {}),
       extraHints: accountQuestion ? [accountQuestionHint(accountQuestion)] : [],
       capturedPreference,
+      ...(input.chat?.viaEmail ? { viaEmail: true } : {}),
       turnMessage: input.chat?.said ?? input.chat?.classifyMessage ?? message,
       previousReply:
         previousTurn?.status === "COMPLETED" ? previousTurn.finalAnswer : null,
@@ -4061,10 +4077,22 @@ export class SokoBotControlPlane {
           ownerFollowUp &&
           source === "EVENT" &&
           input.delegationRequiresWakeModel === true;
-        const turnModel = chooseTurnModel({
+        const routing: TurnModelInput = {
+          eventNotification:
+            source === "EVENT" && unpromptedWork && !input.background,
+          recovery:
+            input.productionRecovery ||
+            source === "ADMIN_RETRY" ||
+            input.eventBatch?.some(
+              (event) =>
+                Boolean(event.followUpRetryOfTurnId) ||
+                event.status === "FAILED" ||
+                event.status === "DECLINED",
+            ),
           version,
           clientTurnId,
           preset: input.presetRoute !== undefined,
+          presetSystemKey: input.presetRoute?.systemKey ?? null,
           background: input.background !== undefined,
           ownerChat:
             personAsked &&
@@ -4074,10 +4102,17 @@ export class SokoBotControlPlane {
           ownerFollowUp,
           ownerWakeEligibleFollowUp,
           ownerSchedule,
+          creativeOrMultiStepProbability:
+            classification.creativeOrMultiStepProbability,
           classification: classification.classification,
           previous: previousTurn,
           now: reservedAt,
-        });
+        };
+        const turnModel = chooseTurnModel(routing);
+        const reasoningEffort = chooseTurnReasoningEffort(
+          routing,
+          turnModel.reason,
+        );
         // A reserved Preprod turn was admitted: it keeps the generation it
         // was saved under, and a pause since then passes.
         const stamp = await networkStamp(
@@ -4132,6 +4167,7 @@ export class SokoBotControlPlane {
           backgroundTitle: input.background?.title ?? null,
           classification: jsonInput({
             ...classification.classification,
+            reasoningEffort,
             budgetClass,
             ...(ownerSchedulePolicy
               ? { ownerSchedule: ownerSchedulePolicy }
@@ -4406,10 +4442,20 @@ export class SokoBotControlPlane {
         if (acquired.count === 0) {
           throw new SokoBotBusyError("Soko Bot is paused");
         }
-        return { turn: created, memoryRevision };
+        return { turn: created, memoryRevision, reasoningEffort };
       }, "Soko Bot turn collided with another request");
       turn = reservation.turn;
       admission.started = true;
+      createCoreLogger({
+        operation: "soko_bot_turn_start",
+        turn: {
+          id: turn.id,
+          modelId: turn.modelId,
+          modelReason: turn.modelReason,
+          reasoningEffort: reservation.reasoningEffort,
+        },
+        outcome: "admitted",
+      }).emit();
       if (classification.model)
         await recordModelCall({
           turnId: turn.id,

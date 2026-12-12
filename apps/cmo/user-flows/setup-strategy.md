@@ -13,6 +13,10 @@
 
 **They expect**
 
+- If I ask for English posts on a German site, the pillar names and example titles should be in English. Cuso can explain the plan to me in a different language.
+- Each pillar should show a decision a buyer makes and have three distinct facts behind it. A promise about trust or approval belongs under the job it helps the buyer do.
+
+- The plan uses facts from the Brand Brain to support each pillar. A fresh plan carries forward the owner's instructions from the approved strategy.
 - A month they could picture: where, about what, which posts are videos; how many is a plan question, answered on Subscribe.
 - The strategy ready in a few minutes, not half an hour (cmo-v22: the plan and a few example posts; the month is planned after payment).
 - The month they approve holds as many posts as its own pace and channel cadences say, and every video its funnel promises.

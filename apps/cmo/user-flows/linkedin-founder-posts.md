@@ -6,7 +6,7 @@
 
 1. Connects LinkedIn on Launch or in Channels. A sign-in that administers a Page asks "Which account?": the Pages first, "Your personal profile" last, and Cuso posts as the one picked. A sign-in with no Page connects the profile.
 2. Checks Channels: a profile says "your personal profile" under LinkedIn, and Change signs in again to put a Page in its place. Posts that wait move to the new account.
-3. Opens the Calendar and skims the week's two or three posts: stories, lessons, launches, in their own voice.
+3. Opens the Calendar and skims the week's two or three posts: stories, lessons, launches, in their own voice. Opens a post to check its first comment if Cuso saved one. Copy post and Copy comment keep the two texts separate.
 4. Changes one in chat: "shorter, less salesy", or "add that we just signed Acme". Or opens it, presses Edit text and fixes the words themselves.
 5. Lets the rest go out on schedule.
 6. On Friday reads Cuso's note on what the week's posts did.
@@ -24,5 +24,4 @@
 
 **Missing today**
 
-- Numbers for a personal profile connected before Pages opened (through Composio): LinkedIn gives none for it. Change it in Channels to get them.
-- Reading and answering comments.
+- Numbers and comment reading for a personal profile connected before Pages opened (through Composio): LinkedIn gives none for it. Change it in Channels (connected via Zernio) to get numbers and daily comment replies.

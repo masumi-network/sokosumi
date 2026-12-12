@@ -267,12 +267,92 @@ describe("withMarketingFiles", () => {
 });
 
 describe("carryOverMadePieces", () => {
-  it("hands the made pieces to the approved version, unless their title changed", async () => {
+  it("keeps the exact scheduled post and offer tag on re-approval, excluding edits to the destination", async () => {
+    const offer = entry({
+      id: "x-1",
+      title: "Demo",
+      channel: "x",
+      format: "post",
+      draft: "Book https://example.org/demo?source=founder#times",
+    });
+    const saved = {
+      id: "original",
+      revision: 4,
+      provider: "x",
+      status: "SCHEDULED",
+      socialConnectionId: null,
+      scheduledAt: new Date("2026-11-03T09:00:00Z"),
+      planning: {
+        id: offer.id,
+        title: offer.title,
+        format: offer.format,
+        textAuthored: true,
+      },
+      text: "Book https://example.org/demo?source=founder&utm_source=x&utm_medium=social&utm_campaign=cmo-2026-11&utm_content=post_original_body_1#times",
+    };
     const tx = {
+      project: {
+        findUnique: async () => ({ websiteUrl: "https://example.org" }),
+      },
+      projectSocialConnection: { findMany: async () => [] },
+      socialPost: {
+        findMany: async () => [
+          saved,
+          {
+            ...saved,
+            id: "edited",
+            text: saved.text
+              .replace("/demo", "/other")
+              .replace("post_original", "post_edited"),
+          },
+        ],
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      marketingStrategyFile: { findMany: async () => [] },
+    };
+    await carryOverMadePieces(tx as never, {
+      from: {
+        id: "old",
+        plan: {
+          month: "2026-11",
+          summary: "Book more demos",
+          goals: ["More trials"],
+          pillars: ["Bookings"],
+          channels: [{ channel: "x", cadence: "2 a month" }],
+          calendar: [offer],
+        },
+      },
+      toId: "new",
+      projectId: "project-1",
+      timeZone: "UTC",
+      entries: [offer],
+    });
+    expect(tx.socialPost.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        marketingStrategyId: "old",
+        OR: [{ id: "original", revision: 4 }],
+      }),
+      data: { marketingStrategyId: "new", revision: { increment: 1 } },
+    });
+  });
+
+  it("hands the made pieces to the approved version, unless their title changed", async () => {
+    const x = entry({
+      id: "x-1",
+      title: "Same post",
+      channel: "x",
+      format: "post",
+    });
+    const tx = {
+      projectSocialConnection: { findMany: vi.fn().mockResolvedValue([]) },
       socialPost: {
         findMany: vi.fn().mockResolvedValue([
           {
             id: "post-1",
+            revision: 1,
+            provider: "x",
+            socialConnectionId: null,
+            scheduledAt: new Date("2026-11-03T09:00:00Z"),
             planning: { id: "x-1", title: "Same post", format: "post" },
           },
           {
@@ -284,12 +364,21 @@ describe("carryOverMadePieces", () => {
             planning: { id: "x-3", title: "Dropped", format: "post" },
           },
         ]),
-        updateMany: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       marketingStrategyFile: {
         findMany: vi.fn().mockResolvedValue([
           { entryId: "seo-1", fileResourceId: "file-1", mediaFileIds: [] },
-          { entryId: "seo-2", fileResourceId: "file-2", mediaFileIds: [] },
+          {
+            entryId: "ad-1",
+            fileResourceId: "ad-file",
+            mediaFileIds: [],
+            searchAd: { keywords: ["crm"] },
+            adCampaignId: "123",
+            adAccountId: "acct",
+            adReview: { decisions: [] },
+            metaPackage: null,
+          },
         ]),
         createMany: vi.fn(),
       },
@@ -304,29 +393,52 @@ describe("carryOverMadePieces", () => {
           pillars: ["Simple analytics"],
           channels: [{ channel: "seo", cadence: "2 a month" }],
           calendar: [
+            x,
             entry({ id: "seo-1", title: "An article" }),
+            entry({ id: "ad-1", title: "CRM software", channel: "google_ads" }),
             entry({ id: "seo-2", title: "Before" }),
           ],
         },
       },
       toId: "new",
+      projectId: "project-1",
+      timeZone: "UTC",
       entries: [
-        { id: "x-1", title: "Same post!" },
-        { id: "x-2", title: "A new idea" },
-        { id: "seo-1", title: "An article" },
-        { id: "seo-2", title: "After" },
+        { ...x, title: "Same post!", visual: undefined },
+        { ...x, id: "x-2", title: "A new idea" },
+        entry({ id: "seo-1", title: "An article" }),
+        entry({ id: "ad-1", title: "CRM software", channel: "google_ads" }),
+        entry({ id: "seo-2", title: "After" }),
       ],
     });
     expect(tx.socialPost.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["post-1"] } },
+      where: expect.objectContaining({ OR: [{ id: "post-1", revision: 1 }] }),
       data: { marketingStrategyId: "new", revision: { increment: 1 } },
     });
+    expect(tx.marketingStrategyFile.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          marketingStrategyId: "old",
+          entryId: { in: ["x-1", "seo-1", "ad-1"] },
+        },
+      }),
+    );
     expect(tx.marketingStrategyFile.createMany).toHaveBeenCalledWith({
       data: [
         {
           entryId: "seo-1",
           fileResourceId: "file-1",
           mediaFileIds: [],
+          marketingStrategyId: "new",
+        },
+        {
+          entryId: "ad-1",
+          fileResourceId: "ad-file",
+          mediaFileIds: [],
+          searchAd: { keywords: ["crm"] },
+          adCampaignId: "123",
+          adAccountId: "acct",
+          adReview: { decisions: [] },
           marketingStrategyId: "new",
         },
       ],

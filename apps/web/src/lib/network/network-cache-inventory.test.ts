@@ -545,6 +545,7 @@ src/app/(app)/components/sidebar/components/feature-badges.tsx#MarkSeenOnOpen|qu
 src/app/(app)/components/sidebar/components/feature-badges.tsx#useCampaigns|query|useQuery|1
 src/app/(app)/components/sidebar/components/feature-badges.tsx#useNewBadgeState|query-wrapper|useCampaigns|1
 src/app/(app)/components/sidebar/components/order-sidebar-projects.ts#orderSidebarProjects|map|Map|1
+src/app/(app)/components/use-calendar-event-search-group.ts#useCalendarEventSearchGroup|query|useQuery|1
 src/app/(app)/components/use-contact-search-group.ts#useContactSearchGroup|query|useQuery|1
 src/app/(app)/components/use-file-search-group.ts#useFileSearchGroup|query|useQuery|1
 src/app/(app)/account/components/authorized-clients.tsx#OAuthAuthorizedClients/handleRevoke|query-client|cancelQueries|1
@@ -963,6 +964,10 @@ src/app/(app)/tasks/components/use-tasks-view-model.ts#useTasksBoardModel|map|Ma
 src/app/(app)/tasks/components/use-tasks-view-model.ts#withoutPendingArchiveColumn|map|Map|1
 src/app/(app)/tasks/utils/agent-names.ts#buildAgentNameById|map|Map|1
 src/app/(app)/tasks/utils/assignee-away.ts#awayByUser|map|Map|1
+src/app/(app)/tasks/utils/board-card-reread.ts#applyBoardCardReread|map|Map|1
+src/app/(app)/tasks/utils/board-card-reread.ts#applyBoardCardReread|map|Map|2
+src/app/(app)/tasks/utils/board-card-reread.ts#findDoubtfulBoardCards|map|Map|1
+src/app/(app)/tasks/utils/board-card-reread.ts#findDoubtfulBoardCards|map|Map|2
 src/app/(app)/tasks/utils/mentioned-agents.ts#resolveMentionedAgentsById|map|Map|1
 src/app/(app)/tasks/utils/merge-tasks-on-server-refresh.ts#mergeTasksOnServerRefresh|map|Map|1
 src/app/(app)/tasks/utils/merge-tasks-on-server-refresh.ts#mergeTasksOnServerRefresh|map|Map|2
@@ -1086,6 +1091,8 @@ src/contexts/notification-state.ts#mergeNotificationList|map|Map|1
 src/contexts/notification-state.ts#mergeUnreadCount|map|Map|1
 src/hooks/effects/use-account-notice-toast.ts#useAccountNoticeToast/<callback>|storage|getItem|1
 src/hooks/effects/use-account-notice-toast.ts#useAccountNoticeToast/<callback>|storage|setItem|1
+src/hooks/effects/use-board-card-reread.ts#useBoardCardReread/<callback>|map|Map|1
+src/hooks/effects/use-board-card-reread.ts#useBoardCardReread|map|Map|1
 src/hooks/effects/use-cap-table-file.ts#useCapTableFile/<callback>|fetch|fetch|1
 src/hooks/effects/use-chat-room-realtime.tsx#useChatRoomRealtime|map|Map|1
 src/hooks/effects/use-create-task-modal-data.ts#useCreateTaskModalData/<callback>/<callback>|map|Map|1

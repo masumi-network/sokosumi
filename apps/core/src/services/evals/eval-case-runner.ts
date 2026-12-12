@@ -1,4 +1,5 @@
 import {
+  applyVersionCapabilities,
   CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
   CMO_MARKETING_COUNCIL_CASE_ID,
   CMO_PLAYBOOKS_SKILL,
@@ -15,6 +16,7 @@ import {
   isSokoBotSandboxCapability,
   isWritingSkillEnabled,
   type ScenarioCheck,
+  SOKO_BOT_CAPABILITIES,
   SOKO_BOT_PLAYBOOKS_SKILL,
   type SokoBotJudgeVerdict,
   type SokoBotScenario,
@@ -143,6 +145,8 @@ export interface CaseOutcome {
   output: Record<string, unknown>;
   error?: string | null;
   turnIds: string[];
+  /** Writer and check spend for a case with no bot turns. */
+  directCostUsd?: number | null;
 }
 
 export type CaseStart =
@@ -295,16 +299,32 @@ export function versionLacksPlaybooks(
 
 /** A case that reads a playbook the lane's Cuso version does not list. */
 /** A case that needs a skill the bot's version does not have. */
-async function lacksSkill(
+export function missingScenarioRequirement(
+  scenario: Pick<SokoBotScenario, "needsSkill" | "needsCapability">,
+  version: SokoBotVersion,
+): string | null {
+  if (scenario.needsSkill && !version.skills.includes(scenario.needsSkill))
+    return `Needs a version with the ${scenario.needsSkill} skill`;
+  if (
+    scenario.needsCapability &&
+    !applyVersionCapabilities(version, SOKO_BOT_CAPABILITIES).includes(
+      scenario.needsCapability,
+    )
+  )
+    return `Needs a version with the ${scenario.needsCapability} tool`;
+  return null;
+}
+
+async function missingLaneRequirement(
   scenario: SokoBotScenario,
   sokoBotId: string,
-): Promise<boolean> {
-  if (!scenario.needsSkill) return false;
+): Promise<string | null> {
+  if (!scenario.needsSkill && !scenario.needsCapability) return null;
   const bot = await prisma.sokoBot.findUniqueOrThrow({
     where: { id: sokoBotId },
     select: { versionId: true },
   });
-  return !getSokoBotVersion(bot.versionId).skills.includes(scenario.needsSkill);
+  return missingScenarioRequirement(scenario, getSokoBotVersion(bot.versionId));
 }
 
 async function lacksPlaybooks(
@@ -362,11 +382,8 @@ async function startScenario(
     }
   }
   if (await botIsBusy(sokoBotId)) return { kind: "busy" };
-  if (await lacksSkill(scenario, sokoBotId))
-    return {
-      kind: "done",
-      outcome: skipped(`Needs a version with the ${scenario.needsSkill} skill`),
-    };
+  const missing = await missingLaneRequirement(scenario, sokoBotId);
+  if (missing) return { kind: "done", outcome: skipped(missing) };
   if (await lacksPlaybooks(scenario, sokoBotId))
     return {
       kind: "done",
@@ -416,6 +433,7 @@ async function startScenario(
                 asker: scenario.askedInRoomBy,
                 content: scenario.prompt,
                 clientMessageId: clientTurnId,
+                ...(scenario.viaEmail ? { viaEmail: true } : {}),
               })
             : (
                 await sokoBotControlPlane.startTurn({

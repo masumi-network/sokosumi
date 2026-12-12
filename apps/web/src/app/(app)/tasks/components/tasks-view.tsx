@@ -5,7 +5,7 @@ import type { TaskStatus } from "@sokosumi/core-client";
 import { makeUserTasksChannelName } from "@sokosumi/utils";
 import { ChannelProvider, useChannel } from "ably/react";
 import { useQueryState } from "nuqs";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { LIST_MOBILE_CREATE_FAB_CLEARANCE } from "@/app/components/mobile-create-fab-geometry";
 import { TASKS_TOOLBAR_ROW_CLASS } from "@/app/tasks/constants";
 import {
@@ -34,6 +34,7 @@ import {
 import { Button } from "@/components/ui/button";
 import LazyAblyProvider from "@/contexts/lazy-ably-provider";
 import { OrganizationSeatContext } from "@/contexts/organization-seat-context";
+import type { TaskEventListeners } from "@/hooks/effects/use-board-card-reread";
 import { getRealtimeChannelEnvironment } from "@/lib/ably/realtime-channel-environment";
 import { type TaskEventData, taskEventDataSchema } from "@/lib/ably/schema";
 import type { CoworkerOption } from "@/lib/types/coworker";
@@ -463,6 +464,7 @@ export function TasksView(props: TasksViewProps) {
   } = useTasksViewShell(props);
 
   const shownSort = effectiveTasksSort(routeFilters.sort, viewMode);
+  const [taskEventListeners] = useState<TaskEventListeners>(() => new Set());
   const replaceRouteFilters = (
     patch: Partial<TasksFilters>,
     navigator: { replace: (href: string) => void } = router,
@@ -554,6 +556,7 @@ export function TasksView(props: TasksViewProps) {
         shownSort={shownSort}
         serverTasksFiltersResetKey={serverTasksFiltersResetKey}
         isTaskPaginationInSync={isTaskPaginationInSync}
+        taskEventListeners={taskEventListeners}
         onClearFilters={handleClearFilters}
         onClearSearch={handleClearSearch}
       />
@@ -572,7 +575,12 @@ export function TasksView(props: TasksViewProps) {
           >
             <TasksRealtimeListener
               userId={userId}
-              onEvent={handleEventUpdate}
+              onEvent={(data) => {
+                handleEventUpdate(data);
+                for (const listener of taskEventListeners) {
+                  listener(data.taskId);
+                }
+              }}
             />
           </ChannelProvider>
         </LazyAblyProvider>

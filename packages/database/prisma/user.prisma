@@ -53,6 +53,8 @@ model User {
   pushOptIn          Boolean @default(false) // Whether the user wants OS banners while Sokosumi is closed
 
   pushDeviceConsents      PushDeviceConsent[]
+  cusoEmailThreads        CusoEmailThread[]
+  cusoEmailAskOptIns      CusoEmailAskOptIn[]
   notificationPreferences NotificationPreference[]
   notifications           Notification[]
 

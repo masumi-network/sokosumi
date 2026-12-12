@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import {
   CMO_BRAND_SECTION_KEYS,
   CMO_GTM_MODELS,
+  cmoCalendarEntrySchema,
   cmoReportUpdateInputSchema,
   cmoVideoSettingsSchema,
   marketingStrategyPlanSchema,
@@ -155,8 +156,67 @@ export const cmoMeasurementSchema = z
   })
   .openapi("CmoMeasurement");
 
+const trackedLinkSchema = z.object({
+  url: z.string(),
+  utmContent: z.string(),
+  placement: z.string(),
+});
+const outcomeSchema = z.object({
+  sessions: z.number().nonnegative().optional(),
+  keyEvents: z.number().nonnegative().optional(),
+  signups: z.number().int().nonnegative().optional(),
+  leads: z.number().int().nonnegative().optional(),
+  qualifiedLeads: z.number().int().nonnegative().optional(),
+  orders: z.number().int().nonnegative().optional(),
+  revenue: z.number().nonnegative().optional(),
+  currency: z.string().optional(),
+});
+
 /** A plan, named once: the overview carries the newest and the approved one. */
-export const cmoPlanSchema = marketingStrategyPlanSchema.openapi("CmoPlan");
+export const cmoPlanSchema = marketingStrategyPlanSchema
+  .extend({
+    calendar: z.array(
+      cmoCalendarEntrySchema.extend({
+        trackedLinks: z.array(trackedLinkSchema).optional(),
+        delivery: z
+          .object({
+            status: z.enum(["SCHEDULED", "NEEDS_APPROVAL"]),
+            scheduledAt: z.iso.datetime(),
+            connectionId: z.string(),
+          })
+          .optional(),
+        firstCommentStatus: z
+          .enum(["sent", "failed", "unknown", "manual"])
+          .optional()
+          .describe(
+            "Delivery of the first comment on a live post. Only a confirmed failure can be retried.",
+          ),
+        publishedUrl: z.string().optional(),
+        firstComment: z
+          .string()
+          .optional()
+          .describe(
+            "The first comment saved with the social post, including any offer or source link.",
+          ),
+      }),
+    ),
+  })
+  .openapi("CmoPlan");
+
+export const cmoPublishingSchema = z
+  .object({
+    scheduled: z.number().int(),
+    scheduledChannels: z.array(z.string()),
+    written: z.number().int(),
+    waitingChannels: z.array(z.string()),
+    needsApproval: z.number().int(),
+    draftId: z.string().nullable(),
+    paused: z.number().int(),
+    pausedChannels: z.array(z.string()),
+  })
+  .openapi("CmoPublishing");
+
+export type CmoPublishing = z.infer<typeof cmoPublishingSchema>;
 
 export const cmoProductionSchema = z
   .object({
@@ -172,6 +232,11 @@ export const cmoProductionSchema = z
       ])
       .describe(
         "planning: paid, and Core is writing the month's calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying.",
+      ),
+    publishing: cmoPublishingSchema
+      .optional()
+      .describe(
+        "Upcoming social posts on the approved plan. Scheduled requires an active connection. Written drafts can be copied. Paused posts have not been written.",
       ),
     ready: z.number().int(),
     total: z.number().int(),
@@ -285,9 +350,9 @@ export const cmoChannelParamsSchema = z.object({
 export const cmoChannelModeRequestSchema = z
   .object({
     mode: z
-      .enum(["manual", "dismissed", "parked"])
+      .enum(["manual", "dismissed", "parked", "review", "review-week", "auto"])
       .describe(
-        "manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders.",
+        "manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders. Owners and admins can require review always (review), for posts due within seven days (review-week), or auto-publish new posts (auto).",
       ),
   })
   .openapi("CmoChannelModeRequest");
@@ -1003,6 +1068,12 @@ export const cmoOverviewSchema = z
     presenterSet: z.boolean(),
     /** Owner defaults for talking and short videos (music, B-roll, presenter, voice). */
     videoSettings: cmoVideoSettingsSchema.optional(),
+    channelReviews: z
+      .record(z.string(), z.union([z.literal("always"), z.iso.datetime()]))
+      .optional()
+      .describe(
+        "Per network, review every strategy post or posts scheduled before this instant. Absent means auto-publish.",
+      ),
     upgrade: z
       .union([
         z.object({
@@ -1095,6 +1166,18 @@ export const cmoOverviewSchema = z
     channels: z.array(cmoChannelSchema),
     upNext: z.array(cmoUpNextItemSchema),
     connectChannelUrl: z.string(),
+    emailAsks: z
+      .object({
+        available: z
+          .boolean()
+          .describe("Cuso can send asks by email on this deployment."),
+        enabled: z
+          .boolean()
+          .describe("This member gets Cuso's asks by email too."),
+      })
+      .describe(
+        "Cuso's asks that need this member (a strategy to approve, posts waiting for an OK), also sent by email when the member turned it on.",
+      ),
     tiktokEnabled: z
       .boolean()
       .describe(
@@ -1385,8 +1468,8 @@ export const cmoResultsNetworkSchema = z
     provider: z.string(),
     publishedPosts: z.number().int().min(0),
     measuredPosts: z.number().int().min(0),
-    views: z.number().int().min(0),
-    reactions: z.number().int().min(0),
+    views: z.number().int().min(0).nullable(),
+    reactions: z.number().int().min(0).nullable(),
     clicks: z.union([z.number().int().min(0), z.null()]),
   })
   .openapi("CmoResultsNetwork");
@@ -1397,9 +1480,15 @@ export const cmoResultsTopPostSchema = z
     provider: z.string(),
     title: z.string(),
     publishedAt: dateTimeSchema,
-    views: z.number().int().min(0),
-    reactions: z.number().int().min(0),
+    views: z.number().int().min(0).nullable(),
+    reactions: z.number().int().min(0).nullable(),
     clicks: z.union([z.number().int().min(0), z.null()]),
+  })
+  .extend({
+    trackedLinks: z
+      .array(trackedLinkSchema.extend(outcomeSchema.shape))
+      .optional(),
+    ...outcomeSchema.shape,
   })
   .openapi("CmoResultsTopPost");
 
@@ -1409,11 +1498,12 @@ export const cmoResultsSchema = z
     social: z.object({
       publishedPosts: z.number().int().min(0),
       measuredPosts: z.number().int().min(0),
-      totalViews: z.number().int().min(0),
-      totalReactions: z.number().int().min(0),
+      totalViews: z.number().int().min(0).nullable(),
+      totalReactions: z.number().int().min(0).nullable(),
       totalClicks: z.union([z.number().int().min(0), z.null()]),
       byNetwork: z.array(cmoResultsNetworkSchema),
       topPosts: z.array(cmoResultsTopPostSchema),
+      posts: z.array(cmoResultsTopPostSchema).optional(),
     }),
     search: z.union([
       z.object({

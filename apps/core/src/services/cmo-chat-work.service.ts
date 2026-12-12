@@ -36,6 +36,7 @@ import {
   listCmoChatSeoWork,
   readCmoChatSeoText,
 } from "@/services/cmo-chat-seo.service";
+import { CMO_COMMERCIAL_PREFIX } from "@/services/cmo-commercial";
 import {
   CmoNotFoundError,
   type CusoTarget,
@@ -126,6 +127,7 @@ const CMO_CHAT_WORK_FILES = 6;
 const STUDIO_KIND = {
   generate_image: "image",
   generate_video: "video",
+  generate_edited_video: "video",
   generate_talking_video: "video",
 } as const satisfies Record<string, CmoChatWorkItem["kind"]>;
 
@@ -470,6 +472,7 @@ export async function listCmoChatWork(
   slim = false,
 ): Promise<CmoChatWorkItem[]> {
   const cuso = await requireCuso(input);
+  const since = new Date(Date.now() - CMO_CHAT_WORK_DAYS * 24 * 60 * 60 * 1000);
   const [calls, chatRecords, seoWork] = await Promise.all([
     prisma.sokoBotToolCall.findMany({
       where: {
@@ -477,11 +480,7 @@ export async function listCmoChatWork(
         capability: { in: CAPABILITIES },
         turn: {
           sokoBotId: cuso.sokoBotId,
-          createdAt: {
-            gte: new Date(
-              Date.now() - CMO_CHAT_WORK_DAYS * 24 * 60 * 60 * 1000,
-            ),
-          },
+          createdAt: { gte: since },
         },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -504,14 +503,43 @@ export async function listCmoChatWork(
       }),
     ),
   ].sort((a, b) => b.at.getTime() - a.at.getTime());
-  if (calls.length === 0) {
+  const keyOf = (call: WorkCall) =>
+    `soko-bot:${call.turnId}:${call.toolCallId}`;
+  const studioCalls = calls.filter((call) => call.capability in STUDIO_KIND);
+  const studioJobs = await prisma.projectImageJob.findMany({
+    where: {
+      projectId: cuso.projectId,
+      OR: [
+        {
+          idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX },
+          createdAt: { gte: since },
+          kind: "TALKING_VIDEO",
+        },
+        ...studioCalls.map((call) => ({
+          idempotencyKey: { startsWith: keyOf(call) },
+        })),
+      ],
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      status: true,
+      prompt: true,
+      error: true,
+      asset: { select: { id: true } },
+      idempotencyKey: true,
+      referenceLibraryIds: true,
+      createdAt: true,
+    },
+  });
+  const commercials = studioJobs.filter((job) =>
+    job.idempotencyKey.startsWith(CMO_COMMERCIAL_PREFIX),
+  );
+  if (calls.length === 0 && commercials.length === 0) {
     tryUseLiveLogger()?.set({ cmoChatWork: { calls: 0, urls: NO_URLS } });
     return records;
   }
   const drive = await driveOf(cuso, input.userId);
-  const keyOf = (call: WorkCall) =>
-    `soko-bot:${call.turnId}:${call.toolCallId}`;
-  const studioCalls = calls.filter((call) => call.capability in STUDIO_KIND);
   const taskIds = calls.flatMap((call) =>
     HANDED_TASK.includes(call.capability) && call.targetId
       ? [call.targetId]
@@ -524,28 +552,7 @@ export async function listCmoChatWork(
       ? [spoken.data.id]
       : [];
   });
-  const [studioJobs, tasks, jobs, files] = await Promise.all([
-    studioCalls.length
-      ? (prisma.projectImageJob.findMany({
-          where: {
-            projectId: cuso.projectId,
-            OR: studioCalls.map((call) => ({
-              idempotencyKey: { startsWith: keyOf(call) },
-            })),
-          },
-          orderBy: { createdAt: "asc" },
-          select: {
-            id: true,
-            status: true,
-            prompt: true,
-            error: true,
-            asset: { select: { id: true } },
-            idempotencyKey: true,
-            referenceLibraryIds: true,
-            createdAt: true,
-          },
-        }) as Promise<StudioJob[]>)
-      : [],
+  const [tasks, jobs, files] = await Promise.all([
     taskIds.length
       ? (prisma.task.findMany({
           where: {
@@ -578,8 +585,42 @@ export async function listCmoChatWork(
     firstCallOf.get(call.targetId) !== call.id;
 
   const urls: UrlSources = { ...NO_URLS };
-  const items = await Promise.all(
-    calls.map(async (call): Promise<CmoChatWorkItem | null> => {
+  async function studioItem(
+    job: StudioJob,
+    kind: "image" | "video",
+    base: Pick<CmoChatWorkItem, "id" | "at" | "sourceTurnId">,
+  ): Promise<CmoChatWorkItem> {
+    const state = studioState(job);
+    const file =
+      state === "ready" && job.asset
+        ? await ensureStudioAssetDriveFile({
+            ...drive,
+            projectId: cuso.projectId,
+            assetId: job.asset.id,
+            prompt: job.prompt,
+            jobId: job.id,
+          }).catch(() => null)
+        : null;
+    const url = file ? await publicUrl(file.pathname, urls) : null;
+    return {
+      ...base,
+      ...NOT_HANDED,
+      kind,
+      // Finished, but its file cannot be shown: say so rather than wait.
+      state: state === "ready" && !url ? "failed" : state,
+      title: base.sourceTurnId ? job.prompt : "Weekly commercial draft",
+      url,
+    };
+  }
+  const items = await Promise.all([
+    ...commercials.map((job) =>
+      studioItem(job, "video", {
+        id: job.id,
+        at: job.createdAt,
+        sourceTurnId: null,
+      }),
+    ),
+    ...calls.map(async (call): Promise<CmoChatWorkItem | null> => {
       const base = {
         id: call.id,
         at: call.createdAt,
@@ -680,29 +721,9 @@ export async function listCmoChatWork(
         .at(-1);
       if (!job) return null;
       const kind = STUDIO_KIND[call.capability as keyof typeof STUDIO_KIND];
-      const state = studioState(job);
-      const file =
-        state === "ready" && job.asset
-          ? await ensureStudioAssetDriveFile({
-              ...drive,
-              projectId: cuso.projectId,
-              assetId: job.asset.id,
-              prompt: job.prompt,
-              jobId: job.id,
-            }).catch(() => null)
-          : null;
-      const url = file ? await publicUrl(file.pathname, urls) : null;
-      return {
-        ...base,
-        ...NOT_HANDED,
-        kind,
-        // Finished, but its file cannot be shown: say so rather than wait.
-        state: state === "ready" && !url ? "failed" : state,
-        title: job.prompt,
-        url,
-      };
+      return studioItem(job, kind, base);
     }),
-  );
+  ]);
   tryUseLiveLogger()?.set({ cmoChatWork: { calls: calls.length, urls } });
   return [
     ...items.filter((item): item is CmoChatWorkItem => item !== null),

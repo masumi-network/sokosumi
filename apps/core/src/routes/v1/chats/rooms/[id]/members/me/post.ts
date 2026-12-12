@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import { afterResponse } from "@/helpers/after-response";
 
 import { publishChatRoomMembershipStatusMessagesBestEffort } from "@/helpers/chat-room-message-realtime";
 import { badRequest, notFound } from "@/helpers/error";
@@ -170,9 +171,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       return { room, statusMessages: createdStatus };
     });
 
-    for (const message of statusMessages) {
-      await publishChatRoomMembershipStatusMessagesBestEffort([message]);
-    }
+    afterResponse(async () => {
+      for (const message of statusMessages) {
+        await publishChatRoomMembershipStatusMessagesBestEffort([message]);
+      }
+    });
 
     return ok(c, chatRoomSchema.parse(mapChatRoom(room, userContext.userId)));
   });
