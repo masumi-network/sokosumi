@@ -51,14 +51,15 @@ export function monthSpendSummary(
   return { headline, detail: creditUsageItems(usage) };
 }
 
-interface BreakdownRow {
+export interface BreakdownRow {
   key: string;
   label: string;
   detail: string | null;
   credits: number;
 }
 
-function breakdownRows(usage: CmoCreditUsage): BreakdownRow[] {
+/** Per-category credit spend rows, hiding zero-spend categories. */
+export function breakdownRows(usage: CmoCreditUsage): BreakdownRow[] {
   const rows: BreakdownRow[] = [];
   if (usage.writingCredits > 0) {
     rows.push({
@@ -120,6 +121,82 @@ function breakdownRows(usage: CmoCreditUsage): BreakdownRow[] {
   return rows;
 }
 
+export type CreditsLevel = "normal" | "low" | "empty";
+
+/** Remaining-credit share at or below which the sidebar indicator warns. */
+export const LOW_CREDITS_RATIO = 0.15;
+
+export interface CreditSummary {
+  available: number;
+  allowance: number | null;
+  used: number;
+  usedPercent: number;
+  remainingRatio: number;
+  remainingPercent: number;
+  level: CreditsLevel;
+  renews: string | null;
+  rows: BreakdownRow[];
+}
+
+/**
+ * Shared credit balance, remaining-share math, and spend breakdown read by
+ * both Settings' CreditsCard and the sidebar's credits ring popover.
+ */
+export function creditSummary(billing: CmoOverview["billing"]): CreditSummary {
+  const usage = billing.usage;
+  const rows = usage ? breakdownRows(usage) : [];
+  const allowance = usage?.allowanceCredits ?? null;
+  const used = usage?.usedCredits ?? 0;
+  const available = Math.max(0, Math.floor(billing.availableCredits));
+  const usedPercent =
+    allowance !== null && allowance > 0
+      ? Math.min(100, Math.round((used / allowance) * 100))
+      : 0;
+
+  let remainingRatio: number;
+  if (billing.availableCredits <= 0) {
+    remainingRatio = 0;
+  } else if (allowance !== null && allowance > 0) {
+    remainingRatio = Math.min(
+      1,
+      Math.max(0, billing.availableCredits / allowance),
+    );
+  } else if (used > 0) {
+    remainingRatio = Math.min(
+      1,
+      Math.max(0, billing.availableCredits / (billing.availableCredits + used)),
+    );
+  } else {
+    remainingRatio = 1;
+  }
+
+  const remainingPercent = Math.round(remainingRatio * 100);
+  const level: CreditsLevel =
+    billing.availableCredits <= 0
+      ? "empty"
+      : remainingRatio <= LOW_CREDITS_RATIO
+        ? "low"
+        : "normal";
+  const renews =
+    billing.periodEnd?.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    }) ?? null;
+
+  return {
+    available,
+    allowance,
+    used,
+    usedPercent,
+    remainingRatio,
+    remainingPercent,
+    level,
+    renews,
+    rows,
+  };
+}
+
 /**
  * Settings: available credits, current period usage bar, category breakdown,
  * and plain-English per-item costs so an owner sees where credits went.
@@ -132,27 +209,21 @@ export function CreditsCard({
   topUp: StartTopUp | null;
 }) {
   const usage = billing.usage;
-  const rows = usage ? breakdownRows(usage) : [];
-  const allowance = usage?.allowanceCredits ?? null;
-  const used = usage?.usedCredits ?? 0;
-  const pct =
-    allowance !== null && allowance > 0
-      ? Math.min(100, Math.round((used / allowance) * 100))
-      : 0;
-  const renews = billing.periodEnd?.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
+  const {
+    available,
+    allowance,
+    used,
+    usedPercent: pct,
+    renews,
+    rows,
+  } = creditSummary(billing);
 
   return (
     <section className="card">
       <h3>Credits</h3>
       <div className="li">
         <span className="grow">
-          <span className="v num">
-            {Math.floor(billing.availableCredits).toLocaleString("en")}
-          </span>{" "}
+          <span className="v num">{available.toLocaleString("en")}</span>{" "}
           <span className="note">credits available</span>
         </span>
         {topUp ? (

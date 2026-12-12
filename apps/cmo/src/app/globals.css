@@ -6938,9 +6938,307 @@ button.week-more {
   color: var(--muted);
 }
 
+.side-foot-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .side-share {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
   justify-content: center;
+  white-space: nowrap;
+}
+
+/* Compact circular credits ring in the sidebar footer, plus its top-layer popover. */
+.credits-ring-wrap {
+  position: relative;
+  flex: none;
+  margin-left: auto;
+}
+
+.credits-ring-trigger {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: var(--line-width) solid var(--clear);
+  border-radius: 50%;
+  background: var(--clear);
+  color: var(--foreground);
+  cursor: pointer;
+  transition:
+    background-color 80ms,
+    border-color 80ms,
+    transform 80ms;
+}
+
+.credits-ring-trigger:hover,
+.credits-ring-trigger[aria-expanded="true"] {
+  border-color: var(--control-line-strong);
+  background: var(--card);
+}
+
+.credits-ring-trigger:active {
+  transform: translate(1px, 1px);
+  background: var(--press);
+}
+
+.credits-ring-trigger:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.credits-ring-svg {
+  display: block;
+}
+
+.credits-ring-track {
+  stroke: var(--border);
+}
+
+.credits-ring-arc {
+  stroke: var(--foreground);
+}
+
+.credits-ring-diamond {
+  fill: var(--foreground);
+}
+
+/* Low credits (<= 15%): yellow fill under Neutral 950 ink (never yellow text/stroke). */
+.credits-ring-trigger[data-level="low"] {
+  border-color: var(--line);
+  background: var(--warn);
+}
+
+.credits-ring-trigger[data-level="low"]:hover,
+.credits-ring-trigger[data-level="low"][aria-expanded="true"] {
+  border-color: var(--control-line-strong);
+  background: var(--warn);
+}
+
+.credits-ring-trigger[data-level="low"] .credits-ring-track {
+  stroke: var(--primary-foreground);
+  stroke-opacity: 0.22;
+}
+
+.credits-ring-trigger[data-level="low"] .credits-ring-arc {
+  stroke: var(--primary-foreground);
+}
+
+.credits-ring-trigger[data-level="low"] .credits-ring-diamond {
+  fill: var(--primary-foreground);
+}
+
+/* Empty credits (<= 0): inverted strip disc matching CMO's out-of-credits banner. */
+.credits-ring-trigger[data-level="empty"] {
+  border-color: var(--line);
+  background: var(--strip);
+}
+
+.credits-ring-trigger[data-level="empty"]:hover,
+.credits-ring-trigger[data-level="empty"][aria-expanded="true"] {
+  border-color: var(--control-line-strong);
+  background: var(--strip);
+}
+
+.credits-ring-trigger[data-level="empty"] .credits-ring-track {
+  stroke: var(--strip-foreground);
+  stroke-opacity: 0.3;
+}
+
+.credits-ring-trigger[data-level="empty"] .credits-ring-diamond {
+  fill: none;
+  stroke: var(--strip-foreground);
+  stroke-width: 1.5;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .credits-ring-arc {
+    transition: stroke-dashoffset 250ms cubic-bezier(0.25, 1, 0.5, 1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .credits-ring-trigger {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .credits-ring-svg {
+    forced-color-adjust: none;
+  }
+
+  .credits-ring-track {
+    stroke: GrayText;
+  }
+
+  .credits-ring-arc {
+    stroke: CanvasText;
+  }
+
+  .credits-ring-diamond {
+    fill: CanvasText;
+  }
+}
+
+.credits-pop {
+  flex-direction: column;
+  gap: 10px;
+  width: min(280px, calc(100vw - 32px));
+  padding: 14px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  text-align: left;
+  white-space: normal;
+}
+
+.credits-pop:is(:popover-open, [data-open]) {
+  display: flex;
+}
+
+@supports not selector(:popover-open) {
+  .credits-pop:not([data-open]) {
+    display: none;
+  }
+}
+
+@supports (position-area: block-start) {
+  .credits-pop {
+    inset: auto;
+    margin: 0 0 8px 0;
+    position-area: block-start span-inline-end;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+}
+
+.credits-pop-head {
+  display: grid;
+  gap: 6px;
+}
+
+.credits-pop-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.credits-pop-headline {
+  margin: 0;
+  flex: 1;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.credits-pop-pct {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.credits-pop-sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.credits-pop-head .uprogress {
+  margin-top: 2px;
+}
+
+.credits-pop-breakdown {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+
+.credits-pop-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.credits-pop-row-label {
+  min-width: 0;
+  color: var(--foreground);
+}
+
+.credits-pop-row-detail {
+  color: var(--muted);
+}
+
+.credits-pop-row-value {
+  flex: none;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.credits-pop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.credits-pop-actions .note[role="alert"] {
+  flex-basis: 100%;
+  font-size: 0.75rem;
+}
+
+.nav .credits-pop-settings,
+.credits-pop-settings {
+  display: inline-flex;
+  align-items: center;
+  height: auto;
+  min-height: 32px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--clear);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.nav .credits-pop-settings:hover,
+.credits-pop-settings:hover {
+  border-color: var(--clear);
+  background: var(--clear);
+  color: var(--foreground);
+}
+
+.nav .credits-pop-settings:active,
+.credits-pop-settings:active {
+  transform: none;
+  background: var(--clear);
+}
+
+.nav .credits-pop-settings:focus-visible,
+.credits-pop-settings:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
 }
 
 .mcp-dialog {
