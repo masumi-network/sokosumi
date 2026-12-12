@@ -1,28 +1,29 @@
 import { z } from "zod";
 import { zernioRequest } from "@/clients/zernio.client";
 import { conflict } from "@/helpers/error";
-import { LINKEDIN_ORGANIZATION_URN_PREFIX } from "@/helpers/linkedin-person";
+import {
+  isLinkedInPage,
+  LINKEDIN_ORGANIZATION_URN_PREFIX,
+} from "@/helpers/linkedin-person";
 import {
   pickSocialAccount,
   type SocialAccountChoice,
   type SocialAccountPick,
 } from "@/helpers/social-account-choice";
 
-const option = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  kind: z.string(),
-  detail: z.string().nullish(),
-});
-const connection = z.object({
-  platform: z.literal("linkedin"),
-  profileId: z.string().min(1),
-  status: z.string(),
-  accountIds: z.array(z.string()),
-  options: z.array(option).nullish(),
-});
+import {
+  connectedAccountIdOf,
+  getZernioProfileIdentity,
+  resolveZernioConnection,
+  type ZernioConnection,
+} from "./zernio-tiktok-connection.service";
+
+type Options = NonNullable<ZernioConnection["options"]>;
 const connectedAccount = z.object({
   id: z.string().min(1),
+  platform: z.literal("linkedin"),
+  profileId: z.string(),
+  status: z.literal("connected"),
   username: z.string().nullish(),
   displayName: z.string().nullish(),
   profilePicture: z.string().nullish(),
@@ -34,12 +35,14 @@ type LinkedInAccount = Omit<SocialAccountChoice, "id"> & {
 };
 
 /** The sign-in's Pages first, then the person's own profile. */
-function accountsOf(options: z.infer<typeof option>[]): LinkedInAccount[] {
+function accountsOf(options: Options): LinkedInAccount[] {
   const pages = options.filter((entry) => entry.kind === "organization");
   const member = options.find((entry) => entry.kind === "member");
   return [
     ...pages.map((page) => ({
-      externalAccountId: `${LINKEDIN_ORGANIZATION_URN_PREFIX}${page.id}`,
+      externalAccountId: isLinkedInPage(page.id)
+        ? page.id
+        : `${LINKEDIN_ORGANIZATION_URN_PREFIX}${page.id}`,
       optionId: page.id,
       name: page.name,
       handle: page.detail ?? null,
@@ -51,7 +54,7 @@ function accountsOf(options: z.infer<typeof option>[]): LinkedInAccount[] {
             externalAccountId: member.id,
             optionId: member.id,
             name: member.name,
-            handle: null,
+            handle: member.detail ?? null,
             kind: "profile" as const,
           },
         ]
@@ -83,13 +86,15 @@ export interface ZernioLinkedInSignIn {
 export async function connectZernioLinkedInAccount(
   input: ZernioLinkedInSignIn,
 ) {
-  const path = `/connections/${encodeURIComponent(input.zernioConnectionId)}`;
-  const pending = connection.parse(await zernioRequest(path));
-  if (
-    pending.profileId !== input.profileId ||
-    pending.status !== "awaiting_selection"
-  ) {
-    throw conflict("LinkedIn sign-in does not belong to this connection");
+  const { profileId, zernioConnectionId } = input;
+  const signIn = {
+    platform: "linkedin" as const,
+    profileId,
+    zernioConnectionId,
+  };
+  const pending = await resolveZernioConnection(signIn);
+  if (pending.status !== "awaiting_selection") {
+    return getZernioProfileIdentity(profileId, "linkedin", pending);
   }
   const accounts = accountsOf(pending.options ?? []);
   const picked = Boolean(input.pick.choiceId || input.pick.externalAccountId);
@@ -104,23 +109,26 @@ export async function connectZernioLinkedInAccount(
     (picked ? null : (accounts.at(-1) ?? null));
   if (!account) throw conflict("That LinkedIn account is not in this sign-in");
 
-  const completed = connection.parse(
-    await zernioRequest(`${path}/complete`, {
-      method: "POST",
-      body: { optionIds: [account.optionId] },
-    }),
-  );
-  const [accountId] = completed.accountIds;
-  if (completed.status !== "connected" || !accountId)
-    throw conflict("LinkedIn connection is not active");
+  const completed = await resolveZernioConnection({
+    ...signIn,
+    optionId: account.optionId,
+  });
+  const accountId = connectedAccountIdOf(completed);
   const result = connectedAccount.parse(
     await zernioRequest(`/accounts/${encodeURIComponent(accountId)}`),
   );
+  if (result.id !== accountId || result.profileId !== profileId)
+    throw conflict("LinkedIn account does not belong to this connection");
   return {
     connectedAccountId: `zernio:${result.id}`,
     identity: {
       id: account.externalAccountId,
-      handle: result.username ?? account.handle,
+      handle:
+        result.username ??
+        account.handle ??
+        (account.kind === "profile"
+          ? (result.displayName ?? account.name)
+          : null),
       displayName: result.displayName ?? account.name,
       avatarUrl: result.profilePicture ?? null,
       subscriptionType: null,

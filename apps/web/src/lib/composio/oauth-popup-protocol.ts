@@ -1,3 +1,4 @@
+import { isValidZernioCallback } from "@sokosumi/utils";
 import { SOKO_BOT_ID_PARAM } from "@/lib/soko-bot/bot-id-param";
 import { SOKO_BOT_ROUTE } from "@/lib/soko-bot/constants";
 
@@ -297,14 +298,9 @@ nonce=nonce||namedNonce;
 if(!nonce)return;
 var connectionId=p.get("connection");
 var proof=p.get("proof");
-var profileId=p.get("profileId");
+var success=(${isValidZernioCallback.toString()})(p);
 var zernioConnectionId=p.get("connectionId");
-var kept=(p.get("connected")==="tiktok"||p.get("connected")==="linkedin")&&p.get("accountId")
-  &&profileId&&connectionId==="zernio:"+profileId;
-var waiting=p.get("connection_status")==="awaiting_selection"&&zernioConnectionId
-  &&connectionId&&connectionId.indexOf("zernio:")===0;
-var success=!p.has("error")&&!p.has("error_description")&&(kept||waiting)&&proof;
-var payload={type:${JSON.stringify(COMPOSIO_OAUTH_MESSAGE_TYPE)},status:success?"success":"error",connectionId:connectionId,callbackProof:success?proof:undefined,zernioConnectionId:success&&waiting?zernioConnectionId:undefined,sessionUri:null,errorMessage:null,nonce:nonce};`);
+var payload={type:${JSON.stringify(COMPOSIO_OAUTH_MESSAGE_TYPE)},status:success?"success":"error",connectionId:connectionId,callbackProof:success?proof:undefined,zernioConnectionId:success&&zernioConnectionId?zernioConnectionId:undefined,sessionUri:null,errorMessage:null,nonce:nonce};`);
 }
 
 function buildPopupScript(readPayload: string): string {

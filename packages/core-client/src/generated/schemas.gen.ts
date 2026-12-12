@@ -50085,7 +50085,7 @@ export const FinalizeProjectSocialConnectionRequestSchema = {
             type: 'string',
             minLength: 1,
             maxLength: 64,
-            description: 'Returned with a LinkedIn sign-in that waits for its account: Zernio\'s connection awaiting the pick.'
+            description: 'Zernio connection ID returned by the provider. When omitted, Core uses the ID saved at sign-in.'
         },
         accountChoiceId: {
             type: 'string',

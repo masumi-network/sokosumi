@@ -497,6 +497,9 @@ describe("Zernio TikTok popup", () => {
 
   it.each([
     [success, "success"],
+    ["connection=zernio:p1&proof=secret", "success"],
+    [success.replace("profileId=p1", "username=pilot"), "success"],
+    [success + "&error_message=denied", "error"],
     [success + "&error=denied", "error"],
     [success.replace("profileId=p1", "profileId=other"), "error"],
     [success.replace("proof=secret", ""), "error"],
@@ -558,6 +561,14 @@ describe("Zernio LinkedIn popup", () => {
     });
   });
 
+  it("uses the saved connection when the picker redirect omits its id", () => {
+    expect(run(waiting.replace("connectionId=conn_1&", ""))).toMatchObject({
+      status: "success",
+      callbackProof: "secret",
+      zernioConnectionId: undefined,
+    });
+  });
+
   it("finishes a sign-in Zernio kept at once, with no connection to pick on", () => {
     expect(run(kept)).toMatchObject({
       status: "success",
@@ -568,7 +579,8 @@ describe("Zernio LinkedIn popup", () => {
 
   it.each([
     [waiting + "&error=oauth_denied", "a denied sign-in"],
-    [waiting.replace("connectionId=conn_1&", ""), "no Zernio connection"],
+    [waiting + "&profileId=p2", "wrong profile"],
+    [waiting + "&error_message=denied", "provider error"],
     [
       waiting.replace(
         "connection_status=awaiting_selection",

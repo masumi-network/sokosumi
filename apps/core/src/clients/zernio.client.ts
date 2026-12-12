@@ -80,11 +80,17 @@ export async function zernioRequest(
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     signal: options.signal ?? AbortSignal.timeout(30_000),
   });
+  if (options.method === "DELETE" && response.status === 404) return null;
   if (!response.ok)
     throw new ZernioApiError(response.status, await errorCodeOf(response));
   if (response.status === 204) return null;
   const text = await response.text();
-  return text ? JSON.parse(text) : null;
+  const result: unknown = text ? JSON.parse(text) : null;
+  if (options.method === "DELETE" && response.status === 202) {
+    await waitForZernioJob(result, options.signal);
+    return null;
+  }
+  return result;
 }
 
 const job = z.object({
@@ -100,7 +106,7 @@ export class ZernioJobFailedError extends Error {
 }
 
 /** Follows a 202 job answer until it ends; throws when it failed. */
-export async function waitForZernioJob(
+async function waitForZernioJob(
   answer: unknown,
   signal?: AbortSignal,
 ): Promise<void> {

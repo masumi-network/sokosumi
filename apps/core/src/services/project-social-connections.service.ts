@@ -40,6 +40,7 @@ import {
   deleteZernioProfile,
   getZernioAuthUrl,
   getZernioProfileIdentity,
+  resolveZernioConnection,
   zernioProofDigest,
 } from "./zernio-tiktok-connection.service";
 
@@ -261,6 +262,7 @@ interface ProjectSocialConnectionIntentClaim {
   action: "connect" | "reconnect" | "replace";
   socialConnectionId: string | null;
   authConfigId: string;
+  zernioConnectionId: string | null;
   callbackRedeemedAt: Date | null;
   expiresAt: Date;
 }
@@ -283,6 +285,9 @@ function isLiveIntent(
       isConnectionAction(intent.action) &&
       (getZernioAccountId(input.connectionId)
         ? (intent.provider === "tiktok" || intent.provider === "linkedin") &&
+          intent.zernioConnectionId &&
+          (!input.zernioConnectionId ||
+            input.zernioConnectionId === intent.zernioConnectionId) &&
           input.callbackProof &&
           zernioProofDigest(input.callbackProof) === intent.authConfigId
         : intent.callbackRedeemedAt !== null) &&
@@ -476,12 +481,16 @@ export async function initiateProjectSocialConnection(
   if ("profileId" in connection) {
     if (!zernioPlatform) throw new Error("Missing Zernio platform");
     // Persist the profile before requesting consent so abandoned or failed handoffs can be reclaimed.
-    const redirectUrl = await getZernioAuthUrl(
+    const { authUrl, id } = await getZernioAuthUrl(
       zernioPlatform,
       connection.profileId,
       connection.callback,
     );
-    return { connectionId: connection.connectionId, redirectUrl };
+    await prisma.projectSocialConnectionIntent.update({
+      where: { connectionId: connection.connectionId },
+      data: { zernioConnectionId: id },
+    });
+    return { connectionId: connection.connectionId, redirectUrl: authUrl };
   }
   return {
     connectionId: connection.connectionId,
@@ -563,16 +572,20 @@ async function getZernioIdentity(
   intent: ProjectSocialConnectionIntentClaim,
   profileId: string,
 ) {
-  if (intent.provider !== "linkedin") {
-    return getZernioProfileIdentity(profileId, "tiktok");
-  }
+  const { zernioConnectionId } = intent;
+  if (!zernioConnectionId) throw conflict("Missing Zernio connection");
   // A sign-in with nothing to pick comes back with the account already kept.
-  if (!input.zernioConnectionId) {
-    return getZernioProfileIdentity(profileId, "linkedin");
+  if (intent.provider === "tiktok") {
+    const connection = await resolveZernioConnection({
+      platform: "tiktok",
+      profileId,
+      zernioConnectionId,
+    });
+    return getZernioProfileIdentity(profileId, "tiktok", connection);
   }
   return connectZernioLinkedInAccount({
     profileId,
-    zernioConnectionId: input.zernioConnectionId,
+    zernioConnectionId,
     pick: await accountPick(input, intent),
   });
 }
@@ -617,6 +630,7 @@ export async function finalizeProjectSocialConnection(
         !isLiveIntent(currentIntent, input) ||
         currentIntent.provider !== intent.provider ||
         currentIntent.authConfigId !== intent.authConfigId ||
+        currentIntent.zernioConnectionId !== intent.zernioConnectionId ||
         currentIntent.action !== intent.action ||
         currentIntent.socialConnectionId !== intent.socialConnectionId
       ) {

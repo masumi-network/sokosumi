@@ -6661,8 +6661,7 @@ describe("ProjectSocialPosts", () => {
           projectId: PROJECT_ID,
           connectionId: "ca-1",
           callbackProof: undefined,
-          pendingDataToken: undefined,
-          connectToken: undefined,
+          zernioConnectionId: undefined,
           offerChoice: true,
         });
         expect(within(dialog).getByLabelText("Text")).toHaveValue("Fixed copy");

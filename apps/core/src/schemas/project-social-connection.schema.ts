@@ -136,7 +136,7 @@ export const finalizeProjectSocialConnectionRequestSchema = z
     connectionId: z.string().min(1).openapi({ example: "ca_123" }),
     zernioConnectionId: z.string().min(1).max(64).optional().openapi({
       description:
-        "Returned with a LinkedIn sign-in that waits for its account: Zernio's connection awaiting the pick.",
+        "Zernio connection ID returned by the provider. When omitted, Core uses the ID saved at sign-in.",
     }),
     accountChoiceId: z.string().min(1).max(64).optional().openapi({
       description:

@@ -273,23 +273,33 @@ describe("Zernio comments (LinkedIn, TikTok)", () => {
   });
 
   it("replies under the comment through Zernio, once per comment", async () => {
-    zernio.request.mockResolvedValue({
-      id: "acc-2:vid-1:urn%3Ali%3Acomment%3A3",
-      platformCommentId: "urn:li:comment:3",
-      platform: "tiktok",
-      isReply: true,
-    });
+    zernio.request
+      .mockResolvedValueOnce({
+        platforms: [
+          { accountId: "other", platform: "tiktok", platformPostId: "wrong" },
+          { accountId: "acc-2", platform: "tiktok", platformPostId: "vid-1" },
+        ],
+      })
+      .mockResolvedValueOnce({
+        id: "acc-2:vid-1:urn%3Ali%3Acomment%3A3",
+        platformCommentId: "urn:li:comment:3",
+        platform: "tiktok",
+        isReply: true,
+      });
     await expect(
       replyToComment(
         context("tiktok", "zernio:acc-2"),
         {
           externalCommentId: "c-7",
-          externalPostId: "vid-1",
+          externalPostId: "zpost-1",
           idempotencyKey: "row-7",
         },
         "Thanks!",
       ),
     ).resolves.toBe("urn:li:comment:3");
+    expect(zernio.request).toHaveBeenCalledWith("/posts/zpost-1", {
+      signal: undefined,
+    });
     expect(zernio.request).toHaveBeenCalledWith(
       `/comments/${encodeURIComponent("acc-2:vid-1:c-7")}/replies`,
       {
@@ -299,6 +309,26 @@ describe("Zernio comments (LinkedIn, TikTok)", () => {
         body: { text: "Thanks!" },
       },
     );
+  });
+
+  it("never replies on another account's destination", async () => {
+    zernio.request.mockResolvedValueOnce({
+      platforms: [
+        { accountId: "other", platform: "linkedin", platformPostId: "post-1" },
+      ],
+    });
+    await expect(
+      replyToComment(
+        context("linkedin", "zernio:acc-2"),
+        {
+          externalCommentId: "c-1",
+          externalPostId: "z-1",
+          idempotencyKey: "row-1",
+        },
+        "Thanks!",
+      ),
+    ).rejects.toThrow();
+    expect(zernio.request).toHaveBeenCalledTimes(1);
   });
 
   it("never reads a Composio LinkedIn account, which has no comment tool", async () => {

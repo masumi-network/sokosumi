@@ -72,6 +72,13 @@ describe("connect callback", () => {
     expect(response.headers.get("location")).toBe(
       "http://localhost:3110/connect/choose",
     );
+    expect(finalizeChannel).toHaveBeenCalledWith(
+      "project-2",
+      expect.objectContaining({
+        sessionUri: null,
+        zernioConnectionId: "conn_1",
+      }),
+    );
     expect(keepChannelSignIn).toHaveBeenCalledWith({
       project: "project-2",
       from: "app",
@@ -90,6 +97,33 @@ describe("connect callback", () => {
       "from=app&project=project-2&connectedAccountId=ca_1",
     );
     expect(response.headers.get("location")).toContain("connect=no_page");
+  });
+
+  it.each([
+    "connection_status=awaiting_selection",
+    "connected=linkedin&accountId=a1&username=owner",
+  ])("uses the intent when %s has no connection id", async (query) => {
+    finalizeChannel.mockResolvedValue({ state: "connected" });
+    await callback(`project=p&connection=zernio:p1&proof=secret&${query}`);
+    expect(finalizeChannel).toHaveBeenCalledWith(
+      "p",
+      expect.objectContaining({
+        connectionId: "zernio:p1",
+        callbackProof: "secret",
+        zernioConnectionId: null,
+      }),
+    );
+  });
+
+  it.each([
+    "connection_status=awaiting_selection&profileId=p2",
+    "connected=tiktok&accountId=a1&profileId=p2",
+    "error_message=denied",
+    "connection_status=expired",
+  ])("refuses an invalid Zernio callback with %s", async (query) => {
+    await callback(`project=p&connection=zernio:p1&proof=secret&${query}`);
+    expect(finalizeChannel).not.toHaveBeenCalled();
+    expect(keepChannelSignIn).not.toHaveBeenCalled();
   });
 
   it("finishes nothing when the network reports an error", async () => {

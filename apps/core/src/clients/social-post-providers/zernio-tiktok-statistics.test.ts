@@ -129,16 +129,29 @@ describe("Zernio TikTok statistics", () => {
     });
     const page = await fetchSocialAccountStatisticsPage({
       ...connection,
-      cursor: "2025-12-09~2026-12-09~next-page",
+      cursor: "2025-12-09~2026-12-09~next~page~~",
       includeProfile: false,
     });
     expect(page.historyError).toBeNull();
     expect(page.nextCursor).toBeNull();
     expect(zernioRequest).toHaveBeenCalledWith(
-      "/metrics/posts?accountId=alpha&fromDate=2025-12-09&toDate=2026-12-09&cursor=next-page&include=post&limit=50",
+      "/metrics/posts?accountId=alpha&fromDate=2025-12-09&toDate=2026-12-09&cursor=next%7Epage%7E%7E&include=post&limit=50",
       { signal: undefined },
     );
   });
+
+  it.each(["bad~date~next", "2025-12-09~2026-12-09~"])(
+    "rejects an invalid history cursor %s before provider access",
+    async (cursor) => {
+      const page = await fetchSocialAccountStatisticsPage({
+        ...connection,
+        cursor,
+        includeProfile: false,
+      });
+      expect(page.historyError).toMatch(/unavailable/);
+      expect(zernioRequest).not.toHaveBeenCalled();
+    },
+  );
 
   it("surfaces inaccessible analytics independently of the publishing connection", async () => {
     vi.mocked(zernioRequest).mockRejectedValue(new Error("analytics disabled"));

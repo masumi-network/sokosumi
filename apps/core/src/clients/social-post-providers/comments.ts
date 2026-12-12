@@ -337,11 +337,26 @@ export async function replyToComment(
   if (isEvalSocialAccount(context.connectedAccountId))
     return evalExternalId("reply", comment.idempotencyKey);
   if (getZernioAccountId(context.connectedAccountId)) {
-    const commentId = [
-      zernioAccount(context),
-      comment.externalPostId,
-      comment.externalCommentId,
-    ]
+    const accountId = zernioAccount(context);
+    // Reply ids contain the network's post id, while publishedExternalId holds Zernio's.
+    const post = record(
+      await zernioRequest(
+        `/posts/${encodeURIComponent(comment.externalPostId)}`,
+        { signal: context.signal },
+      ),
+    );
+    const destination = Array.isArray(post?.platforms)
+      ? post.platforms
+          .map(record)
+          .find(
+            (entry) =>
+              entry?.accountId === accountId &&
+              entry.platform === context.provider,
+          )
+      : null;
+    const platformPostId = text(destination?.platformPostId);
+    if (!platformPostId) throw new Error("Missing Zernio post destination");
+    const commentId = [accountId, platformPostId, comment.externalCommentId]
       .map(encodeURIComponent)
       .join(":");
     const result = record(

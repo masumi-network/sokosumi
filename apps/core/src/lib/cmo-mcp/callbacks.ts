@@ -4,6 +4,7 @@ import {
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
+import { isValidZernioCallback } from "@sokosumi/utils";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -948,7 +949,15 @@ export function createCmoMcpCallbacksRouter(): Hono {
         c.req.query("connectionId") ??
         ownZernioConnection);
 
-    if (failed || !connectionId) {
+    if (
+      failed ||
+      !connectionId ||
+      (connectionId.startsWith("zernio:") &&
+        ((state.provider !== "linkedin" && state.provider !== "tiktok") ||
+          (c.req.query("connected") !== undefined &&
+            c.req.query("connected") !== state.provider) ||
+          !isValidZernioCallback(new URL(c.req.url).searchParams)))
+    ) {
       return htmlResponse(
         renderCallbackHtml({
           title: "Connection not finished",
@@ -964,12 +973,12 @@ export function createCmoMcpCallbacksRouter(): Hono {
     const isZernio = connectionId.startsWith("zernio:");
     const sessionUri =
       c.req.query("session_uri") ?? c.req.query("sessionUri") ?? undefined;
-    const callbackProof = c.req.query("proof") ?? undefined;
+    const callbackProof = isZernio ? c.req.query("proof") : undefined;
     // Zernio names its connection only when the sign-in waits for a pick.
-    const zernioConnectionId =
-      c.req.query("connection_status") === "awaiting_selection"
-        ? (c.req.query("connectionId") ?? undefined)
-        : undefined;
+    // Hosted selections can also include it on completion.
+    const zernioConnectionId = isZernio
+      ? (c.req.query("connectionId") ?? undefined)
+      : undefined;
 
     if (!isZernio && !sessionUri) {
       return htmlResponse(

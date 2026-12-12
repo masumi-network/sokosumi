@@ -9,6 +9,7 @@ import { socialAccountChoiceId } from "@/helpers/social-account-choice";
 import { expectCoreLogWhys } from "@/test/core-log";
 
 const {
+  updateIntent,
   deleteSocialAccountAvatarIfOwnedMock,
   snapshotSocialAccountAvatarMock,
   deleteProjectSocialConnectionIntentMock,
@@ -36,6 +37,7 @@ const {
   socialPostUpdateManyMock,
   transactionMock,
 } = vi.hoisted(() => ({
+  updateIntent: vi.fn(),
   deleteSocialAccountAvatarIfOwnedMock: vi.fn(),
   snapshotSocialAccountAvatarMock: vi.fn(),
   deleteProjectSocialConnectionIntentMock: vi.fn(),
@@ -134,6 +136,7 @@ vi.mock("@/lib/db/prisma", () => ({
       update: socialConnectionAuditUpdateMock,
     },
     projectSocialConnectionIntent: {
+      update: updateIntent,
       findMany: expiredIntentFindMany,
       updateMany: expiredIntentClaim,
       deleteMany: socialConnectionIntentDeleteMock,
@@ -248,6 +251,7 @@ describe("project social connections service", () => {
       ...createIntent("connect"),
       connectionId,
       provider: "linkedin",
+      zernioConnectionId: "conn_1",
       authConfigId: createHash("sha256").update(proof).digest("hex"),
       callbackRedeemedAt: null,
     };
@@ -295,6 +299,10 @@ describe("project social connections service", () => {
       zernioRequest
         .mockResolvedValueOnce({ id: profileId })
         .mockResolvedValueOnce({
+          id: "conn_1",
+          platform: "linkedin",
+          profileId,
+          status: "awaiting_authorization",
           authUrl: "https://www.linkedin.com/oauth/v2/authorization",
         });
       const { initiateProjectSocialConnection } = await import(
@@ -306,6 +314,10 @@ describe("project social connections service", () => {
         provider: "linkedin",
         accountChoice: true,
         callbackUrl: "https://app.cmo.xyz/connect/callback?project=p1",
+      });
+      expect(updateIntent).toHaveBeenCalledWith({
+        where: { connectionId },
+        data: { zernioConnectionId: "conn_1" },
       });
       const [path, { body }] = zernioRequest.mock.calls[1];
       expect(path).toBe("/connections");
@@ -329,6 +341,10 @@ describe("project social connections service", () => {
       zernioRequest
         .mockResolvedValueOnce({ id: profileId })
         .mockResolvedValueOnce({
+          id: "conn_1",
+          platform: "linkedin",
+          profileId,
+          status: "awaiting_authorization",
           authUrl: "https://www.linkedin.com/oauth/v2/authorization",
         });
       const { initiateProjectSocialConnection } = await import(
@@ -374,25 +390,64 @@ describe("project social connections service", () => {
       expect(zernioRequest).not.toHaveBeenCalled();
     });
 
-    it("keeps nothing until the owner picked, then connects the Page", async () => {
-      zernioRequest.mockResolvedValueOnce(pending);
-      const { finalizeProjectSocialConnection } = await import(
-        "./project-social-connections.service"
-      );
-      const signIn = {
-        ...input,
-        connectionId,
-        callbackProof: proof,
-        zernioConnectionId: "conn_1",
-        offerChoice: true,
-      };
-      await expect(
-        finalizeProjectSocialConnection(signIn),
-      ).rejects.toMatchObject({ name: "SocialAccountChoiceRequiredError" });
-      expect(socialConnectionCreateMock).not.toHaveBeenCalled();
+    it.each([undefined, "conn_1"])(
+      "keeps nothing until the owner picked, then connects the Page with callback id %s",
+      async (zernioConnectionId) => {
+        zernioRequest.mockResolvedValueOnce(pending);
+        const { finalizeProjectSocialConnection } = await import(
+          "./project-social-connections.service"
+        );
+        const signIn = {
+          ...input,
+          connectionId,
+          callbackProof: proof,
+          zernioConnectionId,
+          offerChoice: true,
+        };
+        await expect(
+          finalizeProjectSocialConnection(signIn),
+        ).rejects.toMatchObject({ name: "SocialAccountChoiceRequiredError" });
+        expect(socialConnectionCreateMock).not.toHaveBeenCalled();
 
+        zernioRequest
+          .mockResolvedValueOnce(pending)
+          .mockResolvedValueOnce({
+            ...pending,
+            status: "connected",
+            accountIds: [accountId],
+            options: null,
+          })
+          .mockResolvedValueOnce({
+            id: accountId,
+            platform: "linkedin",
+            profileId,
+            status: "connected",
+            platformUserId: "42",
+            username: "acme",
+            displayName: "Acme",
+          });
+        await finalizeProjectSocialConnection({
+          ...signIn,
+          accountChoiceId: socialAccountChoiceId(
+            connectionId,
+            "urn:li:organization:42",
+          ),
+        });
+        expect(socialConnectionCreateMock).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            provider: "linkedin",
+            composioConnectedAccountId: `zernio:${accountId}`,
+            externalAccountId: "urn:li:organization:42",
+            externalHandle: "acme",
+            displayName: "Acme",
+            zernioProfileId: profileId,
+          }),
+        });
+      },
+    );
+
+    it("connects the account Zernio kept at once when there was nothing to pick", async () => {
       zernioRequest
-        .mockResolvedValueOnce(pending)
         .mockResolvedValueOnce({
           ...pending,
           status: "connected",
@@ -400,43 +455,18 @@ describe("project social connections service", () => {
           options: null,
         })
         .mockResolvedValueOnce({
-          id: accountId,
-          username: "acme",
-          displayName: "Acme",
+          data: [
+            {
+              id: accountId,
+              platform: "linkedin",
+              profileId,
+              status: "connected",
+              platformUserId: "member-1",
+              username: "alice",
+              displayName: "Alice Doe",
+            },
+          ],
         });
-      await finalizeProjectSocialConnection({
-        ...signIn,
-        accountChoiceId: socialAccountChoiceId(
-          connectionId,
-          "urn:li:organization:42",
-        ),
-      });
-      expect(socialConnectionCreateMock).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          provider: "linkedin",
-          composioConnectedAccountId: `zernio:${accountId}`,
-          externalAccountId: "urn:li:organization:42",
-          externalHandle: "acme",
-          displayName: "Acme",
-          zernioProfileId: profileId,
-        }),
-      });
-    });
-
-    it("connects the account Zernio kept at once when there was nothing to pick", async () => {
-      zernioRequest.mockResolvedValueOnce({
-        data: [
-          {
-            id: accountId,
-            platform: "linkedin",
-            profileId,
-            status: "connected",
-            platformUserId: "member-1",
-            username: "alice",
-            displayName: "Alice Doe",
-          },
-        ],
-      });
       const { finalizeProjectSocialConnection } = await import(
         "./project-social-connections.service"
       );
@@ -446,7 +476,8 @@ describe("project social connections service", () => {
         callbackProof: proof,
         offerChoice: true,
       });
-      expect(zernioRequest.mock.calls[0][0]).toContain(
+      expect(zernioRequest.mock.calls[0][0]).toBe("/connections/conn_1");
+      expect(zernioRequest.mock.calls[1][0]).toContain(
         `/accounts?profileId=${profileId}`,
       );
       expect(socialConnectionCreateMock).toHaveBeenCalledWith({
@@ -488,6 +519,7 @@ describe("project social connections service", () => {
       ...createIntent("connect"),
       connectionId,
       provider: "tiktok",
+      zernioConnectionId: "conn_1",
       authConfigId: createHash("sha256").update(proof).digest("hex"),
       callbackRedeemedAt: null,
     };
@@ -498,6 +530,13 @@ describe("project social connections service", () => {
       platformUserId: "tiktok-open-id",
       status: "connected",
       username: "pilot",
+    };
+    const connected = {
+      id: "conn_1",
+      platform: "tiktok",
+      profileId,
+      status: "connected",
+      accountIds: [accountId],
     };
     const deleted = { id: "job_1", status: "succeeded" };
     const saved = {
@@ -550,6 +589,10 @@ describe("project social connections service", () => {
       zernioRequest
         .mockResolvedValueOnce({ id: profileId })
         .mockResolvedValueOnce({
+          id: "conn_1",
+          platform: "tiktok",
+          profileId,
+          status: "awaiting_authorization",
           authUrl: "https://business-api.tiktok.com/portal/auth",
         });
       const { initiateProjectSocialConnection } = await import(
@@ -564,6 +607,10 @@ describe("project social connections service", () => {
       expect(result).toEqual({
         connectionId,
         redirectUrl: "https://business-api.tiktok.com/portal/auth",
+      });
+      expect(updateIntent).toHaveBeenCalledWith({
+        where: { connectionId },
+        data: { zernioConnectionId: "conn_1" },
       });
       const [path, { body }] = zernioRequest.mock.calls[1];
       expect(path).toBe("/connections");
@@ -587,7 +634,9 @@ describe("project social connections service", () => {
     });
 
     it("finalizes the active provider identity on the bound profile", async () => {
-      zernioRequest.mockResolvedValue({ data: [account] });
+      zernioRequest
+        .mockResolvedValueOnce(connected)
+        .mockResolvedValueOnce({ data: [account] });
       const { finalizeProjectSocialConnection } = await import(
         "./project-social-connections.service"
       );
@@ -610,6 +659,7 @@ describe("project social connections service", () => {
     it.each([
       { callbackProof: undefined },
       { callbackProof: "wrong" },
+      { zernioConnectionId: "another" },
       { userId: "other-user" },
       { projectId: "other-project" },
     ])(
@@ -638,7 +688,9 @@ describe("project social connections service", () => {
     ])(
       "rejects accounts outside the live single-account binding",
       async (...accounts) => {
-        zernioRequest.mockResolvedValue({ data: accounts });
+        zernioRequest
+          .mockResolvedValueOnce(connected)
+          .mockResolvedValueOnce({ data: accounts });
         const { finalizeProjectSocialConnection } = await import(
           "./project-social-connections.service"
         );
@@ -652,6 +704,32 @@ describe("project social connections service", () => {
         expect(socialConnectionCreateMock).not.toHaveBeenCalled();
       },
     );
+
+    it.each([
+      { profileId: accountId },
+      { id: "other" },
+      { platform: "linkedin" },
+      { status: "failed" },
+      { status: "expired" },
+      { status: "awaiting_selection" },
+      { accountIds: [profileId] },
+      { accountIds: [] },
+    ])("refuses a mismatched or incomplete connection %j", async (changes) => {
+      zernioRequest
+        .mockResolvedValueOnce({ ...connected, ...changes })
+        .mockResolvedValueOnce({ data: [account] });
+      const { finalizeProjectSocialConnection } = await import(
+        "./project-social-connections.service"
+      );
+      await expect(
+        finalizeProjectSocialConnection({
+          ...input,
+          connectionId,
+          callbackProof: proof,
+        }),
+      ).rejects.toThrow();
+      expect(socialConnectionCreateMock).not.toHaveBeenCalled();
+    });
 
     it("disconnects a Zernio grant then removes its dedicated profile", async () => {
       socialConnectionFindFirstMock

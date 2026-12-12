@@ -1183,9 +1183,16 @@ function zernioHistoryPage(pageCursor: string | null): Record<
   toDate: string;
 } {
   if (pageCursor) {
-    const [fromDate, toDate, next, ...rest] = pageCursor.split("~");
-    if (!fromDate || !toDate || !next || rest.length)
+    const [fromDate, toDate] = pageCursor.split("~", 2);
+    if (
+      !fromDate ||
+      !toDate ||
+      !z.iso.date().safeParse(fromDate).success ||
+      !z.iso.date().safeParse(toDate).success
+    )
       throw new Error("Invalid history cursor");
+    const next = pageCursor.slice(fromDate.length + toDate.length + 2);
+    if (!next) throw new Error("Invalid history cursor");
     return { fromDate, toDate, cursor: next };
   }
   const day = (offset: number) =>

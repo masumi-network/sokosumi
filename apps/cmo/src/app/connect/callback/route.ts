@@ -1,3 +1,4 @@
+import { isValidZernioCallback } from "@sokosumi/utils";
 import { type NextRequest, NextResponse } from "next/server";
 
 import {
@@ -23,9 +24,11 @@ export async function GET(request: NextRequest) {
       params.get("connected_account_id") ??
       params.get("connectionId") ??
       ownZernioConnection);
-  const failed =
-    /fail|error|cancel/i.test(params.get("status") ?? "") ||
-    params.has("error");
+  const isZernio = connectionId?.startsWith("zernio:");
+  const failed = isZernio
+    ? !isValidZernioCallback(params)
+    : /fail|error|cancel/i.test(params.get("status") ?? "") ||
+      params.has("error");
   // The Project the connect started from; without it nothing is finished.
   const project = params.get("project");
   const from = params.get("from");
@@ -33,12 +36,11 @@ export async function GET(request: NextRequest) {
     connectionId && !failed
       ? {
           connectionId,
-          sessionUri: params.get("session_uri") ?? params.get("sessionUri"),
-          callbackProof: params.get("proof"),
-          zernioConnectionId:
-            params.get("connection_status") === "awaiting_selection"
-              ? params.get("connectionId")
-              : null,
+          sessionUri: isZernio
+            ? null
+            : (params.get("session_uri") ?? params.get("sessionUri")),
+          callbackProof: isZernio ? params.get("proof") : null,
+          zernioConnectionId: isZernio ? params.get("connectionId") : null,
         }
       : null;
   const result: ChannelFinalized =

@@ -75,54 +75,94 @@ describe("connectZernioLinkedInAccount", () => {
     expect(zernioRequest).toHaveBeenCalledWith("/connections/conn_1");
   });
 
-  it("connects the picked Page as an organization account", async () => {
-    zernioRequest
-      .mockResolvedValueOnce(connection([member, option(acme)]))
-      .mockResolvedValueOnce(connected)
-      .mockResolvedValueOnce({
-        id: ACCOUNT,
-        username: "acme",
-        displayName: "Acme",
-        profilePicture: "https://media.licdn.com/logo.png",
+  it.each(["12345", "urn:li:organization:12345"])(
+    "normalizes organization %s while completing with the original option id",
+    async (id) => {
+      zernioRequest
+        .mockResolvedValueOnce(connection([member, { ...option(acme), id }]))
+        .mockResolvedValueOnce(connected)
+        .mockResolvedValueOnce({
+          id: ACCOUNT,
+          platform: "linkedin",
+          profileId: PROFILE,
+          status: "connected",
+          platformUserId: "12345",
+          username: "acme",
+          displayName: "Acme",
+          profilePicture: "https://media.licdn.com/logo.png",
+        });
+      await expect(
+        connectZernioLinkedInAccount({
+          ...signIn,
+          pick: {
+            choiceId: choiceOf("urn:li:organization:12345"),
+            offerChoice: true,
+          },
+        }),
+      ).resolves.toEqual({
+        connectedAccountId: "zernio:abcdef0123456789abcdef01",
+        identity: {
+          id: "urn:li:organization:12345",
+          handle: "acme",
+          displayName: "Acme",
+          avatarUrl: "https://media.licdn.com/logo.png",
+          subscriptionType: null,
+        },
       });
-    await expect(
-      connectZernioLinkedInAccount({
-        ...signIn,
-        pick: { choiceId: choiceOf(acme.urn), offerChoice: true },
-      }),
-    ).resolves.toEqual({
-      connectedAccountId: "zernio:abcdef0123456789abcdef01",
-      identity: {
-        id: "urn:li:organization:42",
-        handle: "acme",
-        displayName: "Acme",
-        avatarUrl: "https://media.licdn.com/logo.png",
-        subscriptionType: null,
-      },
-    });
-    expect(zernioRequest).toHaveBeenCalledWith("/connections/conn_1/complete", {
-      method: "POST",
-      body: { optionIds: ["42"] },
-    });
-    expect(zernioRequest).toHaveBeenLastCalledWith(`/accounts/${ACCOUNT}`);
-  });
+      expect(zernioRequest).toHaveBeenCalledWith(
+        "/connections/conn_1/complete",
+        {
+          method: "POST",
+          body: { optionIds: [id] },
+        },
+      );
+      expect(zernioRequest).toHaveBeenLastCalledWith(`/accounts/${ACCOUNT}`);
+    },
+  );
 
-  it("connects the profile at once when the person administers no Page", async () => {
+  it.each([
+    ["alice", "alice"],
+    [null, "Alice Doe"],
+  ])("connects the only member with username %s", async (username, handle) => {
     zernioRequest
       .mockResolvedValueOnce(connection([member]))
       .mockResolvedValueOnce(connected)
-      .mockResolvedValueOnce({ id: ACCOUNT });
+      .mockResolvedValueOnce({
+        id: ACCOUNT,
+        platform: "linkedin",
+        profileId: PROFILE,
+        status: "connected",
+        platformUserId: member.id,
+        username,
+        displayName: member.name,
+      });
     const { identity } = await connectZernioLinkedInAccount({
       ...signIn,
       pick: { offerChoice: true },
     });
     expect(identity).toMatchObject({
       id: "member-1",
+      handle,
       displayName: "Alice Doe",
     });
     expect(zernioRequest.mock.calls[1][1].body).toEqual({
       optionIds: ["member-1"],
     });
+  });
+
+  it.each([
+    { id: "other" },
+    { profileId: ACCOUNT },
+    { accountIds: [ACCOUNT, PROFILE] },
+    { status: "failed" },
+  ])("rejects a mismatched completion %j", async (changes) => {
+    zernioRequest
+      .mockResolvedValueOnce(connection([member]))
+      .mockResolvedValueOnce({ ...connected, ...changes });
+    await expect(
+      connectZernioLinkedInAccount({ ...signIn, pick: { offerChoice: true } }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(zernioRequest).toHaveBeenCalledTimes(2);
   });
 
   it("refuses a pick the sign-in does not reach, and a sign-in of another profile", async () => {
