@@ -109,7 +109,7 @@ export function TodayPage({
   const upcomingCount = upcomingEntryIds(overview).size;
   const upcomingNote = upcomingHorizonNote(overview);
   const horizonDays = rollingHorizonDays(overview);
-  const month = monthStatus(overview);
+  const month = monthStatus(overview, now);
   const monthLine = withMonthGap(month, monthGap(overview, now), count === 0);
   const media = mediaEntryIds(overview);
   const livePlanning = month?.stage === "planning";

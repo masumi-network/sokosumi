@@ -50,10 +50,14 @@ export function monthGivenUp(production: Production): boolean {
 }
 
 /** Why a stopped month stopped and what happens next, in one sentence. */
-function stoppedReason(production: Production, timeZone: string): string {
+function stoppedReason(
+  production: Production,
+  timeZone: string,
+  now: Date = new Date(),
+): string {
   if (monthGivenUp(production))
     return "He couldn't finish this month's posts. Our team has been told, and he won't try again on his own.";
-  const when = retryWhen(production.retryAt, timeZone);
+  const when = retryWhen(production.retryAt, timeZone, now);
   return production.writerFailed
     ? `Something on our side stopped him. We're fixing it, and he tries again ${when}.`
     : `His last try made nothing new, so he tries the rest again ${when}.`;
@@ -144,11 +148,14 @@ function monthUnderWay(overview: CmoOverview): boolean {
  * Where the month stands while it is not made yet, live or stopped. Null once
  * it is made, or while Cuso is paused or out of credits.
  */
-export function monthStatus(overview: CmoOverview): MonthStatus | null {
-  return liveMonthGeneration(overview) ?? pausedMonth(overview);
+export function monthStatus(
+  overview: CmoOverview,
+  now: Date = new Date(),
+): MonthStatus | null {
+  return liveMonthGeneration(overview) ?? pausedMonth(overview, now);
 }
 
-function pausedMonth(overview: CmoOverview): PausedMonth | null {
+function pausedMonth(overview: CmoOverview, now: Date): PausedMonth | null {
   const { production } = overview;
   if (production.state !== "stuck" && production.state !== "blocked") {
     return null;
@@ -174,8 +181,8 @@ function pausedMonth(overview: CmoOverview): PausedMonth | null {
     title: givenUp ? "Month stopped" : "Month delayed",
     countLabel: givenUp
       ? "our team has been told"
-      : `tries again ${retryWhen(production.retryAt, overview.timeZone)}`,
-    detail: stoppedReason(production, overview.timeZone),
+      : `tries again ${retryWhen(production.retryAt, overview.timeZone, now)}`,
+    detail: stoppedReason(production, overview.timeZone, now),
     percent,
   };
 }

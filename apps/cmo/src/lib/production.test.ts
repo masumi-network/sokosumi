@@ -381,6 +381,19 @@ describe("monthStatus", () => {
     });
   });
 
+  it("says when the month runs again against the caller's clock", () => {
+    const retryAt = "2026-11-11T14:00:00Z";
+    const stuck = at({ state: "stuck", writerFailed: true, retryAt });
+    expect(monthStatus(stuck, new Date("2026-11-11T08:00:00Z"))).toMatchObject({
+      countLabel: "tries again at 14:00",
+      detail: expect.stringMatching(/tries again at 14:00\.$/),
+    });
+    expect(monthStatus(stuck, new Date("2026-11-10T20:00:00Z"))).toMatchObject({
+      countLabel: "tries again tomorrow at 14:00",
+      detail: expect.stringMatching(/tries again tomorrow at 14:00\.$/),
+    });
+  });
+
   it("says a run that made nothing new is tried again", () => {
     expect(monthStatus(at({ state: "stuck", retryAt: soon }))).toMatchObject({
       stage: "paused",
