@@ -12587,13 +12587,9 @@ export type FinalizeProjectSocialConnectionRequest = {
     callbackProof?: string;
     connectionId: string;
     /**
-     * Returned with a LinkedIn sign-in that waits for its account: names the Pages it reaches.
+     * Zernio connection ID returned by the provider. When omitted, Core uses the ID saved at sign-in.
      */
-    pendingDataToken?: string;
-    /**
-     * Returned with a LinkedIn sign-in that waits for its account: lets Core finish it.
-     */
-    connectToken?: string;
+    zernioConnectionId?: string;
     /**
      * The `id` of the account the person picked among the sign-in's accounts (`SocialAccountChoices`).
      */

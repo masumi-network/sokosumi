@@ -18,12 +18,13 @@ const page = {
   externalAccountId: "urn:li:organization:42",
   externalHandle: "acme",
 };
-const platform = {
+const row = {
+  postId: "zpost",
+  externalPostId: "external",
   platform: "linkedin",
   accountId: "alpha",
-  status: "published",
   syncStatus: "synced",
-  analytics: { impressions: 120, views: 0, likes: 4, comments: 1, shares: 2 },
+  metrics: { impressions: 120, views: 0, likes: 4, comments: 1, shares: 2 },
 };
 const expectedMetrics = {
   views: null,
@@ -41,18 +42,17 @@ describe("Zernio LinkedIn statistics", () => {
 
   it("reads a Page post's impressions, not views, for its exact account", async () => {
     vi.mocked(zernioRequest).mockResolvedValueOnce({
-      platformAnalytics: [
-        { ...platform, accountId: "other", analytics: { impressions: 999 } },
-        platform,
+      data: [
+        { ...row, accountId: "other", metrics: { impressions: 999 } },
+        row,
       ],
     });
     await expect(
       fetchSocialPostStatistics({ ...page, externalId: "zpost" }),
     ).resolves.toEqual(expectedMetrics);
-    expect(zernioRequest).toHaveBeenCalledWith(
-      "/analytics?platform=linkedin&accountId=alpha&postId=zpost",
-      { signal: undefined },
-    );
+    expect(zernioRequest).toHaveBeenCalledWith("/metrics/posts?postId=zpost", {
+      signal: undefined,
+    });
   });
 
   it("still has no numbers for a profile connected through Composio", async () => {
@@ -70,20 +70,21 @@ describe("Zernio LinkedIn statistics", () => {
   it("reads the Page's followers and its post history", async () => {
     vi.mocked(zernioRequest)
       .mockResolvedValueOnce({
-        accounts: [
-          { _id: "alpha", platform: "linkedin", currentFollowers: 830 },
+        data: [
+          {
+            accountId: "alpha",
+            platform: "linkedin",
+            metrics: { followers: 830 },
+          },
         ],
       })
       .mockResolvedValueOnce({
-        pagination: { page: 1, total: 1, limit: 50 },
-        posts: [
+        pagination: { nextCursor: null, hasMore: false },
+        data: [
           {
-            _id: "external",
-            latePostId: "zpost",
-            content: "We shipped",
+            ...row,
             publishedAt: "2026-11-18T11:00:00Z",
-            mediaType: "image",
-            platforms: [platform],
+            post: { content: "We shipped", mediaType: "image", mediaItems: [] },
           },
         ],
       });
@@ -105,8 +106,14 @@ describe("Zernio LinkedIn statistics", () => {
       { externalId: "zpost", text: "We shipped", metrics: expectedMetrics },
     ]);
     expect(result.nextCursor).toBeNull();
+    expect(zernioRequest).toHaveBeenCalledWith(
+      "/metrics/accounts?accountId=alpha&metrics=followers",
+      { signal: undefined },
+    );
     expect(zernioRequest).toHaveBeenLastCalledWith(
-      "/analytics?platform=linkedin&accountId=alpha&page=1&limit=50",
+      expect.stringMatching(
+        /^\/metrics\/posts\?accountId=alpha&fromDate=\d{4}-\d{2}-\d{2}&toDate=\d{4}-\d{2}-\d{2}&include=post&limit=50$/,
+      ),
       { signal: undefined },
     );
   });
