@@ -12,9 +12,17 @@ function pad2(value: number): string {
   return String(value).padStart(2, "0");
 }
 
+/**
+ * Formatters per zone: building an `Intl.DateTimeFormat` costs about ten
+ * times a format, and the Calendar places hundreds of entries per read.
+ */
 const localFormatters = new Map<
   string,
-  { date: Intl.DateTimeFormat; time: Intl.DateTimeFormat }
+  {
+    date: Intl.DateTimeFormat;
+    time: Intl.DateTimeFormat;
+    offset: Intl.DateTimeFormat;
+  }
 >();
 
 function localFormattersFor(timeZone: string) {
@@ -32,6 +40,16 @@ function localFormattersFor(timeZone: string) {
       hourCycle: "h23",
       hour: "2-digit",
       minute: "2-digit",
+    }),
+    offset: new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
     }),
   };
   if (localFormatters.size >= 128) localFormatters.clear();
@@ -61,29 +79,8 @@ export function getLocalTimeParts(
   };
 }
 
-/**
- * One formatter per zone: building an `Intl.DateTimeFormat` costs about
- * 100 times a format, and the Calendar places hundreds of entries per read.
- */
-const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
-
 function getTimezoneOffsetMs(date: Date, timeZone: string): number {
-  let formatter = offsetFormatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      hourCycle: "h23",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
-    offsetFormatters.set(timeZone, formatter);
-  }
-
-  const parts = formatter.formatToParts(date);
+  const parts = localFormattersFor(timeZone).offset.formatToParts(date);
   const values: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {};
   for (const part of parts) {
     if (part.type !== "literal") {

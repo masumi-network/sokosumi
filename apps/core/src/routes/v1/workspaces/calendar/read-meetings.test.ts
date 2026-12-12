@@ -38,7 +38,9 @@ import { expectCoreLog } from "@/test/core-log";
 import {
   assertCanViewAs,
   clearMeetingsCache,
+  EVENT_CACHE_SIZE,
   meetingAsSeen,
+  meetingsCacheSize,
   nativeEventAsSeen,
   readMeetings,
   searchOwnMeetings,
@@ -432,6 +434,35 @@ describe("readMeetings", () => {
         title: "Board call (moved)",
       });
       expect(fetchEvents).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops expired ranges and keeps at most the bound", async () => {
+    vi.useFakeTimers();
+    try {
+      const range = (day: number) => {
+        const base = ctx(OWNER.id);
+        const from = new Date(Date.UTC(2026, 0, 1) + day * 86_400_000);
+        return {
+          ...base,
+          query: {
+            ...base.query,
+            from,
+            to: new Date(from.getTime() + 86_400_000),
+          },
+        };
+      };
+      await readMeetings(range(0));
+      vi.advanceTimersByTime(5 * 60 * 1000 + 1);
+      await readMeetings(range(1));
+      expect(meetingsCacheSize()).toBe(1);
+
+      for (let day = 2; day < EVENT_CACHE_SIZE + 10; day++) {
+        await readMeetings(range(day));
+      }
+      expect(meetingsCacheSize()).toBe(EVENT_CACHE_SIZE);
     } finally {
       vi.useRealTimers();
     }

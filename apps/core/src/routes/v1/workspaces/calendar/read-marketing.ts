@@ -48,38 +48,42 @@ interface MarketingStrategyCandidateRow {
  * its other layers. `null` is a plan that failed validation.
  */
 const planCache = new Map<string, MarketingStrategyPlan | null>();
-const PLAN_CACHE_SIZE = 200;
+export const PLAN_CACHE_SIZE = 200;
 
 /** The plans of these strategies, parsed: from the cache, else read once. */
-async function readPlans(
+export async function readPlans(
   rows: Pick<MarketingStrategyCandidateRow, "id" | "updatedAt">[],
 ): Promise<Map<string, MarketingStrategyPlan | null>> {
   const key = (row: { id: string; updatedAt: Date }) =>
     `${row.id}:${row.updatedAt.getTime()}`;
-  const missing = rows.filter((row) => !planCache.has(key(row)));
-  if (missing.length > 0) {
-    const read = await prisma.$queryRaw<
-      { id: string; updatedAt: Date; plan: unknown }[]
-    >`
-      SELECT id, "updatedAt", plan
-      FROM ${sharedTable("marketing_strategy")}
-      WHERE id = ANY(${missing.map((row) => row.id)}::uuid[])
-    `;
-    for (const row of read) {
-      // Oldest first out; a Map keeps insertion order.
-      if (planCache.size >= PLAN_CACHE_SIZE) {
-        planCache.delete(planCache.keys().next().value as string);
-      }
-      planCache.set(key(row), parseMarketingPlan(row.plan));
-    }
+  // The answer is built here, not from the cache: caching a fetched plan may
+  // evict one this request already found there.
+  const plans = new Map<string, MarketingStrategyPlan | null>();
+  const missing: string[] = [];
+  for (const row of rows) {
+    const cached = planCache.get(key(row));
+    if (cached === undefined) missing.push(row.id);
+    else plans.set(row.id, cached);
   }
-  // A plan written between the two reads is read again next time.
-  return new Map(
-    rows.flatMap((row) => {
-      const cached = planCache.get(key(row));
-      return cached === undefined ? [] : [[row.id, cached]];
-    }),
-  );
+  if (missing.length === 0) return plans;
+  const read = await prisma.$queryRaw<
+    { id: string; updatedAt: Date; plan: unknown }[]
+  >`
+    SELECT id, "updatedAt", plan
+    FROM ${sharedTable("marketing_strategy")}
+    WHERE id = ANY(${missing}::uuid[])
+  `;
+  for (const row of read) {
+    // A plan written since the first read is newer; it is cached by its own version.
+    const plan = parseMarketingPlan(row.plan);
+    plans.set(row.id, plan);
+    // Oldest first out; a Map keeps insertion order.
+    if (planCache.size >= PLAN_CACHE_SIZE) {
+      planCache.delete(planCache.keys().next().value as string);
+    }
+    planCache.set(key(row), plan);
+  }
+  return plans;
 }
 
 /** Forget every parsed plan (tests). */

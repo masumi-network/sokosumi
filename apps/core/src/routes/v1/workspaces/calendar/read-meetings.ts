@@ -62,6 +62,26 @@ interface CacheEntry {
 }
 
 const eventCache = new Map<string, CacheEntry>();
+/** Ranges kept per instance: about a month of navigation across ten calendars. */
+export const EVENT_CACHE_SIZE = 500;
+
+/** Keeps `entry`, dropping expired ones, then the oldest past the bound. */
+function rememberEvents(key: string, entry: CacheEntry) {
+  const now = Date.now();
+  for (const [cachedKey, cached] of eventCache) {
+    if (cached.expiresAt <= now) eventCache.delete(cachedKey);
+  }
+  eventCache.delete(key);
+  while (eventCache.size >= EVENT_CACHE_SIZE) {
+    eventCache.delete(eventCache.keys().next().value as string);
+  }
+  eventCache.set(key, entry);
+}
+
+/** How many ranges this instance holds (tests). */
+export function meetingsCacheSize() {
+  return eventCache.size;
+}
 
 /**
  * A read in an entry's last two minutes refreshes it in the background, so a
@@ -224,7 +244,7 @@ function cachedEvents(
             ? shared
             : await fetchIntoRedis(integration, from, to, redisKey);
         if (eventCache.get(key) === entry) {
-          eventCache.set(key, {
+          rememberEvents(key, {
             expiresAt: fresh.expiresAt,
             events: Promise.resolve(fresh.events),
           });
@@ -262,7 +282,7 @@ function cachedEvents(
       warnCalendarUnread(row.id, error);
       return [] as SokoBotCalendarEvent[];
     });
-  eventCache.set(key, entry);
+  rememberEvents(key, entry);
   return entry.events;
 }
 
