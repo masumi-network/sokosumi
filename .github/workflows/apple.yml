@@ -206,7 +206,7 @@ jobs:
 
       - name: Preserve failed test results
         if: failure()
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: Sokosumi-xcresult
           path: ${{ runner.temp }}/Sokosumi.xcresult
@@ -582,7 +582,7 @@ jobs:
           xcrun stapler validate "$RUNNER_TEMP/Sokosumi.dmg"
 
       - name: Upload the disk image as a run artifact
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: Sokosumi-dmg
           path: ${{ runner.temp }}/Sokosumi.dmg
@@ -667,7 +667,7 @@ jobs:
 
       - name: Upload the appcast as a run artifact
         if: env.SIGNS_APPCAST == 'true'
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: Sokosumi-appcast
           path: ${{ runner.temp }}/appcast/appcast.xml
