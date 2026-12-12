@@ -12,7 +12,7 @@ import {
   Plug,
   Settings,
 } from "lucide-react";
-import { needsYou } from "../../lib/today";
+import { todayAttention } from "../../lib/today";
 import type { View } from "../../lib/views";
 import { AccountMenu } from "../account-menu";
 import type { StartTopUp } from "../top-up";
@@ -82,7 +82,7 @@ export function Sidebar({
   onConnectAgent,
   topUp = null,
 }: SidebarProps) {
-  const needs = needsYou(overview).length;
+  const needs = todayAttention(overview).count;
   const link = ([id, label]: Page) => (
     <ViewLink
       key={id}

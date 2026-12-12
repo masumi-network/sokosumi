@@ -35,7 +35,7 @@ import {
   monthEntries,
   monthProgress,
   type NeedsYou,
-  needsYou,
+  todayAttention,
   todayLine,
   weekOf,
 } from "../../lib/today";
@@ -44,11 +44,7 @@ import { ChannelIcon } from "../channel-icon";
 import { LocalStamp } from "../local-day";
 import { MonthStatusLine } from "../month-progress-status";
 import { DailyAutopilotCard } from "./daily-autopilot-card";
-import {
-  FirstCommentAlert,
-  missingComment,
-  type RetryComment,
-} from "./first-comment-alert";
+import { FirstCommentAlert, type RetryComment } from "./first-comment-alert";
 import { PublishingStatus } from "./publishing-status";
 import { viewIntent } from "./view-chunks";
 
@@ -102,11 +98,10 @@ export function TodayPage({
 }: TodayPageProps) {
   const [sheetId, setSheetId] = useState<string | null>(null);
   usePreloadWhenIdle(entrySheet.preload);
-  const needs = needsYou(overview);
+  const { needs, missing, count } = todayAttention(overview);
   const [retried, setRetried] = useState<string | null>(null);
   const calendar =
     (overview.approvedStrategy ?? overview.strategy)?.calendar ?? [];
-  const missing = calendar.filter(missingComment);
   const sent = calendar.find(
     (entry) => entry.id === retried && entry.firstCommentStatus === "sent",
   );
@@ -137,9 +132,7 @@ export function TodayPage({
           {greeting(overview.timeZone, now)}
           {firstName ? `, ${firstName}` : ""}.
         </h1>
-        <p className="today-says">
-          {todayLine(overview, needs.length + missing.length)}
-        </p>
+        <p className="today-says">{todayLine(overview, count)}</p>
       </header>
       {sent ? <FirstCommentAlert entry={sent} overview={overview} /> : null}
       {missing.map((entry) => (

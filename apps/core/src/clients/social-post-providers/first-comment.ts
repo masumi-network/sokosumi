@@ -5,6 +5,7 @@ import {
   socialPostTextLength,
 } from "@sokosumi/utils";
 
+import { z } from "zod";
 import {
   ComposioApiError,
   deleteComposioToolSession,
@@ -23,6 +24,14 @@ import {
 } from "@/clients/zernio.client";
 import { linkedInAuthorUrn } from "@/helpers/linkedin-person";
 import { isEvalSocialAccount } from "@/lib/evals/eval-social-account";
+
+// Zernio v2 createComment replaces v1 /inbox/comments/{postId}. A reply has its own endpoint.
+const createdComment = z.object({
+  id: z.string().trim().min(1),
+  platformCommentId: z.string().trim().min(1),
+  platform: z.string(),
+  isReply: z.literal(false),
+});
 
 const FIRST_COMMENT_TOOLS = {
   x: {
@@ -145,11 +154,8 @@ export async function publishSocialPostFirstComment(
         idempotencyKey: `first-comment:${accountId}:${input.externalId}`,
         body: { accountId, postId: input.externalId, text },
       });
-      return receipt &&
-        typeof receipt === "object" &&
-        "id" in receipt &&
-        typeof receipt.id === "string" &&
-        receipt.id.trim()
+      const result = createdComment.safeParse(receipt);
+      return result.success && result.data.platform === input.provider
         ? "sent"
         : "unknown";
     } catch (error) {

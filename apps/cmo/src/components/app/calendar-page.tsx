@@ -34,16 +34,12 @@ import {
 } from "../../lib/parked";
 import { liveMonthGeneration, planningLine } from "../../lib/production";
 import { monthAdCount } from "../../lib/strategy";
-import { dayIn, monthMade, waitingLine } from "../../lib/today";
+import { dayIn, missingComment, monthMade, waitingLine } from "../../lib/today";
 import { ChannelIcon } from "../channel-icon";
 import { EntrySheet } from "../entry-sheet";
 import { StatusDisc } from "../status";
 import { type DraftActions, DraftPost } from "./draft-post";
-import {
-  FirstCommentAlert,
-  missingComment,
-  type RetryComment,
-} from "./first-comment-alert";
+import { FirstCommentAlert, type RetryComment } from "./first-comment-alert";
 import { PublishingStatus } from "./publishing-status";
 import { XPostThumb } from "./x-post-thumb";
 

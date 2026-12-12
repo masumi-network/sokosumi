@@ -5540,7 +5540,8 @@ button.cal-card.cal-placeholder:hover {
 /* Cuso's pill points here: the box blinks to the card's ground twice, at
    any window height. */
 @media (prefers-reduced-motion: no-preference) {
-  .needs[data-flash] {
+  .needs[data-flash],
+  .today .comment-alert[data-flash] {
     animation: needs-flash 1.1s cubic-bezier(0.4, 0, 0.2, 1) 250ms;
   }
 }

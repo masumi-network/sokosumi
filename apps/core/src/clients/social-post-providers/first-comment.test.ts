@@ -1,5 +1,5 @@
 import type { SocialPostProvider } from "@sokosumi/utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { createSessionMock, executeToolMock, deleteSessionMock } = vi.hoisted(
   () => ({
@@ -20,7 +20,11 @@ vi.mock("@/clients/social-post-providers/tools", async (original) => ({
   executeComposioTool: executeToolMock,
 }));
 
-import * as zernio from "@/clients/zernio.client";
+vi.mock("@/config/env", () => ({
+  getEnv: () => ({ ZERNIO_API_KEY: "test-key" }),
+}));
+afterEach(() => vi.unstubAllGlobals());
+
 import {
   publishSocialPostFirstComment,
   socialPostFirstCommentTool,
@@ -78,29 +82,62 @@ describe("publishSocialPostFirstComment", () => {
       publishSocialPostFirstComment({ ...base, provider: "tiktok" }),
     ).resolves.toBe("manual");
   });
-  it("uses a stable key for a separate Zernio comment and checks its own receipt", async () => {
-    const send = vi
-      .spyOn(zernio, "zernioRequest")
-      .mockResolvedValueOnce({ id: "comment-1" })
-      .mockResolvedValueOnce({});
+  describe("Zernio v2 createComment", () => {
     const input = {
       ...base,
       provider: "linkedin" as const,
       connectedAccountId: "zernio:acct",
+      externalId: "zernio-post",
     };
-    await expect(publishSocialPostFirstComment(input)).resolves.toBe("sent");
-    await expect(publishSocialPostFirstComment(input)).resolves.toBe("unknown");
-    expect(send.mock.calls[0]).toEqual(send.mock.calls[1]);
-    expect(send).toHaveBeenCalledWith(
-      "/comments",
-      expect.objectContaining({
-        method: "POST",
-        idempotencyKey: "first-comment:acct:1907",
-        body: { accountId: "acct", postId: "1907", text: "#launch" },
-      }),
-    );
-    expect(createSessionMock).not.toHaveBeenCalled();
-    send.mockRestore();
+    const receipt = {
+      id: "acct:post:comment",
+      platformCommentId: "urn:li:comment:(activity:123,456)",
+      platform: "linkedin",
+      isReply: false,
+    };
+    it("posts a top-level comment with the Zernio post id and reuses the key on retry", async () => {
+      const request = vi
+        .fn<typeof fetch>()
+        .mockImplementation(async () =>
+          Response.json(receipt, { status: 201 }),
+        );
+      vi.stubGlobal("fetch", request);
+      await expect(publishSocialPostFirstComment(input)).resolves.toBe("sent");
+      await expect(publishSocialPostFirstComment(input)).resolves.toBe("sent");
+      expect(request).toHaveBeenCalledTimes(2);
+      for (const [url, options] of request.mock.calls) {
+        expect(url).toBe("https://api.zernio.com/v2/comments");
+        expect(options).toMatchObject({
+          method: "POST",
+          headers: {
+            "Idempotency-Key": "first-comment:acct:zernio-post",
+            "Content-Type": "application/json",
+          },
+        });
+        expect(JSON.parse(String(options?.body))).toEqual({
+          accountId: "acct",
+          postId: "zernio-post",
+          text: "#launch",
+        });
+      }
+      expect(createSessionMock).not.toHaveBeenCalled();
+    });
+    it.each([
+      { id: "job" },
+      { data: { commentId: "legacy" } },
+      { ...receipt, id: " " },
+      { ...receipt, platformCommentId: "" },
+      { ...receipt, isReply: true },
+      { ...receipt, platform: "facebook" },
+    ])("does not confirm a partial or unrelated receipt %j", async (body) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(Response.json(body, { status: 201 })),
+      );
+      await expect(publishSocialPostFirstComment(input)).resolves.toBe(
+        "unknown",
+      );
+    });
   });
   beforeEach(() => {
     vi.resetAllMocks();

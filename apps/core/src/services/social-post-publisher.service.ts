@@ -1233,7 +1233,8 @@ export async function retryCmoFirstComment(input: {
   revision: number;
 }) {
   const found = await findCusoOverviewForMember(input);
-  if (!found || !isOrganizationOwnerOrAdmin(found.memberRole))
+  if (!found) throw notFound("Cuso is not hired yet");
+  if (!isOrganizationOwnerOrAdmin(found.memberRole))
     throw forbidden("Only an owner or admin can retry a public comment.");
   if (!(await isCmoSubscribed({ projectId: input.projectId })))
     throw conflict(CMO_PAUSED);

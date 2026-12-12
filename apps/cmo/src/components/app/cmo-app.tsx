@@ -41,7 +41,7 @@ import {
 import { withPageTurn } from "../../lib/scoped-transition";
 import { strategyApproved } from "../../lib/strategy";
 import { buildThread, type ThreadItem } from "../../lib/thread";
-import { monthMade, needsYou } from "../../lib/today";
+import { monthMade, todayAttention } from "../../lib/today";
 import type { TrendActions } from "../../lib/trends";
 import { cusoPath, type View, viewFromPath } from "../../lib/views";
 import { type AdActions, MetaAdControl, SearchAdControl } from "../ads";
@@ -1214,7 +1214,7 @@ export function CmoApp({
         <TabBar
           view={view}
           onSelect={go}
-          needs={needsYou(overview).length}
+          needs={todayAttention(overview).count}
           manyCusos={manyCusos}
           signOut={actions.signOut}
         />

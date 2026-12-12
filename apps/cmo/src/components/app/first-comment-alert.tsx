@@ -1,6 +1,7 @@
 import type { CmoOverview } from "@sokosumi/core-client";
 import { useState } from "react";
 import { channelLabel } from "../../lib/calendar";
+import { missingComment } from "../../lib/today";
 import { StatusDisc } from "../status";
 
 type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
@@ -8,15 +9,6 @@ export type RetryComment = (
   id: string,
   revision: number,
 ) => Promise<string | null>;
-
-export function missingComment(entry: Entry) {
-  return (
-    entry.status === "published" &&
-    entry.firstComment &&
-    entry.firstCommentStatus &&
-    entry.firstCommentStatus !== "sent"
-  );
-}
 
 export function FirstCommentAlert({
   entry,
