@@ -204,7 +204,8 @@ describe("GTM-model channel weighting (opt-in)", () => {
           version.id === "cmo-v32" ||
           version.id === "cmo-v33" ||
           version.id === "cmo-v34" ||
-          version.id === "cmo-v35"
+          version.id === "cmo-v35" ||
+          version.id === "cmo-v36"
           ? true
           : undefined,
       );

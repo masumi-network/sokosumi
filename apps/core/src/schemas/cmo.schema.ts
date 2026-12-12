@@ -156,11 +156,28 @@ export const cmoMeasurementSchema = z
   })
   .openapi("CmoMeasurement");
 
+const trackedLinkSchema = z.object({
+  url: z.string(),
+  utmContent: z.string(),
+  placement: z.string(),
+});
+const outcomeSchema = z.object({
+  sessions: z.number().nonnegative().optional(),
+  keyEvents: z.number().nonnegative().optional(),
+  signups: z.number().int().nonnegative().optional(),
+  leads: z.number().int().nonnegative().optional(),
+  qualifiedLeads: z.number().int().nonnegative().optional(),
+  orders: z.number().int().nonnegative().optional(),
+  revenue: z.number().nonnegative().optional(),
+  currency: z.string().optional(),
+});
+
 /** A plan, named once: the overview carries the newest and the approved one. */
 export const cmoPlanSchema = marketingStrategyPlanSchema
   .extend({
     calendar: z.array(
       cmoCalendarEntrySchema.extend({
+        trackedLinks: z.array(trackedLinkSchema).optional(),
         firstComment: z
           .string()
           .optional()
@@ -1431,8 +1448,8 @@ export const cmoResultsNetworkSchema = z
     provider: z.string(),
     publishedPosts: z.number().int().min(0),
     measuredPosts: z.number().int().min(0),
-    views: z.number().int().min(0),
-    reactions: z.number().int().min(0),
+    views: z.number().int().min(0).nullable(),
+    reactions: z.number().int().min(0).nullable(),
     clicks: z.union([z.number().int().min(0), z.null()]),
   })
   .openapi("CmoResultsNetwork");
@@ -1443,9 +1460,15 @@ export const cmoResultsTopPostSchema = z
     provider: z.string(),
     title: z.string(),
     publishedAt: dateTimeSchema,
-    views: z.number().int().min(0),
-    reactions: z.number().int().min(0),
+    views: z.number().int().min(0).nullable(),
+    reactions: z.number().int().min(0).nullable(),
     clicks: z.union([z.number().int().min(0), z.null()]),
+  })
+  .extend({
+    trackedLinks: z
+      .array(trackedLinkSchema.extend(outcomeSchema.shape))
+      .optional(),
+    ...outcomeSchema.shape,
   })
   .openapi("CmoResultsTopPost");
 
@@ -1455,11 +1478,12 @@ export const cmoResultsSchema = z
     social: z.object({
       publishedPosts: z.number().int().min(0),
       measuredPosts: z.number().int().min(0),
-      totalViews: z.number().int().min(0),
-      totalReactions: z.number().int().min(0),
+      totalViews: z.number().int().min(0).nullable(),
+      totalReactions: z.number().int().min(0).nullable(),
       totalClicks: z.union([z.number().int().min(0), z.null()]),
       byNetwork: z.array(cmoResultsNetworkSchema),
       topPosts: z.array(cmoResultsTopPostSchema),
+      posts: z.array(cmoResultsTopPostSchema).optional(),
     }),
     search: z.union([
       z.object({

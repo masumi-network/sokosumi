@@ -187,6 +187,12 @@ export function ResultsPage({
         openView={openView}
       />
       <ResultsRoiCard
+        trackingConnected={overview.measurement.some(
+          (source) =>
+            source.status === "connected" &&
+            (source.provider === "google_analytics" ||
+              source.provider === "shopify"),
+        )}
         projectId={overview.projectId}
         loadResults={loadResults}
         fallback={

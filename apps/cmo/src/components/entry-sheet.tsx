@@ -21,7 +21,12 @@ import { type ReactNode, useMemo, useState, useTransition } from "react";
 import { useEventListener } from "../hooks/effects/use-event-listener";
 import { useLoaded } from "../hooks/effects/use-loaded";
 import { AGENT_NAME } from "../lib/agent";
-import { channelLabel, formatDay, isSocialProvider } from "../lib/calendar";
+import {
+  channelLabel,
+  formatDay,
+  isSocialProvider,
+  placementLabel,
+} from "../lib/calendar";
 import { formatHasImage, formatHasVideo, formatName } from "../lib/channels";
 import { BusinessMark, businessDisplayName, handleOf } from "./business-mark";
 import { ChannelIcon } from "./channel-icon";
@@ -778,6 +783,15 @@ function PostPreview({
           <div className="post-text txt">{entry.firstComment}</div>
         </section>
       ) : null}
+      {entry.trackedLinks?.map((link, index) => (
+        <div key={link.utmContent} className="post-foot">
+          <span className="note">
+            {placementLabel(link.placement, channel)} · Link {index + 1}
+          </span>
+          <span className="sp" />
+          <CopyButton text={link.url} label="Copy tracked link" />
+        </div>
+      ))}
       {onRegenerateVisual && supportsRegenNote && regenNoteOpen && !editing ? (
         <form
           className="sheet-change"

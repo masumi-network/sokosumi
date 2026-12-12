@@ -12473,6 +12473,7 @@ export type SocialPostMetrics = {
     comments: number | null;
     shares: number | null;
     saves: number | null;
+    clicks?: number | null;
 };
 
 export type SocialPerformanceHeadline = {
@@ -17616,6 +17617,11 @@ export type CmoPlan = {
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         mediaRegenVersion?: number;
         mediaRegenNote?: string;
+        trackedLinks?: Array<{
+            url: string;
+            utmContent: string;
+            placement: string;
+        }>;
         /**
          * The first comment saved with the social post, including any offer or source link.
          */
@@ -19815,11 +19821,12 @@ export type CmoResults = {
     social: {
         publishedPosts: number;
         measuredPosts: number;
-        totalViews: number;
-        totalReactions: number;
+        totalViews: number | null;
+        totalReactions: number | null;
         totalClicks: number | null;
         byNetwork: Array<CmoResultsNetwork>;
         topPosts: Array<CmoResultsTopPost>;
+        posts?: Array<CmoResultsTopPost>;
     };
     search: {
         from: string;
@@ -19836,8 +19843,8 @@ export type CmoResultsNetwork = {
     provider: string;
     publishedPosts: number;
     measuredPosts: number;
-    views: number;
-    reactions: number;
+    views: number | null;
+    reactions: number | null;
     clicks: number | null;
 };
 
@@ -19846,9 +19853,30 @@ export type CmoResultsTopPost = {
     provider: string;
     title: string;
     publishedAt: Date;
-    views: number;
-    reactions: number;
+    views: number | null;
+    reactions: number | null;
     clicks: number | null;
+    trackedLinks?: Array<{
+        url: string;
+        utmContent: string;
+        placement: string;
+        sessions?: number;
+        keyEvents?: number;
+        signups?: number;
+        leads?: number;
+        qualifiedLeads?: number;
+        orders?: number;
+        revenue?: number;
+        currency?: string;
+    }>;
+    sessions?: number;
+    keyEvents?: number;
+    signups?: number;
+    leads?: number;
+    qualifiedLeads?: number;
+    orders?: number;
+    revenue?: number;
+    currency?: string;
 };
 
 export type CmoSeo = {

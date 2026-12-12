@@ -832,3 +832,15 @@ export const CMO_SKILLS: readonly SokoBotSkill[] = [
   CMO_DAILY_WATCH_V32,
   CMO_EMAIL_REPLIES,
 ];
+
+export function outcomeMeasurement(skill: SokoBotSkill): SokoBotSkill {
+  return {
+    ...skill,
+    content: skill.content.replace(
+      /- Find the top three and bottom three pieces[^\n]*/,
+      `- Before the weekly verdict, verify the packet against list_social_post_statistics for the exact seven completed days using publishedFrom and publishedUntil. Include the verdict and its evidence in the owner update.
+- Use the weekly packet's exact post and link IDs. Core adds utm_content per placement. Match GA4 sessionManualAdContent or Shopify landing_site utm_content exactly. Never assign network or campaign totals to a post. Count paid orders once, prefer Shopify for sales, and keep sessions, key events, signups and qualified leads distinct.
+- Rank by revenue, qualified leads, signups, then clicks. Only call a post a demand winner with positive measured clicks. Report attributed sales or signups without a recorded click separately. For reach without clicks yet, check the offer and link. In report_update learnings, name the angle, evidence and what to try next week. Keep the sample guard.`,
+    ),
+  };
+}

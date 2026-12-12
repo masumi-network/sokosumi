@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { test } from "vitest";
+import pricingPage from "../public/pricing/index.html?raw";
 import pricingSource from "../public/pricing.js?raw";
+
+test("prices individual Muse generations, including versions and slides", () => {
+  assert.match(pricingPage, /1 credit per Muse image/);
+  assert.match(pricingPage, /Each counts separately\. Other models cost more\./);
+});
 
 function makeEl(tag, initial = {}) {
   const attrs = new Map();

@@ -77,7 +77,7 @@ vi.mock("@/lib/db/prisma", () => ({
     $queryRaw: queryRawMock,
     project: {
       findFirst: projectFindFirstMock,
-      findUnique: vi.fn().mockResolvedValue({ websiteUrl: null }),
+      findUnique: vi.fn(async () => ({ websiteUrl: "https://example.org" })),
     },
     projectSocialConnection: { findFirst: socialConnectionFindFirstMock },
     socialAccountPost: { findFirst: socialAccountPostFindFirstMock },
@@ -3734,6 +3734,23 @@ describe("social posts service", () => {
     expect(socialPostCreateMock).toHaveBeenCalled();
   });
 
+  it("saves the allocated post ID on each CMO offer placement before publishing", async () => {
+    const { createSocialPost } = await loadService();
+    await createSocialPost({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      organizationId: null,
+      userId: USER_ID,
+      text: "Visit https://example.org",
+      firstComment: "https://example.org/go",
+      cmo: true,
+    });
+    const { id, text, firstComment } =
+      socialPostCreateMock.mock.calls[0]![0].data;
+    expect(id).toBeTruthy();
+    expect(text).toContain(`utm_content=post_${id}_body_1`);
+    expect(firstComment).toContain(`utm_content=post_${id}_comment_1`);
+  });
   it("stores a first comment on create", async () => {
     socialPostCreateMock.mockResolvedValue({
       ...draftPost,

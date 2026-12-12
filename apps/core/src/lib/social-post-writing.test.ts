@@ -458,6 +458,7 @@ describe("tagOwnLinks", () => {
     siteUrl: "https://www.nmkr.io",
     source: "linkedin",
     campaign: "cmo-2026-11",
+    postId: "abc",
   };
 
   it("tags links to the business's own site and leaves others", () => {
@@ -467,7 +468,7 @@ describe("tagOwnLinks", () => {
         tags,
       ),
     ).toBe(
-      "Start at https://studio.nmkr.io/pricing?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11. Or https://cardano.org",
+      "Start at https://studio.nmkr.io/pricing?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11&utm_content=post_abc_body_1. Or https://cardano.org",
     );
   });
 
@@ -478,12 +479,30 @@ describe("tagOwnLinks", () => {
         tags,
       ),
     ).toBe(
-      "See https://nmkr.io/shirt_(blue)?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11 and (https://nmkr.io/it's?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11).",
+      "See https://nmkr.io/shirt_(blue)?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11&utm_content=post_abc_body_1 and (https://nmkr.io/it's?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11&utm_content=post_abc_body_2).",
     );
   });
 
-  it("keeps a link that already has UTM tags", () => {
+  it("distinguishes placements, including repeated URLs, and keeps edits stable", () => {
+    const input = { ...tags, postId: "abc", placement: "comment" };
+    const text =
+      "Try https://nmkr.io/buy?ref=7&utm_term=launch#go. https://nmkr.io/buy";
+    const tracked = tagOwnLinks(text, input);
+    expect(tracked).toContain(
+      "ref=7&utm_term=launch&utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11&utm_content=post_abc_comment_1#go.",
+    );
+    expect(tracked).toContain("utm_content=post_abc_comment_2");
+    expect(tagOwnLinks(tracked, input)).toBe(tracked);
+    expect(
+      tagOwnLinks(tracked, { ...input, postId: "def", placement: "body" }),
+    ).toContain("utm_content=post_def_body_1");
+  });
+
+  it("retains custom sources and adds a placement once", () => {
     const text = "https://nmkr.io/?utm_source=x";
-    expect(tagOwnLinks(text, tags)).toBe(text);
+    expect(tagOwnLinks(text, tags)).toBe(
+      text +
+        "&utm_medium=social&utm_campaign=cmo-2026-11&utm_content=post_abc_body_1",
+    );
   });
 });

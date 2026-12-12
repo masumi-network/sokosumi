@@ -49640,6 +49640,14 @@ export const SocialPostMetricsSchema = {
             ],
             minimum: 0,
             maximum: 9007199254740991
+        },
+        clicks: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0,
+            maximum: 9007199254740991
         }
     },
     required: [
@@ -74939,6 +74947,28 @@ export const CmoPlanSchema = {
                         minLength: 1,
                         maxLength: 400
                     },
+                    trackedLinks: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                url: {
+                                    type: 'string'
+                                },
+                                utmContent: {
+                                    type: 'string'
+                                },
+                                placement: {
+                                    type: 'string'
+                                }
+                            },
+                            required: [
+                                'url',
+                                'utmContent',
+                                'placement'
+                            ]
+                        }
+                    },
                     firstComment: {
                         type: 'string',
                         description: 'The first comment saved with the social post, including any offer or source link.'
@@ -84025,11 +84055,17 @@ export const CmoResultsSchema = {
                     minimum: 0
                 },
                 totalViews: {
-                    type: 'integer',
+                    type: [
+                        'integer',
+                        'null'
+                    ],
                     minimum: 0
                 },
                 totalReactions: {
-                    type: 'integer',
+                    type: [
+                        'integer',
+                        'null'
+                    ],
                     minimum: 0
                 },
                 totalClicks: {
@@ -84050,6 +84086,12 @@ export const CmoResultsSchema = {
                     }
                 },
                 topPosts: {
+                    type: 'array',
+                    items: {
+                        $ref: '#/components/schemas/CmoResultsTopPost'
+                    }
+                },
+                posts: {
                     type: 'array',
                     items: {
                         $ref: '#/components/schemas/CmoResultsTopPost'
@@ -84151,11 +84193,17 @@ export const CmoResultsNetworkSchema = {
             minimum: 0
         },
         views: {
-            type: 'integer',
+            type: [
+                'integer',
+                'null'
+            ],
             minimum: 0
         },
         reactions: {
-            type: 'integer',
+            type: [
+                'integer',
+                'null'
+            ],
             minimum: 0
         },
         clicks: {
@@ -84198,11 +84246,17 @@ export const CmoResultsTopPostSchema = {
             example: '2021-01-01T00:00:00.000Z'
         },
         views: {
-            type: 'integer',
+            type: [
+                'integer',
+                'null'
+            ],
             minimum: 0
         },
         reactions: {
-            type: 'integer',
+            type: [
+                'integer',
+                'null'
+            ],
             minimum: 0
         },
         clicks: {
@@ -84215,6 +84269,90 @@ export const CmoResultsTopPostSchema = {
                     type: 'null'
                 }
             ]
+        },
+        trackedLinks: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    url: {
+                        type: 'string'
+                    },
+                    utmContent: {
+                        type: 'string'
+                    },
+                    placement: {
+                        type: 'string'
+                    },
+                    sessions: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    keyEvents: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    signups: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    leads: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    qualifiedLeads: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    orders: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    revenue: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    currency: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'url',
+                    'utmContent',
+                    'placement'
+                ]
+            }
+        },
+        sessions: {
+            type: 'number',
+            minimum: 0
+        },
+        keyEvents: {
+            type: 'number',
+            minimum: 0
+        },
+        signups: {
+            type: 'integer',
+            minimum: 0
+        },
+        leads: {
+            type: 'integer',
+            minimum: 0
+        },
+        qualifiedLeads: {
+            type: 'integer',
+            minimum: 0
+        },
+        orders: {
+            type: 'integer',
+            minimum: 0
+        },
+        revenue: {
+            type: 'number',
+            minimum: 0
+        },
+        currency: {
+            type: 'string'
         }
     },
     required: [

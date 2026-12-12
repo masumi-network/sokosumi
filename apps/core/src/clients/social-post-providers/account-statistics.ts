@@ -547,7 +547,10 @@ async function enrichXOrganicReposts(
     );
     for (const item of requiredList(data, "data")) {
       const entry = eligible.find((post) => post.externalId === item.id);
-      const organic = xShareCount(record(item.organic_metrics));
+      const counts = record(item.organic_metrics);
+      const clicks = counter(counts?.url_link_clicks);
+      if (entry && clicks !== null) entry.metrics.clicks = clicks;
+      const organic = xShareCount(counts);
       if (
         !entry ||
         organic === null ||
