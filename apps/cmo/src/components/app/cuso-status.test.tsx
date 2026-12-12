@@ -370,7 +370,7 @@ it("calls a mostly made stopped month a detail: what is ready, what is missing, 
     production: production({ state: "stuck", ready: 9, total: 10 }),
   });
   const bubble = cusoBubble(stuck, "calendar", NOW);
-  expect(bubble.line).toBe("1 post not made yet");
+  expect(bubble.line).toBe("1 post not created yet");
   // Today's greeting reads the clock, so pin it to the calendar's month.
   vi.useFakeTimers({ now: NOW });
   try {
@@ -381,7 +381,7 @@ it("calls a mostly made stopped month a detail: what is ready, what is missing, 
     vi.useRealTimers();
   }
   expect(bubble.art).toBe("friendly");
-  expect(bubble.note?.title).toBe("9 of 10 posts are made");
+  expect(bubble.note?.title).toBe("9 of 10 posts are created");
   expect(bubble.note?.body).toBe(
     "The last post still needs its picture or video. My last try made nothing new, so I try again soon. Nothing for you to do.",
   );
@@ -389,7 +389,7 @@ it("calls a mostly made stopped month a detail: what is ready, what is missing, 
     <CusoStatus overview={stuck} view="calendar" now={NOW} onOpen={() => {}} />,
   );
   expect(html).toContain('role="tooltip"');
-  expect(html).toContain("9 of 10 posts are made");
+  expect(html).toContain("9 of 10 posts are created");
 });
 
 it("lists a failed first comment in the needs note, the row the count includes", () => {

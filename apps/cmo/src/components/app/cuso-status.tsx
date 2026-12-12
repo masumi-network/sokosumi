@@ -103,7 +103,7 @@ function needsNote(needs: NeedsYou[], missing: Entry[]): MoodNote {
 
 /**
  * A stopped month, said by how much of it is made. Most of it made, he names
- * what is missing ("4 posts not made yet"); otherwise that it stopped.
+ * what is missing ("4 posts not created yet"); otherwise that it stopped.
  */
 function stoppedMood(
   overview: CmoOverview,
@@ -116,11 +116,11 @@ function stoppedMood(
       pose: "reporting",
       art: "friendly",
       clip: ART_CLIP.friendly,
-      line: `${postCount(gap.missing)} not made${gap.givenUp ? "" : " yet"}`,
+      line: `${postCount(gap.missing)} ${gap.givenUp ? "couldn't be created" : "not created yet"}`,
       busy: false,
       alarm: true,
       note: {
-        title: `${gap.ready} of ${gap.total} posts are made`,
+        title: `${gap.ready} of ${gap.total} posts are created`,
         body: `${gapReason(gap)} ${gap.quiet ? "Nothing for you to do." : `${needsLine(needs)} on Today.`}`,
       },
     };

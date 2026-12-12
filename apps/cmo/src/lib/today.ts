@@ -156,9 +156,9 @@ export function withMonthGap(
     ...status,
     title: "Month almost made",
     countLabel: gap.givenUp
-      ? `${postCount(gap.missing)} not made, our team has been told`
-      : `${postCount(gap.missing)} not made yet, tries again ${gap.when}`,
-    detail: `${gap.ready} of ${gap.total} posts are made. ${gapReason(gap, "he")}${gap.quiet ? " Nothing for you to do." : ""}`,
+      ? `${postCount(gap.missing)} couldn't be created, our team has been told`
+      : `${postCount(gap.missing)} not created yet, tries again ${gap.when}`,
+    detail: `${gap.ready} of ${gap.total} posts are created. ${gapReason(gap, "he")}${gap.quiet ? " Nothing for you to do." : ""}`,
   };
 }
 
@@ -191,14 +191,14 @@ export function gapReason(
         ? "the last post"
         : `the last ${gap.missing}`;
   if (gap.givenUp) {
-    return `${v.who} couldn't make ${last}, and our team has been told. ${v.wont} try again on ${v.own}.`;
+    return `${v.who} couldn't create ${last}, and our team has been told. ${v.wont} try again on ${v.own}.`;
   }
   if (gap.ourSide) {
     return `Something on our side stopped ${last}. We're fixing it, and ${v.tries} again ${gap.when}.`;
   }
   const what = gap.picturesOnly
     ? `${gap.missing === 1 ? "still needs its" : "still need their"} picture or video`
-    : `${gap.missing === 1 ? "isn't" : "aren't"} made yet`;
+    : `${gap.missing === 1 ? "isn't" : "aren't"} created yet`;
   return `T${last.slice(1)} ${what}. ${v.my} last try made nothing new, so ${v.tries} again ${gap.when}.`;
 }
 
@@ -493,7 +493,7 @@ export function todayLine(overview: CmoOverview, needs: number): string {
   if (state === "stuck") {
     const gap = monthGap(overview);
     if (gap?.mostly)
-      return `${gap.ready} of ${gap.total} posts are made. ${gapReason(gap)}`;
+      return `${gap.ready} of ${gap.total} posts are created. ${gapReason(gap)}`;
     if (monthGivenUp(overview.production))
       return "I couldn't finish this month's posts. Our team has been told, and I won't try again on my own.";
     const when = retryWhen(overview.production.retryAt, overview.timeZone);
