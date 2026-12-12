@@ -132940,6 +132940,103 @@ export type PostWorkspacesCalendarConnectionsByIdHideResponses = {
 
 export type PostWorkspacesCalendarConnectionsByIdHideResponse = PostWorkspacesCalendarConnectionsByIdHideResponses[keyof PostWorkspacesCalendarConnectionsByIdHideResponses];
 
+export type GetWorkspacesCalendarEventsData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Words in the event title, matched case-insensitively
+         */
+        q: string;
+        /**
+         * Most events to return
+         */
+        limit?: number;
+    };
+    url: '/workspaces/calendar/events';
+};
+
+export type GetWorkspacesCalendarEventsErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetWorkspacesCalendarEventsError = GetWorkspacesCalendarEventsErrors[keyof GetWorkspacesCalendarEventsErrors];
+
+export type GetWorkspacesCalendarEventsResponses = {
+    /**
+     * The caller's matching events
+     */
+    200: {
+        data: Array<MeetingCalendarItem>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetWorkspacesCalendarEventsResponse = GetWorkspacesCalendarEventsResponses[keyof GetWorkspacesCalendarEventsResponses];
+
 export type PostWorkspacesCalendarEventsData = {
     body: CreateCalendarEventRequest;
     path?: never;

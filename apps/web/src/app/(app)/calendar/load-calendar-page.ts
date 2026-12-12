@@ -65,6 +65,8 @@ export interface CalendarPageSearchParams {
   fold?: string;
   auto?: string;
   hideCal?: string;
+  /** An entry whose details open on arrival. */
+  entry?: string;
 }
 
 export interface LoadedWorkspaceCalendarPage {

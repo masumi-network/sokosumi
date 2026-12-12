@@ -43,6 +43,10 @@
       "mcp": false,
       "reason": "Hiding one of a person's own events is that person's own choice."
     },
+    "GET /workspaces/calendar/events": {
+      "cli": "workspaces search-calendar-events",
+      "mcp": "workspaces_search_calendar_events"
+    },
     "POST /workspaces/calendar/events": {
       "cli": "workspaces create-calendar-event",
       "mcp": "workspaces_create_calendar_event"

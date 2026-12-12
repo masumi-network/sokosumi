@@ -6458,7 +6458,7 @@
     },
     "HistorySearchDialog": {
       "title": "Suche",
-      "description": "Suche nach Aufgaben, Tags, Personen, Projekten, Kanälen, Zeitplänen, Coworkern, Jobs, Job-Ergebnissen, Bildern oder Dateien",
+      "description": "Suche nach Aufgaben, Tags, Personen, Terminen, Projekten, Kanälen, Zeitplänen, Coworkern, Jobs, Job-Ergebnissen, Bildern oder Dateien",
       "searchPlaceholder": "Suchen...",
       "empty": "Keine Ergebnisse gefunden",
       "loading": "Lädt...",
@@ -6469,6 +6469,8 @@
       "tasksSeeAll": "Aufgaben und Ergebnisse nach „{query}“ durchsuchen",
       "filesFilenameMatch": "Treffer im Dateinamen",
       "peopleGroup": "Personen",
+      "eventsGroup": "Termine",
+      "eventAllDay": "Ganztägig",
       "copyEmail": "{email} kopieren",
       "emailCopied": "E-Mail-Adresse kopiert",
       "emailCopyFailed": "E-Mail-Adresse konnte nicht kopiert werden",

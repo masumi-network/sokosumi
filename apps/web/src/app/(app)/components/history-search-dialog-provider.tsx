@@ -173,6 +173,8 @@ export function HistorySearchDialogProvider({
               tasksSeeAll: (query) => tSearch("tasksSeeAll", { query }),
               filesFilenameMatch: tSearch("filesFilenameMatch"),
               peopleGroup: tSearch("peopleGroup"),
+              eventsGroup: tSearch("eventsGroup"),
+              eventAllDay: tSearch("eventAllDay"),
               copyEmail: (email) => tSearch("copyEmail", { email }),
               emailCopied: tSearch("emailCopied"),
               emailCopyFailed: tSearch("emailCopyFailed"),
