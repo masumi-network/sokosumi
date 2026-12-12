@@ -1,6 +1,90 @@
 import { readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { hash, sanitize } from "./studio-image-evals-data.mjs";
+
+export async function priceTables(path: string, extraModels: string[] = []) {
+  const res = await fetch("https://ai-gateway.vercel.sh/v1/models", {
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw Error("Gateway price lookup failed");
+  const prices: Record<string, { input: number; output: number }> = {};
+  for (const row of (await res.json()).data) {
+    if (!row.pricing) continue;
+    const input = Math.max(
+      ...["input", "input_cache_write", "input_cache_write_1h"].map((k) =>
+        Number(row.pricing[k] ?? 0),
+      ),
+    );
+    const output = Number(row.pricing.output);
+    if (input > 0 && output > 0) prices[row.id] = { input, output };
+  }
+  await writeFile(path + ".prices", JSON.stringify(prices));
+  await writeFile(
+    path + ".fal",
+    JSON.stringify(await catalogFalPrices(extraModels)),
+  );
+}
+
+function frameKey(body: {
+  resolution?: unknown;
+  image_size?: { width?: unknown; height?: unknown };
+}) {
+  return JSON.stringify([
+    body.resolution,
+    body.image_size?.width,
+    body.image_size?.height,
+  ]);
+}
+
+export async function catalogFalPrices(extraModels: string[] = []) {
+  const { imageListPriceUsd } = await import("@sokosumi/utils");
+  const { imageModel } = await import("@/lib/image-studio/catalog");
+  const { falImageFrame } = await import("@/lib/image-studio/fal-client");
+  const { providerChoosesOutputSize } = await import(
+    "@/lib/image-studio/image-model"
+  );
+  const fal: Record<string, Record<string, number>> = {};
+  for (const id of new Set([
+    ...extraModels,
+    "gemini-pro",
+    "ideogram-v3",
+    "recraft-v4-1-text-to-vector",
+    "muse-image",
+    "mai-image-2-7",
+    "gpt-image-2-6",
+    "seedream-5-pro",
+    "nano-banana-2-1",
+  ])) {
+    const model = imageModel(id);
+    for (const endpoint of [
+      model.generateEndpoint,
+      model.editEndpoint,
+      model.inpaintEndpoint,
+    ]) {
+      if (!endpoint) continue;
+      const prices: Record<string, number> = {};
+      for (const resolution of model.resolutions) {
+        for (const aspectRatio of model.aspectRatios) {
+          const usd = imageListPriceUsd(model.price, {
+            aspectRatio,
+            resolution,
+            providerChoosesSize: providerChoosesOutputSize(model),
+          });
+          if (usd === null || usd <= 0) continue;
+          const frame = falImageFrame(model, endpoint, {
+            aspectRatio,
+            resolution,
+          });
+          const key = frameKey(frame);
+          prices[key] = Math.max(prices[key] ?? 0, usd);
+        }
+      }
+      fal[endpoint] = prices;
+    }
+  }
+  return fal;
+}
 
 // Loaded only into the local runner and its dedicated Eve process.
 export function reserve(
@@ -201,15 +285,20 @@ export function installMeter(path: string, cap: number) {
       }
       const endpoint = url.pathname.slice(1);
       const prices = JSON.parse(readFileSync(path + ".fal", "utf8"));
+      const usd = prices[endpoint]?.[frameKey(body)];
       if (
-        !Object.hasOwn(prices, endpoint) ||
+        typeof usd !== "number" ||
+        (body.image_size !== undefined &&
+          (!Number.isInteger(body.image_size?.width) ||
+            !Number.isInteger(body.image_size?.height))) ||
         (body.num_images ?? 1) !== 1 ||
-        body.resolution === "4K"
+        (body.resolution !== undefined &&
+          !["0.5K", "1K", "2K"].includes(body.resolution))
       )
         throw Error("Unpriced fal request");
       const urls: string[] =
         body.image_urls ?? (body.image_url ? [body.image_url] : []);
-      reserve(db, cap, caseId, endpoint, prices[endpoint], {
+      reserve(db, cap, caseId, endpoint, usd, {
         ...body,
         references: urls.map(
           (u) => submittedRefs.get(u) ?? { name: "unresolved" },

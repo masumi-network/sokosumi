@@ -899,6 +899,11 @@ export const createAgentImageJobSchema = createImageJobRequestSchema
       .optional(),
     catalogProductId: z.string().uuid().optional(),
     modelId: z
-      .enum(["gemini-pro", "ideogram-v3", "recraft-v4-1-text-to-vector"])
+      .enum([
+        "gemini-pro",
+        "ideogram-v3",
+        "muse-image",
+        "recraft-v4-1-text-to-vector",
+      ])
       .default("gemini-pro"),
   });

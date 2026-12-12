@@ -21,11 +21,7 @@ import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { put, readLocalBlob } from "@/lib/evals/local-blob";
 import { judgeAdImage } from "@/lib/image-studio/ad-eval-judge";
 import { mintAgentGrant } from "@/lib/image-studio/agent-grant";
-import {
-  findImageModelForEndpoint,
-  imageModel,
-} from "@/lib/image-studio/catalog";
-import { creditsPerImage } from "@/lib/image-studio/image-model";
+import { findImageModelForEndpoint } from "@/lib/image-studio/catalog";
 import {
   CMO_BRAND_LOGO_FILES,
   CMO_BRAND_LOGO_FOLDER,
@@ -47,7 +43,11 @@ import {
   repo,
   sanitize,
 } from "./studio-image-evals-data.mjs";
-import { installMeter, ledger } from "./studio-image-evals-meter.mjs";
+import {
+  installMeter,
+  ledger,
+  priceTables,
+} from "./studio-image-evals-meter.mjs";
 
 const mainnet = createNetworkScope("mainnet");
 
@@ -242,46 +242,6 @@ async function freePort() {
   await once(s, "close");
   if (!addr || typeof addr === "string") throw Error("No local port");
   return addr.port;
-}
-async function priceTables(path: string) {
-  const res = await fetch("https://ai-gateway.vercel.sh/v1/models", {
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!res.ok) throw Error("Gateway price lookup failed");
-  const prices: Record<string, { input: number; output: number }> = {};
-  for (const row of (await res.json()).data) {
-    if (!row.pricing) continue;
-    const input = Math.max(
-      ...["input", "input_cache_write", "input_cache_write_1h"].map((k) =>
-        Number(row.pricing[k] ?? 0),
-      ),
-    );
-    const output = Number(row.pricing.output);
-    if (input > 0 && output > 0) prices[row.id] = { input, output };
-  }
-  await writeFile(path + ".prices", JSON.stringify(prices));
-  const fal: Record<string, number> = {};
-  for (const id of [
-    "gemini-pro",
-    "ideogram-v3",
-    "recraft-v4-1-text-to-vector",
-    "muse-image",
-    "mai-image-2-7",
-    "gpt-image-2-6",
-  ]) {
-    const m = imageModel(id);
-    const quote =
-      Math.max(
-        ...m.resolutions.flatMap((resolution) =>
-          m.aspectRatios.map((aspectRatio) =>
-            creditsPerImage(m, { aspectRatio, resolution }),
-          ),
-        ),
-      ) / 100;
-    for (const ep of [m.generateEndpoint, m.editEndpoint, m.inpaintEndpoint])
-      if (ep) fal[ep] = quote;
-  }
-  await writeFile(path + ".fal", JSON.stringify(fal));
 }
 export async function judgeSavedImage(
   r: Evidence,

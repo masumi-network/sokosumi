@@ -33,7 +33,7 @@ const COMPUTED_SITES: { from: string; expression: string; reason: string }[] = [
     reason: "Tool: optional user-supplied evaluation scripts",
   },
   {
-    from: "apps/core/scripts/studio-image-evals.mts",
+    from: "apps/core/scripts/studio-image-evals-env.mts",
     expression:
       'import(\n    new URL("../../../scripts/local-env/bootstrap.mjs", import.meta.url).href\n  )',
     reason: "Tool: fixed local development environment sanitizer",

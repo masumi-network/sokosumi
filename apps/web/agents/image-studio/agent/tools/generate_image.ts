@@ -24,7 +24,7 @@ export default defineTool({
       .max(4)
       .optional()
       .describe(
-        "Relevant image IDs from read_brand_context. Use gemini-pro with references; allow four total, including the source version and product photo.",
+        "Relevant image IDs from read_brand_context. Allow four references total, including the source version and product photo.",
       ),
     catalogProductId: z
       .string()
@@ -54,7 +54,7 @@ export default defineTool({
       .default("gemini-pro")
       .describe(
         STUDIO_RASTER_MODEL_GUIDANCE +
-          " Use recraft-v4-1-text-to-vector only for logos, icons and flat diagrams, with PNG output and no seed.",
+          " For an explicitly low-cost draft product hero with a reference photo and short headline, use muse-image at 1K. Use recraft-v4-1-text-to-vector only for logos, icons and flat diagrams, with PNG output and no seed.",
       ),
     placementId: z
       .string()

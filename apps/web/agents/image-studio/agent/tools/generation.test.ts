@@ -319,7 +319,10 @@ describe("image generation tools", () => {
       for (const modelId of ["gemini-pro", "ideogram-v3"]) {
         expect(schema.safeParse({ ...input, modelId }).success).toBe(true);
       }
-      for (const modelId of ["muse-image", "gemini-flash", "flux-2-pro"]) {
+      expect(
+        schema.safeParse({ ...input, modelId: "muse-image" }).success,
+      ).toBe(tool === generate);
+      for (const modelId of ["gemini-flash", "flux-2-pro"]) {
         expect(schema.safeParse({ ...input, modelId }).success).toBe(false);
       }
     }
@@ -341,7 +344,11 @@ describe("image generation tools", () => {
       catalog: {
         ...catalog,
         defaultModelId: "gemini-pro",
-        models: [{ id: "gemini-pro" }, { id: "ideogram-v3" }],
+        models: [
+          { id: "muse-image" },
+          { id: "gemini-pro" },
+          { id: "ideogram-v3" },
+        ],
       },
     });
     expect(startGeneration).not.toHaveBeenCalled();
