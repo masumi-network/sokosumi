@@ -1,7 +1,4 @@
 import {
-  applyAutoResultCardsSkill,
-  applyLaunchVideoStorytellingSkill,
-  applyLeanCloseoutSkill,
   availableWritingSkills,
   cmoRevisedWritingSkills,
   cmoUsesGtmChannelWeighting,
@@ -9,6 +6,7 @@ import {
   cmoUsesMarketingCouncil,
   cmoUsesTrendRadar,
   cmoUsesWeeklyMetricsAdaptation,
+  getSokoBotSkillForVersion,
   isWritingSkillEnabled,
   MARKETING_COUNCIL_ADVISOR_IDS,
   MARKETING_COUNCIL_SKILL_ID,
@@ -225,13 +223,7 @@ export async function readSkill(
   if (version.skills.includes(id)) {
     const skill = SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
     if (skill) {
-      const resolved = applyLeanCloseoutSkill(
-        applyLaunchVideoStorytellingSkill(
-          applyAutoResultCardsSkill(skill, version),
-          version,
-        ),
-        version,
-      );
+      const resolved = getSokoBotSkillForVersion(id, version);
       resolvedSkill = {
         skill: resolved.id,
         name: resolved.name,

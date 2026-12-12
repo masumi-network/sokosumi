@@ -6906,6 +6906,9 @@ const cmoResultsTopPostSchemaResponseTransformer = (data: any) => {
 
 const cmoResultsSchemaResponseTransformer = (data: any) => {
     data.social.topPosts = data.social.topPosts.map((item: any) => cmoResultsTopPostSchemaResponseTransformer(item));
+    if (data.social.posts) {
+        data.social.posts = data.social.posts.map((item: any) => cmoResultsTopPostSchemaResponseTransformer(item));
+    }
     if (data.search) {
         data.search.observedAt = new Date(data.search.observedAt);
     }

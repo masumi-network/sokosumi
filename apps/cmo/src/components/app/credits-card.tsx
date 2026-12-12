@@ -295,9 +295,10 @@ export function CreditsCard({
         </div>
       ) : null}
       <p className="note">
-        Typical costs: a picture is about 8 credits, a short video about 14, a
-        talking video 60 to 250, and a weekly SEO audit 750. Failed runs are not
-        charged.
+        Each Muse image costs 1 credit. Cuso can make several versions or
+        slides. Each counts separately. Other models cost more. A short video
+        costs about 14 credits, a talking video 60 to 250, and a weekly SEO
+        audit 750. Failed runs are not charged.
       </p>
     </section>
   );

@@ -24,9 +24,17 @@ const row = {
   platform: "linkedin",
   accountId: "alpha",
   syncStatus: "synced",
-  metrics: { impressions: 120, views: 0, likes: 4, comments: 1, shares: 2 },
+  metrics: {
+    clicks: 8,
+    impressions: 120,
+    views: 0,
+    likes: 4,
+    comments: 1,
+    shares: 2,
+  },
 };
 const expectedMetrics = {
+  clicks: 8,
   views: null,
   impressions: 120,
   likes: 4,

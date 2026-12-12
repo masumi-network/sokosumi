@@ -48,7 +48,8 @@ describe("marketingCouncil opt-in flag, progressive-disclosure playbook, and 12 
         version.id === "cmo-v32" ||
         version.id === "cmo-v33" ||
         version.id === "cmo-v34" ||
-        version.id === "cmo-v35";
+        version.id === "cmo-v35" ||
+        version.id === "cmo-v36";
       expect(version.marketingCouncil, version.id).toBe(
         enabled ? true : undefined,
       );

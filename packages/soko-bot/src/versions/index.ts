@@ -37,7 +37,7 @@ import { cmoAppliesChanges } from "./cmo-apply-changes-skill.js";
 import { applyLaunchVideoStorytellingSkill } from "./cmo-launch-video-skill.js";
 import { CMO_MODEL_TRIALS } from "./cmo-model-trials.js";
 import { cmoUsesWeeklyMetricsAdaptation } from "./cmo-playbooks-skill.js";
-import { cmoWritesMonthAtOnce } from "./cmo-skills.js";
+import { cmoWritesMonthAtOnce, outcomeMeasurement } from "./cmo-skills.js";
 import { cmoV1 } from "./cmo-v1.js";
 import { cmoV2 } from "./cmo-v2.js";
 import { cmoV3 } from "./cmo-v3.js";
@@ -76,6 +76,7 @@ import { cmoV32 } from "./cmo-v32.js";
 import { cmoV33 } from "./cmo-v33.js";
 import { cmoV34 } from "./cmo-v34.js";
 import { cmoV35 } from "./cmo-v35.js";
+import { cmoV36 } from "./cmo-v36.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
 import {
   BUILD_ON_RESULT_RULE,
@@ -228,6 +229,7 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   cmoV33,
   cmoV34,
   cmoV35,
+  cmoV36,
   ...CMO_MODEL_TRIALS,
 ];
 /** The Cuso version a new hire starts on. */
@@ -284,11 +286,16 @@ export function getSokoBotSkillForVersion(
     SokoBotVersion,
     "autoResultCards" | "messaging" | "profile" | "launchVideoStorytelling"
   > &
-    Partial<Pick<SokoBotVersion, "leanCloseoutAndGrounding">>,
+    Partial<
+      Pick<SokoBotVersion, "leanCloseoutAndGrounding" | "outcomeMeasurement">
+    >,
 ): SokoBotSkill {
+  const skill = getSokoBotSkill(id);
+  if (id === "cmo-measurement" && version.outcomeMeasurement)
+    return outcomeMeasurement(skill);
   return applyLeanCloseoutSkill(
     applyLaunchVideoStorytellingSkill(
-      applyAutoResultCardsSkill(getSokoBotSkill(id), version),
+      applyAutoResultCardsSkill(skill, version),
       version,
     ),
     version,

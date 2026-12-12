@@ -201,3 +201,12 @@ export function excerpt(entry: Pick<Entry, "draft" | "brief">): string {
     320,
   );
 }
+
+export function placementLabel(placement: string, provider: string): string {
+  if (placement === "comment")
+    return provider === "x" ? "First reply" : "First comment";
+  if (placement === "bio") return "Profile link";
+  if (placement.startsWith("thread"))
+    return `Thread reply ${placement.slice(6)}`;
+  return "Post";
+}
