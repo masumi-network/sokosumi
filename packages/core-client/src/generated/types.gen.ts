@@ -9208,6 +9208,42 @@ export type BrandBrain = {
                     fixed: boolean;
                 };
             };
+            useCases?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
+            technology?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             problems?: {
                 headline?: string;
                 answer: string;
@@ -9424,6 +9460,24 @@ export type BrandBrain = {
                     fixed: boolean;
                 };
             };
+            team?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             momentum?: {
                 headline?: string;
                 answer: string;
@@ -9519,7 +9573,7 @@ export type BrandBrain = {
             id: string;
             question: string;
             statement: string;
-            section: 'company' | 'offer' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'momentum' | 'opportunities';
+            section: 'company' | 'offer' | 'useCases' | 'technology' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'team' | 'momentum' | 'opportunities';
             answer?: 'yes' | 'no' | 'unsure';
             note?: string;
             corrected?: boolean;
@@ -9624,6 +9678,42 @@ export type BrandBrainRequest = {
                     fixed: boolean;
                 };
             };
+            useCases?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
+            technology?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             problems?: {
                 headline?: string;
                 answer: string;
@@ -9840,6 +9930,24 @@ export type BrandBrainRequest = {
                     fixed: boolean;
                 };
             };
+            team?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             momentum?: {
                 headline?: string;
                 answer: string;
@@ -9935,7 +10043,7 @@ export type BrandBrainRequest = {
             id: string;
             question: string;
             statement: string;
-            section: 'company' | 'offer' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'momentum' | 'opportunities';
+            section: 'company' | 'offer' | 'useCases' | 'technology' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'team' | 'momentum' | 'opportunities';
             answer?: 'yes' | 'no' | 'unsure';
             note?: string;
             corrected?: boolean;
@@ -17779,6 +17887,42 @@ export type CmoOverview = {
                     fixed: boolean;
                 };
             };
+            useCases?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
+            technology?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             problems?: {
                 headline?: string;
                 answer: string;
@@ -17995,6 +18139,24 @@ export type CmoOverview = {
                     fixed: boolean;
                 };
             };
+            team?: {
+                headline?: string;
+                answer: string;
+                findings?: Array<{
+                    point: string;
+                    evidence: 'fact' | 'claim' | 'inference';
+                    confidence: 'high' | 'medium' | 'low';
+                    sourceUrl?: string;
+                    asOf?: string;
+                    implication?: string;
+                }>;
+                openQuestions?: Array<string>;
+                fix?: {
+                    note: string;
+                    at: string;
+                    fixed: boolean;
+                };
+            };
             momentum?: {
                 headline?: string;
                 answer: string;
@@ -18090,7 +18252,7 @@ export type CmoOverview = {
             id: string;
             question: string;
             statement: string;
-            section: 'company' | 'offer' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'momentum' | 'opportunities';
+            section: 'company' | 'offer' | 'useCases' | 'technology' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'team' | 'momentum' | 'opportunities';
             answer?: 'yes' | 'no' | 'unsure';
             note?: string;
             corrected?: boolean;
@@ -18258,7 +18420,7 @@ export type CmoWork = {
      * Brand Brain sections Cuso has saved, in profile order.
      */
     sections: Array<{
-        key: 'company' | 'offer' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'momentum' | 'opportunities';
+        key: 'company' | 'offer' | 'useCases' | 'technology' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'team' | 'momentum' | 'opportunities';
         /**
          * The section's answer at a glance.
          */
@@ -19712,7 +19874,7 @@ export type CmoBrandFixStarted = {
 };
 
 export type CmoBrandFixRequest = {
-    section: 'company' | 'offer' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'momentum' | 'opportunities';
+    section: 'company' | 'offer' | 'useCases' | 'technology' | 'problems' | 'customers' | 'buyers' | 'value' | 'pricing' | 'positioning' | 'competition' | 'sales' | 'marketing' | 'content' | 'proof' | 'reputation' | 'team' | 'momentum' | 'opportunities';
     /**
      * What is true instead, in the owner's words.
      */

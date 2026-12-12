@@ -4066,6 +4066,7 @@ export class SokoBotControlPlane {
           version,
           clientTurnId,
           preset: input.presetRoute !== undefined,
+          presetSystemKey: input.presetRoute?.systemKey ?? null,
           background: input.background !== undefined,
           ownerChat:
             personAsked &&

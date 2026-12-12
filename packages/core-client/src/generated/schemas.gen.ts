@@ -33118,7 +33118,7 @@ export const BrandBrainSchema = {
                                 minLength: 1,
                                 maxLength: 400
                             },
-                            maxItems: 12
+                            maxItems: 20
                         },
                         offers: {
                             type: 'array',
@@ -33157,7 +33157,7 @@ export const BrandBrainSchema = {
                                     'price'
                                 ]
                             },
-                            maxItems: 10,
+                            maxItems: 16,
                             default: []
                         },
                         competitors: {
@@ -33377,7 +33377,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33477,7 +33477,207 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
+                                            default: []
+                                        },
+                                        openQuestions: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            maxItems: 3,
+                                            default: []
+                                        },
+                                        fix: {
+                                            type: 'object',
+                                            properties: {
+                                                note: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 2000
+                                                },
+                                                at: {
+                                                    type: 'string',
+                                                    maxLength: 40
+                                                },
+                                                fixed: {
+                                                    type: 'boolean'
+                                                }
+                                            },
+                                            required: [
+                                                'note',
+                                                'at',
+                                                'fixed'
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'answer'
+                                    ]
+                                },
+                                useCases: {
+                                    type: 'object',
+                                    properties: {
+                                        headline: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 80
+                                        },
+                                        answer: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 400
+                                        },
+                                        findings: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    point: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    },
+                                                    evidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'fact',
+                                                            'claim',
+                                                            'inference'
+                                                        ]
+                                                    },
+                                                    confidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'high',
+                                                            'medium',
+                                                            'low'
+                                                        ]
+                                                    },
+                                                    sourceUrl: {
+                                                        type: 'string',
+                                                        maxLength: 500,
+                                                        format: 'uri'
+                                                    },
+                                                    asOf: {
+                                                        type: 'string',
+                                                        pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                                    },
+                                                    implication: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    }
+                                                },
+                                                required: [
+                                                    'point',
+                                                    'evidence',
+                                                    'confidence'
+                                                ]
+                                            },
+                                            maxItems: 10,
+                                            default: []
+                                        },
+                                        openQuestions: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            maxItems: 3,
+                                            default: []
+                                        },
+                                        fix: {
+                                            type: 'object',
+                                            properties: {
+                                                note: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 2000
+                                                },
+                                                at: {
+                                                    type: 'string',
+                                                    maxLength: 40
+                                                },
+                                                fixed: {
+                                                    type: 'boolean'
+                                                }
+                                            },
+                                            required: [
+                                                'note',
+                                                'at',
+                                                'fixed'
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'answer'
+                                    ]
+                                },
+                                technology: {
+                                    type: 'object',
+                                    properties: {
+                                        headline: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 80
+                                        },
+                                        answer: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 400
+                                        },
+                                        findings: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    point: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    },
+                                                    evidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'fact',
+                                                            'claim',
+                                                            'inference'
+                                                        ]
+                                                    },
+                                                    confidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'high',
+                                                            'medium',
+                                                            'low'
+                                                        ]
+                                                    },
+                                                    sourceUrl: {
+                                                        type: 'string',
+                                                        maxLength: 500,
+                                                        format: 'uri'
+                                                    },
+                                                    asOf: {
+                                                        type: 'string',
+                                                        pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                                    },
+                                                    implication: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    }
+                                                },
+                                                required: [
+                                                    'point',
+                                                    'evidence',
+                                                    'confidence'
+                                                ]
+                                            },
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33577,7 +33777,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33677,7 +33877,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33777,7 +33977,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33877,7 +34077,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -33977,7 +34177,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -34077,7 +34277,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -34177,7 +34377,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -34277,7 +34477,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -34377,7 +34577,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -34477,7 +34677,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -34577,7 +34777,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -34677,7 +34877,107 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
+                                            default: []
+                                        },
+                                        openQuestions: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            maxItems: 3,
+                                            default: []
+                                        },
+                                        fix: {
+                                            type: 'object',
+                                            properties: {
+                                                note: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 2000
+                                                },
+                                                at: {
+                                                    type: 'string',
+                                                    maxLength: 40
+                                                },
+                                                fixed: {
+                                                    type: 'boolean'
+                                                }
+                                            },
+                                            required: [
+                                                'note',
+                                                'at',
+                                                'fixed'
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'answer'
+                                    ]
+                                },
+                                team: {
+                                    type: 'object',
+                                    properties: {
+                                        headline: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 80
+                                        },
+                                        answer: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 400
+                                        },
+                                        findings: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    point: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    },
+                                                    evidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'fact',
+                                                            'claim',
+                                                            'inference'
+                                                        ]
+                                                    },
+                                                    confidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'high',
+                                                            'medium',
+                                                            'low'
+                                                        ]
+                                                    },
+                                                    sourceUrl: {
+                                                        type: 'string',
+                                                        maxLength: 500,
+                                                        format: 'uri'
+                                                    },
+                                                    asOf: {
+                                                        type: 'string',
+                                                        pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                                    },
+                                                    implication: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    }
+                                                },
+                                                required: [
+                                                    'point',
+                                                    'evidence',
+                                                    'confidence'
+                                                ]
+                                            },
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -34777,7 +35077,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -34877,7 +35177,7 @@ export const BrandBrainSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -35251,6 +35551,8 @@ export const BrandBrainSchema = {
                                         enum: [
                                             'company',
                                             'offer',
+                                            'useCases',
+                                            'technology',
                                             'problems',
                                             'customers',
                                             'buyers',
@@ -35263,6 +35565,7 @@ export const BrandBrainSchema = {
                                             'content',
                                             'proof',
                                             'reputation',
+                                            'team',
                                             'momentum',
                                             'opportunities'
                                         ]
@@ -35449,7 +35752,7 @@ export const BrandBrainRequestSchema = {
                         minLength: 1,
                         maxLength: 400
                     },
-                    maxItems: 12
+                    maxItems: 20
                 },
                 offers: {
                     type: 'array',
@@ -35488,7 +35791,7 @@ export const BrandBrainRequestSchema = {
                             'price'
                         ]
                     },
-                    maxItems: 10,
+                    maxItems: 16,
                     default: []
                 },
                 competitors: {
@@ -35708,7 +36011,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -35808,7 +36111,207 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
+                                    default: []
+                                },
+                                openQuestions: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 400
+                                    },
+                                    maxItems: 3,
+                                    default: []
+                                },
+                                fix: {
+                                    type: 'object',
+                                    properties: {
+                                        note: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 2000
+                                        },
+                                        at: {
+                                            type: 'string',
+                                            maxLength: 40
+                                        },
+                                        fixed: {
+                                            type: 'boolean'
+                                        }
+                                    },
+                                    required: [
+                                        'note',
+                                        'at',
+                                        'fixed'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'answer'
+                            ]
+                        },
+                        useCases: {
+                            type: 'object',
+                            properties: {
+                                headline: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 80
+                                },
+                                answer: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 400
+                                },
+                                findings: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'object',
+                                        properties: {
+                                            point: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            evidence: {
+                                                type: 'string',
+                                                enum: [
+                                                    'fact',
+                                                    'claim',
+                                                    'inference'
+                                                ]
+                                            },
+                                            confidence: {
+                                                type: 'string',
+                                                enum: [
+                                                    'high',
+                                                    'medium',
+                                                    'low'
+                                                ]
+                                            },
+                                            sourceUrl: {
+                                                type: 'string',
+                                                maxLength: 500,
+                                                format: 'uri'
+                                            },
+                                            asOf: {
+                                                type: 'string',
+                                                pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                            },
+                                            implication: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            }
+                                        },
+                                        required: [
+                                            'point',
+                                            'evidence',
+                                            'confidence'
+                                        ]
+                                    },
+                                    maxItems: 10,
+                                    default: []
+                                },
+                                openQuestions: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 400
+                                    },
+                                    maxItems: 3,
+                                    default: []
+                                },
+                                fix: {
+                                    type: 'object',
+                                    properties: {
+                                        note: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 2000
+                                        },
+                                        at: {
+                                            type: 'string',
+                                            maxLength: 40
+                                        },
+                                        fixed: {
+                                            type: 'boolean'
+                                        }
+                                    },
+                                    required: [
+                                        'note',
+                                        'at',
+                                        'fixed'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'answer'
+                            ]
+                        },
+                        technology: {
+                            type: 'object',
+                            properties: {
+                                headline: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 80
+                                },
+                                answer: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 400
+                                },
+                                findings: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'object',
+                                        properties: {
+                                            point: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            evidence: {
+                                                type: 'string',
+                                                enum: [
+                                                    'fact',
+                                                    'claim',
+                                                    'inference'
+                                                ]
+                                            },
+                                            confidence: {
+                                                type: 'string',
+                                                enum: [
+                                                    'high',
+                                                    'medium',
+                                                    'low'
+                                                ]
+                                            },
+                                            sourceUrl: {
+                                                type: 'string',
+                                                maxLength: 500,
+                                                format: 'uri'
+                                            },
+                                            asOf: {
+                                                type: 'string',
+                                                pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                            },
+                                            implication: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            }
+                                        },
+                                        required: [
+                                            'point',
+                                            'evidence',
+                                            'confidence'
+                                        ]
+                                    },
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -35908,7 +36411,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36008,7 +36511,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36108,7 +36611,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36208,7 +36711,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36308,7 +36811,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36408,7 +36911,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36508,7 +37011,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36608,7 +37111,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36708,7 +37211,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36808,7 +37311,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -36908,7 +37411,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -37008,7 +37511,107 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
+                                    default: []
+                                },
+                                openQuestions: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 400
+                                    },
+                                    maxItems: 3,
+                                    default: []
+                                },
+                                fix: {
+                                    type: 'object',
+                                    properties: {
+                                        note: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 2000
+                                        },
+                                        at: {
+                                            type: 'string',
+                                            maxLength: 40
+                                        },
+                                        fixed: {
+                                            type: 'boolean'
+                                        }
+                                    },
+                                    required: [
+                                        'note',
+                                        'at',
+                                        'fixed'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'answer'
+                            ]
+                        },
+                        team: {
+                            type: 'object',
+                            properties: {
+                                headline: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 80
+                                },
+                                answer: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 400
+                                },
+                                findings: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'object',
+                                        properties: {
+                                            point: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            evidence: {
+                                                type: 'string',
+                                                enum: [
+                                                    'fact',
+                                                    'claim',
+                                                    'inference'
+                                                ]
+                                            },
+                                            confidence: {
+                                                type: 'string',
+                                                enum: [
+                                                    'high',
+                                                    'medium',
+                                                    'low'
+                                                ]
+                                            },
+                                            sourceUrl: {
+                                                type: 'string',
+                                                maxLength: 500,
+                                                format: 'uri'
+                                            },
+                                            asOf: {
+                                                type: 'string',
+                                                pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                            },
+                                            implication: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            }
+                                        },
+                                        required: [
+                                            'point',
+                                            'evidence',
+                                            'confidence'
+                                        ]
+                                    },
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -37108,7 +37711,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -37208,7 +37811,7 @@ export const BrandBrainRequestSchema = {
                                             'confidence'
                                         ]
                                     },
-                                    maxItems: 6,
+                                    maxItems: 10,
                                     default: []
                                 },
                                 openQuestions: {
@@ -37582,6 +38185,8 @@ export const BrandBrainRequestSchema = {
                                 enum: [
                                     'company',
                                     'offer',
+                                    'useCases',
+                                    'technology',
                                     'problems',
                                     'customers',
                                     'buyers',
@@ -37594,6 +38199,7 @@ export const BrandBrainRequestSchema = {
                                     'content',
                                     'proof',
                                     'reputation',
+                                    'team',
                                     'momentum',
                                     'opportunities'
                                 ]
@@ -75216,7 +75822,7 @@ export const CmoOverviewSchema = {
                                 minLength: 1,
                                 maxLength: 400
                             },
-                            maxItems: 12
+                            maxItems: 20
                         },
                         offers: {
                             type: 'array',
@@ -75255,7 +75861,7 @@ export const CmoOverviewSchema = {
                                     'price'
                                 ]
                             },
-                            maxItems: 10,
+                            maxItems: 16,
                             default: []
                         },
                         competitors: {
@@ -75475,7 +76081,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -75575,7 +76181,207 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
+                                            default: []
+                                        },
+                                        openQuestions: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            maxItems: 3,
+                                            default: []
+                                        },
+                                        fix: {
+                                            type: 'object',
+                                            properties: {
+                                                note: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 2000
+                                                },
+                                                at: {
+                                                    type: 'string',
+                                                    maxLength: 40
+                                                },
+                                                fixed: {
+                                                    type: 'boolean'
+                                                }
+                                            },
+                                            required: [
+                                                'note',
+                                                'at',
+                                                'fixed'
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'answer'
+                                    ]
+                                },
+                                useCases: {
+                                    type: 'object',
+                                    properties: {
+                                        headline: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 80
+                                        },
+                                        answer: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 400
+                                        },
+                                        findings: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    point: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    },
+                                                    evidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'fact',
+                                                            'claim',
+                                                            'inference'
+                                                        ]
+                                                    },
+                                                    confidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'high',
+                                                            'medium',
+                                                            'low'
+                                                        ]
+                                                    },
+                                                    sourceUrl: {
+                                                        type: 'string',
+                                                        maxLength: 500,
+                                                        format: 'uri'
+                                                    },
+                                                    asOf: {
+                                                        type: 'string',
+                                                        pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                                    },
+                                                    implication: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    }
+                                                },
+                                                required: [
+                                                    'point',
+                                                    'evidence',
+                                                    'confidence'
+                                                ]
+                                            },
+                                            maxItems: 10,
+                                            default: []
+                                        },
+                                        openQuestions: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            maxItems: 3,
+                                            default: []
+                                        },
+                                        fix: {
+                                            type: 'object',
+                                            properties: {
+                                                note: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 2000
+                                                },
+                                                at: {
+                                                    type: 'string',
+                                                    maxLength: 40
+                                                },
+                                                fixed: {
+                                                    type: 'boolean'
+                                                }
+                                            },
+                                            required: [
+                                                'note',
+                                                'at',
+                                                'fixed'
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'answer'
+                                    ]
+                                },
+                                technology: {
+                                    type: 'object',
+                                    properties: {
+                                        headline: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 80
+                                        },
+                                        answer: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 400
+                                        },
+                                        findings: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    point: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    },
+                                                    evidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'fact',
+                                                            'claim',
+                                                            'inference'
+                                                        ]
+                                                    },
+                                                    confidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'high',
+                                                            'medium',
+                                                            'low'
+                                                        ]
+                                                    },
+                                                    sourceUrl: {
+                                                        type: 'string',
+                                                        maxLength: 500,
+                                                        format: 'uri'
+                                                    },
+                                                    asOf: {
+                                                        type: 'string',
+                                                        pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                                    },
+                                                    implication: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    }
+                                                },
+                                                required: [
+                                                    'point',
+                                                    'evidence',
+                                                    'confidence'
+                                                ]
+                                            },
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -75675,7 +76481,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -75775,7 +76581,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -75875,7 +76681,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -75975,7 +76781,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -76075,7 +76881,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -76175,7 +76981,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -76275,7 +77081,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -76375,7 +77181,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -76475,7 +77281,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -76575,7 +77381,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -76675,7 +77481,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -76775,7 +77581,107 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
+                                            default: []
+                                        },
+                                        openQuestions: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
+                                            },
+                                            maxItems: 3,
+                                            default: []
+                                        },
+                                        fix: {
+                                            type: 'object',
+                                            properties: {
+                                                note: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 2000
+                                                },
+                                                at: {
+                                                    type: 'string',
+                                                    maxLength: 40
+                                                },
+                                                fixed: {
+                                                    type: 'boolean'
+                                                }
+                                            },
+                                            required: [
+                                                'note',
+                                                'at',
+                                                'fixed'
+                                            ]
+                                        }
+                                    },
+                                    required: [
+                                        'answer'
+                                    ]
+                                },
+                                team: {
+                                    type: 'object',
+                                    properties: {
+                                        headline: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 80
+                                        },
+                                        answer: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 400
+                                        },
+                                        findings: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    point: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    },
+                                                    evidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'fact',
+                                                            'claim',
+                                                            'inference'
+                                                        ]
+                                                    },
+                                                    confidence: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'high',
+                                                            'medium',
+                                                            'low'
+                                                        ]
+                                                    },
+                                                    sourceUrl: {
+                                                        type: 'string',
+                                                        maxLength: 500,
+                                                        format: 'uri'
+                                                    },
+                                                    asOf: {
+                                                        type: 'string',
+                                                        pattern: '^\\d{4}-\\d{2}(-\\d{2})?$'
+                                                    },
+                                                    implication: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 400
+                                                    }
+                                                },
+                                                required: [
+                                                    'point',
+                                                    'evidence',
+                                                    'confidence'
+                                                ]
+                                            },
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -76875,7 +77781,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -76975,7 +77881,7 @@ export const CmoOverviewSchema = {
                                                     'confidence'
                                                 ]
                                             },
-                                            maxItems: 6,
+                                            maxItems: 10,
                                             default: []
                                         },
                                         openQuestions: {
@@ -77349,6 +78255,8 @@ export const CmoOverviewSchema = {
                                         enum: [
                                             'company',
                                             'offer',
+                                            'useCases',
+                                            'technology',
                                             'problems',
                                             'customers',
                                             'buyers',
@@ -77361,6 +78269,7 @@ export const CmoOverviewSchema = {
                                             'content',
                                             'proof',
                                             'reputation',
+                                            'team',
                                             'momentum',
                                             'opportunities'
                                         ]
@@ -77900,6 +78809,8 @@ export const CmoWorkSchema = {
                         enum: [
                             'company',
                             'offer',
+                            'useCases',
+                            'technology',
                             'problems',
                             'customers',
                             'buyers',
@@ -77912,6 +78823,7 @@ export const CmoWorkSchema = {
                             'content',
                             'proof',
                             'reputation',
+                            'team',
                             'momentum',
                             'opportunities'
                         ]
@@ -83192,6 +84104,8 @@ export const CmoBrandFixRequestSchema = {
             enum: [
                 'company',
                 'offer',
+                'useCases',
+                'technology',
                 'problems',
                 'customers',
                 'buyers',
@@ -83204,6 +84118,7 @@ export const CmoBrandFixRequestSchema = {
                 'content',
                 'proof',
                 'reputation',
+                'team',
                 'momentum',
                 'opportunities'
             ]
