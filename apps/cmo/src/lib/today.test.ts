@@ -15,6 +15,7 @@ import {
   tomorrowPosts,
   waitingLine,
   weekOf,
+  withMonthGap,
 } from "./today";
 
 const approved = cmoStrategyVersion(new Date("2026-10-01T09:00:00Z"));
@@ -636,4 +637,42 @@ it("shows only tomorrow's active account deliveries across the spring clock chan
   expect(
     tomorrowPosts({ ...overview, subscriptionActive: false }, now),
   ).toEqual([]);
+});
+
+describe("withMonthGap", () => {
+  const paused = {
+    stage: "paused" as const,
+    title: "Month delayed",
+    countLabel: "tries again soon",
+    detail: "Your month is delayed.",
+    percent: 98,
+  };
+  const gap = {
+    ready: 248,
+    total: 252,
+    missing: 4,
+    mostly: true,
+    givenUp: false,
+    picturesOnly: true,
+    ourSide: false,
+    when: "at 14:00",
+  };
+
+  it("names what is missing and that the rest goes out, when most of the month is made", () => {
+    expect(withMonthGap(paused, gap)).toEqual({
+      ...paused,
+      title: "Month almost made",
+      countLabel: "4 posts not made yet, tries again at 14:00",
+      detail:
+        "248 of 252 posts are ready and go out as planned. Nothing for you to do.",
+    });
+    expect(withMonthGap(paused, { ...gap, givenUp: true })?.countLabel).toBe(
+      "4 posts not made, our team has been told",
+    );
+  });
+
+  it("keeps the stopped line when much of the month is missing", () => {
+    expect(withMonthGap(paused, { ...gap, mostly: false })).toBe(paused);
+    expect(withMonthGap(paused, null)).toBe(paused);
+  });
 });

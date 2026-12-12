@@ -5146,6 +5146,26 @@ button.cal-card.cal-placeholder:hover {
   color: inherit;
 }
 
+/* The sidebar pill sits at the bottom left: its note opens above it. */
+.hover-note {
+  position-area: block-start span-inline-end;
+  position-try-fallbacks: flip-block;
+  pointer-events: none;
+}
+
+.hover-note b {
+  font-weight: 600;
+}
+
+.hover-note-items {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.hover-note-items li + li {
+  margin-top: 2px;
+}
+
 /* A card may be narrower than its table: the table scrolls inside it. */
 .comp-page,
 .comp-page > .card {

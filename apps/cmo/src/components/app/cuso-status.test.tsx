@@ -345,10 +345,42 @@ it("says the month stopped on every page with confused art, never a calm page li
   });
   for (const view of ["today", "calendar", "settings"] as const) {
     const bubble = cusoBubble(stuck, view, NOW);
-    expect(bubble.line).toMatch(/^Stopped at \d+ of \d+$/);
+    expect(bubble.line).toMatch(/^Month stopped at \d+ of \d+$/);
     expect(bubble.art).toBe("confused");
     expect(bubble.clip).toBe("confused");
   }
+});
+
+it("calls a mostly made stopped month a detail: what is ready, what is missing, nothing to do", () => {
+  const calendar = Array.from({ length: 10 }, (_, index) => ({
+    id: `p${index}`,
+    date: `2026-11-${String(10 + index).padStart(2, "0")}`,
+    channel: "linkedin",
+    title: `Post ${index}`,
+    format: "post",
+    status: index === 9 ? ("idea" as const) : ("scheduled" as const),
+  }));
+  const base = cmoOverview();
+  const strategy = base.strategy ? { ...base.strategy, calendar } : null;
+  const stuck = cmoOverview({
+    ...approved,
+    channels: [channel],
+    strategy,
+    approvedStrategy: strategy,
+    production: production({ state: "stuck", ready: 9, total: 10 }),
+  });
+  const bubble = cusoBubble(stuck, "calendar", NOW);
+  expect(bubble.line).toBe("1 post not made yet");
+  expect(bubble.art).toBe("friendly");
+  expect(bubble.note?.title).toBe("9 of 10 posts are ready");
+  expect(bubble.note?.body).toMatch(
+    /^They go out as planned\. .+ Nothing for you to do\.$/,
+  );
+  const html = renderToStaticMarkup(
+    <CusoStatus overview={stuck} view="calendar" now={NOW} onOpen={() => {}} />,
+  );
+  expect(html).toContain('role="tooltip"');
+  expect(html).toContain("9 of 10 posts are ready");
 });
 
 it("counts the month while the next run is about to start, not on schedule", () => {

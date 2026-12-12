@@ -33,12 +33,14 @@ import {
   greeting,
   mediaEntryIds,
   monthEntries,
+  monthGap,
   monthProgress,
   type NeedsYou,
   todayAttention,
   todayLine,
   tomorrowPosts,
   weekOf,
+  withMonthGap,
 } from "../../lib/today";
 import type { View } from "../../lib/views";
 import { ChannelIcon } from "../channel-icon";
@@ -117,6 +119,7 @@ export function TodayPage({
   const upcomingNote = upcomingHorizonNote(overview);
   const horizonDays = rollingHorizonDays(overview);
   const month = monthStatus(overview);
+  const monthLine = withMonthGap(month, monthGap(overview, now));
   const media = mediaEntryIds(overview);
   const livePlanning = month?.stage === "planning";
   // Planning live, the status line says it; otherwise the plain line does.
@@ -204,7 +207,7 @@ export function TodayPage({
               upcomingNote={upcomingNote}
             />
           ) : null}
-          {month ? <MonthStatusLine status={month} /> : null}
+          {monthLine ? <MonthStatusLine status={monthLine} /> : null}
         </section>
       ) : null}
 
