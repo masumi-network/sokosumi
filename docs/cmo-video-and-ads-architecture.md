@@ -61,7 +61,7 @@ The CMO production sync considers an approved strategy, website, active Cuso wit
 
 ## Request a draft
 
-Use an ordinary writable Project for the project API, CLI or MCP. Managed CMO Projects keep their write lock. Ask Cuso directly in Chat for those. The new chat versions are `cmo-v35` and `v45`, subject to the repository's eval release gate. A direct owner chat request can use `generate_edited_video` with `projectId`, `maxCredits` and `edit`. Set `edit.kind` to `commercial` with the brief below, omitting the HTTP key and cap, or `short` with `format`, `script`, optional `hookLine`, `voice`, `languageCode`, `assetIds` and a real `launchDate` for a launch. Automated turns cannot invoke the extra purchase tool.
+Use an ordinary writable Project for the project API, CLI or MCP. Managed CMO Projects keep their write lock. Ask Cuso directly in Chat for those. `cmo-v35` is the live CMO hire default (`v45` stays opt-in for personal Soko Bots, subject to the repository's eval release gate). A direct owner chat request can use `generate_edited_video` with `projectId`, `maxCredits` and `edit`. Set `edit.kind` to `commercial` with the brief below, omitting the HTTP key and cap, or `short` with `format`, `script`, optional `hookLine`, `voice`, `languageCode`, `assetIds` and a real `launchDate` for a launch. Automated turns cannot invoke the extra purchase tool.
 
 | Core operation under `/v1/projects/{id}/image-studio` | CLI after `sokosumi projects`              | MCP in `image-studio`                    |
 | ----------------------------------------------------- | ------------------------------------------ | ---------------------------------------- |

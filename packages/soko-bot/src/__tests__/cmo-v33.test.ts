@@ -18,8 +18,8 @@ describe("cmo-v33", () => {
   const cmoV32 = getSokoBotVersion("cmo-v32");
   const cmoV33 = getSokoBotVersion("cmo-v33");
 
-  it("is opt-in, leaves cmo-v32 the hire default, and only adds the shared asker rule", () => {
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v32");
+  it("stays frozen after cmo-v35 becomes the hire default and only adds the shared asker rule", () => {
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v35");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v33");
     expect(cmoV33.profile).toBe("cmo");
     expect(cmoV33.skills).toEqual(cmoV32.skills);

@@ -1,6 +1,6 @@
 # Weekly commercial drafts
 
-Cuso on `cmo-v35` makes commercial drafts for a business with an approved strategy, a website and a live CMO subscription. An active trial counts. A test copy, an evaluation account or Tester credits alone cannot start weekly commercials.
+Cuso on `cmo-v35` (the live hire default) makes commercial drafts for a business with an approved strategy, a website and a live CMO subscription. An active trial counts. A test copy, an evaluation account or Tester credits alone cannot start weekly commercials.
 
 1. Check the week starting Monday UTC. Starter gets one slot on Monday. Growth adds Wednesday. Scale adds Friday. Each slot closes when the next Monday, Wednesday or Friday begins. The sync can start only the current slot, even after activation or a plan change.
 2. Draw the brief from the approved strategy. Vary the buyer's situation and the payoff. Show a real product or site detail that explains the result.

@@ -2,9 +2,11 @@
 
 ## What Cuso does
 
-1. When asked for Facebook or Instagram ads, Cuso reads the Brand Brain and plan, then uses `cmo-meta-ads` and `meta-ads` to prepare distinct Calendar pieces. Each needs labelled copy, a button, a destination and a visual brief.
-2. Tell the owner where to review the draft. Saving a brief creates no Meta objects. An approved plan, ad budget, accessible image or video, connected account and eligible Facebook Page are required.
-3. Report connected campaign results. Leave creation, launch and pausing to the owner or admin.
+New hires use `cmo-v35` by default. It inherits Meta ad planning from `cmo-v31`.
+
+1. When asked for Facebook or Instagram ads, Cuso reads the Brand Brain and strategy, then uses `cmo-meta-ads` and `meta-ads` to prepare distinct Calendar drafts (`channel: "meta_ads"`). Each needs labelled copy, a button, a destination and a visual brief.
+2. Tell the owner where to review the draft. Saving a brief creates no Meta objects. An approved strategy, ad budget, accessible image or video, connected account and eligible Facebook Page are required.
+3. Report connected campaign results weekly. Leave creation, launch and pausing to the owner or admin.
 
 ## What Core does after review
 
