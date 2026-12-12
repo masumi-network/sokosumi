@@ -5116,7 +5116,8 @@ button.cal-card.cal-placeholder:hover {
 }
 
 /* In the top layer, so no table or card clips it; it flips to stay on screen. */
-.source-pop {
+.source-pop,
+.hover-note {
   position: fixed;
   inset: auto;
   position-area: block-end span-inline-end;
@@ -5141,7 +5142,8 @@ button.cal-card.cal-placeholder:hover {
   white-space: normal;
 }
 
-.source-pop:popover-open {
+.source-pop:popover-open,
+.hover-note:popover-open {
   display: flex;
 }
 
@@ -5151,6 +5153,29 @@ button.cal-card.cal-placeholder:hover {
 
 .source-pop a {
   color: inherit;
+}
+
+/* The sidebar pill sits at the bottom left: its note opens above it. */
+.hover-note {
+  position-area: block-start span-inline-end;
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+  pointer-events: none;
+}
+
+.hover-note b {
+  font-weight: 600;
+}
+
+.hover-note-items {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.hover-note-items li + li {
+  margin-top: 2px;
 }
 
 /* A card may be narrower than its table: the table scrolls inside it. */

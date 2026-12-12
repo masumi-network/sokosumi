@@ -6,6 +6,7 @@ import {
 } from "../test-fixtures/cmo";
 import {
   dayIn,
+  gapReason,
   greeting,
   monthEntries,
   monthMade,
@@ -15,6 +16,7 @@ import {
   tomorrowPosts,
   waitingLine,
   weekOf,
+  withMonthGap,
 } from "./today";
 
 const approved = cmoStrategyVersion(new Date("2026-10-01T09:00:00Z"));
@@ -636,4 +638,53 @@ it("shows only tomorrow's active account deliveries across the spring clock chan
   expect(
     tomorrowPosts({ ...overview, subscriptionActive: false }, now),
   ).toEqual([]);
+});
+
+describe("withMonthGap", () => {
+  const paused = {
+    stage: "paused" as const,
+    title: "Month delayed",
+    countLabel: "tries again soon",
+    detail: "Your month is delayed.",
+    percent: 98,
+  };
+  const gap = {
+    ready: 248,
+    total: 252,
+    missing: 4,
+    mostly: true,
+    givenUp: false,
+    picturesOnly: true,
+    ourSide: false,
+    when: "at 14:00",
+    quiet: true,
+  };
+
+  it("names what is missing and when he tries again, in the line Today renders", () => {
+    expect(withMonthGap(paused, gap)).toEqual({
+      ...paused,
+      title: "Month almost made",
+      countLabel: "4 posts not created yet, tries again at 14:00",
+      detail:
+        "248 of 252 posts are created. The last 4 still need their picture or video. His last try made nothing new, so he tries again at 14:00. Nothing for you to do.",
+    });
+    // Something else on Today needs the owner: never "nothing to do".
+    expect(withMonthGap(paused, { ...gap, quiet: false })?.detail).toBe(
+      "248 of 252 posts are created. The last 4 still need their picture or video. His last try made nothing new, so he tries again at 14:00.",
+    );
+    expect(withMonthGap(paused, { ...gap, givenUp: true })?.detail).toBe(
+      "248 of 252 posts are created. He couldn't create the last 4, and our team has been told. He won't try again on his own. Nothing for you to do.",
+    );
+  });
+
+  it("never counts zero missing posts when this month's are all made", () => {
+    expect(gapReason({ ...gap, missing: 0, mostly: false })).toBe(
+      "The rest still need their picture or video. My last try made nothing new, so I try again at 14:00.",
+    );
+  });
+
+  it("keeps the stopped line when much of the month is missing", () => {
+    expect(withMonthGap(paused, { ...gap, mostly: false })).toBe(paused);
+    expect(withMonthGap(paused, null)).toBe(paused);
+  });
 });

@@ -329,6 +329,7 @@ interface FixtureAppProps {
    * blocked: the month could not start, and a message does not send.
    * stuck: the day's runs ended with the month half made.
    * stopped: Core's writer used every try and does not try again.
+   * almost: stopped with all but one post made, in this month.
    * busy: a full month, five or six posts a day.
    * quiet: no posts yet, nothing that needs the owner, a long business name.
    * upgraded: Cuso was just moved onto a newer version.
@@ -339,6 +340,7 @@ interface FixtureAppProps {
     | "blocked"
     | "stuck"
     | "stopped"
+    | "almost"
     | "busy"
     | "quiet"
     | "upgraded"
@@ -346,6 +348,41 @@ interface FixtureAppProps {
 }
 
 const loadCompetitorsForever = () => new Promise<null>(() => {});
+
+/**
+ * The plan moved into this month with one more post: ten count, nine made,
+ * one still an idea due today.
+ */
+function almostMade(
+  overview: CmoOverview,
+): Pick<CmoOverview, "strategy" | "approvedStrategy"> {
+  const today = new Date().toISOString().slice(0, 10);
+  const month = today.slice(0, 7);
+  const move = (plan: CmoOverview["strategy"]) => {
+    if (!plan) return plan;
+    const calendar = plan.calendar.map((item) =>
+      item.id === "e20-linkedin"
+        ? { ...item, date: today, status: "idea" as const }
+        : {
+            ...item,
+            date: `${month}${item.date.slice(7)}`,
+            status: "scheduled" as const,
+          },
+    );
+    const first = calendar[0];
+    const extra = first && {
+      ...first,
+      id: "e3-linkedin",
+      socialPostId: "e3-linkedin",
+      date: `${month}-03`,
+    };
+    return { ...plan, calendar: extra ? [...calendar, extra] : calendar };
+  };
+  return {
+    strategy: move(overview.strategy),
+    approvedStrategy: move(overview.approvedStrategy),
+  };
+}
 const loadNoCompetitors = async () => noCompetitors;
 
 export function FixtureApp({ view, state }: FixtureAppProps) {
@@ -373,13 +410,14 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
             },
           },
         }
-      : state === "stuck" || state === "stopped"
+      : state === "stuck" || state === "stopped" || state === "almost"
         ? {
             ...shown,
             overview: {
               ...shown.overview,
               // Nothing else needs the owner, so the stopped month leads.
               drafts: [],
+              ...(state === "almost" ? almostMade(shown.overview) : {}),
               channels: [
                 ...shown.overview.channels,
                 ...shown.overview.channels.slice(0, 1).map((channel) => ({
