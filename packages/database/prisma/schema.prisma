@@ -971,6 +971,8 @@ model SocialPost {
   text         String
   /// Optional comment posted once after the post, on networks Composio supports.
   firstComment String?
+  /// Separate from publication. Null for historical posts or no first comment.
+  firstCommentStatus String?
   /// Drive files attached to the post (`SocialPostMediaRef[]`). Provider media ids are never stored.
   media        Json    @default("[]")
 

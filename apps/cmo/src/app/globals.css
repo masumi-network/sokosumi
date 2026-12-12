@@ -8644,3 +8644,16 @@ dialog.trend-sheet::backdrop {
   align-items: center;
   gap: 8px;
 }
+
+.comment-alert {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}

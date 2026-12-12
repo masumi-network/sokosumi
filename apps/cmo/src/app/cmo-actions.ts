@@ -97,6 +97,7 @@ import {
   requestCmoArticleDraftForProject,
   requestCmoArticleIdeasForProject,
   requestCmoStrategyForProject,
+  retryCmoFirstCommentForProject,
   retryCmoOnboardingForProject,
   revertCmoUpdateForProject,
   type SendCmoNewsletterIssueRequest,
@@ -485,6 +486,35 @@ export async function saveBrandBrain(
   if (error)
     throw new Error(errorText(error, "Could not save the Brand Brain"));
   return requireOverview(projectId);
+}
+
+export async function retryFirstComment(
+  projectId: string,
+  id: string,
+  revision: number,
+): Promise<DraftResult> {
+  const core = await requireCore();
+  const { data, error } = await retryCmoFirstCommentForProject({
+    ...core,
+    path: { projectId, id },
+    body: { revision },
+  });
+  if (!data)
+    return {
+      overview: null,
+      error: errorText(error, "Check the live post before trying again."),
+    };
+  const overview = await withSkipped(data.data);
+  const post = (overview.approvedStrategy ?? overview.strategy)?.calendar.find(
+    (entry) => entry.id === id,
+  );
+  return {
+    overview,
+    error:
+      post?.firstCommentStatus === "failed"
+        ? "The network refused the comment again. Check the account or copy the comment from the post preview."
+        : null,
+  };
 }
 
 export async function pauseEntry(

@@ -9,19 +9,23 @@ const { createSessionMock, executeToolMock, deleteSessionMock } = vi.hoisted(
   }),
 );
 
-vi.mock("@/clients/composio.client", () => ({
+vi.mock("@/clients/composio.client", async (original) => ({
+  ...(await original<typeof import("@/clients/composio.client")>()),
   deleteComposioToolSession: deleteSessionMock,
 }));
 
-vi.mock("@/clients/social-post-providers/tools", () => ({
+vi.mock("@/clients/social-post-providers/tools", async (original) => ({
+  ...(await original<typeof import("@/clients/social-post-providers/tools")>()),
   createComposioToolSession: createSessionMock,
   executeComposioTool: executeToolMock,
 }));
 
+import * as zernio from "@/clients/zernio.client";
 import {
   publishSocialPostFirstComment,
   socialPostFirstCommentTool,
 } from "./first-comment";
+import { ComposioPublishOutcomeUnknownError, ComposioToolError } from "./tools";
 
 const base = {
   connectedAccountId: "ca_1",
@@ -53,6 +57,51 @@ describe("socialPostFirstCommentTool", () => {
 });
 
 describe("publishSocialPostFirstComment", () => {
+  it.each([408, 409, 503])(
+    "does not offer a blind retry after an ambiguous %i",
+    async (providerStatus) => {
+      executeToolMock.mockRejectedValue(
+        new ComposioToolError({ message: "uncertain", providerStatus }),
+      );
+      await expect(
+        publishSocialPostFirstComment({ ...base, provider: "x" }),
+      ).rejects.toBeInstanceOf(ComposioPublishOutcomeUnknownError);
+      expect(deleteSessionMock).toHaveBeenCalledOnce();
+    },
+  );
+  it("requires a comment receipt, even if the parent succeeded", async () => {
+    executeToolMock.mockResolvedValue({});
+    await expect(
+      publishSocialPostFirstComment({ ...base, provider: "x" }),
+    ).resolves.toBe("unknown");
+    await expect(
+      publishSocialPostFirstComment({ ...base, provider: "tiktok" }),
+    ).resolves.toBe("manual");
+  });
+  it("uses a stable key for a separate Zernio comment and checks its own receipt", async () => {
+    const send = vi
+      .spyOn(zernio, "zernioRequest")
+      .mockResolvedValueOnce({ id: "comment-1" })
+      .mockResolvedValueOnce({});
+    const input = {
+      ...base,
+      provider: "linkedin" as const,
+      connectedAccountId: "zernio:acct",
+    };
+    await expect(publishSocialPostFirstComment(input)).resolves.toBe("sent");
+    await expect(publishSocialPostFirstComment(input)).resolves.toBe("unknown");
+    expect(send.mock.calls[0]).toEqual(send.mock.calls[1]);
+    expect(send).toHaveBeenCalledWith(
+      "/comments",
+      expect.objectContaining({
+        method: "POST",
+        idempotencyKey: "first-comment:acct:1907",
+        body: { accountId: "acct", postId: "1907", text: "#launch" },
+      }),
+    );
+    expect(createSessionMock).not.toHaveBeenCalled();
+    send.mockRestore();
+  });
   beforeEach(() => {
     vi.resetAllMocks();
     createSessionMock.mockResolvedValue("sess_1");
@@ -254,7 +303,10 @@ describe("publishSocialPostFirstComment", () => {
   );
 
   it("deletes the session when the comment tool refuses", async () => {
-    executeToolMock.mockRejectedValue(new Error("refused"));
+    const { ComposioToolError } = await import("./tools");
+    executeToolMock.mockRejectedValue(
+      new ComposioToolError({ message: "refused" }),
+    );
     await expect(
       publishSocialPostFirstComment({ ...base, provider: "x" }),
     ).rejects.toThrow("refused");

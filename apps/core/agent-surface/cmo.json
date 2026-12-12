@@ -1,3 +1,10 @@
 {
+  "operations": {
+    "POST /cmo/projects/{projectId}/calendar/{id}/retry-first-comment": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Publishing a live social comment is a human action in CMO."
+    }
+  },
   "excluded": "CMO is a separate first-party product with its own app."
 }

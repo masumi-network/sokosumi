@@ -5,11 +5,22 @@ import {
   socialPostTextLength,
 } from "@sokosumi/utils";
 
-import { deleteComposioToolSession } from "@/clients/composio.client";
 import {
+  ComposioApiError,
+  deleteComposioToolSession,
+} from "@/clients/composio.client";
+import {
+  ComposioPublishOutcomeUnknownError,
+  ComposioToolError,
   createComposioToolSession,
   executeComposioTool,
+  guardSocialCreateOutcome,
 } from "@/clients/social-post-providers/tools";
+import {
+  getZernioAccountId,
+  ZernioApiError,
+  zernioRequest,
+} from "@/clients/zernio.client";
 import { linkedInAuthorUrn } from "@/helpers/linkedin-person";
 import { isEvalSocialAccount } from "@/lib/evals/eval-social-account";
 
@@ -108,8 +119,7 @@ export function socialPostFirstCommentTool(
  */
 export async function publishSocialPostFirstComment(
   input: PublishSocialPostFirstCommentInput,
-): Promise<void> {
-  if (isEvalSocialAccount(input.connectedAccountId)) return;
+): Promise<"sent" | "manual" | "unknown"> {
   const tool = socialPostFirstCommentTool(input.provider);
   const limit = socialPostFirstCommentLimit(
     input.provider,
@@ -122,12 +132,39 @@ export async function publishSocialPostFirstComment(
     text.length === 0 ||
     socialPostTextLength(input.provider, text) > limit
   ) {
-    return;
+    return "manual";
+  }
+  if (isEvalSocialAccount(input.connectedAccountId)) return "sent";
+  const label = socialPostProviderLabel(input.provider);
+  const accountId = getZernioAccountId(input.connectedAccountId);
+  if (accountId) {
+    try {
+      const receipt = await zernioRequest("/comments", {
+        method: "POST",
+        signal: input.signal,
+        idempotencyKey: `first-comment:${accountId}:${input.externalId}`,
+        body: { accountId, postId: input.externalId, text },
+      });
+      return receipt &&
+        typeof receipt === "object" &&
+        "id" in receipt &&
+        typeof receipt.id === "string" &&
+        receipt.id.trim()
+        ? "sent"
+        : "unknown";
+    } catch (error) {
+      if (
+        error instanceof ZernioApiError &&
+        error.status < 500 &&
+        error.status !== 408 &&
+        error.status !== 409
+      )
+        throw error;
+      throw new ComposioPublishOutcomeUnknownError(label);
+    }
   }
   const args = commentArguments({ ...input, text });
-  if (!args) return;
-
-  const label = socialPostProviderLabel(input.provider);
+  if (!args) return "manual";
   const sessionId = await createComposioToolSession({
     toolkitSlug: tool.toolkitSlug,
     connectedAccountId: input.connectedAccountId,
@@ -137,18 +174,53 @@ export async function publishSocialPostFirstComment(
     signal: input.signal,
   });
   try {
-    await executeComposioTool({
-      sessionId,
-      toolSlug: tool.toolSlug,
-      arguments: args,
-      context: `publish ${label} first comment`,
-      refused: `${label} refused the first comment`,
-      signal: input.signal,
-    });
+    const receipt = await guardSocialCreateOutcome(label, () =>
+      executeComposioTool({
+        sessionId,
+        toolSlug: tool.toolSlug,
+        arguments: args,
+        context: `publish ${label} first comment`,
+        refused: `${label} refused the first comment`,
+        signal: input.signal,
+      }),
+    );
+    if (
+      !receipt ||
+      receipt.successful === false ||
+      receipt.error ||
+      (Array.isArray(receipt.errors) ? receipt.errors.length : receipt.errors)
+    )
+      return "unknown";
+    return [
+      receipt.id,
+      receipt.urn,
+      receipt.commentId,
+      receipt.comment_id,
+      receipt.tweet_id,
+    ].some(
+      (id) =>
+        (typeof id === "string" && id.trim() && id !== input.externalId) ||
+        (typeof id === "number" &&
+          Number.isSafeInteger(id) &&
+          id > 0 &&
+          String(id) !== input.externalId),
+    )
+      ? "sent"
+      : "unknown";
+  } catch (error) {
+    const status =
+      error instanceof ComposioApiError
+        ? (error.providerStatus ?? error.httpStatus)
+        : error instanceof ComposioToolError
+          ? error.providerStatus
+          : null;
+    if (status === 408 || status === 409 || (status !== null && status >= 500))
+      throw new ComposioPublishOutcomeUnknownError(label);
+    throw error;
   } finally {
     await deleteComposioToolSession(
       sessionId,
       `delete Project ${label} first-comment session`,
-    );
+    ).catch(() => undefined);
   }
 }

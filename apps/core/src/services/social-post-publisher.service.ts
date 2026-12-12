@@ -34,7 +34,8 @@ import {
   socialProviderProjectSelect,
   socialProviderWorkspaceForProject,
 } from "@/config/social-providers";
-import { badRequest, conflict, notFound } from "@/helpers/error";
+import { badRequest, conflict, forbidden, notFound } from "@/helpers/error";
+import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { requireSocialPostPublishingAccess } from "@/helpers/social-post-access";
 import {
   parseSocialPostMedia,
@@ -66,7 +67,11 @@ import { recordCoreError, recordCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import type { CoworkerAuthenticationContext } from "@/middleware/auth";
 import { isCmoSubscribed } from "@/services/cmo-billing.service";
-import { CMO_PAUSED, LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
+import {
+  CMO_PAUSED,
+  findCusoOverviewForMember,
+  LIVE_CUSO_WHERE,
+} from "@/services/cmo-cuso.service";
 import { studioVideoOfMedia } from "@/services/image-studio-drive.service";
 import {
   connectionExecutorUserId,
@@ -171,6 +176,7 @@ interface ClaimedPost {
   provider: string;
   text: string;
   firstComment: string | null;
+  marketingStrategyId: string | null;
   /** Raw `media` Json column; parsed strictly at publish time. */
   media: unknown;
   threadParts: PublisherPostRecord["threadParts"];
@@ -657,6 +663,16 @@ async function attemptPublish(
             status: "PUBLISHED",
             publishedAt: previous.finishedAt,
             publishedExternalId: previous.externalId,
+            ...(post.firstComment?.trim() && {
+              firstCommentStatus: !previous.externalId
+                ? "manual"
+                : post.socialConnection &&
+                    !getZernioAccountId(
+                      post.socialConnection.composioConnectedAccountId,
+                    )
+                  ? "failed"
+                  : "unknown",
+            }),
             publishedUrl: previous.externalId
               ? socialPostPublishedUrl(
                   provider,
@@ -969,7 +985,8 @@ async function attemptPublish(
     const context: SocialPostPublishContext = {
       // Zernio's idempotency key, and the first comment it posts itself.
       ...(zernio && { postId: post.id }),
-      ...(zernio && post.firstComment
+      // A CMO post needs a separate comment receipt. A bundled post only confirms the parent.
+      ...(zernio && !post.marketingStrategyId && post.firstComment
         ? { firstComment: post.firstComment }
         : {}),
       provider,
@@ -1105,8 +1122,16 @@ async function attemptPublish(
       externalId: published.externalId,
     },
   });
+  const firstComment = post.firstComment?.trim() ?? "";
   const settled = await settle(post, {
     status: "PUBLISHED",
+    ...(firstComment && {
+      firstCommentStatus: published.firstCommentIncluded
+        ? "sent"
+        : published.externalId
+          ? "unknown"
+          : "manual",
+    }),
     publishedAt: threadPublishedAt ?? finishedAt,
     publishedExternalId: published.externalId,
     publishedUrl: published.publishedUrl,
@@ -1114,44 +1139,174 @@ async function attemptPublish(
     needsAttentionReason: null,
     attemptCount,
   });
-  const firstComment = post.firstComment?.trim() ?? "";
   if (
     settled &&
     firstComment &&
     published.externalId &&
     !published.firstCommentIncluded
   ) {
-    try {
-      await publishSocialPostFirstComment({
-        provider,
-        subscriptionType,
-        connectedAccountId: connection.composioConnectedAccountId,
-        executorUserId: connectionExecutorUserId({
-          projectId: post.projectId,
-          executorProjectId: connection.executorProjectId,
-        }),
-        externalAccountId: connection.externalAccountId,
-        externalId: lastExternalId ?? published.externalId,
-        text: firstComment,
-        signal,
-      });
-    } catch (commentError) {
-      // The provider's error can quote the comment, so content-free metadata only.
+    await deliverFirstComment(
+      post,
+      provider,
+      connection,
+      lastExternalId ?? published.externalId,
+      firstComment,
+      subscriptionType,
+      signal,
+    );
+  }
+  return settled ? "published" : "skipped";
+}
+
+async function deliverFirstComment(
+  post: Pick<ClaimedPost, "id" | "projectId">,
+  provider: SocialPostProvider,
+  connection: NonNullable<ClaimedPost["socialConnection"]>,
+  externalId: string,
+  text: string,
+  subscriptionType: string | null,
+  signal: AbortSignal,
+) {
+  let status: "sent" | "failed" | "unknown" | "manual";
+  try {
+    status = await publishSocialPostFirstComment({
+      provider,
+      subscriptionType,
+      connectedAccountId: connection.composioConnectedAccountId,
+      executorUserId: connectionExecutorUserId({
+        projectId: post.projectId,
+        executorProjectId: connection.executorProjectId,
+      }),
+      externalAccountId: connection.externalAccountId,
+      externalId,
+      text,
+      signal,
+    });
+  } catch (commentError) {
+    status =
+      commentError instanceof ComposioPublishOutcomeUnknownError
+        ? "unknown"
+        : "failed";
+    // The provider's error can quote the comment, so content-free metadata only.
+    recordCoreWarning(
+      {
+        operation: SOCIAL_POST_PUBLISH_OPERATION,
+        socialPost: { id: post.id, provider },
+      },
+      {
+        message: "Published a Social post without its first comment",
+        why: "The provider call for the first comment failed",
+        fix: "The post is live; the user can add the comment by hand.",
+      },
+      { failure: messageSafeErrorFields(commentError) },
+    );
+  }
+  await prisma.socialPost
+    .updateMany({
+      where: {
+        id: post.id,
+        status: "PUBLISHED",
+        firstCommentStatus: "unknown",
+      },
+      data: { firstCommentStatus: status, revision: { increment: 1 } },
+    })
+    .catch((error) => {
       recordCoreWarning(
         {
           operation: SOCIAL_POST_PUBLISH_OPERATION,
           socialPost: { id: post.id, provider },
         },
         {
-          message: "Published a Social post without its first comment",
-          why: "The provider call for the first comment failed",
-          fix: "The post is live; the user can add the comment by hand.",
+          message: "Could not record first comment delivery",
+          why: "The post is live and its comment remains unconfirmed.",
+          fix: "Check the live post before adding a comment.",
         },
-        { failure: messageSafeErrorFields(commentError) },
+        { failure: messageSafeErrorFields(error) },
       );
-    }
-  }
-  return settled ? "published" : "skipped";
+    });
+}
+
+export async function retryCmoFirstComment(input: {
+  userId: string;
+  projectId: string;
+  postId: string;
+  revision: number;
+}) {
+  const found = await findCusoOverviewForMember(input);
+  if (!found || !isOrganizationOwnerOrAdmin(found.memberRole))
+    throw forbidden("Only an owner or admin can retry a public comment.");
+  if (!(await isCmoSubscribed({ projectId: input.projectId })))
+    throw conflict(CMO_PAUSED);
+  const workspaceId = found.cuso.workspaceId;
+  const { post, provider, connection, externalId, text } =
+    await serializableTransaction(async (tx) => {
+      const project = await requireLockedOpenProject(tx, {
+        projectId: input.projectId,
+        workspaceId,
+      });
+      if (project.testCopyOfProjectId)
+        throw conflict(TEST_COPY_NEVER_PUBLISHES);
+      const post = await tx.socialPost.findFirst({
+        where: {
+          id: input.postId,
+          projectId: input.projectId,
+          workspaceId,
+          marketingStrategyId: { not: null },
+          status: "PUBLISHED",
+          firstCommentStatus: "failed",
+          revision: input.revision,
+        },
+        include: publisherInclude,
+      });
+      if (!post)
+        throw conflict(
+          "This comment changed. Refresh the calendar before trying again.",
+        );
+      const provider = post.provider;
+      const connection = post.socialConnection;
+      const externalId = post.threadParts.length
+        ? post.threadParts.at(-1)?.externalPostId
+        : post.publishedExternalId;
+      const text = post.firstComment?.trim();
+      if (!externalId || !text || !isSocialPostProvider(provider))
+        throw conflict("Open the live post to add this comment by hand.");
+      if (
+        !connection ||
+        connection.status !== "active" ||
+        connection.provider !== provider
+      )
+        throw conflict(
+          "Reconnect the original account in Channels before retrying.",
+        );
+      requireSocialProviderEnabled(provider, post.project);
+      if (
+        (await isEvalWorkspaceNow(tx, workspaceId)) &&
+        !isEvalSocialAccount(connection.composioConnectedAccountId)
+      )
+        throw conflict(EVAL_REAL_ACCOUNT_NEVER_PUBLISHES);
+      const claimed = await tx.socialPost.updateMany({
+        where: {
+          id: post.id,
+          status: "PUBLISHED",
+          revision: input.revision,
+          firstCommentStatus: "failed",
+          socialConnectionId: connection.id,
+        },
+        data: { firstCommentStatus: "unknown", revision: { increment: 1 } },
+      });
+      if (!claimed.count)
+        throw conflict("This comment is already being handled.");
+      return { post, provider, connection, externalId, text };
+    }, "The post changed during the retry.");
+  await deliverFirstComment(
+    post,
+    provider,
+    connection,
+    externalId,
+    text,
+    connection.subscriptionType,
+    AbortSignal.timeout(30_000),
+  );
 }
 
 /**
@@ -1297,6 +1452,7 @@ async function claimDuePost(held: string[]): Promise<ClaimResult> {
       provider: candidate.provider,
       text: candidate.text,
       firstComment: candidate.firstComment,
+      marketingStrategyId: candidate.marketingStrategyId,
       media: candidate.media,
       threadParts: candidate.threadParts,
       publishedExternalId: candidate.publishedExternalId,
@@ -1507,6 +1663,7 @@ export async function publishSocialPostNow(
       provider: post.provider,
       text: post.text,
       firstComment: post.firstComment,
+      marketingStrategyId: post.marketingStrategyId,
       media: post.media,
       threadParts: post.threadParts,
       publishedExternalId: post.publishedExternalId,

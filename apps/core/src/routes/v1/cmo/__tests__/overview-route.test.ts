@@ -638,6 +638,29 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(cmoBrandMedia).not.toHaveBeenCalled();
   });
 
+  it("keeps a live post published while exposing a failed reply and the current retry revision", async () => {
+    const [row] = await mockPrisma.socialPost.findMany();
+    if (!row) throw new Error("Expected the calendar post");
+    const live = {
+      ...row,
+      status: "PUBLISHED",
+      firstCommentStatus: "failed",
+      publishedUrl: "https://www.linkedin.com/posts/live",
+    };
+    mockPrisma.socialPost.findMany.mockResolvedValueOnce([live]);
+    const response = await createApp().request(
+      `/projects/${PROJECT_ID}/calendar`,
+    );
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+    expect(data.strategy.calendar[0]).toMatchObject({
+      status: "published",
+      firstComment: "Get started: https://example.com/start",
+      firstCommentStatus: "failed",
+      publishedUrl: live.publishedUrl,
+    });
+    expect(data.postRevisions[POST_ID]).toBe(live.revision);
+  });
   it("windows /calendar entries and postRevisions when from/to query params are given", async () => {
     state.postRevision = 4;
     const inRange = await createApp().request(

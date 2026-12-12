@@ -44,6 +44,11 @@ import { ChannelIcon } from "../channel-icon";
 import { LocalStamp } from "../local-day";
 import { MonthStatusLine } from "../month-progress-status";
 import { DailyAutopilotCard } from "./daily-autopilot-card";
+import {
+  FirstCommentAlert,
+  missingComment,
+  type RetryComment,
+} from "./first-comment-alert";
 import { PublishingStatus } from "./publishing-status";
 import { viewIntent } from "./view-chunks";
 
@@ -60,6 +65,7 @@ const entrySheet = lazyChunk(
 interface TodayPageProps {
   overview: CmoOverview;
   firstName: string;
+  onRetryComment?: RetryComment;
   open: (view: View) => void;
   /** Opens one post of the month on the Calendar. */
   openEntry: (entryId: string) => void;
@@ -85,6 +91,7 @@ interface TodayPageProps {
 export function TodayPage({
   overview,
   firstName,
+  onRetryComment,
   open,
   openEntry,
   loadText,
@@ -96,6 +103,13 @@ export function TodayPage({
   const [sheetId, setSheetId] = useState<string | null>(null);
   usePreloadWhenIdle(entrySheet.preload);
   const needs = needsYou(overview);
+  const [retried, setRetried] = useState<string | null>(null);
+  const calendar =
+    (overview.approvedStrategy ?? overview.strategy)?.calendar ?? [];
+  const missing = calendar.filter(missingComment);
+  const sent = calendar.find(
+    (entry) => entry.id === retried && entry.firstCommentStatus === "sent",
+  );
   const entries = monthEntries(overview, now);
   const parkedChannels = parkedByChannel(overview);
   const publishing = overview.production.publishing;
@@ -123,8 +137,27 @@ export function TodayPage({
           {greeting(overview.timeZone, now)}
           {firstName ? `, ${firstName}` : ""}.
         </h1>
-        <p className="today-says">{todayLine(overview, needs.length)}</p>
+        <p className="today-says">
+          {todayLine(overview, needs.length + missing.length)}
+        </p>
       </header>
+      {sent ? <FirstCommentAlert entry={sent} overview={overview} /> : null}
+      {missing.map((entry) => (
+        <FirstCommentAlert
+          key={entry.id}
+          entry={entry}
+          overview={overview}
+          retry={
+            onRetryComment
+              ? (id, revision) => {
+                  setRetried(id);
+                  return onRetryComment(id, revision);
+                }
+              : undefined
+          }
+          view={() => openEntry(entry.id)}
+        />
+      ))}
 
       {publishing || month !== null || entries.length > 0 ? (
         <section className="card today-month" aria-labelledby="today-month">

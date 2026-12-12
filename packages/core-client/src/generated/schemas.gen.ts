@@ -74939,6 +74939,19 @@ export const CmoPlanSchema = {
                         minLength: 1,
                         maxLength: 400
                     },
+                    firstCommentStatus: {
+                        type: 'string',
+                        enum: [
+                            'sent',
+                            'failed',
+                            'unknown',
+                            'manual'
+                        ],
+                        description: 'Delivery of the first comment on a live post. Only a confirmed failure can be retried.'
+                    },
+                    publishedUrl: {
+                        type: 'string'
+                    },
                     firstComment: {
                         type: 'string',
                         description: 'The first comment saved with the social post, including any offer or source link.'

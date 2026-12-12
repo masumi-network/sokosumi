@@ -171,6 +171,7 @@ export interface CmoAppActions
     error: string | null;
   }>;
   pauseEntry: (id: string) => Promise<CmoOverview>;
+  retryFirstComment?: (id: string, revision: number) => Promise<DraftResult>;
   /** Sets how an unconnected social channel produces posts: manual, dismissed, or parked. */
   setChannelMode?: (
     channel: string,
@@ -636,6 +637,10 @@ export function CmoApp({
     else await refresh();
     return error;
   };
+  const retryComment = actions.retryFirstComment;
+  const onRetryComment = retryComment
+    ? (id: string, revision: number) => settleDraft(retryComment(id, revision))
+    : undefined;
   const draftActions: DraftActions = {
     approve: (postId, revision, tikTokSettings) =>
       settleDraft(actions.approveDraft(postId, revision, tikTokSettings)),
@@ -914,6 +919,7 @@ export function CmoApp({
                   ) : null}
                   {view === "today" ? (
                     <TodayPage
+                      onRetryComment={onRetryComment}
                       overview={overview}
                       firstName={name.trim().split(/\s+/)[0] ?? ""}
                       open={go}
@@ -949,6 +955,7 @@ export function CmoApp({
                     />
                   ) : view === "calendar" ? (
                     <CalendarPage
+                      onRetryComment={onRetryComment}
                       overview={overview}
                       initialOpenId={focusEntry}
                       drafts={draftActions}

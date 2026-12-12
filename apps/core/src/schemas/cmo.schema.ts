@@ -161,6 +161,13 @@ export const cmoPlanSchema = marketingStrategyPlanSchema
   .extend({
     calendar: z.array(
       cmoCalendarEntrySchema.extend({
+        firstCommentStatus: z
+          .enum(["sent", "failed", "unknown", "manual"])
+          .optional()
+          .describe(
+            "Delivery of the first comment on a live post. Only a confirmed failure can be retried.",
+          ),
+        publishedUrl: z.string().optional(),
         firstComment: z
           .string()
           .optional()

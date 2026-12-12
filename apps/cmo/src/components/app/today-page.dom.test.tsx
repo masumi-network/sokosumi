@@ -779,3 +779,59 @@ it.each([false, true])(
     );
   },
 );
+
+it("retries only a failed live reply and asks the owner to check an unconfirmed comment", async () => {
+  const retry = vi.fn().mockResolvedValue(null);
+  const openEntry = vi.fn();
+  const entry = {
+    ...cmoStrategy.calendar[0]!,
+    status: "published" as const,
+    firstComment: "https://example.org/pricing",
+    date: "2026-11-09",
+  };
+  const strategy = {
+    ...cmoStrategy,
+    calendar: [
+      {
+        ...entry,
+        id: "x",
+        channel: "x",
+        firstCommentStatus: "failed" as const,
+      },
+      { ...entry, firstCommentStatus: "unknown" as const },
+      { ...entry, id: "sent", firstCommentStatus: "sent" as const },
+    ],
+  };
+  const render = async (viewerCanApprove: boolean) =>
+    act(async () =>
+      root.render(
+        <TodayPage
+          overview={cmoOverview({
+            strategy,
+            approvedStrategy: strategy,
+            viewerCanApprove,
+            postRevisions: { x: 4, a: 2 },
+          })}
+          firstName="Alice"
+          open={() => {}}
+          openEntry={openEntry}
+          onRetryComment={retry}
+          now={new Date()}
+        />,
+      ),
+    );
+  await render(true);
+  expect(container.querySelectorAll(".comment-alert")).toHaveLength(2);
+  expect(container.textContent).toContain("First comment unconfirmed");
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === label,
+    );
+  expect(button("Retry comment")).toBeUndefined();
+  await act(async () => button("Retry reply")!.click());
+  expect(retry).toHaveBeenCalledExactlyOnceWith("x", 4);
+  await act(async () => button("View post")!.click());
+  expect(openEntry).toHaveBeenCalledWith("x");
+  await render(false);
+  expect(button("Retry reply")).toBeUndefined();
+});
