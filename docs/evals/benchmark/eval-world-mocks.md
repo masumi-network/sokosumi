@@ -26,7 +26,8 @@ One rule: work done for an eval lane's turn never leaves the eval world.
 
 - **The mark.** `dispatch.ts` runs every tool of an eval-workspace turn inside `runInEvalWorld(workspaceId)` (`lib/evals/eval-world-context.ts`, an AsyncLocalStorage). `runCoreWebTool` does the same for `web_search`/`web_fetch`. Any client underneath can now tell it is serving an eval lane.
 - **Web fetch.** In a lane, `web_fetch` answers from `services/evals/eval-web-world.ts`.
-  - Fixed pages: sokosumi.com, cal.com/pricing, the owner's YouTube video, and each investor's notes page. The notes pages are generated from the same `investorLine` as the owner's notes file.
+  - The fixed pages include sokosumi.com, cal.com/pricing, the owner's YouTube video, the research brands' homepages and each investor's notes page. The notes pages use the same `investorLine` as the owner's notes file.
+  - Cuso's initial crawl and later fetches use the same frozen pages. Add a first-party homepage summary for each new research brand so the bot can find it without a live site, robots file or sitemap.
   - An address the world lacks is a 404. The network is never called.
 - **Web search.** `searchExa` answers from the same pages inside the mark: ranked by shared words, ties broken by address, cost 0. That covers `web_search`, `search_exa` and any Core Exa call made during a lane's turn.
 - **Composio.** `composio-integration-tools.service.ts` checks every call at its three entry points: list tools, describe a tool, execute a tool.

@@ -48,6 +48,7 @@ import {
   startTurn,
   toolCallFindFirst,
   turnFindFirst,
+  turnFindUnique,
   userFindUnique,
 } from "@/test-fixtures/cmo-service";
 
@@ -131,12 +132,17 @@ vi.mock("@/services/cmo-site-pages.service", () => ({
   documentCmoSitePages: vi.fn(async () => undefined),
   preCrawlCmoSiteDigest: vi.fn(async () => null),
 }));
+vi.mock("@/lib/evals/eval-guard", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/evals/eval-guard")>()),
+  isEvalWorkspaceNow: vi.fn(async () => false),
+}));
 vi.mock("@/config/env", async (importOriginal) =>
   (await import("@/test-fixtures/cmo-service")).cmoServiceMocks.env(
     await importOriginal<typeof import("@/config/env")>(),
   ),
 );
 
+import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
 import {
   cmoActivity,
@@ -144,6 +150,7 @@ import {
   cmoLearningState,
   cmoResearchEndAnswer,
   cmoResearchParts,
+  cmoTurnParts,
   cmoWork,
   describeCmoStep,
   mayHireCuso,
@@ -154,6 +161,7 @@ import {
   startCmoOver,
   startCmoResearch,
 } from "./cmo-hiring.service";
+import { preCrawlCmoSiteDigest } from "./cmo-site-pages.service";
 
 beforeEach(resetCmoServiceMocks);
 
@@ -1121,6 +1129,30 @@ describe("research in parts (SOKD-167)", () => {
     brandBrainConfirmedAt: null,
   };
   const section = (answer: string) => ({ answer, findings: [] });
+
+  it.each([true, false])(
+    "uses frozen crawl sources only in an eval workspace (eval=%s)",
+    async (inLane) => {
+      vi.mocked(isEvalWorkspaceNow).mockResolvedValueOnce(inLane);
+      turnFindUnique.mockResolvedValueOnce({
+        clientTurnId: "cmo:onboarding:bot-1:1",
+        sokoBotId: cuso.sokoBotId,
+        versionId: CMO_SOKO_BOT_VERSION_ID,
+      });
+      cusoFind.mockResolvedValueOnce(cuso);
+      await cmoTurnParts("turn-1");
+      expect(preCrawlCmoSiteDigest).toHaveBeenLastCalledWith(
+        cuso.websiteUrl,
+        inLane
+          ? expect.objectContaining({
+              fetchHtml: expect.any(Function),
+              readRobots: expect.any(Function),
+              readSitemapPages: expect.any(Function),
+            })
+          : undefined,
+      );
+    },
+  );
 
   it("gives a first read on cmo-v2 one part per research group", () => {
     const parts = cmoResearchParts("cmo-v2", cuso);
