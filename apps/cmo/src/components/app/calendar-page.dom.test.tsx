@@ -39,6 +39,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const text = () => container.textContent ?? "";
@@ -613,4 +614,57 @@ it("shows Hide unconnected even when no entries are parked and only already-made
   expect(cardByTitle("Connected LinkedIn post")).toBeTruthy();
   expect(cardByTitle("Published TikTok clip")).toBeTruthy();
   expect(text()).toContain("Show unconnected (1)");
+});
+
+it("keeps an offer link in its own reply when the owner copies a post", async () => {
+  const writeText = vi
+    .fn<(value: string) => Promise<void>>()
+    .mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const draft = "Ready to launch?\n\nSee pricing in our reply.";
+  const firstComment =
+    "Starter pricing\nhttps://example.com/pricing?via=x&plan=starter";
+  const plan = overview.strategy!;
+  const strategy = {
+    ...plan,
+    calendar: plan.calendar.map((entry) =>
+      entry.id === "e11-x"
+        ? { ...entry, draft, firstComment }
+        : entry.id === "e6-linkedin"
+          ? { ...entry, firstComment }
+          : entry,
+    ),
+  };
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={{ ...overview, strategy, approvedStrategy: strategy }}
+        drafts={drafts()}
+        onAsk={async () => {}}
+      />,
+    ),
+  );
+  await press("What a slipped launch costs");
+  const sheet = container.querySelector(".sheet")!;
+  expect(sheet.textContent).toContain("First reply");
+  expect(sheet.textContent).toContain(firstComment);
+  await press("Copy post", sheet);
+  await press("Copy reply", sheet);
+  expect(writeText.mock.calls).toEqual([[draft], [firstComment]]);
+  await act(async () =>
+    sheet.querySelector<HTMLButtonElement>('[aria-label="Next post"]')?.click(),
+  );
+  expect(sheet.textContent).not.toContain(firstComment);
+  expect(sheet.textContent).not.toContain("Copy reply");
+  expect(sheet.textContent).not.toContain("Copied");
+
+  await act(async () =>
+    sheet.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.click(),
+  );
+  await press("Inside the test stand");
+  expect(text()).toContain("First comment");
+  writeText.mockRejectedValueOnce(new Error("Clipboard unavailable"));
+  await press("Copy comment");
+  expect(text()).toContain("Select the text and copy it manually.");
+  expect(text()).toContain(firstComment);
 });

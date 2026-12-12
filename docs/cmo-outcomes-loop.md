@@ -1,0 +1,53 @@
+# CMO outcomes loop
+
+## Cycle 1 · 11 December 2026
+
+**A founder copying a post could leave the offer behind.** In an archived CMO.XYZ calendar, 11 of 13 action posts sent readers to a reply or first comment for pricing or access. Eight were on X and three on LinkedIn. The signed-in preview showed only the post. Owners can now review and copy both parts separately in Today and Calendar.
+
+### Before and after
+
+I opened the same saved X draft, “From Starter Pricing to Access”, on both builds. The post came from the calendar export. I supplied a known test reply because the export omitted comments.
+
+| Owner sees     | Before                                           | After                                                                                      |
+| -------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| End of post    | “See Starter pricing via the link in our reply.” | Same words, with **Copy post**                                                             |
+| First reply    | Hidden                                           | **First reply** followed by `Starter pricing: https://cmo.xyz/#pricing` and **Copy reply** |
+| Manual handoff | Select the body and hunt down the offer          | Copy each part separately, including line breaks and URL parameters                        |
+
+Two fresh X drafts from the month writer also went through the signed-in Calendar. “One approval link keeps the approved file version clear. Start a free trial.” carried `https://example.org/trial`. The story about a courier moving Friday pickup from 4 pm to 2 pm carried `https://example.org/pickup`. Both links appeared under the right post. These are simulated offers and news.
+
+Core already stored the first comment. The overview and Calendar refresh now include it for written posts. The preview calls it **First reply** on X and **First comment** elsewhere. Posts without one get no empty section. A failed copy leaves the text selectable. No extra query, model call or publishing step.
+
+This proves owners can see the saved destination. A saved reply does not confirm delivery. The [publisher](../apps/core/src/services/social-post-publisher.service.ts) can log a failed comment after a successful post. We did not publish, verify offer availability or measure a change in clicks or signups.
+
+### Scorecard at the start of the cycle
+
+Scores reflect editorial judgment. Five means the founder could use the output unchanged, three means it needs an edit, and one means the task is blocked.
+
+| Area                        | /5  | What stood out                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------------- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Offer and manual publishing | 1   | The strategy asks for more Starter signups. The preview hid the destination in precisely the posts meant to drive them.                                                                                                                                                                                                                                                                                                      |
+| Strategy and proof          | 3   | “Show founders real weekly work” gives the team a useful brief. The pricing post lists services and “30,000+ posts created” without showing what one customer got that week.                                                                                                                                                                                                                                                 |
+| X, LinkedIn and Instagram   | 3   | X explains the waitlist. Two LinkedIn drafts repeat “An approved Google Search ad can” with “bring in traffic within hours” and “start bringing traffic within hours”. Instagram repeats the premise with “Google Ads and SEO run on different clocks.”                                                                                                                                                                      |
+| TikTok and video            | 2   | Among 29 NMKR TikToks, “A repeated payment notice needs an order check before another token goes out” buries a good hook. Try “The payment pinged twice. Do you send two tokens?” A separate 4.8-second vertical test cut played in the Reel preview. Highlighted captions read clearly, but the abstract test footage never shows the missed train.                                                                         |
+| News, trends and memes      | 2   | The news filter kept the recent story and dropped future, stale and undated ones. The writer restated the cutoff without telling a shop which jobs to move. A chained pen after six disappeared made “Rate my print shop desk” specific. The meme returned a scene brief with no draft or headline. The composer fell back to “Final final V7” over a test desk photo. The joke needs the client asking for one more change. |
+| Photos, cards and carousels | 3   | The comparison, checklist and 58/71/92 chart scan quickly. The “42% fewer revisions” poster has a strong hierarchy. The carousel interior says “Start with the paper stock” and gives no way to choose it. The photo overlay stayed legible in the preview.                                                                                                                                                                  |
+| First session               | 2   | Brand Brain makes sources editable. Strategy has four short steps. Channels gives a clear Connect action. Trends starts at 0/15 watched accounts. With no connected channel, Today counted two written posts and Calendar showed six paused. Chat promised to publish each on its day, then said “I can’t publish anything yet.”                                                                                             |
+| Engagement and learning     | 2   | Today explains the daily comment round. We had no live conversations to judge reply quality. In a controlled weekly review, three high-engagement posts with zero clicks occupied all three winner spots. The review also flagged `high_er_zero_clicks` and recommended a test. The founder still needs a clear distinction between attention and demand.                                                                    |
+
+### Five bottlenecks in priority order
+
+1. **The offer disappears during handoff.** Fixed in Cycle 1. It affected the majority of action drafts in the sample and was reproducible without spending credits or contacting a customer.
+2. **A founder can mistake written posts for scheduled ones.** Show the same written, scheduled and paused counts in Chat, Today and Calendar. Test whether a new owner can tell what will go live without doing anything else.
+3. **The weekly winners can reward attention without demand.** For signup campaigns, separate posts that earned clicks from those that only earned reactions. Check reply delivery and surface a safe recovery step before recommending more of a format.
+4. **Several posts make the same argument.** Require a different piece of proof for each network. Compare the first line and payoff across a week, including the next action on news posts.
+5. **A visual can carry a headline without showing the point.** Show the changed file, the order screen or the client request. Test the first frame muted and each carousel slide on its own.
+
+**Cycle 2 queue.** Start with the disconnected launch in item 2. Then follow one offer from its saved reply to provider confirmation and a measured click. Track missing metrics separately from zero clicks. Keep the weekly copy and first-frame checks next in line.
+
+### What we checked
+
+- Baseline `8bce013510`. Local Core and CMO with a signed-in seeded owner, eight controlled calendar slots and disconnected channels. Fixtures mix brands to test states. The brand content in those screens was excluded from the copy assessment.
+- Archived generated outputs predate this build. The Dec 9 CMO.XYZ export had 164 drafts. We read all 13 marked `action` and counted explicit reply or comment directions. Another 163-draft CMO.XYZ snapshot supplied the repeated search example. The NMKR export had 230 drafts. These snapshots can overlap and are not a production-wide rate.
+- One four-piece ChatGPT plan batch used the [month writer](../apps/core/src/services/soko-bot-runtime/cmo-month-writer.ts) with `cmo-v32` skills, a fictional print shop and no retries. These are first passes before review. The weekly test used ten earlier posts and three current ones. No paid image or video generation ran.
+- Rendered 12 feed layouts locally with controlled copy and a shared photo, then ran the meme composer separately. The video was an existing 1080 × 1920 editor sample. These checks isolate composition and playback from source quality.

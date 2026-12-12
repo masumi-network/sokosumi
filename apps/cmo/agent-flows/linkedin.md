@@ -10,6 +10,6 @@
 - Turns the week's best X idea into a longer post.
 - Reads impressions and reactions weekly and does more of the post type that worked.
 
-**The owner should see:** posts on the Calendar that sound like them; daily handled comments on Today; a weekly line on what worked.
+**The owner should see:** posts on the Calendar that sound like them; daily handled comments on Today; a weekly line on what worked. The preview includes the first comment Cuso saved with the post, so the owner can check the link before publishing.
 
 **Missing today:** numbers and comment reading for a legacy personal profile connected before Pages opened (through Composio). Change it in Channels (Zernio) to get both.

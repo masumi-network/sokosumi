@@ -866,7 +866,11 @@ async function readOverviewCalendar(
     approvedCalendar.then((calendar) => calendar?.contents ?? null),
   ]);
   const approved = calendar?.version ?? null;
-  const posts = calendar?.posts ?? [];
+  const posts = (calendar?.posts ?? []).map((post) =>
+    post.firstComment && post.entry.draft
+      ? { ...post, entry: { ...post.entry, firstComment: post.firstComment } }
+      : post,
+  );
   const files =
     calendar?.files ?? new Map<string, MarketingStrategyFilePiece>();
   const planOf = (version: typeof newest) => {

@@ -267,7 +267,9 @@ const mockPrisma = vi.hoisted(() => ({
             id: POST_ID,
             provider: "linkedin",
             text: "Launch note body",
-            firstComment: null,
+            firstComment: "  Get started: https://example.com/start  " as
+              | string
+              | null,
             media: [],
             status: "DRAFT",
             lastError: null,
@@ -538,6 +540,7 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(data.approvedStrategy).toBeNull();
     expect(data.strategy?.calendar[0]).toMatchObject({
       id: POST_ID,
+      firstComment: "Get started: https://example.com/start",
       date: "2026-01-07",
       time: "17:00",
     });
@@ -642,6 +645,9 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     );
     expect(inRange.status).toBe(200);
     const inBody = await inRange.json();
+    expect(inBody.data.strategy?.calendar[0].firstComment).toBe(
+      "Get started: https://example.com/start",
+    );
     expect(inBody.data.strategy?.calendar).toHaveLength(1);
     expect(inBody.data.approvedStrategy).toBeNull();
     expect(inBody.data.postRevisions).toEqual({ [POST_ID]: 4 });
@@ -792,6 +798,7 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(response.status).toBe(200);
     const { data } = await response.json();
     expect(order).toEqual(["revision", "posts"]);
+    expect(data.strategy.calendar[0]).not.toHaveProperty("firstComment");
     // Token reflects pre-write revision 1 (never newer than payload).
     expect(data.calendarRevision).toContain("|1|");
   });
