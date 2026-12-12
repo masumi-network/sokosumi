@@ -45,7 +45,14 @@ export function useHoverNote() {
       },
       // A press opens a page where the trigger may unmount with focus on
       // it, and no blur follows: close the note first.
-      onClickCapture: hide,
+      onClickCapture: (event: {
+        metaKey: boolean;
+        ctrlKey: boolean;
+        shiftKey: boolean;
+      }) => {
+        // A new tab or window leaves this page as it is.
+        if (!event.metaKey && !event.ctrlKey && !event.shiftKey) hide();
+      },
     },
     note: (content: ReactNode) => (
       <div

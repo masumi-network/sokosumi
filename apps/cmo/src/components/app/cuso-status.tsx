@@ -25,14 +25,13 @@ import {
   todayAttention,
 } from "../../lib/today";
 import type { View } from "../../lib/views";
-
-type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
-
 import { ART_CLIP, type CusoArt, type CusoClip } from "../cuso";
 import { CusoVideo } from "../cuso-video";
 import { useHoverNote } from "./hover-note";
 import { cmoPause } from "./paused";
 import { ViewLink } from "./view-link";
+
+type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
 
 /** Fallback drawing per fallback pose when a more specific mood does not apply. */
 const POSE_ART: Record<CusoPose, CusoArt> = {
@@ -89,7 +88,13 @@ function needsNote(needs: NeedsYou[], missing: Entry[]): MoodNote {
       ...needs.map((item) => item.title),
       ...missing.map(
         (entry) =>
-          `First ${entry.channel.toLowerCase() === "x" ? "reply" : "comment"} not sent: ${entry.title}`,
+          `First ${entry.channel.toLowerCase() === "x" ? "reply" : "comment"} ${
+            entry.firstCommentStatus === "failed"
+              ? "not sent"
+              : entry.firstCommentStatus === "manual"
+                ? "missing"
+                : "unconfirmed"
+          }: ${entry.title}`,
       ),
     ],
     body: "Today lists each one.",
@@ -221,20 +226,20 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
   }
 
   if (production.state === "blocked") {
+    const started = production.ready > 0 || production.written > 0;
     return {
       pose: "thinking",
       art: "confused",
       clip: "confused",
-      line: cusoStatus(overview),
+      line: started ? "Couldn't resume" : cusoStatus(overview),
       needs,
       busy: false,
       alarm: true,
       note: {
-        title:
-          production.ready > 0 || production.written > 0
-            ? "I couldn't resume this month's posts yet"
-            : "I couldn't start this month's posts yet",
-        body: "I keep trying every ten minutes. Nothing for you to do.",
+        title: started
+          ? "I couldn't resume this month's posts yet"
+          : "I couldn't start this month's posts yet",
+        body: `I keep trying every ten minutes. ${needs === 0 ? "Nothing for you to do." : `${needsLine(needs)} on Today.`}`,
       },
     };
   }
@@ -451,8 +456,9 @@ function NoteBody({ note }: { note: MoodNote }) {
       <b>{note.title}</b>
       {note.items && note.items.length > 0 ? (
         <ul className="hover-note-items">
-          {note.items.map((item) => (
-            <li key={item}>{item}</li>
+          {note.items.map((item, index) => (
+            // Two rows can share a title: a video's copies per network.
+            <li key={index}>{item}</li>
           ))}
         </ul>
       ) : null}

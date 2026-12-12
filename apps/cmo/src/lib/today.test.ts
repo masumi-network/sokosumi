@@ -6,6 +6,7 @@ import {
 } from "../test-fixtures/cmo";
 import {
   dayIn,
+  gapReason,
   greeting,
   monthEntries,
   monthMade,
@@ -673,6 +674,12 @@ describe("withMonthGap", () => {
     );
     expect(withMonthGap(paused, { ...gap, givenUp: true })?.detail).toBe(
       "248 of 252 posts are made. He couldn't make the last 4, and our team has been told. He won't try again on his own. Nothing for you to do.",
+    );
+  });
+
+  it("never counts zero missing posts when this month's are all made", () => {
+    expect(gapReason({ ...gap, missing: 0, mostly: false })).toBe(
+      "The rest still need their picture or video. My last try made nothing new, so I try again at 14:00.",
     );
   });
 

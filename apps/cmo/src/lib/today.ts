@@ -183,7 +183,13 @@ export function gapReason(
   voice: keyof typeof VOICE = "i",
 ): string {
   const v = VOICE[voice];
-  const last = gap.missing === 1 ? "the last post" : `the last ${gap.missing}`;
+  // Every post this month made, Core is stuck on the rest of the plan.
+  const last =
+    gap.missing === 0
+      ? "the rest"
+      : gap.missing === 1
+        ? "the last post"
+        : `the last ${gap.missing}`;
   if (gap.givenUp) {
     return `${v.who} couldn't make ${last}, and our team has been told. ${v.wont} try again on ${v.own}.`;
   }
@@ -517,7 +523,7 @@ function monthNote(overview: CmoOverview): string | null {
   if (state === "stuck") {
     const gap = monthGap(overview);
     if (gap?.mostly && !gap.givenUp)
-      return `I try the last ${postCount(gap.missing)} again ${gap.when}.`;
+      return `I try ${gap.missing === 1 ? "the last post" : `the last ${gap.missing} posts`} again ${gap.when}.`;
     return monthGivenUp(overview.production)
       ? "I couldn't finish this month's posts."
       : `Your month continues ${retryWhen(overview.production.retryAt, overview.timeZone)}.`;
