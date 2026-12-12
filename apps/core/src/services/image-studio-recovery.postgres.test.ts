@@ -667,6 +667,10 @@ describe.skipIf(!enabled)("a talking video whose edit keeps failing", () => {
     async (winner, other) => {
       expectCoreLog("warn", "Will retry a talking video's edit", 2);
       expectCoreLog("warn", "Delivered a talking video without its edit");
+      const deferred =
+        other === "the cron"
+          ? expectCoreLog("warn", "Deferred settling an image job")
+          : null;
       const job = await fundedJob();
       const before = new Set((await payerDebits()).map(({ id }) => id));
       const readJob = () =>
@@ -705,6 +709,12 @@ describe.skipIf(!enabled)("a talking video whose edit keeps failing", () => {
 
       await expectShippedOnce(job.id, before);
       expect(putMock).toHaveBeenCalledTimes(1);
+      if (deferred) {
+        expect(deferred[0]?.event).toMatchObject({
+          operation: "image_job_settle",
+          imageJobs: [{ id: job.id, reason: "lease_busy" }],
+        });
+      }
     },
   );
 
