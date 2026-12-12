@@ -449,12 +449,13 @@ function cmoWriterDraftPreflightProblems(input: {
       length > X_SINGLE_POST_TARGET
     ) {
       const cap = SOCIAL_POST_TEXT_LIMITS.x;
+      const cut = length - X_SINGLE_POST_TARGET;
       const excess =
         length > cap
-          ? `${length - cap} over the standard limit`
+          ? `${length - cap} weighted character${length - cap === 1 ? "" : "s"} over the standard limit`
           : "keep the link reserve";
       problems.push(
-        `X single post: ${length}/${cap} weighted characters (${excess}). Standard X allows at most ${cap} characters. To hit ${X_SINGLE_POST_TARGET}, cut at least ${length - X_SINGLE_POST_TARGET} weighted characters without dropping the concrete fact. Remove filler and keep URLs in the reply.`,
+        `X single post: ${length}/${cap} weighted characters (${excess}). Standard X allows at most ${cap} characters. To hit ${X_SINGLE_POST_TARGET}, cut at least ${cut} weighted character${cut === 1 ? "" : "s"} without dropping the concrete fact. Remove filler and keep URLs in the reply.`,
       );
     } else if (length > textLimit) {
       problems.push(
@@ -774,26 +775,49 @@ function slotFocus(piece: CmoPiece): string {
     .join(" ");
 }
 
+function sharedPillarWords(
+  strategy: MarketingStrategyPlan,
+  businessName: string,
+): Set<string> {
+  const shared = seedTokens(businessName);
+  const firstPillar = new Map<string, string>();
+  const record = (pillar: string, text: string) => {
+    for (const token of seedTokens(text)) {
+      const first = firstPillar.get(token);
+      if (first && !samePillar(first, pillar)) shared.add(token);
+      else firstPillar.set(token, pillar);
+    }
+  };
+  for (const { name } of strategy.pillars) record(name, name);
+  for (const entry of strategy.calendar) {
+    if (entry.pillar && entry.claim && entry.status !== "skipped")
+      record(entry.pillar, entry.claim);
+  }
+  return shared;
+}
+
 // Prefer concrete evidence of a swap over rejecting paraphrases. Jev
 // still judges whether the post makes the promised point in other words.
 function pillarDrift(
   piece: CmoPiece,
   copy: string,
   strategy: MarketingStrategyPlan,
+  shared: ReadonlySet<string>,
 ): string | null {
   const pillar = piece.pillar;
   if (!pillar || strategy.pillars.length < 2) return null;
   const words = seedTokens(copy);
+  const distinct = words.difference(shared);
   const assigned = seedTokens(
     [piece.pillar, piece.claim, piece.title, piece.brief, piece.story].join(
       " ",
     ),
   );
-  if (!words.isDisjointFrom(assigned)) return null;
+  if (!distinct.isDisjointFrom(assigned)) return null;
   const other =
     strategy.pillars.find(({ name }) => {
       const tokens = seedTokens(name);
-      return tokens.size > 0 && tokens.isSubsetOf(words);
+      return !tokens.isDisjointFrom(distinct) && tokens.isSubsetOf(words);
     })?.name ??
     strategy.calendar.find((entry) => {
       if (
@@ -803,7 +827,7 @@ function pillarDrift(
         !entry.claim
       )
         return false;
-      return seedTokens(entry.claim).intersection(words).size >= 2;
+      return seedTokens(entry.claim).intersection(distinct).size >= 2;
     })?.pillar;
   return other
     ? `This reads as "${other}", off pillar. ${slotFocus(piece)} Rewrite the hook and body around this slot's proof.`
@@ -820,6 +844,9 @@ export function cmoChunkPrompt(
 ): string {
   return [
     extras.skill ?? "",
+    chunk.some((piece) => piece.channel.toLowerCase() === "x")
+      ? X_SINGLE_POST_GUIDE
+      : "",
     "Across networks this week, each post needs a different claim and different proof. Name one verified detail the reader can see or check. A new format or reworded hook does not count. Never invent proof.",
     chunk.some(isCmoMemePiece)
       ? "For every industry_humor image supply draft as two short lines, at most 135 characters combined. Line one shows a real buyer frustration from the brief or Brand Brain. Line two delivers the surprising request or consequence. Use the buyer's actual vocabulary. A title, file name or scene alone is not a joke."
@@ -866,7 +893,6 @@ export function cmoChunkPrompt(
       return [
         cmoPieceLine(piece, failedMedia.has(piece.id)),
         slotFocus(piece),
-        piece.channel.toLowerCase() === "x" ? X_SINGLE_POST_GUIDE : "",
         extras.offers?.get(piece.id) ?? "",
         piece.draft?.trim() && !again ? `(its words: ${piece.draft})` : "",
         again
@@ -1779,6 +1805,7 @@ export async function writeCmoMonthPieces(
         : undefined;
     const trendGuidanceOf = (channel: string) =>
       channelTrendFormats.get(normalizeCmoChannelKey(channel)) || undefined;
+    const sharedWords = sharedPillarWords(strategy, cuso.businessName);
     const byId = new Map(batch.map((piece) => [piece.id, piece]));
     // Every style reference the month already uses: each piece gets its own.
     const usedStyles = new Set(
@@ -2138,13 +2165,16 @@ export async function writeCmoMonthPieces(
         seen.add(written.id);
         const piece = byId.get(written.id)!;
         const copy = written.draft?.trim() || written.script?.trim();
-        const drift = copy && pillarDrift(piece, copy, strategy);
+        const drift = copy && pillarDrift(piece, copy, strategy, sharedWords);
         if (drift) {
+          const prior = repairRefusals?.get(piece.id);
           refused.set(piece.id, {
+            ...(prior ?? {
+              needsDraft: !piece.draft?.trim(),
+              needsEntry: cmoPieceNeedsMedia(piece) || Boolean(written.script),
+            }),
             draft: written.draft,
             reason: drift,
-            needsDraft: !piece.draft?.trim(),
-            needsEntry: cmoPieceNeedsMedia(piece) || Boolean(written.script),
           });
           continue;
         }

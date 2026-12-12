@@ -1249,6 +1249,7 @@ async function save(
   round: number,
   body: { part: "all" | "patch"; strategy: StrategyAnswer },
   candidateId?: string | null,
+  languageChecked = false,
 ): Promise<SaveOutcome> {
   try {
     const result = (await context.runtime.executeTool({
@@ -1256,6 +1257,7 @@ async function save(
       capability: "save_strategy",
       toolCallId: `${context.input.toolCallId}:save:${round}`,
       input: body,
+      ...(languageChecked ? { cmoLanguageChecked: true } : {}),
       ...(context.pinnedBaseVersionId
         ? {
             cmoBaseVersionId: context.pinnedBaseVersionId,
@@ -1391,6 +1393,7 @@ export async function cmoSaveAnswer(
     round,
     { part, strategy: payload },
     candidateId,
+    Boolean(languageRequest),
   );
   // The saved version is checked whole, whatever this save sent: a patch of
   // the goals alone must not read an open calendar problem as fixed.

@@ -2366,7 +2366,6 @@ export function formatBlueprintDirective(
       "Educational purity: standalone audience/industry insight with ZERO brand, product, pricing, or waitlist pitch.",
     );
   }
-  if (isX) parts.push(X_SINGLE_POST_GUIDE);
   if (isX && options?.hasOfferLink) {
     parts.push(
       'X link phrasing: say "link in the reply" or "reply below", NEVER "first comment".',

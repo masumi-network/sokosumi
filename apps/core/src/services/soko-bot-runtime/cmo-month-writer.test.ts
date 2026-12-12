@@ -116,6 +116,7 @@ vi.mock("@/services/social-posts.service", () => ({
   getSocialPost: m.getSocialPost,
 }));
 
+import { X_SINGLE_POST_GUIDE } from "@/services/cmo-post-formats";
 import {
   cmoChunkPrompt,
   cmoChunkProof,
@@ -1680,6 +1681,73 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     ]);
   });
 
+  it("puts one X length guide above the batch, including mixed-case channels", () => {
+    const batch = Array.from({ length: 10 }, (_, index) =>
+      piece(String(index), { channel: "X" }),
+    );
+    const prompt = cmoChunkPrompt(batch, new Set(), new Map(), [], []);
+    expect(prompt.split(X_SINGLE_POST_GUIDE)).toHaveLength(2);
+    expect(prompt.indexOf(X_SINGLE_POST_GUIDE)).toBeLessThan(
+      prompt.indexOf("Write these 10 pieces"),
+    );
+    expect(
+      cmoChunkPrompt(
+        [piece("li", { channel: "linkedin" })],
+        new Set(),
+        new Map(),
+        [],
+        [],
+      ),
+    ).not.toContain(X_SINGLE_POST_GUIDE);
+  });
+
+  it("does not mistake shared or brand words for a sibling's proof", async () => {
+    const target = piece("trial", {
+      channel: "linkedin",
+      pillar: "Activation",
+      claim: "Free trials need no card",
+    });
+    const calendar = [
+      target,
+      piece("build", {
+        pillar: "Integrations",
+        claim: "NMKR builders deploy faster",
+      }),
+      piece("growth", { pillar: "Adoption", claim: "Builders ship faster" }),
+    ];
+    const plan = {
+      ...month,
+      calendar,
+      pillars: calendar.map(({ pillar }) => ({ name: pillar, share: 33 })),
+    };
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: plan,
+        pending: [target],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: plan,
+        pending: [],
+        failedMedia: new Set(),
+      });
+    const draft =
+      "NMKR gets builders started faster. Leave your wallet at home.";
+    m.generateText.mockResolvedValue({
+      output: { pieces: [written("trial", { draft })] },
+      usage,
+    });
+    const rt = runtime();
+    const result = await writeCmoMonthPieces(writerRuntime(rt), input, v17);
+    expect(result.refused).toEqual([]);
+    expect(
+      rt.executeTool.mock.calls.some(
+        ([call]) =>
+          call.capability === "update_social_post" && call.input.text === draft,
+      ),
+    ).toBe(true);
+  });
+
   it("returns a sibling pillar's copy to the writer with the original proof before any post write", async () => {
     const checkout = piece("checkout", {
       channel: "linkedin",
@@ -1761,6 +1829,26 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
   });
 
   it("holds standard and Premium X singles to 255 weighted characters and preserves existing offer replies", async () => {
+    await checkLengthRetry(
+      "界".repeat(156),
+      "312/280 weighted characters (32 weighted characters over",
+      "cut at least 57",
+    );
+  });
+
+  it("asks for a singular character when only one over the limit", async () => {
+    await checkLengthRetry(
+      "A".repeat(281),
+      "281/280 weighted characters (1 weighted character over",
+      "cut at least 26",
+    );
+  });
+
+  async function checkLengthRetry(
+    longDraft: string,
+    overage: string,
+    cut: string,
+  ) {
     const overLongX = piece("p-long-x", {
       channel: "x",
       claim: "Studio runs with zero monthly fee",
@@ -1776,8 +1864,6 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
       approach: "promotional",
       claim: "Studio starts free",
     });
-    const longDraft = "界".repeat(156);
-    expect(longDraft.length).toBe(156);
 
     m.getSocialPost.mockImplementation(
       async ({ postId }: { postId: string }) => {
@@ -1856,11 +1942,12 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     expect(prompts).toHaveLength(2);
     expect(prompts[1]).toMatch(/p-long-x .*at most 280 characters/);
     expect(prompts[0]).toContain("255");
-    expect(prompts[1]).toContain("312/280");
-    expect(prompts[1]).toContain("32 over");
-    expect(prompts[1]).toContain("cut at least 57");
+    expect(prompts[1]).toContain(overage);
+    expect(prompts[1]).toContain(cut);
     expect(prompts[1]).toContain("concrete fact");
-    expect(prompts[1]).toMatch(/p-premium-x .*256.*cut at least 1/);
+    expect(prompts[1]).toMatch(
+      /p-premium-x .*256.*cut at least 1 weighted character\b/,
+    );
     expect(prompts[1]).not.toContain("p-existing-comment");
     const postCalls = rt.executeTool.mock.calls
       .map(([call]) => call)
@@ -1871,7 +1958,7 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
       "p-premium-x",
       "p-long-x",
     ]);
-  });
+  }
 
   it("writes as before when the points call fails, and says it went on without them", async () => {
     const warnings = expectCoreLog(
@@ -3125,15 +3212,30 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
   });
 
   it("does not re-save visual/entry metadata during a caption-only repair pass", async () => {
+    await checkCaptionRepair(false);
+  });
+
+  it("keeps saved media when a caption repair drifts onto a sibling pillar", async () => {
+    await checkCaptionRepair(true);
+  });
+
+  async function checkCaptionRepair(drift: boolean) {
     const first = piece("p1", {
+      pillar: "Warehouse safety",
       draft: "Stop guessing your prices on every launch.",
     });
     const target = piece("p2", { format: "image" });
     const bad = "Stop guessing your prices before shipping.";
-    const fixed = "Publish fixed pricing before launch day.";
+    const fixed = drift
+      ? "Warehouse safety starts with a daily inspection."
+      : "Publish fixed pricing before launch day.";
     const view = (caption: string | null) => ({
       strategy: {
         ...strategy,
+        pillars: [
+          { name: "Warehouse safety", share: 50 },
+          { name: "Launch", share: 50 },
+        ],
         calendar: [first, { ...target, draft: caption }],
       },
       pending: caption ? [] : [target],
@@ -3142,7 +3244,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
     m.readCmoProduction
       .mockResolvedValueOnce(view(null))
       .mockResolvedValueOnce(view(bad))
-      .mockResolvedValue(view(fixed));
+      .mockResolvedValue(view(drift ? bad : fixed));
     m.draftProblems
       .mockResolvedValueOnce({
         problems: ["p2 opens like p1; give it its own first line."],
@@ -3172,7 +3274,8 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       });
     const tools = runtime(() => null);
 
-    await writeCmoMonthPieces(tools as never, input, authorized);
+    const result = await writeCmoMonthPieces(tools as never, input, authorized);
+    if (drift) expect(result.refused[0]?.reason).toContain("off pillar");
 
     const strategyPieceSaves = tools.executeTool.mock.calls.filter(
       ([call]) =>
@@ -3186,8 +3289,8 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
         ([call]) =>
           call.capability === "update_social_post" && call.input.text === fixed,
       ),
-    ).toBe(true);
-  });
+    ).toBe(!drift);
+  }
 
   it.each([
     { alreadyDrafted: false, returnedVisual: null },

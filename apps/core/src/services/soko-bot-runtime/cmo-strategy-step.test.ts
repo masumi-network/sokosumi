@@ -850,6 +850,28 @@ describe("the repair loop keeps what was tried apart from what was saved", () =>
     ).toEqual(["Rule one", "Rule two"]);
   });
 
+  it("marks a verified child save so the direct reviewer does not check it twice", async () => {
+    const executeTool = vi
+      .fn()
+      .mockResolvedValue({ versionId: "checked", problems: [] });
+    await cmoSaveAnswer(
+      {
+        runtime: { executeTool } as never,
+        input: { toolCallId: "write" } as never,
+      },
+      1,
+      "all",
+      { contentLanguage: "English" },
+      [],
+      async () => [],
+      null,
+      { language: "English", base: null },
+    );
+    expect(executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({ cmoLanguageChecked: true }),
+    );
+  });
+
   it("returns the language mismatch to repair without saving even when no repair time remains", async () => {
     const executeTool = vi.fn();
     const result = await cmoSaveAnswer(

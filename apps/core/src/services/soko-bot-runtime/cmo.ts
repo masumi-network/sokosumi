@@ -262,6 +262,7 @@ export async function reviewCmoPlan(
     planSent: boolean;
     /** This save is part calendar. */
     calendarSent: boolean;
+    requestedLanguage?: string;
     /** The version this save landed in. */
     versionId?: string;
   },
@@ -457,8 +458,17 @@ export async function reviewCmoPlan(
       problems,
     };
   }
-  if (plan.calendarSent) {
-    const language = await cmoCalendarLanguage(strategy, earlier);
+  if (
+    !input.cmoLanguageChecked &&
+    (plan.calendarSent ||
+      (plan.requestedLanguage &&
+        (strategy.calendar.length > 0 || strategy.pillars.length > 0)))
+  ) {
+    const language = await cmoCalendarLanguage(
+      strategy,
+      earlier,
+      plan.requestedLanguage,
+    );
     problems.push(...language.problems);
     await chargeCheck(input, SOKO_BOT_JEV_MODEL, language.costUsd);
   }
@@ -1217,7 +1227,8 @@ export async function saveCmoRecord(
         const brief =
           !pieces &&
           turn?.userMessage &&
-          turn.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX)
+          (turn.source === "CHAT" ||
+            turn.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX))
             ? (cmoStrategyBrief(turn.userMessage) ?? turn.userMessage)
             : null;
         const requestedLanguage = brief
@@ -1396,6 +1407,7 @@ export async function saveCmoRecord(
           strategy: stored,
           planSent: sent.summary !== undefined,
           calendarSent: part === "calendar",
+          requestedLanguage,
           versionId: saved.id,
         });
         // Once the plan runs, the drafts are checked against the copy rules,
