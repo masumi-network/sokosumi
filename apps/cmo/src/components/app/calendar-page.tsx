@@ -32,7 +32,11 @@ import {
   rollingHorizonDays,
   upcomingEntryIds,
 } from "../../lib/parked";
-import { liveMonthGeneration, planningLine } from "../../lib/production";
+import {
+  liveMonthGeneration,
+  monthGivenUp,
+  planningLine,
+} from "../../lib/production";
 import { monthAdCount } from "../../lib/strategy";
 import { dayIn, missingComment, monthMade, waitingLine } from "../../lib/today";
 import { ChannelIcon } from "../channel-icon";
@@ -217,6 +221,13 @@ export function CalendarPage({
     [overview.channels],
   );
   const today = dayIn(overview.timeZone, now);
+  // A stopped month is not making anything: a piece with no media says so.
+  const makingState =
+    overview.production.state !== "stuck"
+      ? "Being made"
+      : monthGivenUp(overview.production)
+        ? "Couldn't be created"
+        : "Not created yet";
   const live = useMemo(
     () =>
       (strategy?.calendar ?? [])
@@ -566,7 +577,11 @@ export function CalendarPage({
                       today={entry.date === today}
                     />
                   ) : (
-                    <PieceInMaking entry={entry} today={entry.date === today} />
+                    <PieceInMaking
+                      entry={entry}
+                      today={entry.date === today}
+                      state={makingState}
+                    />
                   )}
                 </li>
               ))}
@@ -819,7 +834,15 @@ function PieceUpcoming({
 }
 
 /** A piece Cuso is still making: where and when, never its unfinished words. */
-function PieceInMaking({ entry, today }: { entry: Entry; today: boolean }) {
+function PieceInMaking({
+  entry,
+  today,
+  state,
+}: {
+  entry: Entry;
+  today: boolean;
+  state: string;
+}) {
   return (
     <div className="cal-card cal-making">
       <span className="cal-thumb" aria-hidden="true">
@@ -836,7 +859,7 @@ function PieceInMaking({ entry, today }: { entry: Entry; today: boolean }) {
         </span>
         <span className="state">
           <span className="ob-box-dot" aria-hidden="true" />
-          Being made
+          {state}
         </span>
       </span>
     </div>
