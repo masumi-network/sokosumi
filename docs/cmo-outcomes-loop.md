@@ -127,3 +127,22 @@ The planner reserves a proof point across X, Instagram and LinkedIn for seven da
 3. **Which posts created demand?** Separate reactions from clicks in weekly winners. Trace a confirmed reply through click reporting. Distinguish missing data from zero clicks.
 4. **Does each post earn its place?** Measure how often the repaired copy earns a click. Check whether each news post gives readers a practical next step.
 5. **Does the visual show the point?** Check the first frame muted, each carousel slide alone and whether the meme shows the client request that makes the joke land.
+
+## Cycle 5 · 12 December 2026
+
+### Does the finished work follow the brief?
+
+In the [cmo-v35 Gateway run](evals/runs/2026-12-12-cmo-v35-real-gateway.md), a founder asked for English and got German pillar names and titles. A check against the strategy's own language could accept that result. Twelve of 15 passing strategies still had warnings after repair. Three of eight reviewed posts missed their pillar, and one X post exceeded the limit three times.
+
+| Decision                                  | What Core now does                                                                                                                                                                                                                | Local regression check                                                                                                                                                            |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Which language wins?                      | Carry the requested language into the memo, critique, strategy and repair. Compare the proposed language with the brief before saving. Ask Jev to check the pillar names and up to 20 active titles against that language.        | An English request on a German site rejects a German or missing label without a model call. A simulated reviewer also catches German text under an English label.                 |
+| What earns a pillar?                      | Put distinct facts ahead of long profile answers. Ask the writer for three facts behind a buyer decision. On repair, find the missing evidence or merge the topic and move its examples. Keep reassurance as a supporting detail. | The test puts a third fact after a duplicate and checks what reaches the memo. The first repair receives both warnings together.                                                  |
+| Does the post deliver its assigned proof? | Give each slot its own pillar, angle and proof. Send clear swaps back before saving, leaving subtler judgments to Jev.                                                                                                            | A payment post about forklift brakes goes back to the writer. The warehouse post saves once.                                                                                      |
+| Will the X draft fit?                     | Cap single posts at 255 weighted characters and reject edits that exceed the target. Keep 25 characters in reserve under the standard limit.                                                                                      | A 312-character draft is 32 over 280. Its retry asks for a cut of at least 57 while keeping the fact. A 256-character Premium draft also goes back. A 255-character draft passes. |
+
+### Verification
+
+The 772 targeted tests passed across 15 files. They cover prompt construction, refusal before saving, repair, the post editor and the month writer. The [local fixture report](evals/runs/2026-12-12-cmo-writing-quality.md) separates the language result from the overall strategy score and records where media production stopped. Gateway spend was $0.
+
+The next production comparison should count pillars with fewer than three facts, reassurance warnings after repair, off-pillar rewrites and X length retries per draft. The local run used substitute models and cannot establish a drop in those rates.

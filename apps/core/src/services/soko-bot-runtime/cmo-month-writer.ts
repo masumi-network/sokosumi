@@ -107,8 +107,14 @@ import {
   LAYOUT_KINDS,
   sanitizeCmoSceneVisual,
 } from "@/services/cmo-media-maker.service";
-import { classifyCmoVoiceProfile } from "@/services/cmo-month-slots";
-import { cmoDraftProblems } from "@/services/cmo-plan-review.service";
+import {
+  classifyCmoVoiceProfile,
+  seedTokens,
+} from "@/services/cmo-month-slots";
+import {
+  cmoDraftProblems,
+  samePillar,
+} from "@/services/cmo-plan-review.service";
 import {
   assignCmoHookOpeners,
   assignCmoPostFormats,
@@ -119,6 +125,8 @@ import {
   shortOpeningProblem,
   weeklyCopyProblem,
   weeklyFeedChannel,
+  X_SINGLE_POST_GUIDE,
+  X_SINGLE_POST_TARGET,
 } from "@/services/cmo-post-formats";
 import { hasConsentedCmoPresenter } from "@/services/cmo-presenter.service";
 import {
@@ -434,7 +442,22 @@ function cmoWriterDraftPreflightProblems(input: {
       normalizedProvider,
       input.subscriptionType,
     );
-    if (socialPostTextLength(normalizedProvider, input.draft) > textLimit) {
+    const length = socialPostTextLength(normalizedProvider, input.draft);
+    if (
+      normalizedProvider === "x" &&
+      !input.threadTexts?.length &&
+      length > X_SINGLE_POST_TARGET
+    ) {
+      const cap = SOCIAL_POST_TEXT_LIMITS.x;
+      const cut = length - X_SINGLE_POST_TARGET;
+      const excess =
+        length > cap
+          ? `${length - cap} weighted character${length - cap === 1 ? "" : "s"} over the standard limit`
+          : "keep the link reserve";
+      problems.push(
+        `X single post: ${length}/${cap} weighted characters (${excess}). Standard X allows at most ${cap} characters. To hit ${X_SINGLE_POST_TARGET}, cut at least ${cut} weighted character${cut === 1 ? "" : "s"} without dropping the concrete fact. Remove filler and keep URLs in the reply.`,
+      );
+    } else if (length > textLimit) {
       problems.push(
         `Text must be at most ${textLimit.toLocaleString("en-US")} characters for ${socialPostProviderLabel(normalizedProvider)}`,
       );
@@ -737,6 +760,80 @@ export interface ChunkExtras {
   offers?: ReadonlyMap<string, string>;
 }
 
+function slotFocus(piece: CmoPiece): string {
+  const anchor =
+    piece.claim?.trim() ||
+    piece.story?.trim() ||
+    piece.brief?.trim() ||
+    piece.title;
+  return [
+    piece.pillar ? `Assigned pillar: "${piece.pillar}".` : "",
+    `Proof anchor: ${anchor}`,
+    piece.angle ? `Angle: ${piece.angle}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function sharedPillarWords(
+  strategy: MarketingStrategyPlan,
+  businessName: string,
+): Set<string> {
+  const shared = seedTokens(businessName);
+  const firstPillar = new Map<string, string>();
+  const record = (pillar: string, text: string) => {
+    for (const token of seedTokens(text)) {
+      const first = firstPillar.get(token);
+      if (first && !samePillar(first, pillar)) shared.add(token);
+      else firstPillar.set(token, pillar);
+    }
+  };
+  for (const { name } of strategy.pillars) record(name, name);
+  for (const entry of strategy.calendar) {
+    if (entry.pillar && entry.claim && entry.status !== "skipped")
+      record(entry.pillar, entry.claim);
+  }
+  return shared;
+}
+
+// Prefer concrete evidence of a swap over rejecting paraphrases. Jev
+// still judges whether the post makes the promised point in other words.
+function pillarDrift(
+  piece: CmoPiece,
+  copy: string,
+  strategy: MarketingStrategyPlan,
+  shared: ReadonlySet<string>,
+): string | null {
+  const pillar = piece.pillar;
+  if (!pillar || strategy.pillars.length < 2) return null;
+  const words = seedTokens(copy);
+  const distinct = words.difference(shared);
+  const assigned = seedTokens(
+    [piece.pillar, piece.claim, piece.title, piece.brief, piece.story].join(
+      " ",
+    ),
+  );
+  if (!distinct.isDisjointFrom(assigned)) return null;
+  const other =
+    strategy.pillars.find(({ name }) => {
+      const tokens = seedTokens(name);
+      return !tokens.isDisjointFrom(distinct) && tokens.isSubsetOf(words);
+    })?.name ??
+    strategy.calendar.find((entry) => {
+      if (
+        !entry.pillar ||
+        samePillar(entry.pillar, pillar) ||
+        entry.status === "skipped" ||
+        !entry.claim
+      )
+        return false;
+      return seedTokens(entry.claim).intersection(distinct).size >= 2;
+    })?.pillar;
+  return other
+    ? `This reads as "${other}", off pillar. ${slotFocus(piece)} Rewrite the hook and body around this slot's proof.`
+    : null;
+}
+
 export function cmoChunkPrompt(
   chunk: readonly CmoPiece[],
   failedMedia: ReadonlySet<string>,
@@ -747,6 +844,9 @@ export function cmoChunkPrompt(
 ): string {
   return [
     extras.skill ?? "",
+    chunk.some((piece) => piece.channel.toLowerCase() === "x")
+      ? X_SINGLE_POST_GUIDE
+      : "",
     "Across networks this week, each post needs a different claim and different proof. Name one verified detail the reader can see or check. A new format or reworded hook does not count. Never invent proof.",
     chunk.some(isCmoMemePiece)
       ? "For every industry_humor image supply draft as two short lines, at most 135 characters combined. Line one shows a real buyer frustration from the brief or Brand Brain. Line two delivers the surprising request or consequence. Use the buyer's actual vocabulary. A title, file name or scene alone is not a joke."
@@ -776,7 +876,7 @@ export function cmoChunkPrompt(
       : "",
     lead.length > 0
       ? [
-          "Lead with this proof in these pieces, so the month spreads its customers and results (any other proof in your brief may follow):",
+          "Use this proof only where it supports the assigned pillar and anchor. Never switch a piece to fit a customer or result:",
           ...lead.map((point) => `- ${point}`),
         ].join("\n")
       : "",
@@ -786,11 +886,13 @@ export function cmoChunkPrompt(
           ...said.map((line) => `- ${line}`),
         ].join("\n")
       : "",
+    "For each id, make the assigned pillar the point of the hook and body. Keep a concrete detail from its proof anchor. Treat the brief as direction, verify facts against the sources and never borrow a different slot's topic. Check the final copy against its pillar before returning it.",
     `Write these ${chunk.length} pieces now and return each by its id:`,
     ...chunk.map((piece) => {
       const again = refused.get(piece.id);
       return [
         cmoPieceLine(piece, failedMedia.has(piece.id)),
+        slotFocus(piece),
         extras.offers?.get(piece.id) ?? "",
         piece.draft?.trim() && !again ? `(its words: ${piece.draft})` : "",
         again
@@ -858,7 +960,7 @@ export const CMO_HUMAN_POST_CRAFT_GUIDE = [
   "1. Idea tension (`ideaTension`): Name in one line the reader, strongest verified detail, and tension before drafting. Never invent facts, derived math, anecdotes, metrics, or quotes.",
   "2. Hook Tournament (`hookCandidates`): Generate 4-6 distinct candidate hooks across varied angles (direct benefit, specific result, counterintuitive observation, concrete problem, before/after, candid admission, sharp opinion, timely implication), scored /12 on clarity, specificity, relevance, curiosity, originality, credibility (format: '[11/12 angle] ...'). Drop any 0 on clarity/credibility; open `draft` with the strongest honest line. Set `ideaTension` and `hookCandidates` to null on videoOf/already-drafted pieces.",
   "3. Format & body: Deliver the hook's promise fast. Every sentence adds signal; cut throat-clearing, repetition, and generic wrap-ups. Follow each piece's assigned format blueprint (exact length tier, visual shape, ending rule). No forced closing questions, no robotic QA/compliance closers, no 'X is not Y. Z is.' aphorism crutch.",
-  "4. Platform & approach rules: X stays tight (micro 55-140 chars, standard <270 chars; NEVER write 'first comment' on X; say 'link in the reply' ONLY when an offer link is attached). LinkedIn puts substance before the fold in natural 2-3 sentence paragraphs (NO 1-sentence-per-line theatrics or 3-word broetry). Pure `educational` pieces (not `offer piece:`) have ZERO brand, product, pricing, or waitlist pitch. On `angle: news_share` or `angle: breaking_news` (and any daily news reaction), NEVER assume the reader already saw the headline: explain plainly who announced, launched, or changed what in the first 1-2 lines (preserving `NEWS:` / `BREAKING:` or community-share leads when assigned) before giving the takeaway, and put the verified source URL in `firstComment`. On `angle: industry_humor` or `approach: entertainment`, commit to genuine deadpan insider wit, satirical contrast, or meme timing people actually want to screenshot and share -- never punch down on customers, never explain the joke, and never tack on a sales pitch. Product-led/promo/social-proof use first-person ('we'/'our'), avoid 'We'd...' openers, and cap any single survey stat at 2-3 posts per month. Commit 100% to each slot's `angle:` (or `trend format:`) and never print internal research IDs (e.g. i112).",
+  `4. Platform & approach rules: X stays tight (micro 55-140 chars, standard at most ${X_SINGLE_POST_TARGET} weighted chars; NEVER write 'first comment' on X; say 'link in the reply' ONLY when an offer link is attached). LinkedIn puts substance before the fold in natural 2-3 sentence paragraphs (NO 1-sentence-per-line theatrics or 3-word broetry). Pure \`educational\` pieces (not \`offer piece:\`) have ZERO brand, product, pricing, or waitlist pitch. On \`angle: news_share\` or \`angle: breaking_news\` (and any daily news reaction), NEVER assume the reader already saw the headline: explain plainly who announced, launched, or changed what in the first 1-2 lines (preserving \`NEWS:\` / \`BREAKING:\` or community-share leads when assigned) before giving the takeaway, and put the verified source URL in \`firstComment\`. On \`angle: industry_humor\` or \`approach: entertainment\`, commit to genuine deadpan insider wit, satirical contrast, or meme timing people actually want to screenshot and share -- never punch down on customers, never explain the joke, and never tack on a sales pitch. Product-led/promo/social-proof use first-person ('we'/'our'), avoid 'We'd...' openers, and cap any single survey stat at 2-3 posts per month. Commit 100% to each slot's \`angle:\` (or \`trend format:\`) and never print internal research IDs (e.g. i112).`,
 ].join("\n");
 
 /** Max planned entries listed in the system prompt overview to avoid context overflow on large months. */
@@ -1703,6 +1805,7 @@ export async function writeCmoMonthPieces(
         : undefined;
     const trendGuidanceOf = (channel: string) =>
       channelTrendFormats.get(normalizeCmoChannelKey(channel)) || undefined;
+    const sharedWords = sharedPillarWords(strategy, cuso.businessName);
     const byId = new Map(batch.map((piece) => [piece.id, piece]));
     // Every style reference the month already uses: each piece gets its own.
     const usedStyles = new Set(
@@ -2060,6 +2163,21 @@ export async function writeCmoMonthPieces(
         )
           continue;
         seen.add(written.id);
+        const piece = byId.get(written.id)!;
+        const copy = written.draft?.trim() || written.script?.trim();
+        const drift = copy && pillarDrift(piece, copy, strategy, sharedWords);
+        if (drift) {
+          const prior = repairRefusals?.get(piece.id);
+          refused.set(piece.id, {
+            ...(prior ?? {
+              needsDraft: !piece.draft?.trim(),
+              needsEntry: cmoPieceNeedsMedia(piece) || Boolean(written.script),
+            }),
+            draft: written.draft,
+            reason: drift,
+          });
+          continue;
+        }
         mine.push(written);
       }
       const prepared = mine.map((written) => {
@@ -2528,7 +2646,7 @@ export async function writeCmoMonthPieces(
             channel: piece.channel,
             format: piece.format,
             title: piece.title,
-            brief: piece.brief ?? "",
+            brief: [slotFocus(piece), piece.brief].filter(Boolean).join(" "),
             approach: piece.approach,
             productContext: buildHumanizerProductContext(
               {

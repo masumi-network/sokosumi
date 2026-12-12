@@ -182,6 +182,8 @@ export interface ExecuteSokoBotToolInput extends RuntimeAuthorizationInput {
   cmoBaseVersionId?: string;
   /** Core-internal only (cmo-strategy-step): repair round target candidate created in the same step. */
   cmoCandidateId?: string;
+  /** Only set by write_strategy after reviewing the merged candidate. */
+  cmoLanguageChecked?: true;
   /** Core-internal only (cmo-month-writer): expected post revisions captured when production read the month. */
   cmoExpectedPostRevisions?: Readonly<Record<string, number>>;
 }

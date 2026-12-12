@@ -431,6 +431,46 @@ describe("Core's strategy step", () => {
     expect(prompt).toContain("- one\n- two");
   });
 
+  it("brings distinct packet facts into the repair without using inferred findings as proof", () => {
+    const facts = [
+      "Orders by noon ship today.",
+      "Orders by noon ship today.",
+      "Saturday delivery is available.",
+    ];
+    const brain = {
+      profile: {
+        shipping: { facts, findings: [{ point: "Fastest in town" }] },
+      },
+    };
+    const prompt = cmoStrategyRepairPrompt(
+      ['the pillar "Delivery" rests on 2 facts'],
+      1,
+      "English",
+      brain,
+    );
+    expect(prompt.match(/Orders by noon/g)).toHaveLength(1);
+    expect(prompt).toContain("Saturday delivery is available.");
+    expect(prompt).not.toContain("Fastest in town");
+    expect(prompt).toContain("Required contentLanguage: English");
+    expect(
+      cmoStrategyRepairPrompt(["missing channel"], 1, "English", brain),
+    ).not.toContain("Saturday delivery");
+  });
+
+  it("gives thin and reassurance pillars an evidence-backed repair in the first pass", () => {
+    const prompt = cmoStrategyRepairPrompt([
+      'the pillar "Less waiting" rests on 2 facts from the Brand Brain',
+      'the pillar "Trusted support" is a reassurance line',
+    ]);
+    expect(prompt).toContain("three distinct");
+    expect(prompt).toContain("Remove a reassurance pillar");
+    expect(prompt).not.toContain("Core saved");
+    expect(prompt).toContain("Brand Brain");
+    expect(prompt).toContain("merge");
+    expect(prompt).toContain("buyer");
+    expect(prompt).toContain("calendar");
+  });
+
   it("writes from the version's strategy skill, the same for every Cuso", () => {
     const system = cmoStrategyStepSystem(getSokoBotVersion("cmo-v25"));
     expect(system).toContain("answer_strategy");
@@ -808,6 +848,50 @@ describe("the repair loop keeps what was tried apart from what was saved", () =>
         "save_strategy saved nothing: the strategy breaks a hard rule.\n- Rule one\n- Rule two",
       ),
     ).toEqual(["Rule one", "Rule two"]);
+  });
+
+  it("marks a verified child save so the direct reviewer does not check it twice", async () => {
+    const executeTool = vi
+      .fn()
+      .mockResolvedValue({ versionId: "checked", problems: [] });
+    await cmoSaveAnswer(
+      {
+        runtime: { executeTool } as never,
+        input: { toolCallId: "write" } as never,
+      },
+      1,
+      "all",
+      { contentLanguage: "English" },
+      [],
+      async () => [],
+      null,
+      { language: "English", base: null },
+    );
+    expect(executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({ cmoLanguageChecked: true }),
+    );
+  });
+
+  it("returns the language mismatch to repair without saving even when no repair time remains", async () => {
+    const executeTool = vi.fn();
+    const result = await cmoSaveAnswer(
+      {
+        runtime: { executeTool } as never,
+        input: { toolCallId: "call" } as never,
+      },
+      1,
+      "all",
+      { contentLanguage: "German" },
+      [],
+      async () => [],
+      null,
+      { language: "English", base: null },
+    );
+    expect(result.versionId).toBeNull();
+    expect(result.problems.join(" ")).toContain(
+      "set contentLanguage to English",
+    );
+    expect(executeTool).not.toHaveBeenCalled();
   });
 
   it("checks the saved version's calendar on a save that sent none", async () => {

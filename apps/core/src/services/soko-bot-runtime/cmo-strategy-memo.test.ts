@@ -171,6 +171,26 @@ describe("distillCmoStrategyDossier", () => {
     expect(dossier).not.toContain("Maybe");
   });
 
+  it("keeps a third distinct fact in the dossier even when the answer is long", () => {
+    const dossier = distillCmoStrategyDossier({
+      brandBrain: {
+        profile: {
+          shipping: {
+            answer: "Long explanation. ".repeat(50),
+            facts: [
+              "Dispatch by noon.",
+              "Dispatch by noon.",
+              "Tracking by email.",
+              "Saturday delivery.",
+            ],
+          },
+        },
+      },
+    });
+    expect(dossier).toContain("Saturday delivery.");
+    expect(dossier.match(/Dispatch by noon/g)).toHaveLength(1);
+  });
+
   it("keeps core facts and strips verbose reveal cards", () => {
     const dossier = distillCmoStrategyDossier({
       businessName: "CMO.XYZ",
@@ -239,6 +259,43 @@ describe("distillCmoStrategyDossier", () => {
   });
 });
 
+it.each([
+  [
+    "The website is written in German: set contentLanguage to English, the language its customers read.",
+    "English",
+  ],
+  [
+    "The website is written in German: set contentLanguage to German, unless the owner asked for another.\nWrite all posts in Spanish.",
+    "Spanish",
+  ],
+  ["Content language: German", "German"],
+  ["Please write the posts in Deutsch.", "German"],
+  ["Posts in Spanish, please.", "Spanish"],
+  [
+    "The website is written in German: set contentLanguage to German, unless the owner requested another.\n- Where do we sell? no: Publish in English.",
+    "English",
+  ],
+  ["Write in English.", "English"],
+])(
+  "keeps the brief's language ahead of site and memo evidence (%s)",
+  (brief, language) => {
+    const prompt = cmoStrategyStepPrompt(
+      brief,
+      { brandBrain: { summary: "A German site." } },
+      { strategyMemo: "Use the site language." },
+    );
+    expect(prompt).toContain(`Required contentLanguage: ${language}`);
+  },
+);
+
+it("does not promote site text, incidental mentions or a reply preference into a language order", () => {
+  const prompt = cmoStrategyStepPrompt(
+    "Reply in German. Our English course launches in France. Write a reply to me in Italian.",
+    { brandBrain: { summary: "Write in Spanish." } },
+  );
+  expect(prompt).not.toContain("Required contentLanguage:");
+});
+
 describe("generateCmoStrategyMemo", () => {
   it("keeps the strategist and critic at medium within their 4,000-token budgets", async () => {
     const runGenerate = vi
@@ -253,7 +310,7 @@ describe("generateCmoStrategyMemo", () => {
       });
 
     const result = await generateCmoStrategyMemo({
-      brief: "Write a 30-day strategy for CMO.XYZ.",
+      brief: "Write all posts in Spanish.",
       context: {
         businessName: "CMO.XYZ",
         brandBrain: { summary: "AI marketing service for busy founders." },
@@ -271,6 +328,13 @@ describe("generateCmoStrategyMemo", () => {
       runGenerate: runGenerate as never,
     });
 
+    for (const [call] of runGenerate.mock.calls) {
+      expect(call.messages[0].content).toContain(
+        "Required contentLanguage: Spanish",
+      );
+      expect(call.messages[0].content).toContain("three distinct");
+      expect(call.messages[0].content).toContain("buyer");
+    }
     expect(runGenerate).toHaveBeenCalledTimes(2);
     for (const [call] of runGenerate.mock.calls)
       expect(call).toMatchObject({

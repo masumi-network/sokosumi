@@ -6,6 +6,7 @@ Cuso picks relevant Brand Brain facts for each batch and keeps the screenshot ID
 
 **Cuso does**
 
+- Give the writer each post's pillar, angle and supporting detail together. If a draft uses a different pillar's proof and misses its own subject, send it back with its original assignment before review.
 - Reserve a different fact for each X, LinkedIn and Instagram post within seven days. If another post uses the opening or proof, rewrite around a different documented event, result or step. Keep intentional cuts of one video together.
 - Show the buyer's mistake or decision in the first two seconds of a short. Replace greetings and abstract advice in the spoken line and on-screen hook.
 - Write the buyer's situation and punchline on separate lines before rendering a meme. Send missing captions back for repair. Keep the calendar title out of the image.

@@ -24,6 +24,7 @@ import {
   type CmoPostFormatBlueprint,
   formatBlueprintDirective,
   isCmoNewsSlot,
+  X_SINGLE_POST_TARGET,
 } from "@/services/cmo-post-formats";
 
 /** Model used for the bounded Editorial Gate / post-humanizer pass. */
@@ -112,7 +113,7 @@ export const CMO_POST_HUMANIZER_SYSTEM = [
   "Platform, approach & shape rules:",
   "- PRESERVE ASSIGNED FORMAT SHAPE & HOOK: When a piece lists an assigned format blueprint (`shape=bullets`, `numbered`, `qa`, `labeled-pair`, `one-liner`, `two-line`, `question`), an `Opening hook:` directive, or `winningHook`, preserve that exact visual structure, assigned opening hook phrase, length target, and opening tension instead of flattening it into plain prose or stripping the opening hook as throat-clearing.",
   "- LinkedIn: put the substance before the fold and use natural, readable paragraphs (2-3 sentences per paragraph where natural) — NO one-sentence-per-line theatrics. Do not force a closing question or CTA unless the format asks for one.",
-  "- X: concise, blunt, active voice. Respect `micro` length targets (55-140 chars, 1-2 crisp lines, zero padding) and keep standard X posts under 270 characters. NEVER write 'first comment' on X — use 'in the reply' or 'reply below' ONLY when `offer: yes` or `firstComment` has a URL; otherwise mention NO link at all.",
+  `- X: concise, blunt, active voice. Respect micro length targets (55-140 chars, 1-2 crisp lines, zero padding) and keep standard X posts at or below ${X_SINGLE_POST_TARGET} weighted characters. NEVER write 'first comment' on X. Use 'in the reply' or 'reply below' ONLY when offer: yes or firstComment has a URL; otherwise mention NO link at all.`,
   "- Educational & humor purity: when `approach: educational` and `offer: no`, keep the piece as pure standalone audience/industry insight with ZERO brand, product, pricing, or waitlist pitch. When `angle: industry_humor` or `approach: entertainment`, preserve the deadpan comedic timing, satirical dialogue/meme labels, and punchline -- never flatten a joke into polite corporate advice or explain the joke at the end.",
   "- Self-contained news posts: when `angle: news_share`, `angle: breaking_news`, or a piece uses a `news_share` format blueprint, PRESERVE any `NEWS:` or `BREAKING:` lead and ALWAYS keep the concrete 'who announced/launched/changed what' news context in the first 1-2 lines. Never strip out the news summary as throat-clearing and never collapse a news post into a cryptic abstract hot take that assumes the reader already saw the headline.",
   "- First-person voice: on `product-led`, `promotional`, and `social-proof` pieces, keep direct first-person voice ('we'/'our') — NEVER rewrite 'we build/crawl/check' into third-person brochure copy ('Brand offers...', 'At Brand...').",
@@ -160,7 +161,8 @@ function validateHumanizedDraft(input: {
       provider,
       context.subscriptionType ?? null,
     );
-    if (socialPostTextLength(provider, nextDraft) > limit) {
+    const target = provider === "x" ? X_SINGLE_POST_TARGET : limit;
+    if (socialPostTextLength(provider, nextDraft) > target) {
       return "over_channel_limit";
     }
     const fmtErr = socialPostFormattingError(provider, {
