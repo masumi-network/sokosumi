@@ -326,7 +326,7 @@ describe("carryOverMadePieces", () => {
       projectId: "project-1",
       timeZone: "UTC",
       entries: [
-        { ...x, title: "Same post!" },
+        { ...x, title: "Same post!", visual: undefined },
         { ...x, id: "x-2", title: "A new idea" },
         entry({ id: "seo-1", title: "An article" }),
         entry({ id: "seo-2", title: "After" }),

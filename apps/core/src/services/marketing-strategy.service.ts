@@ -483,7 +483,15 @@ export async function approveMarketingStrategy(
     await planMarketingStrategyPosts(tx, {
       version,
       workspaceId: input.workspaceId,
-      entries,
+      // Approval supplies the full calendar. An omitted list removes the last copy.
+      entries: entries.map((entry) =>
+        !entry.videoOf &&
+        !entry.alsoOn &&
+        (isCmoTalkingFormat(entry.channel, entry.format) ||
+          isCmoShortVideoFormat(entry.channel, entry.format))
+          ? { ...entry, alsoOn: [] }
+          : entry,
+      ),
       alreadyPublished,
       creator: version.authorSokoBotId
         ? { sokoBotId: version.authorSokoBotId }
@@ -526,7 +534,10 @@ function samePieceIntent(
     previous.draft === next.draft &&
     previous.imageFileId === next.imageFileId &&
     isDeepStrictEqual(previous.slideFileIds, next.slideFileIds) &&
-    isDeepStrictEqual(pieceIntent.parse(previous), pieceIntent.parse(next))
+    isDeepStrictEqual(
+      withoutUndefined(pieceIntent.parse(previous)),
+      withoutUndefined(pieceIntent.parse(next)),
+    )
   );
 }
 
@@ -569,6 +580,7 @@ export async function carryOverMadePieces(
       id: true,
       planning: true,
       provider: true,
+      status: true,
       socialConnectionId: true,
       scheduledAt: true,
       text: true,
@@ -584,10 +596,19 @@ export async function carryOverMadePieces(
     if (!planning) return false;
     const parent = unchanged.get(planning.videoOf ?? planning.id);
     if (!parent || parent.videoOf) return false;
-    const connection = connections.find(
+    const providerConnections = connections.filter(
       (item) => item.provider === post.provider,
     );
-    if (post.socialConnectionId !== (connection?.id ?? null)) return false;
+    const boundConnection = providerConnections.find(
+      (item) => item.id === post.socialConnectionId,
+    );
+    if (post.socialConnectionId !== null && !boundConnection) return false;
+    if (
+      post.socialConnectionId === null &&
+      post.status === "SCHEDULED" &&
+      providerConnections.length > 0
+    )
+      return false;
     let entry = parent;
     if (planning.videoOf) {
       // A talking video's post on another network moves with its entry.
@@ -618,16 +639,21 @@ export async function carryOverMadePieces(
         : derived;
     } else if (
       post.provider !== socialPostProvider(entry.channel) ||
-      planning.format !== planEntryFormat(entry) ||
-      !isDeepStrictEqual(planning.alsoOn ?? [], entry.alsoOn ?? [])
+      planning.format !== planEntryFormat(entry)
     )
       return false;
     const instant = plannedAt(entry, input.timeZone);
+    const entryDraft = entry.draft?.trim();
     if (
       !sameTitle(entry.title, planning.title) ||
       !instant ||
       post.scheduledAt?.getTime() !== instant.getTime() ||
-      (entry.draft !== undefined && entry.draft.trim() !== post.text)
+      (entryDraft &&
+        clipText(
+          entryDraft,
+          post.provider,
+          boundConnection?.subscriptionType,
+        ) !== post.text)
     )
       return false;
     // Production writes finished briefs to the post. Omitted fields on both

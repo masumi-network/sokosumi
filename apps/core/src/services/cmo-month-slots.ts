@@ -1177,7 +1177,8 @@ export function cmoMonthPositions(input: {
   }
   for (const entry of live) {
     const channels = [entry.channel, ...(entry.alsoOn ?? [])].map(
-      (name) => cmoShapedVideoTarget(name)?.channel ?? name.toLowerCase(),
+      (name) =>
+        cmoShapedVideoTarget(name.toLowerCase())?.channel ?? name.toLowerCase(),
     );
     reserve(channels, entry.date, entry.time ?? "09:00");
   }

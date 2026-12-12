@@ -1,10 +1,8 @@
 # CMO end-to-end flow audit
 
-**Follow-up on this branch.** The findings below describe base `938d0b7332`. This branch addresses P0.1, P0.2 and P1.4. [PR #9488](https://github.com/masumi-network/sokosumi/pull/9488) owns the date validation in P1.14. At `d0b39431bb`, `apps/core/src/services/cmo-daily-news.service.ts:96-100,256-258` rejects missing and invalid dates. Its regression at `apps/core/src/services/cmo-daily-news.service.test.ts:112-135` passed locally. Evidence for the generated claim remains a separate follow-up.
+**Fixed on this branch.** The audit describes base `938d0b7332`. Approval now keeps only unchanged destinations (P0.1), channel changes preserve concurrent calendar edits (P0.2), and refills reserve occupied times (P1.4). The PostgreSQL regressions cover approval and channel changes. Unit tests cover refills.
 
-**Block automatic publication of materially changed carryovers until P0.1 is fixed.** On local PostgreSQL I approved a move from LinkedIn at 10:00 to X at 18:00. The new strategy owned a still-scheduled LinkedIn row at 10:00 with the old caption. In a second test, reconnecting a channel erased a concurrent calendar addition.
-
-**Fix P0.1 and P0.2 immediately in separate changes.** Their implementation files are outside all three companion diffs. Land the reservation and media changes with the teams editing production and the studio. This audit changes no product code.
+**Daily news (P1.14).** [PR #9488](https://github.com/masumi-network/sokosumi/pull/9488) owns the date validation. At `d0b39431bb`, `apps/core/src/services/cmo-daily-news.service.ts:96-100,256-258` rejects missing and invalid dates. Its regression at `apps/core/src/services/cmo-daily-news.service.test.ts:112-135` passed locally. Checking generated claims against source excerpts remains open.
 
 ## Evidence and scope
 
@@ -23,7 +21,7 @@ Base `938d0b7332` includes #9484. All paths are repository-relative. A, I and V 
 
 `apps/core/src/services/marketing-strategy.service.ts:435-485,508-534,1177-1196,1847-1863,1892-1930` moves by ID and title before canceling the remaining old rows. The existing row wins by planning ID. A scheduled row normally skips time and copy writes, and that update does not change provider. At `apps/core/src/services/marketing-strategy.service.ts:559-562` even unrelated all-Japanese titles collapse to the same empty string.
 
-**Fix now** in `apps/core/src/services/marketing-strategy.service.ts`. Compare provider, connection, format, local instant, copy and media intent under the approval lock. Carry unchanged rows only. Cancel and replan changed destinations, and use revision-checked Social edits for reschedules. Preserve published and publishing rows. Test changed dates, removed copy targets and non-Latin titles in `apps/core/src/services/cmo-month-calendar.postgres.test.ts`.
+**Fixed on this branch.** `apps/core/src/services/marketing-strategy.service.ts` checks the provider, account binding, format, scheduled instant, copy and media intent before carrying a post forward. Approval cancels and replans changed destinations. Editing the list of video copies preserves the original schedule, caption and media on unchanged destinations.
 
 ### P0.2 | Reconnect can roll the approved plan backward
 
@@ -31,7 +29,7 @@ Base `938d0b7332` includes #9484. All paths are repository-relative. A, I and V 
 
 `apps/core/src/services/cmo-strategy.service.ts:3182-3210,3228-3242` reads a whole plan and writes its replacement by ID alone. The lock in `apps/core/src/services/cmo-month-calendar.service.ts:1424-1463` serializes the writes but cannot refresh the other caller's earlier read. Social rows saved alongside a calendar can survive a JSON rollback. The real callback clears dismissal then kicks production at `apps/core/src/routes/v1/cmo/projects/[projectId]/social-connections/finalize/post.ts:77-80`.
 
-**Fix now** in `apps/core/src/services/cmo-strategy.service.ts`. Use the same project then strategy lock order as the calendar writer, reload the current approved version under lock, apply only the channel change and kick after commit. Add the two-connection test above for both mode setters.
+**Fixed on this branch.** `apps/core/src/services/cmo-strategy.service.ts` locks the project with `FOR NO KEY UPDATE`, then locks and reloads the approved strategy. This lets concurrent inserts check the project foreign key. Production starts after commit. The two-connection tests in `apps/core/src/services/cmo-month-calendar.postgres.test.ts` exercise both channel-mode paths.
 
 ### P0.3 | Old media can replace an owner's newer work
 
@@ -97,7 +95,7 @@ Base `938d0b7332` includes #9484. All paths are repository-relative. A, I and V 
 
 **Reproduced.** Call `cmoMonthPositions` with `all_in`, X, `top rate` and start `2026-12-12`. Feed just its first position back as an existing idea. The next first position is again an X image on December 12 at 08:30. `apps/core/src/services/cmo-month-slots.ts:1134-1184,1202-1216,1240,1266,1517-1527` accounts for existing volume and unique IDs but initializes occupied times empty.
 
-**Fix now** in `apps/core/src/services/cmo-month-slots.ts`. Carry existing times into the input and seed occupancy by channel and local day, including copies. Generate only missing positions. Assert unique instants after partial saves and repeated refills.
+**Fixed on this branch.** `apps/core/src/services/cmo-month-slots.ts` reserves existing times by channel and local day before filling gaps. This includes video copies on their destination channels and excludes skipped entries.
 
 ### P1.5 | The calendar, reviewer and owner disagree on today
 
@@ -157,7 +155,7 @@ Base `938d0b7332` includes #9484. All paths are repository-relative. A, I and V 
 
 **Reproduced.** `filterDailyNewsCandidates` accepted an undated `https://example.com/old-report` on December 12 and returned that date with the headline as its snippet. `apps/core/src/services/cmo-daily-news.service.ts:149-153,241-294,313-322,357-385,404-444` substitutes the current date and checks URL membership without proving the generated claim. `apps/core/src/services/cmo-context.service.ts:948-968` supplies it as news. The freshness and reuse windows cannot establish publication time.
 
-**Fix** by requiring a source date for news, retaining undated material as background only and checking each named event against a supporting excerpt. Test old, missing, future and conflicting dates.
+**Remaining work.** Check each named event against a supporting excerpt and test conflicting dates.
 
 ### P1.15 | Ready and low-credit emails can be lost after a single failure
 
@@ -255,8 +253,7 @@ These are configured output ceilings and measured string lengths. There is no fi
 
 **Preserve the scheduled research fix.** A `apps/core/src/services/soko-bot-runtime/authorization.ts:293-301` passes the stored preset to `apps/core/src/lib/soko-bot/turn-loop.ts:953-964`. A scheduled Brand Brain refresh can now be recognized and marked as external research before inference even when the turn ID alone is insufficient. Verify both hire and scheduled presets after combining the routing changes.
 
-## What to fix first
+## What to fix next
 
-1. **Start now, independently of the three branches.** P0.1 in `apps/core/src/services/marketing-strategy.service.ts` and P0.2 in `apps/core/src/services/cmo-strategy.service.ts`. Add both PostgreSQL regressions to `apps/core/src/services/cmo-month-calendar.postgres.test.ts`. Serialize the test-file edits. A fix must preserve the fourth entry and leave no live schedule for the obsolete destination.
-2. **Next independent changes.** P1.4 in `apps/core/src/services/cmo-month-slots.ts` and `apps/core/src/services/cmo-month-slots.test.ts`. Start P1.2 in `apps/core/src/services/cmo-month-review.service.ts` and `apps/core/src/services/cmo-month-review.service.test.ts` with changed-entry detection. Coordinate the actual release gate and email ordering with the production change.
-3. **Before enabling combined media or automatic ads.** Resolve the matrix's P0 rows and P0.3 through P0.8 with the teams touching media, research and billing. Require failure injection, one funding reservation per job and bounded recovery. Run one signed-in sandbox rehearsal through connection, review, scheduling, publication failure and retry with provider doubles. Production billing and provider behavior remain unverified.
+1. **Month review (P1.2).** Start with changed-entry detection in `apps/core/src/services/cmo-month-review.service.ts` and `apps/core/src/services/cmo-month-review.service.test.ts`. Coordinate the release gate and email ordering with the production change.
+2. **Before enabling combined media or automatic ads.** Resolve the matrix's P0 rows and P0.3 through P0.8 with the teams touching media, research and billing. Require failure injection, one funding reservation per job and bounded recovery. Run one signed-in sandbox rehearsal through connection, review, scheduling, publication failure and retry with provider doubles. Production billing and provider behavior remain unverified.

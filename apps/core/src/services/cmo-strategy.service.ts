@@ -3175,7 +3175,7 @@ async function updateChannelMode(
 ): Promise<void> {
   const key = channel.trim().toLowerCase();
   await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${projectId}::uuid FOR UPDATE`;
+    await tx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${projectId}::uuid FOR NO KEY UPDATE`;
     await tx.$executeRaw`SELECT 1 FROM ${sharedTable("marketing_strategy")} WHERE "projectId" = ${projectId}::uuid AND "approvedAt" IS NOT NULL FOR UPDATE`;
     const approved = await approvedMarketingStrategy(projectId, tx);
     const plan = parseMarketingPlan(approved?.plan);

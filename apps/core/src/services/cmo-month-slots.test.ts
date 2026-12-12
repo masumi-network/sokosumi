@@ -871,6 +871,29 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
     });
   });
 
+  it("reserves a shaped video time on its destination regardless of case", () => {
+    const refill = cmoMonthPositions({
+      start: START,
+      level: "all_in",
+      channels: [{ channel: "linkedin", cadence: "top rate" }],
+      existing: [
+        {
+          date: START,
+          time: "09:00",
+          channel: "instagram",
+          format: "talking_video",
+          alsoOn: ["LINKEDIN_WIDE"],
+          status: "scheduled",
+        },
+      ],
+    });
+    expect(refill[0]).toMatchObject({
+      date: START,
+      time: "12:00",
+      channel: "linkedin",
+    });
+  });
+
   it("avoids duplicate TikTok publish times in a compressed quiet week", () => {
     const base = {
       ...plan({ channels: [{ channel: "tiktok", cadence: "top rate" }] }),
