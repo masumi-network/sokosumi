@@ -885,6 +885,7 @@ export async function completeSandboxTurn(
       log,
       turnId: claims.turnId,
       text: input.text,
+      ownerRequest: authorized.ownerRequest,
       finishReason: input.finishReason,
       // Same tools and rule the prompt was built with, so the answer is
       // parsed the way the model was told to write it.

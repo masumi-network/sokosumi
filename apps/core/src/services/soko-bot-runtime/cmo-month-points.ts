@@ -10,7 +10,7 @@ import { z } from "zod";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { type sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
-import { compactBrandBrain } from "@/services/brand-brain.service";
+import { compactBrandBrainForWriter } from "@/services/brand-brain.service";
 import { cmoPieceIsTalking } from "@/services/cmo-media-maker.service";
 
 /**
@@ -380,7 +380,11 @@ export function cmoPointsPrompt(
     ].join("\n\n"),
     prompt: [
       "Brand Brain:",
-      JSON.stringify(compactBrandBrain(brain)),
+      JSON.stringify(
+        compactBrandBrainForWriter(brain, undefined, {
+          approvedProofPoints: new Set(proof),
+        }),
+      ),
       proof.length > 0
         ? ["Named proof:", ...proof.map((point) => `- ${point}`)].join("\n")
         : "",

@@ -892,14 +892,14 @@ function writerSectionSummary(
   if (!section && answered.length === 0) return null;
   const gateProof =
     approvedProofSet !== undefined && WRITER_PROOF_GATED_SECTIONS.has(key);
+  // Approved proof already appears verbatim in the writer's dedicated proof list.
+  if (gateProof) return null;
   const findings = section?.findings ?? [];
   const facts: string[] = [];
   const pushFact = (raw: string | undefined) => {
     const clean = clipSentence(raw, 180);
     if (!clean) return;
-    if (gateProof && !approvedProofSet.has(normalizeFactKey(raw ?? clean))) {
-      return;
-    }
+    if (approvedProofSet?.has(normalizeFactKey(raw ?? clean))) return;
     if (
       facts.some((item) => normalizeFactKey(item) === normalizeFactKey(clean))
     ) {
@@ -1014,10 +1014,18 @@ function buildWriterBrandBrainCandidate(
 
   const voiceOfCustomer =
     vocCap > 0
-      ? (brain.voiceOfCustomer ?? []).slice(0, vocCap).map((entry) => ({
-          kind: entry.kind,
-          quote: clipSentence(entry.quote, 140),
-        }))
+      ? (brain.voiceOfCustomer ?? [])
+          .filter(
+            (entry) =>
+              entry.kind !== "pain" &&
+              entry.kind !== "objection" &&
+              !approvedProofSet?.has(normalizeFactKey(entry.quote)),
+          )
+          .slice(0, vocCap)
+          .map((entry) => ({
+            kind: entry.kind,
+            quote: clipSentence(entry.quote, 140),
+          }))
       : [];
 
   const summary = clipSentence(brain.summary, tier === "minimal" ? 240 : 500);
@@ -1152,7 +1160,8 @@ export function compactBrandBrainForWriter(
         Math.floor(minimal.summary.length * 0.7),
       );
     }
-    return minimal;
+    if (JSON.stringify(minimal).length > maxChars) delete minimal.voice;
+    return JSON.stringify(minimal).length <= maxChars ? minimal : {};
   }
   return trimmed;
 }
@@ -1265,20 +1274,14 @@ function collectWriterIncludedFacts(
   writerBrain: Record<string, unknown> | null,
 ): Set<string> {
   const included = new Set<string>();
-  if (!writerBrain) return included;
-  const profile = writerBrain.profile as
-    | Record<string, { answer?: string; facts?: string[] }>
-    | undefined;
-  if (!profile || typeof profile !== "object") return included;
-  for (const section of Object.values(profile)) {
-    if (!section || typeof section !== "object") continue;
-    if (typeof section.answer === "string") {
-      included.add(normalizeFactKey(section.answer));
-    }
-    for (const fact of section.facts ?? []) {
-      included.add(normalizeFactKey(fact));
+  function collect(value: unknown): void {
+    if (typeof value === "string") {
+      included.add(normalizeFactKey(value));
+    } else if (value && typeof value === "object") {
+      for (const child of Object.values(value)) collect(child);
     }
   }
+  collect(writerBrain);
   return included;
 }
 
@@ -1366,8 +1369,14 @@ export function selectBrandBrainFindingsForChunk(
       const point = finding.point?.replace(/\s+/g, " ").trim();
       if (!point) return;
       const normKey = normalizeFactKey(point);
-      if (gateProof && !approvedProofSet.has(normKey)) return;
-      if (seenPoints.has(normKey)) return;
+      if (gateProof || approvedProofSet?.has(normKey)) return;
+      if (finding.confidence === "low" || finding.evidence === "inference")
+        return;
+      if (
+        seenPoints.has(normKey) ||
+        alreadyIncluded.has(normalizeFactKey(clipSentence(point, 180)))
+      )
+        return;
 
       const findingTokens = chunkTokens(
         `${point} ${finding.implication ?? ""}`,
@@ -1379,16 +1388,8 @@ export function selectBrandBrainFindingsForChunk(
 
       if (
         directHits === 0 &&
-        !(
-          hasAffinity &&
-          finding.evidence !== "inference" &&
-          finding.confidence !== "low"
-        ) &&
-        !(
-          sectionOverlap >= 2 &&
-          finding.evidence === "fact" &&
-          finding.confidence !== "low"
-        )
+        !hasAffinity &&
+        !(sectionOverlap >= 2 && finding.evidence === "fact")
       ) {
         return;
       }

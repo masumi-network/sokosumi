@@ -874,12 +874,13 @@ describe("completion-decider (experiment E3)", () => {
         makeCtx({
           request: "a".repeat(5_000),
           rootRequest: "b".repeat(5_000),
-          draft: "c".repeat(5_000),
+          draft: "c".repeat(5_000) + "The file still needs approval.",
           isFollowUpWake: true,
         }),
       ) as Record<string, unknown>;
       expect((state.request as string).length).toBe(2_500);
       expect((state.originatingOwnerRequest as string).length).toBe(1_200);
+      expect(state.draftReply).toMatch(/The file still needs approval\.$/);
       expect((state.draftReply as string).length).toBe(2_500);
       expect(state.isFollowUpWake).toBe(true);
     });

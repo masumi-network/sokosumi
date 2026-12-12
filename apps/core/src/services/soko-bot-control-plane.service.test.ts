@@ -2257,6 +2257,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       version: typeof baseSoko,
       overrides: Partial<Parameters<SokoBotControlPlane["startTurn"]>[0]>,
       classifyResult: {
+        creativeOrMultiStepProbability?: number;
         complexity?: {
           label: "SIMPLE" | "NORMAL" | "COMPLEX";
           probabilities: Partial<
@@ -2289,6 +2290,8 @@ describe("SokoBotControlPlane lifecycle", () => {
       const builder = new ContextPacketBuilder();
       vi.spyOn(builder, "build").mockResolvedValue(builtContext());
       const classifyMock = vi.fn().mockResolvedValue({
+        creativeOrMultiStepProbability:
+          classifyResult.creativeOrMultiStepProbability,
         classification: {
           schemaVersion: 1,
           route: "DIRECT_RESPONSE",
@@ -2392,6 +2395,21 @@ describe("SokoBotControlPlane lifecycle", () => {
       route: "DELEGATE_TASK",
       modelId: "openai/gpt-6.1-terra",
       modelReason: "owner_schedule",
+    });
+
+    const creativeSchedule = await startWithClassifier(
+      selectiveSoko,
+      ownerScheduleOverrides,
+      {
+        creativeOrMultiStepProbability: 0.91,
+        complexity: { label: "NORMAL", probabilities: { NORMAL: 0.85 } },
+      },
+    );
+    expect(creativeSchedule.classifyCalls).toBe(1);
+    expect(creativeSchedule.data).toMatchObject({
+      route: "DELEGATE_TASK",
+      modelId: selectiveSoko.strongModel,
+      modelReason: "creative_or_multi_step",
     });
 
     // 4. SIMPLE owner SCHEDULE -> probes Jev once, stays on default model.

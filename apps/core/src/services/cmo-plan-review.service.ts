@@ -3611,7 +3611,6 @@ export function cmoPillarFactProblems(
     (pillar) =>
       `the pillar "${pillar.name}" is a narrow support, billing, or QA checklist topic rather than a durable editorial theme people want to follow over months: lift it into a buyer-level recurring theme (real-world use cases, category shifts, launch and growth playbooks, or builder and customer proof), and move its calendar entries there.`,
   );
-  if (all.size === 0) return [...stepProblems, ...checklistProblems];
   const from =
     source === "industry" ? "the industry research" : "the Brand Brain";
   const checked = (pillar: CmoPillarFacts) =>

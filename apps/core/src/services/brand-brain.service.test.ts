@@ -1050,6 +1050,69 @@ describe("compactBrandBrain", () => {
     questions: [],
   };
 
+  it("keeps rejected customer material out of the writer even when echoed in a headline or answer", () => {
+    const complaint = "Support kept me waiting for weeks.";
+    const brain = parseBrandBrain({
+      ...baseBrain,
+      voiceOfCustomer: [{ kind: "pain", quote: complaint }],
+      profile: {
+        proof: {
+          headline: complaint,
+          answer: complaint,
+          openQuestions: [],
+          findings: [
+            { point: complaint, evidence: "fact", confidence: "high" },
+          ],
+        },
+      },
+    });
+    expect(brain).not.toBeNull();
+    const options = { approvedProofPoints: new Set<string>() };
+    expect(
+      JSON.stringify(compactBrandBrainForWriter(brain, undefined, options)),
+    ).not.toContain(complaint);
+    expect(
+      selectBrandBrainFindingsForChunk(
+        brain,
+        [{ title: "Support" }],
+        undefined,
+        options,
+      ),
+    ).toBe("");
+  });
+
+  it("keeps tiny JSON budgets and avoids clipped duplicates and speculative topic matches", () => {
+    const point =
+      "The launch window opens " + "on a confirmed date ".repeat(11);
+    const brain = parseBrandBrain({
+      ...baseBrain,
+      summary: 'Quoted "text" '.repeat(20),
+      profile: {
+        offer: {
+          answer: "Flight windows",
+          openQuestions: [],
+          findings: [
+            { point, evidence: "fact", confidence: "high" },
+            {
+              point: "A second launch is rumored.",
+              evidence: "inference",
+              confidence: "low",
+            },
+          ],
+        },
+      },
+    });
+    expect(brain).not.toBeNull();
+    for (const budget of [2, 32, 90]) {
+      expect(
+        JSON.stringify(compactBrandBrainForWriter(brain, budget)).length,
+      ).toBeLessThanOrEqual(budget);
+    }
+    expect(selectBrandBrainFindingsForChunk(brain, [{ title: "launch" }])).toBe(
+      "",
+    );
+  });
+
   it("keeps Core's mark on the promise out of Cuso's packet", () => {
     const packet = compactBrandBrain({
       ...baseBrain,

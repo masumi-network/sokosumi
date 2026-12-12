@@ -1667,7 +1667,7 @@ async function runStep(context: StepContext): Promise<StepEnd> {
             risingFormatCount: 0,
           }),
       !change && cuso
-        ? approvedMarketingStrategy(cuso.projectId).catch(() => null)
+        ? approvedMarketingStrategy(cuso.projectId)
         : Promise.resolve(null),
     ]);
   const ownerDirectives = !change

@@ -1263,6 +1263,30 @@ async function cmoPictureStyle(
   return { referenceId: reference.id, headline: input.headline ?? null };
 }
 
+async function requireVideoSlot(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  toolCallId: string,
+): Promise<void> {
+  const started = await prisma.sokoBotToolCall.count({
+    where: {
+      turnId: authorized.turn.id,
+      capability: { in: ["generate_video", "generate_talking_video"] },
+      replayedReceiptId: null,
+      OR: [
+        { disposition: null },
+        { disposition: { notIn: ["REJECTED", "ALREADY_SATISFIED"] } },
+      ],
+      NOT: { toolCallId },
+    },
+  });
+  const { videos } = await runtime.mediaPerTurn(authorized);
+  if (started >= videos)
+    throw new SokoBotRuntimeValidationError(
+      `One turn may start at most ${videos} videos. Show your owner these first.`,
+    );
+}
+
 /**
  * Everything that can refuse a video before anything is sent, mirroring
  * {@link checkImageRequest}: an owner chat turn, a Project the owner can
@@ -1307,23 +1331,7 @@ export async function checkVideoRequest(
   if (authoritySpend) {
     await checkGrantSpendPreflight(prisma, authoritySpend);
   }
-  const started = await prisma.sokoBotToolCall.count({
-    where: {
-      turnId: authorized.turn.id,
-      capability: "generate_video",
-      replayedReceiptId: null,
-      OR: [
-        { disposition: null },
-        { disposition: { notIn: ["REJECTED", "ALREADY_SATISFIED"] } },
-      ],
-      NOT: { toolCallId },
-    },
-  });
-  const { videos } = await runtime.mediaPerTurn(authorized);
-  if (started >= videos)
-    throw new SokoBotRuntimeValidationError(
-      `One turn may start at most ${videos} videos. Show your owner these first.`,
-    );
+  await requireVideoSlot(runtime, authorized, toolCallId);
   runtime.requireImageProject(authorized, input.projectId);
   const scope = {
     projectId: input.projectId,
@@ -1441,19 +1449,7 @@ export async function checkTalkingVideoRequest(
   if (authoritySpend) {
     await checkGrantSpendPreflight(prisma, authoritySpend);
   }
-  const started = await prisma.sokoBotToolCall.count({
-    where: {
-      turnId: authorized.turn.id,
-      capability: { in: ["generate_video", "generate_talking_video"] },
-      OR: [{ disposition: null }, { disposition: { not: "REJECTED" } }],
-      NOT: { toolCallId },
-    },
-  });
-  const { videos } = await runtime.mediaPerTurn(authorized);
-  if (started >= videos)
-    throw new SokoBotRuntimeValidationError(
-      `One turn may start at most ${videos} videos. Show your owner these first.`,
-    );
+  await requireVideoSlot(runtime, authorized, toolCallId);
   runtime.requireImageProject(authorized, input.projectId);
   try {
     await requireProjectAccess({

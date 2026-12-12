@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 const crawlerMocks = vi.hoisted(() => ({
   findCusoForBot: vi.fn(),
@@ -207,6 +207,32 @@ describe("cmoReadsSitePages", () => {
 });
 
 describe("documentCmoSitePages", () => {
+  it("backs off when robots disallows the homepage instead of queuing it again", async () => {
+    crawlerMocks.returnObservedQueue = true;
+    onTestFinished(() => {
+      crawlerMocks.returnObservedQueue = false;
+    });
+    crawlerMocks.findCusoForBot.mockResolvedValue({
+      projectId: "project-1",
+      websiteUrl: "https://acme.io/",
+    });
+    crawlerMocks.cusoDrive.mockResolvedValue({});
+    crawlerMocks.readCmoResearchJson.mockResolvedValueOnce(null);
+    crawlerMocks.readRobots.mockResolvedValueOnce({
+      allows: () => false,
+      sitemaps: [],
+    });
+    crawlerMocks.readSitemapPages.mockResolvedValueOnce([]);
+    crawlerMocks.capturePage.mockClear();
+    crawlerMocks.saveCmoResearchFile.mockClear();
+    crawlerMocks.withBrowser.mockImplementation(
+      async (fn: (browser: unknown) => Promise<void>) => fn({}),
+    );
+    await documentCmoSitePages("bot-1");
+    expect(crawlerMocks.capturePage).not.toHaveBeenCalled();
+    expect(crawlerMocks.saveCmoResearchFile).toHaveBeenCalledTimes(1);
+  });
+
   it("preserves the owner's explicit websiteUrl locale prefix when picking pages", async () => {
     crawlerMocks.observedQueue = [];
     crawlerMocks.findCusoForBot.mockResolvedValue({
@@ -337,10 +363,11 @@ describe("documentCmoSitePages", () => {
     crawlerMocks.readCmoResearchJson.mockResolvedValueOnce({
       data: {
         startedAt: "2026-12-08T09:00:00.000Z",
-        queue: ["https://acme.io/pricing"],
+        queue: ["https://acme.io/pricing", "https://acme.io/blog/news"],
         pages: [
           { ...priorHome, readAt: "2026-12-08T09:05:00.000Z" },
           priorPricing,
+          { ...priorPricing, url: "https://acme.io/blog/news", name: "news" },
           removedPage,
         ],
       },
@@ -358,12 +385,101 @@ describe("documentCmoSitePages", () => {
     expect(savedIndex.pages.map((p) => p.url)).toEqual([
       "https://acme.io/",
       "https://acme.io/pricing",
+      "https://acme.io/blog/news",
     ]);
     crawlerMocks.returnObservedQueue = false;
   });
 });
 
 describe("preCrawlCmoSiteDigest", () => {
+  it("uses the supplied locale as the starting page when the root is blocked", async () => {
+    crawlerMocks.returnObservedQueue = true;
+    onTestFinished(() => {
+      crawlerMocks.returnObservedQueue = false;
+    });
+    const result = await preCrawlCmoSiteDigest("https://acme.io/fr/", {
+      readRobots: async () => ({
+        allows: (path) => path !== "/",
+        sitemaps: [],
+      }),
+      readSitemapPages: async () => [],
+      fetchHtml: async (url) => ({ url, html: "Bienvenue" }),
+    });
+    expect(result?.discoveredUrls).toEqual(["https://acme.io/fr"]);
+    expect(result?.digest).toContain("Bienvenue");
+  });
+
+  it("respects a robots opt-out before fetching the first page", async () => {
+    const fetchHtml = vi.fn(async () => null);
+    const result = await preCrawlCmoSiteDigest("https://acme.io/", {
+      readRobots: async () => ({ allows: () => false, sitemaps: [] }),
+      readSitemapPages: async () => [],
+      fetchHtml,
+    });
+    expect(result).toBeNull();
+    expect(fetchHtml).not.toHaveBeenCalled();
+  });
+
+  it("rejects off-site redirects and counts the same final page only once", async () => {
+    crawlerMocks.returnObservedQueue = true;
+    onTestFinished(() => {
+      crawlerMocks.returnObservedQueue = false;
+    });
+    const result = await preCrawlCmoSiteDigest("https://acme.io/", {
+      readRobots: async () => ({ allows: () => true, sitemaps: [] }),
+      readSitemapPages: async () => ["/pricing", "/clients"],
+      fetchHtml: async (url) =>
+        url.endsWith("/pricing")
+          ? { url: "https://other.example/", html: "Other company" }
+          : { url: "https://www.acme.io/?tracking=id", html: "Home" },
+    });
+    expect(result?.pages).toHaveLength(1);
+    expect(result?.digest).not.toContain("Other company");
+    expect(result?.digest).not.toContain("tracking=id");
+  });
+
+  it("abandons a stalled robots read at the pre-crawl deadline", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const pending = preCrawlCmoSiteDigest("https://acme.io/", {
+      timeoutMs: 500,
+      readRobots: () => new Promise(() => {}),
+      fetchHtml: async () => null,
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await pending).toBeNull();
+  });
+
+  it("keeps room for evidence even when the directory alone exceeds the digest", async () => {
+    crawlerMocks.returnObservedQueue = true;
+    onTestFinished(() => {
+      crawlerMocks.returnObservedQueue = false;
+    });
+    const fetched: string[] = [];
+    const result = await preCrawlCmoSiteDigest("https://acme.io", {
+      maxPages: 2,
+      maxDigestChars: 900,
+      readRobots: async () => ({ allows: () => true, sitemaps: [] }),
+      readSitemapPages: async () => [
+        "/services/product-0",
+        ...Array.from({ length: 44 }, (_, i) => `/service-${i}`),
+      ],
+      fetchHtml: async (url) => {
+        fetched.push(url);
+        return { url, html: `<main>Real evidence ${"x".repeat(800)}</main>` };
+      },
+    });
+    expect(fetched).toEqual([
+      "https://acme.io/",
+      "https://acme.io/services/product-0",
+    ]);
+    expect(result?.digest.length).toBeLessThanOrEqual(900);
+    expect(result?.directory.length).toBeGreaterThan(900);
+    expect(result?.digest.match(/Real evidence/g)).toHaveLength(2);
+  });
+
   it("discovers 2nd-hop hub subpages and linked first-party subdomains within the char budget", async () => {
     crawlerMocks.returnObservedQueue = true;
     const htmlByUrl: Record<string, string> = {

@@ -69,20 +69,20 @@ export const FIRST_PARTY_FETCH_SUBDOMAINS: ReadonlySet<string> = new Set([
 ]);
 
 /** Paths with nothing for marketing: legal, sign-in, carts, feeds, archives. */
-export const SKIPPED_SITE_SEGMENT =
-  /^(privacy|privacy-policy|terms|terms-of-service|terms-and-conditions|tos|legal|imprint|impressum|datenschutz|agb|cookies?|cookie-policy|gdpr|dpa|disclaimer|login|log-in|signin|sign-in|signup|sign-up|register|logout|account|auth|oauth|sso|password|reset-password|forgot-password|cart|checkout|basket|wp-admin|wp-json|wp-login\.php|admin|dashboard|feed|rss|tag|tags|category|categories|author|search|cdn-cgi|page)$/i;
+const SKIPPED_SITE_SEGMENT =
+  /^(?:.+[-_])?(?:privacy(?:-policy)?|terms(?:-of-service|-and-conditions)?|acceptable-use(?:-policy)?)$|^(tos|legal|imprint|impressum|datenschutz|agb|cookies?|cookie-policy|gdpr|dpa|disclaimer|login|log-in|signin|sign-in|signup|sign-up|register|logout|account|auth|oauth|sso|password|reset-password|forgot-password|cart|checkout|basket|wp-admin|wp-json|wp-login\.php|admin|dashboard|feed|rss|tag|tags|category|categories|author|search|cdn-cgi|page)$/i;
 
 /** Static asset and non-HTML file extensions skipped during link/page crawling. */
-export const SKIPPED_SITE_FILE =
+const SKIPPED_SITE_FILE =
   /\.(pdf|jpe?g|png|gif|webp|avif|svg|ico|xml|json|txt|zip|tar|gz|mp4|mp3|wav|webm|mov|ics|csv|css|js|mjs|woff2?|ttf|eot|map)$/i;
 
 /** Tier 1 (highest-signal product/pricing/API) segments. */
 const TIER_1_SEGMENT =
-  /^(pricing|plans|products?|features?|platform|solutions?|use-cases?|how-it-works|enterprise|api|sdk)$/i;
+  /^(pricing|plans|products?|services?|features?|platform|solutions?|use-cases?|how-it-works|enterprise|api|sdk)$/i;
 
 /** Tier 2 (proof, integrations, docs, company, technical trust) segments. */
 const TIER_2_SEGMENT =
-  /^(customers?|case-stud(?:y|ies)|stories|showcase|integrations?|compare|vs|docs|documentation|guides?|about|about-us|team|company|security|changelog)$/i;
+  /^(customers?|clients?|case-stud(?:y|ies)|stories|showcase|integrations?|compare|vs|docs|documentation|guides?|about|about-us|team|company|security|changelog)$/i;
 
 /** Tier 3 (editorial & educational hubs) segments. */
 const TIER_3_SEGMENT = /^(blog|resources?|faq|academy|learn)$/i;
@@ -116,6 +116,7 @@ export function registrableApexDomain(hostname: string): string {
  * - `"same"` when both refer to the same host (ignoring `www.`)
  * - `"subdomain"` when `candidateHost` shares the same registrable apex domain
  *   and its leftmost subdomain label is in `allowedSubdomains`
+ *   and immediately precedes the configured site host
  * - `null` otherwise
  */
 export function classifySiteHost(
@@ -128,24 +129,15 @@ export function classifySiteHost(
   if (!candidate || !site) return null;
   if (candidate === site) return "same";
 
-  const candidateApex = registrableApexDomain(candidate);
-  const siteApex = registrableApexDomain(site);
-  if (!candidateApex || candidateApex !== siteApex) return null;
   // Never climb down to a bare apex if the configured site is itself a subdomain
   // on a shared hosting apex (only match explicit allowed first-party labels).
-  if (candidate === candidateApex) return null;
-  const prefix = candidate.slice(0, -(candidateApex.length + 1));
-  const labels = prefix.split(".").filter(Boolean);
-  const firstLabel = labels[0];
-  if (!firstLabel || labels.length > 2) return null;
-  return allowedSubdomains.has(firstLabel) ? "subdomain" : null;
+  if (!candidate.endsWith(`.${site}`)) return null;
+  const prefix = candidate.slice(0, -(site.length + 1));
+  return allowedSubdomains.has(prefix) ? "subdomain" : null;
 }
 
 /** Semantic priority tier (1 = highest signal, 4 = other). */
-export function pagePriorityTier(
-  url: URL,
-  langPrefix: string | null = null,
-): 1 | 2 | 3 | 4 {
+export function pagePriorityTier(url: URL): 1 | 2 | 3 | 4 {
   const host = normalizeSiteHost(url.hostname);
   const apex = registrableApexDomain(host);
   let subTier: 1 | 2 | 3 | 4 = 4;
@@ -160,11 +152,11 @@ export function pagePriorityTier(
     .split("/")
     .filter(Boolean)
     .map((segment) => segment.toLowerCase());
-  const segments =
-    langPrefix && rawSegments[0] === langPrefix.toLowerCase()
-      ? rawSegments.slice(1)
-      : rawSegments;
+  const segments = LANGUAGE_PREFIX.test(rawSegments[0] ?? "")
+    ? rawSegments.slice(1)
+    : rawSegments;
 
+  if (subTier === 3 || segments[0] === "blog") return 3;
   let pathTier: 1 | 2 | 3 | 4 = 4;
   for (const segment of segments.slice(0, 2)) {
     if (TIER_1_SEGMENT.test(segment)) {
@@ -215,9 +207,36 @@ function cleanAnchorText(innerHtml: string): string {
     .slice(0, 80);
 }
 
-function canonicalLinkAddress(url: URL): string {
+/** A translated copy of the site under a language prefix: the original is read instead. */
+export const LANGUAGE_PREFIX =
+  /^(de|fr|es|it|pt|nl|ja|zh|ko|ru|pl|sv|da|fi|nb|no|tr|ar|he|cs|hu|ro|uk|el|id|vi|th|en|en-[a-z]{2}|de-[a-z]{2}|fr-[a-z]{2}|es-[a-z]{2}|pt-[a-z]{2}|zh-[a-z]{2,4})$/i;
+
+/** The address a page is known by: no query, no fragment, no trailing slash. */
+export function pageAddress(url: URL): string {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   return `${url.origin}${path}`;
+}
+
+export function normalizeSiteLink(
+  url: URL,
+  site: URL,
+  allowedSubdomains: ReadonlySet<string> = FIRST_PARTY_CRAWL_SUBDOMAINS,
+): { normalizedUrl: URL; isSubdomain: boolean } | null {
+  if (!/^https?:$/.test(url.protocol) || url.pathname.startsWith("//"))
+    return null;
+  const kind = classifySiteHost(url.hostname, site.hostname, allowedSubdomains);
+  if (!kind) return null;
+  if (
+    SKIPPED_SITE_FILE.test(pageAddress(url)) ||
+    url.pathname
+      .split("/")
+      .some((segment) => SKIPPED_SITE_SEGMENT.test(segment))
+  )
+    return null;
+  const isSubdomain = kind === "subdomain";
+  const normalizedUrl = new URL(isSubdomain ? url.origin : site.origin);
+  normalizedUrl.pathname = url.pathname;
+  return { normalizedUrl, isSubdomain };
 }
 
 interface TextSpan {
@@ -274,7 +293,7 @@ export function extractPageLinks(
   );
   const navSpans = findTagSpans(stripped, /<(\/?)(?:header|nav)\b[^>]*>/gi);
   const footerSpans = findTagSpans(stripped, /<(\/?)footer\b[^>]*>/gi);
-  const selfAddress = canonicalLinkAddress(base);
+  const selfAddress = pageAddress(base);
 
   const byUrl = new Map<
     string,
@@ -303,27 +322,16 @@ export function extractPageLinks(
     }
     const decodedHref = rawHref.replace(/&amp;/g, "&");
     const parsed = URL.parse(decodedHref, base);
-    if (!parsed || !/^https?:$/.test(parsed.protocol)) continue;
+    if (!parsed) continue;
 
-    const hostKind = classifySiteHost(
-      parsed.hostname,
-      base.hostname,
-      allowedSubdomains,
-    );
-    if (!hostKind) continue;
-
-    const normalizedUrl =
-      hostKind === "same"
-        ? new URL(parsed.pathname, base.origin)
-        : new URL(parsed.pathname, `${parsed.protocol}//${parsed.host}`);
-    const address = canonicalLinkAddress(normalizedUrl);
+    const link = normalizeSiteLink(parsed, base, allowedSubdomains);
+    if (!link) continue;
+    const { normalizedUrl, isSubdomain } = link;
+    const address = pageAddress(normalizedUrl);
     if (address === selfAddress) continue;
 
     const segments = normalizedUrl.pathname.split("/").filter(Boolean);
-    if (
-      segments.some((segment) => SKIPPED_SITE_SEGMENT.test(segment)) ||
-      SKIPPED_SITE_FILE.test(address)
-    ) {
+    if (segments.length === 1 && LANGUAGE_PREFIX.test(segments[0] ?? "")) {
       continue;
     }
 
@@ -350,7 +358,7 @@ export function extractPageLinks(
       text,
       placement,
       tier: pagePriorityTier(normalizedUrl),
-      isSubdomain: hostKind === "subdomain",
+      isSubdomain,
       depth: segments.length,
       order: order++,
     });
