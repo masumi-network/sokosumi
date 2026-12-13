@@ -979,8 +979,9 @@ const CMO_COMPACT_OUTPUT_GUIDE = [
 
 const BUYER_DECISION_GUIDE = [
   "Write for the buyer in the strategy. Before drafting, use ideaTension to name a specific decision they face, the detail that changes it and what a wrong call costs. Leave hookCandidates null. Write the post directly.",
-  "Open in the middle of that decision. Give the reader something they can use: work through one plausible example with a concrete object, exact words or a choice they will recognize. Show why it matters. Cut the recap. Use the assigned shape without narrating the template.",
+  "Open in the middle of that decision. Give the reader something they can use: work through one plausible example with a concrete object, exact words or a choice they will recognize. Show why it matters. Cut the recap. Use any assigned shape without narrating the template.",
   "For product-led copy, show how one verified mechanism changes that example. For educational copy, teach the decision without naming or pitching the product. Keep the subject close enough that someone who needs the product would save it.",
+  'Keep internal research IDs (e.g. i112) out of all posts. Never write "first comment" on X.',
   "The brief and claim suggest a direction. They are not proof. Check each assertion against the supplied sources. Never turn objections, illustrative examples or research into a product promise. Preserve conditions on prices and outcomes. Prefer a demonstration to a statistic. Make hypothetical examples clearly hypothetical.",
 ].join("\n");
 

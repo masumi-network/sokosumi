@@ -3,6 +3,7 @@ import {
   type CmoCalendarEntry,
   cmoGtmChannelTierGuidance,
   getSokoBotVersion,
+  type MarketingStrategyPlan,
   marketingStrategyPlanSchema,
   normalizeCmoChannelKey,
 } from "@sokosumi/soko-bot";
@@ -111,6 +112,9 @@ vi.mock("@/services/cmo-site-pages.service", async (original) => ({
 vi.mock("@/services/cmo-industry.service", async (original) => ({
   ...(await original<typeof import("@/services/cmo-industry.service")>()),
   readCmoIndustry: async () => null,
+}));
+vi.mock("@/services/cmo-trend-packet.service", () => ({
+  buildChannelTrendFormatMap: async () => new Map<string, string>(),
 }));
 vi.mock("@/services/social-posts.service", () => ({
   getSocialPost: m.getSocialPost,
@@ -3507,7 +3511,12 @@ describe("single-pass social copy", () => {
       });
       const plan = {
         ...strategy,
-        focus: { audience: "Release managers" },
+        focus: {
+          segment: "Release managers",
+          problem: "Posts miss the launch while waiting for sign-off.",
+          objections: ["We need to verify the release date."],
+          where: ["X"],
+        } satisfies MarketingStrategyPlan["focus"],
         calendar: [post],
       };
       const tools = runtime();
@@ -3548,6 +3557,9 @@ describe("single-pass social copy", () => {
       );
       expect(call.system).toContain("Release managers");
       expect(call.system).toContain("Leave hookCandidates null");
+      expect(call.system).toContain("Use any assigned shape");
+      expect(call.system).toContain("internal research IDs");
+      expect(call.system).toContain('"first comment" on X');
       expect(call.providerOptions.openai.reasoningEffort).toBe("low");
       expect(m.append).toHaveBeenCalledWith(
         expect.objectContaining({

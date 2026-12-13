@@ -220,6 +220,30 @@ describe("version integrity", () => {
     ).toEqual([]);
   });
 
+  it("reserves singlePassSocialPosts for cmo-v37 and requires a CMO strong model", () => {
+    expect(
+      VERSIONS.filter((version) => version.singlePassSocialPosts === true).map(
+        (version) => version.id,
+      ),
+    ).toEqual(["cmo-v37"]);
+
+    const personal = getSokoBotVersion("v36");
+    expect(
+      versionIntegrityProblems(
+        { ...personal, singlePassSocialPosts: true },
+        everyTurn(personal),
+      ),
+    ).toContain("singlePassSocialPosts is only supported on CMO versions");
+
+    const cmo = getSokoBotVersion("cmo-v9");
+    expect(
+      versionIntegrityProblems(
+        { ...cmo, singlePassSocialPosts: true },
+        everyTurn(cmo),
+      ),
+    ).toContain("singlePassSocialPosts requires strongModel");
+  });
+
   it("keeps postWriterModel off on frozen versions before cmo-v32 and enforces CMO + provider/model format", () => {
     expect(
       VERSIONS.filter((version) => version.postWriterModel !== undefined).map(
