@@ -1938,6 +1938,23 @@ export async function getCmoComments(
   return listHandledSocialComments(cuso.projectId, options, now);
 }
 
+/**
+ * The Brand Brain alone, for an app that opened on the shell: the shell leaves
+ * it out, and the full overview would read the whole month to hand it back.
+ */
+export async function getCmoBrandBrain(target: CusoTarget): Promise<{
+  brandBrain: ReturnType<typeof parseBrandBrain>;
+  brandBrainUpdatedAt: Date | null;
+} | null> {
+  const found = await findCusoOverviewForMember(target);
+  if (!found) return null;
+  const { cuso } = found;
+  return {
+    brandBrain: parseBrandBrain(cuso.brandBrain),
+    brandBrainUpdatedAt: cuso.brandBrainUpdatedAt,
+  };
+}
+
 /** On-demand onboarding brand research media (screenshots, sections, pictures, site index). */
 export async function getCmoBrandMedia(
   target: CusoTarget,

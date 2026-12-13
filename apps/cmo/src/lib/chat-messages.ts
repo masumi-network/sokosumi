@@ -29,7 +29,9 @@ export interface CusoRoom {
   organizationSlug: string | null;
 }
 
-export function cusoRoom(overview: CmoOverview): CusoRoom {
+export function cusoRoom(
+  overview: Pick<CmoOverview, "roomId" | "sokoBotId" | "organizationSlug">,
+): CusoRoom {
   return {
     roomId: overview.roomId,
     sokoBotId: overview.sokoBotId,

@@ -43,6 +43,52 @@ export type PolledOverview = Omit<CmoOverview, keyof HeldSlices> &
     updatesRevision?: string;
   };
 
+/**
+ * What the app's page opens without and reads in parts after its first frame:
+ * the month from `/calendar`, Cuso's reports from `/updates` and the Brand
+ * Brain, with the revisions the next poll names.
+ */
+export type MonthParts = Omit<HeldSlices, "brandMedia"> &
+  Pick<CmoOverview, "strategyVersion" | "brandBrainUpdatedAt"> & {
+    calendarRevision: string;
+    monthRevision: string;
+    updatesRevision: string;
+  };
+
+/**
+ * Stands in for the parts until they are in. Nothing reads these as Cuso's
+ * month: the app shows the parts' loading state in their place.
+ */
+export const NO_PARTS: HeldSlices = {
+  strategy: null,
+  approvedStrategy: null,
+  strategyShort: null,
+  strategyCalendarIncomplete: false,
+  strategyVersions: [],
+  media: [],
+  postRevisions: {},
+  updates: [],
+  brandBrain: null,
+  brandMedia: null,
+  upNext: [],
+  production: {
+    state: "waiting",
+    ready: 0,
+    total: 0,
+    written: 0,
+    pictured: 0,
+    needPictures: 0,
+    finishedAt: null,
+    pillars: null,
+    level: "steady",
+    beyondPlan: [],
+    withoutPicture: [],
+    retryAt: null,
+    writerFailed: false,
+    floor: null,
+  },
+};
+
 function monthOf(overview: Month): Month {
   return Object.fromEntries(
     MONTH_KEYS.map((key) => [key, overview[key]]),

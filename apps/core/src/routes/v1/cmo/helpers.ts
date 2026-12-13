@@ -10,6 +10,7 @@ import {
 } from "@/helpers/error";
 import { mapControlPlaneError } from "@/routes/v1/soko-bots/helpers";
 import {
+  cmoBrandBrainResponseSchema,
   cmoBrandMediaResponseSchema,
   cmoCalendarSchema,
   cmoCommentsSchema,
@@ -27,6 +28,7 @@ import {
 import {
   type CmoOverview,
   type CmoOverviewShell,
+  getCmoBrandBrain,
   getCmoBrandMedia,
   getCmoCalendar,
   getCmoComments,
@@ -205,6 +207,13 @@ export async function requireComments(
   const page = await getCmoComments(target, options);
   if (!page) throw notFound("Cuso is not hired yet");
   return cmoCommentsSchema.parse(page);
+}
+
+/** The Brand Brain alone, for an app that opened on the shell. */
+export async function requireBrandBrain(target: CusoTarget) {
+  const result = await getCmoBrandBrain(target);
+  if (!result) throw notFound("Cuso is not hired yet");
+  return cmoBrandBrainResponseSchema.parse(result);
 }
 
 /** On-demand onboarding brand research media. */

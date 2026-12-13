@@ -160,10 +160,13 @@ function readSeen(projectId: string): Set<string> | null {
 /**
  * Sends each GA4 milestone of this Cuso once per browser, and his plan as
  * user properties. A Cuso hired before tracking started is remembered
- * silently the first time, so old milestones do not count as new.
+ * silently the first time, so old milestones do not count as new. Null while
+ * the page's month is still on its way: its stand-ins reach no milestone, and
+ * counting them would send the real ones as new once it is in.
  */
-export function useAnalytics(overview: CmoOverview) {
+export function useAnalytics(overview: CmoOverview | null) {
   useEffect(() => {
+    if (!overview) return;
     setUserProperties(userProperties(overview));
     const reached = milestones(overview);
     const seen = readSeen(overview.projectId);

@@ -62,6 +62,8 @@ interface SidebarProps {
   onConnectAgent?: () => void;
   /** Opens the Project credit top-up checkout when this Cuso may top up. */
   topUp?: StartTopUp | null;
+  /** The month is still on its way: nothing is counted from it yet. */
+  loading?: boolean;
 }
 
 /**
@@ -81,8 +83,9 @@ export function Sidebar({
   onShare,
   onConnectAgent,
   topUp = null,
+  loading = false,
 }: SidebarProps) {
-  const needs = todayAttention(overview).count;
+  const needs = loading ? 0 : todayAttention(overview).count;
   const link = ([id, label]: Page) => (
     <ViewLink
       key={id}
@@ -200,7 +203,13 @@ export function Sidebar({
           </div>
         </div>
       </div>
-      <CusoStatus overview={overview} view={view} now={now} onOpen={onSelect} />
+      <CusoStatus
+        overview={overview}
+        view={view}
+        now={now}
+        onOpen={onSelect}
+        loading={loading}
+      />
     </nav>
   );
 }

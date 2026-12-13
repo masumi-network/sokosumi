@@ -13,6 +13,8 @@ const getUsersById = vi.fn();
 const getUsersByIdSignUp = vi.fn();
 const getUsersByIdOrganizations = vi.fn();
 const loadOverview = vi.fn();
+const loadShell = vi.fn();
+const loadMonth = vi.fn();
 const loadCusos = vi.fn();
 const cookieJar = new Map<string, string>();
 
@@ -52,6 +54,8 @@ vi.mock("./name-actions", () => ({ saveName: vi.fn() }));
 vi.mock("./cmo-actions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./cmo-actions")>()),
   loadOverview,
+  loadShell,
+  loadMonth,
   loadCusos,
   loadMessages: async () => [],
   skippedSteps: async () => [],
@@ -69,6 +73,7 @@ type Page = ReactElement<{
   cusoPicker?: boolean;
   manyCusos?: boolean;
   overview?: { projectId: string };
+  month?: Promise<unknown>;
   adsError?: string | null;
   measureError?: string | null;
   name?: string;
@@ -133,11 +138,15 @@ describe("CMO home page", () => {
     cookieJar.clear();
     // Not hired yet, and on the hire allowlist.
     loadCusos.mockResolvedValue({ cusos: [], mayHire: true });
-    loadOverview.mockImplementation(async (projectId: string) =>
+    // The app opens on the shell; the month follows it.
+    loadShell.mockImplementation(async (projectId: string) =>
       ["project-1", "project-2", "project-3"].includes(projectId)
         ? hired(projectId)
         : null,
     );
+    loadMonth.mockImplementation(async (projectId: string) => ({
+      calendarRevision: `cal-${projectId}`,
+    }));
   });
 
   afterEach(() => {
@@ -161,10 +170,35 @@ describe("CMO home page", () => {
 
     expect(page.type).toBe(LazyCmoApp);
     expect(page.props.overview?.projectId).toBe("project-2");
-    expect(loadOverview).toHaveBeenCalledExactlyOnceWith("project-2");
+    expect(loadShell).toHaveBeenCalledExactlyOnceWith("project-2");
+    // The month is read beside the shell and sent on, not waited for.
+    expect(loadMonth).toHaveBeenCalledExactlyOnceWith("project-2");
+    // In by the time the page renders: one piece, nothing to stream.
+    expect(page.props.overview).toMatchObject({
+      calendarRevision: "cal-project-2",
+    });
+    expect(page.props.month).toBeUndefined();
+    expect(loadOverview).not.toHaveBeenCalled();
     // Only for the sidebar's "Your Cusos", never to pick the Cuso.
     expect(loadCusos).toHaveBeenCalledTimes(1);
     expect(page.props.manyCusos).toBe(false);
+  });
+
+  it("streams a month still on its way after the page's frame", async () => {
+    let arrive: (month: object) => void = () => undefined;
+    loadMonth.mockReturnValueOnce(
+      new Promise((resolve) => {
+        arrive = resolve;
+      }),
+    );
+    const page = await open({ project: "project-2" });
+
+    expect(page.type).toBe(LazyCmoApp);
+    expect(page.props.overview).not.toHaveProperty("calendarRevision");
+    arrive({ calendarRevision: "cal-late" });
+    await expect(page.props.month).resolves.toEqual({
+      calendarRevision: "cal-late",
+    });
   });
 
   it("opens the Cuso last opened on this device", async () => {
@@ -185,7 +219,7 @@ describe("CMO home page", () => {
 
     // The proxy writes the cookie for an address naming his Project.
     await expect(render()).rejects.toThrow("redirect /?project=project-3");
-    expect(loadOverview).not.toHaveBeenCalled();
+    expect(loadShell).not.toHaveBeenCalled();
   });
 
   it("shows the Cuso picker for several Cusos and none opened here before", async () => {
@@ -221,7 +255,7 @@ describe("CMO home page", () => {
     loadCusos.mockResolvedValue({ cusos: [cuso("project-1")], mayHire: true });
 
     expect((await open({ project: "project-gone" })).type).toBe(CusoPicker);
-    expect(loadOverview).toHaveBeenCalledExactlyOnceWith("project-gone");
+    expect(loadShell).toHaveBeenCalledExactlyOnceWith("project-gone");
   });
 
   it("falls through to the hire form from a Project the person can no longer use and no Cuso", async () => {
@@ -241,7 +275,7 @@ describe("CMO home page", () => {
     const page = await open({ hire: "1" });
 
     expect(page.type).toBe(Onboarding);
-    expect(loadOverview).not.toHaveBeenCalled();
+    expect(loadShell).not.toHaveBeenCalled();
     // "Your Cusos" in the account menu leads back to the remaining ones.
     expect(page.props.cusoPicker).toBe(true);
   });
@@ -460,6 +494,16 @@ describe("CMO home page", () => {
   });
 
   it("routes an already-subscribed restarted project back into onboarding until the fresh strategy is approved", async () => {
+    // The shell says he is hiring again; hiring opens on the whole overview.
+    loadShell.mockResolvedValue({
+      projectId: "project-1",
+      roomId: "room-1",
+      organizationSlug: "acme",
+      onboardingStep: "brandBrain",
+      strategyVersion: null,
+      subscriptionActive: true,
+      billing: { tier: "growth", status: "active", viewerCanManage: true },
+    });
     loadOverview.mockResolvedValueOnce({
       projectId: "project-1",
       roomId: "room-1",
@@ -480,6 +524,7 @@ describe("CMO home page", () => {
 
     expect(page.type).toBe(LazyOnboardingFlow);
     expect(page.props.overview?.projectId).toBe("project-1");
+    expect(loadOverview).toHaveBeenCalledExactlyOnceWith("project-1");
 
     // Non-today views (such as /settings) redirect back to /?project=... while restarted onboarding runs.
     loadOverview.mockResolvedValueOnce({

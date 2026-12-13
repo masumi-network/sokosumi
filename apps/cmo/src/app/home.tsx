@@ -1,6 +1,6 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   type CmoCuso,
-  type CmoOverview,
   getUsersById,
   getUsersByIdOrganizations,
   getUsersByIdSignUp,
@@ -22,7 +22,7 @@ import {
 } from "../lib/connect-return";
 import { asSignedInPersonInPage, renderRequestHeaders } from "../lib/core";
 import { LAST_CUSO_COOKIE } from "../lib/last-cuso";
-import { monthRevision } from "../lib/month";
+import type { MonthParts, PolledOverview } from "../lib/month";
 import { isValidPersonName, personName } from "../lib/person-name";
 import { CMO_SIGN_IN_ERROR } from "../lib/sign-in-errors";
 import { VIEW_PATHS, type View } from "../lib/views";
@@ -72,6 +72,7 @@ import {
   loadCusos,
   loadMessages,
   loadMetaPreview,
+  loadMonth,
   loadNewsletter,
   loadOverview,
   loadPictures,
@@ -80,6 +81,7 @@ import {
   loadReferral,
   loadResults,
   loadSeo,
+  loadShell,
   loadState,
   loadTrendBreakouts,
   loadTrendPost,
@@ -180,8 +182,15 @@ async function organizationsOf(
   return data.data.map(({ id, name }) => ({ id, name }));
 }
 
+/** How long the page waits for its month before it sends the frame without it. */
+const MONTH_WAIT_MS = 300;
+
 type OpenedScreen =
-  | { kind: "cuso"; overview: CmoOverview }
+  /**
+   * The Cuso, as his shell: the app's first frame. `month` is the rest of
+   * the page, read beside the shell and sent on once it is in.
+   */
+  | { kind: "cuso"; shell: PolledOverview; month: Promise<MonthParts> }
   /** The only Cuso, opened by an address naming him, which the proxy remembers. */
   | { kind: "only"; projectId: string }
   | { kind: "picker"; cusos: CmoCuso[]; mayHire: boolean }
@@ -206,8 +215,11 @@ async function openedScreen(input: {
   if (!input.hire && !input.pick) {
     const projectId = input.named ?? input.remembered;
     if (projectId) {
-      const overview = await loadOverview(projectId);
-      if (overview) return { kind: "cuso", overview };
+      const month = loadMonth(projectId);
+      // Hiring and a Project without a Cuso never send it on.
+      month.catch(() => undefined);
+      const shell = await loadShell(projectId);
+      if (shell) return { kind: "cuso", shell, month };
     }
   }
   const { cusos, mayHire } = await loadCusos();
@@ -338,21 +350,26 @@ export async function Home({ searchParams, view }: HomeProps) {
       />
     );
   }
-  const { overview } = opened;
+  const { shell, month } = opened;
   // Core ends hiring on the first connection; back from an account
   // connected during hiring, the founder stays in it until Continue.
   const backInHiring =
     step === "connect" &&
     first(params.from) === "onboarding" &&
-    overview.strategyVersion?.approvedAt != null;
+    shell.strategyVersion?.approvedAt != null;
   // Every Cuso action names the Project of the overview this page rendered,
   // so a workspace switch elsewhere cannot move them to another Cuso.
-  const { projectId } = overview;
-  const room = cusoRoom(overview);
+  const { projectId } = shell;
+  const room = cusoRoom(shell);
   const adsError = adsReturnErrorFromCode(first(params.ads) ?? null);
   const measureError = measureReturnError(first(params.measure) ?? null);
-  if (overview.onboardingStep !== "done" || backInHiring) {
-    const skipped = await skippedSteps(projectId);
+  if (shell.onboardingStep !== "done" || backInHiring) {
+    // Hiring opens on the whole overview; its months are small.
+    const [overview, skipped] = await Promise.all([
+      loadOverview(projectId),
+      skippedSteps(projectId),
+    ]);
+    if (!overview) redirect("/?cusos=1");
     // The app's pages open once onboarding ends; until then it is the first run.
     if (view !== "today") {
       redirect(`/?project=${encodeURIComponent(projectId)}`);
@@ -363,7 +380,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         // flow fresh, or it keeps the overview and cookie it was first given.
         key={skipped.includes("accounts") ? "launched" : "hiring"}
         overview={overview}
-        messages={await loadMessages(projectId).catch(() => [])}
+        messages={await loadMessages(projectId, overview).catch(() => [])}
         skipped={skipped}
         // The steps up to Subscribe open in place, without this page
         // rendering again, so the plans load from the first of them.
@@ -415,25 +432,34 @@ export async function Home({ searchParams, view }: HomeProps) {
   const needMessages = initialView === "chat" || initialView === "brain";
   const needWork = initialView === "chat";
   // "Your Cusos" leads somewhere only when there is another Cuso to open.
-  const [messages, work, { manyCusos, mayHire }, revision] = await Promise.all([
-    needMessages ? loadMessages(projectId).catch(() => []) : [],
+  const [messages, work, { manyCusos, mayHire }, plans] = await Promise.all([
+    needMessages ? loadMessages(projectId, shell).catch(() => []) : [],
     needWork ? loadChatWork(projectId).catch(() => []) : [],
     loadCusos()
       .then(({ cusos, mayHire }) => ({ manyCusos: cusos.length > 1, mayHire }))
       .catch(() => ({ manyCusos: false, mayHire: false })),
-    monthRevision(overview),
+    shell.billing.viewerCanManage && shell.billing.tier
+      ? loadPlans().catch(() => [])
+      : [],
   ]);
+  // A streamed month shows about 300 ms after it arrives (React throttles a
+  // boundary's reveal), so one that arrives within that renders with the page
+  // in one piece; only a slower one streams after the frame.
+  const arrived = await Promise.race([
+    month,
+    sleep(MONTH_WAIT_MS).then(() => null),
+  ]).catch(() => null);
   return (
     <LazyCmoApp
-      overview={overview}
-      monthRevision={revision}
+      {...(arrived
+        ? {
+            overview: { ...shell, ...arrived },
+            monthRevision: arrived.calendarRevision,
+          }
+        : { overview: shell, month })}
       manyCusos={manyCusos}
       mayHire={mayHire}
-      plans={
-        overview.billing.viewerCanManage && overview.billing.tier
-          ? await loadPlans().catch(() => [])
-          : []
-      }
+      plans={plans}
       messages={messages}
       work={work}
       name={name}
@@ -449,6 +475,7 @@ export async function Home({ searchParams, view }: HomeProps) {
       measureError={measureError}
       actions={{
         loadApp: loadApp.bind(null, projectId),
+        loadMonth: loadMonth.bind(null, projectId),
         loadComments: loadComments.bind(null, projectId),
         loadChatWorkText: loadChatWorkText.bind(null, projectId),
         loadChatWorkTable: loadChatWorkTable.bind(null, projectId),

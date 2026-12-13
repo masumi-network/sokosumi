@@ -13,6 +13,7 @@ import {
   approveCmoMarketingStrategyForProject,
   type CmoAdCampaigns,
   type CmoAdsFinalized,
+  type CmoBrandBrainResponse,
   type CmoBrandMedia,
   type CmoCalendar,
   type CmoChannelModeRequest,
@@ -55,6 +56,7 @@ import {
   generateCmoCalendarEntryForProject,
   getChatsRoomsByIdMessages,
   getChatsRoomsByIdThreadsByParentMessageIdMessages,
+  getCmoBrandBrainForProject,
   getCmoBrandMediaForProject,
   getCmoCalendarEntryTextForProject,
   getCmoCalendarForProject,
@@ -163,7 +165,11 @@ import {
 import { coreForCurrentUser } from "../lib/core";
 import { INVITE_ONLY_NOTE, INVITE_ONLY_TITLE } from "../lib/invite-only";
 import { lastCusoCookie } from "../lib/last-cuso";
-import { type PolledOverview, withoutHeldMonth } from "../lib/month";
+import {
+  type MonthParts,
+  type PolledOverview,
+  withoutHeldMonth,
+} from "../lib/month";
 import {
   readSkippedSteps,
   SKIPPED_STEPS_MAX_AGE,
@@ -218,12 +224,61 @@ export async function loadOverview(
   return overviewOf(await requireCore(), projectId);
 }
 
+type Core = Awaited<ReturnType<typeof requireCore>>;
+
 /**
  * The Cuso of the Project the page rendered, or null when that Project has
- * none (or the person may no longer see it).
+ * none (or the person may no longer see it). Read in the parts the app's poll
+ * reads (shell, month, reports, Brand Brain), side by side: the full overview
+ * carries the same in one answer that grows with the month (1.5 MB for a big
+ * one). Only the Web chat and a Core without `/shell` still read it whole.
  */
 async function overviewOf(
-  core: Awaited<ReturnType<typeof requireCore>>,
+  core: Core,
+  projectId: string,
+): Promise<CmoOverview | null> {
+  const shellRead = getCmoOverviewShellForProject({
+    ...core,
+    path: { projectId },
+  });
+  const partsRead = readParts(core, projectId, {
+    calendar: true,
+    updates: true,
+    brain: true,
+  });
+  const { data, response } = await shellRead;
+  if (response?.status === 404) {
+    // Not hired, or a Core without `/shell` (mixed-version deploy).
+    void partsRead;
+    return fullOverviewOf(core, projectId);
+  }
+  if (!data) throw new Error("Could not load CMO");
+  const shell = data.data;
+  // Hiring's Brand step shows the research media until the Brand Brain is
+  // confirmed, as the full overview carried it.
+  const [parts, brandMedia] = await Promise.all([
+    partsRead,
+    shell.brandBrainConfirmedAt === null
+      ? getCmoBrandMediaForProject({ ...core, path: { projectId } }).then(
+          (media) => media.data?.data.brandMedia ?? null,
+          () => null,
+        )
+      : null,
+  ]);
+  const {
+    calendarRevision: _calendar,
+    monthRevision: _month,
+    updatesRevision: _updates,
+    ...month
+  } = monthPartsOf(parts);
+  // No revisions: the page that gets this overview holds no month they name.
+  const { calendarRevision: _c, updatesRevision: _u, ...rest } = shell;
+  return withSkipped({ ...rest, ...month, brandMedia });
+}
+
+/** Core's whole overview in one answer, for a Core without `/shell`. */
+async function fullOverviewOf(
+  core: Core,
   projectId: string,
 ): Promise<CmoOverview | null> {
   const { data, response } = await getCmoOverviewForProject({
@@ -233,6 +288,136 @@ async function overviewOf(
   if (response?.status === 404) return null;
   if (!data) throw new Error("Could not load CMO");
   return withSkipped(data.data);
+}
+
+interface Parts {
+  calendar?: CmoCalendar | null;
+  updates?: CmoUpdates | null;
+  brain?: CmoBrandBrainResponse | null;
+}
+
+/**
+ * What the shell leaves out, each part read only when asked for. A part that
+ * could not be read is null, so the poll keeps what it holds.
+ */
+async function readParts(
+  core: Core,
+  projectId: string,
+  want: { calendar: boolean; updates: boolean; brain: boolean },
+): Promise<Parts> {
+  const [calendar, updates, brain] = await Promise.all([
+    want.calendar
+      ? getCmoCalendarForProject({ ...core, path: { projectId } }).then(
+          (read) => read.data?.data ?? null,
+          () => null,
+        )
+      : undefined,
+    want.updates
+      ? getCmoUpdatesForProject({
+          ...core,
+          path: { projectId },
+          query: { limit: 60 },
+        }).then(
+          (read) => read.data?.data ?? null,
+          () => null,
+        )
+      : undefined,
+    want.brain ? readBrandBrain(core, projectId).catch(() => null) : undefined,
+  ]);
+  return { calendar, updates, brain };
+}
+
+async function readBrandBrain(
+  core: Core,
+  projectId: string,
+): Promise<CmoBrandBrainResponse | null> {
+  const { data, response } = await getCmoBrandBrainForProject({
+    ...core,
+    path: { projectId },
+  });
+  if (data) return data.data;
+  if (response?.status !== 404) return null;
+  // shortcut: a Core without `/brand-brain` (mixed-version deploy) answers
+  // 404 and its full overview carries it; drop once every Core serves it.
+  const full = await fullOverviewOf(core, projectId);
+  return full
+    ? {
+        brandBrain: full.brandBrain,
+        brandBrainUpdatedAt: full.brandBrainUpdatedAt,
+      }
+    : null;
+}
+
+/** The month's slices from `/calendar`, in the overview's keys. */
+function calendarSlices(calendar: CmoCalendar) {
+  return {
+    strategy: calendar.strategy,
+    approvedStrategy: calendar.approvedStrategy,
+    strategyShort: calendar.strategyShort,
+    ...(calendar.strategyCalendarIncomplete !== undefined
+      ? { strategyCalendarIncomplete: calendar.strategyCalendarIncomplete }
+      : {}),
+    strategyVersion: calendar.strategyVersion,
+    strategyVersions: calendar.strategyVersions,
+    media: calendar.media,
+    postRevisions: calendar.postRevisions,
+    production: calendar.production,
+    upNext: calendar.upNext,
+  };
+}
+
+/** Every part, or an error naming the first that could not be read. */
+function monthPartsOf(parts: Parts): MonthParts {
+  const { calendar, updates, brain } = parts;
+  if (!calendar) throw new Error("Could not load the calendar");
+  if (!updates) throw new Error("Could not load Cuso's reports");
+  if (!brain) throw new Error("Could not load the Brand Brain");
+  return {
+    ...calendarSlices(calendar),
+    calendarRevision: calendar.calendarRevision,
+    monthRevision: calendar.calendarRevision,
+    updates: updates.updates,
+    updatesRevision: updates.updatesRevision,
+    brandBrain: brain.brandBrain,
+    brandBrainUpdatedAt: brain.brandBrainUpdatedAt,
+  };
+}
+
+/**
+ * The parts the app's page reads after its first frame (`loadShell`): the
+ * month, Cuso's reports and the Brand Brain. Throws when any could not be
+ * read, so the page says so and offers to try again.
+ */
+export async function loadMonth(projectId: string): Promise<MonthParts> {
+  return monthPartsOf(
+    await readParts(await requireCore(), projectId, {
+      calendar: true,
+      updates: true,
+      brain: true,
+    }),
+  );
+}
+
+/**
+ * The overview without its parts, for the app's first frame, or null when
+ * the Project has no Cuso the person may use. Its revisions name no month
+ * the page holds, so they are left out until `loadMonth` brings the parts.
+ */
+export async function loadShell(
+  projectId: string,
+): Promise<PolledOverview | null> {
+  const { data, response } = await getCmoOverviewShellForProject({
+    ...(await requireCore()),
+    path: { projectId },
+  });
+  if (response?.status === 404) return null;
+  if (!data) throw new Error("Could not load CMO");
+  const {
+    calendarRevision: _calendar,
+    updatesRevision: _updates,
+    ...rest
+  } = await withSkipped(data.data);
+  return rest;
 }
 
 /**
@@ -667,8 +852,6 @@ export async function revertUpdate(
   return withSkipped(data.data);
 }
 
-type Core = Awaited<ReturnType<typeof requireCore>>;
-
 function chatHeaders(
   core: Core,
   overview: Pick<CmoOverview, "organizationSlug">,
@@ -707,11 +890,18 @@ async function messagesFor(
 }
 
 /** The latest messages with Cuso, oldest first. */
-export async function loadMessages(projectId: string): Promise<CusoMessage[]> {
+export async function loadMessages(
+  projectId: string,
+  /** The room as the page's shell names it, so it is not read again. */
+  room?: Pick<CmoOverview, "organizationSlug" | "roomId">,
+): Promise<CusoMessage[]> {
   const core = await requireCore();
-  const overview = await overviewOf(core, projectId);
-  if (!overview) return [];
-  return messagesFor(core, overview);
+  if (room) return messagesFor(core, room);
+  const { data } = await getCmoOverviewShellForProject({
+    ...core,
+    path: { projectId },
+  });
+  return data ? messagesFor(core, data.data) : [];
 }
 
 /** The words of a piece Cuso wrote into the owner's Files. */
@@ -979,7 +1169,7 @@ export async function loadApp(
     // Mixed-version deploy compatibility: old Core does not serve `/shell` yet,
     // so fall back to the legacy monolithic overview endpoint instead of
     // dropping the poll.
-    const legacy = await overviewOf(core, projectId);
+    const legacy = await fullOverviewOf(core, projectId);
     if (!legacy) return { overview: null, messages: [], work: [] };
     const [polled, messages] = await Promise.all([
       withoutHeldMonth(legacy, opts.calendarRevision),
@@ -1009,25 +1199,16 @@ export async function loadApp(
     shellBrainAt !== opts.brandBrainUpdatedAt;
   const fetchMessages = wantMessages || shell.botStatus === "RUNNING";
 
-  const [calendarRes, updatesRes, messages, fullForBrain] = await Promise.all([
-    calendarChanged
-      ? getCmoCalendarForProject({ ...core, path: { projectId } }).catch(
-          () => null,
-        )
-      : null,
-    updatesChanged
-      ? getCmoUpdatesForProject({
-          ...core,
-          path: { projectId },
-          query: { limit: 60 },
-        }).catch(() => null)
-      : null,
+  const [parts, messages] = await Promise.all([
+    readParts(core, projectId, {
+      calendar: calendarChanged,
+      updates: updatesChanged,
+      brain: brainChanged,
+    }),
     fetchMessages ? messagesFor(core, shell) : Promise.resolve(undefined),
-    brainChanged ? overviewOf(core, projectId).catch(() => null) : null,
   ]);
 
-  const calendar = calendarRes?.data?.data;
-  const updates = updatesRes?.data?.data;
+  const { calendar, updates, brain } = parts;
   // Advance each revision ONLY when its slice was actually fetched and
   // delivered; never mark skipped off-tab slices or failed reads as current.
   const deliveredCalendarRevision = calendar
@@ -1052,27 +1233,10 @@ export async function loadApp(
     ...(deliveredUpdatesRevision !== undefined
       ? { updatesRevision: deliveredUpdatesRevision }
       : {}),
-    ...(calendar
-      ? {
-          strategy: calendar.strategy,
-          approvedStrategy: calendar.approvedStrategy,
-          strategyShort: calendar.strategyShort,
-          ...(calendar.strategyCalendarIncomplete !== undefined
-            ? {
-                strategyCalendarIncomplete: calendar.strategyCalendarIncomplete,
-              }
-            : {}),
-          strategyVersion: calendar.strategyVersion,
-          strategyVersions: calendar.strategyVersions,
-          media: calendar.media,
-          postRevisions: calendar.postRevisions,
-          production: calendar.production,
-          upNext: calendar.upNext,
-        }
-      : {}),
+    ...(calendar ? calendarSlices(calendar) : {}),
     ...(updates ? { updates: updates.updates } : {}),
-    ...(fullForBrain
-      ? { brandBrain: fullForBrain.brandBrain }
+    ...(brain
+      ? { brandBrain: brain.brandBrain }
       : brainChanged
         ? {
             brandBrainUpdatedAt: opts.brandBrainUpdatedAt

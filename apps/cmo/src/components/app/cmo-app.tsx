@@ -23,12 +23,18 @@ import { useEventListener } from "../../hooks/effects/use-event-listener";
 import { useInterval } from "../../hooks/effects/use-interval";
 import { useLatestRef } from "../../hooks/effects/use-latest-ref";
 import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
+import { useSettled } from "../../hooks/effects/use-settled";
 import { AGENT_NAME } from "../../lib/agent";
 import { isSocialProvider } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
 import type { CusoMessage } from "../../lib/chat-messages";
 import type { ChatTable, ChatWork } from "../../lib/chat-work";
-import { type PolledOverview, withHeldMonth } from "../../lib/month";
+import {
+  type MonthParts,
+  NO_PARTS,
+  type PolledOverview,
+  withHeldMonth,
+} from "../../lib/month";
 import type { NewsletterActions } from "../../lib/newsletter";
 import { pageLead } from "../../lib/page-lead";
 import {
@@ -126,6 +132,8 @@ export interface CmoAppActions
     messages?: CusoMessage[];
     work?: ChatWork[];
   }>;
+  /** The month, reports and Brand Brain again, when the page's first read of them failed. */
+  loadMonth?: () => Promise<MonthParts>;
   /** Paginated handled comments across all connected channels. */
   loadComments?: (options?: LoadCommentsOptions) => Promise<LoadCommentsResult>;
   /** The full words of a file Cuso wrote or of work he handed on. */
@@ -238,7 +246,13 @@ export interface CmoAppActions
 }
 
 interface CmoAppProps {
-  overview: CmoOverview;
+  /** The whole overview, or its shell when `month` brings the rest. */
+  overview: PolledOverview;
+  /**
+   * The month, Cuso's reports and the Brand Brain, read beside the shell and
+   * sent on once they are in: the frame shows first, the pages after them.
+   */
+  month?: Promise<MonthParts>;
   /** Names the month `overview` carries, so the first poll can leave it out. */
   monthRevision?: string;
   messages: CusoMessage[];
@@ -352,7 +366,8 @@ function suggestions(overview: CmoOverview): string[] {
 }
 
 export function CmoApp({
-  overview: initialOverview,
+  overview: shellOrOverview,
+  month,
   monthRevision: initialMonthRevision,
   messages: initialMessages,
   work: initialWork = [],
@@ -368,8 +383,12 @@ export function CmoApp({
   mayHire = false,
   actions: untracked,
 }: CmoAppProps) {
+  // Until the month is in, its slices are empty stand-ins nothing shows.
+  const [initialOverview] = useState<CmoOverview>(() => ({
+    ...NO_PARTS,
+    ...shellOrOverview,
+  }));
   const [overview, setRenderedOverview] = useState(initialOverview);
-  useAnalytics(overview);
   usePreloadWhenIdle(preloadViewsInTurn);
   const actions = useAppEvents(untracked, overview);
   const [messages, setMessages] = useState(initialMessages);
@@ -588,8 +607,40 @@ export function CmoApp({
   // while keeping ?project= pinned for multi-tab isolation.
   useCmoAppInitialUrl(initialView, overview.projectId);
 
+  // The month arrives after the first frame; a failed read offers a retry.
+  const [monthRead, setMonthRead] = useState(month);
+  const [parts, setParts] = useState<"in" | "loading" | "failed">(
+    month ? "loading" : "in",
+  );
+  useSettled(
+    monthRead,
+    (read) => {
+      // A poll that started before the month never lays its stand-ins over it.
+      pollEpoch.current += 1;
+      const next = { ...overviewRef.current, ...read };
+      named.current = {
+        overview: next,
+        calendarRevision: read.calendarRevision,
+        updatesRevision: read.updatesRevision,
+      };
+      commitOverview(next);
+      setParts("in");
+    },
+    () => setParts("failed"),
+  );
+  const loadMonth = actions.loadMonth;
+  const retryMonth = loadMonth
+    ? () => {
+        setParts("loading");
+        setMonthRead(loadMonth());
+      }
+    : undefined;
+  const loading = parts !== "in";
+  useAnalytics(loading ? null : overview);
+
   /** Poll only while the document is visible and refresh when visibility returns. */
   function poll() {
+    if (loading) return;
     if (document.visibilityState === "visible") void runRefresh(view, true);
   }
   useInterval(poll, POLL_MS, { resetKey: overview });
@@ -766,7 +817,7 @@ export function CmoApp({
   const outOfCredits =
     strategyApproved(overview) && overview.billing.availableCredits <= 0;
   const pause = strategyApproved(overview) ? cmoPause(overview) : null;
-  const month = monthStatus(overview);
+  const monthLine = loading ? null : monthStatus(overview);
 
   return (
     <CmoProjectIdContext.Provider value={overview.projectId}>
@@ -783,6 +834,7 @@ export function CmoApp({
           onShare={openShare}
           onConnectAgent={() => setConnectAgentOpen(true)}
           topUp={topUp}
+          loading={loading}
         />
 
         <main
@@ -803,8 +855,8 @@ export function CmoApp({
               </button>
             ) : null}
           </header>
-          {month && month.stage !== "paused" && view !== "today" ? (
-            <MonthProgressStrip status={month} view={view} onOpen={go} />
+          {monthLine && monthLine.stage !== "paused" && view !== "today" ? (
+            <MonthProgressStrip status={monthLine} view={view} onOpen={go} />
           ) : null}
           {pause ? (
             <PausedBanner
@@ -818,7 +870,13 @@ export function CmoApp({
             <OutOfCreditsBanner topUp={topUp} />
           ) : null}
 
-          {view === "chat" ? (
+          {loading ? (
+            <div className="scroll" key="month">
+              <div className={`page page-${view}`}>
+                <MonthLoading failed={parts === "failed"} retry={retryMonth} />
+              </div>
+            </div>
+          ) : view === "chat" ? (
             <>
               <div className="scroll chat">
                 <div className="thread">
@@ -1229,12 +1287,42 @@ export function CmoApp({
         <TabBar
           view={view}
           onSelect={go}
-          needs={todayAttention(overview).count}
+          needs={loading ? 0 : todayAttention(overview).count}
           manyCusos={manyCusos}
           signOut={actions.signOut}
         />
       </div>
     </CmoProjectIdContext.Provider>
+  );
+}
+
+/**
+ * The page while the month, Cuso's reports and the Brand Brain are on their
+ * way, or the note and Try again when they did not come.
+ */
+function MonthLoading({
+  failed,
+  retry,
+}: {
+  failed: boolean;
+  retry: (() => void) | undefined;
+}) {
+  if (failed) {
+    return (
+      <div className="chunk-failed" role="alert">
+        <p>Your calendar didn't load.</p>
+        {retry ? (
+          <button className="button" type="button" onClick={retry}>
+            Try again
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+  return (
+    <div className="page-loading" aria-busy="true">
+      <span className="sr-only">Loading your calendar</span>
+    </div>
   );
 }
 

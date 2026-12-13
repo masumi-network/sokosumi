@@ -36,6 +36,7 @@ const forProject = Object.fromEntries(
     "finalizeCmoMeasurementForProject",
     "finalizeCmoSocialConnectionForProject",
     "fixCmoBrandSectionForProject",
+    "getCmoBrandBrainForProject",
     "getCmoBrandMediaForProject",
     "getCmoCalendarEntryTextForProject",
     "getCmoCalendarForProject",
@@ -171,9 +172,68 @@ function form(websiteUrl: string, organizationId?: string) {
   return data;
 }
 
+const MONTH_KEYS = [
+  "strategy",
+  "approvedStrategy",
+  "strategyShort",
+  "strategyCalendarIncomplete",
+  "strategyVersion",
+  "strategyVersions",
+  "media",
+  "postRevisions",
+  "production",
+  "upNext",
+] as const;
+
+/**
+ * Core's parts of the overview (shell, calendar, reports, Brand Brain), cut
+ * from the whole overview a test sets up on `getCmoOverviewForProject`, so
+ * an action that reads in parts sees the Cuso the test meant.
+ */
+function serveOverviewInParts() {
+  const cut =
+    (part: (whole: Record<string, unknown>) => object) =>
+    async (options: { path: { projectId: string } }) => {
+      const read = await getCmoOverviewForProject(options);
+      const whole = read?.data?.data;
+      return whole ? { ...read, data: { data: part(whole) } } : read;
+    };
+  forProject.getCmoOverviewShellForProject.mockImplementation(
+    cut((whole) => {
+      const shell = { ...whole };
+      for (const key of [...MONTH_KEYS, "updates", "brandBrain", "brandMedia"])
+        if (key !== "strategyVersion") delete shell[key];
+      return { ...shell, calendarRevision: "cal-1", updatesRevision: "upd-1" };
+    }),
+  );
+  forProject.getCmoCalendarForProject.mockImplementation(
+    cut((whole) => ({
+      ...Object.fromEntries(MONTH_KEYS.map((key) => [key, whole[key]])),
+      calendarRevision: "cal-1",
+    })),
+  );
+  forProject.getCmoUpdatesForProject.mockImplementation(
+    cut((whole) => ({
+      updates: whole.updates,
+      nextCursor: null,
+      updatesRevision: "upd-1",
+    })),
+  );
+  forProject.getCmoBrandBrainForProject.mockImplementation(
+    cut((whole) => ({
+      brandBrain: whole.brandBrain,
+      brandBrainUpdatedAt: whole.brandBrainUpdatedAt,
+    })),
+  );
+  forProject.getCmoBrandMediaForProject.mockImplementation(
+    cut((whole) => ({ brandMedia: whole.brandMedia ?? null })),
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   cookieJar.clear();
+  serveOverviewInParts();
   startCmoOnboarding.mockResolvedValue({
     data: { data: { projectId: "project-9" } },
     error: undefined,

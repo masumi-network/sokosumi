@@ -1395,6 +1395,13 @@ export const cmoCommentsSchema = z
   .openapi("CmoComments");
 export type CmoComments = z.infer<typeof cmoCommentsSchema>;
 
+export const cmoBrandBrainResponseSchema = z
+  .object({
+    brandBrain: cmoOverviewSchema.shape.brandBrain,
+    brandBrainUpdatedAt: cmoOverviewSchema.shape.brandBrainUpdatedAt,
+  })
+  .openapi("CmoBrandBrainResponse");
+
 export const cmoBrandMediaResponseSchema = z
   .object({
     brandMedia: z.union([cmoBrandMediaSchema, z.null()]),

@@ -982,6 +982,22 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(order).toEqual(["revision", "list"]);
   });
 
+  it("serves the Brand Brain alone on /brand-brain without reading the month", async () => {
+    const response = await createApp().request(
+      `/projects/${PROJECT_ID}/brand-brain`,
+    );
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+    expect(data).toEqual({ brandBrain: null, brandBrainUpdatedAt: null });
+    expect(mockPrisma.socialPost.findMany).not.toHaveBeenCalled();
+    expect(listCmoReports).not.toHaveBeenCalled();
+    expect(cmoBrandMedia).not.toHaveBeenCalled();
+    mockPrisma.$queryRaw.mockImplementationOnce(async () => []);
+    expect(
+      (await createApp().request(`/projects/${PROJECT_ID}/brand-brain`)).status,
+    ).toBe(404);
+  });
+
   it("serves onboarding /brand-media on demand", async () => {
     vi.mocked(cmoBrandMedia).mockResolvedValueOnce({
       capturedAt: "2026-01-05T09:00:00.000Z",

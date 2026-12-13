@@ -475,7 +475,21 @@ interface CusoStatusProps {
   now?: Date;
   /** Opens Today, where everything that needs the owner is. */
   onOpen: (view: View) => void;
+  /** The month is still on its way: he says so, not what he would say without it. */
+  loading?: boolean;
 }
+
+/** While the page reads the month after its first frame. */
+const OPENING: Mood = {
+  pose: "reading",
+  art: "researching",
+  clip: "research",
+  line: "Opening your month",
+  needs: 0,
+  busy: false,
+  alarm: false,
+  note: null,
+};
 
 /**
  * Cuso at the foot of the sidebar on every page: compact animated character
@@ -487,8 +501,9 @@ export function CusoStatus({
   view,
   now = new Date(),
   onOpen,
+  loading = false,
 }: CusoStatusProps) {
-  const mood = cusoBubble(overview, view, now);
+  const mood = loading ? OPENING : cusoBubble(overview, view, now);
   const { pose, line } = mood;
   const { art, clip } = useCusoMoment(mood.art, mood.busy);
   const [hopping, setHopping] = useState(false);
