@@ -2276,6 +2276,21 @@ describe("a cmo-v20 short video", () => {
     ).toEqual({ shortFormat: "voiceover", script });
   });
 
+  it("keeps the spoken language and removes a title that would repeat the caption", () => {
+    const script = "Die Bohnen knacken. Wir rösten jeden Morgen frisch.";
+    expect(
+      cmoShortOf(
+        {
+          shortFormat: "voiceover",
+          script,
+          hookLine: "Die Bohnen knacken",
+          languageCode: "de",
+        },
+        true,
+      ),
+    ).toEqual({ shortFormat: "voiceover", script, languageCode: "de" });
+  });
+
   it("is not a short without a kind or a script Core can speak", () => {
     expect(
       cmoShortOf({ shortFormat: null, script, hookLine: null }, true),
@@ -2316,10 +2331,16 @@ describe("a cmo-v20 short video", () => {
 
     const v20Prompt = cmoWriterSystem({
       ...base,
+      brandPictures: [
+        { fileId: "paid", kind: "section", alt: "Paid orders" },
+        { fileId: "shop", kind: "page", alt: "Shop overview" },
+      ],
       shorts: { website: true },
       versionSkills: getSokoBotVersion("cmo-v20").skills,
     });
     expect(v20Prompt).toContain("and every kind is used");
+    expect(v20Prompt).toContain("paid: [section] Paid orders");
+    expect(v20Prompt).toContain("shop: [page] Shop overview");
     expect(v20Prompt).not.toContain("searchable 40 to 70 character title");
 
     const v23Prompt = cmoWriterSystem({
@@ -2332,6 +2353,22 @@ describe("a cmo-v20 short video", () => {
       "never force website tours onto restaurants, venues or physical shops",
     );
     expect(v23Prompt).not.toContain("and every kind is used");
+  });
+
+  it("requests picture IDs for short cuts and a presenter for spoken talking videos", () => {
+    const prompt = (format: string) =>
+      cmoChunkPrompt(
+        [piece("s1", { channel: "instagram", format })],
+        new Set(),
+        new Map(),
+        [],
+        [],
+      );
+    expect(prompt("reel")).toContain("visualFileIds");
+    expect(prompt("reel")).toContain("languageCode");
+    expect(prompt("talking_video")).toContain("presenter");
+    expect(prompt("talking_video")).not.toContain("visualFileIds");
+    expect(prompt("talking_video")).toContain("languageCode");
   });
 
   it("refuses a short video with an unusable script instead of dropping it, and repairs cleanly", async () => {
@@ -2417,6 +2454,9 @@ describe("a cmo-v20 short video", () => {
       shortFormat: "voiceover",
       script,
     });
+    expect(strategySaves[0]!.input.strategy.calendar[0]).not.toHaveProperty(
+      "visualFileIds",
+    );
   });
 
   it("writes parent video chunks before videoOf children so child captions see script and visual", async () => {
@@ -2458,6 +2498,7 @@ describe("a cmo-v20 short video", () => {
             written("v1", {
               draft: "We built Studio so creators skip custom mint scripts.",
               visual: "Close-up phone tour of the live mint dashboard.",
+              visualFileIds: [],
               shortFormat: "voiceover",
               script,
             }),
@@ -2477,6 +2518,13 @@ describe("a cmo-v20 short video", () => {
     const result = await writeCmoMonthPieces(tools as never, input, v20);
 
     expect(result).toMatchObject({ written: 2, refused: [], left: 0 });
+    const save = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .find((call) => call.capability === "save_strategy");
+    expect(save?.input.strategy.calendar[0]).toMatchObject({
+      id: "v1",
+      visualFileIds: [],
+    });
     expect(m.generateText).toHaveBeenCalledTimes(2);
     const parentPrompt = m.generateText.mock.calls[0]![0].prompt as string;
     const childPrompt = m.generateText.mock.calls[1]![0].prompt as string;

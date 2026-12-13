@@ -157,6 +157,7 @@ vi.mock("@/lib/image-studio/talking-video-edit", async () => ({
     typeof import("@/lib/image-studio/talking-video-edit")
   >("@/lib/image-studio/talking-video-edit")),
   editTalkingVideo: editTalkingVideoMock,
+  reviewPresenterFallback: vi.fn(),
 }));
 vi.mock("@/services/image-studio-assets.service", () => ({
   readAssetBytes: readAssetBytesMock,
@@ -164,6 +165,10 @@ vi.mock("@/services/image-studio-assets.service", () => ({
 
 import type { MainnetScope } from "@/lib/db/network-scope";
 import { TALKING_VIDEO_PRESENTERS } from "@/lib/image-studio/talking-video";
+import {
+  reviewPresenterFallback,
+  VideoReviewError,
+} from "@/lib/image-studio/talking-video-edit";
 import {
   createCommercialVideoJob,
   createTalkingVideoJob,
@@ -367,6 +372,11 @@ describe("starting a talking video with extras", () => {
 
     await createTalkingVideoJob({ ...BASE_INPUT, broll: true, music: true });
 
+    expect(writeBrollPromptMock).toHaveBeenCalledExactlyOnceWith({
+      script: SCRIPT,
+      spokenDuringShot: "inbox is full.",
+      visibleSeconds: 3.06,
+    });
     expect(jobCreateMock).toHaveBeenCalledWith({
       data: expect.objectContaining({
         // 52 for the video, 50 for the clip, 10 for the music.
@@ -757,6 +767,7 @@ describe("the presenter model's video arriving with word timings", () => {
 
     expect(submitToQueueMock).not.toHaveBeenCalled();
     expect(editTalkingVideoMock).toHaveBeenCalledWith({
+      withReview: expect.any(Function),
       shape: "9:16",
       clip: new Uint8Array([9]),
       words: WORDS,
@@ -768,6 +779,159 @@ describe("the presenter model's video arriving with word timings", () => {
       edited,
       expect.objectContaining({ contentType: "video/mp4" }),
     );
+  });
+
+  it("withholds a failed visual review even when the provider clip is available", async () => {
+    editTalkingVideoMock.mockRejectedValueOnce(
+      new VideoReviewError("Failed frames"),
+    );
+    expectCoreLog("warn", "Withheld a video after visual review");
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+    expect(putMock).not.toHaveBeenCalled();
+    expect(reviewPresenterFallback).not.toHaveBeenCalled();
+    expect(jobUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          settleLeaseOwner: expect.any(String),
+        }),
+        data: expect.objectContaining({
+          status: "FAILED",
+          error: "This video did not pass the final visual review.",
+        }),
+      }),
+    );
+  });
+
+  it("checks the older CMO animation against its direction before saving the video", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...row,
+      kind: "IMAGE_TO_VIDEO",
+      idempotencyKey: "cmo-media:123:video",
+      prompt: "A falling leaf",
+    });
+    const sheet = Buffer.from("sheet");
+    filmMocks.inspectTake.mockResolvedValueOnce({ sheet });
+    filmMocks.reviewCommercialTake.mockResolvedValueOnce({
+      defect: "wrong subject",
+    });
+    expectCoreLog("warn", "Withheld a video after visual review");
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+    expect(filmMocks.reviewCommercialTake).toHaveBeenCalledWith(
+      { prompt: "A falling leaf" },
+      sheet,
+    );
+    expect(putMock).not.toHaveBeenCalled();
+  });
+
+  it("does not report a video as withheld when another worker takes the review lease", async () => {
+    const judge = vi.fn();
+    editTalkingVideoMock.mockImplementationOnce(async ({ withReview }) => {
+      jobUpdateManyMock.mockResolvedValue({ count: 0 });
+      await withReview(new Uint8Array([4]), judge);
+    });
+    expectCoreLog("warn", "Withheld a video after visual review", 0);
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(editTalkingVideoMock).toHaveBeenCalledOnce();
+    expect(judge).not.toHaveBeenCalled();
+    expect(putMock).not.toHaveBeenCalled();
+    expect(startCmoProductionMock).not.toHaveBeenCalled();
+  });
+
+  it("reserves the last review under the lease and refuses another after a worker restart", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...row,
+      settings: { ...row.settings, videoReviews: 1 },
+    });
+    editTalkingVideoMock.mockImplementationOnce(async ({ withReview }) => {
+      await withReview(new Uint8Array([1]), async () => true);
+      await withReview(new Uint8Array([2]), async () => true);
+    });
+    expectCoreLog("warn", "Withheld a video after visual review");
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+    expect(jobUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          settleLeaseOwner: expect.any(String),
+          cancelRequestedAt: null,
+        }),
+        data: expect.objectContaining({
+          settings: expect.objectContaining({
+            videoReviews: 2,
+            editStartedAt: expect.any(String),
+          }),
+        }),
+      }),
+    );
+    expect(putMock).not.toHaveBeenCalled();
+  });
+
+  it("replays only byte-identical verdicts when a repaired master has to upload again", async () => {
+    const judge = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const repaired = new Uint8Array([7]);
+    const attempt = async ({
+      withReview,
+    }: {
+      withReview: import("@/lib/image-studio/talking-video-review").ReviewMaster;
+    }) => {
+      expect(await withReview(new Uint8Array([4]), judge)).toBe(false);
+      expect(await withReview(repaired, judge)).toBe(true);
+      return { bytes: repaired, durationSeconds: 8, usedBroll: false };
+    };
+    editTalkingVideoMock
+      .mockImplementationOnce(attempt)
+      .mockImplementationOnce(attempt);
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+    const saved = jobUpdateManyMock.mock.calls
+      .map(([write]) => write.data.settings)
+      .findLast((settings) => settings?.reviewedMasters);
+    expect(Object.keys(saved.reviewedMasters)).toHaveLength(2);
+    jobFindUniqueMock.mockResolvedValue({ ...row, settings: saved });
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+    expect(judge).toHaveBeenCalledTimes(2);
+    expect(putMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries a transient read before rebuilding a previously reviewed edit", async () => {
+    const settings = {
+      ...row.settings,
+      editStartedAt: new Date().toISOString(),
+      videoReviews: 1,
+      reviewedMasters: { master: { frames: [] } },
+    };
+    jobFindUniqueMock.mockResolvedValue({ ...row, settings });
+    loadEndCardMock.mockRejectedValueOnce(new Error("Store unavailable"));
+    expectCoreLog("warn", "Will retry a talking video's edit");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(editTalkingVideoMock).not.toHaveBeenCalled();
+    expect(reviewPresenterFallback).not.toHaveBeenCalled();
+    expect(putMock).not.toHaveBeenCalled();
+    expect(jobUpdateManyMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          settings: { ...settings, editFailedAt: expect.any(String) },
+          settleLeaseOwner: null,
+        }),
+      }),
+    );
+  });
+
+  it("also withholds a rejected fallback after the edit retry deadline", async () => {
+    jobFindUniqueMock.mockResolvedValue(uncutRow);
+    vi.mocked(reviewPresenterFallback).mockRejectedValueOnce(
+      new Error("frozen"),
+    );
+    expectCoreLog("warn", "Delivered a talking video without its edit");
+    expectCoreLog("warn", "Withheld a video after visual review");
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+    expect(reviewPresenterFallback).toHaveBeenCalledOnce();
+    expect(putMock).not.toHaveBeenCalled();
   });
 
   it("sends the clip on for a cut-out when the site's screenshot is stored", async () => {
@@ -828,6 +992,7 @@ describe("the presenter model's video arriving with word timings", () => {
       "video/mp4",
     );
     expect(editTalkingVideoMock).toHaveBeenCalledWith({
+      withReview: expect.any(Function),
       shape: "9:16",
       clip: new Uint8Array([9]),
       words: WORDS,
@@ -1419,6 +1584,29 @@ describe("the presenter model's video arriving with word timings", () => {
       expect.anything(),
     );
     expect(jobCreateManyMock).toHaveBeenCalled();
+  });
+
+  it("expects captions on the caption provider's successful vertical master", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...row,
+      prompt: SCRIPT,
+      pendingMediaUrl: AVATAR_URL,
+      settings: { ...row.settings, words: [] },
+    });
+    await settleWithMedia(
+      scope,
+      "job-1",
+      "https://v3b.fal.media/files/captioned.mp4",
+      undefined,
+      "fal-1",
+    );
+    expect(reviewPresenterFallback).toHaveBeenCalledWith(
+      expect.any(Uint8Array),
+      expect.any(Object),
+      SCRIPT,
+      expect.any(Function),
+      true,
+    );
   });
 
   it("fails a 4:5 video whose words were never timed: only Core's edit is that shape", async () => {

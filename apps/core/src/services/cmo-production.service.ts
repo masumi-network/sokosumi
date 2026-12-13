@@ -1580,9 +1580,10 @@ export async function readCmoProduction(
   // visuals (24 pictures) and held the whole month back.
   const withoutPicture = unready.filter(
     (piece) =>
-      failedMedia.has(piece.id) &&
-      (piece.draft?.trim() || piece.fileId) &&
-      cmoFailedVisuals(piece, jobs) >= CMO_PICTURE_VISUALS,
+      media.get(piece.id) === "review_failed" ||
+      (failedMedia.has(piece.id) &&
+        (piece.draft?.trim() || piece.fileId) &&
+        cmoFailedVisuals(piece, jobs) >= CMO_PICTURE_VISUALS),
   );
   const missing = unready.filter((piece) => !withoutPicture.includes(piece));
   // A written piece whose picture Core is making waits for Core, not a run.
@@ -1878,13 +1879,30 @@ export async function advanceCmoProduction(
           ])
         : [null, null];
     const reviewVersionId = (await loadVersionFlags()).versionId;
+    // A rewrite of the script would create another paid job under a new key.
+    const heldVideos = new Set(
+      pieces
+        .filter(
+          (piece) =>
+            current.withoutPicture.includes(piece.id) &&
+            (cmoPieceIsVideo(piece) || cmoPieceIsTalking(piece)),
+        )
+        .map((piece) => piece.id),
+    );
     await advanceCmoMonthReview({
       sokoBotId: cuso.sokoBotId,
       projectId: cuso.projectId,
       versionId: reviewVersionId,
       businessName: cuso.businessName,
       version,
-      strategy,
+      strategy: {
+        pillars: strategy.pillars,
+        calendar: strategy.calendar.filter(
+          (entry) =>
+            !heldVideos.has(entry.id) &&
+            !(entry.videoOf && heldVideos.has(entry.videoOf)),
+        ),
+      },
       voice: brain?.voice ?? null,
       facts: brain
         ? needsReviewFacts
