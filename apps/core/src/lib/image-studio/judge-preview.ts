@@ -1,7 +1,7 @@
 import sharp from "sharp";
 
 export async function judgePreview(input: Uint8Array | string) {
-  return await sharp(input)
+  return await sharp(input, { limitInputPixels: 16_000_000 })
     .rotate()
     .resize(880, 880, { fit: "inside", withoutEnlargement: true })
     .flatten({ background: "white" })
@@ -12,7 +12,7 @@ export async function judgeReferenceSheet(refs: (Uint8Array | string)[]) {
   if (!refs.length) return undefined;
   const panels = await Promise.all(
     refs.map(async (ref, i) => ({
-      input: await sharp(ref)
+      input: await sharp(ref, { limitInputPixels: 12_000_000 })
         .rotate()
         .resize(480, 480, { fit: "contain", background: "white" })
         .flatten({ background: "white" })

@@ -3586,6 +3586,8 @@ export async function reconcileJob(
           job,
           {
             id: job.id,
+            falRequestId: job.falRequestId,
+            settings: { equals: jsonInput(job.settings) },
             status: { in: [...LIVE_STATUSES] },
           },
           ProjectImageJobStatus.CANCELED,
@@ -3593,10 +3595,22 @@ export async function reconcileJob(
         );
         return;
       }
-      await failImageJob(scope, job.id, "provider_lost_request");
+      await failImageJob(
+        scope,
+        job.id,
+        "provider_lost_request",
+        undefined,
+        job.falRequestId,
+      );
       return;
     case "error":
-      await failImageJob(scope, job.id, "provider_error", status.message);
+      await failImageJob(
+        scope,
+        job.id,
+        "provider_error",
+        status.message,
+        job.falRequestId,
+      );
       return;
     case "completed":
       break;
@@ -3614,7 +3628,13 @@ export async function reconcileJob(
   if (result.kind === "error") {
     // A verdict, so the dependency answered and there are no bytes to come.
     await noteReachable(job.id, "result");
-    await failImageJob(scope, job.id, "provider_error", result.message);
+    await failImageJob(
+      scope,
+      job.id,
+      "provider_error",
+      result.message,
+      job.falRequestId,
+    );
     return;
   }
   // Deliberately *not* cleared here. Getting the image's address is half of
@@ -3820,11 +3840,13 @@ export async function failImageJob(
   reason: ImageJobFailureReason,
   /** The provider's own words. Logged, never shown. */
   providerDetail?: string,
+  requestId?: string,
 ): Promise<void> {
   const job = await prisma.projectImageJob.findUnique({
     where: { id: jobId },
     select: {
       id: true,
+      falRequestId: true,
       kind: true,
       projectId: true,
       parentAssetId: true,
@@ -3833,8 +3855,15 @@ export async function failImageJob(
       pendingMediaUrl: true,
     },
   });
+  // A queue verdict may have raced a completed delivery or a new request.
+  if (
+    requestId &&
+    job &&
+    (job.falRequestId !== requestId || readRefusedMedia(job))
+  )
+    return;
   if (await deliverUncaptionedTalkingVideo(scope, job)) return;
-  await markImageJobFailed(jobId, reason, providerDetail, job);
+  await markImageJobFailed(jobId, reason, providerDetail, job, requestId);
 }
 
 /**
@@ -3847,6 +3876,7 @@ async function markImageJobFailed(
   reason: ImageJobFailureReason,
   providerDetail?: string,
   job: RenderJobIdentity | null = null,
+  requestId?: string,
 ): Promise<void> {
   if (providerDetail) {
     // Where a raw transport string belongs. "Unexpected status code: 422" is
@@ -3869,6 +3899,11 @@ async function markImageJobFailed(
     job,
     {
       id: jobId,
+      ...(requestId &&
+        job && {
+          falRequestId: requestId,
+          settings: { equals: jsonInput(job.settings) },
+        }),
       status: { in: [...LIVE_STATUSES] },
     },
     ProjectImageJobStatus.FAILED,
@@ -4039,15 +4074,11 @@ async function startTalkingVideoSecondStep(
 
   // A retried settlement must not buy the step again, even if fal accepted it
   // and this worker lost the response or died before it could record the result.
-  const marked = await prisma.projectImageJob.updateMany({
-    where: { id: jobId, settleLeaseOwner: lease },
-    data: {
-      settings: jsonInput({
-        ...readSettingsRecord(claimed.settings),
-        secondStepAttempted: true,
-      }),
-    },
-  });
+  const marked = await patchSettlementSettings(
+    claimed.settings,
+    { id: jobId, settleLeaseOwner: lease },
+    { secondStepAttempted: true },
+  );
   if (marked.count !== 1) return true;
 
   const outcome = await submitToQueue({
@@ -4278,11 +4309,11 @@ function isSvgContentType(contentType: string | null | undefined): boolean {
 }
 
 /**
- * Settlements in flight on this instance, by job id: talking videos, whose
+ * Settlements in flight on this instance, by job id. Keep talking videos, whose
  * FFmpeg edit takes about 1.2 GB, apart from every other kind. Webhooks and
  * the sync sweep share them, because they share the instance's memory.
+ * One shared slot keeps the edit and all other settlements mutually exclusive.
  */
-const settlingTalkingVideos = new Set<string>();
 const settlingMedia = new Set<string>();
 
 /**
@@ -4294,6 +4325,32 @@ const settlingMedia = new Set<string>();
 interface RefusedMedia extends StudioMediaInfo {
   requestId: string;
   url: string;
+}
+
+// A refusal can arrive on another instance while the lease holder records
+// paid work. Compare the whole snapshot and retry only the owned keys.
+async function patchSettlementSettings(
+  settings: Prisma.JsonValue,
+  where: Prisma.ProjectImageJobWhereInput & { id: string },
+  patch: Record<string, unknown>,
+  data: Prisma.ProjectImageJobUpdateManyMutationInput = {},
+) {
+  for (;;) {
+    const updated = await prisma.projectImageJob.updateMany({
+      where: { ...where, settings: { equals: jsonInput(settings) } },
+      data: {
+        ...data,
+        settings: jsonInput({ ...readSettingsRecord(settings), ...patch }),
+      },
+    });
+    if (updated.count) return updated;
+    const current = await prisma.projectImageJob.findFirst({
+      where,
+      select: { settings: true },
+    });
+    if (!current) return updated;
+    settings = current.settings;
+  }
 }
 
 async function keepRefusedMedia(
@@ -4311,19 +4368,15 @@ async function keepRefusedMedia(
     requestId,
     url,
   };
-  await prisma.projectImageJob.updateMany({
-    where: {
+  await patchSettlementSettings(
+    job.settings,
+    {
       id: job.id,
       falRequestId: requestId,
       status: { in: [...LIVE_STATUSES] },
     },
-    data: {
-      settings: jsonInput({
-        ...readSettingsRecord(job.settings),
-        refusedMedia,
-      }),
-    },
-  });
+    { refusedMedia },
+  );
 }
 
 function readRefusedMedia(job: {
@@ -4414,27 +4467,22 @@ async function storeMedia(
   // what runs at once per instance and refuse the rest before we take a
   // lease, so a burst never waits in this invocation holding media or a lease:
   // fal retries the webhook and the sync sweep's next pass takes the job.
-  const talkingVideo = job.kind === ProjectImageJobKind.TALKING_VIDEO;
-  const settling = talkingVideo ? settlingTalkingVideos : settlingMedia;
-  if (settling.has(job.id)) {
+  if (settlingMedia.has(job.id)) {
     warnSettlementDeferred(job.id, "lease_busy", requests?.fromReconcile);
     return false;
   }
-  if (
-    settling.size >=
-    (talkingVideo ? 1 : LIMITS.IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE)
-  ) {
+  if (settlingMedia.size >= LIMITS.IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE) {
     await keepRefusedMedia(job, sourceUrl, mediaInfo, requests?.requestId);
     throw serviceUnavailable("Image settlement is busy. Please retry.", {
       retryAfterSeconds: 10,
       reportToSentry: false,
     });
   }
-  settling.add(job.id);
+  settlingMedia.add(job.id);
   try {
     return await storeLiveMedia(scope, job, sourceUrl, mediaInfo, requests);
   } finally {
-    settling.delete(job.id);
+    settlingMedia.delete(job.id);
   }
 }
 
@@ -4460,23 +4508,21 @@ async function settleStudioQa(
     {
       imageEstimateUsd: convertCentsToCredits(job.chargedCents ?? 0n) / 100,
       async checkpoint(state) {
-        const updated = await prisma.projectImageJob.updateMany({
-          where: {
+        const updated = await patchSettlementSettings(
+          current.settings,
+          {
             id: job.id,
             settleLeaseOwner: lease,
             status: { in: [...LIVE_STATUSES] },
           },
-          data: {
-            settings: jsonInput({
-              ...settings,
-              studioQa: {
-                ...state,
-                totalLatencyMs: Date.now() - job.createdAt.getTime(),
-              },
-            }),
-            settleLeaseAt: new Date(),
+          {
+            studioQa: {
+              ...state,
+              totalLatencyMs: Date.now() - job.createdAt.getTime(),
+            },
           },
-        });
+          { settleLeaseAt: new Date() },
+        );
         if (!updated.count)
           throw new Error("Studio QA settlement lease expired");
       },
@@ -4595,6 +4641,12 @@ async function storeLiveMedia(
     : candidate;
   if (!job) {
     warnSettlementDeferred(candidate.id, "lease_busy", requests?.fromReconcile);
+    return false;
+  }
+  // Queue expiry can race a refused caption delivery. The fallback presenter
+  // clip must not replace the completed video when the sweep can recover it.
+  if (!requests && readRefusedMedia(job)) {
+    await releaseSettlementLease(job.id, lease);
     return false;
   }
   const video = isVideoKind(job.kind);
@@ -4914,15 +4966,11 @@ async function storeLiveMedia(
       ...talking,
       editStartedAt: talking.editStartedAt ?? new Date().toISOString(),
     };
-    const checkpoint = await prisma.projectImageJob.updateMany({
-      where: { id: job.id, settleLeaseOwner: lease },
-      data: {
-        settings: jsonInput({
-          ...readSettingsRecord(job.settings),
-          editStartedAt: clock.editStartedAt,
-        }),
-      },
-    });
+    const checkpoint = await patchSettlementSettings(
+      job.settings,
+      { id: job.id, settleLeaseOwner: lease },
+      { editStartedAt: clock.editStartedAt },
+    );
     // The lease expired and another settler took it: that one settles.
     if (checkpoint.count === 0) {
       warnSettlementDeferred(job.id, "lease_busy", requests?.fromReconcile);
@@ -5034,22 +5082,22 @@ async function storeLiveMedia(
           },
         );
         // Started once, under the lease, and released in the same write.
-        await prisma.projectImageJob.updateMany({
-          where: { id: job.id, settleLeaseOwner: lease },
-          data: {
-            ...(talking.editFailedAt === undefined && {
-              settings: jsonInput({
-                ...readSettingsRecord(job.settings),
+        await patchSettlementSettings(
+          job.settings,
+          { id: job.id, settleLeaseOwner: lease },
+          talking.editFailedAt === undefined
+            ? {
                 editStartedAt: clock.editStartedAt,
                 editFailedAt: new Date().toISOString(),
-              }),
-            }),
+              }
+            : {},
+          {
             polledAt: new Date(),
             lastPollError: "Core's edit of the talking video threw",
             settleLeaseAt: null,
             settleLeaseOwner: null,
           },
-        });
+        );
         return false;
       }
       // ffmpeg's output can name a caption, which is the script's words.
@@ -5999,23 +6047,32 @@ export async function reconcileStaleJobs(options: {
   const cancelled = await finaliseCancellations(options.scope, options.limit);
   // Deliveries refused for capacity first: live jobs still waiting on fal,
   // older than them, must not keep them out of the batch.
+  // Reserve at most half for fast recovery. The rest always goes to the
+  // oldest eligible jobs across both groups, including a one-job pass.
+  const delivered = {
+    settings: { path: ["refusedMedia", "url"], string_starts_with: "" },
+  };
+  const orderBy: Prisma.ProjectImageJobOrderByWithRelationInput[] = [
+    { updatedAt: "asc" },
+    { id: "asc" },
+  ];
   const refused = await prisma.projectImageJob.findMany({
-    where: {
-      ...recoverableSelection(),
-      settings: { path: ["refusedMedia", "url"], string_starts_with: "" },
-    },
-    orderBy: { updatedAt: "asc" },
-    take: options.limit,
+    where: { ...recoverableSelection(), ...delivered },
+    orderBy,
+    take: Math.floor(options.limit / 2),
     select: { id: true },
   });
   const stale = await prisma.projectImageJob.findMany({
     where: {
       ...recoverableSelection(),
       id: { notIn: refused.map((job) => job.id) },
-      updatedAt: { lt: new Date(Date.now() - options.olderThanMs) },
+      OR: [
+        delivered,
+        { updatedAt: { lt: new Date(Date.now() - options.olderThanMs) } },
+      ],
     },
-    orderBy: { updatedAt: "asc" },
-    take: Math.max(0, options.limit - refused.length),
+    orderBy,
+    take: options.limit - refused.length,
     select: { id: true },
   });
   // A shape is cut on the next sweep, stale or not: no provider will call back.
@@ -6134,7 +6191,8 @@ async function finaliseCancellations(
 
   let finalised = 0;
   for (const job of requested) {
-    if (!job.falRequestId) continue;
+    // The delivery sweep below owns these even when the queue has expired.
+    if (!job.falRequestId || readRefusedMedia(job)) continue;
     const status = await fetchQueueStatus({
       model: queueModel(job),
       requestId: job.falRequestId,
@@ -6147,6 +6205,8 @@ async function finaliseCancellations(
         job,
         {
           id: job.id,
+          falRequestId: job.falRequestId,
+          settings: { equals: jsonInput(job.settings) },
           status: {
             in: [ProjectImageJobStatus.QUEUED, ProjectImageJobStatus.RUNNING],
           },

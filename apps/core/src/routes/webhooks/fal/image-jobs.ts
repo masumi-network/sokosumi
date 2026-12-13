@@ -91,6 +91,7 @@ export function mountFalImageJobsWebhook(app: Hono): void {
         job.id,
         "provider_error",
         typeof body.error === "string" ? body.error : undefined,
+        requestId,
       );
       return c.json({ ok: true }, 200);
     }

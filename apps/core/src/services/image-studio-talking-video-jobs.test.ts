@@ -91,6 +91,7 @@ vi.mock("@/lib/db/prisma", () => {
       aggregate: projectImageJobAggregateMock,
       count: projectImageJobCountMock,
       create: jobCreateMock,
+      findFirst: vi.fn(async () => null),
       findUnique: jobFindUniqueMock,
       findUniqueOrThrow: jobFindUniqueOrThrowMock,
       update: jobUpdateMock,

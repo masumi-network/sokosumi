@@ -379,10 +379,17 @@ describe.skipIf(!enabled)("fal's callback on PostgreSQL", () => {
       return bytes;
     });
 
+    const image = await makeJob();
+    const imageBody = {
+      request_id: image.falRequestId,
+      status: "OK",
+      payload: { images: [{ url: "https://v3b.fal.media/files/a.png" }] },
+    };
     const firstDelivery = deliver(firstBody);
     try {
       await Promise.race([downloading.promise, firstDelivery]);
       expect((await deliver(firstBody)).status).toBe(200);
+      expect((await deliver(imageBody)).status).toBe(503);
       const busy = await deliver(secondBody);
       expect(busy.status).toBe(503);
       expect(busy.headers.has("Retry-After")).toBe(true);
@@ -411,6 +418,12 @@ describe.skipIf(!enabled)("fal's callback on PostgreSQL", () => {
       });
     }
     expect(downloadMediaMock).toHaveBeenCalledTimes(2);
+    downloadMediaMock.mockResolvedValue({
+      bytes: pngBytes(1024, 1024),
+      contentType: "image/png",
+    });
+    expect((await deliver(imageBody)).status).toBe(200);
+    expect((await rows(image.id)).job.charged).toBe(true);
   });
 
   it("settles a burst of image callbacks and the sync sweep a few at a time, each job once", async () => {
@@ -526,11 +539,11 @@ describe.skipIf(!enabled)("fal's callback on PostgreSQL", () => {
   it("settles a refused delivery from the job once fal no longer has it", async () => {
     const slots = LIMITS.IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE;
     // Older and still waiting on fal: it must not keep the refused job out of
-    // a one-job sweep.
+    // a one-job sweep before it reaches the stale threshold.
     const waiting = await makeJob();
     await prisma.projectImageJob.update({
       where: { id: waiting.id },
-      data: { updatedAt: new Date(Date.now() - 60 * 60_000) },
+      data: { updatedAt: new Date(Date.now() - 30_000) },
     });
     const busy = await Promise.all(
       Array.from({ length: slots }, () => makeJob()),
@@ -604,6 +617,86 @@ describe.skipIf(!enabled)("fal's callback on PostgreSQL", () => {
     const { spends } = await rows(refused.id);
     expect(spends).toHaveLength(slots + 1);
     expect(downloadMediaMock).toHaveBeenCalledTimes(slots + 1);
+  });
+
+  it.each(["before", "during"])(
+    "keeps a completed delivery saved %s the cancellation check",
+    async (when) => {
+      const job = await makeJob();
+      const settings = {
+        refusedMedia: {
+          requestId: job.falRequestId,
+          url: "https://v3b.fal.media/files/kept.png",
+        },
+      };
+      await prisma.projectImageJob.update({
+        where: { id: job.id },
+        data: {
+          cancelRequestedAt: new Date(),
+          settings: when === "before" ? settings : {},
+        },
+      });
+      fetchQueueStatusMock.mockImplementation(async () => {
+        await prisma.projectImageJob.update({
+          where: { id: job.id },
+          data: { settings },
+        });
+        return { kind: "not_found" };
+      });
+      await reconcileStaleJobs({
+        scope: createNetworkScope("mainnet"),
+        olderThanMs: 60_000,
+        limit: 50,
+      });
+      expect(fetchQueueStatusMock).toHaveBeenCalledTimes(
+        when === "before" ? 0 : 1,
+      );
+      const result = await rows(job.id);
+      expect(result.job.status).toBe("SUCCEEDED");
+      expect(result.spends).toHaveLength(1);
+    },
+  );
+
+  it("polls an older queued job even when a retained URL keeps failing", async () => {
+    const waiting = await makeJob();
+    await prisma.projectImageJob.update({
+      where: { id: waiting.id },
+      data: { updatedAt: new Date(Date.now() - 3_600_000) },
+    });
+    const refused = await makeJob();
+    await prisma.projectImageJob.update({
+      where: { id: refused.id },
+      data: {
+        settings: {
+          refusedMedia: {
+            requestId: refused.falRequestId,
+            url: "https://v3b.fal.media/files/expired.png",
+          },
+        },
+      },
+    });
+    downloadMediaMock.mockRejectedValue(
+      new Error("image download failed (404)"),
+    );
+    fetchQueueStatusMock.mockResolvedValue({
+      kind: "in_queue",
+      queuePosition: 0,
+    });
+    expectCoreLog("warn", "Deferred settling an image job");
+    for (let i = 0; i < 2; i++)
+      await reconcileStaleJobs({
+        scope: createNetworkScope("mainnet"),
+        olderThanMs: 60_000,
+        limit: 1,
+      });
+    expect(fetchQueueStatusMock).toHaveBeenCalledWith({
+      model: waiting.model,
+      requestId: waiting.falRequestId,
+    });
+    expect(downloadMediaMock).toHaveBeenCalledTimes(1);
+    await prisma.projectImageJob.deleteMany({
+      where: { id: { in: [waiting.id, refused.id] } },
+    });
   });
 
   it("answers an unsigned delivery 401 and changes nothing", async () => {
