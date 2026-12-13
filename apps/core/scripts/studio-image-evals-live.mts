@@ -47,7 +47,11 @@ import {
   repo,
   sanitize,
 } from "./studio-image-evals-data.mjs";
-import { installMeter, ledger } from "./studio-image-evals-meter.mjs";
+import {
+  installMeter,
+  ledger,
+  meteredImageModels,
+} from "./studio-image-evals-meter.mjs";
 
 const mainnet = createNetworkScope("mainnet");
 
@@ -261,14 +265,7 @@ async function priceTables(path: string) {
   }
   await writeFile(path + ".prices", JSON.stringify(prices));
   const fal: Record<string, number> = {};
-  for (const id of [
-    "gemini-pro",
-    "ideogram-v3",
-    "recraft-v4-1-text-to-vector",
-    "muse-image",
-    "mai-image-2-7",
-    "gpt-image-2-6",
-  ]) {
+  for (const id of meteredImageModels) {
     const m = imageModel(id);
     const quote =
       Math.max(

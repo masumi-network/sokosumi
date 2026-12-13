@@ -197,7 +197,7 @@ describe("image generation tools", () => {
       ...base,
       modelId: "ideogram-v3" as const,
       route: "text_heavy" as const,
-      placementId: "pinterest-pin",
+      placementId: "pinterest-pin" as const,
       outputFormat: "jpeg" as const,
       seed: 17,
     };
@@ -206,7 +206,7 @@ describe("image generation tools", () => {
       { userId: "user-1", projectId: "project-1" },
       expect.objectContaining({
         modelId: "ideogram-v3",
-        placementId: "pinterest-pin",
+        placementId: "pinterest-pin" as const,
         route: "text_heavy",
         experimentArm: "router:sonnet-5",
         outputFormat: "jpeg",
@@ -219,6 +219,21 @@ describe("image generation tools", () => {
       jobId: "job-1",
       model: "fal-ai/flux-2-pro",
     });
+  });
+
+  it("sends a placement without inventing an explicit shape", async () => {
+    const schema = generate.inputSchema as z.ZodType<
+      Parameters<typeof generate.execute>[0]
+    >;
+    const input = schema.parse({ prompt: "Coffee", placementId: "story" });
+    await generate.execute(input, ctx);
+    expect(startGeneration.mock.calls.at(-1)?.[1]).toMatchObject({
+      placementId: "story",
+      aspectRatio: undefined,
+    });
+    expect(
+      schema.safeParse({ prompt: "Coffee", placementId: "guess" }).success,
+    ).toBe(false);
   });
 
   it("starts make_realistic with one Core request", async () => {

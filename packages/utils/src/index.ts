@@ -590,6 +590,12 @@ export {
   studioAdVariationIndex,
 } from "./studio-ad-prompts.js";
 export {
+  type StudioImageIntent,
+  studioImageIntentSchema,
+  studioPlacementRatios,
+  studioPlacementSchema,
+} from "./studio-image-intent.js";
+export {
   MAX_STUDIO_BATCH_IMAGES,
   MAX_STUDIO_HEADLINE_LENGTH,
 } from "./studio-limits.js";

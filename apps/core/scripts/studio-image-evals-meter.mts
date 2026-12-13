@@ -2,6 +2,17 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { hash, sanitize } from "./studio-image-evals-data.mjs";
 
+export const meteredImageModels = [
+  "gemini-pro",
+  "ideogram-v3",
+  "recraft-v4-1-text-to-vector",
+  "muse-image",
+  "mai-image-2-7",
+  "gpt-image-2-6",
+  "seedream-5-pro",
+  "nano-banana-2-1",
+] as const;
+
 // Loaded only into the local runner and its dedicated Eve process.
 export function reserve(
   db: DatabaseSync,

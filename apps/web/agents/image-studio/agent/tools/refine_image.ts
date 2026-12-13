@@ -1,4 +1,9 @@
 import { ImageStudioRoute } from "@sokosumi/core-client";
+import {
+  studioImageIntentSchema,
+  studioPlacementRatios,
+  studioPlacementSchema,
+} from "@sokosumi/utils";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
@@ -70,8 +75,12 @@ export default defineTool({
       .enum(CURATED_EDIT_MODEL_IDS)
       .default("gemini-pro")
       .describe(STUDIO_RASTER_MODEL_GUIDANCE),
-    placementId: z
-      .string()
+    intent: studioImageIntentSchema
+      .optional()
+      .describe(
+        "Carry exact requested headline lines, physical line lock, subject count and normalized clearance rectangle from the brief. Coordinates measure from top left. Omit unspecified requirements.",
+      ),
+    placementId: studioPlacementSchema
       .nullable()
       .default(null)
       .describe(
@@ -93,7 +102,15 @@ export default defineTool({
   label: { start: ({ prompt }) => `Refine: ${prompt.slice(0, 60)}` },
   async execute(input, ctx) {
     const identity = identityFrom(ctx);
-    let geometry = editGeometry.safeParse(input);
+    const requestedRatio =
+      input.aspectRatio ??
+      (input.placementId
+        ? studioPlacementRatios[input.placementId]
+        : undefined);
+    let geometry = editGeometry.safeParse({
+      ...input,
+      aspectRatio: requestedRatio,
+    });
     if (!geometry.success) {
       const { versions } = await listVersions(identity);
       const parent = versions.find(
@@ -102,7 +119,7 @@ export default defineTool({
       const settings = parent?.settings;
       geometry = editGeometry.safeParse({
         ...(typeof settings === "object" ? settings : {}),
-        ...(input.aspectRatio && { aspectRatio: input.aspectRatio }),
+        ...(requestedRatio && { aspectRatio: requestedRatio }),
         ...(input.resolution && { resolution: input.resolution }),
       });
       if (!geometry.success)
@@ -113,6 +130,7 @@ export default defineTool({
     const { job } = await startGeneration(identity, {
       prompt: input.prompt,
       qaBrief: studioUserBrief(ctx.messages),
+      intent: input.intent,
       route: input.route,
       experimentArm: studioRouterForSession(ctx.session.id).arm,
       parentAssetId: input.sourceVersionId,
@@ -125,6 +143,9 @@ export default defineTool({
         ? { catalogProductId: input.catalogProductId }
         : {}),
       ...geometry.data,
+      aspectRatio: input.placementId
+        ? input.aspectRatio
+        : geometry.data.aspectRatio,
       modelId: input.modelId,
       placementId: input.placementId,
       outputFormat: input.outputFormat,

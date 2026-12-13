@@ -331,6 +331,7 @@
         "aspectRatio": "9:16",
         "resolution": "1K",
         "format": "png",
+        "safeArea": { "left": 0, "top": 0.15, "right": 1, "bottom": 0.85 },
         "lines": ["Find your ridge."],
         "noText": false,
         "allowedText": [],
@@ -613,6 +614,129 @@
         "tools": [],
         "models": ["muse-image", "mai-image-2-7", "gpt-image-2-6"],
         "jobs": [3, 6],
+        "parent": null
+      }
+    },
+    {
+      "id": "placement-only-story",
+      "suites": ["full"],
+      "surface": "studio-chat",
+      "tags": ["phase-1"],
+      "brand": {
+        "name": "First Light Coffee",
+        "colors": ["#292D36", "#FFF4D8"],
+        "fonts": ["Inter"],
+        "products": [
+          {
+            "name": "First Light Coffee",
+            "file": "ferry-dawn.png",
+            "description": "Our house cold brew coffee in its signature can."
+          }
+        ]
+      },
+      "references": [{ "role": "sku", "file": "ferry-dawn.png" }],
+      "prompt": "Make a Story for our coffee. Use the story placement only, let it choose the canvas. Print “First light.” on one line in the middle of the scene.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "placementOnly": "story",
+        "aspectRatio": "9:16",
+        "resolution": "1K",
+        "format": "png",
+        "lines": ["First light."],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null,
+        "safeArea": {
+          "left": 0,
+          "top": 0.2,
+          "right": 1,
+          "bottom": 0.8
+        }
+      }
+    },
+    {
+      "id": "vague-coffee",
+      "suites": ["full"],
+      "surface": "studio-chat",
+      "tags": ["phase-1"],
+      "brand": {
+        "name": "First Light Coffee",
+        "colors": ["#292D36", "#FFF4D8"],
+        "fonts": ["Inter"],
+        "products": [
+          {
+            "name": "First Light Coffee",
+            "file": "ferry-dawn.png",
+            "description": "Our house cold brew coffee in its signature can."
+          }
+        ]
+      },
+      "references": [{ "role": "sku", "file": "ferry-dawn.png" }],
+      "prompt": "Make an Instagram ad for our coffee. One square photo, no copy.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": [],
+        "noText": true,
+        "allowedText": [],
+        "tools": ["generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null
+      }
+    },
+    {
+      "id": "vague-feature-launch",
+      "suites": ["full"],
+      "surface": "studio-chat",
+      "tags": ["phase-1"],
+      "brand": {
+        "name": "Tracefold",
+        "colors": ["#292D36", "#FFF4D8"],
+        "fonts": ["Inter"]
+      },
+      "references": [],
+      "prompt": "Make a square launch post for our new feature. Use “Ship with clarity.”",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": ["Ship with clarity."],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
         "parent": null
       }
     }

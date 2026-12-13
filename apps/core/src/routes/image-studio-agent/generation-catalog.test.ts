@@ -320,7 +320,15 @@ describe("agent catalog and generation HTTP contract", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       ok: true,
-      catalog: JSON.parse(JSON.stringify(getImageCatalog("agent"))),
+      catalog: {
+        ...JSON.parse(JSON.stringify(getImageCatalog("agent"))),
+        placements: expect.objectContaining({
+          story: "9:16",
+          feed: "4:5",
+          square: "1:1",
+          landscape: "16:9",
+        }),
+      },
     });
     const vector = expect.objectContaining({
       id: "recraft-v4-1-text-to-vector",

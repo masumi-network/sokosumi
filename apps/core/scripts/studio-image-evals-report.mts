@@ -1,17 +1,15 @@
 import { randomInt } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import sharp from "sharp";
-import Tesseract from "tesseract.js";
+import { inspectStudioPixels } from "../src/lib/image-studio/studio-pixel-review";
 import {
   type Evidence,
   entryPoints,
   hash,
 } from "./studio-image-evals-data.mjs";
 
-const require = createRequire(import.meta.url);
 const esc = (x: unknown) =>
   String(x ?? "").replace(
     /[&<>"']/g,
@@ -38,28 +36,6 @@ export function exactText(
     JSON.stringify(expected)
   );
 }
-async function ocr(path: string): Promise<string[]> {
-  const langPath = join(
-    dirname(require.resolve("@tesseract.js-data/eng/package.json")),
-    "4.0.0_best_int",
-  );
-  const worker = await Tesseract.createWorker("eng", Tesseract.OEM.LSTM_ONLY, {
-    langPath,
-    cacheMethod: "none",
-  });
-  try {
-    await worker.setParameters({
-      tessedit_pageseg_mode: Tesseract.PSM.SPARSE_TEXT,
-    });
-    const { data } = await worker.recognize(path);
-    return data.text
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-  } finally {
-    await worker.terminate();
-  }
-}
 export async function inspect(r: Evidence, dir: string) {
   const checks: Check[] = [];
   const add = (name: string, pass: boolean | null, detail: string) =>
@@ -85,6 +61,32 @@ export async function inspect(r: Evidence, dir: string) {
     r.tools.join(", "),
   );
   const selected = r.jobs.find((j) => j.id === r.finalJobId);
+  if (e.placementOnly) {
+    const events = r.events as {
+      type?: string;
+      data?: {
+        capability?: { name?: string };
+        input?: { placementId?: string; aspectRatio?: string };
+      };
+    }[];
+    const submitted = events.find(
+      (event) =>
+        event.type === "call.requested" &&
+        event.data?.capability?.name === "generate_image",
+    )?.data?.input;
+    add(
+      "Placement-only route",
+      submitted?.placementId === e.placementOnly &&
+        submitted?.aspectRatio == null &&
+        selected?.settings.placementId === e.placementOnly &&
+        selected?.settings.aspectRatio === e.aspectRatio,
+      JSON.stringify({
+        placement: submitted?.placementId,
+        explicitRatio: submitted?.aspectRatio,
+        resolvedRatio: selected?.settings.aspectRatio,
+      }),
+    );
+  }
   add(
     "Delivered model",
     Boolean(selected && e.models.includes(selected.model)),
@@ -261,9 +263,28 @@ export async function inspect(r: Evidence, dir: string) {
           ? "Ready"
           : "Below placement minimum (informational)",
       );
-      const lines = stats.channels.some((ch) => ch.max > ch.min)
-        ? await ocr(path).catch(() => undefined)
-        : [];
+      const review = await inspectStudioPixels(
+        await readFile(path),
+        e.aspectRatio,
+        {
+          requiredLines: e.lines,
+          lineLock: e.lines.length === 1 ? "single" : "multiple",
+          safeArea: e.safeArea,
+        },
+        true,
+      ).catch(() => undefined);
+      const lines = review?.lines;
+      if (review) {
+        for (const finding of review.findings)
+          add(
+            label + " " + finding.id,
+            finding.pass,
+            finding.pass === null
+              ? "Insufficient pixel evidence"
+              : JSON.stringify(finding),
+          );
+        add(label + " OCR word boxes", null, JSON.stringify(review.words));
+      }
       add(
         label + " exact copy",
         lines ? exactText(e.lines, lines, e.noText, e.allowedText) : false,
