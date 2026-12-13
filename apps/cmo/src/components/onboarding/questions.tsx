@@ -1,75 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
 import { useState, useTransition } from "react";
 
-import { StatusDisc } from "../status";
 import type { SkipSubscription, StartTopUp } from "../top-up";
 import { Refusal } from "./refusal";
-
-/**
- * An assumption Cuso made, sitting on the line it changes: the question, a
- * small Yes and a text alternative.
- */
-interface AssumptionChipProps {
-  question: string;
-  yes: { label?: string; pressed?: boolean; onClick: () => void };
-  other: { label?: string; pressed?: boolean; onClick: () => void };
-  /** A third answer. */
-  unsure?: { pressed?: boolean; onClick: () => void };
-  /** Below the chip: a note field after a No. */
-  children?: ReactNode;
-}
-
-export function AssumptionChip({
-  question,
-  yes,
-  other,
-  unsure,
-  children,
-}: AssumptionChipProps) {
-  return (
-    <div className="ob-chip">
-      <div className="ob-chip-row">
-        <StatusDisc
-          status={
-            yes.pressed || other.pressed || unsure?.pressed ? "ok" : "warn"
-          }
-        />
-        <p className="ob-chip-question">{question}</p>
-        <div className="ob-chip-actions">
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            aria-pressed={yes.pressed ?? false}
-            onClick={yes.onClick}
-          >
-            {yes.label ?? "Yes"}
-          </button>
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            aria-pressed={other.pressed ?? false}
-            onClick={other.onClick}
-          >
-            {other.label ?? "No"}
-          </button>
-          {unsure ? (
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              aria-pressed={unsure.pressed ?? false}
-              onClick={unsure.onClick}
-            >
-              Not sure
-            </button>
-          ) : null}
-        </div>
-      </div>
-      {children}
-    </div>
-  );
-}
 
 export type Answer = "yes" | "no" | "unsure";
 type AnswerSaver = (
