@@ -9,13 +9,18 @@ import {
   editShortVideo,
   planShortVideo,
   readingTimings,
+  reviewPresenterFallback,
   talkingVideoEditArgs,
   talkingVideoSubtitles,
   videoMusicMix,
 } from "./talking-video-edit";
 import { VIDEO_LAYOUTS } from "./video-layout";
 
-const { fonts } = vi.hoisted(() => ({ fonts: vi.fn() }));
+const { fonts, judge } = vi.hoisted(() => ({ fonts: vi.fn(), judge: vi.fn() }));
+vi.mock("ai", () => ({ generateText: judge, Output: { object: vi.fn() } }));
+vi.mock("@/lib/soko-bot/model-policy", () => ({
+  sokoBotModelRequest: vi.fn(),
+}));
 vi.mock("@/lib/ffmpeg", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ffmpeg")>()),
   captionFontsDir: fonts,
@@ -66,6 +71,33 @@ it.runIf(process.env.FFMPEG_PATH)(
       )
         .jpeg()
         .toBuffer();
+      const sheets: Buffer[] = [];
+      judge.mockImplementation(async ({ messages }) => {
+        const content = messages[0].content;
+        const { beats } = JSON.parse(content[0].text);
+        sheets.push(Buffer.from(content[1].image));
+        if (process.env.VIDEO_REVIEW_DIR)
+          await writeFile(
+            join(process.env.VIDEO_REVIEW_DIR, `sheet-${sheets.length}.jpg`),
+            content[1].image,
+          );
+        expect(beats.map((beat: { shot: string }) => beat.shot)).toEqual([
+          "picture",
+          "page",
+          "picture",
+        ]);
+        return {
+          output: {
+            frames: beats.flatMap((beat: { frames: string[] }) =>
+              beat.frames.map((id) => ({
+                id,
+                issue: sheets.length === 1 && id === "B2.1" ? "overlay" : "ok",
+                reuse: 0,
+              })),
+            ),
+          },
+        };
+      });
       const result = await editShortVideo({
         words,
         seconds,
@@ -76,6 +108,11 @@ it.runIf(process.env.FFMPEG_PATH)(
         hookLine: "A faster way home",
         format: "voiceover",
       });
+      expect(sheets).toHaveLength(2);
+      const tiles = await Promise.all(
+        sheets.map(async (sheet) => sharp(sheet).raw().toBuffer()),
+      );
+      expect(tiles[0]!.equals(tiles[1]!)).toBe(false);
       expect(result!.durationSeconds).toBeCloseTo(seconds);
       expect(Buffer.from(result!.bytes.subarray(4, 8)).toString("ascii")).toBe(
         "ftyp",
@@ -104,7 +141,8 @@ it.runIf(process.env.FFMPEG_PATH)(
         frames[sample * 108 * 192 + y * 108 + x]!;
       // The circle travels up before the cut to the white page. On return, its radius grows.
       expect(pixel(0, 54, 63)).toBeLessThan(pixel(2, 54, 63));
-      expect(pixel(4, 5, 50)).toBeGreaterThan(230);
+      expect(pixel(4, 20, 50)).toBeGreaterThan(230);
+      expect(pixel(4, 95, 50)).toBeLessThan(200);
       expect(pixel(6, 32, 86)).toBeLessThan(pixel(9, 32, 86));
     } finally {
       await rm(dir, { recursive: true, force: true });
@@ -236,4 +274,56 @@ it.runIf(process.env.FFMPEG_PATH)(
     }
   },
   15000,
+);
+
+it.runIf(process.env.FFMPEG_PATH)(
+  "reviews a 24 fps presenter on the original timeline when the edit cannot run",
+  async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "presenter-fallback-"));
+    try {
+      fonts.mockResolvedValue(process.env.VIDEO_REVIEW_FONTS ?? cwd);
+      await runFfmpeg(
+        [
+          "-f",
+          "lavfi",
+          "-i",
+          "testsrc2=size=180x320:rate=24:duration=3",
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=frequency=620:duration=3",
+          "-c:v",
+          "libx264",
+          "clip.mp4",
+        ],
+        { cwd, timeoutMs: 10000 },
+      );
+      const reserve = vi.fn(async (_clip, judge) => judge());
+      judge.mockImplementationOnce(async ({ messages }) => {
+        const { beats } = JSON.parse(messages[0].content[0].text);
+        expect(beats[0].start).toBe(0);
+        expect(beats[0].captions).toBe("provider");
+        expect(beats.at(-1).end).toBe(3);
+        expect(beats.at(-1).line).toContain("Go!");
+        return {
+          output: {
+            frames: beats.flatMap((beat: { frames: string[] }) =>
+              beat.frames.map((id) => ({ id, issue: "ok", reuse: 0 })),
+            ),
+          },
+        };
+      });
+      await reviewPresenterFallback(
+        await readFile(join(cwd, "clip.mp4")),
+        { durationSeconds: 3, words: [] },
+        "Ready. Go!",
+        reserve,
+        true,
+      );
+      expect(reserve).toHaveBeenCalledOnce();
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  },
+  20000,
 );

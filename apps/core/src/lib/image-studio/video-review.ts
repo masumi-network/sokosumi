@@ -1,13 +1,26 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { runFfmpeg } from "@/lib/ffmpeg";
+import type { VideoShape } from "@sokosumi/utils";
+import { CAPTION_FONT_FAMILY, captionFontsDir, runFfmpeg } from "@/lib/ffmpeg";
+import { VIDEO_LAYOUTS } from "./video-layout";
+
+const GRAY_PIXELS = 64 * 36;
 
 export async function verifyVideoMaster(
   file: string,
   seconds: number,
   fps: number,
 ): Promise<void> {
+  await decodeMaster(file, seconds, fps, []);
+}
+
+async function decodeMaster(
+  file: string,
+  seconds: number,
+  fps: number,
+  samples: string[],
+): Promise<Buffer> {
   const cwd = path.dirname(file);
   await runFfmpeg(
     [
@@ -34,12 +47,13 @@ export async function verifyVideoMaster(
       "-f",
       "s16le",
       "review.pcm",
+      ...samples,
     ],
     { cwd, timeoutMs: 40000 },
   );
   const audio = await readFile(path.join(cwd, "review.pcm"));
   const picture = await readFile(path.join(cwd, "review.gray"));
-  const videoSeconds = picture.length / (64 * 36 * fps);
+  const videoSeconds = picture.length / (GRAY_PIXELS * fps);
   const audioSeconds = audio.length / 16000;
   if (
     Math.abs(videoSeconds - seconds) > 0.1 ||
@@ -50,6 +64,208 @@ export async function verifyVideoMaster(
   for (let i = 0; i < audio.length; i += 2)
     peak = Math.max(peak, Math.abs(audio.readInt16LE(i)));
   if (peak < 100) throw new Error("Silent video master");
+  return picture;
+}
+
+export interface ReviewBeat {
+  start: number;
+  end: number;
+  motion: boolean;
+  checkPicture?: boolean;
+  samples: number[];
+}
+
+const SHEET_TILES = 12;
+export const MAX_REVIEW_SAMPLES = SHEET_TILES * 8;
+const TILE_WIDTH = { "9:16": 270, "4:5": 320, "1:1": 360, "16:9": 480 };
+const LABEL_HEIGHT = 32;
+const TILE_GUTTER = 4;
+
+function frameDefects(
+  gray: Buffer,
+  beats: readonly ReviewBeat[],
+  fps: number,
+  aspect: VideoShape,
+): { beat: number; reason: string }[] {
+  const { frame, safe, text } = VIDEO_LAYOUTS[aspect];
+  // Word highlights keep changing even when the footage behind them has stalled.
+  const above =
+    Math.floor(((safe.bottom - 3 * text.caption) * 36) / frame.height) * 64;
+  const subjectTop =
+    Math.ceil(((safe.top + 3 * text.hook) * 36) / frame.height) * 64;
+  const subjectLeft = Math.ceil((safe.left * 64) / frame.width) + 2;
+  const subjectRight = Math.floor((safe.right * 64) / frame.width) - 2;
+  const below = Math.ceil((safe.bottom * 36) / frame.height) * 64;
+  const defects: { beat: number; reason: string }[] = [];
+  let first = 0;
+  for (const [index, beat] of beats.entries()) {
+    const end =
+      index === beats.length - 1
+        ? gray.length / GRAY_PIXELS
+        : Math.round(beat.end * fps);
+    let anchor = first;
+    let uniform = 0;
+    const freezeFrames = Math.max(fps / 2, Math.min(fps, end - first));
+    for (let n = first; n < end; n++) {
+      let min = 255;
+      let max = 0;
+      let change = 0;
+      let darkest = 255;
+      let brightest = 0;
+      for (let i = 0; i < GRAY_PIXELS; i++) {
+        const pixel = gray[n * GRAY_PIXELS + i]!;
+        min = Math.min(min, pixel);
+        max = Math.max(max, pixel);
+        if (
+          beat.checkPicture &&
+          i >= subjectTop &&
+          i < above &&
+          i % 64 >= subjectLeft &&
+          i % 64 < subjectRight
+        ) {
+          darkest = Math.min(darkest, pixel);
+          brightest = Math.max(brightest, pixel);
+        }
+        if (beat.motion && (i < above || i >= below))
+          change += Math.max(
+            0,
+            Math.abs(pixel - gray[anchor * GRAY_PIXELS + i]!) - 2,
+          );
+      }
+      uniform = beat.checkPicture && brightest - darkest < 6 ? uniform + 1 : 0;
+      if (uniform >= fps * 0.75) {
+        defects.push({ beat: index + 1, reason: "empty picture behind text" });
+        break;
+      }
+      if (max < 8 || min > 247) {
+        defects.push({ beat: index + 1, reason: "blank frames" });
+        break;
+      }
+      if (change > 0.3 * (GRAY_PIXELS - below + above)) anchor = n;
+      if (beat.motion && n - anchor + 1 >= freezeFrames) {
+        defects.push({ beat: index + 1, reason: "frozen action" });
+        break;
+      }
+    }
+    first = end;
+  }
+  return defects;
+}
+
+export function reviewFrameIndex(
+  time: number,
+  start: number,
+  end: number,
+  fps: number,
+): number {
+  return Math.max(
+    Math.round(start * fps),
+    Math.min(Math.round(end * fps) - 1, Math.round(time * fps)),
+  );
+}
+
+/** Samples on the final edit clock, after cuts, cards and captions are burned in. */
+export async function inspectVideoMaster(
+  file: string,
+  seconds: number,
+  fps: number,
+  aspect: VideoShape,
+  beats: readonly ReviewBeat[],
+): Promise<{ sheets: Buffer[]; defects: { beat: number; reason: string }[] }> {
+  const tiles: { frame: number; label: string }[] = [];
+  let at = 0;
+  for (const [i, beat] of beats.entries()) {
+    const first = Math.round(beat.start * fps);
+    const end = Math.round(beat.end * fps);
+    if (
+      Math.abs(beat.start - at) > 0.001 ||
+      end <= first ||
+      !beat.samples.length ||
+      tiles.length + beat.samples.length > MAX_REVIEW_SAMPLES
+    )
+      throw new Error("Incomplete or excessive review samples");
+    for (const [j, time] of beat.samples.entries()) {
+      if (!(time >= beat.start && time < beat.end))
+        throw new Error("Out-of-beat review samples");
+      const frame = reviewFrameIndex(time, beat.start, beat.end, fps);
+      tiles.push({
+        frame,
+        label: `B${i + 1}.${j + 1}   ${(frame / fps).toFixed(2)}s`,
+      });
+    }
+    at = beat.end;
+  }
+  if (!tiles.length || Math.abs(at - seconds) > 0.001)
+    throw new Error("Missing review samples");
+  const frames = [...new Set(tiles.map((tile) => tile.frame))].sort(
+    (a, b) => a - b,
+  );
+  const select = frames.map((frame) => `eq(n,${frame})`).join("+");
+  const width = TILE_WIDTH[aspect];
+  const layout = VIDEO_LAYOUTS[aspect].frame;
+  const height = (width * layout.height) / layout.width;
+  const gray = await decodeMaster(file, seconds, fps, [
+    "-map",
+    "0:v:0",
+    "-vf",
+    `select='${select}',scale=${width}:-2,format=rgb24`,
+    "-fps_mode",
+    "passthrough",
+    "-f",
+    "rawvideo",
+    "review.rgb",
+  ]);
+  const rgb = await readFile(path.join(path.dirname(file), "review.rgb"));
+  const bytes = width * height * 3;
+  if (rgb.length !== frames.length * bytes)
+    throw new Error("Missing rendered frames or wrong aspect ratio");
+
+  const { default: sharp } = await import("sharp");
+  const fontfile = path.join(await captionFontsDir(), "Montserrat-Black.ttf");
+  const sheets: Buffer[] = [];
+  for (let start = 0; start < tiles.length; start += SHEET_TILES) {
+    const page = tiles.slice(start, start + SHEET_TILES);
+    const columns = Math.min(width > height ? 3 : 4, page.length);
+    const overlays = page.flatMap(({ frame, label }, i) => {
+      const left = (i % columns) * (width + 2 * TILE_GUTTER) + TILE_GUTTER;
+      const top = Math.floor(i / columns) * (height + LABEL_HEIGHT);
+      const offset = frames.indexOf(frame) * bytes;
+      return [
+        {
+          top: top + LABEL_HEIGHT,
+          left,
+          input: rgb.subarray(offset, offset + bytes),
+          raw: { width, height, channels: 3 as const },
+        },
+        {
+          top: top + 6,
+          left: left + 8,
+          input: {
+            text: {
+              text: label,
+              font: `${CAPTION_FONT_FAMILY} 20`,
+              fontfile,
+              rgba: true,
+            },
+          },
+        },
+      ];
+    });
+    sheets.push(
+      await sharp({
+        create: {
+          width: columns * (width + 2 * TILE_GUTTER),
+          height: Math.ceil(page.length / columns) * (height + LABEL_HEIGHT),
+          channels: 3,
+          background: "white",
+        },
+      })
+        .composite(overlays)
+        .jpeg({ quality: 88 })
+        .toBuffer(),
+    );
+  }
+  return { sheets, defects: frameDefects(gray, beats, fps, aspect) };
 }
 
 export async function inspectTake(bytes: Uint8Array, aspect: "9:16" | "16:9") {

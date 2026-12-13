@@ -13,9 +13,16 @@ import {
 import { CAPTION_FONT_FAMILY, captionFontsDir, runFfmpeg } from "@/lib/ffmpeg";
 
 import { relativeLuminance } from "./palette";
+import type { FrameFailure, ReviewMaster } from "./talking-video-review";
 import { renderVideoCards, type VideoCardBrand } from "./video-cards";
-import { VIDEO_LAYOUTS, type VideoLayout } from "./video-layout";
-import { verifyVideoMaster } from "./video-review";
+import {
+  fitSubtitleWords,
+  subtitleMargins,
+  VIDEO_LAYOUTS,
+  type VideoLayout,
+} from "./video-layout";
+
+export class VideoReviewError extends Error {}
 
 /**
  * The edit every talking video gets after its presenter clip comes back:
@@ -62,6 +69,7 @@ export interface EditCut {
   shot: EditShot;
   /** The picture a short's picture shot shows. */
   picture?: number;
+  motionIndex?: number;
   /** How far down the page a short's page shot starts, in pixels. */
   pageFrom?: number;
 }
@@ -164,19 +172,33 @@ function showBrollInHook(
   });
 }
 
+export function spokenInCut(
+  words: readonly SpokenWord[],
+  cut: EditCut,
+): string {
+  return words
+    .filter((word) => word.end > cut.start && word.start < cut.end)
+    .map((word) => word.text.trim())
+    .join(" ");
+}
+
 /**
  * Whether the opening sentence is long enough to show B-roll under it. A
  * clip the edit would leave out is not made, so it is not paid for.
  */
-export function hookTakesBroll(
+export function plannedBroll(
   spoken: readonly SpokenWord[],
   clipSeconds: number,
-): boolean {
-  return (
-    planTalkingVideoEdit(spoken, clipSeconds, { broll: true })?.cuts.some(
-      (cut) => cut.shot === "broll",
-    ) ?? false
-  );
+): { spokenDuringShot: string; visibleSeconds: number } | null {
+  const shot = planTalkingVideoEdit(spoken, clipSeconds, {
+    broll: true,
+  })?.cuts.find((cut) => cut.shot === "broll");
+  if (!shot) return null;
+  const spokenDuringShot = spokenInCut(spoken, shot);
+  return {
+    spokenDuringShot,
+    visibleSeconds: Number((shot.end - shot.start).toFixed(3)),
+  };
 }
 
 /** Plans the cuts and captions for a clip from its spoken words. */
@@ -409,7 +431,12 @@ export function planTalkingVideoEdit(
     if (cut.shot === "page")
       cut.pageFrom = PAGE_PAN_FROM + pages++ * SHORT_PAGE_STEP;
   });
-  return { ...base, cuts, cutSentence };
+  return {
+    ...base,
+    cuts,
+    cutSentence,
+    hookSeconds: Math.min(base.hookSeconds, cuts[0]!.end - cuts[0]!.start),
+  };
 }
 
 export interface ShortVideoPlanOptions {
@@ -438,7 +465,10 @@ function shortShot(
       ? ({
           shot: "picture",
           zoom: 1,
-          picture: step % options.pictures,
+          picture:
+            step < options.pictures || options.pictures < 3
+              ? step % options.pictures
+              : 1 + ((step - 1) % (options.pictures - 1)),
         } as const)
       : options.page
         ? page(step)
@@ -455,10 +485,15 @@ function shortShot(
     case "slideshow":
     case "launch":
       return picture(index);
-    case "voiceover":
-      return options.page && options.pictures > 0 && index % 2 === 1
-        ? page((index - 1) / 2)
-        : picture(options.page ? index / 2 : index);
+    case "voiceover": {
+      if (!options.page || !options.pictures) return picture(index);
+      const beforeSite = options.pictures > 2 ? options.pictures : 1;
+      if (index < beforeSite) return picture(index);
+      const step = index - beforeSite;
+      return step % 2 === 0
+        ? page(step / 2)
+        : picture(beforeSite + (step - 1) / 2);
+    }
   }
 }
 
@@ -518,9 +553,8 @@ export function planShortVideo(
   }
   // The first sentence names the list, the next three are its points, and
   // what follows says what to do next.
-  if (options.format === "top_three") {
-    const last = Math.min(TOP_THREE_POINTS, sentences - 2);
-    for (let sentence = 1; sentence <= last; sentence += 1) {
+  if (options.format === "top_three" && sentences === TOP_THREE_POINTS + 2) {
+    for (let sentence = 1; sentence <= TOP_THREE_POINTS; sentence += 1) {
       const span = spans[sentence];
       if (span)
         lines.push({ ...span, text: String(sentence), style: "Number" });
@@ -543,10 +577,9 @@ export function planShortVideo(
       : {}),
     // A list's hook names it; a launch's makes way for its date card.
     hookSeconds:
-      (options.format === "top_three" || options.format === "launch") &&
-      sentences > 1
-        ? Math.min(spans[0]?.end ?? base.hookSeconds, base.hookSeconds)
-        : base.hookSeconds,
+      shots[0]!.shot === "page"
+        ? 0
+        : Math.min(base.hookSeconds, shots[0]!.end - shots[0]!.start),
   };
 }
 
@@ -560,7 +593,7 @@ const READ_SENTENCE_HOLD_SECONDS = 0.5;
  * takes to read them, with a hold after each sentence. A line without an end
  * mark is its own sentence.
  */
-export function readingTimings(script: string): SpokenWord[] {
+export function readingTimings(script: string, seconds?: number): SpokenWord[] {
   const words = script
     .split(/\n+/)
     .map((line) => line.trim())
@@ -572,7 +605,7 @@ export function readingTimings(script: string): SpokenWord[] {
       return parts;
     });
   let at = 0;
-  return words.map((text) => {
+  const timings = words.map((text) => {
     const start = at;
     at +=
       READ_WORD_SECONDS +
@@ -580,6 +613,13 @@ export function readingTimings(script: string): SpokenWord[] {
       (SENTENCE_END.test(text) ? READ_SENTENCE_HOLD_SECONDS : 0);
     return { text, start, end: at };
   });
+  if (!seconds || !at) return timings;
+  const scale = seconds / at;
+  return timings.map(({ text, start, end }) => ({
+    text,
+    start: start * scale,
+    end: end * scale,
+  }));
 }
 
 function assTime(seconds: number): string {
@@ -646,18 +686,12 @@ export function talkingVideoSubtitles(
   layout: VideoLayout = VIDEO_LAYOUTS["9:16"],
   /** Spoken-word accent in ASS `&H00BBGGRR` format; defaults to yellow. */
   accentColour: string | null = null,
+  repair: readonly { start: number; end: number }[] = [],
 ): string {
   const spoken = accentColour ?? SPOKEN;
   const { frame, text: sizes } = layout;
-  const { left, right, top, bottom } = layout.safe;
-  const rightMargin = frame.width - right;
-  const fit = (text: string, size: number) => {
-    const longest = Math.max(
-      ...text.split(/\s+/).map((word) => Array.from(word).length),
-    );
-    const fitted = Math.floor((right - left - 44) / Math.max(1, longest));
-    return fitted < size ? `{\\fs${fitted}}` : "";
-  };
+  const { top, bottom } = layout.safe;
+  const { left, right: rightMargin } = subtitleMargins(layout);
   const style = (
     name: string,
     values: {
@@ -671,36 +705,83 @@ export function talkingVideoSubtitles(
     },
   ) =>
     `Style: ${name},${CAPTION_FONT_FAMILY},${values.size},${values.colour},${values.colour},${values.outlineColour},${values.outlineColour},0,0,0,0,100,100,0,0,${values.borderStyle},${values.outline},0,${values.alignment},${left},${rightMargin},${values.marginV},1`;
+  const dialogue = (
+    name: "Caption" | "Hook" | "Card" | "Label" | "Number",
+    size: number,
+    { start, end }: { start: number; end: number },
+    words: string[],
+    active?: number,
+  ) => {
+    const compact = repair.some((span) => span.start < end && span.end > start);
+    const margins = subtitleMargins(layout, compact);
+    const fit = fitSubtitleWords(
+      words,
+      frame.width - margins.left - margins.right,
+      compact ? Math.floor(size * 0.88) : size,
+    );
+    const font = fit.size < size ? `{\\fs${fit.size}}` : "";
+    const text = fit.words
+      .map((rows, index) => {
+        const word = rows.join("\\N");
+        return index === active
+          ? `{\\c${compact ? SPOKEN : spoken}&}${word}{\\c${WHITE}&}`
+          : word;
+      })
+      .join(" ");
+    const caption = name === "Caption";
+    const styleName = compact && caption ? "CaptionBox" : name;
+    const override = compact
+      ? `${margins.left},${margins.right},${caption || name === "Card" ? 0 : top + 90}`
+      : "0,0,0";
+    return `Dialogue: ${caption ? 0 : 1},${assTime(start)},${assTime(end)},${styleName},,${override},,${font}${text}`;
+  };
   const hook = hookLine ? assText(hookLine) : "";
+  const hookEnd = Math.min(
+    plan.hookSeconds,
+    ...plan.lines.map((line) => line.start),
+  );
   const events = [
-    ...(hook && plan.hookSeconds > 0
+    ...(hook && hookEnd > 0
       ? [
-          `Dialogue: 1,${assTime(0)},${assTime(plan.hookSeconds)},Hook,,0,0,0,,${fit(hook, sizes.hook)}${hook}`,
+          dialogue(
+            "Hook",
+            sizes.hook,
+            { start: 0, end: hookEnd },
+            hook.split(" "),
+          ),
         ]
       : []),
     ...(endCard && assText(endCard.text)
       ? [
-          `Dialogue: 1,${assTime(plan.speechSeconds)},${assTime(plan.durationSeconds)},Card,,0,0,0,,${fit(endCard.text, sizes.card)}${assText(endCard.text)}`,
+          dialogue(
+            "Card",
+            sizes.card,
+            { start: plan.speechSeconds, end: plan.durationSeconds },
+            assText(endCard.text).split(" "),
+          ),
         ]
       : []),
     ...plan.lines.flatMap((line) =>
       assText(line.text)
         ? [
-            `Dialogue: 1,${assTime(line.start)},${assTime(line.end)},${line.style},,0,0,0,,${fit(line.text, line.style === "Label" ? sizes.label : sizes.number)}${assText(line.text)}`,
+            dialogue(
+              line.style,
+              line.style === "Label" ? sizes.label : sizes.number,
+              line,
+              assText(line.text).split(" "),
+            ),
           ]
         : [],
     ),
-    ...plan.captions.map((caption) => {
-      const text = caption.words
-        .map(assText)
-        .map((word, index) =>
-          index === caption.active
-            ? `{\\c${spoken}&}${word}{\\c${WHITE}&}`
-            : word,
-        )
-        .join(" ");
-      return `Dialogue: 0,${assTime(caption.start)},${assTime(caption.end)},Caption,,0,0,0,,${fit(caption.words.join(" "), sizes.caption)}${text}`;
-    }),
+    ...plan.captions.map((caption) =>
+      dialogue(
+        "Caption",
+        sizes.caption,
+        caption,
+        caption.words.map(assText),
+        caption.active,
+      ),
+    ),
   ];
   return [
     "[Script Info]",
@@ -722,6 +803,19 @@ export function talkingVideoSubtitles(
       alignment: 2,
       marginV: frame.height - bottom + 30,
     }),
+    ...(repair.length
+      ? [
+          style("CaptionBox", {
+            size: sizes.caption,
+            colour: WHITE,
+            outlineColour: INK,
+            borderStyle: 3,
+            outline: 14,
+            alignment: 2,
+            marginV: frame.height - bottom + 70,
+          }),
+        ]
+      : []),
     style("Hook", {
       size: sizes.hook,
       colour: INK,
@@ -927,16 +1021,29 @@ export function talkingVideoEditArgs(
         pictures[(cut.picture ?? index) % pictures.length]!,
       );
       // Every other picture pans up instead of down.
-      const motion = pictureIndex++;
+      const motion = cut.motionIndex ?? pictureIndex++;
       const along = motion % 4 === 0 ? `t/${seconds}` : `(1-t/${seconds})`;
       const pan = `scale=${picturePan.width}:${picturePan.height},crop=${size}:(iw-ow)/2:'(ih-oh)*${along}'`;
       const frames = Math.max(1, Math.round(Number(seconds) * 30) - 1);
       const progress =
         motion % 4 === 1 ? `min(1,on/${frames})` : `max(0,1-on/${frames})`;
       const push = `format=yuv444p,zoompan=z='1+0.08*${progress}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':s=${frame.width}x${frame.height}:d=1:fps=30`;
-      graph.push(
-        `[${picture}:v]${motion % 2 === 0 ? pan : push},setsar=1,fps=30[v${index}]`,
-      );
+      if (cut.zoom < 1) {
+        const { safe } = layout;
+        const width = 2 * Math.floor((safe.right - safe.left) / 2);
+        const height =
+          2 *
+          Math.floor((safe.bottom - safe.top - layout.text.caption * 2) / 2);
+        graph.push(
+          `[${picture}:v]split[pa${index}][pf${index}]`,
+          `[pa${index}]${pan},boxblur=24,drawbox=c=black@0.35:t=fill[pb${index}]`,
+          `[pf${index}]scale=${width}:${height}:force_original_aspect_ratio=decrease[pt${index}]`,
+          `[pb${index}][pt${index}]overlay=${safe.left}+(${width}-w)/2:${safe.top}+(${height}-h)/2,setsar=1,fps=30[v${index}]`,
+        );
+      } else
+        graph.push(
+          `[${picture}:v]${motion % 2 === 0 ? pan : push},setsar=1,fps=30[v${index}]`,
+        );
     } else if (shot === "card") {
       const card = addInput(
         ...["-f", "lavfi", "-t", seconds],
@@ -946,15 +1053,29 @@ export function talkingVideoEditArgs(
         ],
       );
       graph.push(`[${card}:v]setsar=1,fps=30[v${index}]`);
-    } else if (shot === "page" && cut.zoom < 1) {
+    } else if (
+      shot === "page" &&
+      (cut.zoom < 1 || layout === VIDEO_LAYOUTS["9:16"])
+    ) {
       const page = addInput(...still, "-i", files.page!);
-      const width = 2 * Math.round((frame.width * cut.zoom) / 2);
-      const height = 2 * Math.round((frame.height * cut.zoom) / 2);
+      const vertical = layout === VIDEO_LAYOUTS["9:16"];
+      const { safe } = layout;
+      const available = safe.bottom - safe.top - 2 * layout.text.caption - 70;
+      const width =
+        2 *
+        Math.round(
+          ((vertical ? safe.right - safe.left : frame.width) * cut.zoom) / 2,
+        );
+      const height =
+        2 * Math.round(((vertical ? available : frame.height) * cut.zoom) / 2);
+      const offset = vertical
+        ? `${safe.left}+${safe.right - safe.left}/2-w/2:${safe.top}+${available}/2-h/2`
+        : "(W-w)/2:(H-h)/2";
       graph.push(
         `[${page}:v]split[pa${index}][pf${index}]`,
         `[pa${index}]crop=${size}:0:${cut.pageFrom ?? PAGE_PAN_FROM},boxblur=24,drawbox=c=black@0.35:t=fill,setsar=1[pb${index}]`,
-        `[pf${index}]scale=${width}:-2,crop=${width}:${height}:0:'min(ih-oh,${Math.round((cut.pageFrom ?? PAGE_PAN_FROM) * cut.zoom)}+${PAGE_PAN}*t)'[pt${index}]`,
-        `[pb${index}][pt${index}]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30[v${index}]`,
+        `[pf${index}]scale=${width}:-2,crop=${width}:${height}:0:'min(ih-oh,${Math.round(((cut.pageFrom ?? PAGE_PAN_FROM) * width) / frame.width)}+${PAGE_PAN}*t)'[pt${index}]`,
+        `[pb${index}][pt${index}]overlay=${offset},setsar=1,fps=30[v${index}]`,
       );
     } else if (shot === "page") {
       const page = addInput(...still, "-i", files.page!);
@@ -974,7 +1095,7 @@ export function talkingVideoEditArgs(
         `[${page}:v]split[pa${index}][pf${index}]`,
         `[pa${index}]crop=${size}:0:0,boxblur=24,setsar=1[pb${index}]`,
         `[pf${index}]scale=${overPage.page.width}:-2,crop=${overPage.page.width}:${overPage.page.height}:0:'min(ih-oh,${OVER_PAGE_DRIFT}*t)'[pt${index}]`,
-        `[pb${index}][pt${index}]overlay=${overPage.pageX}:0[b${index}]`,
+        `[pb${index}][pt${index}]overlay=${overPage.pageX}:${overPage.pageY ?? 0}[b${index}]`,
         `[b${index}][c${index}]overlay=${overPage.presenterX}:H-h:shortest=1,setsar=1,fps=30[v${index}]`,
       );
     }
@@ -1004,7 +1125,7 @@ export function talkingVideoEditArgs(
       ...["-i", "anullsrc=r=44100:cl=stereo"],
     );
     graph.push(
-      `[${card}:v][${logo}:v]overlay=(W-w)/2:${layout.endCard.logoCentre}-h/2:shortest=1,setsar=1,fps=30[vcard]`,
+      `[${card}:v][${logo}:v]overlay=${(layout.safe.left + layout.safe.right) / 2}-w/2:${layout.endCard.logoCentre}-h/2:shortest=1,setsar=1,fps=30[vcard]`,
       `[${silence}:a]${STEREO}[acard]`,
     );
     parts.push("[vcard][acard]");
@@ -1067,6 +1188,8 @@ const EDIT_TIMEOUT_MS = 110_000;
 
 /** What both kinds of edit can lay over their shots. */
 interface EditExtras {
+  script?: string;
+  withReview?: ReviewMaster;
   /** The shape the video is cut in; vertical when not given. */
   shape?: VideoShape;
   /** A PNG of the logo fitted to `END_CARD_LOGO_BOX`, and the line under it. */
@@ -1076,7 +1199,7 @@ interface EditExtras {
   /** A generated instrumental, laid under the voice. */
   music?: Uint8Array;
   /** Designed stills over the cut (`renderVideoCards`), in the shape's frame. */
-  cards?: { png: Uint8Array; start: number; end: number }[];
+  cards?: { png: Uint8Array; start: number; end: number; text?: string }[];
   /** Brand accent for spoken-word captions (`&H00BBGGRR`), else yellow. */
   accentColour?: string;
 }
@@ -1110,25 +1233,102 @@ export interface ShortVideoEditInput extends Omit<EditExtras, "broll"> {
 }
 
 interface EditResult {
+  usedBroll: boolean;
   bytes: Uint8Array;
   durationSeconds: number;
 }
 
+interface EditSources extends EditExtras {
+  words: readonly SpokenWord[];
+  hookLine: string | null;
+  clip?: Uint8Array;
+  voice?: Uint8Array;
+  alpha?: Uint8Array;
+  page?: Uint8Array;
+  pictures?: Uint8Array[];
+  cardColour?: string;
+  format?: ShortVideoFormat;
+  launch?: ShortVideoEditInput["launch"];
+}
+
+function repairCut(
+  cut: EditCut,
+  cuts: EditCut[],
+  failure: FrameFailure,
+  sources: EditSources,
+): EditCut {
+  const { start, end } = cut;
+  if (sources.clip && (cut.shot !== "camera" || cut.zoom > 1))
+    return { start, end, shot: "camera", zoom: 1 };
+  if (cut.shot === "picture" && failure.issue === "framing")
+    return { ...cut, zoom: 0.9 };
+  const better = cuts[failure.reuse - 1];
+  if (
+    better &&
+    better !== cut &&
+    (better.shot === "picture" || better.shot === "page")
+  )
+    return { ...better, start, end };
+  if (
+    cut.shot === "page" &&
+    (failure.issue === "framing" ||
+      !sources.pictures?.length ||
+      sources.format === "site_tour")
+  )
+    return {
+      ...cut,
+      zoom: 0.7,
+      pageFrom: failure.issue === "framing" ? cut.pageFrom : 0,
+    };
+  if (
+    sources.page &&
+    (cut.shot === "camera" ||
+      (cut.shot === "picture" && sources.pictures?.length === 1))
+  )
+    return { start, end, shot: "page", zoom: SHORT_TOUR_INSET, pageFrom: 0 };
+  if (sources.pictures?.length) {
+    const other = ((cut.picture ?? -1) + 1) % sources.pictures.length;
+    return {
+      start,
+      end,
+      shot: "picture",
+      picture: other,
+      zoom: other === cut.picture ? 0.9 : 1,
+    };
+  }
+  return { ...cut, zoom: 1.1 };
+}
+
 /** Writes the edit's files to a scratch folder, runs ffmpeg and reads the video. */
 async function renderEdit(
-  plan: TalkingVideoEditPlan,
-  hookLine: string | null,
-  sources: EditExtras & {
-    clip?: Uint8Array;
-    voice?: Uint8Array;
-    alpha?: Uint8Array;
-    page?: Uint8Array;
-    pictures?: Uint8Array[];
-    cardColour?: string;
-  },
+  original: TalkingVideoEditPlan,
+  sources: EditSources,
 ): Promise<EditResult> {
   const layout = VIDEO_LAYOUTS[sources.shape ?? "9:16"];
+  let motion = 0;
+  for (const cut of original.cuts) {
+    if (cut.shot === "picture") cut.motionIndex = motion++;
+  }
+  const pages = original.cuts.filter((cut) => cut.shot === "page");
+  if (sources.page && pages.length) {
+    const { default: sharp } = await import("sharp");
+    const { height } = await sharp(sources.page).metadata();
+    const travel = Math.max(0, height - layout.frame.height);
+    pages.forEach((cut, i) => {
+      const limit = Math.max(
+        0,
+        travel -
+          Math.ceil((PAGE_PAN * (cut.end - cut.start)) / Math.min(1, cut.zoom)),
+      );
+      cut.pageFrom = Math.min(
+        cut.pageFrom ?? 0,
+        Math.round((limit * (i + 1)) / pages.length),
+      );
+    });
+  }
+  const { reviewEdit } = await import("./talking-video-review");
   const dir = await mkdtemp(path.join(tmpdir(), "talking-video-"));
+  let failures: FrameFailure[] = [];
   try {
     const pictures = (sources.pictures ?? []).map(
       (_, index) => `picture-${index}.jpg`,
@@ -1150,59 +1350,117 @@ async function renderEdit(
           [`card-${index}.png`, card.png] as [string, Uint8Array],
       ),
     ];
-    await Promise.all([
-      writeFile(
+    await Promise.all(
+      named.flatMap(([name, bytes]) =>
+        name && bytes ? [writeFile(path.join(dir, name), bytes)] : [],
+      ),
+    );
+    const master = path.join(dir, "edited.mp4");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const overlays = failures.filter(
+        (f) =>
+          f.issue === "overlay" ||
+          f.issue === "both" ||
+          f.beat > original.cuts.length,
+      );
+      const overlaps = (
+        a: { start: number; end: number },
+        b: { start: number; end: number },
+      ) => a.start < b.end && b.start < a.end;
+      const cards = (sources.cards ?? []).flatMap((card, index) =>
+        overlays.some((f) => overlaps(card, f))
+          ? []
+          : [{ ...card, png: `card-${index}.png` }],
+      );
+      const span = original.cardSpan;
+      const date = sources.launch?.date;
+      const lines: ScreenLine[] = [...original.lines];
+      if (
+        !cards.length &&
+        span &&
+        date &&
+        !span.text.toLowerCase().includes(date.toLowerCase())
+      )
+        lines.push({ ...span, text: date, style: "Label" });
+      // The card says it, so the captions under it and the hook line make way.
+      const plan = {
+        ...original,
+        lines,
+        cuts: original.cuts.map((cut, index) => {
+          const failure =
+            failures.find(
+              (f) =>
+                f.beat === index + 1 && f.issue !== "overlay" && f.reuse > 0,
+            ) ??
+            failures.find((f) => f.beat === index + 1 && f.issue !== "overlay");
+          return failure
+            ? repairCut(cut, original.cuts, failure, sources)
+            : cut;
+        }),
+        captions: original.captions.filter(
+          (cue) => !cards.some((card) => overlaps(cue, card)),
+        ),
+        hookSeconds: Math.min(
+          original.hookSeconds,
+          ...cards.map((card) => card.start),
+        ),
+      };
+      await writeFile(
         path.join(dir, "captions.ass"),
         talkingVideoSubtitles(
           plan,
-          hookLine,
+          sources.hookLine,
           sources.endCard ?? null,
           layout,
           sources.accentColour ?? null,
+          overlays,
         ),
-      ),
-      ...named.flatMap(([name, bytes]) =>
-        name && bytes ? [writeFile(path.join(dir, name), bytes)] : [],
-      ),
-    ]);
-    await runFfmpeg(
-      talkingVideoEditArgs(
-        plan,
-        {
-          subtitles: "captions.ass",
-          fontsDir: await captionFontsDir(),
-          output: "edited.mp4",
-          ...(sources.clip ? { clip: "clip.mp4" } : {}),
-          ...(sources.voice ? { voice: "voice.mp3" } : {}),
-          ...(sources.alpha ? { alpha: "alpha.mp4" } : {}),
-          ...(sources.page ? { page: "page.jpg" } : {}),
-          ...(pictures.length ? { pictures } : {}),
-          ...(sources.cardColour ? { cardColour: sources.cardColour } : {}),
-          ...(sources.endCard
-            ? { endCard: { logo: "logo.png", dark: sources.endCard.dark } }
-            : {}),
-          ...(sources.broll ? { broll: "broll.mp4" } : {}),
-          ...(sources.music ? { music: "music.wav" } : {}),
-          ...(sources.cards?.length
-            ? {
-                cards: sources.cards.map(({ start, end }, index) => ({
-                  png: `card-${index}.png`,
-                  start,
-                  end,
-                })),
-              }
-            : {}),
-        },
-        layout,
-      ),
-      { cwd: dir, timeoutMs: EDIT_TIMEOUT_MS },
+      );
+      await runFfmpeg(
+        talkingVideoEditArgs(
+          plan,
+          {
+            subtitles: "captions.ass",
+            fontsDir: await captionFontsDir(),
+            output: "edited.mp4",
+            ...(sources.clip ? { clip: "clip.mp4" } : {}),
+            ...(sources.voice ? { voice: "voice.mp3" } : {}),
+            ...(sources.alpha ? { alpha: "alpha.mp4" } : {}),
+            ...(sources.page ? { page: "page.jpg" } : {}),
+            ...(pictures.length ? { pictures } : {}),
+            ...(sources.cardColour ? { cardColour: sources.cardColour } : {}),
+            ...(sources.endCard
+              ? { endCard: { logo: "logo.png", dark: sources.endCard.dark } }
+              : {}),
+            ...(sources.broll ? { broll: "broll.mp4" } : {}),
+            ...(sources.music ? { music: "music.wav" } : {}),
+            cards,
+          },
+          layout,
+        ),
+        { cwd: dir, timeoutMs: EDIT_TIMEOUT_MS },
+      );
+      try {
+        failures = await reviewEdit(master, plan, { ...sources, cards });
+      } catch (cause) {
+        throw new VideoReviewError("Could not verify the rendered video", {
+          cause,
+        });
+      }
+      if (!failures.length)
+        return {
+          bytes: await readFile(master),
+          durationSeconds: plan.durationSeconds,
+          usedBroll: plan.cuts.some((cut) => cut.shot === "broll"),
+        };
+    }
+    throw new VideoReviewError(
+      "The video still failed visual review after repair",
     );
-    const master = path.join(dir, "edited.mp4");
-    await verifyVideoMaster(master, plan.durationSeconds, 30);
-    return {
-      bytes: await readFile(master),
-      durationSeconds: plan.durationSeconds,
-    };
+  } catch (cause) {
+    if (failures.length && !(cause instanceof VideoReviewError))
+      throw new VideoReviewError("Video repair failed", { cause });
+    throw cause;
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -1219,7 +1477,7 @@ export async function editTalkingVideo(
   });
   if (!plan) return null;
   const { site, ...rest } = input;
-  return await renderEdit(plan, input.hookLine, {
+  return await renderEdit(plan, {
     ...rest,
     ...(site ? { alpha: site.alpha, page: site.page } : {}),
   });
@@ -1244,32 +1502,115 @@ export async function editShortVideo(
     plan.cardSpan && input.launch
       ? await launchCard(plan.cardSpan, input)
       : null;
-  if (!card) return await renderEdit(plan, input.hookLine, input);
-  // The card says it, so the captions under it and the hook line make way.
-  const span = plan.cardSpan!;
-  return await renderEdit(
-    {
-      ...plan,
-      captions: plan.captions.filter(
-        (caption) => caption.end <= span.start || caption.start >= span.end,
-      ),
-      hookSeconds: Math.min(plan.hookSeconds, span.start),
-    },
-    input.hookLine,
-    { ...input, cards: [card] },
-  );
+  return await renderEdit(plan, card ? { ...input, cards: [card] } : input);
 }
 
 /** A launch's date card over the sentence that says when, or null when it could not be drawn. */
 async function launchCard(
   span: NonNullable<TalkingVideoEditPlan["cardSpan"]>,
   input: ShortVideoEditInput,
-): Promise<{ png: Uint8Array; start: number; end: number } | null> {
+): Promise<{
+  png: Uint8Array;
+  start: number;
+  end: number;
+  text: string;
+} | null> {
+  if (span.end - span.start < 2 * CARD_FADE_SECONDS + 0.5) return null;
   const { date, brand } = input.launch!;
+  const saysDate = span.text.toLowerCase().includes(date.toLowerCase());
   const pngs = await renderVideoCards(
-    [{ kind: "date", date, text: input.hookLine ?? span.text }],
+    [
+      saysDate
+        ? { kind: "title", text: span.text }
+        : { kind: "date", date, text: span.text },
+    ],
     brand,
     input.shape ?? "9:16",
   );
-  return pngs?.[0] ? { png: pngs[0], start: span.start, end: span.end } : null;
+  return pngs?.[0]
+    ? {
+        png: pngs[0],
+        start: span.start,
+        end: span.end,
+        text: saysDate ? span.text : [date, span.text].join(" "),
+      }
+    : null;
+}
+/** A provider fallback has its own frame rate and no cuts. Review it on the original, untrimmed voice clock. */
+export async function reviewPresenterFallback(
+  clip: Uint8Array,
+  {
+    words,
+    durationSeconds,
+  }: { words: readonly SpokenWord[]; durationSeconds: number },
+  script: string,
+  withReview: ReviewMaster,
+  providerCaptions = false,
+): Promise<void> {
+  const cwd = await mkdtemp(path.join(tmpdir(), "presenter-review-"));
+  try {
+    await writeFile(path.join(cwd, "provider.mp4"), clip);
+    await runFfmpeg(
+      [
+        "-xerror",
+        "-protocol_whitelist",
+        "file",
+        "-i",
+        "provider.mp4",
+        "-filter_complex",
+        "[0:v]fps=30,scale=270:-2,split[picture][clock];[clock]scale=2:2,format=gray[count]",
+        "-map",
+        "[picture]",
+        "-map",
+        "0:a:0",
+        "-c:v",
+        "ffv1",
+        "-c:a",
+        "pcm_s16le",
+        "-ac",
+        "1",
+        "-ar",
+        "8000",
+        "review.mkv",
+        "-map",
+        "[count]",
+        "-f",
+        "rawvideo",
+        "count.gray",
+      ],
+      { cwd, timeoutMs: 40000 },
+    );
+    const seconds =
+      (await readFile(path.join(cwd, "count.gray"))).length / (4 * 30);
+    if (!seconds || Math.abs(seconds - durationSeconds) > 1.1)
+      throw new VideoReviewError("Incomplete provider video");
+    const spoken = words.length ? words : readingTimings(script, seconds);
+    const plan = planTalkingVideoEdit(spoken, seconds);
+    if (!plan) throw new VideoReviewError("Missing provider review timeline");
+    plan.cuts.forEach((cut, i) => {
+      if (!i) cut.start = 0;
+      cut.end = plan.cuts[i + 1]?.start ?? seconds;
+    });
+    const { reviewEdit } = await import("./talking-video-review");
+    const failures = await reviewEdit(
+      path.join(cwd, "review.mkv"),
+      {
+        ...plan,
+        speechSeconds: seconds,
+        durationSeconds: seconds,
+        captions: [],
+      },
+      {
+        words: spoken,
+        script,
+        hookLine: null,
+        withReview: (_, judge) => withReview(clip, judge),
+        providerCaptions,
+      },
+    );
+    if (failures.length)
+      throw new VideoReviewError("Provider video failed visual review");
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
 }

@@ -79,7 +79,10 @@ import {
   parseBrandBrain,
   selectBrandBrainFindingsForChunk,
 } from "@/services/brand-brain.service";
-import { listCmoBrandPictures } from "@/services/cmo-brand-media.service";
+import {
+  type CmoBrandPicture,
+  listCmoBrandPictures,
+} from "@/services/cmo-brand-media.service";
 import {
   findCusoForBot,
   startCmoProduction,
@@ -168,6 +171,7 @@ import {
   referenceLibraryAvailable,
 } from "@/services/reference-library.service";
 import { getSocialPost } from "@/services/social-posts.service";
+import { screenHook } from "@/services/talking-video-scripts.service";
 import {
   type AuthorizedSokoBotRuntime,
   type ExecuteSokoBotToolInput,
@@ -339,7 +343,11 @@ export const cmoWrittenChunkSchema = z.object({
 });
 type WrittenPiece = z.infer<typeof writtenPieceSchema>;
 
-const SHORT_HOOK_LINE_MAX_LENGTH = 48;
+function scriptLanguage(languageCode: string | null | undefined) {
+  return languageCode && /^[a-z]{2}$/.test(languageCode)
+    ? { languageCode }
+    : {};
+}
 
 /**
  * A short video's fields from what the writer returned (cmo-v20), or null
@@ -347,9 +355,14 @@ const SHORT_HOOK_LINE_MAX_LENGTH = 48;
  * tour without a website is told as a story instead.
  */
 export function cmoShortOf(
-  written: Pick<WrittenPiece, "shortFormat" | "script" | "hookLine">,
+  written: Pick<WrittenPiece, "shortFormat" | "script" | "hookLine"> & {
+    languageCode?: string | null;
+  },
   website: boolean,
-): Pick<CmoCalendarEntry, "shortFormat" | "script" | "hookLine"> | null {
+): Pick<
+  CmoCalendarEntry,
+  "shortFormat" | "script" | "hookLine" | "languageCode"
+> | null {
   const script = written.script?.trim() ?? "";
   if (
     !written.shortFormat ||
@@ -361,15 +374,14 @@ export function cmoShortOf(
     written.shortFormat === "site_tour" && !website
       ? "voiceover"
       : written.shortFormat;
-  const hookLine = written.hookLine?.replace(/\s+/g, " ").trim();
+  if (SHORT_VIDEO_TEXT_FORMATS.includes(shortFormat))
+    return { shortFormat, script };
+  const hookLine = screenHook(written.hookLine, script);
   return {
     shortFormat,
     script,
-    ...(hookLine &&
-    hookLine.length <= SHORT_HOOK_LINE_MAX_LENGTH &&
-    !SHORT_VIDEO_TEXT_FORMATS.includes(shortFormat)
-      ? { hookLine }
-      : {}),
+    ...scriptLanguage(written.languageCode),
+    ...(hookLine ? { hookLine } : {}),
   };
 }
 
@@ -504,7 +516,7 @@ export function cmoWriterSystem(input: {
   strategy: MarketingStrategyPlan;
   brain: BrandBrain | null;
   proof: readonly string[];
-  brandPictures: readonly { fileId: string; alt: string }[];
+  brandPictures: readonly CmoBrandPicture[];
   styles: boolean;
   /** cmo-v8: varied picture kinds, a claim per piece, LinkedIn openings. */
   varied?: boolean;
@@ -619,7 +631,8 @@ export function cmoWriterSystem(input: {
       : "",
     "Brand pictures (fileId: what it shows):",
     ...input.brandPictures.map(
-      (picture) => `- ${picture.fileId}: ${picture.alt}`,
+      (picture) =>
+        `- ${picture.fileId}: ${input.shorts && picture.kind ? `[${picture.kind}] ` : ""}${picture.alt}`,
     ),
     input.sitePages && input.sitePages.length > 0
       ? [
@@ -853,11 +866,18 @@ export function cmoChunkPrompt(
       : "",
     chunk.some(
       (piece) =>
-        cmoPieceIsVideo(piece) ||
-        cmoPieceIsTalking(piece) ||
-        piece.channel === "tiktok",
+        !piece.videoOf && (cmoPieceIsVideo(piece) || cmoPieceIsTalking(piece)),
     )
-      ? "Short video: the first two seconds must show the specific buyer problem. Start the script and on-screen hook with a visible event in six words or fewer, then force a choice. Show the object or screen in frame one. No hello, teaser or abstract explanation."
+      ? "For each original video, open on a specific buyer problem in six words or fewer. Pair each sentence or slideshow line with one visible detail. Give every spoken script its two-letter languageCode."
+      : "",
+    chunk.some((piece) => !piece.videoOf && cmoPieceIsTalking(piece))
+      ? "A talking video opens on the presenter. Write a concrete action for the next sentence that one brief cutaway could show."
+      : "",
+    chunk.some(
+      (piece) =>
+        !piece.videoOf && cmoPieceIsVideo(piece) && !cmoPieceIsTalking(piece),
+    )
+      ? "For a short, make visual match the opening event in one scene without screens or lettering. For later lines, choose up to three [photo] or [section] IDs in visualFileIds in story order. Each must show the exact action or object named in its line. Skip unrelated images and whole [page] shots. Use an empty list if none fit. A site_tour shows only the homepage from the top down, with no clicks or page changes. The hookLine adds context to the caption. Omit it for slideshows."
       : "",
     extras.gtmGuidance ?? "",
     extras.trendGuidance ?? "",
@@ -2075,9 +2095,7 @@ export async function writeCmoMonthPieces(
                     ? { presenter: written.presenter }
                     : {}),
                 ...(written.voice ? { voice: written.voice } : {}),
-                ...(/^[a-z]{2}$/.test(written.languageCode ?? "")
-                  ? { languageCode: written.languageCode as string }
-                  : {}),
+                ...scriptLanguage(written.languageCode),
               }
             : null,
         };
@@ -2340,7 +2358,10 @@ export async function writeCmoMonthPieces(
         entries.push({
           ...pieceEntry(piece),
           visual: plan.visual,
-          visualFileIds: (written.visualFileIds ?? []).slice(0, 3),
+          ...((plan.short || piece.shortFormat) &&
+          written.visualFileIds === null
+            ? {}
+            : { visualFileIds: (written.visualFileIds ?? []).slice(0, 3) }),
           ...(plan.short ?? {}),
           ...(imageTreatment ? { imageTreatment } : {}),
           ...(pictureKind ? { pictureKind } : {}),

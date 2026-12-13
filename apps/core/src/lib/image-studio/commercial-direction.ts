@@ -57,7 +57,7 @@ Specify one adult's wardrobe and features in person. Put light, palette, materia
 }
 
 export async function reviewCommercialTake(
-  take: Film["takes"][number],
+  take: Pick<Film["takes"][number], "prompt">,
   sheet: Uint8Array,
   reference?: Uint8Array,
 ) {

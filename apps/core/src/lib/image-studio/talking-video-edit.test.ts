@@ -131,40 +131,40 @@ describe("talkingVideoSubtitles", () => {
       {
         name: "Style: Caption",
         alignment: 2,
-        left: 120,
-        right: 180,
+        left: 148,
+        right: 208,
         vertical: 690,
       },
       // Top-centred, below the top bar.
       {
         name: "Style: Hook",
         alignment: 8,
-        left: 120,
-        right: 180,
+        left: 148,
+        right: 208,
         vertical: 290,
       },
       // A short's label over a picture, at the hook's place.
       {
         name: "Style: Label",
         alignment: 8,
-        left: 120,
-        right: 180,
+        left: 148,
+        right: 208,
         vertical: 290,
       },
       // A list point's number, at the top.
       {
         name: "Style: Number",
         alignment: 8,
-        left: 120,
-        right: 180,
+        left: 148,
+        right: 208,
         vertical: 260,
       },
       // The end card's line, under its logo.
       {
         name: "Style: Card",
         alignment: 8,
-        left: 120,
-        right: 180,
+        left: 148,
+        right: 208,
         vertical: 1010,
       },
     ]);
@@ -178,7 +178,7 @@ describe("talkingVideoSubtitles", () => {
       .filter((line) => line.startsWith("Dialogue: "));
 
     expect(events[0]).toBe(
-      "Dialogue: 1,0:00:00.00,0:00:02.00,Hook,,0,0,0,,Fresh this week",
+      "Dialogue: 1,0:00:00.00,0:00:01.16,Hook,,0,0,0,,Fresh this week",
     );
     expect(events[1]).toMatch(
       /^Dialogue: 0,0:00:00\.00,0:00:00\.15,Caption,,0,0,0,,\{\\c&H0000E6FF&\}We\{\\c&H00FFFFFF&\} roast$/,
@@ -187,6 +187,41 @@ describe("talkingVideoSubtitles", () => {
 
   it("draws no hook line when there is none", () => {
     expect(talkingVideoSubtitles(plan, null)).not.toContain(",Hook,,");
+  });
+
+  it("keeps the first slideshow line free of a second headline", () => {
+    const slides = planShortVideo(WORDS, 3.5, {
+      format: "slideshow",
+      pictures: 2,
+      page: false,
+      endCard: false,
+    })!;
+    const ass = talkingVideoSubtitles(slides, "Also here");
+    expect(ass).toContain("We roast it here.");
+    expect(ass).not.toContain(",Hook,,");
+  });
+
+  it("boxes and insets only cues that overlap a rejected beat", () => {
+    const cues = (ass: string) =>
+      ass.split("\n").filter((line) => line.startsWith("Dialogue:"));
+    const first = cues(talkingVideoSubtitles(plan, "Fresh"));
+    const repaired = cues(
+      talkingVideoSubtitles(plan, "Fresh", null, VIDEO_LAYOUTS["9:16"], null, [
+        { start: 0, end: plan.captions[0]!.end },
+      ]),
+    );
+    expect(repaired[0]).toContain(",Hook,,184,244,330,,");
+    expect(repaired[1]).toContain(",CaptionBox,,184,244,0,,");
+    expect(repaired.slice(2)).toEqual(first.slice(2));
+  });
+
+  it("never splits a grapheme when wrapping a product name without spaces", () => {
+    const text = "e\u0301".repeat(27);
+    const ass = talkingVideoSubtitles(plan, text);
+    const line = ass.split("\n").find((row) => row.includes(",Hook,,"))!;
+    expect(line).toContain("\\N");
+    expect(line).not.toContain("\\N\u0301");
+    expect(line.replaceAll("\\N", "")).toContain(text);
   });
 
   it("strips characters that would start a subtitle command", () => {
@@ -305,8 +340,8 @@ describe("talkingVideoEditArgs", () => {
     // The presenter stands below the page's first screen, which shows
     // shrunk over a blurred copy: at full size its head hid NMKR's headline.
     expect(graph).toContain("[1:v]scale=540:960[p1]");
-    expect(graph).toContain("[pf1]scale=810:-2,crop=810:1440:0:");
-    expect(graph).toContain("[pb1][pt1]overlay=(W-w)/2:0[b1]");
+    expect(graph).toContain("[pf1]scale=600:-2,crop=600:1066:0:");
+    expect(graph).toContain("[pb1][pt1]overlay=210:240[b1]");
     expect(graph).toContain("[b1][c1]overlay=(W-w)/2:H-h:shortest=1");
     // The sound still comes from the clip.
     expect(graph).toContain("[1:a]aresample=44100");
@@ -461,6 +496,21 @@ describe("planShortVideo", () => {
     ]);
   });
 
+  it("shows ordered evidence before the site and avoids recycling a generated hook", () => {
+    const plan = planShortVideo(FIVE, 5, {
+      ...options,
+      format: "voiceover",
+      pictures: 3,
+    })!;
+    expect(plan.cuts.map((cut) => cut.picture ?? cut.shot)).toEqual([
+      0,
+      1,
+      2,
+      "page",
+      1,
+    ]);
+  });
+
   it("walks down the site in a tour, every other shot inset", () => {
     const plan = planShortVideo(FIVE, 5, { ...options, format: "site_tour" })!;
 
@@ -469,6 +519,13 @@ describe("planShortVideo", () => {
       0, 640, 1280, 1920, 2560,
     ]);
     expect(plan.cuts.map((cut) => cut.zoom)).toEqual([1, 0.84, 1, 0.84, 1]);
+  });
+
+  it("does not imply a three-point list when the script only contains two points", () => {
+    expect(
+      planShortVideo(FIVE.slice(0, 4), 4, { ...options, format: "top_three" })!
+        .lines,
+    ).toEqual([]);
   });
 
   it("numbers a list's three points and ends it on the site", () => {
@@ -618,8 +675,8 @@ describe("a short's ffmpeg arguments", () => {
     const graph = args[args.indexOf("-filter_complex") + 1]!;
 
     expect(args.join(" ")).toContain("-i voice.mp3");
-    expect(graph).toContain("crop=1080:1920:(iw-ow)/2:'min(ih-oh,0+70*t)'");
-    expect(graph).toContain("[pb1][pt1]overlay=(W-w)/2:(H-h)/2");
+    expect(graph).toContain("crop=780:750:0:'min(ih-oh,0+70*t)'");
+    expect(graph).toContain("[pb1][pt1]overlay=120+780/2-w/2:240+750/2-h/2");
     expect(graph).toContain("volume=0.3");
     expect(graph).toContain("[mix]loudnorm=I=-14");
   });
@@ -714,7 +771,7 @@ describe("other shapes", () => {
     );
     expect(args).toContain("color=c=0x101010:s=1080x1080:r=30");
     expect(graphOf(args)).toContain("scale=1188:1188,crop=1080:1080:");
-    expect(graphOf(args)).toContain("overlay=(W-w)/2:450-h/2");
+    expect(graphOf(args)).toContain("overlay=540-w/2:450-h/2");
 
     const subtitles = talkingVideoSubtitles(
       plan,
@@ -728,7 +785,7 @@ describe("other shapes", () => {
       .find((line) => line.startsWith("Style: Caption,"))!;
     // 80 high, 30 above the safe area's bottom, inside its sides.
     expect(caption.split(",")[2]).toBe("80");
-    expect(caption.endsWith(",2,100,100,120,1")).toBe(true);
+    expect(caption.endsWith(",2,128,128,120,1")).toBe(true);
   });
 });
 
@@ -760,7 +817,7 @@ describe("the social cut", () => {
     expect(plan.cuts[1]!.shot).toBe("page");
     expect(plan.cuts.every((cut) => cut.end - cut.start <= 2.61)).toBe(true);
     expect(plan.cuts.at(-1)!.end).toBeCloseTo(5.5);
-    expect(plan.hookSeconds).toBe(2);
+    expect(plan.hookSeconds).toBeCloseTo(words[3]!.start);
     const presenter = planTalkingVideoEdit(words, 5.5, { siteShots: true })!;
     expect(presenter.cuts[1]!.shot).toBe("page");
     expect(presenter.captions.map((c) => c.words[c.active])).toEqual(

@@ -96,6 +96,7 @@ vi.mock("@/lib/image-studio/talking-video-edit", async (importOriginal) => ({
     typeof import("@/lib/image-studio/talking-video-edit")
   >()),
   editTalkingVideo: editTalkingVideoMock,
+  reviewPresenterFallback: vi.fn(),
 }));
 vi.mock("@/lib/image-studio/talking-video-brand", async (importOriginal) => ({
   ...(await importOriginal<

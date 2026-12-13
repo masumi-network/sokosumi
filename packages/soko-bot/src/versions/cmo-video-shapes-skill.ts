@@ -37,7 +37,11 @@ export const CMO_VIDEO_SHAPES: SokoBotSkill = {
     "Reads before planning where a talking video or short goes out: which networks get it in 16:9 or 4:5 through alsoOn.",
   content: `# Video in every shape
 
-A talking video or a short is made once. Core can cut it again in another shape for free, from the same voice, presenter, music and pictures. You get those cuts by naming them in the entry's alsoOn, beside the networks it already goes to:
+A talking video or a short is made once. Core can cut it again in another shape for free, from the same voice, presenter, music and pictures.
+
+Plan the 9:16 original first. Match each spoken sentence or slideshow line to one thing the viewer can see. A presenter opens on camera. For a short, describe one opening scene in visual and choose real photo or product section IDs in visualFileIds in story order. A site_tour shows the homepage from the top down. Core adds text and captions. Keep the subject near the centre with space for the title above, captions below and controls on the right.
+
+Check that the same evidence will be readable in each extra shape. Name those cuts in the entry's alsoOn, beside the networks it already goes to:
 
 ${TARGET_LINES}
 

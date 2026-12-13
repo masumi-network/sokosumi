@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { createReadStream } from "node:fs";
 import {
   Prisma,
   type ProjectImageJob,
@@ -160,6 +161,7 @@ import {
   type TalkingVideoSettings,
   talkingVideoModel,
   talkingVideoModelForEndpoint,
+  VIDEO_REVIEW_FAILED,
 } from "@/lib/image-studio/talking-video";
 import {
   captureTalkingVideoSitePage,
@@ -168,11 +170,14 @@ import {
 import {
   editShortVideo,
   editTalkingVideo,
-  hookTakesBroll,
+  plannedBroll,
   readingTimings,
+  reviewPresenterFallback,
   type SpokenWord,
   talkingVideoCaptionAccent,
+  VideoReviewError,
 } from "@/lib/image-studio/talking-video-edit";
+import type { ReviewMaster } from "@/lib/image-studio/talking-video-review";
 import { timeSpokenWords } from "@/lib/image-studio/talking-video-words";
 import {
   findVideoModelForEndpoint,
@@ -440,7 +445,7 @@ export interface CreateImageJobInput {
   idempotencyKey: string;
 }
 
-function readSettingsRecord(value: Prisma.JsonValue): Record<string, unknown> {
+function readSettingsRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? { ...(value as Record<string, unknown>) }
     : {};
@@ -2522,17 +2527,19 @@ async function prepareTalkingVideo(
   step("voice_unavailable");
   const { voiceBlobPathname, audioUrl, spokenSeconds, words, hookLine } =
     await speakScript(job, settings);
+  const broll = settings.broll ? plannedBroll(words, spokenSeconds) : null;
   // The paid extras last, once nothing before them can fail.
   const [pages, brollRequestId, musicRequestId] = await Promise.all([
     sitePage,
-    settings.broll && hookTakesBroll(words, spokenSeconds)
-      ? writeTalkingVideoBrollPrompt(job.prompt).then((prompt) =>
-          prompt
-            ? startTalkingVideoExtra(
-                TALKING_VIDEO_BROLL_ENDPOINT,
-                buildTalkingVideoBrollInput({ prompt }),
-              )
-            : null,
+    broll
+      ? writeTalkingVideoBrollPrompt({ script: job.prompt, ...broll }).then(
+          (prompt) =>
+            prompt
+              ? startTalkingVideoExtra(
+                  TALKING_VIDEO_BROLL_ENDPOINT,
+                  buildTalkingVideoBrollInput({ prompt }),
+                )
+              : null,
         )
       : null,
     settings.music
@@ -2736,15 +2743,9 @@ async function prepareShortVideo(
     hookLine = spoken.hookLine;
     voiceBlobPathname = spoken.voiceBlobPathname;
     // Words the voice service could not time are spread over the voice.
-    const read = readingTimings(job.prompt);
-    const scale = seconds / (read.at(-1)?.end || 1);
     words = spoken.words.length
       ? spoken.words
-      : read.map((word) => ({
-          text: word.text,
-          start: word.start * scale,
-          end: word.end * scale,
-        }));
+      : readingTimings(job.prompt, seconds);
   }
   const pages = await sitePage;
   if (picturePathnames.length === 0 && !pages.siteShots)
@@ -3312,13 +3313,14 @@ function finishWithoutAsset(
   where: Prisma.ProjectImageJobWhereInput,
   status: "FAILED" | "CANCELED" | "ORPHANED",
   reason: ImageJobFailureReason,
+  error = imageJobFailureMessage(reason),
 ) {
   return withRenderFallback(job, (tx) =>
     tx.projectImageJob.updateMany({
       where,
       data: {
         status,
-        error: imageJobFailureMessage(reason),
+        error,
         failureReason: reason,
         settledAt: new Date(),
       },
@@ -4228,12 +4230,14 @@ async function readTalkingVideoSite(
  */
 async function makeShortVideo(
   job: {
+    prompt: string;
     id: string;
     projectId: string;
     voiceBlobPathname: string | null;
   },
   settings: TalkingVideoSettings,
   music: Uint8Array,
+  withReview: ReviewMaster,
 ): Promise<{ bytes: Uint8Array; durationSeconds: number } | null> {
   const pagePathname = shapePagePathname(settings);
   const [voice, pictures, page, endCard, brand] = await Promise.all([
@@ -4258,6 +4262,8 @@ async function makeShortVideo(
   const colour = colors.find((value) => /^#[0-9a-f]{6}$/i.test(value));
   const accentColour = talkingVideoCaptionAccent(colors);
   const edited = await editShortVideo({
+    script: job.prompt,
+    withReview,
     ...(settings.format === "launch" && settings.launchDate
       ? {
           launch: {
@@ -4330,7 +4336,7 @@ interface RefusedMedia extends StudioMediaInfo {
 // A refusal can arrive on another instance while the lease holder records
 // paid work. Compare the whole snapshot and retry only the owned keys.
 async function patchSettlementSettings(
-  settings: Prisma.JsonValue,
+  settings: Prisma.JsonValue | Record<string, unknown>,
   where: Prisma.ProjectImageJobWhereInput & { id: string },
   patch: Record<string, unknown>,
   data: Prisma.ProjectImageJobUpdateManyMutationInput = {},
@@ -4626,6 +4632,9 @@ async function storeLiveMedia(
   // written it to storage. The lease moves that deduplication in front of the
   // network, so the work happens once rather than being undone afterwards.
   const talkingVideo = candidate.kind === ProjectImageJobKind.TALKING_VIDEO;
+  const animation =
+    candidate.kind === ProjectImageJobKind.IMAGE_TO_VIDEO &&
+    candidate.idempotencyKey?.startsWith(`${CMO_MONTH_JOB_KEY_PREFIX}:`);
   const lease = await claimForSettlement(
     candidate.id,
     talkingVideo ? requests?.requestId : undefined,
@@ -4634,11 +4643,12 @@ async function storeLiveMedia(
     warnSettlementDeferred(candidate.id, "lease_busy", requests?.fromReconcile);
     return false;
   }
-  const job = talkingVideo
-    ? await prisma.projectImageJob.findUnique({
-        where: { id: candidate.id, settleLeaseOwner: lease },
-      })
-    : candidate;
+  const job =
+    talkingVideo || animation
+      ? await prisma.projectImageJob.findUnique({
+          where: { id: candidate.id, settleLeaseOwner: lease },
+        })
+      : candidate;
   if (!job) {
     warnSettlementDeferred(candidate.id, "lease_busy", requests?.fromReconcile);
     return false;
@@ -4770,7 +4780,7 @@ async function storeLiveMedia(
       ? readTalkingVideoSettings(job.settings)
       : null;
   // A short's one paid request is its music: Core makes the video around it.
-  const endCommercial = async () => {
+  const endVideo = async (message?: string) => {
     const where = {
       id: job.id,
       status: { in: [...LIVE_STATUSES] },
@@ -4784,7 +4794,9 @@ async function storeLiveMedia(
         { ...where, cancelRequestedAt: null },
         ProjectImageJobStatus.FAILED,
         "unknown",
+        message,
       ));
+    if (failed && failed.count) nudgeCmoMonth(job.id);
     // Cancellation can also win while a take is being reviewed.
     if (!failed || !failed.count) {
       await finishWithoutAsset(
@@ -4799,9 +4811,9 @@ async function storeLiveMedia(
   };
   let film: Film | null = null;
   if (talking && "commercialBrief" in readSettingsRecord(job.settings)) {
-    if (job.cancelRequestedAt) return endCommercial();
+    if (job.cancelRequestedAt) return endVideo();
     const parsed = filmSchema.safeParse(readSettingsRecord(job.settings).film);
-    if (!parsed.success) return endCommercial();
+    if (!parsed.success) return endVideo();
     film = parsed.data;
   }
   const short = talking?.format || film ? talking : null;
@@ -4916,6 +4928,78 @@ async function storeLiveMedia(
     }
   }
 
+  // A crashed worker or a failed upload can put the same paid review back on the cron.
+  const reviewSettings = readSettingsRecord(job.settings);
+  let reviews =
+    typeof reviewSettings.videoReviews === "number"
+      ? reviewSettings.videoReviews
+      : 0;
+  const saveReviews = async (reviewedMasters: Record<string, unknown>) => {
+    const patch = { videoReviews: reviews, reviewedMasters };
+    const saved = await patchSettlementSettings(
+      reviewSettings,
+      {
+        id: job.id,
+        settleLeaseOwner: lease,
+        status: { in: [...LIVE_STATUSES] },
+        cancelRequestedAt: null,
+      },
+      patch,
+      { settleLeaseAt: new Date() },
+    );
+    if (!saved.count) throw new VideoReviewError("Lost video review lease");
+    Object.assign(reviewSettings, patch);
+  };
+  const withReview: ReviewMaster = async (master, judge) => {
+    const hash = crypto.createHash("sha256");
+    if (typeof master === "string") {
+      for await (const chunk of createReadStream(master)) hash.update(chunk);
+    } else hash.update(master);
+    const key = hash.digest("hex");
+    const results = readSettingsRecord(reviewSettings.reviewedMasters);
+    if (Object.hasOwn(results, key)) return results[key];
+    if (reviews >= 2) throw new VideoReviewError("Video review budget spent");
+    reviews++;
+    await saveReviews(results);
+    const result = await judge();
+    await saveReviews({ ...results, [key]: result });
+    return result;
+  };
+  const rejectVideo = (error: unknown) => {
+    recordCoreWarning(
+      {
+        operation: "image_job_settle",
+        imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
+      },
+      {
+        message: "Withheld a video after visual review",
+        why: "The rendered frames did not pass the review or the review could not finish",
+        fix: "Check the video review and source media before making another edit.",
+      },
+    );
+    return endVideo(VIDEO_REVIEW_FAILED);
+  };
+  if (animation && "bytes" in downloaded && !isEvalStubSource(sourceUrl)) {
+    const { inspectTake } = await import("@/lib/image-studio/video-review");
+    const { reviewCommercialTake } = await import(
+      "@/lib/image-studio/commercial-direction"
+    );
+    try {
+      const take = await inspectTake(downloaded.bytes, "9:16");
+      if ("defect" in take) throw new VideoReviewError(take.defect);
+      const accepted = await withReview(downloaded.bytes, async () => {
+        const review = await reviewCommercialTake(
+          { prompt: job.prompt },
+          take.sheet,
+        );
+        return !review.defect;
+      });
+      if (accepted !== true)
+        throw new VideoReviewError("Animation failed visual review");
+    } catch (error) {
+      return rejectVideo(error);
+    }
+  }
   let editedSeconds: number | null = null;
   let chargedCents = job.chargedCents;
   if (short && "bytes" in downloaded) {
@@ -4926,13 +5010,14 @@ async function storeLiveMedia(
       }
       const made = film
         ? await finishCommercial(job, short, film, downloaded.bytes)
-        : await makeShortVideo(job, short, downloaded.bytes);
+        : await makeShortVideo(job, short, downloaded.bytes, withReview);
       if (film) chargedCents = convertCreditsToCents(filmCredits(film));
       if (!made)
         throw new Error("The short had no words to time its shots by.");
       downloaded = { bytes: made.bytes, contentType: "video/mp4" };
       editedSeconds = Math.ceil(made.durationSeconds);
     } catch (error) {
+      if (error instanceof VideoReviewError) return rejectVideo(error);
       // Its music alone is no short. Nothing is delivered, so nothing is charged.
       recordCoreWarning(
         {
@@ -4947,7 +5032,7 @@ async function storeLiveMedia(
           fix: "The job is marked failed and nothing is charged. If this repeats, check that Core can read the studio's store and run its ffmpeg build.",
         },
       );
-      if (film) return endCommercial();
+      if (film) return endVideo();
       await releaseSettlementLease(job.id, lease);
       await failImageJob(scope, job.id, "unknown");
       return false;
@@ -4971,6 +5056,7 @@ async function storeLiveMedia(
       { id: job.id, settleLeaseOwner: lease },
       { editStartedAt: clock.editStartedAt },
     );
+    reviewSettings.editStartedAt = clock.editStartedAt;
     // The lease expired and another settler took it: that one settles.
     if (checkpoint.count === 0) {
       warnSettlementDeferred(job.id, "lease_busy", requests?.fromReconcile);
@@ -5010,25 +5096,9 @@ async function storeLiveMedia(
           ? brand.look.colors
           : (brand.designColors ?? []),
       );
-      // A shape cut from another job's parts is never charged for them.
-      if (
-        !talking.sourceJobId &&
-        ((talking.broll && !broll) || (talking.music && !music))
-      ) {
-        // An extra that did not come is taken off the charge at delivery.
-        chargedCents = convertCreditsToCents(
-          creditsPerTalkingVideo(
-            talkingVideoModelForEndpoint(job.model),
-            job.prompt,
-            {
-              siteShots: talking.siteShots,
-              broll: broll !== null,
-              music: music !== null,
-            },
-          ),
-        );
-      }
       const edited = await editTalkingVideo({
+        script: job.prompt,
+        withReview,
         shape: talking.shape,
         clip: downloaded.bytes,
         words: talking.words,
@@ -5040,6 +5110,25 @@ async function storeLiveMedia(
         ...(music ? { music } : {}),
         ...(accentColour ? { accentColour } : {}),
       });
+      // A shape cut from another job's parts is never charged for them.
+      if (
+        !talking.sourceJobId &&
+        ((talking.broll && (!broll || !edited?.usedBroll)) ||
+          (talking.music && !music))
+      ) {
+        // An extra that did not come is taken off the charge at delivery.
+        chargedCents = convertCreditsToCents(
+          creditsPerTalkingVideo(
+            talkingVideoModelForEndpoint(job.model),
+            job.prompt,
+            {
+              siteShots: talking.siteShots,
+              broll: Boolean(broll && edited?.usedBroll),
+              music: music !== null,
+            },
+          ),
+        );
+      }
       if (edited) {
         downloaded = { bytes: edited.bytes, contentType: "video/mp4" };
         editedSeconds = Math.ceil(edited.durationSeconds);
@@ -5047,6 +5136,8 @@ async function storeLiveMedia(
         throw new Error("The video had no words to time its cuts by.");
       }
     } catch (error) {
+      if (error instanceof VideoReviewError || reviews > 0)
+        return rejectVideo(error);
       // A video in any shape but vertical is only ever its edit: the
       // presenter's vertical clip would be the wrong shape. Nothing is
       // delivered, so nothing is charged.
@@ -5112,6 +5203,20 @@ async function storeLiveMedia(
           fix: "The video was kept as its presenter model made it and charged for the presenter and voice only. If this repeats, check that Core can fetch and run its ffmpeg build.",
         },
       );
+    }
+  }
+
+  if (talking && !short && editedSeconds === null && "bytes" in downloaded) {
+    try {
+      await reviewPresenterFallback(
+        downloaded.bytes,
+        talking,
+        job.prompt,
+        withReview,
+        !edits && !!job.pendingMediaUrl && job.pendingMediaUrl !== sourceUrl,
+      );
+    } catch (error) {
+      return rejectVideo(error);
     }
   }
 

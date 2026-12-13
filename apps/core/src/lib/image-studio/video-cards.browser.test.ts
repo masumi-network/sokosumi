@@ -77,6 +77,11 @@ describe.runIf(Boolean(CHROME))("video cards drawn by Chromium", () => {
       kind: "title",
       text: "Supercalifragilisticexpialidociousroastingmethodologyexplained",
     },
+    {
+      kind: "label",
+      label: "TRANSPARENCYREPORTANDROASTINGMETHODOLOGY",
+      text: "Wie unterscheiden sich die Röstungen?",
+    },
   ];
 
   for (const shape of ["9:16", "4:5", "1:1", "16:9"] as const) {

@@ -7,6 +7,7 @@
 - Daily comment round: up to 20 replies, each checked by Jev; leads, complaints and price questions left for the owner.
 - Weekly reach and saves per post; shifts the mix toward what works.
 - Follower and engagement numbers next to the competitors' (Competitors tab).
+- Uses the [same reviewed video as TikTok](tiktok.md). A failed review blocks the shared video on every network.
 
 **The owner should see:** posts and Reels on the Calendar, playable in CMO; a daily note of replies and the comments left for them.
 
