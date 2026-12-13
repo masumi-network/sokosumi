@@ -32,6 +32,7 @@ import {
 } from "@/services/cmo-brand-media.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import { startCmoResearch } from "@/services/cmo-hiring.service";
+import { storedCardName } from "@/services/cmo-media-maker.service";
 import { parseCmoMonthReview } from "@/services/cmo-month-review.service";
 import {
   cmoPromiseGaps,
@@ -1004,7 +1005,7 @@ export async function monthPictureChecks(
       !plan ||
       plan.mediaRegenNote ||
       plan.mediaRegenVersion ||
-      plan.visualFileIds?.length
+      (plan.visualFileIds?.length && plan.imageTreatment !== "card")
     )
       continue;
     if (plan.imageTreatment === "photo" && plan.headline?.trim())
@@ -1080,13 +1081,26 @@ export async function monthPictureChecks(
   const showsPage = posts.filter((post) => {
     const planning = parseSocialPostPlanning(post.planning);
     return Boolean(
-      planning?.styleReferenceId &&
+      (planning?.styleReferenceId || planning?.imageTreatment === "card") &&
         planning.visualFileIds?.some((fileId) => screenshotFileIds.has(fileId)),
     );
   });
-  const placed = showsPage.filter(
-    (post) => Array.isArray(post.media) && post.media.length > 0,
-  );
+  const placed = showsPage.filter((post) => {
+    if (
+      !cards.has(post.id) ||
+      !Array.isArray(post.media) ||
+      post.media.length !== 1
+    )
+      return false;
+    const [file] = post.media;
+    return (
+      file &&
+      typeof file === "object" &&
+      "pathname" in file &&
+      typeof file.pathname === "string" &&
+      storedCardName(file.pathname)
+    );
+  });
   const allowedRefs = new Set<string>([
     ...(logoFileId ? [logoFileId] : []),
     ...(darkFileId ? [darkFileId] : []),
@@ -1106,9 +1120,9 @@ export async function monthPictureChecks(
   return [
     ...checks,
     {
-      label: "The homepage's screenshot sits inside a styled picture",
+      label: "The homepage's screenshot sits inside a rendered card",
       pass: placed.length > 0 && sentPage.length === 0,
-      actual: `${placed.length} styled piece${placed.length === 1 ? "" : "s"} with the page placed, ${sentPage.length} job${sentPage.length === 1 ? "" : "s"} sent it to the model`,
+      actual: `${placed.length} card${placed.length === 1 ? "" : "s"} with the page placed, ${sentPage.length} job${sentPage.length === 1 ? "" : "s"} sent it to the model`,
     },
     {
       // Every piece given the screenshot would show it in each picture.

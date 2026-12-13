@@ -133,6 +133,8 @@ describe("strategy eval cases", () => {
     const pagePlanning = {
       id: "p2",
       title: "Homepage showcase",
+      headline: "See the editions",
+      imageTreatment: "card",
       format: "image",
       styleReferenceId: ref,
       visualFileIds: ["home-page"],
@@ -181,10 +183,21 @@ describe("strategy eval cases", () => {
         .fn()
         .mockResolvedValueOnce([
           { planning: photoPlanning, media: [{ pathname: "bag.png" }] },
+          {
+            id: "p2",
+            planning: pagePlanning,
+            media: [{ pathname: "unrelated.png" }],
+          },
         ])
         .mockResolvedValueOnce([
           { planning: photoPlanning, media: [{ pathname: "bag.png" }] },
-          { planning: pagePlanning, media: [{ pathname: "home.png" }] },
+          {
+            id: "p2",
+            planning: pagePlanning,
+            media: [
+              { pathname: "cmo-card-0123456789abcdef0123-0-0123456789.jpg" },
+            ],
+          },
           {
             id: "portrait",
             planning: {
@@ -236,7 +249,7 @@ describe("strategy eval cases", () => {
         ),
       ).toMatchObject({
         pass: true,
-        actual: "1 editorial posts, 1 card posts, 0 missing attachments",
+        actual: "1 editorial posts, 2 card posts, 0 missing attachments",
       });
       expect(
         withScreenshot.find((check) =>

@@ -65,6 +65,115 @@ describe("checkStyledPicture", () => {
     generateText.mockResolvedValue({ output: clean });
   });
 
+  it("checks the finished photo at feed width without reserving a second logo corner", async () => {
+    const picture = await sharp({
+      create: { width: 1080, height: 1350, channels: 3, background: "#111" },
+    })
+      .png()
+      .toBuffer();
+    const input = {
+      picture,
+      reference: null,
+      headline: "Review before you pay",
+      colours: ["#111111"],
+      lines: ["Books"],
+      feedPost: "Check the title and edition before buying a book.",
+    };
+    const pass = { ...clean, logo: "absent", supportsPost: true };
+    generateText.mockResolvedValueOnce({ output: pass });
+    expect(await checkStyledPicture(input)).toMatchObject({
+      passes: true,
+      costUsd: 0.01,
+    });
+    const call = generateText.mock.calls[0]![0];
+    const parts = call.messages[0].content;
+    expect(parts).toHaveLength(3);
+    expect(JSON.parse(parts[0].text)).toMatchObject({
+      feedPost: input.feedPost,
+    });
+    expect(await sharp(parts[1].data).metadata()).toMatchObject({
+      height: 1024,
+    });
+    expect(await sharp(parts[2].data).metadata()).toMatchObject({
+      width: 320,
+      height: 400,
+    });
+    expect(call.system).toContain("natural colours");
+    expect(call.output.schema.safeParse(clean).success).toBe(false);
+    for (const failure of [
+      { legible: false },
+      { supportsPost: false },
+      { logo: "wrong" },
+    ]) {
+      generateText.mockResolvedValueOnce({ output: { ...pass, ...failure } });
+      expect((await checkStyledPicture(input)).passes).toBe(false);
+    }
+  });
+
+  it("omits an unreadable logo only when the photo renderer can use the brand name", async () => {
+    const picture = await sharp({
+      create: { width: 80, height: 80, channels: 3, background: "#111" },
+    })
+      .png()
+      .toBuffer();
+    const input = {
+      picture,
+      headline: "Review before you pay",
+      colours: ["#111111"],
+      lines: ["Books"],
+      feedPost: "Verify the edition.",
+      logo: Buffer.from("<html>Logo unavailable</html>"),
+    };
+    generateText.mockResolvedValueOnce({
+      output: { ...clean, logo: "absent", supportsPost: true },
+    });
+    expect(
+      (await checkStyledPicture({ ...input, reference: null })).passes,
+    ).toBe(true);
+    const call = generateText.mock.calls[0]![0];
+    expect(call.messages[0].content).toHaveLength(3);
+    expect(call.system).not.toContain("The third image is the brand's logo");
+    await expect(
+      checkStyledPicture({ ...input, reference: picture }),
+    ).rejects.toThrow();
+    expect(generateText).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the reference order and checks the argument only on feed jobs", async () => {
+    const picture = await sharp({
+      create: { width: 800, height: 400, channels: 3, background: "#fff" },
+    })
+      .png()
+      .toBuffer();
+    const input = {
+      picture,
+      reference: picture,
+      headline: "Review before you pay",
+      colours: ["#111111"],
+      logo: picture,
+      brandPictures: [picture],
+    };
+    generateText.mockResolvedValueOnce({
+      output: { ...clean, supportsPost: false },
+    });
+    expect(
+      (await checkStyledPicture({ ...input, feedPost: "Verify the edition." }))
+        .passes,
+    ).toBe(false);
+    const feed = generateText.mock.calls[0]![0];
+    expect(feed.messages[0].content).toHaveLength(6);
+    expect(
+      await sharp(feed.messages[0].content.at(-1).data).metadata(),
+    ).toMatchObject({ width: 320 });
+    expect(feed.system).toContain("supportsPost");
+    expect(feed.system).toContain("screenFaithful");
+    expect((await checkStyledPicture(input)).passes).toBe(true);
+    const chat = generateText.mock.calls[1]![0];
+    expect(chat.messages[0].content).toHaveLength(5);
+    expect(chat.system).not.toContain("supportsPost");
+    expect(chat.output.schema.safeParse(clean).success).toBe(true);
+  });
+
   // NMKR's scenes ask for tokens, and 8 of 46 refusals (2026-11-19) were
   // tokens read as stray coins; a real coin's mark is still turned down.
   it("reads the scene, so a token it asks for is not a stray coin", async () => {

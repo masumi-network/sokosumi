@@ -1058,6 +1058,50 @@ describe("writeCmoMonthPieces", () => {
     });
   });
 
+  it.each([
+    ["file-home", "card", ["file-home"]],
+    ["file-section", "card", ["file-section"]],
+    ["unknown", "template", []],
+  ] as const)(
+    "keeps only a usable capture for a single product card (%s)",
+    async (fileId, imageTreatment, expected) => {
+      m.styles.on = false;
+      const post = piece("product-row", {
+        format: "image",
+        claim: "See the delivery date",
+      });
+      m.readCmoProduction.mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [post] },
+        pending: [post],
+        failedMedia: new Set(),
+      });
+      m.generateText.mockResolvedValue({
+        output: {
+          pieces: [
+            written(post.id, {
+              purpose: "product",
+              visual: "A delivery estimate at checkout",
+              visualFileIds: [fileId],
+              headline: "Check the date",
+            }),
+          ],
+        },
+        usage: { inputTokens: 1000, outputTokens: 200 },
+      });
+      const tools = runtime();
+      await writeCmoMonthPieces(writerRuntime(tools), input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v11" },
+      } as never);
+      const save = tools.executeTool.mock.calls
+        .map(([call]) => call)
+        .find((call) => call.capability === "save_strategy");
+      expect(save?.input.strategy.calendar[0]).toMatchObject({
+        imageTreatment,
+        visualFileIds: expected,
+      });
+    },
+  );
+
   it("leaves pictures to the brand's own pictures where no library is set up", async () => {
     m.styles.on = false;
     m.readCmoProduction
