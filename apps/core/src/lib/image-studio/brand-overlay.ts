@@ -3,7 +3,7 @@ import type {
   StudioLogoPosition,
 } from "@/schemas/project-image-studio.schema";
 
-const MAX_IMAGE_PIXELS = 20_000_000;
+export const MAX_IMAGE_PIXELS = 20_000_000;
 const MAX_LOGO_PIXELS = 4_000_000;
 const LIGHT_LOGO_LUMA = 180;
 

@@ -87,6 +87,7 @@ describe("fal completion callback", () => {
       JOB_ID,
       "provider_error",
       "Unexpected status code: 422",
+      REQUEST_ID,
     );
     expect(settleWithMediaMock).not.toHaveBeenCalled();
   });
@@ -113,6 +114,7 @@ describe("fal completion callback", () => {
       JOB_ID,
       "provider_error",
       undefined,
+      REQUEST_ID,
     );
   });
 
@@ -213,6 +215,7 @@ describe("fal completion callback", () => {
       JOB_ID,
       "provider_error",
       "boom",
+      REQUEST_ID,
     );
   });
 });
