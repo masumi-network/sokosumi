@@ -98,6 +98,28 @@ describe("Studio image QA settlement", () => {
     );
     expect(await l.advance()).toEqual(second);
   });
+  it("uses confirmed line count and size when the original had no readable geometry", async () => {
+    const l = lane();
+    l.deps.score
+      .mockResolvedValueOnce({
+        ...grade(4),
+        findings: [
+          { id: "headline_lines", pass: null },
+          { id: "headline_height", pass: null },
+          { id: "headline_clearance", pass: null },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ...grade(4),
+        findings: [
+          { id: "headline_lines", pass: true },
+          { id: "headline_height", pass: true },
+          { id: "headline_clearance", pass: false },
+        ],
+      });
+    await l.advance();
+    expect(await l.advance()).toEqual(second);
+  });
   it("requests a repair for weak brand fidelity even at a strong overall score", async () => {
     const l = lane();
     const score = grade(4.5);

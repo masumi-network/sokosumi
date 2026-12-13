@@ -65,7 +65,7 @@ export default defineTool({
     intent: studioImageIntentSchema
       .optional()
       .describe(
-        "Carry exact requested headline lines, physical line lock, subject count and normalized clearance rectangle from the brief. Coordinates measure from top left. Omit unspecified requirements.",
+        "Carry exact requested headline lines, physical line lock, subject count and normalized clearance rectangle from the brief. Coordinates measure from top left. Supply safeArea only for an explicit placement clearance in the user request. Keep your own compositional suggestions in the prompt. Omit unspecified requirements.",
       ),
     placementId: studioPlacementSchema
       .nullable()

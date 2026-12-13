@@ -116,6 +116,7 @@ export async function inspect(r: Evidence, dir: string) {
   const calls = r.provider as {
     model: string;
     payload: {
+      prompt?: string;
       references?: { name: string; sha256?: string }[];
       image_size?: { width?: number; height?: number };
     };
@@ -149,6 +150,30 @@ export async function inspect(r: Evidence, dir: string) {
       JSON.stringify(selected?.references),
     );
   const submissions = calls.filter((x) => x.model === selected?.endpoint);
+  if (e.noText && r.case.brand?.approvedLines?.length) {
+    const brand = r.case.brand;
+    const conflicts = (brand.designMd ?? "").match(/#[0-9a-f]{6}\b/gi) ?? [];
+    const excluded = [
+      ...(brand.approvedLines ?? []),
+      ...conflicts.filter(
+        (color) =>
+          !brand.colors.some(
+            (saved) => saved.toLowerCase() === color.toLowerCase(),
+          ),
+      ),
+    ];
+    const leaked = excluded.filter((text) =>
+      submissions.some((call) =>
+        call.payload.prompt?.toLowerCase().includes(text.toLowerCase()),
+      ),
+    );
+    add(
+      "Unlettered brand prompt isolation",
+      submissions.length > 0 && !leaked.length,
+      leaked.join(", ") ||
+        "No approved copy or conflicting design colors in submitted image prompts",
+    );
+  }
   if (refIds.length && !e.cutout) {
     const matched = submissions.some(
       (x) =>
@@ -292,7 +317,12 @@ export async function inspect(r: Evidence, dir: string) {
             y1 = Math.max(y1, y);
           }
         const left = Math.floor((frame.info.width - (x1 - x0 + 1)) / 2);
-        const top = Math.floor(frame.info.height * 0.86) - (y1 - y0 + 1);
+        const visibleHeight = y1 - y0 + 1;
+        const baseline =
+          selected?.settings.groundedProduct === true
+            ? Math.min(0.86, 0.55 + visibleHeight / (2 * frame.info.height))
+            : 0.86;
+        const top = Math.floor(frame.info.height * baseline) - visibleHeight;
         let opaque = 0,
           matched = 0;
         for (let y = y0; y <= y1; y++)
@@ -384,7 +414,23 @@ export async function inspect(r: Evidence, dir: string) {
         },
         true,
       ).catch(() => undefined);
-      const lines = review?.lines;
+      let lines = review?.lines;
+      if (a.overlayAudit) {
+        const audit = a.overlayAudit;
+        add(
+          label + " complete logo layer",
+          audit.logoPixels > 0 && audit.retainedLogoPixels === audit.logoPixels,
+          audit.retainedLogoPixels + "/" + audit.logoPixels,
+        );
+        add(
+          label + " localized headline",
+          audit.headlinePixels > 0 && audit.headlineInsideBand,
+          audit.headlinePixels + " changed pixels",
+        );
+        add(label + " complete frame OCR", null, JSON.stringify(lines));
+        // Compare copy after removing only unchanged logo pixels. A legitimate mark may itself contain letters.
+        lines = await ocr(local(dir, audit.copyAuditFile));
+      }
       if (review) {
         for (const finding of review.findings)
           add(

@@ -15,6 +15,7 @@ import {
   buildProjectDesignMdPathname,
   convertCentsToCredits,
   convertCreditsToCents,
+  studioHeadlineRect,
 } from "@sokosumi/utils";
 import { NoObjectGeneratedError } from "ai";
 import { Client as StudioClient } from "eve/client";
@@ -333,6 +334,48 @@ export async function verifyFinishedExports(
         timeout: 60000,
       },
     );
+    const raw = (bytes: Buffer) =>
+      sharp(bytes)
+        .removeAlpha()
+        .toColourspace("srgb")
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+    const clean = await raw(crop);
+    const marked = await raw(branded);
+    const final = await raw(await readFile(join(dir, file)));
+    const { width, height, channels } = final.info;
+    const rect = studioHeadlineRect(width, height, band);
+    const withoutMark = Buffer.from(final.data);
+    let logoPixels = 0,
+      retainedLogoPixels = 0,
+      headlinePixels = 0,
+      headlineInsideBand = true;
+    const changed = (a: Buffer, b: Buffer, at: number) =>
+      a[at] !== b[at] || a[at + 1] !== b[at + 1] || a[at + 2] !== b[at + 2];
+    for (let at = 0; at < final.data.length; at += channels) {
+      if (changed(marked.data, final.data, at)) {
+        const x = (at / channels) % width,
+          y = Math.floor(at / channels / width);
+        headlinePixels++;
+        if (
+          x < rect.x ||
+          x >= rect.x + rect.width ||
+          y < rect.y ||
+          y >= rect.y + rect.height
+        )
+          headlineInsideBand = false;
+      }
+      if (!changed(clean.data, marked.data, at)) continue;
+      logoPixels++;
+      if (!changed(marked.data, final.data, at)) {
+        retainedLogoPixels++;
+        clean.data.copy(withoutMark, at, at, at + channels);
+      }
+    }
+    const copyAuditFile = "copy-audit-" + placement.replace(":", "x") + ".png";
+    await sharp(withoutMark, { raw: { width, height, channels } })
+      .png()
+      .toFile(join(dir, copyAuditFile));
     const result = await judgeAdImage({
       image: await judgePreview(join(dir, file)),
       referenceImage,
@@ -350,6 +393,15 @@ export async function verifyFinishedExports(
       role: "export",
       file,
       placement,
+      width,
+      height,
+      overlayAudit: {
+        logoPixels,
+        retainedLogoPixels,
+        headlinePixels,
+        headlineInsideBand,
+        copyAuditFile,
+      },
       verdict: result.judge,
     });
   }

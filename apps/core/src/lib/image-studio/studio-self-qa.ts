@@ -145,6 +145,10 @@ export function studioSceneDirection(
         intent.requiredLines.map((line) => JSON.stringify(line)).join(" / "),
     );
   if (intent.lineLock) description.push(repairs.headline_lines);
+  if (intent.lineLock === "multiple" && (intent.requiredLines?.length ?? 0) > 1)
+    description.push(
+      "Give the longest requested line enough horizontal span to stay intact. Place the whole text block above or below the subject when a side column would wrap the words.",
+    );
   return description.join(" ");
 }
 
@@ -270,15 +274,19 @@ export async function selectStudioImage(
   if (!score) return finish("second judge unavailable");
   state.second = score;
   const firstScore = state.first;
-  const defects = (candidate?: StudioQaScore) =>
-    candidate?.findings?.filter((f) => f.pass === false) ?? [];
-  const originalDefects = defects(firstScore);
-  const knownRemakeDefects = defects(score);
   // An unreadable crop cannot prove a mandatory defect was repaired.
-  const unresolved = originalDefects.filter(
-    (f) => score.findings?.find((check) => check.id === f.id)?.pass == null,
+  const comparable = new Set(
+    [...(firstScore?.findings ?? []), ...(score.findings ?? [])]
+      .filter((finding) => finding.pass !== null)
+      .map((finding) => finding.id),
   );
-  const remakeDefects = knownRemakeDefects.length + unresolved.length;
+  const missingOrFailed = (candidate?: StudioQaScore) =>
+    [...comparable].filter(
+      (id) =>
+        candidate?.findings?.find((check) => check.id === id)?.pass !== true,
+    ).length;
+  const originalDefects = missingOrFailed(firstScore);
+  const remakeDefects = missingOrFailed(score);
   const passes = (candidate: StudioQaScore) =>
     candidate.verdict.overall >= 4.5 &&
     Object.values(candidate.verdict.criteria).every(
@@ -290,8 +298,8 @@ export async function selectStudioImage(
       ? passes(score)
       : score.verdict.overall > firstScore.verdict.overall);
   return firstScore &&
-    (remakeDefects < originalDefects.length ||
-      (remakeDefects === originalDefects.length && preferScore))
+    (remakeDefects < originalDefects ||
+      (remakeDefects === originalDefects && preferScore))
     ? finish("remake won", second)
     : finish("original retained");
 }

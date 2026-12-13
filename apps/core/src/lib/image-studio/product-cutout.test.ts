@@ -88,6 +88,24 @@ describe("product cutout", () => {
     expect(await isFlatStudioCutout(ramp)).toBe(false);
   });
 
+  it("keeps a small grounded packshot centered without enlarging its native pixels", async () => {
+    const { bytes } = await composeStudioProductCutout(
+      await rect(400, 400, "#fff"),
+      await packshot(4),
+      "png",
+      { grounded: true },
+    );
+    const crop = await sharp(bytes)
+      .extract({ left: 168, top: 180, width: 64, height: 80 })
+      .raw()
+      .toBuffer();
+    expect(crop).toEqual(
+      await sharp(await rect(64, 80, "#b01d22"))
+        .raw()
+        .toBuffer(),
+    );
+  });
+
   it("adds a soft contact shadow only beneath a grounded placement", async () => {
     const bg = await rect(100, 100, "#fff");
     const cutout = await packshot(30);

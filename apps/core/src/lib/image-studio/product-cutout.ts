@@ -143,11 +143,15 @@ export async function composeStudioProductCutout(
       Math.floor(width * fraction(placement.centerX, 0.5) - w / 2),
     ),
   );
+  // Keep a small, unscaled packshot near the optical center of its setting.
+  const baseline = placement.grounded
+    ? Math.min(0.86, 0.55 + h / (2 * height))
+    : 0.86;
   const top = Math.max(
     0,
     Math.min(
       height - h,
-      Math.floor(height * fraction(placement.baseline, 0.86)) - h,
+      Math.floor(height * fraction(placement.baseline, baseline)) - h,
     ),
   );
   const layers: import("sharp").OverlayOptions[] = [];

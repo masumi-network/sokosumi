@@ -3222,7 +3222,7 @@ async function sendClaimedJob(
                       false
                         ? " Leave space in the lower center for a floating product."
                         : " Leave a surface in the lower center for a product cutout.") +
-                      " Keep the central area clear. Leave products, people, promotional text, and logos out of the artwork. Use the brief for the setting, palette, and lighting only.\n\n" +
+                      " Make an empty advertising backdrop. For a tabletop, keep its top face continuous through the bottom of the frame with its front edge outside the crop. Keep the central area clear. Leave products, people, promotional text, and logos out of the artwork. Use the brief for the setting, palette, and lighting only.\n\n" +
                       (typeof backdropPrompt === "string"
                         ? backdropPrompt
                         : job.prompt)
@@ -3257,7 +3257,7 @@ async function sendClaimedJob(
         photoCount &&
         job.parentAssetId &&
         job.referenceAssetIds.includes(job.parentAssetId)
-          ? " Preserve the source ad’s camera, crop, framing and background arrangement unless the brief changes them. Match the product photo’s landmark positions, handedness and label hues. Apply lighting changes to the setting without recoloring protected packaging."
+          ? " Preserve the source ad’s camera, crop, framing and background arrangement unless the brief changes them. Match the product photo’s landmark positions, handedness and label hues. For a requested lighting change, show the new illumination on the tabletop and background reflections as well as subject highlights. Preserve the underlying label colors."
           : "";
       const [ratioWidth, ratioHeight] = settings.aspectRatio
         .split(":")

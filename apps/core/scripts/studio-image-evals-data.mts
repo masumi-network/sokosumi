@@ -163,6 +163,13 @@ export type Evidence = {
     height?: number;
     format?: string;
     placement?: string;
+    overlayAudit?: {
+      logoPixels: number;
+      retainedLogoPixels: number;
+      headlinePixels: number;
+      headlineInsideBand: boolean;
+      copyAuditFile: string;
+    };
     verdict?: unknown;
   }[];
   jobs: {
