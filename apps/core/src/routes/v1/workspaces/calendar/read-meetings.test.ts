@@ -38,11 +38,14 @@ import { expectCoreLog } from "@/test/core-log";
 import {
   assertCanViewAs,
   clearMeetingsCache,
+  EVENT_CACHE_EVENTS,
   EVENT_CACHE_SIZE,
   meetingAsSeen,
+  meetingsCacheEvents,
   meetingsCacheSize,
   nativeEventAsSeen,
   readMeetings,
+  STALE_MAX_MS,
   searchOwnMeetings,
 } from "./read-meetings";
 import type { CalendarReadContext } from "./read-shared";
@@ -289,7 +292,7 @@ describe("readMeetings", () => {
     const redis = {
       status: "ready",
       get: vi.fn(async (key: string) => store.get(key) ?? null),
-      pttl: vi.fn(async (key: string) => (store.has(key) ? 300_000 : -2)),
+      pttl: vi.fn(async (key: string) => (store.has(key) ? STALE_MAX_MS : -2)),
       set: vi.fn(async (key: string, value: string) => {
         store.set(key, value);
         return "OK";
@@ -314,122 +317,29 @@ describe("readMeetings", () => {
     expect(fetchEvents).toHaveBeenCalledTimes(2);
   });
 
-  it("never serves events more than five minutes after the provider fetch, across instances", async () => {
-    vi.useFakeTimers();
-    try {
-      // A Redis that honours PX the way the real one does.
-      const store = new Map<string, { value: string; expiresAt: number }>();
-      getRedisClientMock.mockReturnValue({
-        status: "ready",
-        get: vi.fn(async (key: string) => {
-          const entry = store.get(key);
-          return entry && entry.expiresAt > Date.now() ? entry.value : null;
-        }),
-        pttl: vi.fn(async (key: string) => {
-          const entry = store.get(key);
-          const left = entry ? entry.expiresAt - Date.now() : -2;
-          return left > 0 ? left : -2;
-        }),
-        set: vi.fn(
-          async (key: string, value: string, _px: string, ttl: number) => {
-            store.set(key, { value, expiresAt: Date.now() + ttl });
-            return "OK";
-          },
-        ),
-      });
-
-      await readMeetings(ctx(OWNER.id));
-      expect(fetchEvents).toHaveBeenCalledTimes(1);
-
-      // Another instance reads the shared copy just before it expires; its
-      // background refresh fails, so only the hit could have kept it...
-      expectCoreLog("warn", "A connected calendar could not be read");
-      fetchEvents.mockRejectedValueOnce(new Error("provider down"));
-      vi.advanceTimersByTime(4 * 60 * 1000 + 59 * 1000);
-      clearMeetingsCache();
-      await readMeetings(ctx(OWNER.id));
-      await vi.waitFor(() => expect(fetchEvents).toHaveBeenCalledTimes(2));
-
-      // ...and must not keep it for a fresh five minutes from that hit.
-      vi.advanceTimersByTime(2 * 1000);
-      await readMeetings(ctx(OWNER.id));
-      expect(fetchEvents).toHaveBeenCalledTimes(3);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("drops a shared copy when Redis drops it, whatever the writer's clock says", async () => {
-    vi.useFakeTimers();
-    try {
-      // Written by an instance whose clock runs 2 s ahead of this one.
-      const writtenAt = Date.now();
-      const ttl = 5 * 60 * 1000;
-      let stored: string | null = null;
-      getRedisClientMock.mockReturnValue({
-        status: "ready",
-        get: vi.fn(async () =>
-          stored && Date.now() < writtenAt + ttl ? stored : null,
-        ),
-        pttl: vi.fn(async () => {
-          const left = writtenAt + ttl - Date.now();
-          return stored && left > 0 ? left : -2;
-        }),
-        set: vi.fn(async () => "OK"),
-      });
-      stored = JSON.stringify({
-        expiresAt: writtenAt + 2000 + ttl,
-        events: [event],
-      });
-
-      // The hit's background refresh fails, so only the hit could keep it.
-      expectCoreLog("warn", "A connected calendar could not be read");
-      fetchEvents.mockRejectedValueOnce(new Error("provider down"));
-      vi.advanceTimersByTime(4 * 60 * 1000 + 59 * 1000);
-      const served = await readMeetings(ctx(OWNER.id));
-      expect(served.items).toHaveLength(1);
-      await vi.waitFor(() => expect(fetchEvents).toHaveBeenCalledTimes(1));
-
-      // Redis has dropped the key; this instance must not keep serving it.
-      vi.advanceTimersByTime(2 * 1000);
-      await readMeetings(ctx(OWNER.id));
-      expect(fetchEvents).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("refreshes an entry read in its last two minutes without making the read wait", async () => {
+  it("shows the last known events once they are five minutes old and reads them again behind the read", async () => {
     vi.useFakeTimers();
     try {
       await readMeetings(ctx(OWNER.id));
       expect(fetchEvents).toHaveBeenCalledTimes(1);
 
-      // Three minutes in: served from the cache, nothing fetched.
-      vi.advanceTimersByTime(3 * 60 * 1000 - 1);
-      await readMeetings(ctx(OWNER.id));
-      expect(fetchEvents).toHaveBeenCalledTimes(1);
-
-      // In the last two minutes the read answers from the cache at once and
-      // refreshes it once in the background, however often it is read.
+      // An hour later the provider is slow: the read answers at once with
+      // what it knew, and the read it started lands for the next one.
       let answer: (events: SokoBotCalendarEvent[]) => void = () => {};
       fetchEvents.mockReturnValueOnce(
         new Promise((resolve) => {
           answer = resolve;
         }),
       );
-      vi.advanceTimersByTime(2);
-      const moved = { ...event, title: "Board call (moved)" };
+      vi.advanceTimersByTime(60 * 60 * 1000);
       expect((await readMeetings(ctx(OWNER.id))).items[0]).toMatchObject({
         title: "Board call",
       });
       await readMeetings(ctx(OWNER.id));
       expect(fetchEvents).toHaveBeenCalledTimes(2);
-      answer([moved]);
-      await vi.advanceTimersByTimeAsync(0);
 
-      // Past the first fetch's five minutes the refreshed copy serves.
-      vi.advanceTimersByTime(2 * 60 * 1000);
+      answer([{ ...event, title: "Board call (moved)" }]);
+      await vi.advanceTimersByTimeAsync(0);
       expect((await readMeetings(ctx(OWNER.id))).items[0]).toMatchObject({
         title: "Board call (moved)",
       });
@@ -439,7 +349,101 @@ describe("readMeetings", () => {
     }
   });
 
-  it("drops expired ranges and keeps at most the bound", async () => {
+  it("keeps showing the last known events while the provider fails, and retries after a minute", async () => {
+    vi.useFakeTimers();
+    try {
+      await readMeetings(ctx(OWNER.id));
+      // One per failed background read: the first, then the retry.
+      expectCoreLog("warn", "A connected calendar could not be read", 2);
+      fetchEvents.mockRejectedValue(new Error("provider down"));
+      vi.advanceTimersByTime(10 * 60 * 1000);
+      expect((await readMeetings(ctx(OWNER.id))).items).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect((await readMeetings(ctx(OWNER.id))).items).toHaveLength(1);
+      expect(fetchEvents).toHaveBeenCalledTimes(2);
+
+      vi.advanceTimersByTime(61 * 1000);
+      expect((await readMeetings(ctx(OWNER.id))).items).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchEvents).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never shows a copy a day old: that read waits for the provider", async () => {
+    vi.useFakeTimers();
+    try {
+      await readMeetings(ctx(OWNER.id));
+      vi.advanceTimersByTime(STALE_MAX_MS);
+      fetchEvents.mockResolvedValueOnce([]);
+      expect((await readMeetings(ctx(OWNER.id))).items).toEqual([]);
+      expect(fetchEvents).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows nothing from before a write to the connection, nor from a removed one", async () => {
+    await readMeetings(ctx(OWNER.id));
+    // Visibility, an event written from Sokosumi, or a reconnect bump the row:
+    // that read waits for the provider instead of showing the old copy.
+    connectionRows = [{ ...defaultConnectionRow, updatedAt: new Date(1000) }];
+    fetchEvents.mockResolvedValueOnce([]);
+    expect((await readMeetings(ctx(OWNER.id))).items).toEqual([]);
+    expect(fetchEvents).toHaveBeenCalledTimes(2);
+
+    // A disconnected calendar is no longer a row, so nothing of it is read.
+    connectionRows = [];
+    expect((await readMeetings(ctx(OWNER.id))).items).toEqual([]);
+    expect(fetchEvents).toHaveBeenCalledTimes(2);
+  });
+
+  it("serves another instance's day-old-at-most copy from Redis, aged by Redis's TTL", async () => {
+    vi.useFakeTimers();
+    try {
+      // Written ten minutes ago by an instance whose clock runs ahead.
+      const left = STALE_MAX_MS - 10 * 60 * 1000;
+      getRedisClientMock.mockReturnValue({
+        status: "ready",
+        get: vi.fn(async () => JSON.stringify({ events: [event] })),
+        pttl: vi.fn(async () => left),
+        set: vi.fn(async () => "OK"),
+      });
+      fetchEvents.mockResolvedValueOnce([
+        { ...event, title: "Board call (moved)" },
+      ]);
+      expect((await readMeetings(ctx(OWNER.id))).items[0]).toMatchObject({
+        title: "Board call",
+      });
+      // Ten minutes is past fresh, so it is read again behind the read.
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchEvents).toHaveBeenCalledTimes(1);
+      expect((await readMeetings(ctx(OWNER.id))).items[0]).toMatchObject({
+        title: "Board call (moved)",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refreshes an entry read in its last two fresh minutes without making the read wait", async () => {
+    vi.useFakeTimers();
+    try {
+      await readMeetings(ctx(OWNER.id));
+      vi.advanceTimersByTime(3 * 60 * 1000 - 1);
+      await readMeetings(ctx(OWNER.id));
+      expect(fetchEvents).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(2);
+      await readMeetings(ctx(OWNER.id));
+      await readMeetings(ctx(OWNER.id));
+      expect(fetchEvents).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops day-old ranges and keeps at most the bounds", async () => {
     vi.useFakeTimers();
     try {
       const range = (day: number) => {
@@ -455,7 +459,7 @@ describe("readMeetings", () => {
         };
       };
       await readMeetings(range(0));
-      vi.advanceTimersByTime(5 * 60 * 1000 + 1);
+      vi.advanceTimersByTime(STALE_MAX_MS);
       await readMeetings(range(1));
       expect(meetingsCacheSize()).toBe(1);
 
@@ -463,6 +467,18 @@ describe("readMeetings", () => {
         await readMeetings(range(day));
       }
       expect(meetingsCacheSize()).toBe(EVENT_CACHE_SIZE);
+
+      // A range of many events pushes out older ones to stay in budget.
+      clearMeetingsCache();
+      expect(meetingsCacheEvents()).toBe(0);
+      const many = Array.from({ length: EVENT_CACHE_EVENTS / 4 }, (_, n) => ({
+        ...event,
+        id: `evt-${n}`,
+      }));
+      fetchEvents.mockResolvedValue(many);
+      for (let day = 0; day < 6; day++) await readMeetings(range(day));
+      expect(meetingsCacheEvents()).toBeLessThanOrEqual(EVENT_CACHE_EVENTS);
+      expect(meetingsCacheSize()).toBe(4);
     } finally {
       vi.useRealTimers();
     }
