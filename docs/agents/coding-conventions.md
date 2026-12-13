@@ -97,6 +97,10 @@ Commands and backticked paths are relative to the repository root unless stated 
 - **Select a JSON column only for the rows that read it.** A list read that selects `result` or `input` for every row when only some capabilities need it transfers and parses every row's document: `/v1/cmo/projects/{projectId}/shell` pulled about 2 MB of `cancel_social_post` results per poll to read three `get_image` file ids. Split the read by capability (`reportAttachmentCalls` in `cmo-drafts.service.ts`), and check a hot read's row bytes on a Neon branch of mainnet, not only its row count.
 - **Filter on a joined table's unindexed column by key lookup.** `JOIN "Transaction" t ON t.id = j."transactionId" WHERE t."createdAt" >= $since` lets PostgreSQL hash-join a scan of every Transaction in the period, whatever the Project. When the driving table is already narrowed by an index, compare through a correlated subquery on the primary key (`(SELECT t."createdAt" FROM … t WHERE t.id = j."transactionId") >= $since`), and keep `EXPLAIN (ANALYZE, BUFFERS)` before/after in the PR (`projectMediaUsageSince`: 73 ms to 8 ms).
 
+## Dependency updates
+
+- **Review the resolved graph for patch-only bumps.** pnpm 12.28.0 can remove unrelated optional peer bindings when regenerating the lockfile. If that happens, retain the existing graph and incorporate pnpm's generated records for the requested versions and their affected references. Compare the lockfile diff against the target package list and verify it with `pnpm install --frozen-lockfile`.
+
 ## Security
 
 - **Verify bundled native dependencies.** For a security bump, check the native component version in the parent package’s release metadata and verify that the affected bundle is gone from the lockfile across platforms. Exercise the application path that uses the native library.
