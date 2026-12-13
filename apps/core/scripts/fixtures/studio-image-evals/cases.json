@@ -928,6 +928,45 @@
         "parent": null,
         "exports": ["4:5", "9:16"]
       }
+    },
+    {
+      "id": "studio-mascot-headline",
+      "suites": ["full"],
+      "surface": "studio-chat",
+      "brand": {
+        "name": "CMO mascot study",
+        "colors": ["#264740", "#F2DDAB"],
+        "fonts": ["Inter"]
+      },
+      "tags": ["studio-chat"],
+      "references": [
+        {
+          "role": "mascot",
+          "file": "mascot.png"
+        }
+      ],
+      "prompt": "Make a square 1K PNG ad. Read the brand kit, use the supplied mascot.png artwork as the visual reference, and preserve its silhouette and face. Integrate the exact headline “Meet your crew” in one clear horizontal line. No other words.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": ["Meet your crew"],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["gemini-pro"],
+        "jobs": [1, 1],
+        "parent": null
+      }
     }
   ]
 }

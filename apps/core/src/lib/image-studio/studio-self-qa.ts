@@ -116,6 +116,7 @@ export function studioSceneDirection(
   intent: StudioImageIntent,
   story: boolean,
   brief = "",
+  portrait = story,
 ) {
   const description: string[] = [];
   if (story) description.push(continuousScene);
@@ -145,7 +146,14 @@ export function studioSceneDirection(
         intent.requiredLines.map((line) => JSON.stringify(line)).join(" / "),
     );
   if (intent.lineLock) description.push(repairs.headline_lines);
-  if (intent.lineLock === "multiple" && (intent.requiredLines?.length ?? 0) > 1)
+  if (portrait && intent.requiredLines?.length === 2)
+    description.push(
+      "Compose exactly two horizontal rows across the full width of the scene above or below the product. Reserve this space first, using the continuous background. Put the entire product silhouette at a separate height. Fit each complete phrase on one row, reducing type size as needed. Reflow any inherited side-column lettering into these two rows.",
+    );
+  else if (
+    intent.lineLock === "multiple" &&
+    (intent.requiredLines?.length ?? 0) > 1
+  )
     description.push(
       "Give the longest requested line enough horizontal span to stay intact. Place the whole text block above or below the subject when a side column would wrap the words.",
     );

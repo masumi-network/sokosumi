@@ -3,6 +3,7 @@ import {
   type StudioQaScore,
   type StudioQaState,
   selectStudioImage,
+  studioSceneDirection,
 } from "./studio-self-qa";
 
 const first = { url: "original", width: 800, height: 1000 };
@@ -165,4 +166,14 @@ describe("Studio image QA settlement", () => {
     ).toEqual(first);
     expect(l.deps.submit).not.toHaveBeenCalled();
   });
+});
+
+it("reserves full-width rows in portrait even when the planner omits lineLock", () => {
+  const intent = { requiredLines: ["Cold Brew.", "Wide Awake!"] };
+  expect(studioSceneDirection(intent, false, "", true)).toContain(
+    "exactly two horizontal rows across the full width",
+  );
+  expect(studioSceneDirection(intent, false)).not.toContain(
+    "exactly two horizontal rows",
+  );
 });

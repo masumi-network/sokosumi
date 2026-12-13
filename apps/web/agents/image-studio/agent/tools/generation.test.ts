@@ -192,6 +192,49 @@ describe("image generation tools", () => {
     expect(startGeneration).not.toHaveBeenCalled();
   });
 
+  it("keeps the original 1K request when the planner upgrades the square ad", async () => {
+    await generate.execute(
+      { ...base, resolution: "2K" },
+      {
+        ...ctx,
+        messages: [
+          { role: "user", content: "Make one square 1K PNG for Vela." },
+        ],
+      },
+    );
+    expect(startGeneration).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ resolution: "1K" }),
+    );
+  });
+
+  it("routes integrated lettering on referenced mascot artwork to Gemini", async () => {
+    const input = {
+      ...base,
+      prompt: "Keep our mascot and integrate the headline",
+      modelId: "ideogram-v3" as const,
+      route: "text_heavy" as const,
+    };
+    await generate.execute(
+      { ...input, brandAssetIds: ["c843f54c-d935-4692-8b64-259caed68523"] },
+      ctx,
+    );
+    expect(startGeneration).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ modelId: "gemini-pro", route: "photo_ad" }),
+    );
+    await refine.execute({ ...input, sourceVersionId: "previous" }, ctx);
+    expect(startGeneration).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ modelId: "gemini-pro", route: "edit" }),
+    );
+    await generate.execute(input, ctx);
+    expect(startGeneration).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ modelId: "ideogram-v3", route: "text_heavy" }),
+    );
+  });
+
   it("forwards chosen model, placement, output format and seed to Core without changing scope", async () => {
     const input = {
       ...base,

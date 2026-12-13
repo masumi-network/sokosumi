@@ -15,6 +15,7 @@ import {
 import {
   CURATED_IMAGE_MODEL_IDS,
   STUDIO_RASTER_MODEL_GUIDANCE,
+  studioRasterRouting,
 } from "../lib/models";
 import { productCutoutFields } from "../lib/product-cutout";
 import { studioRouterForSession } from "../lib/router-trial";
@@ -91,20 +92,29 @@ export default defineTool({
   label: { start: ({ prompt }) => `Generate: ${prompt.slice(0, 60)}` },
   async execute(input, ctx) {
     const identity = identityFrom(ctx);
+    const brief = studioUserBrief(ctx.messages);
     const { job } = await startGeneration(identity, {
       prompt: input.prompt,
       useProductCutout: input.useProductCutout,
       groundedProduct: input.groundedProduct,
       backdropPrompt: input.backdropPrompt,
-      qaBrief: studioUserBrief(ctx.messages),
+      qaBrief: brief,
       intent: input.intent,
-      route: input.route,
       experimentArm: studioRouterForSession(ctx.session.id).arm,
       parentAssetId: null,
       referenceAssetIds: [],
       aspectRatio: input.aspectRatio,
-      resolution: input.resolution,
-      modelId: input.modelId,
+      resolution:
+        /\b1k\s+(?:png|jpe?g|webp|image|resolution|ad|output)\b|\b(?:at|in|use|render|resolution[:=]?)\s+1k\b/i.test(
+          brief ?? "",
+        ) && !/\b(?:0\.5|2)k\b/i.test(brief ?? "")
+          ? "1K"
+          : input.resolution,
+      ...studioRasterRouting(
+        input,
+        Boolean(input.catalogProductId || input.brandAssetIds?.length),
+        false,
+      ),
       ...(input.brandAssetIds?.length
         ? { brandAssetIds: input.brandAssetIds }
         : {}),

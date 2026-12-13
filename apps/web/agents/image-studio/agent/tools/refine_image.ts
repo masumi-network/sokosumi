@@ -16,6 +16,7 @@ import {
 import {
   CURATED_EDIT_MODEL_IDS,
   STUDIO_RASTER_MODEL_GUIDANCE,
+  studioRasterRouting,
 } from "../lib/models";
 import { productCutoutFields } from "../lib/product-cutout";
 import { studioRouterForSession } from "../lib/router-trial";
@@ -138,7 +139,6 @@ export default defineTool({
       backdropPrompt: input.backdropPrompt,
       qaBrief: studioUserBrief(ctx.messages),
       intent: input.intent,
-      route: input.route,
       experimentArm: studioRouterForSession(ctx.session.id).arm,
       parentAssetId: input.sourceVersionId,
       // The same version is both the lineage parent and the visual reference.
@@ -153,7 +153,7 @@ export default defineTool({
       aspectRatio: input.placementId
         ? input.aspectRatio
         : geometry.data.aspectRatio,
-      modelId: input.modelId,
+      ...studioRasterRouting(input, true, true),
       placementId: input.placementId,
       outputFormat: input.outputFormat,
       seed: input.seed,

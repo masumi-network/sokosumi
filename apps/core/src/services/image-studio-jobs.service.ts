@@ -3323,6 +3323,7 @@ async function sendClaimedJob(
             intent.data,
             settings.aspectRatio === "9:16",
             job.prompt,
+            ratioHeight > ratioWidth,
           ),
         ]
           .filter(Boolean)
