@@ -7,6 +7,7 @@ import {
   SOKO_BOT_OWNER_NAME_SELECT,
   type SokoBotOwnerNameSource,
 } from "@/helpers/soko-bot-owner";
+import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
 import prisma from "@/lib/db/prisma";
 import { createCoreLogger } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
@@ -193,6 +194,13 @@ export class SokoBotTaskboardSyncService {
       if (!input.shouldContinue()) break;
       result.bots += 1;
       try {
+        // An owner who left the Organization keeps the bot row; `startTurn`
+        // would refuse it on every visit. Rejoining picks it up again.
+        const reachable = await prisma.workspace.findFirst({
+          where: sokoBotWorkspaceAccessWhere(bot.userId, bot.workspaceId),
+          select: { id: true },
+        });
+        if (!reachable) continue;
         await ensureSystemSchedules(bot);
         const woke = await this.syncBot(
           bot,
