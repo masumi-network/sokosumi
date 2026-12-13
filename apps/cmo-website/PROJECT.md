@@ -141,3 +141,7 @@ weekly -> improves. Forever.
     - FAQ (Iris in both themes): framed panel, see-through version.
     - Final card (white in both themes): the primary, outlined mascot on top.
     - Footer (black): the Iris wordmark.
+
+    Since the 2026-12-03 redesign the site shows only the black and white
+    wordmarks (`cmo-xyz-dela-*`). `assets/logo/` holds only what is shown;
+    take any other lockup from the brand guide.
