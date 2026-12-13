@@ -717,6 +717,7 @@ vi.mock("@/lib/db/prisma", () => ({
     project: {
       findFirst: social.postingInstructions,
       findMany: projectFindManyMock,
+      findUnique: async () => null,
     },
     $transaction: transactionMock,
     $executeRaw: hireAttachExecuteRawMock,
@@ -818,6 +819,7 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     member: { findFirst: memberFindFirstMock, findMany: memberFindManyMock },
     socialPost: { findMany: socialPostFindManyMock },
+    socialPostThreadPart: { findMany: async () => [] },
     marketingStrategyFile: { findMany: async () => [] },
   },
 }));

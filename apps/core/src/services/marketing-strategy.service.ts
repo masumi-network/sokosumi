@@ -2324,29 +2324,63 @@ export async function listMarketingStrategyPosts(
   db: Prisma.TransactionClient = prisma,
   calendarTimeZone?: Promise<string>,
 ): Promise<MarketingStrategyPost[]> {
-  const posts = await db.socialPost.findMany({
-    where: { marketingStrategyId: version.id },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      provider: true,
-      text: true,
-      firstComment: true,
-      project: { select: { websiteUrl: true } },
-      threadParts: { orderBy: { position: "asc" }, select: { text: true } },
-      socialConnectionId: true,
-      firstCommentStatus: true,
-      publishedUrl: true,
-      media: true,
-      status: true,
-      lastError: true,
-      revision: true,
-      scheduledAt: true,
-      createdAt: true,
-      planning: true,
-    },
-  });
-  if (posts.length === 0) return [];
+  // Thread parts and the Project are read beside the posts, not as relations
+  // of them: Prisma loads a relation in a second round trip after the posts
+  // arrive, naming every post id (`docs/agents/coding-conventions.md`).
+  const [rows, threadParts, project] = await Promise.all([
+    db.socialPost.findMany({
+      where: { marketingStrategyId: version.id },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        projectId: true,
+        provider: true,
+        text: true,
+        firstComment: true,
+        socialConnectionId: true,
+        firstCommentStatus: true,
+        publishedUrl: true,
+        media: true,
+        status: true,
+        lastError: true,
+        revision: true,
+        scheduledAt: true,
+        createdAt: true,
+        planning: true,
+      },
+    }),
+    db.socialPostThreadPart.findMany({
+      where: { post: { marketingStrategyId: version.id } },
+      orderBy: [{ postId: "asc" }, { position: "asc" }],
+      select: { postId: true, text: true },
+    }),
+    db.project.findUnique({
+      where: { id: version.projectId },
+      select: { websiteUrl: true },
+    }),
+  ]);
+  if (rows.length === 0) return [];
+  const websites = new Map([[version.projectId, project?.websiteUrl ?? null]]);
+  // A post is always in its version's Project; read any other one, to be exact.
+  const otherProjectIds = [
+    ...new Set(
+      rows.map((row) => row.projectId).filter((id) => !websites.has(id)),
+    ),
+  ];
+  if (otherProjectIds.length > 0) {
+    for (const other of await db.project.findMany({
+      where: { id: { in: otherProjectIds } },
+      select: { id: true, websiteUrl: true },
+    })) {
+      websites.set(other.id, other.websiteUrl);
+    }
+  }
+  const partsByPost = Map.groupBy(threadParts, (part) => part.postId);
+  const posts = rows.map((row) => ({
+    ...row,
+    project: { websiteUrl: websites.get(row.projectId) ?? null },
+    threadParts: partsByPost.get(row.id) ?? [],
+  }));
   const timeZone = await (calendarTimeZone ??
     planTimeZone(version.projectId, db));
   // Entries read under their post's id, so a talking video's copies name

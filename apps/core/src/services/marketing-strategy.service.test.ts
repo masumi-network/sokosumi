@@ -50,6 +50,7 @@ function row(
 ) {
   return {
     id,
+    projectId: "project-1",
     provider,
     text: "Caption",
     firstComment: failed.firstComment ?? null,
@@ -71,9 +72,64 @@ function row(
 function db(rows: ReturnType<typeof row>[]): Prisma.TransactionClient {
   return {
     socialPost: { findMany: async () => rows },
+    socialPostThreadPart: { findMany: async () => [] },
+    project: { findUnique: async () => ({ websiteUrl: null }) },
     sokoBotSchedule: { findMany: async () => [] },
   } as unknown as Prisma.TransactionClient;
 }
+
+describe("the posts' thread parts and Project, read beside them", () => {
+  it("give each post its own parts in order, and a post in another Project that Project's website", async () => {
+    const link = (placement: string) =>
+      `https://example.test/?utm_content=post_post-a_${placement}_1`;
+    const findOtherProjects = vi.fn(async () => [
+      { id: "project-2", websiteUrl: "https://other.test" },
+    ]);
+    const posts = await listMarketingStrategyPosts(
+      { id: "version-1", projectId: "project-1" },
+      {
+        socialPost: {
+          findMany: async () => [
+            row("post-a", "x", { id: "e1", format: "post" }),
+            {
+              ...row("post-b", "instagram", { id: "e2", format: "image" }),
+              projectId: "project-2",
+              text: "New roast, link in bio",
+            },
+          ],
+        },
+        socialPostThreadPart: {
+          findMany: async () => [
+            { postId: "post-a", text: `First ${link("thread1")}` },
+            { postId: "post-a", text: "Second, no link" },
+          ],
+        },
+        project: {
+          findUnique: async () => ({ websiteUrl: "https://own.test" }),
+          findMany: findOtherProjects,
+        },
+        sokoBotSchedule: { findMany: async () => [] },
+      } as unknown as Prisma.TransactionClient,
+    );
+    expect(posts[0]?.entry).toMatchObject({
+      trackedLinks: [
+        {
+          url: link("thread1"),
+          utmContent: "post_post-a_thread1_1",
+          placement: "thread1",
+        },
+      ],
+    });
+    expect(findOtherProjects).toHaveBeenCalledOnce();
+    expect(posts[1]?.entry).toMatchObject({
+      trackedLinks: [
+        expect.objectContaining({
+          url: expect.stringMatching(/^https:\/\/other\.test/),
+        }),
+      ],
+    });
+  });
+});
 
 describe("a talking video's posts on other networks", () => {
   const rows = [
@@ -124,6 +180,8 @@ describe("a talking video's posts on other networks", () => {
       { id: "version-1", projectId: "project-1" },
       {
         socialPost: { findMany },
+        socialPostThreadPart: { findMany: async () => [] },
+        project: { findUnique: async () => ({ websiteUrl: null }) },
         sokoBotSchedule: { findMany: async () => [] },
       } as unknown as Prisma.TransactionClient,
     );
@@ -390,6 +448,7 @@ describe("a video in other shapes", () => {
   it("keeps an X video's shape when Cuso reads the calendar and saves that piece", async () => {
     const xCopy = {
       id: "3f2a9c1e-6d4b-4c8e-9a71-2b5d0e8f4c13",
+      projectId: "project-1",
       status: "DRAFT",
       provider: "x",
       text: "",
@@ -408,6 +467,8 @@ describe("a video in other shapes", () => {
     };
     const read = {
       socialPost: { findMany: async () => [xCopy] },
+      socialPostThreadPart: { findMany: async () => [] },
+      project: { findUnique: async () => ({ websiteUrl: null }) },
       sokoBotSchedule: { findMany: async () => [] },
     } as unknown as Prisma.TransactionClient;
     const [calendar] = await listMarketingStrategyPosts(

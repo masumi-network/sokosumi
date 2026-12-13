@@ -324,6 +324,8 @@ const client = {
     createMany: postCreateMany,
     updateMany: postUpdateMany,
   },
+  // A post's thread parts: none unless a test says so.
+  socialPostThreadPart: { findMany: async (): Promise<unknown[]> => [] },
   referenceImage: { findMany: referenceFindMany },
   socialComment: {
     findMany: vi.fn(async (): Promise<unknown[]> => []),

@@ -258,6 +258,9 @@ const mockPrisma = vi.hoisted(() => ({
   projectAdAccount: {
     findMany: vi.fn(async () => trackDb(async () => [])),
   },
+  socialPostThreadPart: {
+    findMany: vi.fn(async () => trackDb(async () => [])),
+  },
   socialPost: {
     groupBy: vi.fn(async () =>
       trackDb(async () => [{ status: "DRAFT", _count: { _all: 1 } }]),
@@ -279,6 +282,7 @@ const mockPrisma = vi.hoisted(() => ({
         return [
           {
             id: POST_ID,
+            projectId: PROJECT_ID,
             provider: "linkedin",
             text: "Launch note body",
             firstComment: "  Get started: https://example.com/start  " as
@@ -929,6 +933,7 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
       return [
         {
           id: POST_ID,
+          projectId: PROJECT_ID,
           provider: "linkedin",
           text: "Launch note",
           firstComment: null,
