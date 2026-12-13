@@ -1046,13 +1046,19 @@ describe("advanceCmoMedia", () => {
           asset: { id: "asset-1" },
         },
       ]);
-      readAssetBytesMock.mockResolvedValue(
-        await sharp({
-          create: { width: 64, height: 64, channels: 3, background: "#778899" },
+      const image = (background: string) =>
+        sharp({
+          create: { width: 64, height: 64, channels: 3, background },
         })
           .png()
-          .toBuffer(),
-      );
+          .toBuffer();
+      const darkLogo = await image("white");
+      brandLogo.mockResolvedValue({
+        logo: await image("black"),
+        dark: darkLogo,
+        fileId: "logo",
+      });
+      readAssetBytesMock.mockResolvedValue(await image("#778899"));
       let stored: string | null = null;
       jobs.findUnique.mockImplementation(async () => ({ error: stored }));
       jobs.updateMany.mockImplementation(async ({ data }) => {
@@ -1062,7 +1068,7 @@ describe("advanceCmoMedia", () => {
       checkStyledPicture.mockResolvedValueOnce({
         costUsd: 0.001,
         passes: true,
-        verdict: { problems: [], logo: "absent", plainCorner: null },
+        verdict: { problems: [], logo: "correct", plainCorner: null },
       });
       ensureDriveFile.mockResolvedValueOnce({
         id: "file-1",
@@ -1080,6 +1086,7 @@ describe("advanceCmoMedia", () => {
           scene: photo.visual,
           headline: photo.headline,
           lines: [context.cuso.businessName],
+          logo: darkLogo,
           picture: vi.mocked(saveCusoProjectFile).mock.calls[0]![2],
         }),
       );

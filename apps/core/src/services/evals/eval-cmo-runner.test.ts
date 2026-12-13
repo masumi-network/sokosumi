@@ -63,11 +63,19 @@ vi.mock("@/services/marketing-strategy.service", async (importOriginal) => ({
 
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import {
+  cmoPieceSlides,
+  cmoPieceTakesStyle,
+} from "@/services/cmo-media-maker.service";
+import {
   cmoPlanProblems,
   cmoPlanRuleProblems,
 } from "@/services/cmo-plan-review.service";
 import { requestCmoStrategy } from "@/services/cmo-strategy.service";
-import { newestMarketingStrategy } from "@/services/marketing-strategy.service";
+import { chooseFeedImage, planFeedImages } from "@/services/cmo-visual-mix";
+import {
+  newestMarketingStrategy,
+  parseMarketingPlan,
+} from "@/services/marketing-strategy.service";
 import { CMO_EVAL_CASES } from "./eval-cmo-cases";
 import {
   changeRequestPlan,
@@ -121,7 +129,35 @@ beforeEach(() => {
 });
 
 describe("strategy eval cases", () => {
-  it("requires a planned page or section screenshot rather than a product photo for homepage placement checks", async () => {
+  it("keeps a styled template alongside the photo, homepage and carousel cards", () => {
+    const scenario = CMO_EVAL_CASES.find(
+      (item) => item.id === "cmo-month-styled-pictures",
+    );
+    const plan =
+      scenario?.kind === "cmo-month" && parseMarketingPlan(scenario.plan);
+    if (!plan) throw new Error("Missing styled pictures plan");
+    const pictures = plan.calendar.filter(cmoPieceTakesStyle);
+    const preferred = planFeedImages(pictures);
+    expect(
+      pictures.map((piece) => {
+        const slides = cmoPieceSlides(piece);
+        return chooseFeedImage(
+          preferred.get(piece.id)!,
+          {
+            purpose: "story",
+            headline: piece.title,
+            visualFileIds: piece.id === "cal-pictures-homepage" ? ["home"] : [],
+            slideHeadlines: slides ? ["Pick a time", "Meet your rep"] : null,
+            brandPictures: [{ fileId: "home", kind: "page", alt: "Home" }],
+          },
+          piece.format,
+          slides,
+        );
+      }),
+    ).toEqual(["photo", "card", "card", "template"]);
+  });
+
+  it("credits only a rendered single card with one planned page or section screenshot", async () => {
     const ref = "0199c1f0-0000-7000-8000-000000000001";
     const photoPlanning = {
       id: "p1",
@@ -138,6 +174,21 @@ describe("strategy eval cases", () => {
       format: "image",
       styleReferenceId: ref,
       visualFileIds: ["home-page"],
+    };
+    const carousel = {
+      ...pagePlanning,
+      format: "images",
+      slides: ["First step", "Last step"],
+      slideHeadlines: ["Start", "Finish"],
+    };
+    const cardMedia = [
+      { pathname: "cmo-card-0123456789abcdef0123-0-0123456789.jpg" },
+    ];
+    const product = {
+      id: "p1",
+      provider: "linkedin",
+      planning: photoPlanning,
+      media: [{ pathname: "bag.png" }],
     };
     const lib = await import("@/services/reference-library.service");
     const brand = await import("@/services/cmo-brand-media.service");
@@ -182,24 +233,40 @@ describe("strategy eval cases", () => {
       findMany: vi
         .fn()
         .mockResolvedValueOnce([
-          { planning: photoPlanning, media: [{ pathname: "bag.png" }] },
+          product,
           {
             id: "p2",
+            provider: "linkedin",
             planning: pagePlanning,
             media: [{ pathname: "unrelated.png" }],
           },
+          {
+            id: "multiple",
+            provider: "linkedin",
+            planning: {
+              ...pagePlanning,
+              visualFileIds: ["home-page", "section"],
+            },
+            media: cardMedia,
+          },
+          {
+            id: "carousel-with-page",
+            provider: "linkedin",
+            planning: carousel,
+            media: cardMedia,
+          },
         ])
         .mockResolvedValueOnce([
-          { planning: photoPlanning, media: [{ pathname: "bag.png" }] },
+          product,
           {
             id: "p2",
+            provider: "linkedin",
             planning: pagePlanning,
-            media: [
-              { pathname: "cmo-card-0123456789abcdef0123-0-0123456789.jpg" },
-            ],
+            media: cardMedia,
           },
           {
             id: "portrait",
+            provider: "linkedin",
             planning: {
               ...photoPlanning,
               visualFileIds: [],
@@ -210,29 +277,25 @@ describe("strategy eval cases", () => {
           },
           {
             id: "card",
-            planning: {
-              ...photoPlanning,
-              visualFileIds: [],
-              headline: "Process",
-              imageTreatment: "card",
-            },
-            media: [{ pathname: "card.png" }],
+            provider: "linkedin",
+            planning: { ...carousel, visualFileIds: [] },
+            media: [{ pathname: "first.png" }, { pathname: "last.png" }],
           },
         ]),
     });
     try {
-      const photoOnly = await monthPictureChecks(
+      const invalid = await monthPictureChecks(
         { cusoProjectId: "project-1" } as EvalLaneRecord,
         "version",
         true,
       );
       expect(
-        photoOnly.find((check) => check.label.includes("homepage's screenshot"))
+        invalid.find((check) => check.label.includes("homepage's screenshot"))
           ?.pass,
       ).toBe(false);
 
       expect(
-        photoOnly.find((check) => check.label.includes("Every template"))?.pass,
+        invalid.find((check) => check.label.includes("Every template"))?.pass,
       ).toBe(false);
       const withScreenshot = await monthPictureChecks(
         { cusoProjectId: "project-1" } as EvalLaneRecord,
@@ -256,6 +319,7 @@ describe("strategy eval cases", () => {
           check.label.includes("homepage's screenshot"),
         )?.pass,
       ).toBe(true);
+      expect(withScreenshot.filter((check) => !check.pass)).toEqual([]);
     } finally {
       available.mockRestore();
       logos.mockRestore();

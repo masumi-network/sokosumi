@@ -57,6 +57,13 @@ describe("styleCheckPasses", () => {
   it("turns down a picture that invents what the brand's own page shows", () => {
     expect(styleCheckPasses({ ...clean, screenFaithful: false })).toBe(false);
   });
+
+  it("allows a neutral overlay without brand colours only on editorial photos", () => {
+    const neutral = { ...clean, brandColours: false, supportsPost: true };
+    expect(styleCheckPasses(neutral, "photo")).toBe(true);
+    expect(styleCheckPasses(neutral, "feed")).toBe(false);
+    expect(styleCheckPasses(neutral, "chat")).toBe(false);
+  });
 });
 
 describe("checkStyledPicture", () => {

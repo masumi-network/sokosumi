@@ -32,7 +32,11 @@ import {
 } from "@/services/cmo-brand-media.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import { startCmoResearch } from "@/services/cmo-hiring.service";
-import { storedCardName } from "@/services/cmo-media-maker.service";
+import {
+  cmoPieceSlides,
+  feedTreatment,
+  storedCardName,
+} from "@/services/cmo-media-maker.service";
 import { parseCmoMonthReview } from "@/services/cmo-month-review.service";
 import {
   cmoPromiseGaps,
@@ -964,10 +968,10 @@ export async function monthProductionTurns(botId: string, prefix: string) {
 }
 
 /**
- * How the month's pictures were made, from Core's own jobs: each in a
- * reference library style, no reference on two pieces and, for the pictures
- * month, the homepage's screenshot sent with a style and every slide with
- * its own words. No check where the library is not set up.
+ * How the month's pictures were made, from Core's own jobs: each template
+ * in a reference library style, no reference on two pieces and, for the
+ * pictures month, the homepage's screenshot placed by Core on a card and
+ * every slide with its own words. No check where the library is not set up.
  */
 export async function monthPictureChecks(
   lane: EvalLaneRecord,
@@ -994,27 +998,22 @@ export async function monthPictureChecks(
   if (jobs.length === 0 && !pictures) return [];
   const posts = await prisma.socialPost.findMany({
     where: { marketingStrategyId: strategyId },
-    select: { id: true, planning: true, media: true },
+    select: { id: true, provider: true, planning: true, media: true },
   });
   const editorial = new Set<string>();
   const cards = new Set<string>();
   const missing: string[] = [];
   for (const post of posts) {
     const plan = parseSocialPostPlanning(post.planning);
-    if (
-      !plan ||
-      plan.mediaRegenNote ||
-      plan.mediaRegenVersion ||
-      (plan.visualFileIds?.length && plan.imageTreatment !== "card")
-    )
-      continue;
-    if (plan.imageTreatment === "photo" && plan.headline?.trim())
-      editorial.add(post.id);
-    else if (plan.imageTreatment === "card") cards.add(post.id);
+    if (!plan) continue;
+    const piece = { ...plan, channel: post.provider, socialPostId: post.id };
+    const treatment = feedTreatment(piece);
+    if (treatment === "photo") editorial.add(post.id);
+    else if (treatment === "card") cards.add(post.id);
     else continue;
     if (
       !Array.isArray(post.media) ||
-      post.media.length !== (plan.slides?.length || 1)
+      post.media.length !== (cmoPieceSlides(piece) || 1)
     )
       missing.push(post.id);
   }

@@ -213,8 +213,9 @@ const CMO_V5_FOCUS_CASES = [
 const MONTH_BRANDS = ["cal.com", "Hiltl", "Blue Bottle Coffee"];
 
 /**
- * Two single pictures and a carousel on cal.com's frozen month. The second
- * must show the real homepage, so its screenshot has to sit inside the style.
+ * Three single pictures and a carousel on cal.com's frozen month. The second
+ * must show the real homepage, so its screenshot has to sit inside a card.
+ * The fourth keeps a template slot after the homepage takes the first one.
  */
 const PICTURE_PIECES = [
   {
@@ -246,6 +247,16 @@ const PICTURE_PIECES = [
       "Two slides: a lead picks a time on the booking page; routing hands the meeting to the right sales rep.",
     approach: "educational",
     pillar: "Lead routing",
+  },
+  {
+    id: "cal-pictures-link",
+    time: "12:00",
+    title: "One link for the whole team",
+    format: "image",
+    brief:
+      "Explain how a shared booking link ends the email thread about finding a time. Illustrate a single envelope folded into a calendar in a print poster, without screens or screenshots.",
+    approach: "educational",
+    pillar: "Team booking",
   },
 ].map((piece) => ({
   ...piece,
@@ -527,9 +538,10 @@ export const CMO_EVAL_CASES = [
           id: "cmo-month-styled-pictures",
           suite: "cmo" as const,
           area: "Month",
-          title: "Styles every picture of cal.com's month",
+          title:
+            "Mixes editorial photography, cards and a styled template for cal.com",
           intent:
-            "Every picture of the month is made in a reference library style, each from its own reference: a carousel's slides with their own words, and the real homepage set inside the style where a piece shows it.",
+            "Core places the real homepage on a card and gives each carousel slide its own words. The editorial photo uses no references and the illustrated poster uses a reference library style.",
           kind: "cmo-month" as const,
           brand: brand("cal.com"),
           brandBrain: frozenBrains["cal.com"],

@@ -15,6 +15,7 @@ interface GraphicBrand {
   ink: string;
   accent: string;
   logo: Uint8Array | null;
+  darkLogo?: Uint8Array | null;
 }
 
 interface Row {
@@ -101,6 +102,15 @@ export interface FeedImage {
   draft?: string;
   product?: Uint8Array;
   slide?: { index: number; total: number };
+}
+
+export function feedLogo(
+  brand: GraphicBrand,
+  darkSurface: boolean,
+): Uint8Array | null {
+  return darkSurface
+    ? (brand.darkLogo ?? brand.logo)
+    : (brand.logo ?? brand.darkLogo ?? null);
 }
 
 function interFont(regular: boolean): string {
@@ -291,19 +301,17 @@ export async function renderFeedImage(
       .resize(boxWidth, boxHeight, { fit: "inside" })
       .png()
       .toBuffer({ resolveWithObject: true });
-    layers.push({
-      input: data,
-      left: Math.round(width - pad - (boxWidth + info.width) / 2),
-      top: Math.round(end - (boxHeight + info.height) / 2),
-    });
+    const imageLeft = Math.round(width - pad - (boxWidth + info.width) / 2);
+    const imageTop = Math.round(end - (boxHeight + info.height) / 2);
+    layers.push({ input: data, left: imageLeft, top: imageTop });
     if (shownHeight < autoOrient.height) {
-      const fade = Math.round(boxHeight * 0.1);
+      const fade = Math.round(info.height * 0.1);
       layers.push({
         input: Buffer.from(
-          `<svg xmlns="http://www.w3.org/2000/svg" width="${boxWidth}" height="${fade}"><linearGradient id="fade" x2="0" y2="1"><stop offset="0" stop-color="${paper}" stop-opacity="0"/><stop offset="1" stop-color="${paper}"/></linearGradient><rect width="100%" height="100%" fill="url(#fade)"/></svg>`,
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${info.width}" height="${fade}"><linearGradient id="fade" x2="0" y2="1"><stop offset="0" stop-color="${paper}" stop-opacity="0"/><stop offset="1" stop-color="${paper}"/></linearGradient><rect width="100%" height="100%" fill="url(#fade)"/></svg>`,
         ),
-        left: width - pad - boxWidth,
-        top: Math.round(end - fade),
+        left: imageLeft,
+        top: Math.round(imageTop + info.height - fade),
       });
     }
     await type(
@@ -454,10 +462,10 @@ export async function renderFeedImage(
   } else if (card.kind === "headline") {
     const sentences = Array.from(
       new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(
-        headline,
+        headline.trim(),
       ),
       ({ segment }) => segment.trim(),
-    );
+    ).filter(Boolean);
     if (sentences.length === 2) {
       const split = Math.round(start + area * 0.48);
       rect(0, 0, width, split, accent);
@@ -496,9 +504,11 @@ export async function renderFeedImage(
       { regular: true },
     );
   }
+  const darkSurface = Boolean(photo) || contrastInk(paper) === "#ffffff";
+  const mark = feedLogo(brand, darkSurface);
   const logo =
-    brand.logo &&
-    (await sharp(brand.logo, { limitInputPixels: 4_000_000 })
+    mark &&
+    (await sharp(mark, { limitInputPixels: 4_000_000 })
       .resize(Math.round(inner * 0.25), Math.floor(bottom - footer), {
         fit: "inside",
       })
@@ -506,18 +516,17 @@ export async function renderFeedImage(
       .toBuffer({ resolveWithObject: true })
       .catch(() => null));
   if (logo) {
-    const surface = await flattenSurfaceColor(logo.data);
-    if (
-      (surface === "#111111") !==
-      (Boolean(photo) || contrastInk(paper) === "#ffffff")
-    )
-      rect(
-        pad - 10,
-        footer - 10,
-        logo.info.width + 20,
-        bottom - footer + 20,
-        surface,
-      );
+    if (!brand.logo || !brand.darkLogo) {
+      const surface = await flattenSurfaceColor(logo.data);
+      if ((surface === "#111111") !== darkSurface)
+        rect(
+          pad - 10,
+          footer - 10,
+          logo.info.width + 20,
+          bottom - footer + 20,
+          surface,
+        );
+    }
     layers.push({
       input: logo.data,
       left: pad,

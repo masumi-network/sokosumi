@@ -1059,16 +1059,60 @@ describe("writeCmoMonthPieces", () => {
   });
 
   it.each([
-    ["file-home", "card", ["file-home"]],
-    ["file-section", "card", ["file-section"]],
-    ["unknown", "template", []],
+    [
+      "page",
+      {},
+      { visualFileIds: ["file-home"] },
+      { imageTreatment: "card", visualFileIds: ["file-home"] },
+    ],
+    [
+      "section",
+      {},
+      { visualFileIds: ["file-section"] },
+      { imageTreatment: "card", visualFileIds: ["file-section"] },
+    ],
+    [
+      "unknown capture",
+      {},
+      { visualFileIds: ["unknown"] },
+      { imageTreatment: "template", visualFileIds: [] },
+    ],
+    [
+      "multiple captures",
+      {},
+      { visualFileIds: ["file-home", "file-section"] },
+      { visualFileIds: [] },
+    ],
+    [
+      "headline over 60 characters",
+      {},
+      { visualFileIds: ["file-home"], headline: "a".repeat(61) },
+      { visualFileIds: [] },
+    ],
+    [
+      "carousel",
+      { channel: "instagram", format: "carousel" },
+      { visualFileIds: ["file-section"], slides: ["Order", "Ship", "Deliver"] },
+      { visualFileIds: [], slides: ["Order", "Ship", "Deliver"] },
+    ],
+    [
+      "industry humor",
+      { angle: "industry_humor" },
+      {
+        visualFileIds: ["file-home"],
+        draft:
+          "My order is out for delivery.\nSo am I. We just passed each other.",
+      },
+      { visualFileIds: [] },
+    ],
   ] as const)(
     "keeps only a usable capture for a single product card (%s)",
-    async (fileId, imageTreatment, expected) => {
+    async (_case, entry, draft, expected) => {
       m.styles.on = false;
       const post = piece("product-row", {
         format: "image",
         claim: "See the delivery date",
+        ...entry,
       });
       m.readCmoProduction.mockResolvedValueOnce({
         strategy: { ...strategy, calendar: [post] },
@@ -1081,8 +1125,8 @@ describe("writeCmoMonthPieces", () => {
             written(post.id, {
               purpose: "product",
               visual: "A delivery estimate at checkout",
-              visualFileIds: [fileId],
               headline: "Check the date",
+              ...draft,
             }),
           ],
         },
@@ -1095,10 +1139,7 @@ describe("writeCmoMonthPieces", () => {
       const save = tools.executeTool.mock.calls
         .map(([call]) => call)
         .find((call) => call.capability === "save_strategy");
-      expect(save?.input.strategy.calendar[0]).toMatchObject({
-        imageTreatment,
-        visualFileIds: expected,
-      });
+      expect(save?.input.strategy.calendar[0]).toMatchObject(expected);
     },
   );
 

@@ -68,6 +68,7 @@ import {
   brandLookFromDesignMd,
   designMdIsDarkSurface,
 } from "@/services/cmo-brand-visual.service";
+import { feedLogo } from "@/services/cmo-coded-graphics";
 import type { Cuso } from "@/services/cmo-cuso.service";
 import {
   composeFeedPhoto,
@@ -887,7 +888,7 @@ function feedPost(piece: CmoMediaPiece): string | undefined {
   return piece.socialPostId ? piece.draft?.trim() || piece.title : undefined;
 }
 
-function feedTreatment(piece: CmoMediaPiece) {
+export function feedTreatment(piece: Omit<CmoMediaPiece, "media" | "status">) {
   if (
     (piece.imageTreatment !== "card" && piece.imageTreatment !== "photo") ||
     !piece.socialPostId ||
@@ -3312,7 +3313,7 @@ async function attachFile(
         lines: [brand.name],
         scene: piece.visual,
         colours: style.colours,
-        logo: brand.logo,
+        logo: feedLogo(brand, true),
       }));
     if ("rejected" in judged) return false;
   } else if (!finished && style) {
@@ -3387,9 +3388,8 @@ function feedBrand(context: MediaContext, style: StyleBrand) {
     ink,
     paper: inks.paper ?? (dark ? "#161616" : "#ffffff"),
     accent: inks.accent ?? ink,
-    logo: dark
-      ? (style.darkLogo ?? style.logo)
-      : (style.logo ?? style.darkLogo),
+    logo: style.logo,
+    darkLogo: style.darkLogo,
   };
 }
 

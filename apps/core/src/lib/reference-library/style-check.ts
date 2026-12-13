@@ -109,7 +109,7 @@ export function styleCheckPasses(
     verdict.legible &&
     (mode === "chat" || verdict.supportsPost === true) &&
     !verdict.copiedFromReference &&
-    verdict.brandColours &&
+    (mode === "photo" || verdict.brandColours) &&
     !verdict.extraMarks &&
     verdict.logo !== "wrong" &&
     (mode === "photo" ||
