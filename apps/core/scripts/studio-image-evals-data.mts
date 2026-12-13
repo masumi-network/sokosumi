@@ -52,6 +52,15 @@ const caseSchema = z.strictObject({
     resolution: z.enum(["0.5K", "1K", "2K"]),
     format: z.enum(["png", "jpeg", "webp"]),
     lines: z.array(z.string()),
+    placementOnly: z.string().optional(),
+    safeArea: z
+      .object({
+        left: z.number(),
+        right: z.number(),
+        top: z.number(),
+        bottom: z.number(),
+      })
+      .optional(),
     allowedText: z.array(z.string()).default([]),
     noText: z.boolean(),
     tools: z.array(z.string()),

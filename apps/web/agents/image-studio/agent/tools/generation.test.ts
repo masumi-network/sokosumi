@@ -197,20 +197,26 @@ describe("image generation tools", () => {
       ...base,
       modelId: "ideogram-v3" as const,
       route: "text_heavy" as const,
-      placementId: "pinterest-pin",
+      placementId: "pinterest-pin" as const,
       outputFormat: "jpeg" as const,
       seed: 17,
+      useProductCutout: true,
+      groundedProduct: true,
+      backdropPrompt: "Empty ivory tabletop.",
     };
     const result = await generate.execute(input, ctx);
     expect(startGeneration).toHaveBeenCalledWith(
       { userId: "user-1", projectId: "project-1" },
       expect.objectContaining({
         modelId: "ideogram-v3",
-        placementId: "pinterest-pin",
+        placementId: "pinterest-pin" as const,
         route: "text_heavy",
         experimentArm: "router:sonnet-5",
         outputFormat: "jpeg",
         seed: 17,
+        useProductCutout: true,
+        groundedProduct: true,
+        backdropPrompt: "Empty ivory tabletop.",
         parentAssetId: null,
         referenceAssetIds: [],
       }),
@@ -219,6 +225,21 @@ describe("image generation tools", () => {
       jobId: "job-1",
       model: "fal-ai/flux-2-pro",
     });
+  });
+
+  it("sends a placement without inventing an explicit shape", async () => {
+    const schema = generate.inputSchema as z.ZodType<
+      Parameters<typeof generate.execute>[0]
+    >;
+    const input = schema.parse({ prompt: "Coffee", placementId: "story" });
+    await generate.execute(input, ctx);
+    expect(startGeneration.mock.calls.at(-1)?.[1]).toMatchObject({
+      placementId: "story",
+      aspectRatio: undefined,
+    });
+    expect(
+      schema.safeParse({ prompt: "Coffee", placementId: "guess" }).success,
+    ).toBe(false);
   });
 
   it("starts make_realistic with one Core request", async () => {
@@ -287,7 +308,10 @@ describe("image generation tools", () => {
       ],
     });
     for (const [changes, expected] of [
-      [{}, { aspectRatio: "4:5", resolution: "2K" }],
+      [
+        { useProductCutout: false },
+        { useProductCutout: false, aspectRatio: "4:5", resolution: "2K" },
+      ],
       [{ aspectRatio: "16:9" }, { aspectRatio: "16:9", resolution: "2K" }],
       [{ resolution: "1K" }, { aspectRatio: "4:5", resolution: "1K" }],
     ] as const) {
@@ -319,7 +343,10 @@ describe("image generation tools", () => {
       for (const modelId of ["gemini-pro", "ideogram-v3"]) {
         expect(schema.safeParse({ ...input, modelId }).success).toBe(true);
       }
-      for (const modelId of ["muse-image", "gemini-flash", "flux-2-pro"]) {
+      expect(
+        schema.safeParse({ ...input, modelId: "muse-image" }).success,
+      ).toBe(tool === generate);
+      for (const modelId of ["gemini-flash", "flux-2-pro"]) {
         expect(schema.safeParse({ ...input, modelId }).success).toBe(false);
       }
     }
@@ -341,7 +368,11 @@ describe("image generation tools", () => {
       catalog: {
         ...catalog,
         defaultModelId: "gemini-pro",
-        models: [{ id: "gemini-pro" }, { id: "ideogram-v3" }],
+        models: [
+          { id: "muse-image" },
+          { id: "gemini-pro" },
+          { id: "ideogram-v3" },
+        ],
       },
     });
     expect(startGeneration).not.toHaveBeenCalled();

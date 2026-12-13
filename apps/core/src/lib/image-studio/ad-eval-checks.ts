@@ -1,3 +1,4 @@
+import type { StudioImageIntent } from "@sokosumi/utils";
 import { studioRgbColors } from "./palette";
 
 export type AdEvalCheck = {
@@ -352,4 +353,169 @@ export function deltaE2000(left: LabColor, right: LabColor): number {
       (deltaH / sH) ** 2 +
       (((rotation * deltaC) / sC) * deltaH) / sH,
   );
+}
+
+export interface HeadlineWord {
+  text: string;
+  confidence: number;
+  /** Normalized coordinates, measured on the displayed image. */
+  box: { left: number; top: number; right: number; bottom: number };
+  baseline: number;
+}
+
+export type StudioPixelFinding = {
+  id:
+    | "aspect"
+    | "headline_lines"
+    | "headline_height"
+    | "headline_clearance"
+    | "scene_continuity";
+  pass: boolean | null;
+  measured?: number;
+};
+
+export function headlineLayoutChecks(
+  words: HeadlineWord[],
+  intent: StudioImageIntent,
+): StudioPixelFinding[] {
+  const expected = intent.requiredLines ?? [];
+  if (!expected.length) return [];
+  const sorted = words.toSorted((a, b) => a.baseline - b.baseline);
+  const rows: HeadlineWord[][] = [];
+  for (const word of sorted) {
+    const current = rows.at(-1);
+    const anchor = current?.[0];
+    if (
+      anchor &&
+      Math.abs(word.baseline - anchor.baseline) <=
+        0.45 *
+          Math.min(
+            word.box.bottom - word.box.top,
+            anchor.box.bottom - anchor.box.top,
+          )
+    ) {
+      current?.push(word);
+    } else rows.push([word]);
+  }
+  const reading = rows.flatMap((row, line) =>
+    row.sort((a, b) => a.box.left - b.box.left).map((word) => ({ word, line })),
+  );
+  const expectedWords = expected.flatMap((text) => text.trim().split(/\s+/));
+  const matches = reading.flatMap((entry, start) =>
+    entry.word.text === expectedWords[0] &&
+    expectedWords.every(
+      (text, offset) => reading[start + offset]?.word.text === text,
+    )
+      ? [start]
+      : [],
+  );
+  const slice =
+    matches.length === 1
+      ? reading.slice(matches[0], matches[0] + expectedWords.length)
+      : [];
+  const certain =
+    slice.length > 0 && slice.every(({ word }) => word.confidence >= 75);
+  const area = intent.safeArea;
+  const lines = [...new Set(slice.map((e) => e.line))].map((line) =>
+    slice.filter((e) => e.line === line),
+  );
+  const targetLines =
+    intent.lineLock === "single" ? [expected.join(" ")] : expected;
+  const minimumHeight = certain
+    ? Math.min(
+        ...lines.map(
+          (row) =>
+            Math.max(...row.map((e) => e.word.box.bottom)) -
+            Math.min(...row.map((e) => e.word.box.top)),
+        ),
+      )
+    : undefined;
+  return [
+    {
+      id: "headline_lines",
+      ...(certain ? { measured: lines.length } : {}),
+      pass:
+        certain && intent.lineLock
+          ? lines.length === targetLines.length &&
+            lines.every(
+              (row, i) =>
+                row.map((e) => e.word.text).join(" ") === targetLines[i],
+            )
+          : null,
+    },
+    {
+      id: "headline_height",
+      ...(minimumHeight === undefined ? {} : { measured: minimumHeight }),
+      pass: minimumHeight === undefined ? null : minimumHeight >= 0.022,
+    },
+    {
+      id: "headline_clearance",
+      pass:
+        certain && area
+          ? slice.every(
+              ({ word: { box } }) =>
+                box.left >= area.left &&
+                box.top >= area.top &&
+                box.right <= area.right &&
+                box.bottom <= area.bottom,
+            )
+          : null,
+    },
+  ];
+}
+
+/** Matched flat caps and two abrupt full-width transitions are stronger evidence than a lone horizon. */
+export function storySeamCheck(
+  rgb: Uint8Array,
+  width: number,
+  height: number,
+): StudioPixelFinding {
+  function boundary(fromBottom: boolean) {
+    const sample = (x: number, y: number, c: number) =>
+      rgb[3 * ((fromBottom ? height - 1 - y : y) * width + x) + c];
+    for (let y = 2; y < height * 0.27; y++) {
+      let jumps = 0;
+      let texture = 0;
+      for (let x = 1; x < width; x++) {
+        let jump = 0;
+        for (let c = 0; c < 3; c++) {
+          // Downsampling spreads a hard transition over several rows.
+          const pixel = sample(x, y - 2, c);
+          jump += Math.abs(pixel - sample(x, y + 1, c));
+          texture += Math.abs(pixel - sample(x - 1, y - 2, c));
+        }
+        if (jump / 3 >= 20) jumps++;
+      }
+      if (texture / (3 * (width - 1)) > 3) return null;
+      if (y >= height * 0.04 && jumps >= (width - 1) * 0.92) return y;
+    }
+    return null;
+  }
+  const top = boundary(false);
+  const bottom = boundary(true);
+  // A deliberately flat poster can also contain two solid colored blocks.
+  // Require a textured interior before classifying a pair as false scenery.
+  let textured = 0;
+  let sampled = 0;
+  for (let y = Math.floor(height * 0.3); y < height * 0.7; y += 2) {
+    for (let x = 1; x < width; x++) {
+      const at = (y * width + x) * 3;
+      const delta =
+        Math.abs(rgb[at] - rgb[at - 3]) +
+        Math.abs(rgb[at + 1] - rgb[at - 2]) +
+        Math.abs(rgb[at + 2] - rgb[at - 1]);
+      if (delta > 12) textured++;
+      sampled++;
+    }
+  }
+  return {
+    id: "scene_continuity",
+    pass:
+      top &&
+      bottom &&
+      Math.abs(top - bottom) <= height * 0.025 &&
+      textured > sampled * 0.12
+        ? false
+        : null,
+  };
 }

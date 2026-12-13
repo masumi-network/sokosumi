@@ -35,6 +35,37 @@ describe("branding a Studio export", () => {
     expect([...data.subarray(center, center + 3)]).toEqual([255, 255, 255]);
   });
 
+  it.each(["top", "bottom"] as const)(
+    "moves a white logo clear of %s lettering and adds contrast on white",
+    async (band) => {
+      const source = await sharp({
+        create: { width: 200, height: 200, channels: 3, background: "white" },
+      })
+        .png()
+        .toBuffer();
+      const logo = await sharp({
+        create: { width: 25, height: 25, channels: 4, background: "white" },
+      })
+        .png()
+        .toBuffer();
+      const result = await sharp(
+        await renderStudioPng(source, {
+          headlineBand: band,
+          logo: {
+            bytes: logo,
+            position: band === "top" ? "top-left" : "bottom-left",
+          },
+        }),
+      )
+        .removeAlpha()
+        .raw()
+        .toBuffer();
+      const y = band === "top" ? 180 : 19;
+      expect(result[(y * 200 + 7) * 3]).toBeLessThan(250);
+      expect(result[((199 - y) * 200 + 7) * 3]).toBe(255);
+      expect(result[(y * 200 + 15) * 3]).toBe(255);
+    },
+  );
   it("uses the displayed EXIF orientation when cropping a landscape placement", async () => {
     const source = await sharp({
       create: { width: 121, height: 161, channels: 3, background: "white" },
@@ -78,7 +109,7 @@ describe("branding a Studio export", () => {
       .toBuffer({ resolveWithObject: true });
     expect(info).toMatchObject({ width: 63, height: 112, channels: 3 });
     expect([...data.subarray(0, 3)]).toEqual([255, 255, 255]);
-    const logoPixel = (100 * info.width + 53) * info.channels;
+    const logoPixel = (90 * info.width + 53) * info.channels;
     expect([...data.subarray(logoPixel, logoPixel + 3)]).toEqual([170, 51, 17]);
   });
 });

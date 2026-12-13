@@ -1,4 +1,5 @@
 import type { StudioLogoPosition } from "@sokosumi/core-client";
+import { chooseStudioHeadlineBand, studioHeadlineRect } from "@sokosumi/utils";
 
 export interface StudioHeadlineLook {
   colors?: string[];
@@ -137,36 +138,8 @@ function headlineColors(colors?: string[]) {
       },
     ];
   });
-  if (!palette.length) {
-    const theme = getComputedStyle(document.documentElement);
-    return {
-      text: theme.getPropertyValue("--on-media"),
-      panel: theme.getPropertyValue("--media-ground"),
-    };
-  }
-  const text = palette.find((color) => color.luminance < 0.8) ?? palette[0];
-  function contrast(luminance: number) {
-    return (
-      (Math.max(text.luminance, luminance) + 0.05) /
-      (Math.min(text.luminance, luminance) + 0.05)
-    );
-  }
-  const panel = palette.reduce((best, color) =>
-    contrast(color.luminance) > contrast(best.luminance) ? color : best,
-  );
   // A single-color or low-contrast kit needs a contrasting shade of its brand color.
-  const shade = text.channels.map((channel) =>
-    Math.round(
-      text.luminance > 0.179
-        ? channel * 0.02
-        : channel + (255 - channel) * 0.98,
-    ),
-  );
-  return {
-    text: text.hex,
-    panel:
-      contrast(panel.luminance) >= 4.5 ? panel.hex : `rgb(${shade.join(", ")})`,
-  };
+  return palette;
 }
 
 function wrapHeadline(
@@ -201,6 +174,26 @@ function wrapHeadline(
   return lines;
 }
 
+export async function backdropHeadlineBand(image: Blob) {
+  const bitmap = await createImageBitmap(image);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Studio headline canvas is unavailable");
+    context.drawImage(bitmap, 0, 0);
+    return chooseStudioHeadlineBand(
+      context.getImageData(0, 0, bitmap.width, bitmap.height).data,
+      bitmap.width,
+      bitmap.height,
+      4,
+    );
+  } finally {
+    bitmap.close();
+  }
+}
+
 export async function renderStudioHeadline(
   image: Blob,
   headline: string,
@@ -208,7 +201,7 @@ export async function renderStudioHeadline(
   look?: StudioHeadlineLook,
 ): Promise<Blob> {
   const font = await headlineFont(headline, look);
-  const colors = headlineColors(look?.colors);
+  const palette = headlineColors(look?.colors);
   const bitmap = await createImageBitmap(image);
   try {
     const { width, height } = bitmap;
@@ -220,25 +213,30 @@ export async function renderStudioHeadline(
     context.drawImage(bitmap, 0, 0);
 
     const shortEdge = Math.min(width, height);
-    const inset = Math.max(1, Math.round(shortEdge * 0.04));
-    const padding = Math.max(1, Math.round(shortEdge * 0.035));
-    const panelWidth = Math.min(width - 2 * inset, Math.round(height * 1.25));
-    const textWidth = panelWidth - 2 * padding;
+    const pixels = context.getImageData(0, 0, width, height).data;
     // Core places logos at a 4% inset and caps them at 15% of frame height.
-    const top = logoPosition?.startsWith("top")
-      ? Math.round(height * 0.15) + 2 * inset
-      : inset;
-
+    const band = logoPosition
+      ? logoPosition.startsWith("top")
+        ? "bottom"
+        : "top"
+      : chooseStudioHeadlineBand(pixels, width, height, 4);
+    const rect = studioHeadlineRect(width, height, band);
+    const padding = Math.max(1, Math.round(shortEdge * 0.035));
+    const textWidth = rect.width - 2 * padding;
     const minimumSize = Math.max(1, Math.round(shortEdge * 0.035));
     let size = Math.max(1, Math.round(shortEdge * 0.075));
     let lines: string[];
     let lineHeight: number;
     do {
       context.font = `700 ${size}px ${font}`;
-      lines = wrapHeadline(context, headline, textWidth);
+      lines = headline
+        .split(/\r?\n/)
+        .flatMap((line) =>
+          line.trim() ? wrapHeadline(context, line, textWidth) : [""],
+        );
       lineHeight = Math.ceil(size * 1.25);
       if (
-        lines.length * lineHeight + 2 * padding <= height * 0.4 &&
+        lines.length * lineHeight + 2 * padding <= rect.height &&
         lines.every((line) => context.measureText(line).width <= textWidth)
       ) {
         break;
@@ -248,21 +246,57 @@ export async function renderStudioHeadline(
     if (size < minimumSize || !lines.length)
       throw new Error("The Studio headline does not fit");
 
-    context.fillStyle = colors.panel;
-    context.fillRect(
-      inset,
-      top,
-      panelWidth,
-      lines.length * lineHeight + 2 * padding,
-    );
-    context.fillStyle = colors.text;
+    const top = rect.y + (rect.height - lines.length * lineHeight) / 2;
+    let luminance = 0,
+      samples = 0;
+    for (let y = Math.floor(top); y < top + lines.length * lineHeight; y += 4) {
+      for (
+        let x = rect.x + padding;
+        x < rect.x + rect.width - padding;
+        x += 4
+      ) {
+        const i = (y * width + x) * 4;
+        const linear = (index: number) =>
+          ((pixels[i + index]! / 255 + 0.055) / 1.055) ** 2.4;
+        luminance +=
+          0.2126 * linear(0) + 0.7152 * linear(1) + 0.0722 * linear(2);
+        samples++;
+      }
+    }
+    const ground = luminance / Math.max(1, samples);
+    const contrast = (ink: number) =>
+      (Math.max(ink, ground) + 0.05) / (Math.min(ink, ground) + 0.05);
+    const brandInk = palette.find((color) => contrast(color.luminance) >= 4.5);
+    const ink = brandInk ?? {
+      hex: getComputedStyle(document.documentElement).getPropertyValue(
+        ground > 0.179 ? "--media-ground" : "--on-media",
+      ),
+      luminance: ground > 0.179 ? 0 : 1,
+    };
+    const scrim = ink.luminance > ground ? "0,0,0" : "255,255,255";
     context.textBaseline = "middle";
     for (const [index, line] of lines.entries()) {
-      context.fillText(
-        line,
-        inset + padding,
-        top + padding + (index + 0.5) * lineHeight,
+      if (!line) continue;
+      const w = context.measureText(line).width;
+      const y = top + (index + 0.5) * lineHeight;
+      const gradient = context.createLinearGradient(
+        0,
+        y - lineHeight * 0.6,
+        0,
+        y + lineHeight * 0.6,
       );
+      gradient.addColorStop(0, `rgba(${scrim},0)`);
+      gradient.addColorStop(0.5, `rgba(${scrim},0.48)`);
+      gradient.addColorStop(1, `rgba(${scrim},0)`);
+      context.fillStyle = gradient;
+      context.fillRect(
+        rect.x + padding / 2,
+        y - lineHeight * 0.6,
+        w + padding,
+        lineHeight * 1.2,
+      );
+      context.fillStyle = ink.hex;
+      context.fillText(line, rect.x + padding, y);
     }
     return await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob((blob) => {

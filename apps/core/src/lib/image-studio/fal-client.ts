@@ -192,6 +192,30 @@ export function queueRequestModel(model: string): string {
   return segments.length > 2 ? segments.slice(0, 2).join("/") : model;
 }
 
+/** The output frame shared by the submission payload and the offline cost meter. */
+export function falImageFrame(
+  model: ReturnType<typeof imageModel>,
+  endpoint: string,
+  input: Pick<FalGenerationInput, "aspectRatio" | "resolution">,
+): {
+  image_size?: { width: number; height: number };
+  aspect_ratio?: string;
+  resolution?: string;
+} {
+  // fal-ai/ideogram/v3/edit has no image_size: the output is the input size.
+  // Sending one is a 422. Remix and the generate endpoint do take it.
+  if (model.inpaintEndpoint === endpoint) return {};
+  if (model.dimensionMode === "image-size") {
+    return { image_size: imageDimensions(input.aspectRatio, input.resolution) };
+  }
+  return {
+    aspect_ratio: input.aspectRatio,
+    ...(model.providerFields.includes("resolution") && {
+      resolution: input.resolution,
+    }),
+  };
+}
+
 /**
  * The provider payload for one generation.
  *
@@ -226,14 +250,7 @@ export function buildFalInput(
     if (colors.length) body.colors = colors;
   }
   if (accepts("output_format")) body.output_format = input.outputFormat;
-  // fal-ai/ideogram/v3/edit has no image_size: the output is the input size.
-  // Sending one is a 422. Remix and the generate endpoint do take it.
-  if (!inpaint && model.dimensionMode === "image-size") {
-    body.image_size = imageDimensions(input.aspectRatio, input.resolution);
-  } else if (!inpaint) {
-    body.aspect_ratio = input.aspectRatio;
-    if (accepts("resolution")) body.resolution = input.resolution;
-  }
+  Object.assign(body, falImageFrame(model, endpoint, input));
   // One image per job, because one job is one charge. A model that cannot be
   // told this returns whatever its own default is, and settlement keeps the
   // first image either way.

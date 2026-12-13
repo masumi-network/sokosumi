@@ -1,4 +1,8 @@
 import { ImageStudioRoute } from "@sokosumi/core-client";
+import {
+  studioImageIntentSchema,
+  studioPlacementSchema,
+} from "@sokosumi/utils";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
@@ -12,6 +16,7 @@ import {
   CURATED_IMAGE_MODEL_IDS,
   STUDIO_RASTER_MODEL_GUIDANCE,
 } from "../lib/models";
+import { productCutoutFields } from "../lib/product-cutout";
 import { studioRouterForSession } from "../lib/router-trial";
 
 export default defineTool({
@@ -24,8 +29,9 @@ export default defineTool({
       .max(4)
       .optional()
       .describe(
-        "Relevant image IDs from read_brand_context. Use gemini-pro with references; allow four total, including the source version and product photo.",
+        "Relevant image IDs from read_brand_context. Allow four references total, including the source version and product photo.",
       ),
+    ...productCutoutFields,
     catalogProductId: z
       .string()
       .uuid()
@@ -54,10 +60,14 @@ export default defineTool({
       .default("gemini-pro")
       .describe(
         STUDIO_RASTER_MODEL_GUIDANCE +
-          " Use recraft-v4-1-text-to-vector only for logos, icons and flat diagrams, with PNG output and no seed.",
+          " For an explicitly low-cost draft product hero with a reference photo and short headline, use muse-image at 1K. Use recraft-v4-1-text-to-vector only for logos, icons and flat diagrams, with PNG output and no seed.",
       ),
-    placementId: z
-      .string()
+    intent: studioImageIntentSchema
+      .optional()
+      .describe(
+        "Carry exact requested headline lines, physical line lock, subject count and normalized clearance rectangle from the brief. Coordinates measure from top left. Omit unspecified requirements.",
+      ),
+    placementId: studioPlacementSchema
       .nullable()
       .default(null)
       .describe(
@@ -67,7 +77,10 @@ export default defineTool({
     seed: z.number().int().min(0).max(2147483647).nullable().default(null),
     aspectRatio: z
       .enum(["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "4:5", "5:4"])
-      .default("1:1"),
+      .optional()
+      .describe(
+        "Omit when placement specifies the shape. Defaults to square when neither is supplied.",
+      ),
     resolution: z.enum(["0.5K", "1K", "2K"]).default("1K"),
   }),
   label: { start: ({ prompt }) => `Generate: ${prompt.slice(0, 60)}` },
@@ -75,7 +88,11 @@ export default defineTool({
     const identity = identityFrom(ctx);
     const { job } = await startGeneration(identity, {
       prompt: input.prompt,
+      useProductCutout: input.useProductCutout,
+      groundedProduct: input.groundedProduct,
+      backdropPrompt: input.backdropPrompt,
       qaBrief: studioUserBrief(ctx.messages),
+      intent: input.intent,
       route: input.route,
       experimentArm: studioRouterForSession(ctx.session.id).arm,
       parentAssetId: null,

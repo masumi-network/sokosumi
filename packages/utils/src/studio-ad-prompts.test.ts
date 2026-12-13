@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  enrichStudioAdBrief,
   studioAdBrief,
   studioAdCopyPrompts,
   studioAdVariationIndex,
@@ -31,4 +32,15 @@ describe("Studio ad briefs", () => {
     expect(studioAdCopyPrompts(brief, 2, brief.length)).toEqual([brief, brief]);
     expect(studioAdBrief(brief)).toBe(brief);
   });
+});
+
+it("enriches a single vague brief by subject and varies full-length briefs without losing user copy", () => {
+  expect(studioAdCopyPrompts("coffee", 1, 4000)[0]).toContain("material");
+  expect(studioAdCopyPrompts("SaaS feature", 1, 4000)[0]).toContain("workflow");
+  expect(studioAdCopyPrompts("yoga retreat", 1, 4000)[0]).toContain("gesture");
+  const long = "feature launch ".repeat(267);
+  expect(enrichStudioAdBrief(long, 0)).toContain(long);
+  expect(enrichStudioAdBrief(long, 1)).not.toEqual(
+    enrichStudioAdBrief(long, 0),
+  );
 });

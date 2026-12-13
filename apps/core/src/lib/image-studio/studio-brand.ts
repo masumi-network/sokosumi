@@ -38,7 +38,7 @@ import { parseBrandBrain } from "@/services/brand-brain.service";
 const BRAND_BLOCK_MAX_CHARS = 1600;
 
 /** Bump when brand wrapping or the job's provider prompt guidance changes. */
-export const STUDIO_PROMPT_ASSEMBLY_VERSION = "2026-11-27.1";
+export const STUDIO_PROMPT_ASSEMBLY_VERSION = "2026-12-10.1";
 
 export interface StudioBrand {
   designMd: string | null;
@@ -82,45 +82,97 @@ export function applyStudioBrandPrompt(
   brand: StudioBrand,
   briefFirst = false,
 ): string {
-  const block = studioBrandPromptBlock(brand);
+  const block = studioBrandPromptBlock(brand, prompt);
   if (briefFirst && block) return `${prompt}\n\n${block}`;
   return block ? `${block}\n\nBrief:\n${prompt}` : prompt;
 }
 
 /** The exact brand prefix, without the brief, for snapshot hashing. */
-export function studioBrandPromptBlock(brand: StudioBrand): string {
-  const design = clipBrandText(brand.designMd);
-  const memory = clipBrandText(brand.memory);
-  const brandBrain = clipBrandText(brand.brandBrain);
-  const approvedLines = clipBrandText(brand.approvedLines);
-  if (!design && !memory && !brandBrain && !approvedLines && !brand.look)
-    return "";
-
-  const parts = ["Follow this project's brand."];
-  if (brand.look) {
-    parts.push(
-      "Use these Studio choices for the ad's palette and fonts. They take precedence over any palette or typefaces in the other brand context.",
-      `Palette: ${brand.look.colors.join(", ") || "No fixed palette"}`,
-      `Fonts: ${brand.look.fonts.join(", ") || "No fixed fonts"}`,
+export function studioBrandPromptBlock(brand: StudioBrand, brief = ""): string {
+  const design = designMdBrandLook(brand.designMd ?? "");
+  const look = brand.look ?? design;
+  const approved =
+    brand.approvedLines
+      ?.split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean) ?? [];
+  const noText =
+    /\b(?:no[- ](?:on[- ]image |visible )?(?:text|copy|words|lettering|headline)|wordless|text[- ]?(?:free|less)|without (?:any )?(?:text|copy|words|lettering)|(?:do not|don't|never) (?:add|include|render|print) (?:any )?(?:text|words|copy|lettering))\b/i.test(
+      brief,
+    );
+  const exactCopy =
+    /\b(?:(?:print|render|write|reproduce|use) exactly\b|no (?:other|additional|marketing|promotional) (?:text|copy|words)|(?:exact|verbatim) (?:copy|lines?|wording|headline|text)|(?:copy|headline|line \d+|text|caption|cta|tagline)\s*[:=“"]|(?:write|say|read|print|include)\s+[“"])/i.test(
+      brief,
+    );
+  const fields: string[] = [];
+  function add(
+    label: string,
+    value: string | undefined | null,
+    budget: number,
+  ) {
+    if (!value?.trim()) return;
+    const clipped = value.trim().slice(0, budget);
+    fields.push(
+      label +
+        ": " +
+        (clipped.length < value.trim().length
+          ? clipped.replace(/\s+\S*$/, "")
+          : clipped),
     );
   }
-  if (approvedLines) {
-    parts.push(`Approved ad copy (use where relevant):\n${approvedLines}`);
+  add("Palette", [...new Set(look.colors)].join(", "), 100);
+  add("Fonts", [...new Set(look.fonts)].join(", "), 160);
+  const metadata =
+    /[#`{}<>]|https?:|\b(?:palette|colou?rs?|fonts?|typeface|typography|css|component|implementation|tagline|headline|slogan)\b/i;
+  function notes(value: string | null, memory: boolean) {
+    return value
+      ?.split(/\r?\n/)
+      .filter(
+        (line) =>
+          !metadata.test(line) &&
+          (!memory ||
+            /^(?:audience|photography|imagery|lighting|setting|materials?|visual style):/i.test(
+              line.trim(),
+            )) &&
+          !approved.some((copy) =>
+            line.toLowerCase().includes(copy.toLowerCase()),
+          ),
+      )
+      .join(" ");
   }
-  if (brandBrain) parts.push(`Brand Brain:\n${brandBrain}`);
-  if (design) parts.push(`Design:\n${design}`);
-  if (memory) parts.push(`Memory:\n${memory}`);
-  return parts.join("\n\n");
+  if (!noText) add("Brand and audience", notes(brand.brandBrain, false), 360);
+  add("Tone", design.tone, 90);
+  add("Visual direction", notes(brand.memory, true), 180);
+  if (!noText && !exactCopy) {
+    const lines: string[] = [];
+    for (const line of approved) {
+      if ([...lines, line].join("\n").length <= 240) lines.push(line);
+    }
+    if (lines.length)
+      fields.push(
+        "Approved ad copy (use where relevant):\n" + lines.join("\n"),
+      );
+  }
+  return fields.length
+    ? [
+        "Follow this project's brand.",
+        noText
+          ? "Create an entirely unlettered image. Keep products, packaging, labels, signs and backgrounds blank. Use only shapes, materials, lighting and color to communicate the subject."
+          : "Use these as art direction. Print only copy requested by the brief.",
+        ...fields,
+      ].join("\n\n")
+    : "";
 }
 
 /** The edit receives only approved copy and the effective Studio look. */
 export function buildStudioLetteringPrompt(
   headline: string,
   look: { colors: string[]; fonts: string[] },
+  area: string,
 ): string {
   return [
     `Add only this approved headline to the supplied image: ${JSON.stringify(headline)}. Reproduce the wording exactly.`,
-    "Letter it into the clear upper area as part of the ad artwork. Preserve the product, its packaging and printed labels, the scene, composition, lighting, and all other details. Add no other copy or logos.",
+    `Letter it into ${area} as part of the ad artwork. Preserve the product, its packaging and printed labels, the scene, composition, lighting, and all other details. Add no other copy or logos.`,
     ...(look.colors.length
       ? [`Use the brand palette: ${look.colors.join(", ")}.`]
       : []),
