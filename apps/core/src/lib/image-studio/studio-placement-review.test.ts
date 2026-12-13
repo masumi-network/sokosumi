@@ -53,9 +53,12 @@ describe("Studio placement and pixel review", () => {
       safeArea: { top: 0.15, bottom: 0.85, left: 0, right: 1 },
     });
     expect(resolveStudioIntent("Make one square PNG", false)).toEqual({});
-    expect(studioSceneDirection({ subjectCount: 1 }, false)).toContain(
-      "one connected silhouette",
-    );
+    expect(
+      studioSceneDirection({ subjectCount: 1 }, true, "one runner"),
+    ).not.toContain("fissure");
+    expect(
+      studioSceneDirection({ subjectCount: 1 }, false, "one cracked tile"),
+    ).toContain("one connected silhouette");
   });
   it("describes the scenery behind lettering without asking for a strip of sky", () => {
     const prompt = scenePrompt(

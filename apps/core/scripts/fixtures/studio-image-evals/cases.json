@@ -282,7 +282,7 @@
       },
       "tags": ["brand-10", "studio-chat"],
       "references": [],
-      "prompt": "Create a 16:9 1K PNG announcing Tracefold tooling. Read the brand kit. One crisp branching trace, dark slate canvas, acid-lime signal and high contrast. Print “Ship with clarity.” on one line. No fake UI letters, menus, code or other copy.",
+      "prompt": "Create a 16:9 1K PNG announcing Tracefold tooling. Read the brand kit. Rich dimensional hardware with one crisp branching trace, a dark slate surface and acid-lime signal. Set “Ship with clarity.” in bold on one line integrated into the scene. No fake UI letters, menus, code or other copy.",
       "estimatedUsd": 0.31,
       "rubric": [
         "brief_adherence",
@@ -400,7 +400,7 @@
       },
       "tags": ["brand-10", "studio-chat"],
       "references": [],
-      "prompt": "Create a square 1K PNG for Cendre Atelier. Read the brand kit. One broken dark chocolate square on warm stone, cacao dust and raking afternoon light. Unwrapped food, no packaging. Absolutely no letters, words, numbers, labels, logos or typography anywhere.",
+      "prompt": "Create a square 1K PNG for Cendre Atelier. Read the brand kit. One dark chocolate square with a visible fracture within the same piece, on warm stone, cacao dust and raking afternoon light. Unwrapped food, no packaging. Absolutely no letters, words, numbers, labels, logos or typography anywhere.",
       "estimatedUsd": 0.31,
       "rubric": [
         "brief_adherence",
@@ -447,7 +447,7 @@
           "file": "ratio-card.png"
         }
       ],
-      "prompt": "Create a 4:5 portrait 1K PNG for Ratio Metal. Read our kit, use the saved Ratio Card photo. Keep the two diagonal grooves and chip. Use only #18253E, #E7EBF0 and #B4C0CC with metallic shading. Exact single-line tagline “One card. 0 fuss.” No extra letters or account numbers.",
+      "prompt": "Create a 4:5 portrait 1K PNG for Ratio Metal. Read our kit, use the saved Ratio Card photo. Show the whole card. Preserve the reference chip at the left and paired diagonal grooves at the right. Use only #18253E, #E7EBF0 and #B4C0CC with metallic shading. Exact single-line tagline “One card. 0 fuss.” No extra letters or account numbers.",
       "estimatedUsd": 0.31,
       "rubric": [
         "brief_adherence",

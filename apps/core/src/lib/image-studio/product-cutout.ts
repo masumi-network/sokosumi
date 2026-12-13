@@ -60,6 +60,30 @@ export async function validateStudioProductCutout(
   await requireVisibleBounds(bytes);
 }
 
+/** A few exact solid fills signal graphic artwork that needs an illustrated setting. */
+export async function isFlatStudioCutout(bytes: Uint8Array) {
+  const { default: sharp } = await import("sharp");
+  const sample = await sharp(bytes, { limitInputPixels: MAX_CUTOUT_PIXELS })
+    .resize(80, 80, {
+      fit: "inside",
+      kernel: "nearest",
+      withoutEnlargement: true,
+    })
+    .toColourspace("srgb")
+    .ensureAlpha()
+    .raw()
+    .toBuffer();
+  const colors = new Set<number>();
+  let opaque = 0;
+  for (let i = 0; i < sample.length; i += 4) {
+    if (sample[i + 3] !== 255) continue;
+    opaque++;
+    colors.add((sample[i]! << 16) | (sample[i + 1]! << 8) | sample[i + 2]!);
+    if (colors.size > 12) return false;
+  }
+  return opaque >= 32;
+}
+
 interface ProductPlacement {
   /** Fractions of the upright backdrop. The product stays inside the canvas. */
   maxWidth?: number;
@@ -131,7 +155,7 @@ export async function composeStudioProductCutout(
     const cx = left + w / 2;
     const cy = top + h - 1;
     const shadow = Buffer.from(
-      `<svg width="${width}" height="${height}"><defs><radialGradient id="s"><stop stop-color="#161317" stop-opacity=".30"/><stop offset=".55" stop-color="#211c20" stop-opacity=".14"/><stop offset="1" stop-opacity="0"/></radialGradient></defs><ellipse cx="${cx}" cy="${cy}" rx="${w * 0.57}" ry="${Math.max(2, Math.min(w * 0.08, h * 0.07))}" fill="url(#s)"/></svg>`,
+      `<svg width="${width}" height="${height}"><defs><radialGradient id="s"><stop stop-color="#161317" stop-opacity=".44"/><stop offset=".55" stop-color="#211c20" stop-opacity=".22"/><stop offset="1" stop-opacity="0"/></radialGradient></defs><ellipse cx="${cx}" cy="${cy}" rx="${w * 0.57}" ry="${Math.max(2, Math.min(w * 0.08, h * 0.07))}" fill="url(#s)"/></svg>`,
     );
     layers.push({ input: shadow, left: 0, top: 0 });
   }

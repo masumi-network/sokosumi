@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import {
   composeStudioProductCutout,
+  isFlatStudioCutout,
   validateStudioProductCutout,
 } from "./product-cutout";
 
@@ -70,6 +71,21 @@ describe("product cutout", () => {
         .raw()
         .toBuffer(),
     );
+  });
+
+  it("distinguishes flat opaque fills from continuous material shading", async () => {
+    expect(await isFlatStudioCutout(await packshot(4))).toBe(true);
+    const pixels = Buffer.alloc(64 * 64 * 4);
+    for (let i = 0; i < 64 * 64; i++) {
+      pixels[i * 4] = i % 64;
+      pixels[i * 4 + 3] = 255;
+    }
+    const ramp = await sharp(pixels, {
+      raw: { width: 64, height: 64, channels: 4 },
+    })
+      .png()
+      .toBuffer();
+    expect(await isFlatStudioCutout(ramp)).toBe(false);
   });
 
   it("adds a soft contact shadow only beneath a grounded placement", async () => {

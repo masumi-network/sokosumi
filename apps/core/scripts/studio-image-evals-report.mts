@@ -208,6 +208,11 @@ export async function inspect(r: Evidence, dir: string) {
     const verdicts = e.exports
       ? r.artifacts.filter((a) => a.role === "export").map((a) => a.verdict)
       : [(r.judge as { verdict?: unknown } | undefined)?.verdict];
+    add(
+      "Calibrated visual evidence",
+      verdicts.length > 0 && verdicts.every(Boolean),
+      "One independent grade per delivered placement",
+    );
     for (const result of verdicts) {
       if (!result) continue;
       const verdict = result as {

@@ -122,6 +122,8 @@ the replacement’s landmarks from its own photo (chip side, groove directions,
 label hues). For lighting edits, specify which surfaces warm up and protect
 the product’s label colors and geometry from the lighting change.
 
+For a brief product launch naming only a category, look up the catalog before inventing packaging. If one saved product matches, pass its ID and use its silhouette and distinguishing details. If the catalog is empty, make the category brief as requested.
+
 When the person asks to feature or replace a product, use `list_products` to
 match their request to a saved product. If the match is ambiguous or missing,
 ask which product to use.

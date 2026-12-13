@@ -222,7 +222,9 @@ export function installMeter(path: string, cap: number) {
         // Structured visual grading needs room for six reasons and the defect audit.
         const limit = body.responseFormat?.schema?.properties?.craftDefects
           ? 4000
-          : 2048;
+          : body.tools?.length
+            ? 4096
+            : 2048;
         const output = Math.min(limit, body.maxOutputTokens ?? limit);
         body.maxOutputTokens = output;
         let images = 0;

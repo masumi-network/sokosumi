@@ -89,14 +89,19 @@ describe("Studio image evaluation evidence", () => {
     ).toEqual([edit.expected.parent, edit.id]);
   });
   it.each([
-    { responseFormat: undefined, expectedCap: 2048 },
+    { responseFormat: undefined, tools: undefined, expectedCap: 2048 },
+    {
+      responseFormat: undefined,
+      tools: [{ name: "generate_image" }],
+      expectedCap: 4096,
+    },
     {
       responseFormat: { schema: { properties: { craftDefects: {} } } },
       expectedCap: 4000,
     },
   ])(
     "meters the actual output limit and settles provider billing ($expectedCap tokens)",
-    async ({ responseFormat, expectedCap }) => {
+    async ({ responseFormat, tools, expectedCap }) => {
       const path = join(await folder(), "meter.db");
       const db = ledger(path);
       db.prepare("INSERT INTO active VALUES (?)").run("fixture");
@@ -118,7 +123,11 @@ describe("Studio image evaluation evidence", () => {
             "ai-gateway-auth-method": "oidc",
             authorization: "Bearer test-only",
           },
-          body: JSON.stringify({ maxOutputTokens: 5000, responseFormat }),
+          body: JSON.stringify({
+            maxOutputTokens: 5000,
+            responseFormat,
+            tools,
+          }),
         });
         const row = db.prepare("SELECT micros,payload FROM request").get();
         expect(row?.micros).toBe(3000);

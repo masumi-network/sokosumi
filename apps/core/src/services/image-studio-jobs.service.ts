@@ -121,6 +121,7 @@ import {
 } from "@/lib/image-studio/judge-preview";
 import {
   composeStudioProductCutout,
+  isFlatStudioCutout,
   validateStudioProductCutout,
 } from "@/lib/image-studio/product-cutout";
 import { rasterizeStudioSvg } from "@/lib/image-studio/rasterize-svg";
@@ -3159,8 +3160,10 @@ async function sendClaimedJob(
         "Styled image prompt preparation did not complete before submission.",
       );
     }
+    let flatCutout = false;
     if (job.useProductCutout) {
-      const { checksum } = await readProductCutout(job, organizationId);
+      const { checksum, bytes } = await readProductCutout(job, organizationId);
+      flatCutout = await isFlatStudioCutout(bytes);
       if (job.productCutoutChecksum && job.productCutoutChecksum !== checksum)
         throw unprocessableEntity("The original product photo has changed.");
       if (!job.productCutoutChecksum) {
@@ -3193,7 +3196,9 @@ async function sendClaimedJob(
     const backdropPrompt = readSettingsRecord(job.settings).backdropPrompt;
     const backdropInstruction = imageUrls.length
       ? "Edit the supplied advertising backdrop according to the brief. Preserve its camera and framing. Remove any existing product and its shadow."
-      : "Photograph only the empty setting. A single quiet tabletop surface fills the foreground, in focus at the lower center, with soft directional light and subtle material detail.";
+      : flatCutout
+        ? "Illustrate only the empty setting in a restrained flat-color editorial style: clean geometric planes, a clear tabletop and simple directional shadows. Translate the setting and lighting description into graphic shapes that harmonize with flat printed artwork."
+        : "Photograph only the empty setting. A single quiet tabletop surface fills the foreground, in focus at the lower center, with soft directional light and subtle material detail.";
     const promptBrand = job.useProductCutout
       ? { ...brand, brandBrain: null, approvedLines: undefined, memory: null }
       : job.exportHeadline
@@ -3313,7 +3318,11 @@ async function sendClaimedJob(
       if (intent.success && !job.useProductCutout) {
         finalPrompt = [
           scenePrompt(finalPrompt, intent.data),
-          studioSceneDirection(intent.data, settings.aspectRatio === "9:16"),
+          studioSceneDirection(
+            intent.data,
+            settings.aspectRatio === "9:16",
+            job.prompt,
+          ),
         ]
           .filter(Boolean)
           .join("\n\n");
@@ -4632,6 +4641,24 @@ async function storeMedia(
   }
 }
 
+async function composeJobCutout(
+  job: ProjectImageJob,
+  organizationId: string | null,
+  backdrop: Uint8Array,
+) {
+  const cutout = await readProductCutout(job, organizationId);
+  if (cutout.checksum !== job.productCutoutChecksum)
+    throw unprocessableEntity(
+      "The original product photo changed during generation.",
+    );
+  return composeStudioProductCutout(
+    backdrop,
+    cutout.bytes,
+    readSettings(job.settings).outputFormat,
+    { grounded: readSettingsRecord(job.settings).groundedProduct === true },
+  );
+}
+
 async function settleStudioQa(
   job: ProjectImageJob,
   lease: string,
@@ -4714,12 +4741,17 @@ async function settleStudioQa(
           intent,
         ).catch(() => undefined);
         const result = await judgeAdImage({
-          image: await judgePreview(media.bytes),
+          image: await judgePreview(
+            job.useProductCutout
+              ? (await composeJobCutout(job, organizationId, media.bytes)).bytes
+              : media.bytes,
+          ),
+          useProductCutout: job.useProductCutout,
           referenceImage: await judgeReferenceSheet(refs),
           referencePanels: roles.length ? roles : undefined,
           finalPrompt: [
             brief,
-            studioSceneDirection(intent, false),
+            studioSceneDirection(intent, false, brief),
             JSON.stringify(review?.findings ?? []),
           ].join("\n"),
           brandLook:
@@ -4743,7 +4775,9 @@ async function settleStudioQa(
         const prompt =
           (snapshot?.finalPrompt ?? job.prompt) +
           "\n\nKeep the original brief, copy and references. Correct these visible defects in this remake: " +
-          remakeDirection(critique, intent);
+          (job.useProductCutout
+            ? "Keep the original visual medium for the empty setting. Leave the lower center as a continuous, naturally lit tabletop in the focal plane, with quiet detail and a grounded perspective."
+            : remakeDirection(critique, intent));
         const input = buildFalInput(
           {
             ...readSettings(job.settings),
@@ -4905,7 +4939,6 @@ async function storeLiveMedia(
     typeof readSettingsRecord(job.settings).studioQaBrief === "string" &&
     !video &&
     !job.exportHeadline &&
-    !job.useProductCutout &&
     !isRealisticRender(job) &&
     job.model !== RECRAFT_VECTOR_ENDPOINT &&
     !isEvalStubSource(sourceUrl) &&
@@ -5307,16 +5340,10 @@ async function storeLiveMedia(
     job.useProductCutout && !video && "bytes" in downloaded ? downloaded : null;
   if (backdrop) {
     try {
-      const cutout = await readProductCutout(job, project.organizationId);
-      if (cutout.checksum !== job.productCutoutChecksum)
-        throw unprocessableEntity(
-          "The original product photo changed during generation.",
-        );
-      downloaded = await composeStudioProductCutout(
+      downloaded = await composeJobCutout(
+        job,
+        project.organizationId,
         backdrop.bytes,
-        cutout.bytes,
-        readSettings(job.settings).outputFormat,
-        { grounded: readSettingsRecord(job.settings).groundedProduct === true },
       );
     } catch (error) {
       await releaseSettlementLease(job.id, lease);

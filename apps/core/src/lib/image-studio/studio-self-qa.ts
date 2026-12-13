@@ -66,6 +66,11 @@ export function scenePrompt(text: string, intent: StudioImageIntent) {
   const translate = (part: string) =>
     part
       .replace(
+        /\bno vignette or (?:border|margin)s?\b/gi,
+        "consistent photographic exposure to every edge",
+      )
+      .replace(/\b(open |natural )?(sky|ground|trail) band\b/gi, "$1$2")
+      .replace(
         /\b(?:strip|band|panel) of (?:open |shaded |uncluttered )?(sky|trail|ground|wall|water|scenery|negative space)\b/gi,
         "naturally open area of $1",
       )
@@ -110,9 +115,14 @@ export function remakeDirection(critique: string, intent: StudioImageIntent) {
 export function studioSceneDirection(
   intent: StudioImageIntent,
   story: boolean,
+  brief = "",
 ) {
   const description: string[] = [];
   if (story) description.push(continuousScene);
+  if (story && intent.requiredLines?.length)
+    description.push(
+      "Place the focal subject and the complete headline at distinct heights. Choose a naturally continuous light or dark field behind the full line, with the opposite ink tone. Keep the subject silhouette and horizon clear of the letters.",
+    );
   const area = intent.safeArea;
   if (area && intent.requiredLines?.length)
     description.push(
@@ -122,9 +132,12 @@ export function studioSceneDirection(
     description.push(
       `Show exactly ${intent.subjectCount} primary ${intent.subjectCount === 1 ? "subject" : "subjects"}.`,
     );
-  if (intent.subjectCount === 1)
+  if (
+    intent.subjectCount === 1 &&
+    /\b(?:cracked|broken|fractured|fissure)\b/i.test(brief)
+  )
     description.push(
-      "Keep one connected silhouette. If the brief calls for a fracture, show it as a natural fissure within that silhouette.",
+      "Keep one connected silhouette with a partial fissure that terminates within the material.",
     );
   if (intent.requiredLines?.length)
     description.push(
