@@ -2,7 +2,7 @@ import { createRoute } from "@hono/zod-openapi";
 
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { requireSeoRouteActor } from "@/helpers/project-seo-access";
-import { ok } from "@/helpers/response";
+import { empty, ok } from "@/helpers/response";
 import {
   OpenAPIHonoWithAuth,
   withOrganizationSlugHeaderParameter,
@@ -415,7 +415,7 @@ export function createSeoWorkspaceRouter(ownerKind: "project" | "audit") {
         id: c.req.valid("param").id,
       });
       await acknowledgeSeoReview(actor, c.req.valid("json"));
-      return c.body(null, 204);
+      return empty(c);
     },
   );
   app.openapi(
@@ -453,7 +453,7 @@ export function createSeoWorkspaceRouter(ownerKind: "project" | "audit") {
         id: c.req.valid("param").id,
       });
       await setSeoActionDismissed(actor, c.req.valid("json"));
-      return c.body(null, 204);
+      return empty(c);
     },
   );
   app.openapi(
@@ -491,7 +491,7 @@ export function createSeoWorkspaceRouter(ownerKind: "project" | "audit") {
         id: c.req.valid("param").id,
       });
       await setSeoReviewDismissed(actor, c.req.valid("json"));
-      return c.body(null, 204);
+      return empty(c);
     },
   );
   app.route("/statistics", createSeoStatisticsRouter(ownerKind));

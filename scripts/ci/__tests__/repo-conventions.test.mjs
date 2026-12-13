@@ -664,6 +664,16 @@ describe("repo conventions", () => {
     );
   });
 
+  // apps/core/AGENTS.md: a 204 goes through empty(c) from @/helpers/response.
+  test("Core routes answer 204 through empty()", () => {
+    const offenders = tracked("apps/core/src/routes/*.ts").filter(
+      (file) =>
+        !file.endsWith(".test.ts") &&
+        /\.body\(\s*null,\s*204\b/.test(read(file) ?? ""),
+    );
+    assert.deepEqual(offenders, []);
+  });
+
   test("convention baselines only shrink", () => {
     const { reexports, ...baseline } = JSON.parse(read(BASELINE_FILE));
     const { sites, rejected, locations } = exemptions(

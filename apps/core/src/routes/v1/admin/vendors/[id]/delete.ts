@@ -1,7 +1,7 @@
 import { createRoute, z } from "@hono/zod-openapi";
-
 import { conflict, notFound } from "@/helpers/error";
 import { jsonErrorResponse } from "@/helpers/openapi";
+import { empty } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 
@@ -59,6 +59,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       where: { id },
     });
 
-    return c.body(null, 204);
+    return empty(c);
   });
 }

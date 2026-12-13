@@ -2,7 +2,6 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { NotificationKind } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { waitUntil } from "@vercel/functions";
-
 import { badRequest, forbidden, notFound } from "@/helpers/error";
 import {
   cancelNotificationEmails,
@@ -10,6 +9,7 @@ import {
 } from "@/helpers/notification-email-dispatch";
 import { jsonErrorResponse } from "@/helpers/openapi";
 import { resolveMemberOrganizationById } from "@/helpers/organization";
+import { empty } from "@/helpers/response";
 import { assertNotSharedSokoBotRoom } from "@/helpers/shared-soko-bot-room";
 import prisma from "@/lib/db/prisma";
 import { runAsBackgroundWork } from "@/lib/evlog";
@@ -133,6 +133,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       runAsBackgroundWork(() => cancelNotificationEmails(scheduledEmails)),
     );
 
-    return c.body(null, 204);
+    return empty(c);
   });
 }

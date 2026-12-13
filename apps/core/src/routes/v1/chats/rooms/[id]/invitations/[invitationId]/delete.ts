@@ -3,6 +3,7 @@ import { afterResponse } from "@/helpers/after-response";
 import { findUserIdByEmail } from "@/helpers/chat-room-invitation";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse } from "@/helpers/openapi";
+import { empty } from "@/helpers/response";
 import { publishChatRoomsChanged } from "@/lib/ably/publish";
 import prisma from "@/lib/db/prisma";
 import {
@@ -101,6 +102,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       );
     }
 
-    return c.body(null, 204);
+    return empty(c);
   });
 }
