@@ -523,6 +523,89 @@ describe.skipIf(!enabled)("fal's callback on PostgreSQL", () => {
     }
   });
 
+  it("settles a refused delivery from the job once fal no longer has it", async () => {
+    const slots = LIMITS.IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE;
+    // Older and still waiting on fal: it must not keep the refused job out of
+    // a one-job sweep.
+    const waiting = await makeJob();
+    await prisma.projectImageJob.update({
+      where: { id: waiting.id },
+      data: { updatedAt: new Date(Date.now() - 60 * 60_000) },
+    });
+    const busy = await Promise.all(
+      Array.from({ length: slots }, () => makeJob()),
+    );
+    const refused = await makeJob();
+    const bodyFor = (job: { falRequestId: string | null }) => ({
+      request_id: job.falRequestId,
+      status: "OK",
+      payload: {
+        images: [
+          {
+            url: `https://v3b.fal.media/files/${job.falRequestId}.png`,
+            width: 1024,
+            height: 1024,
+          },
+        ],
+      },
+    });
+    const release = Promise.withResolvers<void>();
+    let downloading = 0;
+    downloadMediaMock.mockImplementation(async (url: string) => {
+      if (!url.includes(refused.falRequestId!)) {
+        downloading += 1;
+        await release.promise;
+      }
+      return { bytes: pngBytes(1024, 1024), contentType: "image/png" };
+    });
+
+    const settling = busy.map((job) => deliver(bodyFor(job)));
+    try {
+      await vi.waitFor(() => expect(downloading).toBe(slots));
+      expect((await deliver(bodyFor(refused))).status).toBe(503);
+    } finally {
+      release.resolve();
+      await Promise.all(settling);
+    }
+    const kept = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: refused.id },
+    });
+    expect(kept.status).toBe("QUEUED");
+    expect(kept.settings).toMatchObject({
+      refusedMedia: {
+        requestId: refused.falRequestId,
+        url: `https://v3b.fal.media/files/${refused.falRequestId}.png`,
+      },
+    });
+
+    // fal's retries ran out and its queue no longer has the request.
+    fetchQueueStatusMock.mockResolvedValue({ kind: "not_found" });
+    fetchQueueResultMock.mockResolvedValue({ kind: "pending" });
+    await reconcileStaleJobs({
+      scope: createNetworkScope("mainnet"),
+      olderThanMs: 60_000,
+      limit: 1,
+    });
+
+    expect(fetchQueueStatusMock).not.toHaveBeenCalled();
+    expect(
+      (
+        await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: waiting.id },
+        })
+      ).status,
+    ).toBe("QUEUED");
+    expect(await rows(refused.id)).toMatchObject({
+      job: { status: "SUCCEEDED", chargedCents: QUOTE, charged: true },
+      assets: [
+        { version: 1, contentType: "image/png", width: 1024, height: 1024 },
+      ],
+    });
+    const { spends } = await rows(refused.id);
+    expect(spends).toHaveLength(slots + 1);
+    expect(downloadMediaMock).toHaveBeenCalledTimes(slots + 1);
+  });
+
   it("answers an unsigned delivery 401 and changes nothing", async () => {
     expectCoreLog("warn", "Rejected a fal webhook delivery");
     const job = await makeJob();

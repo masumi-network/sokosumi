@@ -3504,6 +3504,15 @@ export async function reconcileJob(
   if (!(LIVE_STATUSES as readonly string[]).includes(job.status)) {
     return;
   }
+  // fal already delivered it and settlement was refused for capacity.
+  const refused = readRefusedMedia(job);
+  if (refused) {
+    const { url, requestId, ...mediaInfo } = refused;
+    await settleWithMedia(scope, job.id, url, mediaInfo, requestId, {
+      fromReconcile: true,
+    });
+    return;
+  }
   // A benchmark lane's stub job: fal never saw it, so it's never asked.
   if (isEvalStubRequest(job.falRequestId)) {
     await settleWithMedia(
@@ -4277,6 +4286,63 @@ const settlingTalkingVideos = new Set<string>();
 const settlingMedia = new Set<string>();
 
 /**
+ * A delivery refused for capacity, kept on the job: fal stops retrying a
+ * webhook, and its queue result can expire, before a slot frees. The sweep
+ * settles from it first (`reconcileJob`), so the result is never asked of fal
+ * again.
+ */
+interface RefusedMedia extends StudioMediaInfo {
+  requestId: string;
+  url: string;
+}
+
+async function keepRefusedMedia(
+  job: ProjectImageJob,
+  url: string,
+  mediaInfo: StudioMediaInfo | undefined,
+  requestId: string | undefined,
+): Promise<void> {
+  // Only the answer to the request the job is waiting on.
+  if (!requestId || requestId !== job.falRequestId) return;
+  const refusedMedia: RefusedMedia = {
+    width: mediaInfo?.width ?? null,
+    height: mediaInfo?.height ?? null,
+    contentType: mediaInfo?.contentType ?? null,
+    requestId,
+    url,
+  };
+  await prisma.projectImageJob.updateMany({
+    where: {
+      id: job.id,
+      falRequestId: requestId,
+      status: { in: [...LIVE_STATUSES] },
+    },
+    data: {
+      settings: jsonInput({
+        ...readSettingsRecord(job.settings),
+        refusedMedia,
+      }),
+    },
+  });
+}
+
+function readRefusedMedia(job: {
+  settings: Prisma.JsonValue;
+  falRequestId: string | null;
+}): RefusedMedia | null {
+  const kept = readSettingsRecord(job.settings).refusedMedia as
+    | Partial<RefusedMedia>
+    | undefined;
+  if (
+    typeof kept?.url !== "string" ||
+    !job.falRequestId ||
+    kept.requestId !== job.falRequestId
+  )
+    return null;
+  return kept as RefusedMedia;
+}
+
+/**
  * Store the generated image and publish the version.
  *
  * Idempotent on the job: `ProjectImageAsset.jobId` is unique, so a webhook and
@@ -4358,6 +4424,7 @@ async function storeMedia(
     settling.size >=
     (talkingVideo ? 1 : LIMITS.IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE)
   ) {
+    await keepRefusedMedia(job, sourceUrl, mediaInfo, requests?.requestId);
     throw serviceUnavailable("Image settlement is busy. Please retry.", {
       retryAfterSeconds: 10,
       reportToSentry: false,
@@ -5930,19 +5997,31 @@ export async function reconcileStaleJobs(options: {
   // so finishing them costs nothing that was not already intended.
   const recovery = await recoverUnclaimedReservations();
   const cancelled = await finaliseCancellations(options.scope, options.limit);
-  const stale = await prisma.projectImageJob.findMany({
+  // Deliveries refused for capacity first: live jobs still waiting on fal,
+  // older than them, must not keep them out of the batch.
+  const refused = await prisma.projectImageJob.findMany({
     where: {
       ...recoverableSelection(),
-      updatedAt: { lt: new Date(Date.now() - options.olderThanMs) },
+      settings: { path: ["refusedMedia", "url"], string_starts_with: "" },
     },
     orderBy: { updatedAt: "asc" },
     take: options.limit,
     select: { id: true },
   });
+  const stale = await prisma.projectImageJob.findMany({
+    where: {
+      ...recoverableSelection(),
+      id: { notIn: refused.map((job) => job.id) },
+      updatedAt: { lt: new Date(Date.now() - options.olderThanMs) },
+    },
+    orderBy: { updatedAt: "asc" },
+    take: Math.max(0, options.limit - refused.length),
+    select: { id: true },
+  });
   // A shape is cut on the next sweep, stale or not: no provider will call back.
   const shape = await nextVideoShape({}, { createdAt: "asc" });
   let reconciled = 0;
-  for (const job of [...stale, ...shape]) {
+  for (const job of [...refused, ...stale, ...shape]) {
     try {
       await reconcileJob(options.scope, job.id);
       reconciled += 1;
