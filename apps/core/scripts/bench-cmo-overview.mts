@@ -85,6 +85,8 @@ Client.prototype.query = function (this: Client, ...args: unknown[]) {
 } as never;
 
 const { requireOverview } = await import("@/routes/v1/cmo/helpers");
+const { sharedTable } = await import("@sokosumi/database/sql-tables");
+const { CMO_SOKO_BOT_VERSION_IDS } = await import("@sokosumi/soko-bot");
 const { default: prisma } = await import("@/lib/db/prisma");
 
 function percentile(values: number[], p: number) {
@@ -115,14 +117,19 @@ if (argProject && argUser) {
   targets.push(
     ...(await prisma.$queryRaw<{ projectId: string; userId: string }[]>`
       SELECT b."projectId"::text AS "projectId", m."userId"
-      FROM soko_bot b
-      JOIN project p ON p.id = b."projectId"
-      JOIN workspace w ON w.id = p."workspaceId"
-      JOIN member m ON m."organizationId" = w."organizationId" AND m.role = 'owner'
-      WHERE b."deletedAt" IS NULL AND b."archivedAt" IS NULL AND b."userId" IS NULL
-        AND b."sharedRoomId" IS NOT NULL AND w."userId" IS NULL
-        AND b."versionId" LIKE 'cmo%'
-      ORDER BY (SELECT count(*) FROM social_post s WHERE s."projectId" = b."projectId") DESC
+      FROM ${sharedTable("soko_bot")} AS b
+      JOIN ${sharedTable("project")} AS p ON p."id" = b."projectId"
+      JOIN ${sharedTable("workspace")} AS w ON w."id" = p."workspaceId"
+      JOIN ${sharedTable("member")} AS m
+        ON m."organizationId" = w."organizationId" AND m."role" = 'owner'
+      WHERE b."versionId" = ANY(${[...CMO_SOKO_BOT_VERSION_IDS]}::text[])
+        AND b."deletedAt" IS NULL AND b."archivedAt" IS NULL
+        AND b."userId" IS NULL AND b."sharedRoomId" IS NOT NULL
+        AND w."userId" IS NULL
+      ORDER BY (
+        SELECT count(*) FROM ${sharedTable("social_post")} AS s
+        WHERE s."projectId" = b."projectId"
+      ) DESC
       LIMIT ${Number(process.env.CUSOS ?? 3)}
     `),
   );
