@@ -21,6 +21,7 @@ import {
   VIDEO_LAYOUTS,
   type VideoLayout,
 } from "./video-layout";
+import { matchesProviderAspect } from "./video-review";
 
 export class VideoReviewError extends Error {}
 
@@ -1171,13 +1172,20 @@ export function talkingVideoEditArgs(
   graph.push(
     `[${picture}]fps=30,ass=${filterPath(files.subtitles)}:fontsdir=${filterPath(files.fontsDir)}[video]`,
   );
+  // A retry must reproduce the reviewed MP4 hash regardless of worker CPU count.
   return [
+    "-filter_complex_threads",
+    "1",
     ...inputs,
     "-filter_complex",
     graph.join(";"),
     ...["-map", "[video]", "-map", "[audio]"],
     ...["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"],
     ...["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k"],
+    ...["-threads", "2", "-fflags", "+bitexact"],
+    ...["-flags:v", "+bitexact", "-flags:a", "+bitexact"],
+    // Strip x264's build and encoder settings SEI from the new H.264 stream.
+    ...["-bsf:v", "filter_units=remove_types=6", "-map_metadata", "-1"],
     ...["-movflags", "+faststart", "-t", plan.durationSeconds.toFixed(3)],
     files.output,
   ];
@@ -1558,7 +1566,8 @@ export async function reviewPresenterFallback(
         "-i",
         "provider.mp4",
         "-filter_complex",
-        "[0:v]fps=30,scale=270:-2,split[picture][clock];[clock]scale=2:2,format=gray[count]",
+        "[0:v]fps=30,scale=270:480:force_original_aspect_ratio=decrease,pad=270:480:(ow-iw)/2:(oh-ih)/2,setsar=1,split[picture][clock];[clock]scale=2:2,format=gray[count]",
+        ...["-map", "0:v:0", "-frames:v", "1", "source.png"],
         "-map",
         "[picture]",
         "-map",
@@ -1580,6 +1589,9 @@ export async function reviewPresenterFallback(
       ],
       { cwd, timeoutMs: 40000 },
     );
+    const source = await readFile(path.join(cwd, "source.png"));
+    if (!(await matchesProviderAspect(source, "9:16")))
+      throw new VideoReviewError("Provider video has the wrong aspect ratio");
     const seconds =
       (await readFile(path.join(cwd, "count.gray"))).length / (4 * 30);
     if (!seconds || Math.abs(seconds - durationSeconds) > 1.1)

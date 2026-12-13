@@ -275,6 +275,16 @@ export async function inspectVideoMaster(
   return { sheets, defects: frameDefects(gray, beats, fps, aspect) };
 }
 
+export async function matchesProviderAspect(
+  reference: Uint8Array,
+  aspect: VideoShape,
+): Promise<boolean> {
+  const { default: sharp } = await import("sharp");
+  const { width, height } = await sharp(reference).metadata();
+  const frame = VIDEO_LAYOUTS[aspect].frame;
+  return Math.abs(width / height - frame.width / frame.height) <= 0.06;
+}
+
 export async function inspectTake(bytes: Uint8Array, aspect: "9:16" | "16:9") {
   const cwd = await mkdtemp(path.join(tmpdir(), "commercial-review-"));
   try {
@@ -331,9 +341,7 @@ export async function inspectTake(bytes: Uint8Array, aspect: "9:16" | "16:9") {
     }
     if (moving < 12) return { defect: "frozen action" } as const;
     const reference = await readFile(path.join(cwd, "reference.png"));
-    const { default: sharp } = await import("sharp");
-    const { width, height } = await sharp(reference).metadata();
-    if (Math.abs(width / height - (aspect === "9:16" ? 9 / 16 : 16 / 9)) > 0.06)
+    if (!(await matchesProviderAspect(reference, aspect)))
       return { defect: "wrong aspect ratio" } as const;
     return {
       reference,

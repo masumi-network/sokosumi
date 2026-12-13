@@ -66,6 +66,20 @@ describe.runIf(Boolean(CHROME))("video cards drawn by Chromium", () => {
     await browser?.close();
   });
 
+  it("redraws identical launch card pixels on a worker retry", async () => {
+    const draw = async () => {
+      const cards = await renderVideoCards(
+        [{ kind: "date", date: "3 December", text: "Winter menu" }],
+        { colors: ["#6400FF"], font: null },
+        "9:16",
+      );
+      expect(cards).toHaveLength(1);
+      return sharp(cards![0]).raw().toBuffer();
+    };
+    const original = await draw();
+    expect(original.equals(await draw())).toBe(true);
+  }, 60_000);
+
   const LONG: VideoCard[] = [
     {
       kind: "offer",

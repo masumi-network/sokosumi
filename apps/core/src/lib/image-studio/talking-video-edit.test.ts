@@ -263,7 +263,11 @@ describe("talkingVideoEditArgs", () => {
   it("seeks each cut as its own input and crops the punched-in ones", () => {
     const args = talkingVideoEditArgs(planTalkingVideoEdit(WORDS, 3.5)!, files);
 
-    expect(args.slice(0, 12)).toEqual([
+    const inputs = args.slice(
+      args.indexOf("-ss"),
+      args.indexOf("-filter_complex"),
+    );
+    expect(inputs).toEqual([
       ...["-ss", "0.140", "-t", "1.160", "-i", "clip.mp4"],
       ...["-ss", "1.640", "-t", "1.710", "-i", "clip.mp4"],
     ]);
@@ -330,7 +334,11 @@ describe("talkingVideoEditArgs", () => {
     });
 
     // The second cut reads the clip, its matte at the same time, and the page.
-    expect(args.slice(6, 26)).toEqual([
+    const secondCut = args.slice(
+      args.indexOf(files.clip) + 1,
+      args.indexOf("-filter_complex"),
+    );
+    expect(secondCut).toEqual([
       ...["-ss", "1.640", "-t", "1.710", "-i", "clip.mp4"],
       ...["-ss", "1.640", "-t", "1.710", "-i", "alpha.mp4"],
       ...["-loop", "1", "-framerate", "30", "-t", "1.710", "-i", "page.jpg"],

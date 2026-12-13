@@ -823,6 +823,22 @@ describe("the presenter model's video arriving with word timings", () => {
     expect(putMock).not.toHaveBeenCalled();
   });
 
+  it("does not report a video as withheld when another worker takes the review lease", async () => {
+    const judge = vi.fn();
+    editTalkingVideoMock.mockImplementationOnce(async ({ withReview }) => {
+      jobUpdateManyMock.mockResolvedValue({ count: 0 });
+      await withReview(new Uint8Array([4]), judge);
+    });
+    expectCoreLog("warn", "Withheld a video after visual review", 0);
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(editTalkingVideoMock).toHaveBeenCalledOnce();
+    expect(judge).not.toHaveBeenCalled();
+    expect(putMock).not.toHaveBeenCalled();
+    expect(startCmoProductionMock).not.toHaveBeenCalled();
+  });
+
   it("reserves the last review under the lease and refuses another after a worker restart", async () => {
     jobFindUniqueMock.mockResolvedValue({
       ...row,
@@ -878,6 +894,32 @@ describe("the presenter model's video arriving with word timings", () => {
     await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
     expect(judge).toHaveBeenCalledTimes(2);
     expect(putMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries a transient read before rebuilding a previously reviewed edit", async () => {
+    const settings = {
+      ...row.settings,
+      editStartedAt: new Date().toISOString(),
+      videoReviews: 1,
+      reviewedMasters: { master: { frames: [] } },
+    };
+    jobFindUniqueMock.mockResolvedValue({ ...row, settings });
+    loadEndCardMock.mockRejectedValueOnce(new Error("Store unavailable"));
+    expectCoreLog("warn", "Will retry a talking video's edit");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(editTalkingVideoMock).not.toHaveBeenCalled();
+    expect(reviewPresenterFallback).not.toHaveBeenCalled();
+    expect(putMock).not.toHaveBeenCalled();
+    expect(jobUpdateManyMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          settings: { ...settings, editFailedAt: expect.any(String) },
+          settleLeaseOwner: null,
+        }),
+      }),
+    );
   });
 
   it("also withholds a rejected fallback after the edit retry deadline", async () => {

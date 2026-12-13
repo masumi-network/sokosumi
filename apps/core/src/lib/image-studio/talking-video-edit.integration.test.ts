@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +11,7 @@ import {
   planShortVideo,
   readingTimings,
   reviewPresenterFallback,
+  type ShortVideoEditInput,
   talkingVideoEditArgs,
   talkingVideoSubtitles,
   videoMusicMix,
@@ -27,7 +29,7 @@ vi.mock("@/lib/ffmpeg", async (importOriginal) => ({
 }));
 
 it.runIf(process.env.FFMPEG_PATH)(
-  "cuts real frames to the narration clock, with timed titles, a site and a ducked score",
+  "reproduces the reviewed and repaired masters on retry with timed titles, a site and a ducked score",
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "short-smoke-"));
     try {
@@ -72,6 +74,7 @@ it.runIf(process.env.FFMPEG_PATH)(
         .jpeg()
         .toBuffer();
       const sheets: Buffer[] = [];
+      const hashes: string[] = [];
       judge.mockImplementation(async ({ messages }) => {
         const content = messages[0].content;
         const { beats } = JSON.parse(content[0].text);
@@ -91,14 +94,15 @@ it.runIf(process.env.FFMPEG_PATH)(
             frames: beats.flatMap((beat: { frames: string[] }) =>
               beat.frames.map((id) => ({
                 id,
-                issue: sheets.length === 1 && id === "B2.1" ? "overlay" : "ok",
+                issue:
+                  sheets.length % 2 === 1 && id === "B2.1" ? "overlay" : "ok",
                 reuse: 0,
               })),
             ),
           },
         };
       });
-      const result = await editShortVideo({
+      const input: ShortVideoEditInput = {
         words,
         seconds,
         voice: await readFile(join(dir, "voice.mp3")),
@@ -107,12 +111,27 @@ it.runIf(process.env.FFMPEG_PATH)(
         page,
         hookLine: "A faster way home",
         format: "voiceover",
-      });
+        withReview: async (master, review) => {
+          const bytes =
+            typeof master === "string" ? await readFile(master) : master;
+          hashes.push(createHash("sha256").update(bytes).digest("hex"));
+          return review();
+        },
+      };
+      const result = await editShortVideo(input);
       expect(sheets).toHaveLength(2);
       const tiles = await Promise.all(
         sheets.map(async (sheet) => sharp(sheet).raw().toBuffer()),
       );
       expect(tiles[0]!.equals(tiles[1]!)).toBe(false);
+      const retry = await editShortVideo(input);
+      expect(hashes).toHaveLength(4);
+      expect(hashes[0]).not.toBe(hashes[1]);
+      expect(hashes.slice(2)).toEqual(hashes.slice(0, 2));
+      expect(createHash("sha256").update(retry!.bytes).digest("hex")).toBe(
+        hashes[1],
+      );
+      expect(Buffer.from(retry!.bytes).includes("x264 - core")).toBe(false);
       expect(result!.durationSeconds).toBeCloseTo(seconds);
       expect(Buffer.from(result!.bytes.subarray(4, 8)).toString("ascii")).toBe(
         "ftyp",
@@ -148,7 +167,7 @@ it.runIf(process.env.FFMPEG_PATH)(
       await rm(dir, { recursive: true, force: true });
     }
   },
-  30_000,
+  60_000,
 );
 
 it.runIf(process.env.FFMPEG_PATH)(
@@ -276,9 +295,14 @@ it.runIf(process.env.FFMPEG_PATH)(
   15000,
 );
 
-it.runIf(process.env.FFMPEG_PATH)(
-  "reviews a 24 fps presenter on the original timeline when the edit cannot run",
-  async () => {
+it.runIf(process.env.FFMPEG_PATH).each([
+  { size: "180x320", vertical: true },
+  { size: "768x1344", vertical: true },
+  { size: "832x1472", vertical: true },
+  { size: "320x180", vertical: false },
+])(
+  "checks the source shape and reviews a $size 24 fps presenter on the original timeline",
+  async ({ size, vertical }) => {
     const cwd = await mkdtemp(join(tmpdir(), "presenter-fallback-"));
     try {
       fonts.mockResolvedValue(process.env.VIDEO_REVIEW_FONTS ?? cwd);
@@ -287,7 +311,7 @@ it.runIf(process.env.FFMPEG_PATH)(
           "-f",
           "lavfi",
           "-i",
-          "testsrc2=size=180x320:rate=24:duration=3",
+          `testsrc2=size=${size}:rate=24:duration=3`,
           "-f",
           "lavfi",
           "-i",
@@ -299,6 +323,20 @@ it.runIf(process.env.FFMPEG_PATH)(
         { cwd, timeoutMs: 10000 },
       );
       const reserve = vi.fn(async (_clip, judge) => judge());
+      const clip = await readFile(join(cwd, "clip.mp4"));
+      const review = () =>
+        reviewPresenterFallback(
+          clip,
+          { durationSeconds: 3, words: [] },
+          "Ready. Go!",
+          reserve,
+          true,
+        );
+      if (!vertical) {
+        await expect(review()).rejects.toThrow("wrong aspect ratio");
+        expect(reserve).not.toHaveBeenCalled();
+        return;
+      }
       judge.mockImplementationOnce(async ({ messages }) => {
         const { beats } = JSON.parse(messages[0].content[0].text);
         expect(beats[0].start).toBe(0);
@@ -313,14 +351,9 @@ it.runIf(process.env.FFMPEG_PATH)(
           },
         };
       });
-      await reviewPresenterFallback(
-        await readFile(join(cwd, "clip.mp4")),
-        { durationSeconds: 3, words: [] },
-        "Ready. Go!",
-        reserve,
-        true,
-      );
+      await review();
       expect(reserve).toHaveBeenCalledOnce();
+      expect(reserve.mock.calls[0]![0]).toBe(clip);
     } finally {
       await rm(cwd, { recursive: true, force: true });
     }

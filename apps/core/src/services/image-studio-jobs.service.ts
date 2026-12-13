@@ -4780,7 +4780,7 @@ async function storeLiveMedia(
       ? readTalkingVideoSettings(job.settings)
       : null;
   // A short's one paid request is its music: Core makes the video around it.
-  const endVideo = async (message?: string) => {
+  const endVideo = async (failure?: { reviewError: unknown }) => {
     const where = {
       id: job.id,
       status: { in: [...LIVE_STATUSES] },
@@ -4794,11 +4794,30 @@ async function storeLiveMedia(
         { ...where, cancelRequestedAt: null },
         ProjectImageJobStatus.FAILED,
         "unknown",
-        message,
+        failure && VIDEO_REVIEW_FAILED,
       ));
-    if (failed && failed.count) nudgeCmoMonth(job.id);
-    // Cancellation can also win while a take is being reviewed.
-    if (!failed || !failed.count) {
+    if (failed && failed.count) {
+      nudgeCmoMonth(job.id);
+      if (failure) {
+        recordCoreWarning(
+          {
+            operation: "image_job_settle",
+            imageJobs: [
+              {
+                id: job.id,
+                failure: messageSafeErrorFields(failure.reviewError),
+              },
+            ],
+          },
+          {
+            message: "Withheld a video after visual review",
+            why: "The rendered frames did not pass the review or the review could not finish",
+            fix: "Check the video review and source media before making another edit.",
+          },
+        );
+      }
+    } else {
+      // Cancellation can also win while a take is being reviewed.
       await finishWithoutAsset(
         job,
         { ...where, cancelRequestedAt: { not: null } },
@@ -4965,20 +4984,6 @@ async function storeLiveMedia(
     await saveReviews({ ...results, [key]: result });
     return result;
   };
-  const rejectVideo = (error: unknown) => {
-    recordCoreWarning(
-      {
-        operation: "image_job_settle",
-        imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
-      },
-      {
-        message: "Withheld a video after visual review",
-        why: "The rendered frames did not pass the review or the review could not finish",
-        fix: "Check the video review and source media before making another edit.",
-      },
-    );
-    return endVideo(VIDEO_REVIEW_FAILED);
-  };
   if (animation && "bytes" in downloaded && !isEvalStubSource(sourceUrl)) {
     const { inspectTake } = await import("@/lib/image-studio/video-review");
     const { reviewCommercialTake } = await import(
@@ -4997,7 +5002,7 @@ async function storeLiveMedia(
       if (accepted !== true)
         throw new VideoReviewError("Animation failed visual review");
     } catch (error) {
-      return rejectVideo(error);
+      return endVideo({ reviewError: error });
     }
   }
   let editedSeconds: number | null = null;
@@ -5017,7 +5022,8 @@ async function storeLiveMedia(
       downloaded = { bytes: made.bytes, contentType: "video/mp4" };
       editedSeconds = Math.ceil(made.durationSeconds);
     } catch (error) {
-      if (error instanceof VideoReviewError) return rejectVideo(error);
+      if (error instanceof VideoReviewError)
+        return endVideo({ reviewError: error });
       // Its music alone is no short. Nothing is delivered, so nothing is charged.
       recordCoreWarning(
         {
@@ -5136,8 +5142,8 @@ async function storeLiveMedia(
         throw new Error("The video had no words to time its cuts by.");
       }
     } catch (error) {
-      if (error instanceof VideoReviewError || reviews > 0)
-        return rejectVideo(error);
+      if (error instanceof VideoReviewError)
+        return endVideo({ reviewError: error });
       // A video in any shape but vertical is only ever its edit: the
       // presenter's vertical clip would be the wrong shape. Nothing is
       // delivered, so nothing is charged.
@@ -5216,7 +5222,7 @@ async function storeLiveMedia(
         !edits && !!job.pendingMediaUrl && job.pendingMediaUrl !== sourceUrl,
       );
     } catch (error) {
-      return rejectVideo(error);
+      return endVideo({ reviewError: error });
     }
   }
 
