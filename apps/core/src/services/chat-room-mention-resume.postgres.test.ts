@@ -79,9 +79,9 @@ vi.mock("@/routes/v1/chats/stream/coworker-conversation", async (original) => ({
   >()),
   createCoworkerConversation: harness.conversation,
 }));
-vi.mock("@/lib/sokosumi-ai-provider", async (original) => ({
-  ...(await original<typeof import("@/lib/sokosumi-ai-provider")>()),
-  getSokosumiProvider: () => () => ({}),
+vi.mock("@sokosumi/ai-provider", async (original) => ({
+  ...(await original<typeof import("@sokosumi/ai-provider")>()),
+  createSokosumi: () => () => ({}),
 }));
 vi.mock("ai", async (original) => ({
   ...(await original<typeof import("ai")>()),

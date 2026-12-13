@@ -3,7 +3,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { notFound } from "@/helpers/error";
 import { resolveFileRequestContext } from "@/helpers/file-workspace";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
-import { ok } from "@/helpers/response";
+import { empty, ok } from "@/helpers/response";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
@@ -63,7 +63,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // Drive asks this for every PDF and text file it opens. A 404 for the
     // common plain file put a failed request in the console on each open.
     const link = await findGoogleSheetLink(resource.id);
-    if (!link) return c.body(null, 204);
+    if (!link) return empty(c);
     return ok(c, driveGoogleSheetSchema.parse(link));
   });
 }

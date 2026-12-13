@@ -431,6 +431,36 @@ function awaitedPublishes(text) {
   return found;
 }
 
+// Lines calling `<anything>.body(null, 204)`, which empty(c) from
+// @/helpers/response replaces. Only that literal form: not `new Response(null,
+// { status: 204 })`, a `{ status: 204 }` second argument, or a status held in a
+// variable.
+function raw204BodyCalls(text) {
+  const source = ts.createSourceFile(
+    "route.ts",
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const found = [];
+  const visit = (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "body" &&
+      node.arguments[0]?.kind === ts.SyntaxKind.NullKeyword &&
+      node.arguments[1]?.getText() === "204"
+    ) {
+      found.push(
+        source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+      );
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
 describe("repo conventions", () => {
   test("registry dependencies are pinned to an exact version", () => {
     const manifests = tracked("package.json", "*/package.json");
@@ -662,6 +692,47 @@ describe("repo conventions", () => {
       [],
       "Run the publish after the response: afterResponse(() => publish...(...)) from @/helpers/after-response. If clients need it in request order (a full message event, a revocation), keep it awaited under an `// awaited-publish: <reason>` comment. See docs/agents/coding-conventions.md.",
     );
+  });
+
+  test("Core routes do not call .body(null, 204)", () => {
+    const flagged = (...lines) => raw204BodyCalls(lines.join("\n"));
+    assert.deepEqual(flagged("return c.body(null, 204);"), [1]);
+    assert.deepEqual(
+      flagged("return c.body(", "  null, // no content", "  204,", ");"),
+      [1],
+      "a call split by a comment",
+    );
+    assert.deepEqual(
+      flagged("return context.body(/* empty */ null, 204);"),
+      [1],
+      "any receiver",
+    );
+    assert.deepEqual(
+      flagged(
+        "// return c.body(null, 204);",
+        "/* c.body(null, 204) */",
+        'const hint = "c.body(null, 204)";',
+        "const code = `c.body(null, 204)`;",
+      ),
+      [],
+      "comments and strings",
+    );
+    assert.deepEqual(
+      flagged(
+        "c.body(null, 200);",
+        'c.body("", 204);',
+        "empty(c);",
+        "new Response(null, { status: 204 });",
+      ),
+      [],
+      "other responses",
+    );
+    const offenders = tracked("apps/core/src/routes/*.ts")
+      .filter((file) => !file.endsWith(".test.ts"))
+      .flatMap((file) =>
+        raw204BodyCalls(read(file) ?? "").map((line) => `${file}:${line}`),
+      );
+    assert.deepEqual(offenders, [], "Return empty(c) from @/helpers/response.");
   });
 
   test("convention baselines only shrink", () => {

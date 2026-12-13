@@ -1,6 +1,7 @@
 import { createRoute } from "@hono/zod-openapi";
 import { conflict, notFound } from "@/helpers/error";
 import { jsonErrorResponse } from "@/helpers/openapi";
+import { empty } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireAdminAuthContext } from "@/middleware/auth";
 import {
@@ -54,7 +55,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       if (result === "changed") {
         throw conflict("The alert handling changed after the page loaded");
       }
-      return c.body(null, 204);
+      return empty(c);
     },
   );
 }

@@ -1,6 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
-
 import { jsonErrorResponse } from "@/helpers/openapi";
+import { empty } from "@/helpers/response";
 import {
   assertCanChangeVendorMembership,
   requireVendorAdminMembership,
@@ -71,6 +71,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
     }, "Vendor membership changed concurrently; retry the request");
 
-    return c.body(null, 204);
+    return empty(c);
   });
 }
