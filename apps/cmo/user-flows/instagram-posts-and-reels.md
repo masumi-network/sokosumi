@@ -11,6 +11,7 @@
 
 **They expect**
 
+- On `cmo-v37`, an educational or product carousel starts with a choice a buyer faces. Each swipe adds evidence, and the caption gives them a way to try the advice.
 - Pictures that look like their brand, not stock or obvious AI: no two in the same style, their real product or page shown as it is, no invented prices or screens.
 - The video plays in CMO before it goes anywhere.
 - One video, every network, each with its own caption; they never upload anything twice.

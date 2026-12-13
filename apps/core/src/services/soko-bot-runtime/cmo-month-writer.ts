@@ -437,11 +437,12 @@ export function cmoPrimaryWriterChunks(
 ): { chunk: CmoPiece[]; singlePassModel?: string }[] {
   const groups = Map.groupBy(pieces, (piece) =>
     version.singlePassSocialPosts &&
-    (piece.channel === "x" || piece.channel === "linkedin") &&
-    (piece.format === "post" || piece.format === "image") &&
-    (piece.approach === "educational" || piece.approach === "product-led") &&
     !piece.videoOf &&
     !offers.has(piece.id) &&
+    (piece.approach === "educational" || piece.approach === "product-led") &&
+    (((piece.channel === "x" || piece.channel === "linkedin") &&
+      (piece.format === "post" || piece.format === "image")) ||
+      (piece.channel === "instagram" && piece.format === "carousel")) &&
     piece.angle !== "industry_humor" &&
     piece.angle !== "news_share" &&
     piece.angle !== "breaking_news"
@@ -545,7 +546,7 @@ function cmoWriterDraftPreflightProblems(input: {
  * title of the month.
  */
 export function cmoWriterSystem(input: {
-  singlePass?: boolean;
+  singlePass?: "buyer" | "carousel";
   businessName: string;
   strategy: MarketingStrategyPlan;
   brain: BrandBrain | null;
@@ -627,7 +628,9 @@ export function cmoWriterSystem(input: {
         })
       : "",
     "Choose offerDestination only for offer pieces with a comment link. Otherwise set it to null. Keep news sources separate.",
-    input.singlePass ? BUYER_DECISION_GUIDE : CMO_HUMAN_POST_CRAFT_GUIDE,
+    input.singlePass
+      ? SINGLE_PASS_GUIDES[input.singlePass]
+      : CMO_HUMAN_POST_CRAFT_GUIDE,
     isEditorial
       ? ""
       : "Product and ecosystem accuracy: Only connect a product feature to platforms, networks, or ecosystems the Brand Brain confirms the business supports. If an industry research item cites a different platform or ecosystem, frame it strictly as an outside contrast or skip it; never imply our product runs on an unsupported platform.",
@@ -1017,13 +1020,24 @@ const CMO_COMPACT_OUTPUT_GUIDE = [
   "- talking video & videoOf: talking videos get no visual; write a natural spoken script (150-400 chars, founder rhythm, no bullet fragments), presenter ('owner' if ownerPresenter else maya/jonas/aisha/leo/elena/david/mei/omar), voice, and 2-letter languageCode. A videoOf cross-post gets only its native caption. On YouTube, line 1 is a 40-70 char searchable title.",
 ].join("\n");
 
-const BUYER_DECISION_GUIDE = [
-  "Write for the buyer in the strategy. Before drafting, use ideaTension to name a specific decision they face, the detail that changes it and what a wrong call costs. Leave hookCandidates null. Write the post directly.",
-  "Open in the middle of that decision. Give the reader something they can use: work through one plausible example with a concrete object, exact words or a choice they will recognize. Show why it matters. Cut the recap. Use any assigned shape without narrating the template.",
-  "For product-led copy, show how one verified mechanism changes that example. For educational copy, teach the decision without naming or pitching the product. Keep the subject close enough that someone who needs the product would save it.",
+const SINGLE_PASS_GROUNDING = [
   'Keep internal research IDs (e.g. i112) out of all posts. Never write "first comment" on X.',
   "The brief and claim suggest a direction. They are not proof. Check each assertion against the supplied sources. Never turn objections, illustrative examples or research into a product promise. Preserve conditions on prices and outcomes. Prefer a demonstration to a statistic. Make hypothetical examples clearly hypothetical.",
-].join("\n");
+];
+const SINGLE_PASS_GUIDES = {
+  buyer: [
+    "Write for the buyer in the strategy. Before drafting, use ideaTension to name a specific decision they face, the detail that changes it and what a wrong call costs. Leave hookCandidates null. Write the post directly.",
+    "Open in the middle of that decision. Give the reader something they can use: work through one plausible example with a concrete object, exact words or a choice they will recognize. Show why it matters. Cut the recap. Use any assigned shape without narrating the template.",
+    "For product-led copy, show how one verified mechanism changes that example. For educational copy, teach the decision without naming or pitching the product. Keep the subject close enough that someone who needs the product would save it.",
+    ...SINGLE_PASS_GROUNDING,
+  ].join("\n"),
+  carousel: [
+    "Write for the buyer in the strategy. Use ideaTension to choose a consequential decision and the one verified detail that changes the answer. Leave hookCandidates null. Write the post directly.",
+    "Give the reader something worth taking away: words they could use, a revealing comparison, a test they could run or a consequence they had missed. Lead with the sharpest part. Let that material determine the shape. Vary openings, sentence rhythm and endings across the month. Avoid a stock setup, recap or motivational closer. Never use em dashes.",
+    "For educational copy, teach the decision without a pitch. For product copy, put one verified mechanism to work in the buyer's situation. In an Instagram caption, give the reader a practical test that adds to the image. In a carousel, make the first slide pose a dilemma worth swiping for. Use the remaining slides to show the evidence and resolve it. Each slide must advance the argument.",
+    ...SINGLE_PASS_GROUNDING,
+  ].join("\n"),
+};
 
 /**
  * Human-first social-media-editor post craft framework: idea tension before
@@ -1824,7 +1838,11 @@ export async function writeCmoMonthPieces(
               `- ${piece.id}: ${feedImageDirection(image, piece, hasProductPhoto)}`,
             ]
           : [];
-        if (!bp || (singlePass && piece.approach === "product-led"))
+        if (
+          !bp ||
+          (singlePass &&
+            (piece.approach === "product-led" || piece.format === "carousel"))
+        )
           return direction;
         return [
           ...direction,
@@ -2671,11 +2689,15 @@ export async function writeCmoMonthPieces(
       botVersion,
       offers,
     );
-    const singlePassSystem = primaryChunks.some(
-      ({ singlePassModel }) => singlePassModel,
-    )
-      ? cmoWriterSystem({ ...systemInput, singlePass: true })
-      : system;
+    const singlePassSystems = new Map<string, string>();
+    const singlePassSystem = (piece: CmoPiece) => {
+      const singlePass = piece.format === "carousel" ? "carousel" : "buyer";
+      const cached = singlePassSystems.get(singlePass);
+      if (cached) return cached;
+      const prompt = cmoWriterSystem({ ...systemInput, singlePass });
+      singlePassSystems.set(singlePass, prompt);
+      return prompt;
+    };
     const totalChunks =
       primaryChunks.length +
       (childPieces.length > 0 ? cmoWriterChunks(childPieces).length : 0);
@@ -2824,7 +2846,7 @@ export async function writeCmoMonthPieces(
           input,
           chunkModel.request,
           chunkModel.modelId,
-          singlePassModel ? singlePassSystem : system,
+          singlePassModel ? singlePassSystem(chunk[0]!) : system,
           cmoChunkPrompt(
             chunk,
             failedMedia,

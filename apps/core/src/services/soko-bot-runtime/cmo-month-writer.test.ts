@@ -3593,7 +3593,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
 });
 
 describe("single-pass social copy", () => {
-  it("isolates original X and LinkedIn copy from other work in the same batch", () => {
+  it("isolates original X, LinkedIn and Instagram carousel copy from other work", () => {
     const posts = [
       piece("x1"),
       piece("offer"),
@@ -3606,10 +3606,34 @@ describe("single-pass social copy", () => {
       piece("x2"),
       piece("video", { format: "video" }),
       piece("child", { videoOf: "video" }),
-      piece("other", { channel: "instagram" }),
+      piece("other", { channel: "instagram", format: "image" }),
+      piece("slides", { channel: "instagram", format: "carousel" }),
+      piece("demo", {
+        channel: "instagram",
+        format: "carousel",
+        approach: "product-led",
+      }),
+      piece("proof", {
+        channel: "instagram",
+        format: "carousel",
+        approach: "social-proof",
+      }),
+      piece("promo", {
+        channel: "facebook",
+        format: "link",
+        approach: "promotional",
+      }),
+      piece("newsSlides", {
+        channel: "instagram",
+        format: "carousel",
+        angle: "news_share",
+      }),
       piece("x3"),
     ];
-    const offers = new Map([["offer", "Visit the site"]]);
+    const offers = new Map([
+      ["offer", "Visit the site"],
+      ["promo", "View plans"],
+    ]);
     const original = cmoPrimaryWriterChunks(
       posts,
       getSokoBotVersion("cmo-v36"),
@@ -3635,6 +3659,7 @@ describe("single-pass social copy", () => {
       ["openai/gpt-6.2-sol", ["x1", "x2"]],
       ["openai/gpt-6.2-sol", ["x3"]],
       ["openai/gpt-6.2-sol", ["li"]],
+      ["openai/gpt-6.2-sol", ["slides", "demo"]],
     ]);
     expect(
       routes
@@ -3642,6 +3667,68 @@ describe("single-pass social copy", () => {
         .map((p) => p.id)
         .sort(),
     ).toEqual(posts.map((p) => p.id).sort());
+  });
+
+  it("writes a carousel and caption together without a second rewrite", async () => {
+    const post = piece("slides", {
+      channel: "instagram",
+      format: "carousel",
+      claim: "Which release can wait?",
+    });
+    const slides = [
+      "Which release can wait?",
+      "The demo expires tomorrow",
+      "Send the demo first",
+    ];
+    const plan = { ...strategy, calendar: [post] };
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: plan,
+        pending: [post],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: {
+          ...plan,
+          calendar: [{ ...post, draft: "Words of slides", slides }],
+        },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: [
+          written(post.id, {
+            slides,
+            slideHeadlines: slides,
+            visual: "A launch calendar",
+          }),
+        ],
+      },
+    });
+    const tools = runtime();
+    await writeCmoMonthPieces(writerRuntime(tools), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v37" },
+    } as never);
+    expect(m.generateText).toHaveBeenCalledTimes(1);
+    const call = m.generateText.mock.calls[0]![0];
+    expect(call.providerOptions.openai.reasoningEffort).toBe("low");
+    expect(call.system).toContain("Each slide must advance the argument");
+    expect(call.system).toContain("a practical test that adds to the image");
+    expect(call.prompt).toContain("carousel of 3 slides");
+    expect(call.prompt).not.toContain(
+      "slides (instagram/educational): format ",
+    );
+    expect(tools.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capability: "save_strategy",
+        input: expect.objectContaining({
+          strategy: expect.objectContaining({
+            calendar: [expect.objectContaining({ id: post.id, slides })],
+          }),
+        }),
+      }),
+    );
   });
 
   it.each(["educational", "product-led"] as const)(
