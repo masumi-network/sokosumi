@@ -16,8 +16,8 @@ import {
   SOKO_BOT_VERSIONS,
   sokoBotToolDescription,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
 import { SOCIAL_POSTING_ACCOUNT_SKILL } from "../versions/v39-skills.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("v42", () => {
   const v40 = getSokoBotVersion("v40");

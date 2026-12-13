@@ -1,5 +1,14 @@
 import { cmoJargonIn } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
+import { versionIntegrityProblems } from "../__tests__/support/integrity.js";
+import {
+  allContractSources,
+  checkCardAndFieldReferences,
+  checkUniversalRuleContracts,
+  checkUnknownToolNames,
+  checkVersionToolReferences,
+  evaluateContractFindings,
+} from "../__tests__/support/skill-contracts.js";
 import {
   applyVersionCapabilities,
   availableWritingSkillIds,
@@ -25,17 +34,8 @@ import {
   SOKO_BOT_VERSIONS,
   sokoBotToolDescription,
   sokoBotToolInputSchema,
-  versionIntegrityProblems,
   WRITING_SKILLS,
 } from "../index.js";
-import {
-  allContractSources,
-  checkCardAndFieldReferences,
-  checkUniversalRuleContracts,
-  checkUnknownToolNames,
-  checkVersionToolReferences,
-  evaluateContractFindings,
-} from "../versions/skill-contracts.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 

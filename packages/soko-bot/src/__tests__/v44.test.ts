@@ -8,8 +8,8 @@ import {
   getSokoBotVersion,
   SOKO_BOT_VERSIONS,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
 import { WEB_RESEARCH_SKILL_ID } from "../versions/web-research-skills.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("v44", () => {
   const v43 = getSokoBotVersion("v43");

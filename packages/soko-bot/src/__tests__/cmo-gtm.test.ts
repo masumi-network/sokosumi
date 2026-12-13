@@ -31,9 +31,9 @@ import {
   SOKO_BOT_VERSIONS,
   type SokoBotVersion,
   sokoBotToolInputSchema,
-  versionIntegrityProblems,
   WRITING_SKILLS,
 } from "../index.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 const LIVE_SOCIAL_NETWORKS = Object.entries(CMO_CHANNELS)

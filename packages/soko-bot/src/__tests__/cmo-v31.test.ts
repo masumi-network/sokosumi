@@ -12,7 +12,7 @@ import {
   getSokoBotSkillForVersion,
   getSokoBotVersion,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("cmo-v31", () => {
   const cmoV30 = getSokoBotVersion("cmo-v30");

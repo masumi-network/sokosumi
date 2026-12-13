@@ -14,7 +14,7 @@ import {
 import {
   type TurnToolProfile,
   versionIntegrityProblems,
-} from "../versions/integrity.js";
+} from "./support/integrity.js";
 
 const VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 

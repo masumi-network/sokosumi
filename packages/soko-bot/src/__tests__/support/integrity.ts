@@ -1,39 +1,42 @@
 import {
   CMO_GTM_CHANNEL_WEIGHTING_GUIDANCE,
   cmoUsesGtmChannelWeighting,
-} from "../cmo-gtm.js";
-import { CMO_CHAT_GUIDANCE } from "../cmo-texts.js";
-import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../policy.js";
-import { cmoUsesTrendRadar } from "../trends.js";
-import {
-  availableWritingSkills,
-  cmoUsesMarketingCouncil,
-  WRITING_SKILLS,
-} from "../writing-skills/index.js";
-import { applyAutoResultCardsSkill } from "./auto-result-cards.js";
+} from "../../cmo-gtm.js";
+import { CMO_CHAT_GUIDANCE } from "../../cmo-texts.js";
+import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../../policy.js";
+import { cmoUsesTrendRadar } from "../../trends.js";
+import { applyAutoResultCardsSkill } from "../../versions/auto-result-cards.js";
 import {
   applyLaunchVideoStorytellingSkill,
   CMO_LAUNCH_VIDEO_SKILL,
   cmoUsesLaunchVideoStorytelling,
-} from "./cmo-launch-video-skill.js";
+} from "../../versions/cmo-launch-video-skill.js";
 import {
   cmoReadsPlaybooks,
   cmoUsesWeeklyMetricsAdaptation,
-} from "./cmo-playbooks-skill.js";
+} from "../../versions/cmo-playbooks-skill.js";
 import {
   CMO_PRODUCTION_TOOLS,
   cmoCompactProduction,
-} from "./cmo-v26-skills.js";
+} from "../../versions/cmo-v26-skills.js";
 import {
   DECLINE_OPTIONS_RULE,
   DECLINE_OPTIONS_V2_RULE,
   LEAN_CLOSEOUT_AND_GROUNDING_RULE,
   OWNER_CLOSEOUT_HYGIENE_RULE,
-} from "./handoff-rules.js";
-import { SKILL_INDEX, type SkillOccasion } from "./skill-index.js";
-import { SOKO_BOT_SKILLS } from "./skills.js";
-import type { SokoBotVersion } from "./types.js";
-import { applyLeanCloseoutSkill, sokoBotReadsPlaybooks } from "./v39-skills.js";
+} from "../../versions/handoff-rules.js";
+import { SKILL_INDEX, type SkillOccasion } from "../../versions/skill-index.js";
+import { SOKO_BOT_SKILLS } from "../../versions/skills.js";
+import type { SokoBotVersion } from "../../versions/types.js";
+import {
+  applyLeanCloseoutSkill,
+  sokoBotReadsPlaybooks,
+} from "../../versions/v39-skills.js";
+import {
+  availableWritingSkills,
+  cmoUsesMarketingCouncil,
+  WRITING_SKILLS,
+} from "../../writing-skills/index.js";
 
 /**
  * A narrower tool set some turns of a version get (cmo-v26's production run),

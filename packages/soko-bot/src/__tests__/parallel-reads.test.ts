@@ -10,11 +10,11 @@ import {
   SOKO_BOT_VERSIONS,
   type SokoBotVersion,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 import {
   checkCardAndFieldReferences,
   checkUnknownToolNames,
-} from "../versions/skill-contracts.js";
+} from "./support/skill-contracts.js";
 
 const ALL_REGISTERED_VERSIONS = [
   ...SOKO_BOT_VERSIONS,

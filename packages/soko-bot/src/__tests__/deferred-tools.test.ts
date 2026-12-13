@@ -23,8 +23,8 @@ import {
   SOKO_BOT_VERSIONS,
   sokoBotToolDescription,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
-import { checkVersionToolReferences } from "../versions/skill-contracts.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
+import { checkVersionToolReferences } from "./support/skill-contracts.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 
