@@ -124,24 +124,14 @@ weekly -> improves. Forever.
 11. **Company and logos (Patrick, 2026-11-17).** CMO.XYZ belongs to
     **Sumico, Inc.**, not utxo AG; name Sumico, Inc. wherever the page names
     its company. The logos are the approved files from the Masumi Family
-    Brand Guide (`logos/cmo-xyz/`), copied unchanged into `assets/logo/`:
-    the stacked-text lockup in the navbar, the primary lockup on the final
-    card, the monogram as the icon. Decision 12 lists every placement. A lockup
-    with the mascot is never narrower than 120px.
+    Brand Guide (`logos/cmo-xyz/`), copied unchanged into `assets/logo/`.
+    Decision 12 says which are used where.
 
 12. **Logos on the page (Patrick, 2026-11-20).** Only the approved set from
     `Masumi-Family-Brand-Guide/logos/cmo-xyz` (copied as is into
     `assets/logo/`), each on the background the brand guide lists for it,
     never recoloured, rotated, stretched or given a shadow, at least 120px
-    wide, with clear space around it. Where each one is used:
-    - Navbar: stacked wordmark (black on white, white on black in dark mode).
-    - Hero: no logo. The "30,000+ posts made by CMO.XYZ" proof is a speech
-      bubble beside Cuso.
-    - Pricing card (black): knockout block, white version.
-    - FAQ (Iris in both themes): framed panel, see-through version.
-    - Final card (white in both themes): the primary, outlined mascot on top.
-    - Footer (black): the Iris wordmark.
-
-    Since the 2026-12-03 redesign the site shows only the black and white
-    wordmarks (`cmo-xyz-dela-*`). `assets/logo/` holds only what is shown;
-    take any other lockup from the brand guide.
+    wide, with clear space around it. Since the 2026-12-03 redesign the
+    navbar and footer show the wordmark (`cmo-xyz-dela-black.svg` in light
+    mode, `cmo-xyz-dela-white.svg` in dark). `assets/logo/` holds only what is
+    shown; take any other lockup from the brand guide.
