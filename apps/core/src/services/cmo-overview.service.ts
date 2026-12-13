@@ -534,8 +534,10 @@ export async function getCmoOverview(
         timeZone: zone,
       }),
     );
+    // Parsed once here: the calendar and production both read it.
     return {
       version: approved,
+      plan: parseMarketingPlan(approved.plan),
       contents,
     };
   });
@@ -867,6 +869,7 @@ async function readOverviewCalendar(
     userId: string;
   }>,
   approvedCalendar: Promise<{
+    plan: MarketingStrategyPlan | null;
     contents: Promise<CmoProductionCalendar>;
   } | null>,
   limit: ReadLimit,
@@ -877,6 +880,9 @@ async function readOverviewCalendar(
     // Keep approved calendar children handled even if another sibling fails first.
     approvedCalendar.then((calendar) => calendar?.contents ?? null),
   ]);
+  const approvedPlan = await approvedCalendar.then(
+    (calendar) => calendar?.plan ?? null,
+  );
   const approved = calendar?.version ?? null;
   const posts = (calendar?.posts ?? []).map((post) =>
     post.firstComment && (post.entry.draft || post.firstCommentStatus)
@@ -898,7 +904,11 @@ async function readOverviewCalendar(
   const files =
     calendar?.files ?? new Map<string, MarketingStrategyFilePiece>();
   const planOf = (version: typeof newest) => {
-    const plan = withoutSkippedPieces(parseMarketingPlan(version?.plan));
+    const plan = withoutSkippedPieces(
+      version && version.id === approved?.id
+        ? approvedPlan
+        : parseMarketingPlan(version?.plan),
+    );
     return plan && version?.approvedAt
       ? withMarketingFiles(withSocialPostCalendar(plan, posts), files)
       : plan;
@@ -1728,7 +1738,12 @@ export async function getCmoCalendar(
         timeZone: zone,
       }),
     );
-    return { version: approved, contents };
+    // Parsed once here: the calendar and production both read it.
+    return {
+      version: approved,
+      plan: parseMarketingPlan(approved.plan),
+      contents,
+    };
   });
   const fileViewer = (
     bot.workspaceId === cuso.workspaceId

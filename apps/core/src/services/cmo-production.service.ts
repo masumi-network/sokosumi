@@ -1390,6 +1390,8 @@ export async function readCmoProduction(
     readMediaJobs?: (versionId: string) => Promise<CmoMediaJob[]>;
     calendar?: {
       version: MarketingStrategy;
+      /** The version's plan, already parsed by the caller. */
+      plan?: MarketingStrategyPlan | null;
       contents: Promise<CmoProductionCalendar>;
     } | null;
   },
@@ -1400,7 +1402,10 @@ export async function readCmoProduction(
     context.calendar === undefined
       ? await approvedMarketingStrategy(cuso.projectId)
       : (context.calendar?.version ?? null);
-  const plan = parseMarketingPlan(approved?.plan);
+  const plan =
+    context.calendar?.plan !== undefined
+      ? context.calendar.plan
+      : parseMarketingPlan(approved?.plan);
   const approvedAt = approved?.approvedAt ?? null;
   if (!approved || !plan || !approvedAt)
     return {
