@@ -20,7 +20,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
     "clean": "rm -rf dist && rm -f tsconfig.tsbuildinfo",
     "prepare": "pnpm build",
     "lint": "biome lint .",

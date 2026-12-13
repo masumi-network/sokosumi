@@ -11,7 +11,7 @@ import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoDate } from "./seo-date";
-import { SeoIndexNote } from "./seo-index-triage";
+import { SeoIndexNote, SeoIndexReason } from "./seo-index-triage";
 import { seoIndexEvidence, seoIndexStatusView } from "./seo-index-triage-model";
 import {
   SeoFoldSummary,
@@ -110,6 +110,9 @@ export function SeoIndexStatus({
           const canonical = seoOtherCanonical(page);
           const pageNotes = notesOf(page.pageUrl);
           const fine = seoIndexPageFine(page, pageNotes);
+          // The SEO bot's own words on a synced verdict, unless the audit's notes below already say them.
+          const derived =
+            "derived" in page && !pageNotes.length ? page.derived : undefined;
           const icon = fine || state === "indexed" ? "fine" : state;
           const Icon = ICON[icon];
           // Notes of one state share a badge on the verdict line; notes of different states each carry their own.
@@ -184,6 +187,16 @@ export function SeoIndexStatus({
                   {result("index.otherCanonical")}{" "}
                   <SeoPageLink url={canonical} />
                 </p>
+              ) : null}
+              {derived ? (
+                <div className="space-y-2 text-sm">
+                  <SeoIndexReason
+                    reason={derived.reason}
+                    suggestedFix={derived.suggestedFix}
+                    quiet={derived.fine}
+                    details={derived.details}
+                  />
+                </div>
               ) : null}
               {/* Notes of one page can come from different audited URLs: a line parts them. */}
               {pageNotes.map((note, index) => (

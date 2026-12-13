@@ -24,7 +24,12 @@ import {
 } from "@/schemas/seo-console-export.schema";
 import { requireNotCmoProject } from "./cmo-cuso.service";
 import { listProjectSeoStatisticsProperties } from "./project-seo-statistics.service";
-import { seoOwnerData, seoOwnerWhere, sha256 } from "./project-seo-store";
+import {
+  requireSeoWorkspace,
+  seoOwnerData,
+  seoOwnerWhere,
+  sha256,
+} from "./project-seo-store";
 import { readAuditSearchConsoleBinding } from "./seo-audit-performance";
 import {
   canInspectConsoleReason,
@@ -105,8 +110,16 @@ async function context(
   taskId: string,
   write: boolean,
 ) {
-  const binding = await readAuditSearchConsoleBinding(tx, taskId, actor);
+  // A member of an organization report reads the requester's samples; only the requester uploads (ADR 0095).
+  const binding = await readAuditSearchConsoleBinding(
+    tx,
+    taskId,
+    actor,
+    !write,
+  );
   if (!binding) throw notFound("The approved audit is unavailable");
+  const uploader = binding.actor.userId;
+  if (uploader !== actor.userId) await requireSeoWorkspace(actor, tx);
   const projectId =
     actor.owner.kind === "project"
       ? actor.owner.id
@@ -123,14 +136,14 @@ async function context(
     sha256(
       JSON.stringify([
         actor.workspaceId,
-        actor.userId,
+        uploader,
         scope,
         binding.access.propertyId,
         binding.access.connectionVersion,
       ]),
     ) + ":";
   const privateWhere = {
-    ownerId: actor.userId,
+    ownerId: uploader,
     visibility: "PRIVATE",
     source,
     sourceKey: { startsWith: prefix },

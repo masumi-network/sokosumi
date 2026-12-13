@@ -626,3 +626,63 @@ describe("indexing review notes", () => {
     ).toHaveTextContent("Nov 15, 2026");
   });
 });
+
+describe("seo-bot's index note on a synced verdict", () => {
+  const derived = {
+    status: "issue" as const,
+    report: true,
+    reason: "Google excluded the page with a noindex tag.",
+    suggestedFix: "Remove the noindex tag if the page should rank.",
+    evidence: [],
+    fine: false,
+    details: ["robotsTxtState: DISALLOWED"],
+  };
+  function synced(workspace: ReturnType<typeof seoTestWorkspace>) {
+    return {
+      pageUrl: workspace.pages[0].url,
+      verdict: "NEUTRAL" as const,
+      checkedAt: new Date("2026-11-15T08:00:00Z"),
+      coverageState: "Excluded by 'noindex' tag",
+      robotsTxtState: null,
+      lastCrawlTime: null,
+      googleCanonical: null,
+      userCanonical: null,
+    };
+  }
+
+  it("shows seo-bot's reason, fix and details", async () => {
+    const workspace = seoTestWorkspace();
+    workspace.indexStatus = { pages: [{ ...synced(workspace), derived }] };
+    renderNotes(workspace);
+    expect(screen.getByText(derived.reason)).toBeVisible();
+    expect(screen.getByText(derived.suggestedFix)).toBeVisible();
+    await userEvent.setup().click(screen.getByText("View evidence"));
+    expect(screen.getByText(derived.details[0])).toBeVisible();
+  });
+
+  it("renders nothing of its own without seo-bot's note, or when the audit's note stands under the verdict", () => {
+    const workspace = seoTestWorkspace();
+    workspace.indexStatus = { pages: [synced(workspace)] };
+    const bare = renderNotes(workspace);
+    expect(screen.queryByText("View evidence")).toBeNull();
+    bare.unmount();
+    workspace.indexStatus = { pages: [{ ...synced(workspace), derived }] };
+    workspace.indexTriage = {
+      assessments: [
+        {
+          pageUrl: workspace.pages[0].url,
+          taskId: "task",
+          checkedAt: new Date("2026-11-15T08:00:00Z"),
+          status: "expected_exclusion",
+          report: false,
+          reason: "The audit expects this exclusion.",
+          suggestedFix: null,
+          evidence: [],
+        },
+      ],
+    };
+    renderNotes(workspace);
+    expect(screen.getByText("The audit expects this exclusion.")).toBeVisible();
+    expect(screen.queryByText(derived.reason)).toBeNull();
+  });
+});

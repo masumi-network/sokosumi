@@ -12,6 +12,7 @@
 
 **They expect**
 
+- On `cmo-v37`, a short example shows a choice the buyer faces and why it matters.
 - Short, sharp posts that fit X, not shortened LinkedIn posts.
 - No two posts saying the same thing, no reused pictures.
 - A post asked for in chat goes out within minutes of approving it, and can still be stopped.

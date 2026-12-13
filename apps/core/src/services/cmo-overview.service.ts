@@ -40,6 +40,7 @@ import {
   type Cuso,
   type CusoTarget,
   findCusoOverviewForMember,
+  lastCmoAdminRestartAt,
   listCmoChannels,
 } from "@/services/cmo-cuso.service";
 import {
@@ -99,6 +100,7 @@ import {
   withSocialPostCalendar,
 } from "@/services/marketing-strategy.service";
 import { madeTestCopy } from "@/services/project-test-copy";
+import { cmoStrategyCadence } from "./cmo-editorial-context";
 
 /** Cuso's newest report cards the initial overview shows; older pages load via /updates. */
 const CMO_REPORTS_SHOWN = 60;
@@ -533,8 +535,10 @@ export async function getCmoOverview(
         timeZone: zone,
       }),
     );
+    // Parsed once here: the calendar and production both read it.
     return {
       version: approved,
+      plan: parseMarketingPlan(approved.plan),
       contents,
     };
   });
@@ -561,6 +565,7 @@ export async function getCmoOverview(
       ? Promise.resolve(false)
       : limit(() => madeTestCopy(userId, cuso.projectId, prisma));
   const needBrandMedia = cuso.brandBrainConfirmedAt === null;
+  const restartAtRead = limit(() => lastCmoAdminRestartAt(cuso.sokoBotId));
   const [
     channels,
     adConnections,
@@ -672,10 +677,14 @@ export async function getCmoOverview(
       }));
     }),
     limit(() => listCmoDrafts(cuso.projectId)),
-    Promise.all([productionService, approvedCalendar]).then(
-      ([{ cmoHiredAt }, calendar]) =>
+    Promise.all([productionService, approvedCalendar, restartAtRead]).then(
+      ([{ cmoHiredAt }, calendar, restartAt]) =>
         limit(() =>
-          cmoHiredAt(cuso.sokoBotId, calendar?.version.approvedAt ?? null),
+          cmoHiredAt(
+            cuso.sokoBotId,
+            calendar?.version.approvedAt ?? null,
+            restartAt,
+          ),
         ),
     ),
     Promise.all([
@@ -716,13 +725,16 @@ export async function getCmoOverview(
     (async () => {
       // Learning and work can both expire the same stalled turn. Activity
       // reads the resulting turn state.
-      const learning = await limit(() => cmoLearningState(cuso));
+      const restartAt = await restartAtRead;
+      const learning = await limit(() => cmoLearningState(cuso, restartAt));
       const { approved } = await strategiesRead;
       const skipWork =
         cuso.brandBrainConfirmedAt !== null &&
         approved !== null &&
         bot.status !== "RUNNING";
-      const work = skipWork ? null : await limit(() => cmoWork(cuso));
+      const work = skipWork
+        ? null
+        : await limit(() => cmoWork(cuso, restartAt));
       return [learning, work, await limit(() => cmoActivity(cuso))] as const;
     })(),
     readOverviewBrand(cuso, project, brandBrain, needBrandMedia),
@@ -764,6 +776,14 @@ export async function getCmoOverview(
     };
   });
   const routines = searchCheck ? [...rhythms, searchCheck] : rhythms;
+  const displayedStrategy = cmoStrategyCadence(
+    strategy,
+    production.status.level,
+  );
+  const displayedRunning =
+    running === strategy
+      ? displayedStrategy
+      : cmoStrategyCadence(running, production.status.level);
   return {
     cuso,
     onboardingStep: cmoOnboardingStep({
@@ -800,14 +820,14 @@ export async function getCmoOverview(
     subscriptionActive: subscribed,
     viewerCanApprove,
     brandBrain,
-    strategy,
+    strategy: displayedStrategy,
     strategyShort: newest?.approvedAt
       ? null
       : cmoStrategyShortfall(bot.versionId, newest?.plan),
     strategyCalendarIncomplete: newest?.approvedAt
       ? false
       : cmoStrategyCalendarIncomplete(bot.versionId, newest?.plan),
-    approvedStrategy: approved ? running : null,
+    approvedStrategy: approved ? displayedRunning : null,
     strategyVersions,
     hiredAt,
     botStatus: bot.status,
@@ -858,6 +878,7 @@ async function readOverviewCalendar(
     userId: string;
   }>,
   approvedCalendar: Promise<{
+    plan: MarketingStrategyPlan | null;
     contents: Promise<CmoProductionCalendar>;
   } | null>,
   limit: ReadLimit,
@@ -868,6 +889,9 @@ async function readOverviewCalendar(
     // Keep approved calendar children handled even if another sibling fails first.
     approvedCalendar.then((calendar) => calendar?.contents ?? null),
   ]);
+  const approvedPlan = await approvedCalendar.then(
+    (calendar) => calendar?.plan ?? null,
+  );
   const approved = calendar?.version ?? null;
   const posts = (calendar?.posts ?? []).map((post) =>
     post.firstComment && (post.entry.draft || post.firstCommentStatus)
@@ -889,7 +913,11 @@ async function readOverviewCalendar(
   const files =
     calendar?.files ?? new Map<string, MarketingStrategyFilePiece>();
   const planOf = (version: typeof newest) => {
-    const plan = withoutSkippedPieces(parseMarketingPlan(version?.plan));
+    const plan = withoutSkippedPieces(
+      version && version.id === approved?.id
+        ? approvedPlan
+        : parseMarketingPlan(version?.plan),
+    );
     return plan && version?.approvedAt
       ? withMarketingFiles(withSocialPostCalendar(plan, posts), files)
       : plan;
@@ -1398,6 +1426,7 @@ export async function getCmoOverviewShell(
     : project.testCopyOfProjectId === null
       ? Promise.resolve(false)
       : limit(() => madeTestCopy(userId, cuso.projectId, prisma));
+  const restartAtRead = limit(() => lastCmoAdminRestartAt(cuso.sokoBotId));
 
   const [
     heads,
@@ -1504,18 +1533,23 @@ export async function getCmoOverviewShell(
     ),
     subscribedRead,
     limit(() => listCmoDrafts(cuso.projectId)),
-    Promise.all([productionService, headsRead]).then(
-      ([{ cmoHiredAt }, { approved }]) =>
-        limit(() => cmoHiredAt(cuso.sokoBotId, approved?.approvedAt ?? null)),
+    Promise.all([productionService, headsRead, restartAtRead]).then(
+      ([{ cmoHiredAt }, { approved }, restartAt]) =>
+        limit(() =>
+          cmoHiredAt(cuso.sokoBotId, approved?.approvedAt ?? null, restartAt),
+        ),
     ),
     (async () => {
-      const learning = await limit(() => cmoLearningState(cuso));
+      const restartAt = await restartAtRead;
+      const learning = await limit(() => cmoLearningState(cuso, restartAt));
       const { approved } = await headsRead;
       const skipWork =
         cuso.brandBrainConfirmedAt !== null &&
         approved !== null &&
         bot.status !== "RUNNING";
-      const work = skipWork ? null : await limit(() => cmoWork(cuso));
+      const work = skipWork
+        ? null
+        : await limit(() => cmoWork(cuso, restartAt));
       return [learning, work, await limit(() => cmoActivity(cuso))] as const;
     })(),
     cmoBrandVisual(project, Promise.resolve([])),
@@ -1713,7 +1747,12 @@ export async function getCmoCalendar(
         timeZone: zone,
       }),
     );
-    return { version: approved, contents };
+    // Parsed once here: the calendar and production both read it.
+    return {
+      version: approved,
+      plan: parseMarketingPlan(approved.plan),
+      contents,
+    };
   });
   const fileViewer = (
     bot.workspaceId === cuso.workspaceId
@@ -1811,8 +1850,11 @@ export async function getCmoCalendar(
   }
 
   return {
-    strategy: windowedStrategy,
-    approvedStrategy: distinctApproved,
+    strategy: cmoStrategyCadence(windowedStrategy, production.status.level),
+    approvedStrategy: cmoStrategyCadence(
+      distinctApproved,
+      production.status.level,
+    ),
     strategyShort: newest?.approvedAt
       ? null
       : cmoStrategyShortfall(bot.versionId, newest?.plan),

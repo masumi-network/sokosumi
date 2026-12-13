@@ -102,6 +102,7 @@ import {
   requestCmoArticleDraftForProject,
   requestCmoArticleIdeasForProject,
   requestCmoStrategyForProject,
+  restartCmoForProject,
   retryCmoFirstCommentForProject,
   retryCmoOnboardingForProject,
   revertCmoUpdateForProject,
@@ -1203,6 +1204,27 @@ export async function startOver(projectId: string): Promise<string | null> {
   // A person who may not hire goes to the Cusos left, or the invite-only page.
   const list = await loadCusos().catch(() => undefined);
   redirect(list?.mayHire === false ? "/?cusos=1" : "/?hire=1");
+}
+
+/**
+ * Platform admin in-place restart: resets Brand Brain, strategy, and unsent
+ * posts while preserving billing, credits, connected accounts, and published
+ * posts, then opens onboarding from scratch on the same Project.
+ */
+export async function adminRestartCmo(
+  projectId: string,
+): Promise<string | null> {
+  const core = await requireCore();
+  const { error } = await restartCmoForProject({
+    ...core,
+    path: { projectId },
+  });
+  if (error) {
+    return errorText(error, "Could not restart from scratch");
+  }
+  (await cookies()).delete(skippedStepsCookie(projectId));
+  revalidatePath("/");
+  redirect(`/?project=${encodeURIComponent(projectId)}`);
 }
 
 /** Moves this Cuso's routines to the owner's time zone; a refusal comes back as text. */

@@ -41,6 +41,8 @@ vi.mock("@/lib/db/prisma", () => {
       findMany: socialPostFindMany,
       updateMany: socialPostUpdateMany,
     },
+    socialPostThreadPart: { findMany: async () => [] },
+    project: { findUnique: async () => null },
     sokoBotSchedule: {
       findMany: scheduleFindMany,
     },
@@ -171,6 +173,7 @@ function makeSocialPosts(
   const rows = [
     {
       id: POST_VID_1,
+      projectId: "project-1",
       provider: "tiktok",
       text: "Watch this launch",
       firstComment: null,
@@ -193,6 +196,7 @@ function makeSocialPosts(
     },
     {
       id: POST_VID_2,
+      projectId: "project-1",
       provider: "instagram",
       text: "Watch this launch on IG",
       firstComment: null,
@@ -213,6 +217,7 @@ function makeSocialPosts(
   if (overrides.includeCanceledSibling) {
     rows.push({
       id: POST_VID_3_CANCELED,
+      projectId: "project-1",
       provider: "youtube",
       text: "Paused YT copy",
       firstComment: null,

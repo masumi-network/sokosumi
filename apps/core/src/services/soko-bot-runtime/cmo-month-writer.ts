@@ -79,7 +79,10 @@ import {
   parseBrandBrain,
   selectBrandBrainFindingsForChunk,
 } from "@/services/brand-brain.service";
-import { listCmoBrandPictures } from "@/services/cmo-brand-media.service";
+import {
+  type CmoBrandPicture,
+  listCmoBrandPictures,
+} from "@/services/cmo-brand-media.service";
 import {
   findCusoForBot,
   startCmoProduction,
@@ -158,6 +161,7 @@ import {
 import { parseCmoProductionTurnApprovedAtMs } from "@/services/cmo-strategy.service";
 import { buildChannelTrendFormatMap } from "@/services/cmo-trend-packet.service";
 import {
+  CMO_VISUAL_GROUNDING,
   chooseFeedImage,
   feedImageDirection,
   planFeedImages,
@@ -168,6 +172,12 @@ import {
   referenceLibraryAvailable,
 } from "@/services/reference-library.service";
 import { getSocialPost } from "@/services/social-posts.service";
+import { screenHook } from "@/services/talking-video-scripts.service";
+import {
+  cmoEditorialContext,
+  EDITORIAL_GROUNDING,
+} from "../cmo-editorial-context";
+import { isCmoUserSitePage } from "../cmo-story-bank-schema";
 import {
   type AuthorizedSokoBotRuntime,
   type ExecuteSokoBotToolInput,
@@ -178,6 +188,7 @@ import { chargeCheck, loadCmoProductionTurnSnapshot } from "./cmo";
 import {
   assignCmoPoints,
   cmoMarksPoints,
+  cmoOfferDestination,
   cmoOfferLine,
   cmoOfferLinkProblem,
   cmoOfferPieceIds,
@@ -299,6 +310,7 @@ const writtenPieceSchema = z.object({
    * one thing only this business has" 8 times in 20, with it twice.
    */
   onlyUs: z.string().nullable(),
+  offerDestination: z.number().int().nullable(),
   /**
    * social-media-editor Section 1: reader, strongest verified detail, and
    * tension named before generating candidate hooks (null for videoOf/already drafted).
@@ -309,8 +321,6 @@ const writtenPieceSchema = z.object({
    * candidate hooks scored /12 across angles (strongest honest line opens `draft`).
    */
   hookCandidates: z.array(z.string()).nullable(),
-  draft: z.string().nullable(),
-  firstComment: z.string().nullable(),
   visual: z.string().nullable(),
   visualFileIds: z.array(z.string()).nullable(),
   slides: z.array(z.string()).nullable(),
@@ -321,6 +331,8 @@ const writtenPieceSchema = z.object({
   purpose: z.enum(REFERENCE_PURPOSES).nullable(),
   headline: z.string().nullable(),
   slideHeadlines: z.array(z.string()).nullable(),
+  draft: z.string().nullable(),
+  firstComment: z.string().nullable(),
   script: z.string().nullable(),
   presenter: z.string().nullable(),
   voice: z.string().nullable(),
@@ -339,7 +351,11 @@ export const cmoWrittenChunkSchema = z.object({
 });
 type WrittenPiece = z.infer<typeof writtenPieceSchema>;
 
-const SHORT_HOOK_LINE_MAX_LENGTH = 48;
+function scriptLanguage(languageCode: string | null | undefined) {
+  return languageCode && /^[a-z]{2}$/.test(languageCode)
+    ? { languageCode }
+    : {};
+}
 
 /**
  * A short video's fields from what the writer returned (cmo-v20), or null
@@ -347,9 +363,14 @@ const SHORT_HOOK_LINE_MAX_LENGTH = 48;
  * tour without a website is told as a story instead.
  */
 export function cmoShortOf(
-  written: Pick<WrittenPiece, "shortFormat" | "script" | "hookLine">,
+  written: Pick<WrittenPiece, "shortFormat" | "script" | "hookLine"> & {
+    languageCode?: string | null;
+  },
   website: boolean,
-): Pick<CmoCalendarEntry, "shortFormat" | "script" | "hookLine"> | null {
+): Pick<
+  CmoCalendarEntry,
+  "shortFormat" | "script" | "hookLine" | "languageCode"
+> | null {
   const script = written.script?.trim() ?? "";
   if (
     !written.shortFormat ||
@@ -361,15 +382,14 @@ export function cmoShortOf(
     written.shortFormat === "site_tour" && !website
       ? "voiceover"
       : written.shortFormat;
-  const hookLine = written.hookLine?.replace(/\s+/g, " ").trim();
+  if (SHORT_VIDEO_TEXT_FORMATS.includes(shortFormat))
+    return { shortFormat, script };
+  const hookLine = screenHook(written.hookLine, script);
   return {
     shortFormat,
     script,
-    ...(hookLine &&
-    hookLine.length <= SHORT_HOOK_LINE_MAX_LENGTH &&
-    !SHORT_VIDEO_TEXT_FORMATS.includes(shortFormat)
-      ? { hookLine }
-      : {}),
+    ...scriptLanguage(written.languageCode),
+    ...(hookLine ? { hookLine } : {}),
   };
 }
 
@@ -406,6 +426,31 @@ export function cmoWriterChunks(
   return [...byChannel.values()].flatMap((list) =>
     Array.from({ length: Math.ceil(list.length / size) }, (_, index) =>
       list.slice(index * size, (index + 1) * size),
+    ),
+  );
+}
+
+export function cmoPrimaryWriterChunks(
+  pieces: readonly CmoPiece[],
+  version: Pick<SokoBotVersion, "singlePassSocialPosts" | "strongModel">,
+  offers: ReadonlyMap<string, string>,
+): { chunk: CmoPiece[]; singlePassModel?: string }[] {
+  const groups = Map.groupBy(pieces, (piece) =>
+    version.singlePassSocialPosts &&
+    (piece.channel === "x" || piece.channel === "linkedin") &&
+    (piece.format === "post" || piece.format === "image") &&
+    (piece.approach === "educational" || piece.approach === "product-led") &&
+    !piece.videoOf &&
+    !offers.has(piece.id) &&
+    piece.angle !== "industry_humor" &&
+    piece.angle !== "news_share" &&
+    piece.angle !== "breaking_news"
+      ? version.strongModel
+      : undefined,
+  );
+  return [...groups].flatMap(([singlePassModel, group]) =>
+    cmoWriterChunks(group, singlePassModel ? 2 : PIECES_PER_CHUNK).map(
+      (chunk) => ({ chunk, singlePassModel }),
     ),
   );
 }
@@ -500,11 +545,13 @@ function cmoWriterDraftPreflightProblems(input: {
  * title of the month.
  */
 export function cmoWriterSystem(input: {
+  singlePass?: boolean;
   businessName: string;
   strategy: MarketingStrategyPlan;
   brain: BrandBrain | null;
   proof: readonly string[];
-  brandPictures: readonly { fileId: string; alt: string }[];
+  editorial?: ReturnType<typeof cmoEditorialContext>;
+  brandPictures: readonly CmoBrandPicture[];
   styles: boolean;
   /** cmo-v8: varied picture kinds, a claim per piece, LinkedIn openings. */
   varied?: boolean;
@@ -567,10 +614,20 @@ export function cmoWriterSystem(input: {
   const isEditorial = cmoUsesEditorialCraft(input.versionSkills);
   return [
     `You are Cuso, the CMO of ${input.businessName}. You write pieces of its approved month. Core checks and saves each piece you return, makes its picture or video and schedules it.`,
-    isEditorial
-      ? `Voice & grounding: Write in ${input.businessName}'s first-person voice ("we"/"our" or the founder's "I", matching Brand Brain and contentLanguage). Never self-cite in third person ("${input.businessName}'s page states...", "${input.businessName} offers..."), leak prompt labels ("Hook:", "CTA:", "Slide 1:"), add unprompted compliance disclaimers, repeat the upcoming month name on evergreen posts, narrate homepage button clicks, use em dashes, or connect features to platforms/ecosystems the Brand Brain does not confirm. On named customer stories, state only steps, metrics, and quotes explicitly in the source.`
-      : `Voice and cleanliness: Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching the brand's language and Brand Brain voice). Never write in third-person brand self-citation (never "${input.businessName}'s page states…", "${input.businessName} offers…", "At ${input.businessName}…", or "A reviewer wrote…" from the brand's own account). Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:") in drafts, scripts, hookLine, headline, or slides. Never add meta or compliance disclaimers (such as "sample rules, not a recommended model", "for illustrative purposes only", or "this general prelaunch test comes from…") unless the Brand Brain explicitly requires one. Write like a sharp founder or product marketer talking to peers, not a QA checklist or UI manual: never repeat the upcoming month name across unrelated evergreen posts, never narrate literal homepage button clicks ("Signup starts from Get Started on our homepage"), never use em dashes, and never invent obscure QA test drills.`,
-    CMO_HUMAN_POST_CRAFT_GUIDE,
+    `Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching Brand Brain and contentLanguage). Never write in third-person brand self-citation. Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:"). Avoid em dashes, calendar boilerplate and narrating homepage button clicks. Name only the steps and results a customer's source actually documents.`,
+    EDITORIAL_GROUNDING,
+    CMO_VISUAL_GROUNDING,
+    input.editorial
+      ? JSON.stringify({
+          ...input.editorial,
+          destinations: input.editorial.destinations.map((d, index) => ({
+            offerDestination: index + 1,
+            ...d,
+          })),
+        })
+      : "",
+    "Choose offerDestination only for offer pieces with a comment link. Otherwise set it to null. Keep news sources separate.",
+    input.singlePass ? BUYER_DECISION_GUIDE : CMO_HUMAN_POST_CRAFT_GUIDE,
     isEditorial
       ? ""
       : "Product and ecosystem accuracy: Only connect a product feature to platforms, networks, or ecosystems the Brand Brain confirms the business supports. If an industry research item cites a different platform or ecosystem, frame it strictly as an outside contrast or skip it; never imply our product runs on an unsupported platform.",
@@ -613,17 +670,19 @@ export function cmoWriterSystem(input: {
     ),
     input.proof.length > 0
       ? [
-          "Proof you may name, from the Brand Brain, word for word (customers, results, reviews; each in at most two pieces of the month). A piece built on one of them is better than advice any business could give:",
+          "Approved proof from the Brand Brain. Preserve scope, names and numbers (customers, results, reviews; each in at most two pieces of the month). A piece built on one of them is better than advice any business could give:",
           ...input.proof.map((point) => `- ${point}`),
         ].join("\n")
       : "",
-    "Brand pictures (fileId: what it shows):",
-    ...input.brandPictures.map(
-      (picture) => `- ${picture.fileId}: ${picture.alt}`,
+    "Brand pictures (fileId: source type and subject):",
+    ...input.brandPictures.map((picture) =>
+      input.shorts && picture.kind
+        ? `- ${picture.fileId}: [${picture.kind}] ${picture.alt}`
+        : `- ${picture.fileId}: ${picture.kind ?? "reference"} · ${picture.alt}`,
     ),
     input.sitePages && input.sitePages.length > 0
       ? [
-          "The site's pages (path: what it says; shot is its screenshot, a brand picture for visualFileIds when a piece shows that page). Take offers, prices and facts from these, never guess them:",
+          "The site's pages (path: what it says; shot is private source material). Take offers, prices and facts from these, never guess them:",
           ...(cmoUsesEditorialCraft(input.versionSkills)
             ? compactSystemSitePageLines(
                 input.sitePages,
@@ -635,12 +694,13 @@ export function cmoWriterSystem(input: {
       : "",
     input.industry && input.industry.length > 0
       ? [
-          "Background domain context (id · kind · date · summary, with source). Use this as silent background so your posts feel grounded in how buyers work. NEVER awkwardly cite generic reference docs, API docs, or third-party blog guides inside a social post (never 'MintAPI's reference describes…', 'Dirham's guide treats…', or 'This general prelaunch test comes from…'). Only name an external source in plain words (and put its URL in firstComment on X, LinkedIn, or Facebook) when the post is explicitly reacting to a real third-party news report or named published study. Never write 'Source below.' unless firstComment actually contains that external URL. Never invent a market number, study, or date:",
+          "Background domain context (id · kind · date · summary, with source). Use it privately to understand the buyer. For a news reaction or named study, identify the source naturally and include its exact URL in firstComment on X, LinkedIn or Facebook. Leave internal sourcing notes out of the post:",
           ...input.industry.map((line) => `- ${line}`),
         ].join("\n")
       : "",
     "Strategy:",
     JSON.stringify({
+      focus: input.singlePass ? strategy.focus : undefined,
       summary: strategy.summary,
       idea: strategy.idea,
       offer: strategy.offer,
@@ -853,11 +913,18 @@ export function cmoChunkPrompt(
       : "",
     chunk.some(
       (piece) =>
-        cmoPieceIsVideo(piece) ||
-        cmoPieceIsTalking(piece) ||
-        piece.channel === "tiktok",
+        !piece.videoOf && (cmoPieceIsVideo(piece) || cmoPieceIsTalking(piece)),
     )
-      ? "Short video: the first two seconds must show the specific buyer problem. Start the script and on-screen hook with a visible event in six words or fewer, then force a choice. Show the object or screen in frame one. No hello, teaser or abstract explanation."
+      ? "For each original video, open on a specific buyer problem in six words or fewer. Pair each sentence or slideshow line with one visible detail. Give every spoken script its two-letter languageCode."
+      : "",
+    chunk.some((piece) => !piece.videoOf && cmoPieceIsTalking(piece))
+      ? "A talking video opens on the presenter. Write a concrete action for the next sentence that one brief cutaway could show."
+      : "",
+    chunk.some(
+      (piece) =>
+        !piece.videoOf && cmoPieceIsVideo(piece) && !cmoPieceIsTalking(piece),
+    )
+      ? "For a short, make visual match the opening event in one scene without screens or lettering. For later lines, choose up to three [photo] or [section] IDs in visualFileIds in story order. Each must show the exact action or object named in its line. Skip unrelated images and whole [page] shots. Use an empty list if none fit. A site_tour shows only the homepage from the top down, with no clicks or page changes. The hookLine adds context to the caption. Omit it for slideshows."
       : "",
     extras.gtmGuidance ?? "",
     extras.trendGuidance ?? "",
@@ -945,9 +1012,17 @@ const CMO_COMPACT_OUTPUT_GUIDE = [
   "- Return every piece in the brief by id. If the brief says copy already exists, return draft: null.",
   "- onlyUs: on product-led, social-proof, and promotional pieces, name the concrete verified product, plan, feature, price, or customer fact anchoring the post. Set onlyUs: null on pure educational pieces.",
   "- draft & firstComment: put URLs in firstComment, never in draft. Only include a CTA or offer link when marked `offer piece:`. When sharing or reacting to verified news or a study, assume the reader has NOT seen the story yet: explain plainly who announced, launched, or changed what in the first 1-2 lines (crisp NEWS: or BREAKING: leads are encouraged on news_share/breaking_news slots for non-formal voices) before giving your takeaway, and put the verified source URL in firstComment on X/LinkedIn/Facebook.",
-  "- visual & visualFileIds: for picture/video formats, describe one sharp focal scene in 1-3 sentences (no collages, no stock cliches, no real named people unless ownerPresenter). On `industry_humor` or `entertainment` posts with a picture, design a crisp editorial visual meme, deadpan 2-panel comparison, or satirical diagram (minimalist magazine-cartoon or clean graphic aesthetic, never blurry stock meme templates). Carousels get `slides` (one concise line per slide matching the hook's count). Use `visualFileIds` (1-3 Brand picture fileIds) only when showing a real brand page/screen/product; empty list otherwise.",
+  "- visual & visualFileIds: for picture/video formats, describe one sharp focal scene in 1-3 sentences (no collages, no stock cliches, no real named people unless ownerPresenter). On `industry_humor` or `entertainment` posts with a picture, design a crisp editorial visual meme, deadpan 2-panel comparison, or satirical diagram (minimalist magazine-cartoon or clean graphic aesthetic, never blurry stock meme templates). Carousels get `slides` (one concise line per slide matching the hook's count). Use `visualFileIds` (1-3 Brand picture fileIds) for relevant brand photo references, captured sections in shorts, or one matching page or section for a single card with a short headline; empty list otherwise.",
   "- styleLook, pictureKind, purpose, headline/slideHeadlines: where styled pictures are enabled, set styleLook (subject + composition), pictureKind (flat illustration, bold graphic, photographic scene, isometric illustration), purpose (story, people, product, data, comparison, how-to, quote), and headline/slideHeadlines (at most 6 words; never render unverified numbers).",
   "- talking video & videoOf: talking videos get no visual; write a natural spoken script (150-400 chars, founder rhythm, no bullet fragments), presenter ('owner' if ownerPresenter else maya/jonas/aisha/leo/elena/david/mei/omar), voice, and 2-letter languageCode. A videoOf cross-post gets only its native caption. On YouTube, line 1 is a 40-70 char searchable title.",
+].join("\n");
+
+const BUYER_DECISION_GUIDE = [
+  "Write for the buyer in the strategy. Before drafting, use ideaTension to name a specific decision they face, the detail that changes it and what a wrong call costs. Leave hookCandidates null. Write the post directly.",
+  "Open in the middle of that decision. Give the reader something they can use: work through one plausible example with a concrete object, exact words or a choice they will recognize. Show why it matters. Cut the recap. Use any assigned shape without narrating the template.",
+  "For product-led copy, show how one verified mechanism changes that example. For educational copy, teach the decision without naming or pitching the product. Keep the subject close enough that someone who needs the product would save it.",
+  'Keep internal research IDs (e.g. i112) out of all posts. Never write "first comment" on X.',
+  "The brief and claim suggest a direction. They are not proof. Check each assertion against the supplied sources. Never turn objections, illustrative examples or research into a product promise. Preserve conditions on prices and outcomes. Prefer a demonstration to a statistic. Make hypothetical examples clearly hypothetical.",
 ].join("\n");
 
 /**
@@ -1556,31 +1631,20 @@ export async function writeCmoMonthPieces(
             }),
           ])
         : undefined;
+    const offerIds = points
+      ? cmoOfferPieceIds(
+          strategy,
+          scopeIds !== null
+            ? { scoped: true, onlyIds: scopedOfferOnlyIds }
+            : undefined,
+        )
+      : new Set<string>();
     const offers = new Map(
-      points
-        ? [
-            ...cmoOfferPieceIds(
-              strategy,
-              scopeIds !== null
-                ? { scoped: true, onlyIds: scopedOfferOnlyIds }
-                : undefined,
-            ),
-          ].flatMap((id) => {
-            const entry = strategy.calendar.find((piece) => piece.id === id);
-            return entry
-              ? [
-                  [
-                    id,
-                    cmoOfferLine(
-                      entry.channel,
-                      strategy.offer,
-                      cuso.websiteUrl,
-                    ),
-                  ] as const,
-                ]
-              : [];
-          })
-        : [],
+      batch.flatMap((piece) =>
+        offerIds.has(readResult.pieceEntryIds?.get(piece.id) ?? piece.id)
+          ? [[piece.id, cmoOfferLine(piece.channel, strategy.offer)] as const]
+          : [],
+      ),
     );
     // cmo-v21: the buyer's industry, recent verified daily news, site pages,
     // brand pictures, and owner presenter loaded in parallel (no serial awaits).
@@ -1606,7 +1670,18 @@ export async function writeCmoMonthPieces(
       listCmoBrandPictures(cuso.projectId),
       hasConsentedCmoPresenter(cuso.projectId).catch(() => false),
     ]);
-    const sitePagesList = sitePagesResult?.pages ?? [];
+    const sitePagesList = (sitePagesResult?.pages ?? []).filter(
+      (p) => !isCmoUserSitePage(p),
+    );
+    const editorial = cmoEditorialContext(
+      brain,
+      sitePagesResult?.pages ?? [],
+      cuso.websiteUrl,
+      proof,
+    );
+    const picturesById = new Map(
+      brandPicturesAll.map((pic) => [pic.fileId, pic]),
+    );
     const versionSkills = botVersion.skills;
     const editorialCraft = cmoUsesEditorialCraft(versionSkills);
     const gtmChannelWeighting = cmoUsesGtmChannelWeighting(botVersion);
@@ -1716,19 +1791,46 @@ export async function writeCmoMonthPieces(
       picksPictures ? strategy.calendar.filter(cmoPieceTakesStyle) : [],
     );
     const imageFor = (piece: CmoPiece) =>
+      piece.imageTreatment ??
       feedImages.get(piece.id) ??
       feedImages.get(readResult.pieceEntryIds?.get(piece.id) ?? piece.id);
+    const visualPlan = (piece: CmoPiece, written: WrittenPiece) => {
+      const preferred = imageFor(piece);
+      const slideCount = cmoPieceSlides({
+        ...piece,
+        slides: written.slides ?? undefined,
+      });
+      const imageTreatment =
+        preferred &&
+        cmoPieceTakesStyle(piece) &&
+        piece.angle !== "industry_humor"
+          ? chooseFeedImage(
+              preferred,
+              { ...written, brandPictures: brandPicturesAll },
+              piece.format,
+              slideCount,
+            )
+          : undefined;
+      return { slideCount, imageTreatment };
+    };
+    const hasProductPhoto = brandPicturesAll.some(
+      (pic) => pic.kind === "photo",
+    );
     const formatDirectivesOf = (
       chunk: readonly CmoPiece[],
+      singlePass = false,
     ): string[] | undefined => {
       const lines = chunk.flatMap((piece) => {
         if (piece.videoOf) return [];
         const bp = formatForPiece(piece);
         const image = imageFor(piece);
         const direction = image
-          ? [`- ${piece.id}: ${feedImageDirection(image)}`]
+          ? [
+              `- ${piece.id}: ${feedImageDirection(image, piece, hasProductPhoto)}`,
+            ]
           : [];
-        if (!bp) return direction;
+        if (!bp || (singlePass && piece.approach === "product-led"))
+          return direction;
         return [
           ...direction,
           `- ${piece.id} (${piece.channel}/${piece.approach ?? "educational"}): ${formatBlueprintDirective(
@@ -1744,32 +1846,15 @@ export async function writeCmoMonthPieces(
       });
       return lines.length > 0 ? lines : undefined;
     };
-    const hasSocialProofInMonth = strategy.calendar.some(
-      (entry) =>
-        entry.status !== "skipped" && entry.approach === "social-proof",
-    );
-    const proofLeadForChunk = (
-      chunk: readonly CmoPiece[],
-      chunkIndex: number,
-      chunkTotal: number,
-    ): string[] => {
-      if (proof.length === 0) return [];
-      if (editorialCraft) {
-        const wantsProof = chunk.some(
-          (piece) =>
-            piece.approach === "social-proof" ||
-            (!hasSocialProofInMonth && piece.stage === "desire"),
-        );
-        if (!wantsProof) return [];
-      }
-      return cmoChunkProof(proof, chunkIndex, chunkTotal);
-    };
+    const proofLeadForChunk = (chunkIndex: number, chunkTotal: number) =>
+      editorialCraft ? [] : cmoChunkProof(proof, chunkIndex, chunkTotal);
     const batchIds = new Set(batch.map((piece) => piece.id));
-    const system = cmoWriterSystem({
+    const systemInput = {
       businessName: cuso.businessName,
       strategy,
       brain,
       proof,
+      editorial,
       brandPictures: brandPicturesAll.filter((picture) => !picture.fromSite),
       styles,
       varied,
@@ -1784,7 +1869,8 @@ export async function writeCmoMonthPieces(
       ...(gtmChannelWeighting ? { gtmChannelWeighting: true } : {}),
       ...(ownerPresenter ? { ownerPresenter: true } : {}),
       batchIds,
-    });
+    };
+    const system = cmoWriterSystem(systemInput);
     const revisedWriterSkills = cmoRevisedWritingSkills(
       versionSkills,
       WRITING_SKILLS,
@@ -1830,6 +1916,7 @@ export async function writeCmoMonthPieces(
         ? [
             {
               id: entry.id,
+              videoOf: entry.videoOf,
               channel: entry.channel,
               date: entry.date,
               time: entry.time,
@@ -1994,6 +2081,7 @@ export async function writeCmoMonthPieces(
       if (!parent) return piece;
       return {
         ...piece,
+        ...(parent.shortFormat ? { shortFormat: parent.shortFormat } : {}),
         ...(parent.script ? { script: parent.script } : {}),
         ...(parent.visual ? { visual: parent.visual } : {}),
       };
@@ -2074,9 +2162,7 @@ export async function writeCmoMonthPieces(
                     ? { presenter: written.presenter }
                     : {}),
                 ...(written.voice ? { voice: written.voice } : {}),
-                ...(/^[a-z]{2}$/.test(written.languageCode ?? "")
-                  ? { languageCode: written.languageCode as string }
-                  : {}),
+                ...scriptLanguage(written.languageCode),
               }
             : null,
         };
@@ -2307,17 +2393,7 @@ export async function writeCmoMonthPieces(
             });
           }
         }
-        const preferred = imageFor(piece);
-        const slideCount = cmoPieceSlides({
-          ...piece,
-          slides: written.slides ?? undefined,
-        });
-        const imageTreatment =
-          preferred &&
-          cmoPieceTakesStyle(piece) &&
-          piece.angle !== "industry_humor"
-            ? chooseFeedImage(preferred, written, piece.format, slideCount)
-            : undefined;
+        const { imageTreatment, slideCount } = visualPlan(piece, written);
         const lettered =
           styleReferenceId ||
           imageTreatment === "photo" ||
@@ -2339,7 +2415,10 @@ export async function writeCmoMonthPieces(
         entries.push({
           ...pieceEntry(piece),
           visual: plan.visual,
-          visualFileIds: (written.visualFileIds ?? []).slice(0, 3),
+          ...((plan.short || piece.shortFormat) &&
+          written.visualFileIds === null
+            ? {}
+            : { visualFileIds: (written.visualFileIds ?? []).slice(0, 3) }),
           ...(plan.short ?? {}),
           ...(imageTreatment ? { imageTreatment } : {}),
           ...(pictureKind ? { pictureKind } : {}),
@@ -2592,7 +2671,16 @@ export async function writeCmoMonthPieces(
     const childPieces = batch.filter((piece) =>
       Boolean(piece.videoOf && !parentVideos.has(piece.videoOf)),
     );
-    const primaryChunks = cmoWriterChunks(primaryPieces);
+    const primaryChunks = cmoPrimaryWriterChunks(
+      primaryPieces,
+      botVersion,
+      offers,
+    );
+    const singlePassSystem = primaryChunks.some(
+      ({ singlePassModel }) => singlePassModel,
+    )
+      ? cmoWriterSystem({ ...systemInput, singlePass: true })
+      : system;
     const totalChunks =
       primaryChunks.length +
       (childPieces.length > 0 ? cmoWriterChunks(childPieces).length : 0);
@@ -2605,14 +2693,45 @@ export async function writeCmoMonthPieces(
       selectBrandBrainFindingsForChunk(brain, chunk, undefined, {
         approvedProofPoints,
       }) || undefined;
+    const groundChunk = (results: readonly WrittenPiece[]) =>
+      results.map((item) => {
+        const piece = byId.get(item.id);
+        if (!piece) return item;
+        const firstComment = offers.has(item.id)
+          ? cmoOfferDestination(
+              piece.channel,
+              item.offerDestination,
+              editorial.destinations,
+              item.firstComment,
+            )
+          : item.firstComment;
+        const ids = item.visualFileIds?.filter((id) => {
+          const pic = picturesById.get(id);
+          if (!pic) return false;
+          if (cmoPieceIsVideo(piece) && (item.shortFormat ?? piece.shortFormat))
+            return pic.kind !== "page";
+          return (
+            !picksPictures ||
+            pic.kind === "photo" ||
+            visualPlan(piece, item).imageTreatment === "card"
+          );
+        });
+        return {
+          ...item,
+          visualFileIds: ids ?? null,
+          firstComment,
+        };
+      });
     const humanizeChunk = async (
       chunk: readonly CmoPiece[],
       results: readonly WrittenPiece[],
     ): Promise<WrittenPiece[]> => {
-      if (!editorialCraft || results.length === 0) return [...results];
-      const writtenById = new Map(results.map((item) => [item.id, item]));
+      const grounded = groundChunk(results);
+      if (!editorialCraft || grounded.length === 0) return grounded;
+      const writtenById = new Map(grounded.map((item) => [item.id, item]));
       const humanized = await humanizeCmoWrittenPieces({
-        pieces: results,
+        pieces: grounded,
+        editorial,
         contexts: chunk.map((piece) => {
           const written = writtenById.get(piece.id);
           const bestTournamentHook = (() => {
@@ -2656,6 +2775,22 @@ export async function writeCmoMonthPieces(
               },
               productContext,
             ),
+            visualPlan: written
+              ? JSON.stringify({
+                  mode:
+                    piece.imageTreatment ??
+                    piece.shortFormat ??
+                    visualPlan(piece, written).imageTreatment ??
+                    written.shortFormat ??
+                    piece.format,
+                  scene: piece.visual ?? written.visual,
+                  slides: piece.slides ?? written.slides,
+                  headlines: piece.slideHeadlines ?? written.slideHeadlines,
+                  references: written.visualFileIds?.map(
+                    (id) => picturesById.get(id)?.kind,
+                  ),
+                })
+              : undefined,
             formatBlueprint: formatForPiece(piece),
             hookOpener: hookOpenerForPiece(piece),
             winningHook,
@@ -2681,18 +2816,25 @@ export async function writeCmoMonthPieces(
     };
     chunksLaunched += primaryChunks.length;
     await Promise.all(
-      primaryChunks.map((chunk, index) => {
+      primaryChunks.map(({ chunk, singlePassModel }, index) => {
         const chunkIds = new Set(chunk.map((piece) => piece.id));
-        const chunkLead = proofLeadForChunk(chunk, index, totalChunks);
+        const chunkLead = proofLeadForChunk(index, totalChunks);
         const channel = chunk[0]!.channel;
-        const chunkModel = chunkModelFor(channel);
+        const chunkModel = singlePassModel
+          ? {
+              modelId: singlePassModel,
+              request: modelRequestFor(singlePassModel),
+              reasoningEffort: "low" as const,
+              chunkTimeoutMs: STRONG_MODEL_TIMEOUT_MS,
+            }
+          : chunkModelFor(channel);
         chunkProofByKey.set(index, chunkLead);
         for (const piece of chunk) pieceChunkKey.set(piece.id, index);
         return writeChunkWithRetry(
           input,
           chunkModel.request,
           chunkModel.modelId,
-          system,
+          singlePassModel ? singlePassSystem : system,
           cmoChunkPrompt(
             chunk,
             failedMedia,
@@ -2705,7 +2847,10 @@ export async function writeCmoMonthPieces(
               trendGuidance: trendGuidanceOf(channel),
               productContext: productContextOf(chunk),
               brandBrainContext: brandBrainContextOf(chunk),
-              formatDirectives: formatDirectivesOf(chunk),
+              formatDirectives: formatDirectivesOf(
+                chunk,
+                Boolean(singlePassModel),
+              ),
               offers,
             },
           ),
@@ -2721,7 +2866,11 @@ export async function writeCmoMonthPieces(
             chunkTimeoutMs: chunkModel.chunkTimeoutMs,
           },
         )
-          .then((results) => humanizeChunk(chunk, results))
+          .then((results) =>
+            singlePassModel
+              ? groundChunk(results)
+              : humanizeChunk(chunk, results),
+          )
           .catch(chunkFailed(input.turnId, recordChunkFailure))
           .then((results) => saveInTurn(results, chunkIds));
       }),
@@ -2752,7 +2901,7 @@ export async function writeCmoMonthPieces(
         childChunks.map((chunk, index) => {
           const chunkIds = new Set(chunk.map((piece) => piece.id));
           const chunkKey = primaryChunks.length + index;
-          const chunkLead = proofLeadForChunk(chunk, chunkKey, totalChunks);
+          const chunkLead = proofLeadForChunk(chunkKey, totalChunks);
           const channel = chunk[0]!.channel;
           const chunkModel = chunkModelFor(channel);
           chunkProofByKey.set(chunkKey, chunkLead);
@@ -2857,7 +3006,7 @@ export async function writeCmoMonthPieces(
           })),
         ...cmoWriterChunks(ungrouped).map((chunk, index, list) => ({
           chunk,
-          lead: proofLeadForChunk(chunk, index, list.length),
+          lead: proofLeadForChunk(index, list.length),
         })),
       ];
       chunksLaunched += repairSpecs.length;
@@ -2895,7 +3044,7 @@ export async function writeCmoMonthPieces(
             .catch(chunkFailed(input.turnId, recordChunkFailure))
             .then((results) => ({
               chunkIds: new Set(chunk.map((piece) => piece.id)),
-              results,
+              results: groundChunk(results),
             }));
         }),
       );

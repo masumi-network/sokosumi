@@ -1,7 +1,7 @@
 import { createRoute, z } from "@hono/zod-openapi";
-
 import { resolveFileRequestContext } from "@/helpers/file-workspace";
 import { jsonErrorResponse } from "@/helpers/openapi";
+import { empty } from "@/helpers/response";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
@@ -39,6 +39,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
     const { id, memberId } = c.req.valid("param");
     await revokeDataRoomMember({ store, roomId: id, memberId });
-    return c.body(null, 204);
+    return empty(c);
   });
 }

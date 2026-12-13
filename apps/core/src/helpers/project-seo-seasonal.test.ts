@@ -332,6 +332,31 @@ it("keeps a checked editorial instruction in the task, and a keep decision never
   ).toBeNull();
 });
 
+it("keeps an idea whose plan sentences are as long as the SEO bot writes them", () => {
+  const sentence = (length: number) =>
+    "Add a drying step. ".repeat(40).slice(0, length).trim();
+  const plan = {
+    disposition: "clarify" as const,
+    readerTask: sentence(200),
+    passage: sentence(400),
+    nextStep: sentence(500),
+    experiment: {
+      hypothesis: sentence(300),
+      targetQueries: ["sail storage"],
+      successCheck: sentence(500),
+    },
+  };
+  const read = (contentPlan: unknown) =>
+    readSeasonalInsight({
+      ...insight,
+      ...supported,
+      contentPlan,
+      demand: insight.demand,
+    });
+  expect(read(plan)?.contentPlan).toEqual(plan);
+  expect(read({ ...plan, readerTask: sentence(501) })).toBeNull();
+});
+
 it("imports a first March peak after two quiet winters and requires its underlying observations for a test", () => {
   const months = Array.from({ length: 36 }, (_, i) => {
     const d = new Date(Date.UTC(2023, 10 + i, 1));

@@ -1,5 +1,6 @@
 import type { ProjectSeoObservation } from "@sokosumi/database";
 import prisma from "@/lib/db/prisma";
+import { seoGoogleDataOwnerId } from "@/lib/seo/data-visibility";
 import { googleReturnedUnknown } from "@/lib/seo/inspection-provenance";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
@@ -12,7 +13,11 @@ import {
   storedReceiptSchema,
 } from "./seo-task-indexing-receipt";
 
-/** Legacy results lack provenance. Only their original, owner-private Google receipt can supply it. */
+/**
+ * Legacy results lack provenance. Only their original, owner-private Google receipt can supply it: the receipt of
+ * the same owner as the result. Since 2026-12-12 an organization reader sees every member's results, so the receipt
+ * is matched to the result's owner rather than to the viewer (ADR 0095).
+ */
 export async function projectLegacyIndexingProvenance(
   actor: SeoActor,
   rows: ProjectSeoObservation[],
@@ -38,7 +43,7 @@ export async function projectLegacyIndexingProvenance(
   const receipts = await prisma.projectSeoObservation.findMany({
     where: {
       ...seoOwnerWhere(actor),
-      ownerId: actor.userId,
+      ownerId: seoGoogleDataOwnerId(actor),
       visibility: "PRIVATE",
       kind: "index_inspection",
       source: "search_console",
@@ -48,6 +53,7 @@ export async function projectLegacyIndexingProvenance(
       })),
     },
     select: {
+      ownerId: true,
       artifactHash: true,
       sourceKey: true,
       pageIds: true,
@@ -65,13 +71,15 @@ export async function projectLegacyIndexingProvenance(
     const parent = result.auditPageUrl ?? receipt.pages[0]?.pageUrl;
     if (
       !parent ||
+      !row.ownerId ||
+      stored.ownerId !== row.ownerId ||
       stored.sourceKey !==
         `task-indexing:${result.taskId}:${contextFingerprint}` ||
       (receipt.auditPageUrl ?? receipt.pages[0]?.pageUrl) !== parent ||
       stored.scopeVersion !== row.scopeVersion ||
       stored.pageIds.length !== row.pageIds.length ||
       !row.pageIds.every((id) => stored.pageIds.includes(id)) ||
-      !hasSavedSeoIndexingAssessment(row, receipt, actor.userId, parent)
+      !hasSavedSeoIndexingAssessment(row, receipt, row.ownerId, parent)
     )
       continue;
     const assessments = result.assessments.map((page) => {

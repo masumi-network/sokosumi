@@ -10,6 +10,7 @@ import { getEnv } from "@/config/env";
 import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
+import { recordCoreWarning } from "@/lib/evlog";
 import { keptAuditPageDiscovery } from "@/lib/seo/audit-performance-retry";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
@@ -304,8 +305,19 @@ async function storeAuditPageDiscovery(
     where: { id: observationId },
     select: { payload: true },
   });
-  const stored = nativeSeoMetricsSchema.safeParse(observation?.payload);
-  if (!stored.success) return;
+  if (!observation) return;
+  const stored = nativeSeoMetricsSchema.safeParse(observation.payload);
+  if (!stored.success) {
+    recordCoreWarning(
+      { operation: "seo_derived_result", observationId },
+      {
+        message: "Could not store seo-bot's audit page discovery",
+        why: "The audit observation's stored payload no longer matches the metrics schema.",
+      },
+      { issues: stored.error.issues.length },
+    );
+    return;
+  }
   const auditPageDiscovery = keptAuditPageDiscovery(
     stored.data.auditPageDiscovery,
     discovery,

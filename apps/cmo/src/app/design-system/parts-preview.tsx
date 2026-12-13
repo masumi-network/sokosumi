@@ -5,11 +5,8 @@ import "../../components/onboarding/onboarding.css";
 import { CusoStatus } from "../../components/app/cuso-status";
 import { Sidebar } from "../../components/app/sidebar";
 import { CusoFace } from "../../components/cuso";
-import { Checklist, SkeletonTile } from "../../components/onboarding/checklist";
-import {
-  AssumptionChip,
-  QuestionCard,
-} from "../../components/onboarding/questions";
+import { Checklist } from "../../components/onboarding/checklist";
+import { QuestionCard } from "../../components/onboarding/questions";
 import { StepMarkers } from "../../components/onboarding/step-markers";
 import { GoalBlock, SidePanel, Tile } from "../../components/onboarding/tiles";
 import { AGENT_NAME } from "../../lib/agent";
@@ -133,7 +130,7 @@ export function PartsPreview() {
       </div>
 
       <div className="ds-part">
-        <p className="ds-t-small muted">Checklist and skeleton tile</p>
+        <p className="ds-t-small muted">Checklist</p>
         <Checklist
           items={[
             { label: "Your website", state: "done" },
@@ -141,7 +138,6 @@ export function PartsPreview() {
             { label: "Your Brand Brain", state: "next" },
           ]}
         />
-        <SkeletonTile />
       </div>
 
       <div className="ds-part">
@@ -180,15 +176,6 @@ export function PartsPreview() {
         <SidePanel title="Who buys" onClose={() => {}} source="Source: acme.io">
           <p>Teams of ten to fifty who ship a product every month.</p>
         </SidePanel>
-      </div>
-
-      <div className="ds-part">
-        <p className="ds-t-small muted">Assumption chip</p>
-        <AssumptionChip
-          question="Is €200 a month OK for ads?"
-          yes={{ onClick: () => {} }}
-          other={{ label: "Change", onClick: () => {} }}
-        />
       </div>
 
       <div className="ds-part">

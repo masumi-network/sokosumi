@@ -56009,12 +56009,12 @@ export const ProjectSeoWorkspaceSchema = {
                             readerTask: {
                                 type: 'string',
                                 minLength: 8,
-                                maxLength: 180
+                                maxLength: 500
                             },
                             passage: {
                                 type: 'string',
                                 minLength: 8,
-                                maxLength: 180
+                                maxLength: 400
                             },
                             experiment: {
                                 type: [
@@ -56025,7 +56025,7 @@ export const ProjectSeoWorkspaceSchema = {
                                     hypothesis: {
                                         type: 'string',
                                         minLength: 8,
-                                        maxLength: 180
+                                        maxLength: 500
                                     },
                                     targetQueries: {
                                         type: 'array',
@@ -56040,7 +56040,7 @@ export const ProjectSeoWorkspaceSchema = {
                                     successCheck: {
                                         type: 'string',
                                         minLength: 8,
-                                        maxLength: 180
+                                        maxLength: 500
                                     }
                                 },
                                 required: [
@@ -56052,7 +56052,7 @@ export const ProjectSeoWorkspaceSchema = {
                             nextStep: {
                                 type: 'string',
                                 minLength: 8,
-                                maxLength: 180
+                                maxLength: 500
                             }
                         },
                         required: [
@@ -64472,7 +64472,7 @@ export const ProjectSeoSiteSearchConsoleSchema = {
                                     'string',
                                     'null'
                                 ],
-                                maxLength: 500
+                                format: 'date-time'
                             },
                             googleCanonical: {
                                 type: [
@@ -64618,7 +64618,7 @@ export const ProjectSeoSiteSearchConsoleSchema = {
                                             'string',
                                             'null'
                                         ],
-                                        maxLength: 500
+                                        format: 'date-time'
                                     }
                                 },
                                 required: [
@@ -76871,6 +76871,10 @@ export const CmoOverviewSchema = {
             type: 'boolean',
             description: 'Whether this member may approve the strategy: the organization\'s owners and admins only. Every other member works with Cuso but cannot.'
         },
+        canAdminRestart: {
+            type: 'boolean',
+            description: 'Whether the caller is a Sokosumi platform admin who may restart this Cuso\'s onboarding from scratch in place.'
+        },
         work: {
             anyOf: [
                 {
@@ -82334,6 +82338,10 @@ export const CmoOverviewShellSchema = {
             type: 'boolean',
             description: 'Whether this member may approve the strategy: the organization\'s owners and admins only. Every other member works with Cuso but cannot.'
         },
+        canAdminRestart: {
+            type: 'boolean',
+            description: 'Whether the caller is a Sokosumi platform admin who may restart this Cuso\'s onboarding from scratch in place.'
+        },
         work: {
             anyOf: [
                 {
@@ -84376,6 +84384,32 @@ export const CmoCustomerPortalSchema = {
     },
     required: [
         'url'
+    ]
+} as const;
+
+export const CmoAdminRestartResponseSchema = {
+    type: 'object',
+    properties: {
+        restarted: {
+            type: 'boolean',
+            enum: [
+                true
+            ]
+        },
+        turnId: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'restarted',
+        'turnId'
     ]
 } as const;
 

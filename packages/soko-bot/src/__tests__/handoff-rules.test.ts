@@ -14,7 +14,7 @@ import {
   SOKO_BOT_VERSIONS,
   type SokoBotVersion,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 const ALL_REGISTERED_VERSIONS: readonly SokoBotVersion[] = [
   ...SOKO_BOT_VERSIONS,
@@ -32,6 +32,7 @@ describe("Wave 2 opt-in flags (strongOwnerFollowUps, declineOptions, buildOnResu
       "cmo-v34",
       "cmo-v35",
       "cmo-v36",
+      "cmo-v37",
     ]);
     const v41Only = new Set(["v41"]);
     const v42Only = new Set(["v42", "v43", "v44", "v45"]);

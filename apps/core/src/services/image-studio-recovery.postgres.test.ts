@@ -96,6 +96,7 @@ vi.mock("@/lib/image-studio/talking-video-edit", async (importOriginal) => ({
     typeof import("@/lib/image-studio/talking-video-edit")
   >()),
   editTalkingVideo: editTalkingVideoMock,
+  reviewPresenterFallback: vi.fn(),
 }));
 vi.mock("@/lib/image-studio/talking-video-brand", async (importOriginal) => ({
   ...(await importOriginal<
@@ -148,7 +149,10 @@ function pauseSettlement() {
 }
 
 let leaseClaimGate:
-  | (ReturnType<typeof pauseSettlement> & { jobId: string })
+  | (ReturnType<typeof pauseSettlement> & {
+      jobId: string;
+      settingsWrite?: boolean;
+    })
   | undefined;
 
 beforeAll(async () => {
@@ -202,7 +206,9 @@ beforeAll(async () => {
                 args.where &&
                 "id" in args.where &&
                 args.where.id === gate.jobId &&
-                typeof args.data.settleLeaseOwner === "string"
+                (gate.settingsWrite
+                  ? args.data.settings !== undefined
+                  : typeof args.data.settleLeaseOwner === "string")
               ) {
                 leaseClaimGate = undefined;
                 gate.reached.resolve();
@@ -619,6 +625,53 @@ describe.skipIf(!enabled)("a talking video whose edit keeps failing", () => {
       await pending;
     }
   }
+
+  it.each([true, false])(
+    "preserves both delivery and edit clock when refusal writes first = %s",
+    async (refusalFirst) => {
+      expectCoreLog("warn", "Will retry a talking video's edit", 2);
+      const busy = await fundedJob();
+      const job = await fundedJob();
+      const downloading = pauseSettlement();
+      downloadMediaMock.mockImplementationOnce(async () => {
+        downloading.reached.resolve();
+        await downloading.resume.promise;
+        return { bytes: new Uint8Array([9]), contentType: "video/mp4" };
+      });
+      // The second instance pauses after reading settings, just before writing.
+      await whilePaused(
+        downloading,
+        settle("the webhook", busy, !refusalFirst),
+        async () => {
+          const writing = {
+            ...pauseSettlement(),
+            jobId: job.id,
+            settingsWrite: true,
+          };
+          leaseClaimGate = writing;
+          const refuse = async () => {
+            await expect(
+              settle("the webhook", job, !refusalFirst),
+            ).rejects.toMatchObject({ status: 503 });
+          };
+          const edit = () => settle("the webhook", job, refusalFirst);
+          await whilePaused(
+            writing,
+            refusalFirst ? edit() : refuse(),
+            refusalFirst ? refuse : edit,
+          );
+        },
+      );
+      const row = await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+      });
+      expect(row.settings).toMatchObject({
+        refusedMedia: { requestId: job.falRequestId, url: AVATAR_URL },
+        editStartedAt: expect.any(String),
+        editFailedAt: expect.any(String),
+      });
+    },
+  );
 
   it.each(orderings)(
     "retries when %s meets the failure, then %s ships the clip for the presenter and voice only",

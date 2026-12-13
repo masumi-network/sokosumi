@@ -77,6 +77,51 @@ describe("Settings: another website and starting over", () => {
     expect(text).not.toContain("/?hire=1");
     expect(text).toContain("Start over");
   });
+
+  it("shows Restart from scratch (Admin) only when overview.canAdminRestart is true", () => {
+    const nonAdminHtml = renderToStaticMarkup(
+      <SettingsPage
+        overview={cmoOverview({ canAdminRestart: false })}
+        compose={() => {}}
+        name="Ada"
+        email="ada@acme.io"
+        startOver={async () => null}
+        adminRestart={async () => null}
+        setTimeZone={async () => null}
+        setEmailAsks={async () => null}
+        signOut={async () => {}}
+        topUp={null}
+        plans={cmoPlans}
+        changePlan={async () => ({ change: null, error: null })}
+        openPortal={async () => ({ url: null, error: null })}
+        subscribe={async () => ({ url: null, error: null })}
+      />,
+    );
+    expect(nonAdminHtml).not.toContain("Restart from scratch (Admin)");
+
+    const adminHtml = renderToStaticMarkup(
+      <SettingsPage
+        overview={cmoOverview({ canAdminRestart: true })}
+        compose={() => {}}
+        name="Ada"
+        email="ada@acme.io"
+        startOver={async () => null}
+        adminRestart={async () => null}
+        setTimeZone={async () => null}
+        setEmailAsks={async () => null}
+        signOut={async () => {}}
+        topUp={null}
+        plans={cmoPlans}
+        changePlan={async () => ({ change: null, error: null })}
+        openPortal={async () => ({ url: null, error: null })}
+        subscribe={async () => ({ url: null, error: null })}
+      />,
+    );
+    expect(adminHtml).toContain("Restart from scratch (Admin)");
+    expect(adminHtml).toContain(
+      "Keeps the subscription, credits, connected accounts, and published posts.",
+    );
+  });
 });
 
 describe("Settings: the time zone", () => {

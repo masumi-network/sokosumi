@@ -5,6 +5,7 @@ import { LazyCmoApp } from "../components/app/cmo-app-entry";
 import { CusoPicker } from "../components/cuso-picker";
 import { NameSetup } from "../components/name-setup";
 import { Onboarding } from "../components/onboarding";
+import { LazyOnboardingFlow } from "../components/onboarding/flow-entry";
 import { SignedIn } from "../components/signed-in";
 
 const getSession = vi.fn();
@@ -456,5 +457,48 @@ describe("CMO home page", () => {
     expect(page.props.measureError).toBe(
       "That connection didn't finish. Try again.",
     );
+  });
+
+  it("routes an already-subscribed restarted project back into onboarding until the fresh strategy is approved", async () => {
+    loadOverview.mockResolvedValueOnce({
+      projectId: "project-1",
+      roomId: "room-1",
+      organizationSlug: "acme",
+      onboardingStep: "brandBrain",
+      brandBrain: null,
+      strategy: null,
+      strategyVersion: null,
+      subscriptionActive: true,
+      billing: { tier: "growth", status: "active", viewerCanManage: true },
+      channels: [{ id: "ch-1", provider: "linkedin", status: "ACTIVE" }],
+    });
+
+    const page = (await Home({
+      searchParams: Promise.resolve({ project: "project-1" }),
+      view: "today",
+    })) as Page;
+
+    expect(page.type).toBe(LazyOnboardingFlow);
+    expect(page.props.overview?.projectId).toBe("project-1");
+
+    // Non-today views (such as /settings) redirect back to /?project=... while restarted onboarding runs.
+    loadOverview.mockResolvedValueOnce({
+      projectId: "project-1",
+      roomId: "room-1",
+      organizationSlug: "acme",
+      onboardingStep: "brandBrain",
+      brandBrain: null,
+      strategy: null,
+      strategyVersion: null,
+      subscriptionActive: true,
+      billing: { tier: "growth", status: "active", viewerCanManage: true },
+      channels: [{ id: "ch-1", provider: "linkedin", status: "ACTIVE" }],
+    });
+    await expect(
+      Home({
+        searchParams: Promise.resolve({ project: "project-1" }),
+        view: "settings",
+      }),
+    ).rejects.toThrow("redirect /?project=project-1");
   });
 });

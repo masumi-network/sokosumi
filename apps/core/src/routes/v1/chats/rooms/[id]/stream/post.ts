@@ -1,5 +1,8 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import type { SokosumiProviderCallOptions } from "@sokosumi/ai-provider";
+import {
+  createSokosumi,
+  type SokosumiProviderCallOptions,
+} from "@sokosumi/ai-provider";
 import { isOwnedUserChatRoomFileUrl } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import {
@@ -67,7 +70,6 @@ import {
   isUiStreamResumptionConfigured,
 } from "@/lib/resumable-ui-stream-context";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
-import { getSokosumiProvider } from "@/lib/sokosumi-ai-provider";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { throwCoworkerRemoteConversationHttpError } from "@/routes/v1/chats/stream/coworker-conversation";
 import { mapChatRequestToUiMessages } from "@/routes/v1/chats/stream/map-chat-request-to-ui-messages.js";
@@ -568,7 +570,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
       const result = streamText({
         telemetry: { functionId: "chat-room-stream" },
-        model: getSokosumiProvider()(null),
+        model: createSokosumi()(null),
         messages: modelMessages,
         allowSystemInMessages: true,
         maxRetries: 0,

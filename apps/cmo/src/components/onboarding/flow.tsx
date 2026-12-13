@@ -356,7 +356,14 @@ export function OnboardingFlow({
             }}
             onUpdate={async () => settle(await actions.applyPlanAnswers())}
             onApprove={async () => {
-              setOverview(await actions.approveStrategy());
+              const next = await actions.approveStrategy();
+              // Already subscribed and connected (for example after an admin
+              // in-place restart): skip Subscribe and Launch straight to Today.
+              if (next.onboardingStep === "done" && next.channels.length > 0) {
+                window.location.assign(cusoPath("today", next.projectId));
+                return;
+              }
+              setOverview(next);
               // Approving opens Subscribe, or Launch with Tester credits.
               setViewing(null);
             }}

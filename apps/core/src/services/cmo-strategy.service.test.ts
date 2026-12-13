@@ -25,6 +25,7 @@ import {
   eventFindFirst,
   eventFindMany,
   expireTurn,
+  memoryRevisionFindFirst,
   messageFindFirst,
   postCreateMany,
   postFindFirst,
@@ -1157,6 +1158,36 @@ describe("the plan starts when the research ends", () => {
     expect(startTurn).not.toHaveBeenCalled();
   });
 
+  it("starts the first plan after an admin in-place restart even when pre-restart strategy turns exist", async () => {
+    const preRestart = planTurn(30, "COMPLETED");
+    const restartedAt = new Date(preRestart.createdAt.getTime() + 60_000);
+    memoryRevisionFindFirst.mockResolvedValueOnce({ createdAt: restartedAt });
+    turnFindFirst.mockImplementationOnce(
+      async (args?: { where?: { createdAt?: { gte?: Date } } }) => {
+        if (
+          args?.where?.createdAt?.gte &&
+          preRestart.createdAt < args.where.createdAt.gte
+        ) {
+          return null;
+        }
+        return preRestart;
+      },
+    );
+    startTurn.mockResolvedValue({ turnId: "plan-after-restart" });
+
+    await expect(
+      startCmoPlanAfterResearch({ sokoBotId: "bot-1", userId: "user-1" }),
+    ).resolves.toEqual({ turnId: "plan-after-restart" });
+    expect(turnFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sokoBotId: "bot-1",
+          createdAt: { gte: restartedAt },
+        }),
+      }),
+    );
+  });
+
   it("starts the first plan after a brand fix that ran before it", async () => {
     turnFindFirst.mockResolvedValue({
       ...planTurn(3, "COMPLETED"),
@@ -1405,6 +1436,43 @@ describe("saving versions", () => {
           picture({ id: "p2", styleReferenceId: STYLE_A }),
         ]),
       ).rejects.toThrow("p2 and p1 use the same style reference");
+    });
+
+    it("allows cross-post siblings sharing a style reference in stored posts without blocking other pieces", async () => {
+      postFindMany.mockResolvedValue([
+        {
+          id: "01a10b97-d4d3-7264-b4d5-0a396e87c0a1",
+          status: "DRAFT",
+          planning: {
+            id: "m-tiktok-20261214-1",
+            title: "Shared video",
+            format: "video",
+            channel: "tiktok",
+            styleReferenceId: STYLE_B,
+          },
+        },
+        {
+          id: "01a10b97-d4d3-7264-b4d5-0a396e87c0a2",
+          status: "DRAFT",
+          planning: {
+            id: "m-tiktok-20261214-1@instagram",
+            videoOf: "m-tiktok-20261214-1",
+            title: "Shared video",
+            format: "reel",
+            channel: "instagram",
+            styleReferenceId: STYLE_B,
+          },
+        },
+      ]);
+
+      await expect(
+        savePieces([picture({ id: "p1", styleReferenceId: STYLE_A })]),
+      ).resolves.toBeDefined();
+      await expect(
+        savePieces([picture({ id: "p2", styleReferenceId: STYLE_B })]),
+      ).rejects.toThrow(
+        "p2 and m-tiktok-20261214-1 use the same style reference",
+      );
     });
 
     // cmo-v9 (2026-11-21): NMKR's visuals named "cream paper, dark ink, one

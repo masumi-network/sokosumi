@@ -16,7 +16,7 @@ import {
   getSokoBotVersion,
   sokoBotToolDescription,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 const shared = { name: "Cuso", ownerName: null, shared: true };
 const CUSO_FORBIDDEN_WORDS =

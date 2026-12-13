@@ -1,8 +1,8 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
-
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse } from "@/helpers/openapi";
+import { empty } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { invoiceAdminService } from "@/services/invoice-admin.service";
 
@@ -54,6 +54,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
     }
 
-    return c.body(null, 204);
+    return empty(c);
   });
 }

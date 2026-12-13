@@ -1,5 +1,14 @@
 import { cmoJargonIn } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
+import { versionIntegrityProblems } from "../__tests__/support/integrity.js";
+import {
+  allContractSources,
+  checkCardAndFieldReferences,
+  checkUniversalRuleContracts,
+  checkUnknownToolNames,
+  checkVersionToolReferences,
+  evaluateContractFindings,
+} from "../__tests__/support/skill-contracts.js";
 import {
   applyVersionCapabilities,
   availableWritingSkillIds,
@@ -25,17 +34,8 @@ import {
   SOKO_BOT_VERSIONS,
   sokoBotToolDescription,
   sokoBotToolInputSchema,
-  versionIntegrityProblems,
   WRITING_SKILLS,
 } from "../index.js";
-import {
-  allContractSources,
-  checkCardAndFieldReferences,
-  checkUniversalRuleContracts,
-  checkUnknownToolNames,
-  checkVersionToolReferences,
-  evaluateContractFindings,
-} from "../versions/skill-contracts.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 
@@ -49,7 +49,8 @@ describe("marketingCouncil opt-in flag, progressive-disclosure playbook, and 12 
         version.id === "cmo-v33" ||
         version.id === "cmo-v34" ||
         version.id === "cmo-v35" ||
-        version.id === "cmo-v36";
+        version.id === "cmo-v36" ||
+        version.id === "cmo-v37";
       expect(version.marketingCouncil, version.id).toBe(
         enabled ? true : undefined,
       );

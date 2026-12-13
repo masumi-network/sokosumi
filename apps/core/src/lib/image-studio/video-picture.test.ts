@@ -71,4 +71,29 @@ describe("fitVideoPicture", () => {
     ).metadata();
     expect([kept.width, kept.height]).toEqual([900, 1600]);
   });
+
+  it("keeps both edges of a wide product shot away from the vertical feed controls", async () => {
+    const source = await sharp({
+      create: { width: 1600, height: 900, channels: 3, background: "#222222" },
+    })
+      .composite(
+        ["#ff0000", "#0000ff"].map((background, index) => ({
+          input: {
+            create: {
+              width: 120,
+              height: 900,
+              channels: 3 as const,
+              background,
+            },
+          },
+          left: index * 1480,
+          top: 0,
+        })),
+      )
+      .jpeg()
+      .toBuffer();
+    const fitted = await fitVideoPicture(source, "9:16");
+    expect((await pixel(fitted, 180, 750)).r).toBeGreaterThan(225);
+    expect((await pixel(fitted, 840, 750)).b).toBeGreaterThan(225);
+  });
 });

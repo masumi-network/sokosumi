@@ -737,24 +737,6 @@ body:has(.cookie-panel) .ob-hire {
   }
 }
 
-.ob-skeleton {
-  display: grid;
-  gap: 8px;
-  padding: 12px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
-}
-
-.ob-skeleton span {
-  height: 8px;
-  border-radius: var(--radius-mark);
-  background: var(--border);
-}
-
-.ob-skeleton span:last-child {
-  width: 60%;
-}
-
 /* The goal: an ink block that inverts again in dark. */
 .ob-goal {
   display: grid;
@@ -829,14 +811,6 @@ body:has(.cookie-panel) .ob-hire {
 /* Write a new strategy: a quiet button under the goal, not a bar. */
 .ob-plan-body > .button-small {
   justify-self: center;
-}
-
-/* Where: the networks as marks, named for screen readers and on hover. */
-.ob-goal-networks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 4px;
 }
 
 /* Tiles: one idea a row, in one group; the row opens its sheet. */
@@ -1038,14 +1012,6 @@ body:has(.cookie-panel) .ob-hire {
   line-height: 0.875rem;
 }
 
-/* The assumption chip: panel fill, a yellow "!", Yes and the alternative. */
-.ob-chip {
-  display: grid;
-  gap: 8px;
-  padding: 14px 20px;
-  background: var(--surface);
-}
-
 /* A no the strategy does not show yet: what to do, beside the checks. */
 .ob-checks > .ob-unfitted {
   display: flex;
@@ -1056,24 +1022,6 @@ body:has(.cookie-panel) .ob-hire {
   padding: 14px 20px;
   background: var(--warn);
   color: var(--primary-foreground);
-}
-
-.ob-chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.ob-chip-question {
-  flex: 1;
-  min-width: 200px;
-}
-
-.ob-chip-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .ob-change-row input,
@@ -2030,58 +1978,6 @@ body:has(.cookie-panel) .ob-hire {
   gap: 12px;
   width: 100%;
   max-width: 640px;
-}
-
-.ob-checkout-foot {
-  display: grid;
-  justify-items: center;
-  gap: 24px;
-  width: 100%;
-  max-width: 640px;
-  margin-top: 16px;
-  padding-top: 32px;
-  border-top: 1px solid var(--border);
-}
-
-/* One customer in their own words: calm, below the action and guarantee. */
-.ob-quote {
-  display: grid;
-  gap: 12px;
-  width: 100%;
-  margin: 0;
-  padding: 0 0 0 16px;
-  border-left: 1px solid var(--line);
-}
-
-.ob-quote blockquote {
-  margin: 0;
-  font-size: 1rem;
-  line-height: 1.5rem;
-  text-wrap: pretty;
-}
-
-.ob-quote figcaption {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 0.875rem;
-}
-
-.ob-quote figcaption > span:last-child {
-  display: grid;
-}
-
-.ob-quote-name {
-  font-weight: 600;
-}
-
-.ob-quote-avatar {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--strip);
-  object-fit: cover;
 }
 
 .ob-start {

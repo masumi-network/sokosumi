@@ -1,5 +1,8 @@
 import type { SokosumiProviderCallOptions } from "@sokosumi/ai-provider";
-import { coworkerTextLooksLikeAgentError } from "@sokosumi/ai-provider";
+import {
+  coworkerTextLooksLikeAgentError,
+  createSokosumi,
+} from "@sokosumi/ai-provider";
 import { readSokoBotAttemptAt } from "@sokosumi/utils";
 import { streamText } from "ai";
 import { findUsableCoworkerByCapabilityInWorkspace } from "@/helpers/access-control";
@@ -33,7 +36,6 @@ import {
 } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
-import { getSokosumiProvider } from "@/lib/sokosumi-ai-provider";
 import {
   readQuoteFromMetadata,
   resolveWorkspaceIdForChatRoom,
@@ -584,7 +586,7 @@ async function runChatRoomMentionDispatch(mentionId: string): Promise<void> {
       model:
         evalReply !== null
           ? scriptedReplyModel(evalReply)
-          : getSokosumiProvider()(null),
+          : createSokosumi()(null),
       messages: [{ role: "user", content: prompt }],
       maxRetries: 0,
       timeout: ROOM_COWORKER_STREAM_TIMEOUT,

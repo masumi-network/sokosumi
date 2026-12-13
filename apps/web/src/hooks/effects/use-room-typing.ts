@@ -307,7 +307,7 @@ export function useRoomTypingSync(
     /**
      * Coalesce mount + connected so two authorizes never overlap: a reconnect
      * landing mid-authorize queues a re-run instead of issuing its own token
-     * request. Same guard as `useOrgPresenceMap`.
+     * request. Same guard as `useOrgPresenceMapSync`.
      */
     async function sync() {
       if (syncInFlight) {

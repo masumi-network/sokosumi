@@ -159,10 +159,6 @@ export function settleRoomAttentionChange(
   return true;
 }
 
-export function forgetRoomRead(roomId: string): void {
-  overlaysByRoomId.delete(roomId);
-}
-
 export function clearRoomReadOverlays(): void {
   overlaysByRoomId.clear();
 }

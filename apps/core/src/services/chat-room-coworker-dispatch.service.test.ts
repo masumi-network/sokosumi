@@ -17,7 +17,7 @@ const {
   updateMessageMock,
   streamTextMock,
   createCoworkerConversationMock,
-  getSokosumiProviderMock,
+  createSokosumiMock,
   transactionUpdateManyMock,
   transactionRoomUpdateMock,
   coworkerMemberFindUniqueMock,
@@ -41,7 +41,7 @@ const {
   updateMessageMock: vi.fn(),
   streamTextMock: vi.fn(),
   createCoworkerConversationMock: vi.fn(),
-  getSokosumiProviderMock: vi.fn(),
+  createSokosumiMock: vi.fn(),
   transactionUpdateManyMock: vi.fn(),
   transactionRoomUpdateMock: vi.fn(),
   coworkerMemberFindUniqueMock: vi.fn(),
@@ -106,8 +106,9 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 
-vi.mock("@/lib/sokosumi-ai-provider", () => ({
-  getSokosumiProvider: getSokosumiProviderMock,
+vi.mock("@sokosumi/ai-provider", async (original) => ({
+  ...(await original<typeof import("@sokosumi/ai-provider")>()),
+  createSokosumi: createSokosumiMock,
 }));
 
 vi.mock("@/lib/coworker-request-auth", () => ({
@@ -252,7 +253,7 @@ beforeEach(() => {
   persistChatHumanMentionsMock.mockResolvedValue([]);
   emitChatMessageNotificationsMock.mockResolvedValue(undefined);
   vi.clearAllMocks();
-  getSokosumiProviderMock.mockReturnValue(() => "mock-model");
+  createSokosumiMock.mockReturnValue(() => "mock-model");
   createCoworkerConversationMock.mockResolvedValue({ id: "provider_conv_1" });
   findManyMock.mockResolvedValue([]);
   streamTextMock.mockReturnValue({

@@ -33,7 +33,7 @@ import {
 import { TaskDetailLinksProvider } from "@/app/tasks/components/task-detail-optimistic-links";
 import { TaskRelatedTasks } from "@/app/tasks/components/task-related-tasks";
 import {
-  isTaskArchived,
+  getArchivedTaskIds,
   isTaskArchivePending,
   unmarkTaskArchived,
 } from "@/app/tasks/utils/archived-task-ids";
@@ -1119,7 +1119,7 @@ describe("TaskDetailActions", () => {
     expect(archiveMock).toHaveBeenCalledTimes(1);
     expect(archiveMock).toHaveBeenCalledWith("task-1");
     expect(revalidateTasksAfterArchive).not.toHaveBeenCalled();
-    expect(isTaskArchived("task-1")).toBe(true);
+    expect(getArchivedTaskIds().has("task-1")).toBe(true);
     expect(isTaskArchivePending("task-1")).toBe(true);
     expect(refreshMock).not.toHaveBeenCalled();
 
@@ -1140,7 +1140,7 @@ describe("TaskDetailActions", () => {
 
     pendingRevalidate.resolve(true);
     await waitFor(() => expect(isTaskArchivePending("task-1")).toBe(false));
-    expect(isTaskArchived("task-1")).toBe(true);
+    expect(getArchivedTaskIds().has("task-1")).toBe(true);
     expect(refreshMock).not.toHaveBeenCalled();
   });
 
@@ -1159,7 +1159,7 @@ describe("TaskDetailActions", () => {
     expect(archiveMock).toHaveBeenCalledTimes(1);
 
     pendingDelete.reject(new Error("nope"));
-    await waitFor(() => expect(isTaskArchived("task-1")).toBe(false));
+    await waitFor(() => expect(getArchivedTaskIds().has("task-1")).toBe(false));
     expect(isTaskArchivePending("task-1")).toBe(false);
     expect(archiveButton).toBeEnabled();
     expect(revalidateTasksAfterArchive).not.toHaveBeenCalled();
@@ -1176,7 +1176,7 @@ describe("TaskDetailActions", () => {
     await user.click(screen.getByRole("button", { name: labels.archive }));
 
     expect(pushMock).toHaveBeenCalledWith("/tasks");
-    await waitFor(() => expect(isTaskArchived("task-1")).toBe(false));
+    await waitFor(() => expect(getArchivedTaskIds().has("task-1")).toBe(false));
     expect(revalidateTasksAfterArchive).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith(labels.archiveError);
     expect(refreshMock).not.toHaveBeenCalled();
@@ -1193,7 +1193,7 @@ describe("TaskDetailActions", () => {
     await user.click(screen.getByRole("button", { name: labels.archive }));
 
     await waitFor(() => expect(isTaskArchivePending("task-1")).toBe(false));
-    expect(isTaskArchived("task-1")).toBe(true);
+    expect(getArchivedTaskIds().has("task-1")).toBe(true);
     expect(toast.error).not.toHaveBeenCalled();
     expect(refreshMock).toHaveBeenCalledTimes(1);
   });

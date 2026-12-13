@@ -119,10 +119,6 @@ vi.mock("ai", () => ({
   UI_MESSAGE_STREAM_HEADERS: {},
 }));
 
-vi.mock("@/lib/sokosumi-ai-provider", () => ({
-  getSokosumiProvider: vi.fn(),
-}));
-
 vi.mock("@/helpers/access-control", () => ({
   requireCoworkerChatCapabilityInWorkspace: vi.fn(),
 }));

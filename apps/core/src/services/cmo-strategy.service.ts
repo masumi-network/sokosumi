@@ -67,6 +67,7 @@ import {
   cmoRunnerUserId,
   findCusoForBot,
   findCusoOverviewForMember,
+  lastCmoAdminRestartAt,
   ONBOARDING_TURN_PREFIX,
   requireCuso,
   startCmoProduction,
@@ -455,12 +456,14 @@ export function withoutUnaskedAds<T extends MarketingStrategyPlan>(
   };
 }
 
-/** Cuso's newest strategy turn, whatever its state. */
-function newestStrategyTurn(sokoBotId: string) {
+/** Cuso's newest strategy turn since any admin in-place restart, whatever its state. */
+async function newestStrategyTurn(sokoBotId: string) {
+  const restartAt = await lastCmoAdminRestartAt(sokoBotId);
   return prisma.sokoBotTurn.findFirst({
     where: {
       sokoBotId,
       clientTurnId: { startsWith: STRATEGY_TURN_PREFIX },
+      ...(restartAt ? { createdAt: { gte: restartAt } } : {}),
     },
     orderBy: { createdAt: "desc" },
     select: TURN_ROW_SELECT,
@@ -1915,6 +1918,7 @@ async function pictureStyleProblem(
       ...entry,
       // The post's own id names the same piece as its plan entry's.
       id: before?.id ?? entry.id,
+      videoOf: entry.videoOf ?? before?.videoOf,
       styleReferenceId: entry.styleReferenceId ?? before?.styleReferenceId,
       slides: entry.slides ?? before?.slides,
       slideHeadlines: entry.slideHeadlines ?? before?.slideHeadlines,
@@ -1930,6 +1934,7 @@ async function pictureStyleProblem(
                 entry.id,
                 {
                   id: entry.id,
+                  videoOf: entry.videoOf,
                   styleReferenceId: entry.styleReferenceId,
                   channel: entry.channel,
                   date: entry.date,

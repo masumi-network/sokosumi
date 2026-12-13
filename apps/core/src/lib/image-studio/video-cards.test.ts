@@ -202,6 +202,22 @@ describe("fitting a card in a bundled Core", () => {
 const BRAND = { colors: ["#6400FF", "#FFFFFF"], font: "Inter" };
 
 describe("video cards", () => {
+  it("declines a card instead of truncating its offer or dropping a condition", async () => {
+    withBrowser.mockClear();
+    const pngs = await renderVideoCards(
+      [
+        {
+          kind: "offer",
+          text: "Our offer",
+          detail: "A".repeat(142) + "limited to members",
+        },
+      ],
+      BRAND,
+      "9:16",
+    );
+    expect(pngs).toBeNull();
+    expect(withBrowser).not.toHaveBeenCalled();
+  });
   it("draws a card in the frame of its shape, inside the part no overlay covers", () => {
     for (const shape of ["9:16", "4:5", "1:1", "16:9"] as const) {
       const { frame, safe } = VIDEO_LAYOUTS[shape];
@@ -222,6 +238,19 @@ describe("video cards", () => {
     expect(cardColours({ colors: ["purple"], font: null }).fill).toBe(
       "#101010",
     );
+  });
+
+  it("keeps at least 4.5:1 text contrast on vivid and mid-tone brand colours", () => {
+    for (const [fill, ink] of [
+      ["#00FF00", "#101010"],
+      ["#777777", "#000000"],
+      ["#0000FF", "#FFFFFF"],
+    ] as const) {
+      expect(cardColours({ colors: [fill], font: null })).toEqual({
+        fill,
+        ink,
+      });
+    }
   });
 
   it("loads the brand's font by name, and only a plain family name", () => {

@@ -181,6 +181,14 @@ await scenario(
   // Let a background refresh, when one started, land before the next read.
   () => sleep(PROVIDER_MS + 100),
 );
+await scenario(
+  "week re-read an hour later (copy expired)",
+  async () => {
+    skewMs += 60 * 60 * 1000;
+    await read(7);
+  },
+  () => sleep(PROVIDER_MS + 100),
+);
 Date.now = realNow;
 await scenario("week, every read a new range (cache miss)", async (index) => {
   clearMeetingsCache();

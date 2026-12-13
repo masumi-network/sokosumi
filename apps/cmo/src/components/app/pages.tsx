@@ -36,7 +36,7 @@ import { LocalDay } from "../local-day";
 import { BrandStep } from "../onboarding/brand-step";
 import type { ConnectMeasurement } from "../onboarding/plan-tabs";
 import { SiteDisclosures } from "../site-disclosures";
-import { StartOver } from "../start-over";
+import { AdminRestart, StartOver } from "../start-over";
 import { StatusDisc, StatusText } from "../status";
 import { MeasureFunnel } from "../strategy-core";
 import type { StartTopUp } from "../top-up";
@@ -850,6 +850,7 @@ export function SettingsPage({
   name,
   email,
   startOver,
+  adminRestart,
   mayHire = false,
   setTimeZone,
   setEmailAsks,
@@ -866,6 +867,8 @@ export function SettingsPage({
   name: string;
   email: string;
   startOver: () => Promise<string | null>;
+  /** Platform admin in-place restart; rendered only when `overview.canAdminRestart` is true. */
+  adminRestart?: () => Promise<string | null>;
   /** The person may hire another Cuso; without it the offer is left out. */
   mayHire?: boolean;
   setTimeZone: SetTimeZone;
@@ -1075,6 +1078,20 @@ export function SettingsPage({
         </div>
       </section>
       <SiteDisclosures />
+      {overview.canAdminRestart && adminRestart ? (
+        <section className="card">
+          <h3>Restart from scratch (Admin)</h3>
+          <p className="muted">
+            Clears Brand Brain, strategy, and unsent posts, then restarts
+            onboarding from scratch. Keeps the subscription, credits, connected
+            accounts, and published posts.
+          </p>
+          <AdminRestart
+            className="button button-secondary button-small"
+            adminRestart={adminRestart}
+          />
+        </section>
+      ) : null}
       <section className="card">
         <h3>Stop this {AGENT_NAME}</h3>
         <p className="muted">

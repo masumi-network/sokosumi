@@ -21,8 +21,8 @@ import {
   sokoBotAllowsTaintedOwnerPostOps,
   versionShowsResultCards,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
 import { SKILL_INDEX } from "../versions/skill-index.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("cmo-v29", () => {
   const cmoV23 = getSokoBotVersion("cmo-v23");
@@ -142,7 +142,8 @@ describe("cmo-v29", () => {
         version.id === "cmo-v33" ||
         version.id === "cmo-v34" ||
         version.id === "cmo-v35" ||
-        version.id === "cmo-v36"
+        version.id === "cmo-v36" ||
+        version.id === "cmo-v37"
       )
         continue;
       expect(version.strongOwnerChat, version.id).toBeUndefined();

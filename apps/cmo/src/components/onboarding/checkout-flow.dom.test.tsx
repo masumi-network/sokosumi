@@ -53,7 +53,7 @@ const press = (label: string) =>
     found.click();
   });
 const currentStep = () =>
-  container.querySelector('[aria-current="step"]')?.textContent;
+  container.querySelector('.ob-foot [aria-current="step"]')?.textContent;
 
 /** Approved, nobody paid, nothing connected: Core owes the checkout. */
 const unpaid = (patch: Partial<CmoOverview> = {}) =>
@@ -459,4 +459,77 @@ it("clears prior connection errors on Launch skip, surfaces skip failures, and m
   expect(skipButton()?.disabled).toBe(true);
   await act(async () => resolveConnect({ url: null, error: null }));
   expect(skipButton()?.disabled).toBe(false);
+});
+
+it("skips checkout and opens Today straight away when approving strategy on an already-subscribed, already-connected restarted project", async () => {
+  const restarting = draft({
+    onboardingStep: "strategy",
+    billing: cmoBilling({
+      tier: "growth",
+      interval: "month",
+      status: "active",
+    }),
+    channels: [linkedin],
+  });
+  const approvedDone = draft({
+    ...cmoStrategyVersion(new Date("2026-11-13T09:00:00Z")),
+    onboardingStep: "done",
+    billing: restarting.billing,
+    channels: [linkedin],
+  });
+  const approveStrategy = vi.fn(async () => approvedDone);
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={restarting}
+        messages={[]}
+        plans={cmoPlans}
+        actions={actionsFor(restarting, { approveStrategy })}
+      />,
+    ),
+  );
+  expect(currentStep()).toContain("Strategy");
+
+  await press("Approve strategy");
+
+  expect(approveStrategy).toHaveBeenCalledOnce();
+  expect(assign).toHaveBeenCalledWith("/?project=project-1");
+  expect(text()).not.toContain("Start Growth");
+});
+
+it("skips checkout and opens Launch when approving strategy on an already-subscribed restarted project with no connected channel", async () => {
+  const restarting = draft({
+    onboardingStep: "strategy",
+    billing: cmoBilling({
+      tier: "growth",
+      interval: "month",
+      status: "active",
+    }),
+    channels: [],
+  });
+  const approvedAccounts = draft({
+    ...cmoStrategyVersion(new Date("2026-11-13T09:00:00Z")),
+    onboardingStep: "accounts",
+    billing: restarting.billing,
+    channels: [],
+  });
+  const approveStrategy = vi.fn(async () => approvedAccounts);
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={restarting}
+        messages={[]}
+        plans={cmoPlans}
+        actions={actionsFor(restarting, { approveStrategy })}
+      />,
+    ),
+  );
+  expect(currentStep()).toContain("Strategy");
+
+  await press("Approve strategy");
+
+  expect(approveStrategy).toHaveBeenCalledOnce();
+  expect(assign).not.toHaveBeenCalled();
+  expect(currentStep()).toContain("Launch");
+  expect(text()).not.toContain("Start Growth");
 });
