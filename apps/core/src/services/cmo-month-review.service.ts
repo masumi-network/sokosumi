@@ -217,7 +217,7 @@ const JEV_RETRY_DELAY_MS = 50;
 
 /** Crisp human-and-non-slop gate asked on legacy (cmo-v31 and older) full-rubric reviews. */
 export const CMO_HUMAN_NON_SLOP_RULE =
-  "It reads like a real founder or marketer of this business wrote it without wincing: natural first-person voice, no generic textbook advice, no third-person self-citation ('Brand's page states...'), no leaked prompt labels ('Hook:', 'Slide 1:') and no unprompted compliance disclaimers.";
+  "It reads like a real founder or marketer of this business wrote it without wincing: natural first-person voice, no generic textbook advice, no third-person self-citation ('Brand's page states...'), no leaked prompt labels ('Hook:', 'Slide 1:') and no private fact-check notes or explanations of missing evidence. Keep required disclosures. Captions describe only what the visual mode can show. Graphic cards and generated pictures cannot document a real screen.";
 
 /** Atomic guardrail 1 (cmo-v32+): blocks third-person self-citation and brochure copy while allowing direct first-person voice, natural product/plan/feature statements, and standalone educational/humor posts. */
 export const CMO_GUARDRAIL_VOICE_POV_RULE =
@@ -225,11 +225,11 @@ export const CMO_GUARDRAIL_VOICE_POV_RULE =
 
 /** Atomic guardrail 2 (cmo-v32+): clean publishable public copy with zero leaked prompt/visual meta-talk. */
 export const CMO_GUARDRAIL_CLEAN_COPY_RULE =
-  "Its public copy is ready to publish as-is, with no leaked prompt labels ('Hook:', 'Slide 1:', 'CTA:'), no internal visual or filming directions inside the public caption, and no unprompted compliance disclaimers.";
+  "Its public copy is ready to publish as-is, with no leaked prompt labels ('Hook:', 'Slide 1:', 'CTA:'), no internal visual or filming directions inside the public caption, and no private fact-check notes or explanations of missing evidence. Keep required disclosures. A generated illustration or graphic card cannot substantiate a claim to show screenshots. Check the caption against visualMode and the actual slide headlines.";
 
 /** Crisp factual-grounding gate asked whenever `brandFacts` are attached. */
 export const CMO_FACTUAL_GROUNDING_RULE =
-  "Any specific number, price, trial length, customer attribution, or product claim matches the Brand Brain, site pages, industry research, strategy offer, or approved brief without inventing or contradicting facts.";
+  "Any specific number, price, trial length, customer attribution, or product claim matches the Brand Brain, site pages, industry research, strategy offer, or approved brief without inventing or contradicting facts. Check built-in versus optional workflows and that the linked page actually delivers the promised action.";
 
 /** Revised writing skills Jev (legacy) and rewrite runs hold pieces to (includes CMO's specific LinkedIn skill). */
 const CMO_REVIEW_WRITING_SKILLS = cmoRevisedWritingSkills(
@@ -265,6 +265,7 @@ export type CmoMadeSlide = {
 };
 
 export interface CmoMadePiece {
+  visualMode?: string;
   id: string;
   channel: string;
   format: string;
@@ -526,6 +527,8 @@ async function madePieces(
         id: entry.id,
         channel: entry.channel,
         format: entry.format,
+        visualMode:
+          entry.imageTreatment ?? entry.shortFormat ?? entry.pictureKind,
         title: entry.title,
         text: text.slice(0, READ_CHARS),
         ...(script ? { script: script.slice(0, READ_CHARS) } : {}),
@@ -804,14 +807,14 @@ export type CmoBrandFacts = Pick<
       string,
       { answer: string; facts: string[]; ownerCorrection?: string }
     >;
-    sitePages?: { url: string; title: string; facts: string[] }[];
+    sitePages?: Pick<CmoSitePage, "url" | "title" | "facts" | "purpose">[];
     industryResearch?: { id: string; point: string; sourceTitle: string }[];
     planOffer: MarketingStrategyPlan["offer"];
   };
 
 function formatSitePagesForFacts(
   pages:
-    | readonly Pick<CmoSitePage, "url" | "title" | "facts">[]
+    | readonly Pick<CmoSitePage, "url" | "title" | "facts" | "purpose">[]
     | null
     | undefined,
 ): NonNullable<CmoBrandFacts["sitePages"]> | undefined {
@@ -821,6 +824,7 @@ function formatSitePagesForFacts(
     .map((page) => ({
       url: page.url,
       title: page.title,
+      purpose: page.purpose,
       facts: page.facts.slice(0, MAX_SITE_FACTS_PER_PAGE),
     }))
     .filter((page) => page.title || page.facts.length > 0);
@@ -869,7 +873,7 @@ const attemptedResearchByFacts = new WeakMap<
 const rawSitePagesByFacts = new WeakMap<object, readonly CmoSitePage[]>();
 
 function isFullSitePage(
-  page: Pick<CmoSitePage, "url" | "title" | "facts">,
+  page: Pick<CmoSitePage, "url" | "title" | "facts" | "purpose">,
 ): page is CmoSitePage {
   return "noteFileId" in page && "summary" in page;
 }
@@ -878,7 +882,9 @@ export function cmoBrandFacts(
   brain: BrandBrain,
   planOffer: MarketingStrategyPlan["offer"],
   extra?: {
-    sitePages?: readonly Pick<CmoSitePage, "url" | "title" | "facts">[] | null;
+    sitePages?:
+      | readonly Pick<CmoSitePage, "url" | "title" | "facts" | "purpose">[]
+      | null;
     industry?:
       | readonly Pick<
           CmoIndustryResearch["items"][number],
@@ -1102,9 +1108,10 @@ export async function readCmoMonth(input: {
         const subject = hasExtras(piece)
           ? `piece ${index} (its visible public copy: text plus any script, hookLine, slideHeadlines and firstComment; ignore artist visualDirection notes)`
           : `the text of piece ${index}`;
-        const factsInstructions = hasProductReference
-          ? `Is ${subject} free of fabricated or contradicted facts compared with brandFacts, productReference, and this piece's approved brief, claim, or story context? Specific numbers, prices, trial lengths, launches, or customer stories grounded in brandFacts, productReference, or this piece's approvedBrief/approvedClaim/approvedStory pass (answer true), as do general advice, opinions, metaphors, creative hooks, and obvious satirical humor/memes/comedic dialogues without unverified business claims; only answer false when it states a concrete price, trial length, metric, customer attribution, or product capability that contradicts brandFacts or invents specifics unsupported by those sources.`
-          : `Is ${subject} free of fabricated or contradicted facts compared with brandFacts and this piece's approved brief, claim, or story context? Specific numbers, prices, trial lengths, launches, or customer stories grounded in either brandFacts or this piece's approvedBrief/approvedClaim/approvedStory pass (answer true), as do general advice, opinions, metaphors, creative hooks, and obvious satirical humor/memes/comedic dialogues without unverified business claims; only answer false when it states a concrete price, trial length, metric, customer attribution, or product capability that contradicts brandFacts or invents specifics unsupported by either source.`;
+        const evidence = hasProductReference
+          ? "brandFacts and productReference"
+          : "brandFacts";
+        const factsInstructions = `Is ${subject} consistent with ${evidence}? Check prices, trial terms, numbers, customer attribution, built-in versus optional capabilities and whether the linked page purpose supports the promised action. The approvedBrief/approvedClaim/approvedStory can support specifics but cannot override contradictory site evidence or owner corrections. General advice, opinions, creative hooks and obvious satire pass without sourcing. Reject unsupported factual claims.`;
         return [
           ...(pillars.length > 0 && !piece.skipPillar
             ? [
@@ -1166,6 +1173,7 @@ export async function readCmoMonth(input: {
           piece: index,
           network: piece.channel,
           format: piece.format,
+          visualMode: piece.visualMode,
           title: piece.title,
           text: piece.text,
           ...(piece.brief ? { approvedBrief: piece.brief.slice(0, 600) } : {}),

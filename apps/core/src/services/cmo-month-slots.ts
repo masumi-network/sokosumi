@@ -1657,7 +1657,7 @@ export function cmoPlanMonthSlots(input: {
       ? createCmoIndustrySeedDistributor(input.industryPool, input.start, live)
       : null;
   const voiceProfile = classifyCmoVoiceProfile(input.voice);
-  let proofTurn = 0;
+
   for (const [network, own] of byNetwork) {
     const ordered = own.toSorted(
       (a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time),
@@ -1726,10 +1726,7 @@ export function cmoPlanMonthSlots(input: {
       const pillarSeeds = input.seeds?.get(pillar) ?? [];
       let seed: string | undefined;
       let seedId: string | undefined;
-      if (approach === "social-proof" && input.proof?.length) {
-        seed = input.proof[proofTurn % input.proof.length];
-        proofTurn += 1;
-      } else if (industryDistributor) {
+      if (industryDistributor) {
         if (CMO_INDUSTRY_APPROACHES.has(approach)) {
           const picked = industryDistributor.pick({
             channel: network,
@@ -1757,6 +1754,35 @@ export function cmoPlanMonthSlots(input: {
         ...(seedId ? { seedId } : {}),
         ...(seed ? { seed } : {}),
       });
+    });
+  }
+  if (input.proof) {
+    const reserved = slots
+      .filter((slot) => slot.approach === "social-proof")
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const facts = [...new Set(input.proof)];
+    const used = live.filter(
+      (entry) => entry.approach === "social-proof",
+    ).length;
+    const available = Math.min(
+      reserved.length,
+      Math.max(0, facts.length * 2 - used),
+    );
+    const spread = cmoSpread(
+      new Map([
+        ["story", available],
+        ["demo", reserved.length - available],
+      ]),
+    );
+    let next = used;
+    reserved.forEach((slot, index) => {
+      if (spread[index] === "story") {
+        slot.seed = facts[next++ % facts.length];
+      } else {
+        slot.approach = "product-led";
+        slot.angle = "walkthrough";
+      }
+      if (slot.approach === "social-proof") delete slot.seedId;
     });
   }
   const staged = withEveryStage(slots);

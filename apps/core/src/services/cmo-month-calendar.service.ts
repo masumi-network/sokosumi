@@ -90,6 +90,11 @@ import {
   planTimeZone,
 } from "@/services/marketing-strategy.service";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
+import {
+  cmoEditorialContext,
+  EDITORIAL_GROUNDING,
+  EDITORIAL_SLATE,
+} from "./cmo-editorial-context";
 
 /**
  * Core writes a cmo-v22 month's calendar once the owner has paid (owner,
@@ -415,6 +420,36 @@ export function cmoIndustrySeedPool(
   });
 }
 
+export function cmoMonthSlate(
+  slots: readonly CmoMonthSlot[],
+  start: string,
+  assigned?: ReadonlyMap<string, AssignedCmoStory>,
+  focus: readonly { focus: string }[] = [],
+): string[] {
+  const weeks = Array.from({ length: 4 }, () => new Set<string>());
+  for (const slot of slots) {
+    const week = Math.floor(
+      (Date.parse(slot.date) - Date.parse(start)) / (7 * DAY_MS),
+    );
+    const angle =
+      assigned?.get(slot.id)?.subAngle ??
+      (slot.approach === "social-proof" ? slot.seed : undefined);
+    if (angle) weeks[week]?.add(angle);
+  }
+  return weeks.flatMap((angles, index) => {
+    const lines: string[] = [];
+    const title = focus[index]?.focus;
+    if (title) lines.push(title);
+    let remaining = 1100;
+    for (const angle of angles) {
+      if (angle.length > remaining) continue;
+      lines.push(angle);
+      remaining -= angle.length + 3;
+    }
+    return lines.length ? [`Week ${index + 1}: ${lines.join(" | ")}`] : [];
+  });
+}
+
 /** The brief every call of one month shares word for word, so it is cached. */
 export function cmoMonthCalendarSystem(input: {
   businessName: string;
@@ -425,6 +460,8 @@ export function cmoMonthCalendarSystem(input: {
   industry: readonly string[];
   /** True only when Pass A assigned verified story themes to chunks in this run. */
   hasStoryThemes?: boolean;
+  slate?: string[];
+  editorial?: ReturnType<typeof cmoEditorialContext>;
 }): string {
   const { plan } = input;
   const examples = plan.calendar.filter((entry) => entry.status !== "skipped");
@@ -434,6 +471,15 @@ export function cmoMonthCalendarSystem(input: {
   );
   return [
     `Plan posts for ${input.businessName}'s approved marketing month (${input.websiteUrl}) as Cuso. Core already assigned each slot's day, channel, format, pillar, approach, and funnel stage; return title, brief, why, claim, sourceIds, and (social-proof only) story. Other chunks plan sibling channels in parallel, so make every slot distinct.`,
+    EDITORIAL_SLATE,
+    EDITORIAL_GROUNDING,
+    input.editorial ? JSON.stringify(input.editorial) : "",
+    ...(input.slate?.length
+      ? [
+          "Reserved angles for the entire month across networks. Use only your own assignments. For an open slot find a different buyer decision outside this slate.",
+          ...input.slate,
+        ]
+      : []),
     "Rules:",
     `- Language: title, brief, claim, and story in ${plan.contentLanguage ?? "the website's language"}; why in plain English for a non-marketer owner.`,
     '- title: <=8 words stating the post\'s point ("The fee calculator in three clicks", never "Fees explained"). Never repeat an existing title in other words.',
@@ -474,7 +520,7 @@ export function cmoMonthCalendarSystem(input: {
     ),
     input.proof.length > 0
       ? [
-          "Proof you may name, word for word (each in at most two posts of the month):",
+          "Approved evidence for natural customer stories. Keep attribution and figures exact (each in at most two posts of the month):",
           ...input.proof.map((point) => `- ${point}`),
         ].join("\n")
       : "The Brand Brain names no customer proof: no post tells a customer story.",
@@ -1011,7 +1057,8 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       : industryPool;
 
   const slots =
-    praise.points.length > 0 || rejectedIndustryIds.length > 0
+    plan.mix.some((part) => part.approach === "social-proof") ||
+    rejectedIndustryIds.length > 0
       ? cmoPlanMonthSlots({
           plan,
           level: context.level,
@@ -1020,7 +1067,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
           ...(filteredIndustryPool.length > 0
             ? { industryPool: filteredIndustryPool }
             : {}),
-          ...(praise.points.length > 0 ? { proof: praise.points } : {}),
+          proof: praise.points,
           voice: brain?.voice,
           ...(trendFormats.length > 0 ? { trendFormats } : {}),
         })
@@ -1070,6 +1117,13 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     brain,
     proof: praise.points,
     industry: filteredIndustry?.items.map(cmoIndustryLine) ?? [],
+    slate: cmoMonthSlate(slots, context.start, storyAssignments, plan.weeks),
+    editorial: cmoEditorialContext(
+      brain,
+      storySources?.sitePages ?? [],
+      cuso.websiteUrl,
+      praise.points,
+    ),
     hasStoryThemes: (storyAssignments?.size ?? 0) > 0,
   });
   const examples = plan.calendar.filter((entry) => entry.status !== "skipped");

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cmoCapPoints,
   cmoEntryRequestsOffer,
+  cmoOfferDestination,
   cmoOfferLinkProblem,
   cmoOfferPieceIds,
   cmoPointCap,
@@ -155,6 +156,53 @@ describe("cmoOfferPieceIds", () => {
 });
 
 describe("cmoOfferLinkProblem", () => {
+  it("matches a normalized fallback URL but preserves the observed address", () => {
+    const menu = [{ kind: "homepage", url: "https://studio.example" }];
+    expect(
+      cmoOfferDestination("linkedin", null, menu, " https://studio.example/ "),
+    ).toBe(menu[0]!.url);
+    expect(
+      cmoOfferDestination(
+        "linkedin",
+        null,
+        menu,
+        "https://studio.example/pricing",
+      ),
+    ).toBeNull();
+    expect(cmoOfferDestination("linkedin", null, menu, "not a URL")).toBeNull();
+  });
+
+  it("keeps offer links on observed pages, out of news slots and off bio-only networks", () => {
+    const menu = [
+      { kind: "pricing", url: "https://studio.example/rates" },
+      { kind: "signup", url: "https://studio.example/join" },
+    ];
+    expect(cmoOfferDestination("linkedin", 2, menu, menu[0]!.url)).toBe(
+      menu[1]!.url,
+    );
+    expect(
+      cmoOfferDestination("x", 3, menu, "https://invented.example"),
+    ).toBeNull();
+    expect(
+      cmoOfferDestination("x", null, menu, "https://invented.example"),
+    ).toBeNull();
+    expect(cmoOfferDestination("instagram", 2, menu, null)).toBeNull();
+    expect(
+      cmoOfferDestination(
+        "x",
+        null,
+        [{ kind: "homepage", url: "https://studio.example" }],
+        "https://studio.example/guessed",
+      ),
+    ).toBeNull();
+    expect(
+      cmoOfferPieceIds({
+        funnel,
+        calendar: [entry("breaking", { angle: "news_share" })],
+      }).size,
+    ).toBe(0);
+  });
+
   it("needs the link in the first comment on X, and the bio on TikTok", () => {
     expect(
       cmoOfferLinkProblem("x", {
