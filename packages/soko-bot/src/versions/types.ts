@@ -77,6 +77,8 @@ export interface SokoBotVersion {
    * `strongPostWriter` inside `write_month_pieces` when set.
    */
   postWriterModel?: string;
+  /** Use strongModel once for eligible X and LinkedIn drafts. */
+  singlePassSocialPosts?: true;
   systemPrompt: string;
   skills: readonly string[];
   /**

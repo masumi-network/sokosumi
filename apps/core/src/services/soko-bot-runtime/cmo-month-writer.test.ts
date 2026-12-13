@@ -3,6 +3,7 @@ import {
   type CmoCalendarEntry,
   cmoGtmChannelTierGuidance,
   getSokoBotVersion,
+  type MarketingStrategyPlan,
   marketingStrategyPlanSchema,
   normalizeCmoChannelKey,
 } from "@sokosumi/soko-bot";
@@ -117,7 +118,7 @@ vi.mock("@/services/cmo-industry.service", async (original) => ({
   readCmoIndustry: async () => null,
 }));
 vi.mock("@/services/cmo-trend-packet.service", () => ({
-  buildChannelTrendFormatMap: async () => new Map(),
+  buildChannelTrendFormatMap: async () => new Map<string, string>(),
 }));
 vi.mock("@/services/social-posts.service", () => ({
   getSocialPost: m.getSocialPost,
@@ -130,6 +131,7 @@ import {
   cmoCompactChannelSkill,
   cmoHandedBackIds,
   cmoMonthWriterBudgetMs,
+  cmoPrimaryWriterChunks,
   cmoShortOf,
   cmoWriterChunks,
   cmoWriterModelConfig,
@@ -3540,6 +3542,153 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
     ).toBe(true);
     expect(run.refused.map((r) => r.id)).toContain("p6");
   });
+});
+
+describe("single-pass social copy", () => {
+  it("isolates original X and LinkedIn copy from other work in the same batch", () => {
+    const posts = [
+      piece("x1"),
+      piece("offer"),
+      piece("li", {
+        channel: "linkedin",
+        format: "image",
+        approach: "product-led",
+      }),
+      piece("news", { angle: "news_share" }),
+      piece("x2"),
+      piece("video", { format: "video" }),
+      piece("child", { videoOf: "video" }),
+      piece("other", { channel: "instagram" }),
+      piece("x3"),
+    ];
+    const offers = new Map([["offer", "Visit the site"]]);
+    const original = cmoPrimaryWriterChunks(
+      posts,
+      getSokoBotVersion("cmo-v36"),
+      offers,
+    );
+    expect(original.map(({ chunk }) => chunk)).toEqual(cmoWriterChunks(posts));
+    expect(original.every(({ singlePassModel }) => !singlePassModel)).toBe(
+      true,
+    );
+    const routes = cmoPrimaryWriterChunks(
+      posts,
+      getSokoBotVersion("cmo-v37"),
+      offers,
+    );
+    expect(
+      routes
+        .filter(({ singlePassModel }) => singlePassModel)
+        .map(({ chunk, singlePassModel }) => [
+          singlePassModel,
+          chunk.map((p) => p.id),
+        ]),
+    ).toEqual([
+      ["openai/gpt-6.2-sol", ["x1", "x2"]],
+      ["openai/gpt-6.2-sol", ["x3"]],
+      ["openai/gpt-6.2-sol", ["li"]],
+    ]);
+    expect(
+      routes
+        .flatMap(({ chunk }) => chunk)
+        .map((p) => p.id)
+        .sort(),
+    ).toEqual(posts.map((p) => p.id).sort());
+  });
+
+  it.each(["educational", "product-led"] as const)(
+    "writes %s copy from buyer focus in one pass",
+    async (approach) => {
+      const post = piece("first", {
+        approach,
+        format: approach === "product-led" ? "image" : "post",
+        claim: "Who approves the release?",
+      });
+      const plan = {
+        ...strategy,
+        focus: {
+          segment: "Release managers",
+          problem: "Posts miss the launch while waiting for sign-off.",
+          objections: ["We need to verify the release date."],
+          where: ["X"],
+        } satisfies MarketingStrategyPlan["focus"],
+        calendar: [post],
+      };
+      const tools = runtime();
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          strategy: plan,
+          pending: [post],
+          failedMedia: new Set(),
+        })
+        .mockResolvedValue({
+          strategy: {
+            ...plan,
+            calendar: [{ ...post, draft: "Words of first" }],
+          },
+          pending: [],
+          failedMedia: new Set(),
+        });
+      m.generateText.mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written(
+              post.id,
+              post.format === "image"
+                ? {
+                    visual: "A release date circled on a calendar",
+                    visualFileIds: ["file-home"],
+                  }
+                : {},
+            ),
+          ],
+        },
+        usage: { inputTokens: 1200, outputTokens: 400 },
+      });
+      await writeCmoMonthPieces(writerRuntime(tools), input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v37" },
+      } as never);
+      expect(tools.executeTool).toHaveBeenCalledWith(
+        expect.objectContaining({
+          capability: "update_social_post",
+          input: expect.objectContaining({
+            postId: post.id,
+            text: "Words of first",
+          }),
+        }),
+      );
+      if (post.format === "image") {
+        const save = tools.executeTool.mock.calls.find(
+          ([call]) => call.capability === "save_strategy",
+        )?.[0];
+        expect(save?.input).toMatchObject({
+          strategy: { calendar: [{ id: post.id, visualFileIds: [] }] },
+        });
+      }
+      expect(m.generateText).toHaveBeenCalledTimes(1);
+      const call = m.generateText.mock.calls[0]?.[0];
+      expect(call.prompt.includes("first (x/" + approach + "): format ")).toBe(
+        approach === "educational",
+      );
+      expect(call.system).toContain("Release managers");
+      expect(call.system).toContain('"kind":"homepage"');
+      expect(call.system).toContain("Use the editorial evidence privately");
+      expect(call.system).toContain(
+        "Plan the visual before writing the caption",
+      );
+      expect(call.system).toContain("Leave hookCandidates null");
+      expect(call.system).toContain("Use any assigned shape");
+      expect(call.system).toContain("internal research IDs");
+      expect(call.system).toContain('"first comment" on X');
+      expect(call.providerOptions.openai.reasoningEffort).toBe("low");
+      expect(m.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "step.completed",
+          data: expect.objectContaining({ modelId: "openai/gpt-6.2-sol" }),
+        }),
+      );
+    },
+  );
 });
 
 describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
