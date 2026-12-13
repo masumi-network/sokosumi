@@ -3684,7 +3684,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
 });
 
 describe("single-pass social copy", () => {
-  it("isolates original X and LinkedIn copy from other work in the same batch", () => {
+  it("isolates original X, LinkedIn and Instagram carousel copy from other work", () => {
     const posts = [
       piece("x1"),
       piece("offer"),
@@ -3697,19 +3697,45 @@ describe("single-pass social copy", () => {
       piece("x2"),
       piece("video", { format: "video" }),
       piece("child", { videoOf: "video" }),
-      piece("other", { channel: "instagram" }),
+      piece("other", { channel: "instagram", format: "image" }),
+      piece("slides", { channel: "instagram", format: "carousel" }),
+      piece("demo", {
+        channel: "instagram",
+        format: "carousel",
+        approach: "product-led",
+      }),
+      piece("proof", {
+        channel: "instagram",
+        format: "carousel",
+        approach: "social-proof",
+      }),
+      piece("promo", {
+        channel: "facebook",
+        format: "link",
+        approach: "promotional",
+      }),
+      piece("newsSlides", {
+        channel: "instagram",
+        format: "carousel",
+        angle: "news_share",
+      }),
       piece("x3"),
     ];
-    const offers = new Map([["offer", "Visit the site"]]);
+    const offers = new Map([
+      ["offer", "Visit the site"],
+      ["promo", "View plans"],
+    ]);
     const original = cmoPrimaryWriterChunks(
       posts,
       getSokoBotVersion("cmo-v36"),
       offers,
     );
     expect(original.map(({ chunk }) => chunk)).toEqual(cmoWriterChunks(posts));
-    expect(original.every(({ singlePassModel }) => !singlePassModel)).toBe(
-      true,
-    );
+    expect(
+      original.every(
+        ({ singlePass, singlePassModel }) => !singlePass && !singlePassModel,
+      ),
+    ).toBe(true);
     const routes = cmoPrimaryWriterChunks(
       posts,
       getSokoBotVersion("cmo-v37"),
@@ -3718,14 +3744,16 @@ describe("single-pass social copy", () => {
     expect(
       routes
         .filter(({ singlePassModel }) => singlePassModel)
-        .map(({ chunk, singlePassModel }) => [
+        .map(({ chunk, singlePass, singlePassModel }) => [
+          singlePass,
           singlePassModel,
           chunk.map((p) => p.id),
         ]),
     ).toEqual([
-      ["openai/gpt-6.2-sol", ["x1", "x2"]],
-      ["openai/gpt-6.2-sol", ["x3"]],
-      ["openai/gpt-6.2-sol", ["li"]],
+      ["buyer", "openai/gpt-6.2-sol", ["x1", "x2"]],
+      ["buyer", "openai/gpt-6.2-sol", ["x3"]],
+      ["buyer", "openai/gpt-6.2-sol", ["li"]],
+      ["carousel", "openai/gpt-6.2-sol", ["slides", "demo"]],
     ]);
     expect(
       routes
@@ -3733,6 +3761,127 @@ describe("single-pass social copy", () => {
         .map((p) => p.id)
         .sort(),
     ).toEqual(posts.map((p) => p.id).sort());
+  });
+
+  it("writes a carousel and caption together without a second rewrite", async () => {
+    const post = piece("slides", {
+      channel: "instagram",
+      format: "carousel",
+      claim: "Which release can wait?",
+    });
+    const slides = [
+      "Which release can wait?",
+      "The demo expires tomorrow",
+      "Send the demo first",
+    ];
+    const slideHeadlines = ["Two releases", "One deadline", "Demo first"];
+    const caption = "Check which invitation expires before Friday.";
+    const plan = { ...strategy, calendar: [post] };
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: plan,
+        pending: [post],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: {
+          ...plan,
+          calendar: [{ ...post, draft: caption, slides, slideHeadlines }],
+        },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: [
+          written(post.id, {
+            draft: caption,
+            slides,
+            slideHeadlines,
+            visual: "A launch calendar",
+          }),
+        ],
+      },
+    });
+    const tools = runtime();
+    await writeCmoMonthPieces(writerRuntime(tools), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v37" },
+    } as never);
+    expect(m.generateText).toHaveBeenCalledTimes(1);
+    const call = m.generateText.mock.calls[0]![0];
+    expect(call.providerOptions.openai.reasoningEffort).toBe("low");
+    expect(call.system).toContain("Each slide must advance the argument");
+    expect(call.system).toContain("a practical test that adds to the image");
+    expect(call.prompt).toContain("carousel of 3 slides");
+    expect(call.prompt).not.toContain(
+      "slides (instagram/educational): format ",
+    );
+    expect(tools.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capability: "save_strategy",
+        input: expect.objectContaining({
+          strategy: expect.objectContaining({
+            calendar: [
+              expect.objectContaining({ id: post.id, slides, slideHeadlines }),
+            ],
+          }),
+        }),
+      }),
+    );
+    expect(tools.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capability: "update_social_post",
+        input: expect.objectContaining({ postId: post.id, text: caption }),
+      }),
+    );
+    expect(m.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "step.completed",
+        data: expect.objectContaining({ modelId: "openai/gpt-6.2-sol" }),
+      }),
+    );
+  });
+
+  it("keeps buyer and carousel guides separate in a mixed X and Instagram batch", async () => {
+    const posts = [
+      piece("notice", { claim: "When should a team announce a release?" }),
+      piece("gallery", {
+        channel: "instagram",
+        format: "carousel",
+        claim: "Which demo shows the fix?",
+      }),
+    ];
+    m.readCmoProduction.mockResolvedValueOnce({
+      strategy: { ...strategy, calendar: posts },
+      pending: posts,
+      failedMedia: new Set(),
+    });
+    m.generateText.mockImplementation(async ({ prompt }) => ({
+      output: {
+        pieces: prompt.includes("- gallery ")
+          ? [
+              written("gallery", {
+                visual: "Two versions of a calendar",
+                slides: ["Before", "Change", "After"],
+              }),
+            ]
+          : [written("notice")],
+      },
+    }));
+    await writeCmoMonthPieces(writerRuntime(runtime()), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v37" },
+    } as never);
+    expect(m.generateText).toHaveBeenCalledTimes(2);
+    const systemFor = (id: string) =>
+      m.generateText.mock.calls.find(([call]) =>
+        call.prompt.includes(`- ${id} `),
+      )?.[0].system;
+    const buyer = systemFor("notice");
+    const carousel = systemFor("gallery");
+    expect(buyer).toContain("Use any assigned shape");
+    expect(buyer).not.toContain("Each slide must advance the argument");
+    expect(carousel).toContain("Each slide must advance the argument");
+    expect(carousel).not.toContain("Use any assigned shape");
   });
 
   it.each([
