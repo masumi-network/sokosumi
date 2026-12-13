@@ -12,6 +12,7 @@
 **They expect**
 
 - Pictures that look like their brand, not stock or obvious AI: no two in the same style, their real product or page shown as it is, no invented prices or screens.
+- At phone size, the headline, address and slide numbers are readable. A card about a specific page can show the top of the saved screenshot. If the photo misses the point, the post can use a headline card instead.
 - The video plays in CMO before it goes anywhere.
 - One video, every network, each with its own caption; they never upload anything twice.
 - To know what a video costs before Cuso makes one.

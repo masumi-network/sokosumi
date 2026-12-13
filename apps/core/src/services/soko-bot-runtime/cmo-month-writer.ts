@@ -1012,7 +1012,7 @@ const CMO_COMPACT_OUTPUT_GUIDE = [
   "- Return every piece in the brief by id. If the brief says copy already exists, return draft: null.",
   "- onlyUs: on product-led, social-proof, and promotional pieces, name the concrete verified product, plan, feature, price, or customer fact anchoring the post. Set onlyUs: null on pure educational pieces.",
   "- draft & firstComment: put URLs in firstComment, never in draft. Only include a CTA or offer link when marked `offer piece:`. When sharing or reacting to verified news or a study, assume the reader has NOT seen the story yet: explain plainly who announced, launched, or changed what in the first 1-2 lines (crisp NEWS: or BREAKING: leads are encouraged on news_share/breaking_news slots for non-formal voices) before giving your takeaway, and put the verified source URL in firstComment on X/LinkedIn/Facebook.",
-  "- visual & visualFileIds: for picture/video formats, describe one sharp focal scene in 1-3 sentences (no collages, no stock cliches, no real named people unless ownerPresenter). On `industry_humor` or `entertainment` posts with a picture, design a crisp editorial visual meme, deadpan 2-panel comparison, or satirical diagram (minimalist magazine-cartoon or clean graphic aesthetic, never blurry stock meme templates). Carousels get `slides` (one concise line per slide matching the hook's count). Use `visualFileIds` (1-3 Brand picture fileIds) for relevant brand photo references or captured sections in shorts; empty list otherwise.",
+  "- visual & visualFileIds: for picture/video formats, describe one sharp focal scene in 1-3 sentences (no collages, no stock cliches, no real named people unless ownerPresenter). On `industry_humor` or `entertainment` posts with a picture, design a crisp editorial visual meme, deadpan 2-panel comparison, or satirical diagram (minimalist magazine-cartoon or clean graphic aesthetic, never blurry stock meme templates). Carousels get `slides` (one concise line per slide matching the hook's count). Use `visualFileIds` (1-3 Brand picture fileIds) for relevant brand photo references, captured sections in shorts, or one matching page or section for a single card with a short headline; empty list otherwise.",
   "- styleLook, pictureKind, purpose, headline/slideHeadlines: where styled pictures are enabled, set styleLook (subject + composition), pictureKind (flat illustration, bold graphic, photographic scene, isometric illustration), purpose (story, people, product, data, comparison, how-to, quote), and headline/slideHeadlines (at most 6 words; never render unverified numbers).",
   "- talking video & videoOf: talking videos get no visual; write a natural spoken script (150-400 chars, founder rhythm, no bullet fragments), presenter ('owner' if ownerPresenter else maya/jonas/aisha/leo/elena/david/mei/omar), voice, and 2-letter languageCode. A videoOf cross-post gets only its native caption. On YouTube, line 1 is a 40-70 char searchable title.",
 ].join("\n");
@@ -1804,7 +1804,12 @@ export async function writeCmoMonthPieces(
         preferred &&
         cmoPieceTakesStyle(piece) &&
         piece.angle !== "industry_humor"
-          ? chooseFeedImage(preferred, written, piece.format, slideCount)
+          ? chooseFeedImage(
+              preferred,
+              { ...written, brandPictures: brandPicturesAll },
+              piece.format,
+              slideCount,
+            )
           : undefined;
       return { slideCount, imageTreatment };
     };
@@ -2703,8 +2708,13 @@ export async function writeCmoMonthPieces(
         const ids = item.visualFileIds?.filter((id) => {
           const pic = picturesById.get(id);
           if (!pic) return false;
-          if (item.shortFormat ?? piece.shortFormat) return pic.kind !== "page";
-          return !picksPictures || pic.kind === "photo";
+          if (cmoPieceIsVideo(piece) && (item.shortFormat ?? piece.shortFormat))
+            return pic.kind !== "page";
+          return (
+            !picksPictures ||
+            pic.kind === "photo" ||
+            visualPlan(piece, item).imageTreatment === "card"
+          );
         });
         return {
           ...item,

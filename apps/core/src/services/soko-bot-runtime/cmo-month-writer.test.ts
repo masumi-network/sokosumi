@@ -1060,6 +1060,97 @@ describe("writeCmoMonthPieces", () => {
     });
   });
 
+  it.each([
+    [
+      "page",
+      {},
+      { visualFileIds: ["file-home"] },
+      { imageTreatment: "card", visualFileIds: ["file-home"] },
+    ],
+    [
+      "page on an image with a stray short format",
+      {},
+      { visualFileIds: ["file-home"], shortFormat: "voiceover" },
+      { imageTreatment: "card", visualFileIds: ["file-home"] },
+    ],
+    [
+      "section",
+      {},
+      { visualFileIds: ["file-section"] },
+      { imageTreatment: "card", visualFileIds: ["file-section"] },
+    ],
+    [
+      "unknown capture",
+      {},
+      { visualFileIds: ["unknown"] },
+      { imageTreatment: "template", visualFileIds: [] },
+    ],
+    [
+      "multiple captures",
+      {},
+      { visualFileIds: ["file-home", "file-section"] },
+      { visualFileIds: [] },
+    ],
+    [
+      "headline over 60 characters",
+      {},
+      { visualFileIds: ["file-home"], headline: "a".repeat(61) },
+      { visualFileIds: [] },
+    ],
+    [
+      "carousel",
+      { channel: "instagram", format: "carousel" },
+      { visualFileIds: ["file-section"], slides: ["Order", "Ship", "Deliver"] },
+      { visualFileIds: [], slides: ["Order", "Ship", "Deliver"] },
+    ],
+    [
+      "industry humor",
+      { angle: "industry_humor" },
+      {
+        visualFileIds: ["file-home"],
+        draft:
+          "My order is out for delivery.\nSo am I. We just passed each other.",
+      },
+      { visualFileIds: [] },
+    ],
+  ] as const)(
+    "keeps only a usable capture for a single product card (%s)",
+    async (_case, entry, draft, expected) => {
+      m.styles.on = false;
+      const post = piece("product-row", {
+        format: "image",
+        claim: "See the delivery date",
+        ...entry,
+      });
+      m.readCmoProduction.mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [post] },
+        pending: [post],
+        failedMedia: new Set(),
+      });
+      m.generateText.mockResolvedValue({
+        output: {
+          pieces: [
+            written(post.id, {
+              purpose: "product",
+              visual: "A delivery estimate at checkout",
+              headline: "Check the date",
+              ...draft,
+            }),
+          ],
+        },
+        usage: { inputTokens: 1000, outputTokens: 200 },
+      });
+      const tools = runtime();
+      await writeCmoMonthPieces(writerRuntime(tools), input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v11" },
+      } as never);
+      const save = tools.executeTool.mock.calls
+        .map(([call]) => call)
+        .find((call) => call.capability === "save_strategy");
+      expect(save?.input.strategy.calendar[0]).toMatchObject(expected);
+    },
+  );
+
   it("leaves pictures to the brand's own pictures where no library is set up", async () => {
     m.styles.on = false;
     m.readCmoProduction
@@ -3644,12 +3735,18 @@ describe("single-pass social copy", () => {
     ).toEqual(posts.map((p) => p.id).sort());
   });
 
-  it.each(["educational", "product-led"] as const)(
-    "writes %s copy from buyer focus in one pass",
-    async (approach) => {
+  it.each([
+    ["educational", "x", null, null],
+    ["product-led", "x", "file-home", null],
+    ["product-led", "x", "file-home", "Check the release date"],
+    ["product-led", "linkedin", "file-section", "Who approves the release?"],
+  ] as const)(
+    "writes %s copy for %s in one pass and grounds %s with headline %s",
+    async (approach, channel, capture, headline) => {
       const post = piece("first", {
         approach,
-        format: approach === "product-led" ? "image" : "post",
+        channel,
+        format: capture ? "image" : "post",
         claim: "Who approves the release?",
       });
       const plan = {
@@ -3682,10 +3779,11 @@ describe("single-pass social copy", () => {
           pieces: [
             written(
               post.id,
-              post.format === "image"
+              capture
                 ? {
                     visual: "A release date circled on a calendar",
-                    visualFileIds: ["file-home"],
+                    visualFileIds: [capture],
+                    headline,
                   }
                 : {},
             ),
@@ -3705,19 +3803,27 @@ describe("single-pass social copy", () => {
           }),
         }),
       );
-      if (post.format === "image") {
+      if (capture) {
         const save = tools.executeTool.mock.calls.find(
           ([call]) => call.capability === "save_strategy",
         )?.[0];
         expect(save?.input).toMatchObject({
-          strategy: { calendar: [{ id: post.id, visualFileIds: [] }] },
+          strategy: {
+            calendar: [
+              {
+                id: post.id,
+                imageTreatment: headline ? "card" : "template",
+                visualFileIds: headline ? [capture] : [],
+              },
+            ],
+          },
         });
       }
       expect(m.generateText).toHaveBeenCalledTimes(1);
       const call = m.generateText.mock.calls[0]?.[0];
-      expect(call.prompt.includes("first (x/" + approach + "): format ")).toBe(
-        approach === "educational",
-      );
+      expect(
+        call.prompt.includes(`first (${channel}/${approach}): format `),
+      ).toBe(approach === "educational");
       expect(call.system).toContain("Release managers");
       expect(call.system).toContain('"kind":"homepage"');
       expect(call.system).toContain("Use the editorial evidence privately");

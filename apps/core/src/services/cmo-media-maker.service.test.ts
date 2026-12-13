@@ -133,14 +133,14 @@ vi.mock("@/services/image-studio-jobs.service", () => ({
   },
   videoShapeJobKey: (sourceJobId: string, shape: string) =>
     `video-shape:${sourceJobId}:${shape}`,
-  downloadStudioFileReference: async () => ({
+  downloadStudioFileReference: vi.fn(async () => ({
     bytes: await (await import("sharp"))
       .default({
         create: { width: 390, height: 844, channels: 3, background: "#0f0" },
       })
       .png()
       .toBuffer(),
-  }),
+  })),
   DEFAULT_SETTINGS: {
     aspectRatio: "1:1",
     resolution: "1K",
@@ -195,11 +195,11 @@ vi.mock("@/services/cuso-project-files.service", () => ({
 vi.mock("@/services/reference-library.service", () => ({
   referenceLibraryAvailable: () => true,
   readStyleTraits: styleTraits,
-  readReferenceImage: async () => ({
+  readReferenceImage: vi.fn(async () => ({
     bytes: Buffer.from("reference"),
     contentType: "image/jpeg",
     description: "an old poster",
-  }),
+  })),
 }));
 vi.mock("@/lib/reference-library/style-check", () => ({
   checkStyledPicture,
@@ -230,6 +230,7 @@ vi.mock("@vercel/blob", () => ({
 
 import { coreEvlogMiddleware } from "@/lib/evlog";
 import { VIDEO_REVIEW_FAILED } from "@/lib/image-studio/talking-video";
+import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 import {
   coreLogEvents,
   expectCoreLog,
@@ -1101,6 +1102,13 @@ describe("advanceCmoMedia", () => {
       styleReferenceId: "ref",
       headline: "Meet the maker",
       visual: "A printer mixing inks",
+      draft: "Every edition starts with a custom ink blend.",
+    });
+    const product = piece({
+      imageTreatment: "card",
+      styleReferenceId: "ref",
+      headline: "Check the delivery date",
+      visualFileIds: ["checkout"],
     });
     const picked = {
       ...context,
@@ -1131,7 +1139,7 @@ describe("advanceCmoMedia", () => {
           modelId: "muse-image",
           referenceFileIds: [],
           referenceLibraryIds: [],
-          prompt: expect.stringContaining("35mm"),
+          prompt: expect.stringContaining("No text"),
         }),
       );
       expect(createImageJob.mock.calls[0]?.[0].prompt).not.toContain(
@@ -1141,7 +1149,10 @@ describe("advanceCmoMedia", () => {
         cmoVisualKey({ ...photo, imageTreatment: "template" }),
       );
     });
-    it("composes the finished photo from the source once without a picker", async () => {
+    it("checks the actual overlay before attaching and reuses the verdict on retry", async () => {
+      const { saveCusoProjectFile } = await import(
+        "@/services/cuso-project-files.service"
+      );
       jobFindMany.mockResolvedValue([
         {
           id: "photo",
@@ -1152,13 +1163,30 @@ describe("advanceCmoMedia", () => {
           asset: { id: "asset-1" },
         },
       ]);
-      readAssetBytesMock.mockResolvedValueOnce(
-        await sharp({
-          create: { width: 64, height: 64, channels: 3, background: "#778899" },
+      const image = (background: string) =>
+        sharp({
+          create: { width: 64, height: 64, channels: 3, background },
         })
           .png()
-          .toBuffer(),
-      );
+          .toBuffer();
+      const darkLogo = await image("white");
+      brandLogo.mockResolvedValue({
+        logo: await image("black"),
+        dark: darkLogo,
+        fileId: "logo",
+      });
+      readAssetBytesMock.mockResolvedValue(await image("#778899"));
+      let stored: string | null = null;
+      jobs.findUnique.mockImplementation(async () => ({ error: stored }));
+      jobs.updateMany.mockImplementation(async ({ data }) => {
+        stored = data.error;
+        return { count: 1 };
+      });
+      checkStyledPicture.mockResolvedValueOnce({
+        costUsd: 0.001,
+        passes: true,
+        verdict: { problems: [], logo: "correct", plainCorner: null },
+      });
       ensureDriveFile.mockResolvedValueOnce({
         id: "file-1",
         pathname: "drive/test.png",
@@ -1168,60 +1196,199 @@ describe("advanceCmoMedia", () => {
       });
       await advanceCmoMedia(picked, [photo]);
       expect(createImageJob).not.toHaveBeenCalled();
-      expect(checkStyledPicture).not.toHaveBeenCalled();
+      expect(checkStyledPicture).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          feedPost: photo.draft,
+          reference: null,
+          scene: photo.visual,
+          headline: photo.headline,
+          lines: [context.cuso.businessName],
+          logo: darkLogo,
+          picture: vi.mocked(saveCusoProjectFile).mock.calls[0]![2],
+        }),
+      );
+      expect(stored).toBe("Style passed");
+      expect(pickBest).not.toHaveBeenCalled();
       const media = updateSocialPost.mock.calls[0]?.[0].media;
       expect(media[0].size).toBeGreaterThan(5000);
-    });
-    it("bounds photo composition failures to three attaches on each of two Muse jobs", async () => {
-      const rows: Array<{
-        id: string;
-        idempotencyKey: string;
-        status: string;
-        settings: Record<string, unknown>;
-        error: string | null;
-        asset: { id: string };
-      }> = [];
-      jobFindMany.mockImplementation(async () => rows);
-      jobs.findUnique.mockImplementation(async ({ where }) =>
-        rows.find((row) => row.id === where.id),
-      );
-      jobs.updateMany.mockImplementation(async ({ where, data }) => {
-        const row = rows.find((entry) => entry.id === where.id);
-        if (row) Object.assign(row, data);
-        return { count: row ? 1 : 0 };
-      });
-      readAssetBytesMock.mockRejectedValue(new Error("Corrupt photo"));
-      const warnings = expectCoreLog(
-        "warn",
-        "Skipped a CMO piece whose media step threw",
-        6,
-      );
-      for (const attempt of [1, 2]) {
-        await advanceCmoMedia(picked, [photo]);
-        const request = createImageJob.mock.calls[attempt - 1]![0];
-        expect(request.modelId).toBe("muse-image");
-        expect(request.idempotencyKey).toMatch(new RegExp(":" + attempt + "$"));
-        rows.push({
-          id: "photo-" + attempt,
-          idempotencyKey: request.idempotencyKey,
-          status: "SUCCEEDED",
-          settings: {},
-          error: null,
-          asset: { id: "asset-" + attempt },
-        });
-        for (let count = 1; count <= 3; count++) {
-          await advanceCmoMedia(picked, [photo]);
-          expect(rows.at(-1)?.settings.cmoAttachFailures).toBe(count);
-        }
-        expect(rows.at(-1)?.error).toBe(CMO_ATTACH_FAILED + "photo");
-      }
+      ensureDriveFile.mockResolvedValueOnce(null);
       await advanceCmoMedia(picked, [photo]);
-      expect(warnings[0]?.event).toMatchObject({ stage: "photo" });
-      expect(createImageJob).toHaveBeenCalledTimes(2);
+      expect(checkStyledPicture).toHaveBeenCalledTimes(1);
+      expect(recordSokoBotCheckUsage).toHaveBeenCalledExactlyOnceWith({
+        sokoBotId: "bot-1",
+        key: "cmo-style-check:photo",
+        costUsd: 0.001,
+      });
+    });
+    it("replaces a rejected scene with a headline card within the same two attempts", async () => {
+      const row = {
+        id: "photo-1",
+        idempotencyKey: `cmo-media:version-1:post-1:0:image:${cmoVisualKey(photo)}:1`,
+        status: "SUCCEEDED",
+        error: null as string | null,
+        asset: { id: "asset-1" },
+      };
+      jobFindMany.mockResolvedValue([row]);
+      jobs.findUnique.mockImplementation(async () => row);
+      jobs.updateMany.mockImplementation(async ({ data }) => {
+        row.error = data.error;
+        return { count: 1 };
+      });
+      checkStyledPicture.mockResolvedValueOnce({
+        passes: false,
+        costUsd: 0.002,
+        verdict: { problems: ["No ink or printer in the photo"] },
+      });
+      await advanceCmoMedia(picked, [photo]);
+      expect(row.error).toBe("Style check: No ink or printer in the photo");
       expect(updateSocialPost).not.toHaveBeenCalled();
+      await advanceCmoMedia(picked, [photo]);
+      expect(createImageJob).not.toHaveBeenCalled();
+      expect(checkStyledPicture).toHaveBeenCalledTimes(1);
+      const { pathname } = updateSocialPost.mock.calls[0]![0].media[0];
+      expect(pathname).toContain("cmo-card-");
+      expect(cmoPictureOutdated({ ...photo, media: [pathname] }, [])).toBe(
+        false,
+      );
       expect(
-        cmoMediaState(photo, await listCmoMediaJobs("project-1", "version-1")),
-      ).toBe("failed");
+        cmoPictureOutdated(
+          { ...photo, media: [pathname], headline: "Changed" },
+          [],
+        ),
+      ).toBe(true);
+    });
+    it.each([
+      ["photo", false],
+      ["brand_check", false],
+      ["brand_check", true],
+    ] as const)(
+      "bounds photo failures at %s with lost verdict = %s",
+      async (stage, lostVerdict) => {
+        const rows: Array<{
+          id: string;
+          idempotencyKey: string;
+          status: string;
+          settings: Record<string, unknown>;
+          error: string | null;
+          asset: { id: string };
+        }> = [];
+        jobFindMany.mockImplementation(async () => rows);
+        jobs.findUnique.mockImplementation(async ({ where }) =>
+          rows.find((row) => row.id === where.id),
+        );
+        jobs.updateMany.mockImplementation(async ({ where, data }) => {
+          if (lostVerdict && where.error === null) return { count: 0 };
+          const row = rows.find((entry) => entry.id === where.id);
+          if (row) Object.assign(row, data);
+          return { count: row ? 1 : 0 };
+        });
+        if (stage === "photo")
+          readAssetBytesMock.mockRejectedValue(new Error("Corrupt photo"));
+        if (lostVerdict)
+          checkStyledPicture.mockResolvedValue({
+            passes: true,
+            costUsd: 0.002,
+            verdict: { problems: [] },
+          });
+        else if (stage === "brand_check")
+          checkStyledPicture.mockRejectedValue(new Error("Malformed answer"));
+        const warnings = expectCoreLog(
+          "warn",
+          "Skipped a CMO piece whose media step threw",
+          6,
+        );
+        for (const attempt of [1, 2]) {
+          await advanceCmoMedia(picked, [photo]);
+          const request = createImageJob.mock.calls[attempt - 1]![0];
+          expect(request.modelId).toBe("muse-image");
+          expect(request.idempotencyKey).toMatch(
+            new RegExp(":" + attempt + "$"),
+          );
+          rows.push({
+            id: "photo-" + attempt,
+            idempotencyKey: request.idempotencyKey,
+            status: "SUCCEEDED",
+            settings: {},
+            error: null,
+            asset: { id: "asset-" + attempt },
+          });
+          for (let count = 1; count <= 3; count++) {
+            await advanceCmoMedia(picked, [photo]);
+            expect(rows.at(-1)?.settings.cmoAttachFailures).toBe(count);
+          }
+          expect(rows.at(-1)?.error).toBe(CMO_ATTACH_FAILED + stage);
+        }
+        await advanceCmoMedia(picked, [photo]);
+        expect(warnings[0]?.event).toMatchObject({ stage });
+        expect(checkStyledPicture).toHaveBeenCalledTimes(
+          stage === "photo" ? 0 : 6,
+        );
+        expect(ensureDriveFile).not.toHaveBeenCalled();
+        expect(createImageJob).toHaveBeenCalledTimes(2);
+        expect(updateSocialPost).not.toHaveBeenCalled();
+        expect(
+          cmoMediaState(
+            photo,
+            await listCmoMediaJobs("project-1", "version-1"),
+          ),
+        ).toBe("failed");
+      },
+    );
+    it("reuses the capture card after a caption rewrite but refreshes a changed selection", () => {
+      expect(cmoVisualKey({ ...product, draft: "New caption" })).toBe(
+        cmoVisualKey(product),
+      );
+      expect(cmoVisualKey({ ...product, visualFileIds: ["another"] })).not.toBe(
+        cmoVisualKey(product),
+      );
+    });
+    it("places the exact project capture in a card without a generation or a substituted section", async () => {
+      const { downloadStudioFileReference } = await import(
+        "@/services/image-studio-jobs.service"
+      );
+      const { saveCusoProjectFile } = await import(
+        "@/services/cuso-project-files.service"
+      );
+      brandPictures.mockResolvedValue([
+        { fileId: "checkout", kind: "page", wideFileIds: ["another-section"] },
+      ]);
+      jobCount.mockResolvedValue(1000);
+      await advanceCmoMedia(picked, [product]);
+      expect(brandPictures).toHaveBeenCalledExactlyOnceWith("project-1");
+      expect(downloadStudioFileReference).toHaveBeenCalledExactlyOnceWith(
+        "ws-1",
+        "checkout",
+        { kind: "soko_bot", organizationId: "org-1", userId: "runner-1" },
+      );
+      const [, , bytes] = vi.mocked(saveCusoProjectFile).mock.calls[0]!;
+      const pixels = await sharp(bytes).resize(64).raw().toBuffer();
+      let green = 0;
+      for (let i = 0; i < pixels.length; i += 3) {
+        if (pixels[i]! < 30 && pixels[i + 1]! > 220 && pixels[i + 2]! < 30)
+          green++;
+      }
+      expect(green).toBeGreaterThan(50);
+      expect(updateSocialPost).toHaveBeenCalledTimes(1);
+      expect(createImageJob).not.toHaveBeenCalled();
+      expect(pickBest).not.toHaveBeenCalled();
+    });
+    it("counts a vanished capture as a card failure instead of attaching a replacement", async () => {
+      const { downloadStudioFileReference } = await import(
+        "@/services/image-studio-jobs.service"
+      );
+      brandPictures.mockResolvedValue([{ fileId: "other", kind: "page" }]);
+      expectCoreLog("warn", "Skipped a CMO piece whose media step threw");
+      await advanceCmoMedia(picked, [product]);
+      expect(jobs.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          status: "FAILED",
+          error: "Card failed",
+          idempotencyKey: `cmo-media:version-1:post-1:0:image:${cmoVisualKey(product)}:1`,
+        }),
+      });
+      expect(downloadStudioFileReference).not.toHaveBeenCalled();
+      expect(updateSocialPost).not.toHaveBeenCalled();
+      expect(createImageJob).not.toHaveBeenCalled();
     });
     it("attaches a publishable Instagram JPEG and recognizes historical PNGs and converted copies", async () => {
       const { saveCusoProjectFile } = await import(
@@ -1432,15 +1599,19 @@ describe("advanceCmoMedia", () => {
       expect(updateSocialPost).toHaveBeenCalledTimes(3);
       expect(createImageJob).not.toHaveBeenCalled();
     });
-    it("keeps explicit brand assets and owner art direction on the styled route", () => {
-      for (const overrides of [
-        { visualFileIds: ["product"] },
-        { mediaRegenNote: "Use a diagram" },
-        { mediaRegenVersion: 1 },
+    it("keeps owner remakes, photo references and multiple assets on the styled route", () => {
+      for (const request of [
+        { ...photo, visualFileIds: ["product"] },
+        { ...photo, mediaRegenNote: "Use a diagram" },
+        { ...photo, mediaRegenVersion: 1 },
+        { ...product, mediaRegenNote: "Use a diagram" },
+        { ...product, mediaRegenVersion: 1 },
+        { ...product, visualFileIds: ["checkout", "other"] },
       ]) {
-        expect(
-          cmoSlotAction({ ...photo, ...overrides }, [], { picker: true }),
-        ).toMatchObject({ kind: "start", attempt: "p1" });
+        expect(cmoSlotAction(request, [], { picker: true })).toMatchObject({
+          kind: "start",
+          attempt: "p1",
+        });
       }
     });
   });
@@ -1875,6 +2046,59 @@ describe("advanceCmoMedia", () => {
     expect(input.scene).not.toContain(PLACED_SCREEN_NOTE);
     expect(input.brandPictures).toHaveLength(0);
   });
+
+  it.each(["print", "product", "panel"])(
+    "counts a missing %s toward the feed job's processing limit",
+    async (missing) => {
+      const { downloadStudioFileReference } = await import(
+        "@/services/image-studio-jobs.service"
+      );
+      if (missing === "print") {
+        const { readReferenceImage } = await import(
+          "@/services/reference-library.service"
+        );
+        vi.mocked(readReferenceImage).mockResolvedValueOnce(null);
+      } else if (missing === "product") {
+        vi.mocked(downloadStudioFileReference).mockRejectedValueOnce(
+          new Error("Missing product capture"),
+        );
+      }
+      const styled = piece({ styleReferenceId: "print" });
+      jobFindMany.mockResolvedValue([
+        {
+          id: "missing-reference",
+          idempotencyKey: `cmo-media:version-1:post-1:0:image:${cmoVisualKey(styled)}:1`,
+          prompt:
+            missing === "panel"
+              ? "Leave one plain, light, empty panel: the brand's real screen is placed there afterwards."
+              : "Show this product",
+          status: "SUCCEEDED",
+          error: null,
+          asset: { id: "asset" },
+        },
+      ]);
+      jobs.findUnique.mockResolvedValue({
+        settings: { cmoAttachFailures: 2 },
+        workspaceId: "ws-1",
+        requestedByUserId: "runner-1",
+        workspace: { organizationId: "org-1" },
+        referenceFileIds: missing === "product" ? ["checkout"] : [],
+      });
+      expectCoreLog("warn", "Skipped a CMO piece whose media step threw");
+      await advanceCmoMedia(context, [styled]);
+      expect(jobs.updateMany).toHaveBeenCalledWith({
+        where: { id: "missing-reference" },
+        data: {
+          error: CMO_ATTACH_FAILED + "brand_check",
+          settings: { cmoAttachFailures: 3 },
+        },
+      });
+      if (missing === "product")
+        expect(downloadStudioFileReference).toHaveBeenCalledOnce();
+      expect(checkStyledPicture).not.toHaveBeenCalled();
+      expect(ensureDriveFile).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps one verdict per picture when two passes check it at once", async () => {
     const styledPiece = piece({
@@ -3811,7 +4035,7 @@ describe("a cmo-v11 picture", () => {
     });
 
     it("checks each alternative, picks among those that passed, records why, and posts the winner", async () => {
-      const made = styledPiece();
+      const made = styledPiece({ draft: "Issue a token directly to a buyer." });
       jobFindMany.mockResolvedValue(
         [1, 2, 3].map((n) => ({
           id: `alt-${n}`,
@@ -3868,6 +4092,9 @@ describe("a cmo-v11 picture", () => {
       await advanceCmoMedia(context, [made]);
 
       expect(checkStyledPicture).toHaveBeenCalledTimes(3);
+      for (const [input] of checkStyledPicture.mock.calls) {
+        expect(input.feedPost).toBe(made.draft);
+      }
       expect(checkStyledPicture.mock.calls[0]?.[0].layoutOnly).toBe(true);
       expect(pickBest).toHaveBeenCalledTimes(1);
       expect(pickBest.mock.calls[0]?.[0].candidates).toHaveLength(2);
