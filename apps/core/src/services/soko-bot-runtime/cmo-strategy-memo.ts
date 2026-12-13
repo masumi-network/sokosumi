@@ -12,6 +12,7 @@ import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import { RuntimeEventLog, runtimeEvent } from "@/lib/soko-bot/turn-loop";
+import { EDITORIAL_GROUNDING, EDITORIAL_SLATE } from "../cmo-editorial-context";
 
 /** Model used for the once-a-month strategy memo pre-pass (matches CMO_STRATEGY_STEP_MODEL). */
 export const CMO_STRATEGY_MEMO_MODEL = "openai/gpt-6.2-sol";
@@ -153,6 +154,8 @@ export function distillCmoStrategyDossier(
     }
   }
 
+  if (context.editorial)
+    pushJson("Editorial evidence", context.editorial, Number.POSITIVE_INFINITY);
   if (brandBrain) {
     pushJson("Summary", brandBrain.summary, 600);
     if (brandBrain.gtmModel || brandBrain.salesMotion || brandBrain.priceTier) {
@@ -276,6 +279,8 @@ export const PILLAR_EVIDENCE =
 
 export const CMO_STRATEGIST_SYSTEM = `You are a world-class VP of Marketing writing a sharp, opinionated 30-day marketing strategy memo for one specific business.
 
+${EDITORIAL_SLATE}
+${EDITORIAL_GROUNDING}
 You are NOT filling out a JSON form yet. Focus 100% on strategic clarity, positioning wedge, real proof, and scroll-stopping distribution.
 
 Core principles:
@@ -307,6 +312,7 @@ Do NOT write commentary or praise. Stress-test the draft against 5 brutal filter
 
 The 5 filters:
 1. **Logo-Swap Test:** Could you swap the company name for a competitor and the thesis, campaign name, or content angles still read the same? If so, sharpen them around THIS company's specific unfair proof, pricing truth, or build-in-public reality.
+${EDITORIAL_SLATE}
 2. **Scroll-Stop & Pillar Altitude Test:** Would a busy buyer actually stop scrolling on X, LinkedIn, or YouTube for these pillars and 4 example posts? Kill both textbook advice cliches AND hyper-narrow support/billing/QA checklists (like fee-floor math, confirmation checks, or wallet troubleshooting) that belong in help docs. Lift them into durable buyer-level themes: real-world use cases, category shifts, launch/growth playbooks, and builder or customer proof.
 3. **Zero Fictional Props / Strict Grounding:** Did the draft invent a fictional user/planner, unverified stat, or ungrounded claim? Cut it ruthlessly and ground every example in real product screens, real pricing, real site pages, or named proof from the dossier.
 4. **Owner-Directive Fidelity:** Did the draft respect EVERY Hard Owner Directive (especially excluded channels and ad budget)? Fix any violation or contradiction immediately.

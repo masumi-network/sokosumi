@@ -2,9 +2,13 @@
 
 **When:** right after the owner approves the strategy and pays, immediately after strategy approval following a platform-admin in-place restart on an already-subscribed project, and again for each new month.
 
-Cuso picks relevant Brand Brain facts for each batch and keeps the screenshot IDs the writer needs. He leaves uncertain claims out of customer proof. If the final edit introduces a new link in a post or script, Core keeps the original wording for that piece.
+Cuso plans the four weeks together before writing each network’s posts. He gives each week a different buyer question and draws on confirmed product features and customer outcomes. He leaves uncertain claims out of customer proof. If the final edit introduces a new link in a post or script, Core keeps the original wording for that piece.
 
 **Cuso does**
+
+- Spread customer stories across the month. When the evidence runs out, show the product doing a specific job. Keep internal verification notes out of captions.
+- Choose a page that delivers the promised action. Core puts its address in the first comment or reply. If the only relevant page lists prices, invite readers to compare plans.
+- Prefer a relevant product photo or captured section when the format can use it. Describe what the finished slides teach. A graphic made with a website as reference is an illustration.
 
 - Give the writer each post's pillar, angle and supporting detail together. If a draft uses a different pillar's proof and misses its own subject, send it back with its original assignment before review.
 - Reserve a different fact for each X, LinkedIn and Instagram post within seven days. If another post uses the opening or proof, rewrite around a different documented event, result or step. Keep intentional cuts of one video together.

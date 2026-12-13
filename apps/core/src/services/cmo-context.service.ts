@@ -78,6 +78,7 @@ import {
   withSocialPostCalendar,
 } from "@/services/marketing-strategy.service";
 import { weeklySearchPacket } from "./cmo-ad-tuning.service";
+import { cmoEditorialContext } from "./cmo-editorial-context";
 
 function calendarWindow(
   strategy: MarketingStrategyPlan,
@@ -272,6 +273,11 @@ export function fullCmoMarketingContext(
      */
     existingAccounts: sources.existingAccounts,
     brandBrain: compactBrandBrain(sources.brandBrain),
+    editorial: cmoEditorialContext(
+      sources.brandBrain,
+      sources.sitePages?.pages ?? [],
+      cuso.websiteUrl,
+    ),
     /**
      * The Project's logo and DESIGN.md (colours, fonts, type): use them in
      * images and layouts.

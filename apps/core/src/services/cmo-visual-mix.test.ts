@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 import {
   chooseFeedImage,
   editorialScene,
+  feedImageDirection,
   planFeedImages,
 } from "./cmo-visual-mix";
 
@@ -24,6 +25,15 @@ const input = {
   visualFileIds: [],
 };
 
+it("plans from the available product media and the actual carousel format", () => {
+  expect(
+    feedImageDirection("photo", { ...entry, approach: "product-led" }, true),
+  ).toContain("matching brand photo ID");
+  expect(
+    feedImageDirection("photo", { ...entry, format: "carousel" }, true),
+  ).toContain("outline each slide");
+  expect(feedImageDirection("card", entry, false)).not.toContain("photo ID");
+});
 it("keeps a balanced schedule per feed across out-of-order chunks and skips humor", () => {
   const pictures = ["x", "linkedin", "instagram", "facebook"].flatMap(
     (channel) =>

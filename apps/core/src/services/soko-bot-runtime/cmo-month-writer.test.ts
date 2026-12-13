@@ -28,6 +28,7 @@ const m = vi.hoisted(() => ({
   loadCmoProductionTurnSnapshot: vi.fn(),
   referenceFindMany: vi.fn(),
   styles: { on: true },
+  pages: [] as unknown[],
   brain: null as Record<string, unknown> | null,
   toolTimeoutMs: 115_000,
 }));
@@ -106,7 +107,7 @@ vi.mock("./cmo", () => ({
 // No site captured and no industry research yet.
 vi.mock("@/services/cmo-site-pages.service", async (original) => ({
   ...(await original<typeof import("@/services/cmo-site-pages.service")>()),
-  readCmoSitePages: async () => null,
+  readCmoSitePages: async () => (m.pages.length ? { pages: m.pages } : null),
 }));
 vi.mock("@/services/cmo-industry.service", async (original) => ({
   ...(await original<typeof import("@/services/cmo-industry.service")>()),
@@ -165,6 +166,7 @@ function written(id: string, extra: Record<string, unknown> = {}) {
     onlyUs: "NMKR Studio",
     ideaTension: null,
     hookCandidates: null,
+    offerDestination: null,
     draft: `Words of ${id}`,
     firstComment: null,
     visual: null,
@@ -236,6 +238,7 @@ function writerRuntime(
 beforeEach(() => {
   vi.resetAllMocks();
   m.styles.on = true;
+  m.pages = [];
   m.brain = null;
   m.toolTimeoutMs = 115_000;
   m.turnFindUnique.mockResolvedValue({
@@ -1447,6 +1450,20 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
   });
 
   it("writes claimed pieces with their network's skill and the offer line, and sends an offer piece back without its link", async () => {
+    m.pages = [
+      {
+        url: "https://store.example/help",
+        purpose: "docs",
+        summary: "Setup guide",
+        facts: [],
+      },
+      {
+        url: "https://store.example/get",
+        purpose: "signup",
+        summary: "Create an account",
+        facts: [],
+      },
+    ];
     const pieces = [
       piece("p1", {
         approach: "product-led",
@@ -1468,17 +1485,19 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     m.generateText
       .mockResolvedValueOnce({
         output: {
-          pieces: [
-            written("p1"),
-            written("p2", { firstComment: "https://nmkr.io/studio" }),
-          ],
+          pieces: [written("p1"), written("p2")],
         },
         usage,
       })
       // The repair round, told why p1 was refused.
       .mockResolvedValueOnce({
         output: {
-          pieces: [written("p1", { firstComment: "https://nmkr.io" })],
+          pieces: [
+            written("p1", {
+              offerDestination: 1,
+              firstComment: "https://store.example/help",
+            }),
+          ],
         },
         usage,
       });
@@ -1495,8 +1514,16 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     expect(systems[0]).not.toContain('<skill id="x">');
     expect(prompts[0]).toContain('<skill id="x">');
     expect(prompts[0]).toMatch(/p1 .*claim: Studio mints at 3% a token/);
-    expect(prompts[0]).toContain(
-      'offer piece: weave in one natural call to action for "Open a free Studio account"',
+    expect(prompts[0]).toContain("choose offerDestination");
+    expect(systems[0]).toContain('"kind":"signup"');
+    expect(systems[0]).toContain('"kind":"docs"');
+    expect(
+      tools.executeTool.mock.calls.map(([call]) => call.input),
+    ).toContainEqual(
+      expect.objectContaining({
+        postId: "p1",
+        firstComment: "https://store.example/get",
+      }),
     );
     // Both are offer pieces (two a week); p1 came back without its link,
     // and the repair round was told so.
@@ -2276,7 +2303,8 @@ describe("a cmo-v20 short video", () => {
     expect(v16).toContain(
       'Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:")',
     );
-    expect(v16).toContain("Never add meta or compliance disclaimers");
+    expect(v16).toContain("Omit unsupported details silently");
+    expect(v16).not.toContain("for illustrative purposes only");
 
     const v20Prompt = cmoWriterSystem({
       ...base,

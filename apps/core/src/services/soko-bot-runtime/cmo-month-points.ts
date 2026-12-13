@@ -13,7 +13,11 @@ import { type sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
 import { compactBrandBrainForWriter } from "@/services/brand-brain.service";
 import { cmoPieceIsTalking } from "@/services/cmo-media-maker.service";
-import { weeklyFeedChannel, withinCopyWeek } from "@/services/cmo-post-formats";
+import {
+  isCmoNewsSlot,
+  weeklyFeedChannel,
+  withinCopyWeek,
+} from "@/services/cmo-post-formats";
 
 /**
  * cmo-v20: Core gives every piece of the month the one point it argues before
@@ -113,6 +117,7 @@ export function cmoOfferPieceIds(
   const pieces = strategy.calendar.filter(
     (entry) =>
       ownPiece(entry) &&
+      !isCmoNewsSlot(entry) &&
       channels.has(entry.channel) &&
       (!options?.onlyIds || options.onlyIds.has(entry.id)) &&
       (!options?.scoped || cmoEntryRequestsOffer(entry)),
@@ -153,7 +158,6 @@ export function cmoOfferPieceIds(
 export function cmoOfferLine(
   channel: string,
   offer: MarketingStrategyPlan["offer"],
-  websiteUrl: string,
 ): string {
   const net = channel.trim().toLowerCase();
   const action = offer?.action?.trim() || "the offer's action";
@@ -164,11 +168,22 @@ export function cmoOfferLine(
         : net === "facebook"
           ? "in the comments"
           : "in the first comment";
-    return `offer piece: weave in one natural call to action for "${action}" pointing to the link ${location} (do not repeat the CTA twice or narrate homepage button clicks); put the link (${websiteUrl}) in firstComment`;
+    return `offer piece: choose offerDestination from the numbered destinations FIRST. Core puts its exact URL ${location}. Write one invitation that matches that page. Aim for "${action}" only if the page delivers it. Leave firstComment null.`;
   }
   if (LINK_IN_BIO.has(net))
     return `offer piece: weave in one natural call to action for "${action}" pointing to the link in bio (do not repeat the CTA twice or narrate homepage button clicks)`;
   return `offer piece: weave in one natural call to action for "${action}" (do not repeat the CTA twice or narrate homepage button clicks)`;
+}
+
+export function cmoOfferDestination(
+  channel: string,
+  selection: number | null,
+  destinations: readonly { url: string; kind: string }[],
+  firstComment: string | null,
+): string | null {
+  if (!LINK_IN_COMMENT.has(channel.toLowerCase())) return firstComment;
+  if (selection !== null) return destinations[selection - 1]?.url ?? null;
+  return destinations.find((d) => d.url === firstComment?.trim())?.url ?? null;
 }
 
 /** Why an offer piece as written misses its link, or null. */
@@ -182,7 +197,7 @@ export function cmoOfferLinkProblem(
     LINK_IN_COMMENT.has(net) &&
     !/https?:\/\//.test(written.firstComment ?? "")
   )
-    return "It is an offer piece: put the link to the offer in firstComment and end the post with the offer's action.";
+    return "It is an offer piece: put the link in firstComment by choosing the matching offerDestination number. Match the invitation to that page.";
   if (LINK_IN_BIO.has(net) && !/\bbio\b/i.test(written.draft))
     return "It is an offer piece: end with the offer's action and say the link is in the bio.";
   return null;
