@@ -443,6 +443,85 @@ describe("readMeetings", () => {
     }
   });
 
+  it("never shows a copy past a day across instances while the provider fails", async () => {
+    vi.useFakeTimers();
+    try {
+      // A Redis that honours PX the way the real one does.
+      const store = new Map<string, { value: string; expiresAt: number }>();
+      getRedisClientMock.mockReturnValue({
+        status: "ready",
+        get: vi.fn(async (key: string) => {
+          const entry = store.get(key);
+          return entry && entry.expiresAt > Date.now() ? entry.value : null;
+        }),
+        pttl: vi.fn(async (key: string) => {
+          const entry = store.get(key);
+          const left = entry ? entry.expiresAt - Date.now() : -2;
+          return left > 0 ? left : -2;
+        }),
+        set: vi.fn(
+          async (key: string, value: string, _px: string, ttl: number) => {
+            store.set(key, { value, expiresAt: Date.now() + ttl });
+            return "OK";
+          },
+        ),
+      });
+      await readMeetings(ctx(OWNER.id));
+      expect(fetchEvents).toHaveBeenCalledTimes(1);
+
+      // Another instance reads the shared copy a second before it is a day
+      // old; the provider is down, so its background read fails...
+      expectCoreLog("warn", "A connected calendar could not be read", 2);
+      fetchEvents.mockRejectedValue(new Error("provider down"));
+      vi.advanceTimersByTime(STALE_MAX_MS - 1000);
+      clearMeetingsCache();
+      expect((await readMeetings(ctx(OWNER.id))).items).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchEvents).toHaveBeenCalledTimes(2);
+
+      // ...and past the day it must not keep showing that copy.
+      vi.advanceTimersByTime(2000);
+      expect((await readMeetings(ctx(OWNER.id))).items).toEqual([]);
+      expect(fetchEvents).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the event budget when cold reads resolve newest first", async () => {
+    const reads = EVENT_CACHE_EVENTS / 1000 + 1;
+    const answers: Array<(events: SokoBotCalendarEvent[]) => void> = [];
+    fetchEvents.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    const pending = Array.from({ length: reads }, (_, day) => {
+      const base = ctx(OWNER.id);
+      const from = new Date(Date.UTC(2026, 0, 1) + day * 86_400_000);
+      return readMeetings({
+        ...base,
+        query: {
+          ...base.query,
+          from,
+          to: new Date(from.getTime() + 86_400_000),
+        },
+      });
+    });
+    await vi.waitFor(() => expect(answers).toHaveLength(reads));
+    const thousand = Array.from({ length: 1000 }, (_, n) => ({
+      ...event,
+      id: `evt-${n}`,
+    }));
+    for (const answer of [...answers].reverse()) {
+      answer(thousand);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await Promise.all(pending);
+    expect(meetingsCacheEvents()).toBeLessThanOrEqual(EVENT_CACHE_EVENTS);
+  });
+
   it("drops day-old ranges and keeps at most the bounds", async () => {
     vi.useFakeTimers();
     try {

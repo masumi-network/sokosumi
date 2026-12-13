@@ -113,9 +113,10 @@ function sizeEntry(key: string, entry: CacheEntry, events: unknown[]) {
   if (eventCache.get(key) !== entry) return;
   cachedEventCount += events.length - entry.size;
   entry.size = events.length;
+  // Oldest first, keeping this entry wherever it sits in insertion order.
   for (const cachedKey of [...eventCache.keys()]) {
-    if (cachedEventCount <= EVENT_CACHE_EVENTS || cachedKey === key) break;
-    forgetEntry(cachedKey);
+    if (cachedEventCount <= EVENT_CACHE_EVENTS) break;
+    if (cachedKey !== key) forgetEntry(cachedKey);
   }
 }
 
