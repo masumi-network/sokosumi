@@ -4268,7 +4268,13 @@ function isSvgContentType(contentType: string | null | undefined): boolean {
   return contentType?.split(";")[0]?.trim().toLowerCase() === "image/svg+xml";
 }
 
-let activeTalkingVideoJobId: string | null = null;
+/**
+ * Settlements in flight on this instance, by job id: talking videos, whose
+ * FFmpeg edit takes about 1.2 GB, apart from every other kind. Webhooks and
+ * the sync sweep share them, because they share the instance's memory.
+ */
+const settlingTalkingVideos = new Set<string>();
+const settlingMedia = new Set<string>();
 
 /**
  * Store the generated image and publish the version.
@@ -4334,33 +4340,34 @@ async function storeMedia(
     return false;
   }
 
-  const settle = () =>
-    storeLiveMedia(scope, job, sourceUrl, mediaInfo, requests);
-  if (job.kind !== ProjectImageJobKind.TALKING_VIDEO) {
-    return await settle();
+  // A benchmark lane's stub is never fetched, and its create settles it inline.
+  if (isEvalStubSource(sourceUrl)) {
+    return await storeLiveMedia(scope, job, sourceUrl, mediaInfo, requests);
   }
-
-  // Talking-video settlement buffers media and can run a memory-heavy FFmpeg
-  // edit. Keep one in flight per instance and let fal retry before we take a
-  // lease, so a burst never waits in this invocation holding media or a lease.
-  if (activeTalkingVideoJobId === job.id) {
+  // Settlement buffers media and can decode it or run an FFmpeg edit. Bound
+  // what runs at once per instance and refuse the rest before we take a
+  // lease, so a burst never waits in this invocation holding media or a lease:
+  // fal retries the webhook and the sync sweep's next pass takes the job.
+  const talkingVideo = job.kind === ProjectImageJobKind.TALKING_VIDEO;
+  const settling = talkingVideo ? settlingTalkingVideos : settlingMedia;
+  if (settling.has(job.id)) {
     warnSettlementDeferred(job.id, "lease_busy", requests?.fromReconcile);
     return false;
   }
-  if (activeTalkingVideoJobId !== null) {
-    throw serviceUnavailable(
-      "Talking video settlement is busy. Please retry.",
-      {
-        retryAfterSeconds: 10,
-        reportToSentry: false,
-      },
-    );
+  if (
+    settling.size >=
+    (talkingVideo ? 1 : LIMITS.IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE)
+  ) {
+    throw serviceUnavailable("Image settlement is busy. Please retry.", {
+      retryAfterSeconds: 10,
+      reportToSentry: false,
+    });
   }
-  activeTalkingVideoJobId = job.id;
+  settling.add(job.id);
   try {
-    return await settle();
+    return await storeLiveMedia(scope, job, sourceUrl, mediaInfo, requests);
   } finally {
-    activeTalkingVideoJobId = null;
+    settling.delete(job.id);
   }
 }
 

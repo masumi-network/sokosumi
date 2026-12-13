@@ -22,13 +22,20 @@ import {
  * The expected rows were recorded from `origin/main` at `170ba780a`, before
  * the handler named the Network, by running this file against that tree.
  *
- * Only fal's key endpoint, the media download, Blob and the copy into Files
- * are stubbed.
+ * Only fal's key endpoint, fal's queue reads, the media download, Blob and the
+ * copy into Files are stubbed.
  */
 
-const { downloadMediaMock, putMock } = vi.hoisted(() => ({
+const {
+  downloadMediaMock,
+  putMock,
+  fetchQueueStatusMock,
+  fetchQueueResultMock,
+} = vi.hoisted(() => ({
   downloadMediaMock: vi.fn(),
   putMock: vi.fn(),
+  fetchQueueStatusMock: vi.fn(),
+  fetchQueueResultMock: vi.fn(),
 }));
 
 const url = process.env.DATABASE_URL;
@@ -58,12 +65,17 @@ vi.mock("@/lib/image-studio/fal-client", async () => ({
     "@/lib/image-studio/fal-client",
   )),
   downloadMedia: downloadMediaMock,
+  fetchQueueStatus: fetchQueueStatusMock,
+  fetchQueueResult: fetchQueueResultMock,
 }));
 
+import { LIMITS } from "@/config/constants";
 import { errorHandler } from "@/helpers/error-handler";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { resetJwksCacheForTests } from "@/lib/image-studio/fal-webhook";
 import falImageJobs from "@/routes/webhooks/fal/image-jobs";
+import { reconcileStaleJobs } from "@/services/image-studio-jobs.service";
 import { expectCoreLog } from "@/test/core-log";
 import { pngBytes } from "@/test/image-bytes";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
@@ -399,6 +411,116 @@ describe.skipIf(!enabled)("fal's callback on PostgreSQL", () => {
       });
     }
     expect(downloadMediaMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("settles a burst of image callbacks and the sync sweep a few at a time, each job once", async () => {
+    const slots = LIMITS.IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE;
+    const delivered = await Promise.all(
+      Array.from({ length: slots + 2 }, () => makeJob()),
+    );
+    // Only the sync sweep learns of this one.
+    const swept = await makeJob();
+    const jobs = [...delivered, swept];
+    const bodyFor = (job: { falRequestId: string | null }) => ({
+      request_id: job.falRequestId,
+      status: "OK",
+      payload: {
+        images: [
+          { url: `https://v3b.fal.media/files/${job.falRequestId}.png` },
+        ],
+      },
+    });
+    fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+    fetchQueueResultMock.mockImplementation(
+      async ({ requestId }: { requestId: string }) => ({
+        kind: "media",
+        media: [{ url: `https://v3b.fal.media/files/${requestId}.png` }],
+      }),
+    );
+    const release = Promise.withResolvers<void>();
+    let downloading = 0;
+    let mostAtOnce = 0;
+    downloadMediaMock.mockImplementation(async () => {
+      downloading += 1;
+      mostAtOnce = Math.max(mostAtOnce, downloading);
+      await release.promise;
+      downloading -= 1;
+      return { bytes: pngBytes(1024, 1024), contentType: "image/png" };
+    });
+
+    const answered: number[] = [];
+    const burst = delivered.map((job) =>
+      deliver(bodyFor(job)).then((response) => {
+        answered.push(response.status);
+        return response;
+      }),
+    );
+    let sweep: ReturnType<typeof reconcileStaleJobs> | undefined;
+    try {
+      await vi.waitFor(() =>
+        expect(downloading + answered.length).toBe(delivered.length),
+      );
+      expect(downloading).toBe(slots);
+      expect(answered).toEqual([503, 503]);
+
+      // The sync sweep on the same instance finds every slot taken, so it
+      // downloads nothing and leaves each job live for its next pass: the
+      // jobs settling here are deferred, the others refused.
+      const deferred = expectCoreLog(
+        "warn",
+        "Deferred settling an image job",
+        slots,
+      );
+      const refused = expectCoreLog(
+        "warn",
+        "Could not reconcile a stale image job",
+        jobs.length - slots,
+      );
+      sweep = reconcileStaleJobs({
+        scope: createNetworkScope("mainnet"),
+        olderThanMs: 0,
+        limit: 50,
+      });
+      await sweep;
+      expect(deferred).toHaveLength(slots);
+      expect(refused).toHaveLength(jobs.length - slots);
+      expect(mostAtOnce).toBe(slots);
+    } finally {
+      release.resolve();
+      await Promise.all(burst);
+      await sweep;
+    }
+
+    // fal retries the refused deliveries, the next sweep settles the job only
+    // it knows about, and a late retry of every delivery changes nothing.
+    for (const job of delivered) {
+      expect((await deliver(bodyFor(job))).status).toBe(200);
+    }
+    await reconcileStaleJobs({
+      scope: createNetworkScope("mainnet"),
+      olderThanMs: 0,
+      limit: 50,
+    });
+    for (const job of delivered) {
+      expect((await deliver(bodyFor(job))).status).toBe(200);
+    }
+
+    expect(mostAtOnce).toBe(slots);
+    expect(downloadMediaMock).toHaveBeenCalledTimes(jobs.length);
+    for (const job of jobs) {
+      expect(await rows(job.id)).toMatchObject({
+        job: { status: "SUCCEEDED", chargedCents: QUOTE, charged: true },
+        assets: [{ version: 1, contentType: "image/png" }],
+      });
+    }
+    const { spends } = await rows(swept.id);
+    expect(spends).toHaveLength(jobs.length);
+    for (const spend of spends) {
+      expect(spend).toMatchObject({
+        amount: -QUOTE,
+        creditConsumptions: [{ amount: QUOTE }],
+      });
+    }
   });
 
   it("answers an unsigned delivery 401 and changes nothing", async () => {
