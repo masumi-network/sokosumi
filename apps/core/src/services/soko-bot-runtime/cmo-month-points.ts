@@ -183,7 +183,9 @@ export function cmoOfferDestination(
 ): string | null {
   if (!LINK_IN_COMMENT.has(channel.toLowerCase())) return firstComment;
   if (selection !== null) return destinations[selection - 1]?.url ?? null;
-  return destinations.find((d) => d.url === firstComment?.trim())?.url ?? null;
+  const href = firstComment && URL.parse(firstComment.trim())?.href;
+  if (!href) return null;
+  return destinations.find((d) => URL.parse(d.url)?.href === href)?.url ?? null;
 }
 
 /** Why an offer piece as written misses its link, or null. */

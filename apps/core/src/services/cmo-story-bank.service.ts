@@ -1379,7 +1379,7 @@ export async function resolveCmoStoryBank(input: {
       {
         message:
           "One Pass A story bank track failed; continuing with partial bank",
-        why: `${failedTracks} of 2 parallel tracks failed before returning ideas`,
+        why: `${failedTracks} of ${settled.length} parallel tracks failed before returning ideas`,
         fix: "Check Pass A timeout or gateway logs if partial banks recur.",
       },
     );

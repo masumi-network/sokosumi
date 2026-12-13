@@ -73,7 +73,10 @@ vi.mock("@/services/brand-brain.service", async (importOriginal) => {
   };
 });
 vi.mock("@/services/cmo-brand-media.service", () => ({
-  listCmoBrandPictures: async () => [{ fileId: "file-home", alt: "Home" }],
+  listCmoBrandPictures: async () => [
+    { fileId: "file-home", alt: "Home", kind: "page" },
+    { fileId: "file-section", alt: "Product detail", kind: "section" },
+  ],
   readCmoResearchJson: async () => null,
   readCmoResearchTextsByFileIds: async () => new Map(),
 }));
@@ -112,6 +115,9 @@ vi.mock("@/services/cmo-site-pages.service", async (original) => ({
 vi.mock("@/services/cmo-industry.service", async (original) => ({
   ...(await original<typeof import("@/services/cmo-industry.service")>()),
   readCmoIndustry: async () => null,
+}));
+vi.mock("@/services/cmo-trend-packet.service", () => ({
+  buildChannelTrendFormatMap: async () => new Map(),
 }));
 vi.mock("@/services/social-posts.service", () => ({
   getSocialPost: m.getSocialPost,
@@ -3081,6 +3087,62 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
     ]);
   });
 
+  it("passes a newly saved site tour to the cross-post caption editor in the same turn", async () => {
+    const claim = "The gallery shows how each piece was made.";
+    const parent = piece("tour", {
+      channel: "instagram",
+      format: "reel",
+      claim,
+    });
+    const copy = piece("copy", {
+      channel: "youtube",
+      format: "short",
+      videoOf: parent.id,
+      claim,
+    });
+    const calendar = [copy, parent];
+    m.readCmoProduction.mockResolvedValueOnce({
+      strategy: { ...strategy, calendar },
+      pending: calendar,
+      failedMedia: new Set(),
+    });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written(parent.id, {
+              shortFormat: "site_tour",
+              script:
+                "Open the gallery and choose a vase to see every stage from wet clay to fired glaze.",
+              visual: "Tour the gallery and open the vase detail page.",
+            }),
+          ],
+        },
+      })
+      .mockResolvedValueOnce({ output: { posts: [] } })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written(copy.id, {
+              draft: "How a clay vase goes from the wheel to the kiln",
+            }),
+          ],
+        },
+      })
+      .mockResolvedValueOnce({ output: { posts: [] } });
+
+    const result = await writeCmoMonthPieces(writerRuntime(runtime()), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v36" },
+    } as never);
+    expect(result.refused).toEqual([]);
+    const editor = m.generateText.mock.calls.find(
+      ([call]) =>
+        call.telemetry?.functionId === "cmo-post-humanizer" &&
+        call.prompt.includes("id: copy"),
+    );
+    expect(editor?.[0].prompt).toContain('"mode":"site_tour"');
+  });
+
   it("unlocks Phase 2 videoOf copies when a failedMedia short-video parent updates only visual", async () => {
     const v20 = {
       turn: {
@@ -3137,6 +3199,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
           pieces: [
             written("parent", {
               shortFormat: null,
+              visualFileIds: ["file-section", "file-home"],
               script: null,
               visual: "Warm close-up of the stoneware rim beside a kiln shelf.",
               draft: "Parent caption.",
@@ -3158,6 +3221,12 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
 
     const result = await writeCmoMonthPieces(tools as never, input, v20);
 
+    const saved = tools.executeTool.mock.calls.flatMap(([call]) =>
+      call.capability === "save_strategy" ? call.input.strategy.calendar : [],
+    );
+    expect(
+      saved.find((entry) => entry.id === parent.id)?.visualFileIds,
+    ).toEqual(["file-section"]);
     expect(m.generateText).toHaveBeenCalledTimes(2);
     const phase2Prompt = m.generateText.mock.calls[1]![0].prompt as string;
     expect(phase2Prompt).toContain(savedScript);

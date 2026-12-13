@@ -774,6 +774,14 @@ export async function getCmoOverview(
     };
   });
   const routines = searchCheck ? [...rhythms, searchCheck] : rhythms;
+  const displayedStrategy = cmoStrategyCadence(
+    strategy,
+    production.status.level,
+  );
+  const displayedRunning =
+    running === strategy
+      ? displayedStrategy
+      : cmoStrategyCadence(running, production.status.level);
   return {
     cuso,
     onboardingStep: cmoOnboardingStep({
@@ -810,16 +818,14 @@ export async function getCmoOverview(
     subscriptionActive: subscribed,
     viewerCanApprove,
     brandBrain,
-    strategy: cmoStrategyCadence(strategy, production.status.level),
+    strategy: displayedStrategy,
     strategyShort: newest?.approvedAt
       ? null
       : cmoStrategyShortfall(bot.versionId, newest?.plan),
     strategyCalendarIncomplete: newest?.approvedAt
       ? false
       : cmoStrategyCalendarIncomplete(bot.versionId, newest?.plan),
-    approvedStrategy: approved
-      ? cmoStrategyCadence(running, production.status.level)
-      : null,
+    approvedStrategy: approved ? displayedRunning : null,
     strategyVersions,
     hiredAt,
     botStatus: bot.status,

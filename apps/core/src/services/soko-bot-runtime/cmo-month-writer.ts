@@ -2017,6 +2017,7 @@ export async function writeCmoMonthPieces(
       if (!parent) return piece;
       return {
         ...piece,
+        ...(parent.shortFormat ? { shortFormat: parent.shortFormat } : {}),
         ...(parent.script ? { script: parent.script } : {}),
         ...(parent.visual ? { visual: parent.visual } : {}),
       };
@@ -2633,7 +2634,7 @@ export async function writeCmoMonthPieces(
         const ids = item.visualFileIds?.filter((id) => {
           const pic = picturesById.get(id);
           if (!pic) return false;
-          if (item.shortFormat) return pic.kind !== "page";
+          if (item.shortFormat ?? piece.shortFormat) return pic.kind !== "page";
           return !picksPictures || pic.kind === "photo";
         });
         return {

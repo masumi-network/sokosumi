@@ -24,7 +24,7 @@ export function cmoEditorialContext(
       const section = brain?.profile?.[key];
       if (section?.fix && !section.fix.fixed) continue;
       for (const item of section?.findings ?? []) {
-        const fact = item.point.trim();
+        const fact = item.point?.trim();
         if (
           item.evidence !== "fact" ||
           item.confidence === "low" ||

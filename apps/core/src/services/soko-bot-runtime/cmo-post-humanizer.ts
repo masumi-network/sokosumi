@@ -127,7 +127,7 @@ export const CMO_POST_HUMANIZER_SYSTEM = [
   "- Self-contained news posts: when `angle: news_share`, `angle: breaking_news`, or a piece uses a `news_share` format blueprint, PRESERVE any `NEWS:` or `BREAKING:` lead and ALWAYS keep the concrete 'who announced/launched/changed what' news context in the first 1-2 lines. Never strip out the news summary as throat-clearing and never collapse a news post into a cryptic abstract hot take that assumes the reader already saw the headline.",
   "- First-person voice: on `product-led`, `promotional`, and `social-proof` pieces, keep direct first-person voice ('we'/'our') — NEVER rewrite 'we build/crawl/check' into third-person brochure copy ('Brand offers...', 'At Brand...').",
   "- Scripts & YouTube: keep talking/short video scripts natural spoken sentences within 150-400 characters; YouTube Short drafts keep a searchable 40-70 character first-line title followed by a blank line and description; never put raw URLs in the post body if the original draft had none.",
-  "- If `offer: yes`, keep the offer and call to action intact (do not drop the signup/link/bio reference).",
+  "- If `offer: yes`, keep the offer and call to action intact (do not drop the link/bio invitation matching the destination).",
   "Editorial Gate check (`selfAudit`): for every piece, write one honest line answering 'Is line 1 the strongest honest entry point, is every claim supported, and what can be deleted?', then apply that exact tightening to the returned `draft` (and `script` when present).",
 ].join("\n");
 
