@@ -20,7 +20,11 @@ function canvasHarness() {
   const context = {
     font: "",
     getImageData: () => ({ data: new Uint8ClampedArray(1080 * 1350 * 4) }),
-    createLinearGradient: () => ({ addColorStop: vi.fn() }),
+    save: vi.fn(),
+    restore: vi.fn(),
+    translate: vi.fn(),
+    scale: vi.fn(),
+    createRadialGradient: () => ({ addColorStop: vi.fn() }),
     fillStyle: "",
     textBaseline: "",
     drawImage: vi.fn(),

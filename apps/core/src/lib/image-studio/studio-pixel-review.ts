@@ -14,7 +14,7 @@ export async function inspectStudioPixels(
   bytes: Buffer | Uint8Array,
   ratio: string,
   intent: StudioImageIntent,
-  readText = Boolean(intent.requiredLines?.length),
+  readText = Boolean(intent.requiredLines?.length || intent.noText),
 ) {
   const image = sharp(bytes, { limitInputPixels: 20_000_000 }).autoOrient();
   const {
@@ -39,6 +39,18 @@ export async function inspectStudioPixels(
     : undefined;
   const words = ocr?.words ?? [];
   const lines = ocr?.lines;
+  if (intent.noText) {
+    // Shadows and texture can produce sparse one-character OCR guesses.
+    // Keep every token in the audit; only clear lettering triggers a paid remake.
+    const lettering = words.filter(
+      (word) => word.confidence >= 75 && /[\p{L}\p{N}]/u.test(word.text),
+    );
+    findings.push({
+      id: "unwanted_text",
+      pass: ocr ? !lettering.length : null,
+      measured: lettering.length,
+    });
+  }
   findings.push(...headlineLayoutChecks(words, intent));
   return { findings, words, lines, width, height };
 }

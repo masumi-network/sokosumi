@@ -81,7 +81,12 @@ export default defineTool({
       .describe(
         "Omit when placement specifies the shape. Defaults to square when neither is supplied.",
       ),
-    resolution: z.enum(["0.5K", "1K", "2K"]).default("1K"),
+    resolution: z
+      .enum(["0.5K", "1K", "2K"])
+      .default("1K")
+      .describe(
+        "Pass the exact tier the person selected. Use the 1K default for an unspecified new brief. Choose 2K only for an explicitly requested high-resolution output or a placement minimum.",
+      ),
   }),
   label: { start: ({ prompt }) => `Generate: ${prompt.slice(0, 60)}` },
   async execute(input, ctx) {

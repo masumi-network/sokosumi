@@ -31,6 +31,9 @@ const brandSchema = z.object({
   colors: z.array(z.string()),
   fonts: z.array(z.string()),
   style: z.string().optional(),
+  memory: z.string().optional(),
+  designMd: z.string().optional(),
+  approvedLines: z.array(z.string()).optional(),
   logo: file.optional(),
   layout: file.optional(),
   products: z
@@ -39,7 +42,7 @@ const brandSchema = z.object({
 });
 const caseSchema = z.strictObject({
   id,
-  suites: z.array(z.enum(["baseline", "full", "brand-10"])).min(1),
+  suites: z.array(z.enum(["baseline", "full", "brand-10", "studio-10"])).min(1),
   surface: z.enum(["studio-chat", "cuso"]),
   tags: z.array(z.string()),
   brand: brandSchema.optional(),
@@ -52,6 +55,8 @@ const caseSchema = z.strictObject({
     resolution: z.enum(["0.5K", "1K", "2K"]),
     format: z.enum(["png", "jpeg", "webp"]),
     lines: z.array(z.string()),
+    cutout: z.boolean().optional(),
+    exports: z.array(z.enum(["4:5", "9:16"])).optional(),
     placementOnly: z.string().optional(),
     safeArea: z
       .object({
@@ -101,7 +106,7 @@ export function selectCases(
   caseId?: string,
 ) {
   if (
-    !["baseline", "all", "brand-10"].includes(suite) ||
+    !["baseline", "all", "brand-10", "studio-10"].includes(suite) ||
     !["all", "studio-chat", "cuso"].includes(surface)
   )
     throw Error("Invalid suite or surface");
@@ -111,7 +116,7 @@ export function selectCases(
   const selected = cases.filter(
     (c) =>
       c.suites.includes(
-        suite === "all" ? "full" : suite === "brand-10" ? suite : "baseline",
+        suite === "all" ? "full" : (suite as Case["suites"][number]),
       ) &&
       (surface === "all" || surface === c.surface) &&
       (!requested || requested.includes(c.id)),
@@ -157,11 +162,14 @@ export type Evidence = {
     width?: number;
     height?: number;
     format?: string;
+    placement?: string;
+    verdict?: unknown;
   }[];
   jobs: {
     id: string;
     model: string;
     endpoint: string;
+    debitId?: string;
     status: string;
     parentId: string | null;
     references: string[];
@@ -173,6 +181,7 @@ export type Evidence = {
   tools: string[];
   events: unknown[];
   provider: unknown[];
+  debitIds?: string[];
   router?: unknown;
   pick?: {
     chosenJobId: string | null;

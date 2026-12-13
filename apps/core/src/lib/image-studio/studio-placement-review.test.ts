@@ -57,6 +57,15 @@ describe("Studio placement and pixel review", () => {
       "one connected silhouette",
     );
   });
+  it("describes the scenery behind lettering without asking for a strip of sky", () => {
+    const prompt = scenePrompt(
+      "Reserve a high-contrast strip of open sky for “A band of sky”. No added panels, borders or vignettes.",
+      {},
+    );
+    expect(prompt).toContain("naturally open area of sky");
+    expect(prompt).toContain("“A band of sky”");
+    expect(prompt).not.toContain("panels");
+  });
   it("protects quoted copy when converting layout terminology", () => {
     const prompt = scenePrompt(
       "Dark horizontal strip, no border, horizontal band near the safe margin. Print “On the margin.”",

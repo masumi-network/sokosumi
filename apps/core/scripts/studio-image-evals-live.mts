@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { cp, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
@@ -7,10 +7,15 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { serve } from "@hono/node-server";
 import { workspaceRepository } from "@sokosumi/database/repositories";
 import { cmoCalendarEntrySchema } from "@sokosumi/soko-bot";
-import { convertCentsToCredits, convertCreditsToCents } from "@sokosumi/utils";
+import {
+  buildProjectDesignMdPathname,
+  convertCentsToCredits,
+  convertCreditsToCents,
+} from "@sokosumi/utils";
 import { NoObjectGeneratedError } from "ai";
 import { Client as StudioClient } from "eve/client";
 import { Hono } from "hono";
@@ -21,7 +26,9 @@ import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { put, readLocalBlob } from "@/lib/evals/local-blob";
 import { judgeAdImage } from "@/lib/image-studio/ad-eval-judge";
 import { mintAgentGrant } from "@/lib/image-studio/agent-grant";
+import { renderStudioPng } from "@/lib/image-studio/brand-overlay";
 import { findImageModelForEndpoint } from "@/lib/image-studio/catalog";
+import { chooseHeadlineBand } from "@/lib/image-studio/headline-mask";
 import {
   CMO_BRAND_LOGO_FILES,
   CMO_BRAND_LOGO_FOLDER,
@@ -87,6 +94,26 @@ async function seed(
     data: {
       workspaceId: workspace.id,
       name: brand.name,
+      ...(brand.memory && { contextMd: brand.memory }),
+      ...(brand.approvedLines && {
+        brandBrain: {
+          create: {
+            body: {
+              summary: brand.name,
+              audience: ["Customers"],
+              products: brand.products?.map((p) => p.name) ?? [],
+              competitors: [],
+              channels: [],
+              voice: {
+                tone: "Editorial",
+                do: [],
+                dont: [],
+                examples: brand.approvedLines,
+              },
+            },
+          },
+        },
+      }),
       studioBrandLook: { colors: brand.colors, fonts: brand.fonts },
       cmoPictureStyle:
         brand.style ??
@@ -144,9 +171,20 @@ async function seed(
     if (!file) throw Error("Could not activate fixture " + name);
     ids.set(name, file);
   }
+  const design =
+    brand.designMd &&
+    (await put(
+      buildProjectDesignMdPathname(
+        project.id,
+        hash(Buffer.from(brand.designMd)) + ".md",
+      ),
+      brand.designMd,
+      { contentType: "text/markdown" },
+    ));
   await prisma.project.update({
     where: { id: project.id },
     data: {
+      ...(design && { designMdUrl: design.url }),
       studioBrandAssets: [{ id: ids.get("mascot.png")!, name: "mascot.png" }],
     },
   });
@@ -243,6 +281,80 @@ async function freePort() {
   if (!addr || typeof addr === "string") throw Error("No local port");
   return addr.port;
 }
+export async function verifyFinishedExports(
+  r: Evidence,
+  dir: string,
+  brand: NonNullable<Case["brand"]>,
+) {
+  const placements = r.case.expected.exports;
+  if (!placements?.length) return;
+  const source = r.artifacts.find(
+    (a) => a.role === "source" && a.file.startsWith(r.finalJobId + "-"),
+  );
+  const headline = brand.approvedLines?.[0];
+  if (!source || !headline || !brand.logo)
+    throw Error(
+      "Export requires an approved headline, logo and delivered asset",
+    );
+  const original = await readFile(join(dir, source.file));
+  const logo = await readFile(join(fixtures, brand.logo));
+  const referenceImage = await judgeReferenceSheet([
+    ...r.references.map((x) => join(dir, x.file)),
+    logo,
+  ]);
+  for (const placement of placements) {
+    const crop = await renderStudioPng(original, { placement });
+    const band = await chooseHeadlineBand(crop);
+    const position = band === "top" ? "bottom-right" : "top-right";
+    const branded = await renderStudioPng(original, {
+      placement,
+      headlineBand: band,
+      logo: { bytes: logo, position },
+    });
+    const base = join(dir, "branded-" + placement.replace(":", "x") + ".png");
+    const file = "export-" + placement.replace(":", "x") + ".png";
+    await writeFile(base, branded);
+    await promisify(execFile)(
+      process.execPath,
+      [
+        join(repo, "apps/web/scripts/studio-export-eval.mjs"),
+        base,
+        join(dir, file),
+        headline,
+        position,
+        JSON.stringify(brand.colors),
+      ],
+      {
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          TMPDIR: process.env.TMPDIR,
+        },
+        timeout: 60000,
+      },
+    );
+    const result = await judgeAdImage({
+      image: await judgePreview(join(dir, file)),
+      referenceImage,
+      referencePanels: [...r.references.map((x) => x.role), "logo"],
+      finalPrompt:
+        "Finished " +
+        placement +
+        " ad. Preserve the reference product. Show the approved headline and logo, crisp, legible, with clearance between all elements.",
+      brandLook: brand,
+      approvedLines: [headline],
+      logoRequested: true,
+      conciseReasons: true,
+    });
+    r.artifacts.push({
+      role: "export",
+      file,
+      placement,
+      verdict: result.judge,
+    });
+  }
+}
+
 export async function judgeSavedImage(
   r: Evidence,
   dir: string,
@@ -266,9 +378,16 @@ export async function judgeSavedImage(
       ? r.references.map((x) => x.role)
       : undefined,
     finalPrompt: c.prompt,
-    brandLook: caseBrand,
+    brandLook: {
+      colors: caseBrand.colors,
+      fonts: caseBrand.fonts,
+      style: caseBrand.style,
+    },
     approvedLines: c.expected.lines,
     logoRequested: c.surface === "cuso",
+    useProductCutout:
+      r.artifacts.some((a) => a.role === "backdrop") &&
+      c.expected.cutout === true,
   });
   r.judge = {
     model: result.judgeModel,
@@ -548,6 +667,7 @@ export async function liveWorld(
               id: j.id,
               model: findImageModelForEndpoint(j.model)?.id ?? j.model,
               endpoint: j.model,
+              debitId: j.transactionId ?? undefined,
               status: j.status,
               parentId: j.parentAssetId,
               references: [
@@ -646,7 +766,9 @@ export async function liveWorld(
           }
           r.timings.generationAndSettlementMs = Date.now() - settlementStart;
           if (!delivered) throw Error("Timed out before delivery");
-          if (judge) {
+          if (c.expected.exports && judge) {
+            await verifyFinishedExports(r, dir, caseBrand);
+          } else if (judge) {
             try {
               await judgeSavedImage(r, dir, caseBrand);
             } catch (error) {
@@ -660,6 +782,18 @@ export async function liveWorld(
             }
           }
         } finally {
+          if (c.surface === "studio-chat") {
+            r.debitIds = (
+              await mainnet.networkDb.transaction.findMany({
+                where: {
+                  organizationId: drive.organizationId,
+                  createdAt: { gte: began },
+                  amount: { lt: 0 },
+                },
+                select: { id: true },
+              })
+            ).map((row) => row.id);
+          }
           for (const a of r.artifacts) {
             const bytes = await readFile(join(dir, a.file));
             a.sha256 = hash(bytes);

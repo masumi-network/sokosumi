@@ -15,6 +15,7 @@ export const studioPlacementSchema = z.enum(
 
 const fraction = z.number().min(0).max(1);
 export const studioImageIntentSchema = z.object({
+  noText: z.boolean().optional(),
   requiredLines: z.array(z.string().min(1).max(200)).max(8).optional(),
   lineLock: z.enum(["single", "multiple"]).optional(),
   subjectCount: z.number().int().min(1).max(20).optional(),
@@ -32,3 +33,9 @@ export const studioImageIntentSchema = z.object({
     .optional(),
 });
 export type StudioImageIntent = z.infer<typeof studioImageIntentSchema>;
+
+export function studioBriefExcludesText(brief: string) {
+  return /\b(?:no[- ](?:on[- ]image |visible )?(?:text|copy|words|lettering|headline|typography|letters)|wordless|text[- ]?(?:free|less)|without (?:any )?(?:text|copy|words|lettering)|(?:do not|don't|never) (?:add|include|render|print) (?:any )?(?:text|words|copy|lettering))\b/i.test(
+    brief,
+  );
+}

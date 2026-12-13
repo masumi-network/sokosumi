@@ -279,22 +279,16 @@ export async function renderStudioHeadline(
       if (!line) continue;
       const w = context.measureText(line).width;
       const y = top + (index + 0.5) * lineHeight;
-      const gradient = context.createLinearGradient(
-        0,
-        y - lineHeight * 0.6,
-        0,
-        y + lineHeight * 0.6,
-      );
-      gradient.addColorStop(0, `rgba(${scrim},0)`);
-      gradient.addColorStop(0.5, `rgba(${scrim},0.48)`);
+      context.save();
+      context.translate(rect.x + padding + w / 2, y);
+      context.scale((w + padding) / 2, lineHeight * 0.62);
+      const gradient = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+      gradient.addColorStop(0, `rgba(${scrim},0.48)`);
+      gradient.addColorStop(0.65, `rgba(${scrim},0.38)`);
       gradient.addColorStop(1, `rgba(${scrim},0)`);
       context.fillStyle = gradient;
-      context.fillRect(
-        rect.x + padding / 2,
-        y - lineHeight * 0.6,
-        w + padding,
-        lineHeight * 1.2,
-      );
+      context.fillRect(-1, -1, 2, 2);
+      context.restore();
       context.fillStyle = ink.hex;
       context.fillText(line, rect.x + padding, y);
     }

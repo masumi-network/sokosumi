@@ -271,7 +271,14 @@ async function storeStudioRaster(
   objectPath: string,
   lease: string,
   token: string,
+  exactPngRatio?: string,
 ) {
+  if (exactPngRatio && contentType === "image/png") {
+    const { exactStudioPngFrame } = await import(
+      "@/lib/image-studio/brand-overlay"
+    );
+    body = await exactStudioPngFrame(body, exactPngRatio);
+  }
   // Each lease owns its stage. TTL covers a killed worker or a failed delete.
   const stage = `${objectPath}.staging/${lease}`;
   const hash = crypto.createHash("sha256");
@@ -3179,12 +3186,17 @@ async function sendClaimedJob(
     preflightReason = "request_not_supported";
     // Brand is for fal only. The stored prompt stays the brief. A missing
     // Design or Memory is ignored so a brand read never blocks a generation.
+    const intent = studioImageIntentSchema.safeParse(
+      readSettingsRecord(job.settings).studioImageIntent,
+    );
+    const unlettered = intent.data?.noText === true;
     const backdropPrompt = readSettingsRecord(job.settings).backdropPrompt;
     const backdropInstruction = imageUrls.length
       ? "Edit the supplied advertising backdrop according to the brief. Preserve its camera and framing. Remove any existing product and its shadow."
-      : "Create an empty advertising backdrop according to the brief.";
-    const promptBrand =
-      job.exportHeadline || job.useProductCutout
+      : "Photograph only the empty setting. A single quiet tabletop surface fills the foreground, in focus at the lower center, with soft directional light and subtle material detail.";
+    const promptBrand = job.useProductCutout
+      ? { ...brand, brandBrain: null, approvedLines: undefined, memory: null }
+      : job.exportHeadline
         ? { ...brand, approvedLines: undefined }
         : brand;
     const brief =
@@ -3212,6 +3224,7 @@ async function sendClaimedJob(
                   : brief,
                 promptBrand,
                 job.model === RECRAFT_VECTOR_ENDPOINT,
+                unlettered,
               );
     let finalPrompt = prompt;
     if (isVideoKind(job.kind)) {
@@ -3233,7 +3246,7 @@ async function sendClaimedJob(
           ? "\n\nUse the supplied brand images as visual references for the subjects in the brief. Preserve their identifying shapes, colors, and details."
           : "";
       const productPhotoGuidance = photoCount
-        ? `\n\nUse the ${photoCount === 1 ? "last reference image" : `last ${photoCount} reference images`} for the advertised product's appearance. Keep its shape, colors, materials, packaging, and any legible label text unless the brief explicitly asks to change them.`
+        ? `\n\nUse the ${photoCount === 1 ? "last reference image" : `last ${photoCount} reference images`} for the advertised product's appearance. Keep its shape, colors, materials, packaging, and any legible label text unless the brief explicitly asks to change them. Preserve the count, orientation, spacing and relative positions of identifying details. Frame the whole silhouette and every identifying feature with breathing room unless the person requested a detail crop. Use the brand palette in the lighting and setting while keeping the product’s own colors.`
         : "";
       const editGeometryGuidance =
         photoCount &&
@@ -3297,10 +3310,7 @@ async function sendClaimedJob(
         productPhotoGuidance +
         editGeometryGuidance +
         headlineGuidance;
-      const intent = studioImageIntentSchema.safeParse(
-        readSettingsRecord(job.settings).studioImageIntent,
-      );
-      if (intent.success) {
+      if (intent.success && !job.useProductCutout) {
         finalPrompt = [
           scenePrompt(finalPrompt, intent.data),
           studioSceneDirection(intent.data, settings.aspectRatio === "9:16"),
@@ -3328,7 +3338,7 @@ async function sendClaimedJob(
         typeof input.prompt === "string" ? input.prompt : finalPrompt,
       brandContextHash: crypto
         .createHash("sha256")
-        .update(studioBrandPromptBlock(promptBrand, job.prompt))
+        .update(studioBrandPromptBlock(promptBrand, job.prompt, unlettered))
         .digest("hex"),
       brandLook: brand.look ? jsonInput(brand.look) : Prisma.DbNull,
       route: readImageStudioRoute(job.settings) ?? null,
@@ -5003,6 +5013,9 @@ async function storeLiveMedia(
                       studioObjectPath(job),
                       lease,
                       studioBlobToken,
+                      readSettingsRecord(job.settings).studioImageIntent
+                        ? readSettings(job.settings).aspectRatio
+                        : undefined,
                     ),
             )
           : await downloadMedia(sourceUrl, LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES);
@@ -5344,6 +5357,11 @@ async function storeLiveMedia(
   const dimensions =
     (talking && editedSeconds !== null
       ? VIDEO_SHAPE_FRAMES[talking.shape]
+      : null) ??
+    (downloaded.contentType === "image/png" &&
+    readSettingsRecord(job.settings).studioImageIntent &&
+    !("bytes" in downloaded)
+      ? downloaded.dimensions
       : null) ??
     (!job.useProductCutout && !vectorSource
       ? readProviderSize(mediaInfo)

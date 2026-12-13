@@ -369,7 +369,8 @@ export type StudioPixelFinding = {
     | "headline_lines"
     | "headline_height"
     | "headline_clearance"
-    | "scene_continuity";
+    | "scene_continuity"
+    | "unwanted_text";
   pass: boolean | null;
   measured?: number;
 };

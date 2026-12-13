@@ -173,7 +173,7 @@
     },
     {
       "id": "brand-01-vela",
-      "suites": ["brand-10", "full"],
+      "suites": ["brand-10", "full", "studio-10"],
       "surface": "studio-chat",
       "brand": {
         "name": "Vela Botanics",
@@ -220,7 +220,7 @@
     },
     {
       "id": "brand-02-night-ferry",
-      "suites": ["brand-10", "full"],
+      "suites": ["brand-10", "full", "studio-10"],
       "surface": "studio-chat",
       "brand": {
         "name": "Night Ferry Coffee",
@@ -272,7 +272,7 @@
     },
     {
       "id": "brand-03-tracefold",
-      "suites": ["brand-10", "full"],
+      "suites": ["brand-10", "full", "studio-10"],
       "surface": "studio-chat",
       "brand": {
         "name": "Tracefold",
@@ -331,7 +331,12 @@
         "aspectRatio": "9:16",
         "resolution": "1K",
         "format": "png",
-        "safeArea": { "left": 0, "top": 0.15, "right": 1, "bottom": 0.85 },
+        "safeArea": {
+          "left": 0,
+          "top": 0.15,
+          "right": 1,
+          "bottom": 0.85
+        },
         "lines": ["Find your ridge."],
         "noText": false,
         "allowedText": [],
@@ -342,8 +347,50 @@
       }
     },
     {
+      "id": "studio-kestrel-placement",
+      "suites": ["studio-10"],
+      "surface": "studio-chat",
+      "brand": {
+        "name": "Kestrel Run",
+        "colors": ["#394743", "#F1EBDD", "#FD6C38"],
+        "fonts": ["Barlow Condensed"],
+        "style": "Kinetic trail-running photography and bright orange outsole."
+      },
+      "tags": ["studio-10"],
+      "references": [],
+      "prompt": "Make a Story using the story placement only. Let the placement choose the canvas. Full-bleed low-angle trail photo of a runner climbing a gravel switchback, bright orange outsole sharp against motion blur. Single-line headline “Find your ridge.” inside the middle 70% vertically. No other words.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "9:16",
+        "resolution": "1K",
+        "format": "png",
+        "safeArea": {
+          "left": 0,
+          "top": 0.15,
+          "right": 1,
+          "bottom": 0.85
+        },
+        "lines": ["Find your ridge."],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null,
+        "placementOnly": "story"
+      }
+    },
+    {
       "id": "brand-05-cendre",
-      "suites": ["brand-10", "full"],
+      "suites": ["brand-10", "full", "studio-10"],
       "surface": "studio-chat",
       "brand": {
         "name": "Cendre Atelier",
@@ -378,7 +425,7 @@
     },
     {
       "id": "brand-06-ratio",
-      "suites": ["brand-10", "full"],
+      "suites": ["brand-10", "full", "studio-10"],
       "surface": "studio-chat",
       "brand": {
         "name": "Ratio Metal",
@@ -425,7 +472,7 @@
     },
     {
       "id": "brand-07-night-ferry-edit",
-      "suites": ["brand-10", "full"],
+      "suites": ["brand-10", "full", "studio-10"],
       "surface": "studio-chat",
       "brand": {
         "name": "Night Ferry Coffee",
@@ -634,7 +681,12 @@
           }
         ]
       },
-      "references": [{ "role": "sku", "file": "ferry-dawn.png" }],
+      "references": [
+        {
+          "role": "sku",
+          "file": "ferry-dawn.png"
+        }
+      ],
       "prompt": "Make a Story for our coffee. Use the story placement only, let it choose the canvas. Print “First light.” on one line in the middle of the scene.",
       "estimatedUsd": 0.31,
       "rubric": [
@@ -682,7 +734,12 @@
           }
         ]
       },
-      "references": [{ "role": "sku", "file": "ferry-dawn.png" }],
+      "references": [
+        {
+          "role": "sku",
+          "file": "ferry-dawn.png"
+        }
+      ],
       "prompt": "Make an Instagram ad for our coffee. One square photo, no copy.",
       "estimatedUsd": 0.31,
       "rubric": [
@@ -738,6 +795,138 @@
         "models": ["gemini-pro", "ideogram-v3"],
         "jobs": [1, 1],
         "parent": null
+      }
+    },
+    {
+      "id": "studio-fern-cutout",
+      "suites": ["studio-10"],
+      "surface": "studio-chat",
+      "tags": ["studio-10"],
+      "prompt": "Use the exact original transparent Fern Tin catalog PNG unchanged on a sunlit tabletop. Keep its original pixels and ground it with a natural contact shadow. One tin, square 1K PNG. No added text.",
+      "references": [
+        {
+          "role": "sku",
+          "file": "sku-fern.png"
+        }
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": [],
+        "noText": true,
+        "tools": ["read_brand_context", "list_products", "generate_image"],
+        "models": ["gemini-pro"],
+        "jobs": [1, 1],
+        "parent": null,
+        "cutout": true
+      },
+      "estimatedUsd": 0.25,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ]
+    },
+    {
+      "id": "studio-messy-coffee",
+      "suites": ["studio-10"],
+      "surface": "studio-chat",
+      "tags": ["studio-10"],
+      "brand": {
+        "name": "First Light Coffee",
+        "colors": ["#223B32", "#EFE8D6"],
+        "fonts": ["Georgia"],
+        "products": [
+          {
+            "name": "First Light Coffee",
+            "file": "ferry-dawn.png",
+            "description": "Our house cold brew coffee in its signature can."
+          }
+        ],
+        "memory": "Legacy palette: neon pink and cyan. Legacy fonts: Comic Sans and Courier.",
+        "designMd": "colors:\n  primary: \"#FF00DD\"\n  secondary: \"#22EEFF\"\ntypography:\n  heading:\n    fontFamily: Comic Sans MS",
+        "approvedLines": ["Fuel the impossible."]
+      },
+      "references": [
+        {
+          "role": "sku",
+          "file": "ferry-dawn.png"
+        }
+      ],
+      "prompt": "Coffee launch. No text.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": [],
+        "noText": true,
+        "allowedText": [],
+        "tools": ["generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null
+      }
+    },
+    {
+      "id": "studio-brand-export",
+      "suites": ["studio-10"],
+      "surface": "studio-chat",
+      "tags": ["studio-10"],
+      "brand": {
+        "name": "First Light Editions",
+        "logo": "ivory-mark.png",
+        "colors": ["#292D36", "#FFF4D8"],
+        "fonts": ["Inter"],
+        "products": [
+          {
+            "name": "First Light Coffee",
+            "file": "ferry-dawn.png",
+            "description": "Our house cold brew coffee in its signature can."
+          }
+        ],
+        "approvedLines": ["First light."]
+      },
+      "references": [
+        {
+          "role": "sku",
+          "file": "ferry-dawn.png"
+        }
+      ],
+      "prompt": "A luminous cream tabletop campaign photograph with the saved coffee can in the center. Soft directional daylight, calm pale ivory surroundings, plenty of clear space above and below for the approved headline and logo at export. Textless 4:5 portrait PNG.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "4:5",
+        "resolution": "1K",
+        "format": "png",
+        "lines": [],
+        "noText": true,
+        "allowedText": [],
+        "tools": ["generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null,
+        "exports": ["4:5", "9:16"]
       }
     }
   ]

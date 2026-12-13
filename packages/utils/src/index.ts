@@ -599,6 +599,7 @@ export {
 } from "./studio-headline-layout.js";
 export {
   type StudioImageIntent,
+  studioBriefExcludesText,
   studioImageIntentSchema,
   studioPlacementRatios,
   studioPlacementSchema,

@@ -40,7 +40,7 @@ function lane() {
     checkpoint: vi.fn(async (value: StudioQaState) => {
       state = value;
     }),
-    score: vi.fn(async (_url: string) => grade(4)),
+    score: vi.fn(async (_url: string) => grade(4.5)),
     submit: vi.fn(async (_critique: string) => "internal-request"),
     poll: vi.fn(
       async (_id: string): Promise<typeof second | "pending"> => second,
@@ -97,6 +97,19 @@ describe("Studio image QA settlement", () => {
       expect.stringContaining("whole headline"),
     );
     expect(await l.advance()).toEqual(second);
+  });
+  it("requests a repair for weak brand fidelity even at a strong overall score", async () => {
+    const l = lane();
+    const score = grade(4.5);
+    score.verdict.criteria.brand_fit = {
+      score: 3,
+      reason: "Match the saved palette in the setting.",
+    };
+    l.deps.score.mockResolvedValueOnce(score);
+    await l.advance();
+    expect(l.deps.submit).toHaveBeenCalledWith(
+      score.verdict.criteria.brand_fit.reason,
+    );
   });
   it("delivers the original when either judge is unavailable", async () => {
     const l = lane();

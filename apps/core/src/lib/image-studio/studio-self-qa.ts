@@ -1,4 +1,7 @@
-import type { StudioImageIntent } from "@sokosumi/utils";
+import {
+  type StudioImageIntent,
+  studioBriefExcludesText,
+} from "@sokosumi/utils";
 import type { StudioPixelFinding } from "./ad-eval-checks";
 import type { AdEvalJudgeVerdict } from "./ad-eval-judge";
 
@@ -12,6 +15,8 @@ const repairs: Record<StudioPixelFinding["id"], string> = {
   headline_height:
     "Use a larger display face with clear space around the lettering.",
   scene_continuity: continuousScene,
+  unwanted_text:
+    "Leave all surfaces unlettered. Convey the idea through composition, light and materials.",
 };
 
 export function resolveStudioIntent(
@@ -20,6 +25,7 @@ export function resolveStudioIntent(
   supplied: StudioImageIntent = {},
 ): StudioImageIntent {
   const intent = { ...supplied };
+  if (studioBriefExcludesText(brief)) intent.noText = true;
   if (
     intent.subjectCount === undefined &&
     /\b(?:one|a single) (?:broken|cracked|chipped|fractured)\s+\w+/iu.test(
@@ -59,6 +65,14 @@ export function scenePrompt(text: string, intent: StudioImageIntent) {
   let result = "";
   const translate = (part: string) =>
     part
+      .replace(
+        /\b(?:strip|band|panel) of (?:open |shaded |uncluttered )?(sky|trail|ground|wall|water|scenery|negative space)\b/gi,
+        "naturally open area of $1",
+      )
+      .replace(
+        /\bno (?:added )?panels?,? (?:borders?(?: or vignettes?)?|letterboxing)\b/gi,
+        "one continuous photographic scene",
+      )
       .replace(
         /\b(?:no|without|avoid|remove|eliminate) (?:any |a |the )?(?:visible |dark |blurred? )?(?:horizontal (?:strip|band)s?|borders?|(?:safe )?margins?)\b/gi,
         "continuous scenery",
@@ -149,11 +163,10 @@ export function remakeCritique({
   findings = [],
 }: StudioQaScore): string | null {
   const criteria = Object.entries(verdict.criteria);
-  const failures = criteria.filter(
-    ([key, value]) => key !== "brand_fit" && value.score <= 3,
-  );
+  const failures = criteria.filter(([, value]) => value.score <= 3);
   const defects = findings.filter((f) => f.pass === false);
-  if (verdict.overall >= 4 && !failures.length && !defects.length) return null;
+  if (verdict.overall >= 4.5 && !failures.length && !defects.length)
+    return null;
   const evidence = failures.length
     ? failures
     : criteria.filter(([, value]) => value.score < 5);
@@ -253,10 +266,19 @@ export async function selectStudioImage(
     (f) => score.findings?.find((check) => check.id === f.id)?.pass == null,
   );
   const remakeDefects = knownRemakeDefects.length + unresolved.length;
+  const passes = (candidate: StudioQaScore) =>
+    candidate.verdict.overall >= 4.5 &&
+    Object.values(candidate.verdict.criteria).every(
+      (criterion) => criterion.score > 3,
+    );
+  const preferScore =
+    firstScore &&
+    (passes(firstScore) !== passes(score)
+      ? passes(score)
+      : score.verdict.overall > firstScore.verdict.overall);
   return firstScore &&
     (remakeDefects < originalDefects.length ||
-      (remakeDefects === originalDefects.length &&
-        score.verdict.overall > firstScore.verdict.overall))
+      (remakeDefects === originalDefects.length && preferScore))
     ? finish("remake won", second)
     : finish("original retained");
 }

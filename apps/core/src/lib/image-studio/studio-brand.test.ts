@@ -119,6 +119,7 @@ describe("applyStudioBrandPrompt", () => {
   it.each([
     "No-text coffee ad",
     "Add no words",
+    "No typography, no packaging text or labels",
     'Headline: "Coffee now"',
     "Print exactly these two lines: Hot / Cold",
   ])("omits approved copy for %s", (brief) => {
@@ -128,6 +129,16 @@ describe("applyStudioBrandPrompt", () => {
         brandBrain: brand.approvedLines,
       }),
     ).not.toContain("Roast forever.");
+  });
+  it("retains the original no-text instruction when the rewritten prompt omits it", () => {
+    const prompt = applyStudioBrandPrompt(
+      "Photograph the central subject.",
+      brand,
+      false,
+      true,
+    );
+    expect(prompt).toContain("entirely unlettered");
+    expect(prompt).not.toContain(brand.approvedLines);
   });
   it("keeps supplied exact lines when the brief rules out other words", () => {
     const brief =

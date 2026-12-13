@@ -7,6 +7,7 @@ import {
   isNeutral,
   isOwnedProjectLogoUrl,
   normalizeHex,
+  studioBriefExcludesText,
 } from "@sokosumi/utils";
 import { DomUtils, parseDocument } from "htmlparser2";
 import pTimeout, { TimeoutError } from "p-timeout";
@@ -81,14 +82,19 @@ export function applyStudioBrandPrompt(
   prompt: string,
   brand: StudioBrand,
   briefFirst = false,
+  unlettered = false,
 ): string {
-  const block = studioBrandPromptBlock(brand, prompt);
+  const block = studioBrandPromptBlock(brand, prompt, unlettered);
   if (briefFirst && block) return `${prompt}\n\n${block}`;
   return block ? `${block}\n\nBrief:\n${prompt}` : prompt;
 }
 
 /** The exact brand prefix, without the brief, for snapshot hashing. */
-export function studioBrandPromptBlock(brand: StudioBrand, brief = ""): string {
+export function studioBrandPromptBlock(
+  brand: StudioBrand,
+  brief = "",
+  unlettered = false,
+): string {
   const design = designMdBrandLook(brand.designMd ?? "");
   const look = brand.look ?? design;
   const approved =
@@ -96,10 +102,7 @@ export function studioBrandPromptBlock(brand: StudioBrand, brief = ""): string {
       ?.split(/\r?\n/)
       .map((line) => line.trim())
       .filter(Boolean) ?? [];
-  const noText =
-    /\b(?:no[- ](?:on[- ]image |visible )?(?:text|copy|words|lettering|headline)|wordless|text[- ]?(?:free|less)|without (?:any )?(?:text|copy|words|lettering)|(?:do not|don't|never) (?:add|include|render|print) (?:any )?(?:text|words|copy|lettering))\b/i.test(
-      brief,
-    );
+  const noText = unlettered || studioBriefExcludesText(brief);
   const exactCopy =
     /\b(?:(?:print|render|write|reproduce|use) exactly\b|no (?:other|additional|marketing|promotional) (?:text|copy|words)|(?:exact|verbatim) (?:copy|lines?|wording|headline|text)|(?:copy|headline|line \d+|text|caption|cta|tagline)\s*[:=“"]|(?:write|say|read|print|include)\s+[“"])/i.test(
       brief,
@@ -121,7 +124,7 @@ export function studioBrandPromptBlock(brand: StudioBrand, brief = ""): string {
     );
   }
   add("Palette", [...new Set(look.colors)].join(", "), 100);
-  add("Fonts", [...new Set(look.fonts)].join(", "), 160);
+  if (!noText) add("Fonts", [...new Set(look.fonts)].join(", "), 160);
   const metadata =
     /[#`{}<>]|https?:|\b(?:palette|colou?rs?|fonts?|typeface|typography|css|component|implementation|tagline|headline|slogan)\b/i;
   function notes(value: string | null, memory: boolean) {

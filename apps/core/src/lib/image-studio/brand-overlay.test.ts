@@ -1,9 +1,33 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
-import { flattenSurfaceColor, renderStudioPng } from "./brand-overlay";
+import {
+  exactStudioPngFrame,
+  flattenSurfaceColor,
+  renderStudioPng,
+} from "./brand-overlay";
 
 describe("branding a Studio export", () => {
+  it("trims a provider grid to an exact delivery ratio across split PNG headers", async () => {
+    const input = await sharp({
+      create: { width: 1856, height: 2304, channels: 3, background: "red" },
+    })
+      .png()
+      .toBuffer();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(input.subarray(0, 8));
+        controller.enqueue(input.subarray(8));
+        controller.close();
+      },
+    });
+    const frame = await exactStudioPngFrame(body, "4:5");
+    const result = Buffer.from(await new Response(frame).arrayBuffer());
+    await expect(sharp(result).metadata()).resolves.toMatchObject({
+      width: 1840,
+      height: 2300,
+    });
+  });
   it.each([
     ["top-left", 8, 6],
     ["top-right", 144, 6],
