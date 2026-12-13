@@ -142,6 +142,7 @@ describe("version integrity", () => {
       "cmo-v34",
       "cmo-v35",
       "cmo-v36",
+      "cmo-v37",
     ]);
 
     const v33 = getSokoBotVersion("v33");
@@ -191,6 +192,7 @@ describe("version integrity", () => {
       "cmo-v34",
       "cmo-v35",
       "cmo-v36",
+      "cmo-v37",
     ]);
 
     const v36 = getSokoBotVersion("v36");
@@ -218,6 +220,30 @@ describe("version integrity", () => {
     ).toEqual([]);
   });
 
+  it("reserves singlePassSocialPosts for cmo-v37 and requires a CMO strong model", () => {
+    expect(
+      VERSIONS.filter((version) => version.singlePassSocialPosts === true).map(
+        (version) => version.id,
+      ),
+    ).toEqual(["cmo-v37"]);
+
+    const personal = getSokoBotVersion("v36");
+    expect(
+      versionIntegrityProblems(
+        { ...personal, singlePassSocialPosts: true },
+        everyTurn(personal),
+      ),
+    ).toContain("singlePassSocialPosts is only supported on CMO versions");
+
+    const cmo = getSokoBotVersion("cmo-v9");
+    expect(
+      versionIntegrityProblems(
+        { ...cmo, singlePassSocialPosts: true },
+        everyTurn(cmo),
+      ),
+    ).toContain("singlePassSocialPosts requires strongModel");
+  });
+
   it("keeps postWriterModel off on frozen versions before cmo-v32 and enforces CMO + provider/model format", () => {
     expect(
       VERSIONS.filter((version) => version.postWriterModel !== undefined).map(
@@ -229,6 +255,7 @@ describe("version integrity", () => {
       ["cmo-v34", "deepseek/deepseek-v4.1-flash"],
       ["cmo-v35", "deepseek/deepseek-v4.1-flash"],
       ["cmo-v36", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v37", "deepseek/deepseek-v4.1-flash"],
     ]);
 
     const v36 = getSokoBotVersion("v36");
@@ -270,6 +297,7 @@ describe("version integrity", () => {
         "cmo-v34",
         "cmo-v35",
         "cmo-v36",
+        "cmo-v37",
       ]);
     });
 
@@ -502,7 +530,8 @@ describe("version integrity", () => {
           version.id === "cmo-v33" ||
           version.id === "cmo-v34" ||
           version.id === "cmo-v35" ||
-          version.id === "cmo-v36"
+          version.id === "cmo-v36" ||
+          version.id === "cmo-v37"
         )
           continue;
         expect(version.skills, version.id).not.toContain(CMO_APPLY_CHANGES.id);

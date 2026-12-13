@@ -229,6 +229,7 @@ vi.mock("@vercel/blob", () => ({
 }));
 
 import { coreEvlogMiddleware } from "@/lib/evlog";
+import { VIDEO_REVIEW_FAILED } from "@/lib/image-studio/talking-video";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 import {
   coreLogEvents,
@@ -398,6 +399,28 @@ describe("cmoSlotAction", () => {
       job: video,
     });
   });
+
+  it.each(["talking", "short", "video"] as const)(
+    "stops after a rejected %s master, while a transient failure still retries",
+    (step) => {
+      const video = piece({
+        channel: "instagram",
+        format: step === "talking" ? "talking_video" : "reel",
+        shortFormat: step === "short" ? "voiceover" : undefined,
+        script: "Follow your order from pickup to delivery.",
+      });
+      const still = job({ step: "still" });
+      const failed = job({ step, status: "FAILED", assetId: null });
+      expect(cmoSlotAction(video, [still, failed])).toMatchObject({
+        kind: "start",
+        step,
+        attempt: 2,
+      });
+      expect(
+        cmoSlotAction(video, [still, { ...failed, rejected: true }]),
+      ).toEqual({ kind: "failed", reason: "video_review" });
+    },
+  );
 });
 
 describe("a cmo-v20 short video piece", () => {
@@ -453,12 +476,14 @@ describe("a cmo-v20 short video piece", () => {
     ).toMatchObject({ step: "video" });
   });
 
-  it("starts over when its kind, script, hook line or scene changes", () => {
+  it("starts over when its kind, script, hook line, spoken language or scene changes", () => {
     const before = cmoVisualKey(short());
+    expect(cmoVisualKey(short({ languageCode: "en" }))).toBe(before);
     for (const patch of [
       { shortFormat: "voiceover" as const },
       { script: `${short().script} Now.` },
       { hookLine: "Another line" },
+      { languageCode: "es" },
       { visual: "Another scene." },
     ])
       expect(cmoVisualKey(short(patch))).not.toBe(before);
@@ -499,6 +524,64 @@ describe("a cmo-v20 short video piece", () => {
         pictures,
       ),
     ).toEqual(["studio"]);
+  });
+
+  it("uses the spoken evidence in story order across piece IDs, without unrelated padding", () => {
+    const pictures = [
+      { fileId: "logo", alt: "Partner logos", kind: "photo" as const },
+      { fileId: "order", alt: "Paid orders", kind: "photo" as const },
+      { fileId: "blog", alt: "Blog thumbnail", kind: "photo" as const },
+      { fileId: "file", alt: "Metadata editor", kind: "section" as const },
+      { fileId: "desk", alt: "Desk lamp", kind: "photo" as const },
+    ];
+    const script =
+      "A file is missing. Open the metadata editor. Check paid orders.";
+    for (const id of ["one", "two"]) {
+      expect(cmoShortPictures(short({ id, script }), pictures)).toEqual([
+        "file",
+        "order",
+      ]);
+    }
+    expect(
+      cmoShortPictures(short({ script, visualFileIds: ["order"] }), pictures),
+    ).toEqual(["order"]);
+    expect(
+      cmoShortPictures(short({ script, visualFileIds: [] }), pictures),
+    ).toEqual([]);
+  });
+
+  it("keeps unrelated brand pictures out of a scripted short when no descriptions match", () => {
+    const pictures = [
+      { fileId: "logo", alt: "Partner logos", kind: "photo" as const },
+      { fileId: "blog", alt: "Blog thumbnail", kind: "section" as const },
+      { fileId: "unknown", alt: "", kind: "photo" as const },
+    ];
+    const story = short({
+      shortFormat: "voiceover",
+      script: "Which orders have been paid? Check the receipt.",
+      visual: "An empty mailbox.",
+    });
+    expect(cmoShortPictures(story, pictures)).toEqual([]);
+  });
+
+  it("matches accented scene words and unspaced script words", () => {
+    const photos = [
+      { fileId: "1", alt: "", kind: "photo" as const },
+      { fileId: "2", alt: "café molido", kind: "photo" as const },
+      { fileId: "3", alt: "焙煎", kind: "photo" as const },
+    ];
+    expect(
+      cmoShortPictures({ id: "one", visual: "Cafe molido" }, photos),
+    ).toEqual(["2"]);
+    expect(
+      cmoShortPictures(
+        { id: "two", script: "生豆を選ぶ。焙煎が始まる。" },
+        photos,
+      ),
+    ).toEqual(["3"]);
+    expect(
+      cmoShortPictures({ id: "three", script: "No match." }, photos),
+    ).toEqual([]);
   });
 
   it("excludes team headshots and prefers product UI sections for software brands", () => {
@@ -560,6 +643,38 @@ describe("a cmo-v20 short video piece", () => {
     expect(prompt).not.toContain("its screens");
     expect(prompt).not.toContain("five-second");
   });
+
+  it.each([
+    [
+      "voiceover",
+      "豆が弾ける。焙煎の日です。",
+      "豆が弾ける。",
+      "焙煎の日です。",
+    ],
+    [
+      "slideshow",
+      "The first crack\nFresh from the roaster",
+      "The first crack",
+      "Fresh from the roaster",
+    ],
+  ] as const)(
+    "grounds the %s opening photo in the first beat only",
+    (shortFormat, script, opening, next) => {
+      const prompt = cmoImagePrompt({
+        piece: short({
+          shortFormat,
+          script,
+          visual: "A close-up of roasting beans.",
+        }),
+        slot: 0,
+        businessName: "Roastery",
+        references: 0,
+      });
+      expect(prompt).toContain(opening);
+      expect(prompt).not.toContain(next);
+      expect(prompt).toContain("roasting beans");
+    },
+  );
 });
 
 describe("a talking video piece", () => {
@@ -596,6 +711,8 @@ describe("a talking video piece", () => {
 
   it("starts over when its script or presenter changes", () => {
     const before = cmoVisualKey(talking());
+    expect(cmoVisualKey(talking({ languageCode: "en" }))).toBe(before);
+    expect(cmoVisualKey(talking({ languageCode: "de" }))).toBe(before);
     expect(cmoVisualKey(talking({ presenter: "jonas" }))).not.toBe(before);
     expect(
       cmoVisualKey(talking({ script: `${talking().script} Now.` })),
@@ -1773,6 +1890,37 @@ describe("advanceCmoMedia", () => {
     );
   });
 
+  it("hands the short editor the finished opening and the matching brand picture in order", async () => {
+    const short = piece({
+      channel: "tiktok",
+      format: "video",
+      shortFormat: "voiceover",
+      script: "One package is missing. Open paid orders to find the receipt.",
+      visual: "Empty mailbox at a front door.",
+    });
+    jobFindMany.mockResolvedValue([
+      {
+        id: "still",
+        idempotencyKey: `cmo-media:version-1:post-1:0:still:${cmoVisualKey(short)}:1`,
+        status: "SUCCEEDED",
+        asset: { id: "opening" },
+      },
+    ]);
+    brandPictures.mockResolvedValue([
+      { fileId: "logo", alt: "Partner logos", kind: "photo" },
+      { fileId: "receipt", alt: "Paid orders", kind: "section" },
+    ]);
+    await advanceCmoMedia({ ...context, connected: new Set(["tiktok"]) }, [
+      short,
+    ]);
+    expect(createShortVideoJob).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        script: short.script,
+        pictures: { assetIds: ["opening"], fileIds: ["receipt"] },
+      }),
+    );
+  });
+
   describe("a styled picture whose headline changed after it went on", () => {
     const made = (headline: string) =>
       piece({
@@ -2760,8 +2908,33 @@ describe("advanceCmoMedia", () => {
           asset: null,
         },
       ]);
+      await advanceCmoMedia(context, [
+        { ...reel, languageCode: "de" },
+        { ...short, languageCode: "de" },
+      ]);
+      expect(createTalkingVideoJob).not.toHaveBeenCalled();
+    });
+
+    it("starts a fresh paid job only after an explicit remake of a rejected master", async () => {
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-1",
+          idempotencyKey: `cmo-media:version-1:video:0:talking:${key}:1`,
+          status: "FAILED",
+          error: VIDEO_REVIEW_FAILED,
+          prompt: script,
+          asset: null,
+        },
+      ]);
       await advanceCmoMedia(context, [reel, short]);
       expect(createTalkingVideoJob).not.toHaveBeenCalled();
+      const remake = { ...reel, mediaRegenVersion: 1 };
+      await advanceCmoMedia(context, [remake]);
+      expect(createTalkingVideoJob).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          idempotencyKey: `cmo-media:version-1:video:0:talking:${cmoVisualKey(remake)}:1`,
+        }),
+      );
     });
 
     it.each([
@@ -4373,6 +4546,29 @@ describe("a cmo-v11 picture", () => {
   });
 
   describe("listCmoMediaJobs", () => {
+    it("only marks the exact final video review error as rejected in both media reads", async () => {
+      const row = {
+        id: "job-1",
+        idempotencyKey: "cmo-media:ver-1:piece-1:0:short:vis-1:1",
+        status: "FAILED",
+        error: VIDEO_REVIEW_FAILED,
+        prompt: "",
+        createdAt: new Date(0),
+      };
+      jobFindMany.mockResolvedValueOnce([
+        row,
+        { ...row, error: `${VIDEO_REVIEW_FAILED} Timeout` },
+      ]);
+      const jobs = await listCmoMediaJobs("proj-1", "ver-1");
+      expect(jobs.map((entry) => entry.rejected)).toEqual([true, false]);
+      queryRaw.mockResolvedValueOnce([{ ...row, rejected: true }]);
+      const compact = await listCmoMediaJobs("proj-1", "ver-1", {
+        includePrompts: false,
+      });
+      expect(queryRaw.mock.calls[0]).toContain(VIDEO_REVIEW_FAILED);
+      expect(compact).toEqual(jobs.slice(0, 1));
+    });
+
     it("omits prompts and joins assets in one query when includePrompts is false", async () => {
       const createdAt = new Date("2026-12-06T10:00:00Z");
       queryRaw.mockResolvedValueOnce([

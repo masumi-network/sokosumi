@@ -242,6 +242,14 @@ export function versionIntegrityProblems(
       problems.push("strongPostWriter requires strongModel");
     }
   }
+  if (version.singlePassSocialPosts === true) {
+    if (version.profile !== "cmo") {
+      problems.push("singlePassSocialPosts is only supported on CMO versions");
+    }
+    if (!version.strongModel) {
+      problems.push("singlePassSocialPosts requires strongModel");
+    }
+  }
   if (version.postWriterModel !== undefined) {
     if (version.profile !== "cmo") {
       problems.push("postWriterModel is only supported on CMO versions");

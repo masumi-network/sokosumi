@@ -3,6 +3,7 @@ import {
   type CmoCalendarEntry,
   cmoGtmChannelTierGuidance,
   getSokoBotVersion,
+  type MarketingStrategyPlan,
   marketingStrategyPlanSchema,
   normalizeCmoChannelKey,
 } from "@sokosumi/soko-bot";
@@ -117,7 +118,7 @@ vi.mock("@/services/cmo-industry.service", async (original) => ({
   readCmoIndustry: async () => null,
 }));
 vi.mock("@/services/cmo-trend-packet.service", () => ({
-  buildChannelTrendFormatMap: async () => new Map(),
+  buildChannelTrendFormatMap: async () => new Map<string, string>(),
 }));
 vi.mock("@/services/social-posts.service", () => ({
   getSocialPost: m.getSocialPost,
@@ -130,6 +131,7 @@ import {
   cmoCompactChannelSkill,
   cmoHandedBackIds,
   cmoMonthWriterBudgetMs,
+  cmoPrimaryWriterChunks,
   cmoShortOf,
   cmoWriterChunks,
   cmoWriterModelConfig,
@@ -1063,6 +1065,12 @@ describe("writeCmoMonthPieces", () => {
       "page",
       {},
       { visualFileIds: ["file-home"] },
+      { imageTreatment: "card", visualFileIds: ["file-home"] },
+    ],
+    [
+      "page on an image with a stray short format",
+      {},
+      { visualFileIds: ["file-home"], shortFormat: "voiceover" },
       { imageTreatment: "card", visualFileIds: ["file-home"] },
     ],
     [
@@ -2359,6 +2367,21 @@ describe("a cmo-v20 short video", () => {
     ).toEqual({ shortFormat: "voiceover", script });
   });
 
+  it("keeps the spoken language and removes a title that would repeat the caption", () => {
+    const script = "Die Bohnen knacken. Wir rösten jeden Morgen frisch.";
+    expect(
+      cmoShortOf(
+        {
+          shortFormat: "voiceover",
+          script,
+          hookLine: "Die Bohnen knacken",
+          languageCode: "de",
+        },
+        true,
+      ),
+    ).toEqual({ shortFormat: "voiceover", script, languageCode: "de" });
+  });
+
   it("is not a short without a kind or a script Core can speak", () => {
     expect(
       cmoShortOf({ shortFormat: null, script, hookLine: null }, true),
@@ -2399,10 +2422,16 @@ describe("a cmo-v20 short video", () => {
 
     const v20Prompt = cmoWriterSystem({
       ...base,
+      brandPictures: [
+        { fileId: "paid", kind: "section", alt: "Paid orders" },
+        { fileId: "shop", kind: "page", alt: "Shop overview" },
+      ],
       shorts: { website: true },
       versionSkills: getSokoBotVersion("cmo-v20").skills,
     });
     expect(v20Prompt).toContain("and every kind is used");
+    expect(v20Prompt).toContain("paid: [section] Paid orders");
+    expect(v20Prompt).toContain("shop: [page] Shop overview");
     expect(v20Prompt).not.toContain("searchable 40 to 70 character title");
 
     const v23Prompt = cmoWriterSystem({
@@ -2415,6 +2444,22 @@ describe("a cmo-v20 short video", () => {
       "never force website tours onto restaurants, venues or physical shops",
     );
     expect(v23Prompt).not.toContain("and every kind is used");
+  });
+
+  it("requests picture IDs for short cuts and a presenter for spoken talking videos", () => {
+    const prompt = (format: string) =>
+      cmoChunkPrompt(
+        [piece("s1", { channel: "instagram", format })],
+        new Set(),
+        new Map(),
+        [],
+        [],
+      );
+    expect(prompt("reel")).toContain("visualFileIds");
+    expect(prompt("reel")).toContain("languageCode");
+    expect(prompt("talking_video")).toContain("presenter");
+    expect(prompt("talking_video")).not.toContain("visualFileIds");
+    expect(prompt("talking_video")).toContain("languageCode");
   });
 
   it("refuses a short video with an unusable script instead of dropping it, and repairs cleanly", async () => {
@@ -2500,6 +2545,9 @@ describe("a cmo-v20 short video", () => {
       shortFormat: "voiceover",
       script,
     });
+    expect(strategySaves[0]!.input.strategy.calendar[0]).not.toHaveProperty(
+      "visualFileIds",
+    );
   });
 
   it("writes parent video chunks before videoOf children so child captions see script and visual", async () => {
@@ -2541,6 +2589,7 @@ describe("a cmo-v20 short video", () => {
             written("v1", {
               draft: "We built Studio so creators skip custom mint scripts.",
               visual: "Close-up phone tour of the live mint dashboard.",
+              visualFileIds: [],
               shortFormat: "voiceover",
               script,
             }),
@@ -2560,6 +2609,13 @@ describe("a cmo-v20 short video", () => {
     const result = await writeCmoMonthPieces(tools as never, input, v20);
 
     expect(result).toMatchObject({ written: 2, refused: [], left: 0 });
+    const save = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .find((call) => call.capability === "save_strategy");
+    expect(save?.input.strategy.calendar[0]).toMatchObject({
+      id: "v1",
+      visualFileIds: [],
+    });
     expect(m.generateText).toHaveBeenCalledTimes(2);
     const parentPrompt = m.generateText.mock.calls[0]![0].prompt as string;
     const childPrompt = m.generateText.mock.calls[1]![0].prompt as string;
@@ -3625,6 +3681,168 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
     ).toBe(true);
     expect(run.refused.map((r) => r.id)).toContain("p6");
   });
+});
+
+describe("single-pass social copy", () => {
+  it("isolates original X and LinkedIn copy from other work in the same batch", () => {
+    const posts = [
+      piece("x1"),
+      piece("offer"),
+      piece("li", {
+        channel: "linkedin",
+        format: "image",
+        approach: "product-led",
+      }),
+      piece("news", { angle: "news_share" }),
+      piece("x2"),
+      piece("video", { format: "video" }),
+      piece("child", { videoOf: "video" }),
+      piece("other", { channel: "instagram" }),
+      piece("x3"),
+    ];
+    const offers = new Map([["offer", "Visit the site"]]);
+    const original = cmoPrimaryWriterChunks(
+      posts,
+      getSokoBotVersion("cmo-v36"),
+      offers,
+    );
+    expect(original.map(({ chunk }) => chunk)).toEqual(cmoWriterChunks(posts));
+    expect(original.every(({ singlePassModel }) => !singlePassModel)).toBe(
+      true,
+    );
+    const routes = cmoPrimaryWriterChunks(
+      posts,
+      getSokoBotVersion("cmo-v37"),
+      offers,
+    );
+    expect(
+      routes
+        .filter(({ singlePassModel }) => singlePassModel)
+        .map(({ chunk, singlePassModel }) => [
+          singlePassModel,
+          chunk.map((p) => p.id),
+        ]),
+    ).toEqual([
+      ["openai/gpt-6.2-sol", ["x1", "x2"]],
+      ["openai/gpt-6.2-sol", ["x3"]],
+      ["openai/gpt-6.2-sol", ["li"]],
+    ]);
+    expect(
+      routes
+        .flatMap(({ chunk }) => chunk)
+        .map((p) => p.id)
+        .sort(),
+    ).toEqual(posts.map((p) => p.id).sort());
+  });
+
+  it.each([
+    ["educational", "x", null, null],
+    ["product-led", "x", "file-home", null],
+    ["product-led", "x", "file-home", "Check the release date"],
+    ["product-led", "linkedin", "file-section", "Who approves the release?"],
+  ] as const)(
+    "writes %s copy for %s in one pass and grounds %s with headline %s",
+    async (approach, channel, capture, headline) => {
+      const post = piece("first", {
+        approach,
+        channel,
+        format: capture ? "image" : "post",
+        claim: "Who approves the release?",
+      });
+      const plan = {
+        ...strategy,
+        focus: {
+          segment: "Release managers",
+          problem: "Posts miss the launch while waiting for sign-off.",
+          objections: ["We need to verify the release date."],
+          where: ["X"],
+        } satisfies MarketingStrategyPlan["focus"],
+        calendar: [post],
+      };
+      const tools = runtime();
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          strategy: plan,
+          pending: [post],
+          failedMedia: new Set(),
+        })
+        .mockResolvedValue({
+          strategy: {
+            ...plan,
+            calendar: [{ ...post, draft: "Words of first" }],
+          },
+          pending: [],
+          failedMedia: new Set(),
+        });
+      m.generateText.mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written(
+              post.id,
+              capture
+                ? {
+                    visual: "A release date circled on a calendar",
+                    visualFileIds: [capture],
+                    headline,
+                  }
+                : {},
+            ),
+          ],
+        },
+        usage: { inputTokens: 1200, outputTokens: 400 },
+      });
+      await writeCmoMonthPieces(writerRuntime(tools), input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v37" },
+      } as never);
+      expect(tools.executeTool).toHaveBeenCalledWith(
+        expect.objectContaining({
+          capability: "update_social_post",
+          input: expect.objectContaining({
+            postId: post.id,
+            text: "Words of first",
+          }),
+        }),
+      );
+      if (capture) {
+        const save = tools.executeTool.mock.calls.find(
+          ([call]) => call.capability === "save_strategy",
+        )?.[0];
+        expect(save?.input).toMatchObject({
+          strategy: {
+            calendar: [
+              {
+                id: post.id,
+                imageTreatment: headline ? "card" : "template",
+                visualFileIds: headline ? [capture] : [],
+              },
+            ],
+          },
+        });
+      }
+      expect(m.generateText).toHaveBeenCalledTimes(1);
+      const call = m.generateText.mock.calls[0]?.[0];
+      expect(
+        call.prompt.includes(`first (${channel}/${approach}): format `),
+      ).toBe(approach === "educational");
+      expect(call.system).toContain("Release managers");
+      expect(call.system).toContain('"kind":"homepage"');
+      expect(call.system).toContain("Use the editorial evidence privately");
+      expect(call.system).toContain(
+        "Plan the visual before writing the caption",
+      );
+      expect(call.system).toContain("Leave hookCandidates null");
+      expect(call.system).toContain("Use any assigned shape");
+      expect(call.system).toContain("internal research IDs");
+      expect(call.system).toContain('"first comment" on X');
+      expect(call.providerOptions.openai.reasoningEffort).toBe("low");
+      expect(m.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "step.completed",
+          data: expect.objectContaining({ modelId: "openai/gpt-6.2-sol" }),
+        }),
+      );
+    },
+  );
 });
 
 describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {

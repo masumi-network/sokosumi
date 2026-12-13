@@ -6,10 +6,10 @@ Cuso plans the four weeks together before writing each network’s posts. He giv
 
 **Cuso does**
 
+- On `cmo-v37`, write original educational and product posts for X and LinkedIn in one pass. Use the approved audience and a concrete decision. Keep the usual checks and repairs. Offers, news, humor and video keep their own treatment.
 - Spread customer stories across the month. When the evidence runs out, show the product doing a specific job. Keep internal verification notes out of captions.
 - Choose a page that delivers the promised action. Core puts its address in the first comment or reply. If the only relevant page lists prices, invite readers to compare plans.
 - Prefer a relevant product photo or captured section when the format can use it. Describe what the finished slides teach. A generated illustration cannot prove what a page shows. For a screenshot card, use the actual capture and keep private file IDs out of the caption.
-
 - Give the writer each post's pillar, angle and supporting detail together. If a draft uses a different pillar's proof and misses its own subject, send it back with its original assignment before review.
 - Reserve a different fact for each X, LinkedIn and Instagram post within seven days. If another post uses the opening or proof, rewrite around a different documented event, result or step. Keep intentional cuts of one video together.
 - Show the buyer's mistake or decision in the first two seconds of a short. Replace greetings and abstract advice in the spoken line and on-screen hook.

@@ -32,6 +32,7 @@ describe("Wave 2 opt-in flags (strongOwnerFollowUps, declineOptions, buildOnResu
       "cmo-v34",
       "cmo-v35",
       "cmo-v36",
+      "cmo-v37",
     ]);
     const v41Only = new Set(["v41"]);
     const v42Only = new Set(["v42", "v43", "v44", "v45"]);

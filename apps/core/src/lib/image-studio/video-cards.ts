@@ -6,7 +6,8 @@ import { emitCoreWarning } from "@/lib/evlog";
 import { CAPTION_FONT_FAMILY, captionFontsDir } from "@/lib/ffmpeg";
 import { withBrowser } from "@/lib/site-capture";
 
-import { VIDEO_LAYOUTS } from "./video-layout";
+import { relativeLuminance } from "./palette";
+import { MIN_VIDEO_TYPE_SIZE, VIDEO_LAYOUTS } from "./video-layout";
 
 /**
  * Designed stills a video lays over its shots: a title, a numbered point, a
@@ -44,28 +45,20 @@ const RENDER_TIMEOUT_MS = 30_000;
 const FONT_HOSTS = new Set(["fonts.googleapis.com", "fonts.gstatic.com"]);
 
 function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        character
-      ]!,
-  );
-}
-
-function clip(value: string): string {
-  const text = value.replace(/\s+/g, " ").trim();
-  return text.length <= MAX_TEXT ? text : `${text.slice(0, MAX_TEXT - 1)}…`;
-}
-
-/** Rec. 601 luma of `#RRGGBB`, 0 to 255. */
-function luma(hex: string): number {
-  const value = Number.parseInt(hex.slice(1), 16);
-  return (
-    0.299 * ((value >> 16) & 255) +
-    0.587 * ((value >> 8) & 255) +
-    0.114 * (value & 255)
-  );
+  return value
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(
+      /[&<>"']/g,
+      (character) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[character]!,
+    );
 }
 
 /** The card's fill, and the ink that reads on it. */
@@ -74,7 +67,12 @@ export function cardColours(brand: VideoCardBrand): {
   ink: string;
 } {
   const fill = brand.colors.find((colour) => HEX.test(colour)) ?? NO_ACCENT;
-  return { fill, ink: luma(fill) > 150 ? INK : WHITE };
+  // The old threshold used Rec. 601 luma of `#RRGGBB`, 0 to 255.
+  // White on bright green passed it at only 1.37:1 contrast.
+  const luminance = relativeLuminance(fill) + 0.05;
+  if (luminance / (relativeLuminance(INK) + 0.05) >= 4.5)
+    return { fill, ink: INK };
+  return { fill, ink: 1.05 / luminance >= 4.5 ? WHITE : "#000000" };
 }
 
 function cardFont(brand: VideoCardBrand): string | null {
@@ -83,7 +81,7 @@ function cardFont(brand: VideoCardBrand): string | null {
 }
 
 function body(card: VideoCard): string {
-  const text = `<p class="text">${escapeHtml(clip(card.text))}</p>`;
+  const text = `<p class="text">${escapeHtml(card.text)}</p>`;
   switch (card.kind) {
     case "title":
       return text;
@@ -93,15 +91,13 @@ function body(card: VideoCard): string {
         ? `<p class="number">${Math.min(999, Math.max(0, Math.round(card.number)))}</p>${text}`
         : text;
     case "label":
-      return `<p class="label">${escapeHtml(clip(card.label))}</p>${text}`;
+      return `<p class="label">${escapeHtml(card.label)}</p>${text}`;
     case "offer":
-      return `<p class="big">${escapeHtml(clip(card.text))}</p>${
-        card.detail
-          ? `<p class="text">${escapeHtml(clip(card.detail))}</p>`
-          : ""
+      return `<p class="big">${escapeHtml(card.text)}</p>${
+        card.detail ? `<p class="text">${escapeHtml(card.detail)}</p>` : ""
       }`;
     case "date":
-      return `<p class="big">${escapeHtml(clip(card.date))}</p>${text}`;
+      return `<p class="big">${escapeHtml(card.date)}</p>${text}`;
   }
 }
 
@@ -127,16 +123,18 @@ export function videoCardHtml(
     : "";
   // Every size is scaled by --s, which `fitCard` lowers until the card fits.
   const px = (size: number) => `calc(var(--s) * ${Math.round(size)}px)`;
+  const typeSize = (size: number) =>
+    `max(${MIN_VIDEO_TYPE_SIZE}px,${px(size)})`;
   return `<!doctype html><html><head><meta charset="utf-8">${fontLink}<style>
 ${fallbackFont}
 html,body{margin:0;width:${frame.width}px;height:${frame.height}px;background:transparent;overflow:hidden}
 .safe{position:absolute;left:${safe.left + EDGE}px;top:${safe.top + EDGE}px;width:${safe.right - safe.left - 2 * EDGE}px;height:${safe.bottom - safe.top - 2 * EDGE}px;display:flex;align-items:center;justify-content:center}
 .card{--s:1;box-sizing:border-box;max-width:100%;padding:${px(text.card * 0.9)} ${px(text.card)};border-radius:${px(text.card * 0.5)};background:${fill};color:${ink};font-family:${family};text-align:center}
-p{margin:0;overflow-wrap:anywhere}
-.text{font-size:${px(text.card)};font-weight:800;line-height:1.15}
-.big{font-size:${px(text.card * 1.6)};font-weight:800;line-height:1.05;margin-bottom:${px(text.card * 0.3)}}
-.number{font-size:${px(text.number)};font-weight:800;line-height:1}
-.label{display:inline-block;font-size:${px(text.label * 0.6)};font-weight:800;letter-spacing:0.08em;text-transform:uppercase;padding:0.2em 0.6em;margin-bottom:${px(text.card * 0.4)};border:0.12em solid currentColor;border-radius:0.4em}
+p{margin:0;overflow-wrap:anywhere;text-wrap:balance}
+.text{font-size:${typeSize(text.card)};font-weight:800;line-height:1.15}
+.big{font-size:${typeSize(text.card * 1.6)};font-weight:800;line-height:1.12;margin-bottom:${px(text.card * 0.3)}}
+.number{font-size:${typeSize(text.number)};font-weight:800;line-height:1}
+.label{display:inline-block;box-sizing:border-box;max-width:100%;font-size:${typeSize(text.label * 0.6)};font-weight:800;letter-spacing:0.08em;text-transform:uppercase;padding:0.2em 0.6em;margin-bottom:${px(text.card * 0.4)};border:0.12em solid currentColor;border-radius:0.4em}
 </style></head><body><div class="safe"><div class="card">${body(card)}</div></div></body></html>`;
 }
 
@@ -202,6 +200,14 @@ export async function renderVideoCards(
   timeoutMs = RENDER_TIMEOUT_MS,
 ): Promise<Uint8Array[] | null> {
   if (cards.length === 0) return [];
+  if (
+    cards.some((card) =>
+      Object.values(card).some(
+        (value) => typeof value === "string" && value.length > MAX_TEXT,
+      ),
+    )
+  )
+    return null;
   const { frame } = VIDEO_LAYOUTS[shape];
   let timedOut = false;
   let closeBrowser: (() => Promise<void>) | undefined;

@@ -18,6 +18,7 @@ vi.mock("@/lib/soko-bot/model-policy", () => ({
 }));
 
 import {
+  writeTalkingVideoBrollPrompt,
   writeTalkingVideoHookLine,
   writeTalkingVideoScripts,
 } from "./talking-video-scripts.service";
@@ -110,6 +111,24 @@ describe("writeTalkingVideoScripts", () => {
     });
 
     expect(scripts).toEqual([GOOD]);
+  });
+});
+
+describe("writing the opening shot", () => {
+  it("sends the words under the cut and allows the writer to decline an unfilmable moment", async () => {
+    const brief = {
+      script: GOOD.script,
+      spokenDuringShot: "stale before you open it.",
+      visibleSeconds: 1.25,
+    };
+    generateTextMock.mockResolvedValueOnce({ output: { prompt: null } });
+    expect(await writeTalkingVideoBrollPrompt(brief)).toBeNull();
+    expect(JSON.parse(generateTextMock.mock.calls[0]![0].prompt)).toEqual(
+      brief,
+    );
+    const prompt = "Close-up of dry beans crumbling as a bag opens.";
+    generateTextMock.mockResolvedValueOnce({ output: { prompt } });
+    expect(await writeTalkingVideoBrollPrompt(brief)).toBe(prompt);
   });
 });
 
