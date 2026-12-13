@@ -110,8 +110,8 @@ function frameDefects(
       let min = 255;
       let max = 0;
       let change = 0;
-      let darkest = 255;
-      let brightest = 0;
+      let horizontalDetail = false;
+      let verticalDetail = false;
       for (let i = 0; i < GRAY_PIXELS; i++) {
         const pixel = gray[n * GRAY_PIXELS + i]!;
         min = Math.min(min, pixel);
@@ -123,8 +123,12 @@ function frameDefects(
           i % 64 >= subjectLeft &&
           i % 64 < subjectRight
         ) {
-          darkest = Math.min(darkest, pixel);
-          brightest = Math.max(brightest, pixel);
+          // A crop showing just a margin and a flat panel still has contrast in one direction.
+          const offset = n * GRAY_PIXELS + i;
+          if (i % 64 > subjectLeft && Math.abs(pixel - gray[offset - 1]!) >= 6)
+            horizontalDetail = true;
+          if (i >= subjectTop + 64 && Math.abs(pixel - gray[offset - 64]!) >= 6)
+            verticalDetail = true;
         }
         if (beat.motion && (i < above || i >= below))
           change += Math.max(
@@ -132,7 +136,10 @@ function frameDefects(
             Math.abs(pixel - gray[anchor * GRAY_PIXELS + i]!) - 2,
           );
       }
-      uniform = beat.checkPicture && brightest - darkest < 6 ? uniform + 1 : 0;
+      uniform =
+        beat.checkPicture && !(horizontalDetail && verticalDetail)
+          ? uniform + 1
+          : 0;
       if (uniform >= fps * 0.75) {
         defects.push({ beat: index + 1, reason: "empty picture behind text" });
         break;

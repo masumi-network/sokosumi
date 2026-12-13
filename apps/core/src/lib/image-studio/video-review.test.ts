@@ -152,6 +152,34 @@ describe.runIf(process.env.FFMPEG_PATH)("rendered master review", () => {
     );
   });
 
+  it("rejects an empty inset with a contrasting margin and accepts visible subject detail", async () => {
+    await render(
+      "color=blue:s=180x320:r=30:d=2,drawbox=x=0:y=0:w=60:h=320:color=white:t=fill,drawbox=x=80:y=100:w=44:h=40:color=white:t=fill:enable='gte(n,30)'",
+      2,
+      async (file) => {
+        const result = await inspectVideoMaster(file, 2, 30, "9:16", [
+          {
+            start: 0,
+            end: 1,
+            motion: false,
+            checkPicture: true,
+            samples: [0.5],
+          },
+          {
+            start: 1,
+            end: 2,
+            motion: false,
+            checkPicture: true,
+            samples: [1.5],
+          },
+        ]);
+        expect(result.defects).toEqual([
+          { beat: 1, reason: "empty picture behind text" },
+        ]);
+      },
+    );
+  });
+
   it("paginates long edits without dropping the last frame or rejecting moving shots", async () => {
     await render("testsrc2=s=320x180:r=30:d=2", 2, async (file) => {
       const result = await inspectVideoMaster(file, 2, 30, "16:9", [
