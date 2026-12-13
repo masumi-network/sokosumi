@@ -71,6 +71,7 @@ import {
   brandLookFromDesignMd,
   designMdIsDarkSurface,
 } from "@/services/cmo-brand-visual.service";
+import { feedLogo } from "@/services/cmo-coded-graphics";
 import type { Cuso } from "@/services/cmo-cuso.service";
 import {
   composeFeedPhoto,
@@ -91,7 +92,7 @@ import {
   hasConsentedCmoPresenter,
   talkingVideoPresenter,
 } from "@/services/cmo-presenter.service";
-import { editorialScene } from "@/services/cmo-visual-mix";
+import { editorialScene, namedFeedCapture } from "@/services/cmo-visual-mix";
 import {
   type CusoDrive,
   cusoDrive,
@@ -884,7 +885,11 @@ export function cmoVisualKey(
           treatment,
           piece.headline,
           piece.slideHeadlines,
-          treatment === "card" && !piece.slides?.length ? piece.draft : null,
+          treatment === "card" &&
+          !piece.slides?.length &&
+          !piece.visualFileIds?.length
+            ? piece.draft
+            : null,
         ])
       : "";
   return createHash("sha256")
@@ -895,18 +900,28 @@ export function cmoVisualKey(
     .slice(0, 10);
 }
 
-function feedTreatment(piece: CmoMediaPiece) {
+function feedPost(piece: CmoMediaPiece): string | undefined {
+  return piece.socialPostId ? piece.draft?.trim() || piece.title : undefined;
+}
+
+export function feedTreatment(piece: Omit<CmoMediaPiece, "media" | "status">) {
   if (
     (piece.imageTreatment !== "card" && piece.imageTreatment !== "photo") ||
     !piece.socialPostId ||
     !cmoPieceTakesStyle(piece) ||
     (piece.mediaRegenVersion ?? 0) > 0 ||
-    piece.visualFileIds?.length ||
     isCmoMemePiece(piece) ||
     piece.mediaRegenNote?.trim()
   )
     return null;
   const slides = cmoPieceSlides(piece);
+  if (
+    piece.visualFileIds?.length &&
+    (piece.imageTreatment !== "card" ||
+      slides ||
+      piece.visualFileIds.length !== 1)
+  )
+    return null;
   if (slides)
     return piece.imageTreatment === "card" &&
       piece.slideHeadlines?.length === slides &&
@@ -2332,14 +2347,28 @@ export async function advanceCmoMedia(
           pick,
         });
         currentAction = action;
-        if (feedTreatment(piece) === "card") {
+        const treatment = feedTreatment(piece);
+        // A second generation repeated the same weak scene in both lab retries.
+        const rejectedPhoto =
+          treatment === "photo" &&
+          action.kind === "start" &&
+          rejectionReasons.some(Boolean);
+        if (treatment === "card" || rejectedPhoto) {
           if (action.kind !== "start") break;
           stage = "card";
+          let product: Uint8Array | undefined;
+          if (piece.visualFileIds?.length) {
+            brandPictures ??= await listCmoBrandPictures(projectId);
+            const fileId = namedFeedCapture(piece.visualFileIds, brandPictures);
+            if (!fileId) throw new Error("Missing feed card capture");
+            product = await downloadScreen(drive, fileId);
+          }
           const file = await saveFeedCard(drive, cardName(piece, slot), {
             brand: feedBrand(context, await brandFor()),
             aspectRatio: aspectRatio(piece),
             headline: cmoStyleHeadline(piece, slot)!,
-            draft: piece.draft,
+            product,
+            draft: rejectedPhoto ? undefined : piece.draft,
             slide:
               slotsOf(piece) > 1
                 ? { index: slot, total: slotsOf(piece) }
@@ -2770,6 +2799,7 @@ async function pickPicture(
         {
           styleReferenceId: piece.styleReferenceId,
           headline: cmoStyleHeadline(piece, slot) ?? undefined,
+          feedPost: feedPost(piece),
           visual: visualWithRegenNote(
             piece.slides?.[slot]?.trim() || piece.visual,
             piece.mediaRegenNote,
@@ -3336,11 +3366,26 @@ async function attachFile(
     | null = memeFinished;
   if (style && feedTreatment(piece) === "photo") {
     onStage?.("photo");
+    const brand = feedBrand(context, style);
     finished = await composeFeedPhoto(job.assetId, {
-      brand: feedBrand(context, style),
+      brand,
       aspectRatio: aspectRatio(piece),
       headline: piece.headline!,
     });
+    onStage?.("brand_check");
+    const judged =
+      (await jobVerdict(job.id)) ??
+      (await checkPicture(context, job.id, {
+        picture: finished.bytes,
+        reference: null,
+        feedPost: feedPost(piece),
+        headline: piece.headline!,
+        lines: [brand.name],
+        scene: piece.visual,
+        colours: style.colours,
+        logo: feedLogo(brand, true),
+      }));
+    if ("rejected" in judged) return false;
   } else if (!finished && style) {
     onStage?.("brand_check");
     finished = await checkAndBrand(
@@ -3348,6 +3393,7 @@ async function attachFile(
       {
         styleReferenceId: piece.styleReferenceId,
         headline: cmoStyleHeadline(piece, job.slot) ?? undefined,
+        feedPost: feedPost(piece),
         visual: visualWithRegenNote(
           piece.slides?.[job.slot]?.trim() || piece.visual,
           piece.mediaRegenNote,
@@ -3409,13 +3455,11 @@ function feedBrand(context: MediaContext, style: StyleBrand) {
   return {
     name: context.cuso.businessName,
     fonts: style.fonts,
-    dark,
     ink,
     paper: inks.paper ?? (dark ? "#161616" : "#ffffff"),
     accent: inks.accent ?? ink,
-    logo: dark
-      ? (style.darkLogo ?? style.logo)
-      : (style.logo ?? style.darkLogo),
+    logo: style.logo,
+    darkLogo: style.darkLogo,
   };
 }
 
@@ -3432,7 +3476,7 @@ function cardName(piece: CmoMediaPiece, slot: number) {
 }
 
 // Older PNG cards may already have been converted to an Instagram JPEG.
-function storedCardName(pathname: string): string | null {
+export function storedCardName(pathname: string): string | null {
   const match =
     /(?:^|\/)(cmo-card-[a-f0-9]{20}-\d+-[a-f0-9]{10})(?:-instagram-[a-f0-9]{16})?\.(?:jpg|png)$/.exec(
       pathname,
@@ -3610,6 +3654,7 @@ function jobStyleLines(
 async function checkAndBrand(
   context: { cuso: Pick<Cuso, "sokoBotId"> },
   piece: Pick<CmoMediaPiece, "styleReferenceId" | "headline" | "visual"> & {
+    feedPost?: string;
     /** Words it may letter besides the headline. */
     lines?: readonly string[];
     /** It borrowed only the reference's layout (cmo-v11). */
@@ -3630,7 +3675,14 @@ async function checkAndBrand(
   const reference = piece.styleReferenceId
     ? await readReferenceImage(piece.styleReferenceId)
     : null;
-  if (!asset || !reference) return { rejected: true, reason: null };
+  if (!asset || !reference) {
+    if (piece.feedPost !== undefined)
+      throw new Error("Missing feed artwork or its style reference");
+    return { rejected: true, reason: null };
+  }
+  const feed = piece.feedPost !== undefined;
+  if (feed && !screen && jobWantsPlacedScreen(job.prompt))
+    throw new Error("Missing screen for feed artwork");
   // One verdict per job: a pass that already judged it is followed.
   let judged = await jobVerdict(job.id);
   if (judged && "rejected" in judged) return judged;
@@ -3645,10 +3697,11 @@ async function checkAndBrand(
     : made;
   if (judged === null) {
     const { logoSent, brandPictures: jobPictures } =
-      await jobSubmittedReferences(job, style);
-    const check = await checkStyledPicture({
+      await jobSubmittedReferences(job, style, feed);
+    judged = await checkPicture(context, job.id, {
       picture,
       reference: reference.bytes,
+      feedPost: piece.feedPost,
       headline: piece.headline ?? null,
       lines: piece.lines ?? [],
       layoutOnly: piece.layoutOnly ?? false,
@@ -3659,34 +3712,8 @@ async function checkAndBrand(
       colours: style.colours,
       brandPictures: [...(screen ? [screen] : []), ...jobPictures],
     });
-    await recordSokoBotCheckUsage({
-      sokoBotId: context.cuso.sokoBotId,
-      key: `cmo-style-check:${job.id}`,
-      costUsd: check.costUsd,
-    });
-    // Two passes once checked one job at the same time: the first passed and
-    // put the picture on its post, the second refused and marked the job.
-    // The first verdict stored wins, and a later one follows it.
-    const problemText = check.verdict.problems.join("; ").slice(0, 400);
-    const verdict = check.passes
-      ? cmoStylePassVerdict(
-          check.verdict.logo === "correct" && logoSent
-            ? "drawn"
-            : (check.verdict.plainCorner ?? "bottom-right"),
-        )
-      : `${CMO_STYLE_REJECTED}${problemText || "did not pass"}`;
-    await prisma.projectImageJob.updateMany({
-      where: { id: job.id, error: null },
-      data: { error: verdict },
-    });
-    judged =
-      (await jobVerdict(job.id)) ??
-      (check.passes
-        ? { passed: true, error: verdict }
-        : { rejected: true, reason: problemText || null });
   }
   if ("rejected" in judged) return judged;
-  if (!judged.passed) return { rejected: true, reason: null };
   const placement = cmoPassedLogo(judged.error);
   const logo =
     placement === "drawn"
@@ -3810,14 +3837,45 @@ export async function finishCmoChatMeme(input: {
 export const PLACED_SCREEN_NOTE =
   "(Core placed the brand's real page itself, in a plain browser window or phone in the middle: it stands in for any screen, phone or laptop this scene names.)";
 
-/** The style verdict stored on a job, if a check already judged it. */
-async function jobVerdict(
-  jobId: string,
-): Promise<
+type PictureVerdict =
   | { rejected: true; reason: string | null }
-  | { passed: boolean; error: string }
-  | null
-> {
+  | { passed: true; error: string };
+
+async function checkPicture(
+  context: { cuso: Pick<Cuso, "sokoBotId"> },
+  jobId: string,
+  input: Parameters<typeof checkStyledPicture>[0],
+): Promise<PictureVerdict> {
+  const check = await checkStyledPicture(input);
+  await chargeCheck(context, `cmo-style-check:${jobId}`, check.costUsd);
+  // Two passes once checked one job at the same time: the first passed and
+  // put the picture on its post, the second refused and marked the job.
+  // The first verdict stored wins, and a later one follows it.
+  const problemText = check.verdict.problems.join("; ").slice(0, 400);
+  const verdict = !check.passes
+    ? `${CMO_STYLE_REJECTED}${problemText || "did not pass"}`
+    : input.reference === null
+      ? CMO_STYLE_PASSED
+      : cmoStylePassVerdict(
+          check.verdict.logo === "correct" && input.logo
+            ? "drawn"
+            : (check.verdict.plainCorner ?? "bottom-right"),
+        );
+  const stored = await prisma.projectImageJob.updateMany({
+    where: { id: jobId, error: null },
+    data: { error: verdict },
+  });
+  const winner = await jobVerdict(jobId);
+  if (winner) return winner;
+  if (stored.count !== 1)
+    throw new Error("Could not persist the picture verdict");
+  return check.passes
+    ? { passed: true, error: verdict }
+    : { rejected: true, reason: problemText || null };
+}
+
+/** The style verdict stored on a job, if a check already judged it. */
+async function jobVerdict(jobId: string): Promise<PictureVerdict | null> {
   const row = await prisma.projectImageJob.findUnique({
     where: { id: jobId },
     select: { error: true },
@@ -3844,13 +3902,23 @@ async function pieceScreen(
     ? namedShots(piece, brandPictures)[0]
     : styleBrandMedia(piece, brandPictures).screens[0];
   if (!fileId) return null;
-  return downloadStudioFileReference(drive.workspaceId, fileId, {
-    userId: drive.userId,
-    organizationId: drive.organizationId,
-    kind: "soko_bot",
-  })
-    .then((file) => file.bytes)
-    .catch(() => null);
+  return downloadScreen(drive, fileId).catch(() => null);
+}
+
+async function downloadScreen(
+  drive: CusoDrive,
+  fileId: string,
+): Promise<Uint8Array> {
+  const { bytes } = await downloadStudioFileReference(
+    drive.workspaceId,
+    fileId,
+    {
+      userId: drive.userId,
+      organizationId: drive.organizationId,
+      kind: "soko_bot",
+    },
+  );
+  return bytes;
 }
 
 /**
@@ -3861,6 +3929,7 @@ async function pieceScreen(
 async function jobSubmittedReferences(
   job: Pick<CmoMediaJob, "id"> & { prompt?: string | null },
   style: StyleBrand,
+  feed: boolean,
 ): Promise<{ logoSent: Uint8Array | null; brandPictures: Uint8Array[] }> {
   const currentLogo = style.logoFileId
     ? style.logoFileIsDark
@@ -3944,6 +4013,8 @@ async function jobSubmittedReferences(
   // A picture deleted since is not shown to the check, which is then the
   // stricter one: words from it count as extra.
   const pictures = await Promise.all(pictureIds.map(download));
+  if (feed && pictures.includes(null))
+    throw new Error("Missing product reference for feed artwork");
   return {
     logoSent,
     brandPictures: pictures.filter((bytes) => bytes !== null),

@@ -1060,6 +1060,97 @@ describe("writeCmoMonthPieces", () => {
     });
   });
 
+  it.each([
+    [
+      "page",
+      {},
+      { visualFileIds: ["file-home"] },
+      { imageTreatment: "card", visualFileIds: ["file-home"] },
+    ],
+    [
+      "page on an image with a stray short format",
+      {},
+      { visualFileIds: ["file-home"], shortFormat: "voiceover" },
+      { imageTreatment: "card", visualFileIds: ["file-home"] },
+    ],
+    [
+      "section",
+      {},
+      { visualFileIds: ["file-section"] },
+      { imageTreatment: "card", visualFileIds: ["file-section"] },
+    ],
+    [
+      "unknown capture",
+      {},
+      { visualFileIds: ["unknown"] },
+      { imageTreatment: "template", visualFileIds: [] },
+    ],
+    [
+      "multiple captures",
+      {},
+      { visualFileIds: ["file-home", "file-section"] },
+      { visualFileIds: [] },
+    ],
+    [
+      "headline over 60 characters",
+      {},
+      { visualFileIds: ["file-home"], headline: "a".repeat(61) },
+      { visualFileIds: [] },
+    ],
+    [
+      "carousel",
+      { channel: "instagram", format: "carousel" },
+      { visualFileIds: ["file-section"], slides: ["Order", "Ship", "Deliver"] },
+      { visualFileIds: [], slides: ["Order", "Ship", "Deliver"] },
+    ],
+    [
+      "industry humor",
+      { angle: "industry_humor" },
+      {
+        visualFileIds: ["file-home"],
+        draft:
+          "My order is out for delivery.\nSo am I. We just passed each other.",
+      },
+      { visualFileIds: [] },
+    ],
+  ] as const)(
+    "keeps only a usable capture for a single product card (%s)",
+    async (_case, entry, draft, expected) => {
+      m.styles.on = false;
+      const post = piece("product-row", {
+        format: "image",
+        claim: "See the delivery date",
+        ...entry,
+      });
+      m.readCmoProduction.mockResolvedValueOnce({
+        strategy: { ...strategy, calendar: [post] },
+        pending: [post],
+        failedMedia: new Set(),
+      });
+      m.generateText.mockResolvedValue({
+        output: {
+          pieces: [
+            written(post.id, {
+              purpose: "product",
+              visual: "A delivery estimate at checkout",
+              headline: "Check the date",
+              ...draft,
+            }),
+          ],
+        },
+        usage: { inputTokens: 1000, outputTokens: 200 },
+      });
+      const tools = runtime();
+      await writeCmoMonthPieces(writerRuntime(tools), input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v11" },
+      } as never);
+      const save = tools.executeTool.mock.calls
+        .map(([call]) => call)
+        .find((call) => call.capability === "save_strategy");
+      expect(save?.input.strategy.calendar[0]).toMatchObject(expected);
+    },
+  );
+
   it("leaves pictures to the brand's own pictures where no library is set up", async () => {
     m.styles.on = false;
     m.readCmoProduction
@@ -3640,9 +3731,11 @@ describe("single-pass social copy", () => {
       offers,
     );
     expect(original.map(({ chunk }) => chunk)).toEqual(cmoWriterChunks(posts));
-    expect(original.every(({ singlePassModel }) => !singlePassModel)).toBe(
-      true,
-    );
+    expect(
+      original.every(
+        ({ singlePass, singlePassModel }) => !singlePass && !singlePassModel,
+      ),
+    ).toBe(true);
     const routes = cmoPrimaryWriterChunks(
       posts,
       getSokoBotVersion("cmo-v37"),
@@ -3651,15 +3744,16 @@ describe("single-pass social copy", () => {
     expect(
       routes
         .filter(({ singlePassModel }) => singlePassModel)
-        .map(({ chunk, singlePassModel }) => [
+        .map(({ chunk, singlePass, singlePassModel }) => [
+          singlePass,
           singlePassModel,
           chunk.map((p) => p.id),
         ]),
     ).toEqual([
-      ["openai/gpt-6.2-sol", ["x1", "x2"]],
-      ["openai/gpt-6.2-sol", ["x3"]],
-      ["openai/gpt-6.2-sol", ["li"]],
-      ["openai/gpt-6.2-sol", ["slides", "demo"]],
+      ["buyer", "openai/gpt-6.2-sol", ["x1", "x2"]],
+      ["buyer", "openai/gpt-6.2-sol", ["x3"]],
+      ["buyer", "openai/gpt-6.2-sol", ["li"]],
+      ["carousel", "openai/gpt-6.2-sol", ["slides", "demo"]],
     ]);
     expect(
       routes
@@ -3680,6 +3774,8 @@ describe("single-pass social copy", () => {
       "The demo expires tomorrow",
       "Send the demo first",
     ];
+    const slideHeadlines = ["Two releases", "One deadline", "Demo first"];
+    const caption = "Check which invitation expires before Friday.";
     const plan = { ...strategy, calendar: [post] };
     m.readCmoProduction
       .mockResolvedValueOnce({
@@ -3690,7 +3786,7 @@ describe("single-pass social copy", () => {
       .mockResolvedValue({
         strategy: {
           ...plan,
-          calendar: [{ ...post, draft: "Words of slides", slides }],
+          calendar: [{ ...post, draft: caption, slides, slideHeadlines }],
         },
         pending: [],
         failedMedia: new Set(),
@@ -3699,8 +3795,9 @@ describe("single-pass social copy", () => {
       output: {
         pieces: [
           written(post.id, {
+            draft: caption,
             slides,
-            slideHeadlines: slides,
+            slideHeadlines,
             visual: "A launch calendar",
           }),
         ],
@@ -3724,19 +3821,81 @@ describe("single-pass social copy", () => {
         capability: "save_strategy",
         input: expect.objectContaining({
           strategy: expect.objectContaining({
-            calendar: [expect.objectContaining({ id: post.id, slides })],
+            calendar: [
+              expect.objectContaining({ id: post.id, slides, slideHeadlines }),
+            ],
           }),
         }),
       }),
     );
+    expect(tools.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capability: "update_social_post",
+        input: expect.objectContaining({ postId: post.id, text: caption }),
+      }),
+    );
+    expect(m.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "step.completed",
+        data: expect.objectContaining({ modelId: "openai/gpt-6.2-sol" }),
+      }),
+    );
   });
 
-  it.each(["educational", "product-led"] as const)(
-    "writes %s copy from buyer focus in one pass",
-    async (approach) => {
+  it("keeps buyer and carousel guides separate in a mixed X and Instagram batch", async () => {
+    const posts = [
+      piece("notice", { claim: "When should a team announce a release?" }),
+      piece("gallery", {
+        channel: "instagram",
+        format: "carousel",
+        claim: "Which demo shows the fix?",
+      }),
+    ];
+    m.readCmoProduction.mockResolvedValueOnce({
+      strategy: { ...strategy, calendar: posts },
+      pending: posts,
+      failedMedia: new Set(),
+    });
+    m.generateText.mockImplementation(async ({ prompt }) => ({
+      output: {
+        pieces: prompt.includes("- gallery ")
+          ? [
+              written("gallery", {
+                visual: "Two versions of a calendar",
+                slides: ["Before", "Change", "After"],
+              }),
+            ]
+          : [written("notice")],
+      },
+    }));
+    await writeCmoMonthPieces(writerRuntime(runtime()), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v37" },
+    } as never);
+    expect(m.generateText).toHaveBeenCalledTimes(2);
+    const systemFor = (id: string) =>
+      m.generateText.mock.calls.find(([call]) =>
+        call.prompt.includes(`- ${id} `),
+      )?.[0].system;
+    const buyer = systemFor("notice");
+    const carousel = systemFor("gallery");
+    expect(buyer).toContain("Use any assigned shape");
+    expect(buyer).not.toContain("Each slide must advance the argument");
+    expect(carousel).toContain("Each slide must advance the argument");
+    expect(carousel).not.toContain("Use any assigned shape");
+  });
+
+  it.each([
+    ["educational", "x", null, null],
+    ["product-led", "x", "file-home", null],
+    ["product-led", "x", "file-home", "Check the release date"],
+    ["product-led", "linkedin", "file-section", "Who approves the release?"],
+  ] as const)(
+    "writes %s copy for %s in one pass and grounds %s with headline %s",
+    async (approach, channel, capture, headline) => {
       const post = piece("first", {
         approach,
-        format: approach === "product-led" ? "image" : "post",
+        channel,
+        format: capture ? "image" : "post",
         claim: "Who approves the release?",
       });
       const plan = {
@@ -3769,10 +3928,11 @@ describe("single-pass social copy", () => {
           pieces: [
             written(
               post.id,
-              post.format === "image"
+              capture
                 ? {
                     visual: "A release date circled on a calendar",
-                    visualFileIds: ["file-home"],
+                    visualFileIds: [capture],
+                    headline,
                   }
                 : {},
             ),
@@ -3792,19 +3952,27 @@ describe("single-pass social copy", () => {
           }),
         }),
       );
-      if (post.format === "image") {
+      if (capture) {
         const save = tools.executeTool.mock.calls.find(
           ([call]) => call.capability === "save_strategy",
         )?.[0];
         expect(save?.input).toMatchObject({
-          strategy: { calendar: [{ id: post.id, visualFileIds: [] }] },
+          strategy: {
+            calendar: [
+              {
+                id: post.id,
+                imageTreatment: headline ? "card" : "template",
+                visualFileIds: headline ? [capture] : [],
+              },
+            ],
+          },
         });
       }
       expect(m.generateText).toHaveBeenCalledTimes(1);
       const call = m.generateText.mock.calls[0]?.[0];
-      expect(call.prompt.includes("first (x/" + approach + "): format ")).toBe(
-        approach === "educational",
-      );
+      expect(
+        call.prompt.includes(`first (${channel}/${approach}): format `),
+      ).toBe(approach === "educational");
       expect(call.system).toContain("Release managers");
       expect(call.system).toContain('"kind":"homepage"');
       expect(call.system).toContain("Use the editorial evidence privately");

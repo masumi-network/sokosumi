@@ -2,7 +2,10 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { OverlayOptions } from "sharp";
-import { flattenSurfaceColor } from "@/lib/image-studio/brand-overlay";
+import {
+  flattenSurfaceColor,
+  MAX_IMAGE_PIXELS,
+} from "@/lib/image-studio/brand-overlay";
 import { relativeLuminance } from "@/lib/image-studio/palette";
 
 interface GraphicBrand {
@@ -12,7 +15,7 @@ interface GraphicBrand {
   ink: string;
   accent: string;
   logo: Uint8Array | null;
-  dark: boolean;
+  darkLogo?: Uint8Array | null;
 }
 
 interface Row {
@@ -97,7 +100,17 @@ export interface FeedImage {
   aspectRatio: string;
   headline: string;
   draft?: string;
+  product?: Uint8Array;
   slide?: { index: number; total: number };
+}
+
+export function feedLogo(
+  brand: GraphicBrand,
+  darkSurface: boolean,
+): Uint8Array | null {
+  return darkSurface
+    ? (brand.darkLogo ?? brand.logo)
+    : (brand.logo ?? brand.darkLogo ?? null);
 }
 
 function interFont(regular: boolean): string {
@@ -116,7 +129,7 @@ export async function renderFeedImage(
   input: FeedImage & { photo?: Uint8Array; jpeg?: boolean },
 ): Promise<Buffer> {
   const { default: sharp } = await import("sharp");
-  const { brand, headline, slide, photo } = input;
+  const { brand, headline, slide, photo, product } = input;
   if (!headline.trim()) throw new Error("A feed image needs a headline");
   const [width, height] = Object.hasOwn(SIZES, input.aspectRatio)
     ? SIZES[input.aspectRatio]!
@@ -127,17 +140,20 @@ export async function renderFeedImage(
   const vertical = height > width * 1.5;
   const bottom = height - (vertical ? 285 : pad);
   const layers: OverlayOptions[] = [];
-  const { paper, ink, accent } = brand;
-  if (![paper, ink, accent].every((color) => /^#[0-9a-f]{6}$/i.test(color))) {
+  const { accent } = brand;
+  const paper = slide?.index === 0 ? accent : brand.paper;
+  if (
+    ![brand.paper, brand.ink, accent].every((color) =>
+      /^#[0-9a-f]{6}$/i.test(color),
+    )
+  ) {
     throw new Error("Feed image colours must use #RRGGBB");
   }
-  const contrast =
-    Math.max(
-      relativeLuminance(paper) + 0.05,
-      relativeLuminance(accent) + 0.05,
-    ) /
-    Math.min(relativeLuminance(paper) + 0.05, relativeLuminance(accent) + 0.05);
-  const emphasis = contrast >= 4.5 ? accent : ink;
+  const ink = photo
+    ? "#ffffff"
+    : readableInk(brand.ink, paper, contrastInk(paper));
+  const emphasis = readableInk(accent, paper, ink);
+  const captionSize = width * 0.046;
   const font = brand.fonts?.find((name) => /^[\p{L}\d -]{1,50}$/u.test(name));
   function rect(
     x: number,
@@ -219,9 +235,16 @@ export async function renderFeedImage(
   const area = end - start;
   const card = cardForCopy(headline, photo || slide ? "" : (input.draft ?? ""));
   if (photo) {
-    const bar = height * (vertical ? 0.56 : 0.62);
-    rect(0, bar, width, height - bar, paper, 0.94);
-    rect(pad, bar, unit * 0.14, unit * 0.012, accent);
+    const bar = height * (vertical ? 0.56 : 0.6);
+    const fade = Math.round(height * 0.26);
+    // At the first line even pure white pixels are darkened to #595959 or below.
+    layers.push({
+      input: Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><linearGradient id="shade" x2="0" y2="1"><stop offset="0" stop-opacity="0"/><stop offset="${fade / (height - bar + fade)}" stop-opacity=".65"/><stop offset="1" stop-opacity=".95"/></linearGradient><rect y="${bar - fade}" width="${width}" height="${height - bar + fade}" fill="url(#shade)"/></svg>`,
+      ),
+      left: 0,
+      top: 0,
+    });
     const top = bar + unit * 0.038;
     const available = footer - top - unit * 0.04;
     if (card.kind === "stat") {
@@ -253,10 +276,52 @@ export async function renderFeedImage(
         top,
         inner - indent,
         available,
-        unit * 0.078,
+        unit * 0.091,
         { regular: quote },
       );
     }
+  } else if (product) {
+    const wide = width > height;
+    const boxWidth = wide ? Math.floor(inner * 0.53) : inner;
+    const boxHeight = Math.floor(wide ? area : area * 0.72);
+    const capture = sharp(product, { limitInputPixels: MAX_IMAGE_PIXELS });
+    const { autoOrient } = await capture.metadata();
+    const shownHeight = Math.min(
+      autoOrient.height,
+      Math.floor((autoOrient.width * boxHeight) / boxWidth),
+    );
+    const { data, info } = await capture
+      .autoOrient()
+      .extract({
+        left: 0,
+        top: 0,
+        width: autoOrient.width,
+        height: Math.max(1, shownHeight),
+      })
+      .resize(boxWidth, boxHeight, { fit: "inside" })
+      .png()
+      .toBuffer({ resolveWithObject: true });
+    const imageLeft = Math.round(width - pad - (boxWidth + info.width) / 2);
+    const imageTop = Math.round(end - (boxHeight + info.height) / 2);
+    layers.push({ input: data, left: imageLeft, top: imageTop });
+    if (shownHeight < autoOrient.height) {
+      const fade = Math.round(info.height * 0.1);
+      layers.push({
+        input: Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${info.width}" height="${fade}"><linearGradient id="fade" x2="0" y2="1"><stop offset="0" stop-color="${paper}" stop-opacity="0"/><stop offset="1" stop-color="${paper}"/></linearGradient><rect width="100%" height="100%" fill="url(#fade)"/></svg>`,
+        ),
+        left: imageLeft,
+        top: Math.round(imageTop + info.height - fade),
+      });
+    }
+    await type(
+      headline,
+      pad,
+      start,
+      wide ? inner * 0.42 : inner,
+      wide ? area : area * 0.24,
+      unit * 0.079,
+    );
   } else if (slide) {
     const step = inner / slide.total;
     for (let i = 0; i < slide.total; i++)
@@ -275,7 +340,7 @@ export async function renderFeedImage(
         start + area * 0.08,
         inner,
         area * 0.23,
-        unit * 0.2,
+        unit * 0.23,
         { color: emphasis },
       );
     await type(
@@ -292,15 +357,46 @@ export async function renderFeedImage(
       footer,
       inner * 0.3,
       bottom - footer,
-      unit * 0.037,
+      captionSize,
       { right: true },
     );
   } else if ("rows" in card) {
-    await type(headline, pad, start, inner, area * 0.24, unit * 0.084);
+    await type(
+      headline,
+      pad,
+      start,
+      inner,
+      area * 0.24,
+      Math.min(width * 0.084, unit * 0.104),
+    );
     const rowHeight = (area * 0.68) / card.rows.length;
     for (const [index, row] of card.rows.entries()) {
       const top = start + area * 0.32 + index * rowHeight;
-      rect(pad, top, inner, 2, ink, 0.2);
+      if (card.kind === "comparison") {
+        const inset = pad * 0.44;
+        const color = index ? contrastInk(accent) : ink;
+        if (index) rect(pad, top, inner, rowHeight, accent);
+        else rect(pad, top, inner, 3, ink);
+        await type(
+          row.label,
+          pad + inset,
+          top,
+          inner - 2 * inset,
+          rowHeight * 0.36,
+          captionSize,
+          { color },
+        );
+        await type(
+          row.text,
+          pad + inset,
+          top + rowHeight * 0.36,
+          inner - 2 * inset,
+          rowHeight * 0.55,
+          width * 0.066,
+          { color },
+        );
+        continue;
+      }
       if ("value" in row && typeof row.value === "number") {
         await type(
           row.label,
@@ -308,7 +404,7 @@ export async function renderFeedImage(
           top,
           inner * 0.7,
           rowHeight * 0.72,
-          unit * 0.046,
+          captionSize,
           { regular: true },
         );
         await type(
@@ -317,26 +413,27 @@ export async function renderFeedImage(
           top,
           inner * 0.28,
           rowHeight * 0.72,
-          unit * 0.055,
+          width * 0.06,
           { right: true },
         );
-        rect(pad, top + rowHeight * 0.75, inner, 12, ink, 0.1);
+        rect(pad, top + rowHeight * 0.75, inner, rowHeight * 0.14, ink, 0.1);
         rect(
           pad,
           top + rowHeight * 0.75,
           (inner * row.value) / 100,
-          12,
+          rowHeight * 0.14,
           emphasis,
         );
       } else {
-        const labelWidth = inner * (card.kind === "comparison" ? 0.29 : 0.11);
+        const labelWidth = inner * 0.11;
+        rect(pad, top, inner, 2, ink, 0.2);
         await type(
           row.label,
           pad,
           top,
           labelWidth - 16,
           rowHeight,
-          unit * 0.042,
+          captionSize,
           { color: emphasis },
         );
         await type(
@@ -345,12 +442,12 @@ export async function renderFeedImage(
           top + rowHeight * 0.12,
           inner - labelWidth,
           rowHeight * 0.76,
-          unit * 0.052,
+          width * 0.06,
         );
       }
     }
   } else if (card.kind === "stat") {
-    await type(card.value, pad, start, inner, area * 0.6, unit * 0.36, {
+    await type(card.value, pad, start, inner, area * 0.6, unit * 0.5, {
       color: emphasis,
       nowrap: true,
     });
@@ -362,6 +459,39 @@ export async function renderFeedImage(
       area * 0.31,
       unit * 0.075,
     );
+  } else if (card.kind === "headline") {
+    const sentences = Array.from(
+      new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(
+        headline.trim(),
+      ),
+      ({ segment }) => segment.trim(),
+    ).filter(Boolean);
+    if (sentences.length === 2) {
+      const split = Math.round(start + area * 0.48);
+      rect(0, 0, width, split, accent);
+      await type(
+        sentences[0]!,
+        pad,
+        start,
+        inner,
+        split - start - pad,
+        unit * 0.13,
+        {
+          color: contrastInk(accent),
+        },
+      );
+      await type(
+        sentences[1]!,
+        pad,
+        split + pad,
+        inner,
+        end - split - pad,
+        unit * 0.13,
+      );
+    } else {
+      rect(pad, end - pad, inner, pad, accent);
+      await type(headline, pad, start, inner, area - 2 * pad, unit * 0.145);
+    }
   } else {
     rect(pad, start, unit * 0.18, unit * 0.018, accent);
     await type(
@@ -371,12 +501,14 @@ export async function renderFeedImage(
       inner,
       area * 0.83,
       unit * 0.12,
-      { regular: card.kind === "quote" },
+      { regular: true },
     );
   }
+  const darkSurface = Boolean(photo) || contrastInk(paper) === "#ffffff";
+  const mark = feedLogo(brand, darkSurface);
   const logo =
-    brand.logo &&
-    (await sharp(brand.logo, { limitInputPixels: 4_000_000 })
+    mark &&
+    (await sharp(mark, { limitInputPixels: 4_000_000 })
       .resize(Math.round(inner * 0.25), Math.floor(bottom - footer), {
         fit: "inside",
       })
@@ -384,15 +516,17 @@ export async function renderFeedImage(
       .toBuffer({ resolveWithObject: true })
       .catch(() => null));
   if (logo) {
-    const surface = await flattenSurfaceColor(logo.data);
-    if ((surface === "#111111") !== brand.dark)
-      rect(
-        pad - 10,
-        footer - 10,
-        logo.info.width + 20,
-        bottom - footer + 20,
-        surface,
-      );
+    if (!brand.logo || !brand.darkLogo) {
+      const surface = await flattenSurfaceColor(logo.data);
+      if ((surface === "#111111") !== darkSurface)
+        rect(
+          pad - 10,
+          footer - 10,
+          logo.info.width + 20,
+          bottom - footer + 20,
+          surface,
+        );
+    }
     layers.push({
       input: logo.data,
       left: pad,
@@ -405,11 +539,11 @@ export async function renderFeedImage(
       footer,
       inner * 0.62,
       bottom - footer,
-      unit * 0.034,
+      captionSize,
     );
   }
   const base = photo
-    ? sharp(photo, { limitInputPixels: 20_000_000 })
+    ? sharp(photo, { limitInputPixels: MAX_IMAGE_PIXELS })
         .autoOrient()
         .resize(width, height, { fit: "cover" })
     : sharp({ create: { width, height, channels: 3, background: paper } });
@@ -427,4 +561,14 @@ export async function renderFeedImage(
 
 function contrastInk(hex: string): string {
   return relativeLuminance(hex) > 0.179 ? "#000000" : "#ffffff";
+}
+
+function readableInk(
+  color: string,
+  background: string,
+  fallback: string,
+): string {
+  const a = relativeLuminance(color) + 0.05;
+  const b = relativeLuminance(background) + 0.05;
+  return Math.max(a, b) / Math.min(a, b) >= 4.5 ? color : fallback;
 }

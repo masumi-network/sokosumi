@@ -430,29 +430,44 @@ export function cmoWriterChunks(
   );
 }
 
+type SinglePassMode = keyof typeof SINGLE_PASS_GUIDES;
+
 export function cmoPrimaryWriterChunks(
   pieces: readonly CmoPiece[],
   version: Pick<SokoBotVersion, "singlePassSocialPosts" | "strongModel">,
   offers: ReadonlyMap<string, string>,
-): { chunk: CmoPiece[]; singlePassModel?: string }[] {
-  const groups = Map.groupBy(pieces, (piece) =>
-    version.singlePassSocialPosts &&
-    !piece.videoOf &&
-    !offers.has(piece.id) &&
-    (piece.approach === "educational" || piece.approach === "product-led") &&
-    (((piece.channel === "x" || piece.channel === "linkedin") &&
-      (piece.format === "post" || piece.format === "image")) ||
-      (piece.channel === "instagram" && piece.format === "carousel")) &&
-    piece.angle !== "industry_humor" &&
-    piece.angle !== "news_share" &&
-    piece.angle !== "breaking_news"
-      ? version.strongModel
-      : undefined,
-  );
-  return [...groups].flatMap(([singlePassModel, group]) =>
-    cmoWriterChunks(group, singlePassModel ? 2 : PIECES_PER_CHUNK).map(
-      (chunk) => ({ chunk, singlePassModel }),
-    ),
+): {
+  chunk: CmoPiece[];
+  singlePass?: SinglePassMode;
+  singlePassModel?: string;
+}[] {
+  const groups = Map.groupBy(pieces, (piece): SinglePassMode | undefined => {
+    if (
+      !version.singlePassSocialPosts ||
+      !version.strongModel ||
+      piece.videoOf ||
+      offers.has(piece.id) ||
+      (piece.approach !== "educational" && piece.approach !== "product-led") ||
+      piece.angle === "industry_humor" ||
+      piece.angle === "news_share" ||
+      piece.angle === "breaking_news"
+    )
+      return undefined;
+    if (piece.channel === "instagram" && piece.format === "carousel")
+      return "carousel";
+    if (
+      (piece.channel === "x" || piece.channel === "linkedin") &&
+      (piece.format === "post" || piece.format === "image")
+    )
+      return "buyer";
+    return undefined;
+  });
+  return [...groups].flatMap(([singlePass, group]) =>
+    cmoWriterChunks(group, singlePass ? 2 : PIECES_PER_CHUNK).map((chunk) => ({
+      chunk,
+      singlePass,
+      singlePassModel: singlePass ? version.strongModel : undefined,
+    })),
   );
 }
 
@@ -546,7 +561,7 @@ function cmoWriterDraftPreflightProblems(input: {
  * title of the month.
  */
 export function cmoWriterSystem(input: {
-  singlePass?: "buyer" | "carousel";
+  singlePass?: SinglePassMode;
   businessName: string;
   strategy: MarketingStrategyPlan;
   brain: BrandBrain | null;
@@ -1015,7 +1030,7 @@ const CMO_COMPACT_OUTPUT_GUIDE = [
   "- Return every piece in the brief by id. If the brief says copy already exists, return draft: null.",
   "- onlyUs: on product-led, social-proof, and promotional pieces, name the concrete verified product, plan, feature, price, or customer fact anchoring the post. Set onlyUs: null on pure educational pieces.",
   "- draft & firstComment: put URLs in firstComment, never in draft. Only include a CTA or offer link when marked `offer piece:`. When sharing or reacting to verified news or a study, assume the reader has NOT seen the story yet: explain plainly who announced, launched, or changed what in the first 1-2 lines (crisp NEWS: or BREAKING: leads are encouraged on news_share/breaking_news slots for non-formal voices) before giving your takeaway, and put the verified source URL in firstComment on X/LinkedIn/Facebook.",
-  "- visual & visualFileIds: for picture/video formats, describe one sharp focal scene in 1-3 sentences (no collages, no stock cliches, no real named people unless ownerPresenter). On `industry_humor` or `entertainment` posts with a picture, design a crisp editorial visual meme, deadpan 2-panel comparison, or satirical diagram (minimalist magazine-cartoon or clean graphic aesthetic, never blurry stock meme templates). Carousels get `slides` (one concise line per slide matching the hook's count). Use `visualFileIds` (1-3 Brand picture fileIds) for relevant brand photo references or captured sections in shorts; empty list otherwise.",
+  "- visual & visualFileIds: for picture/video formats, describe one sharp focal scene in 1-3 sentences (no collages, no stock cliches, no real named people unless ownerPresenter). On `industry_humor` or `entertainment` posts with a picture, design a crisp editorial visual meme, deadpan 2-panel comparison, or satirical diagram (minimalist magazine-cartoon or clean graphic aesthetic, never blurry stock meme templates). Carousels get `slides` (one concise line per slide matching the hook's count). Use `visualFileIds` (1-3 Brand picture fileIds) for relevant brand photo references, captured sections in shorts, or one matching page or section for a single card with a short headline; empty list otherwise.",
   "- styleLook, pictureKind, purpose, headline/slideHeadlines: where styled pictures are enabled, set styleLook (subject + composition), pictureKind (flat illustration, bold graphic, photographic scene, isometric illustration), purpose (story, people, product, data, comparison, how-to, quote), and headline/slideHeadlines (at most 6 words; never render unverified numbers).",
   "- talking video & videoOf: talking videos get no visual; write a natural spoken script (150-400 chars, founder rhythm, no bullet fragments), presenter ('owner' if ownerPresenter else maya/jonas/aisha/leo/elena/david/mei/omar), voice, and 2-letter languageCode. A videoOf cross-post gets only its native caption. On YouTube, line 1 is a 40-70 char searchable title.",
 ].join("\n");
@@ -1818,7 +1833,12 @@ export async function writeCmoMonthPieces(
         preferred &&
         cmoPieceTakesStyle(piece) &&
         piece.angle !== "industry_humor"
-          ? chooseFeedImage(preferred, written, piece.format, slideCount)
+          ? chooseFeedImage(
+              preferred,
+              { ...written, brandPictures: brandPicturesAll },
+              piece.format,
+              slideCount,
+            )
           : undefined;
       return { slideCount, imageTreatment };
     };
@@ -1827,7 +1847,7 @@ export async function writeCmoMonthPieces(
     );
     const formatDirectivesOf = (
       chunk: readonly CmoPiece[],
-      singlePass = false,
+      singlePass?: SinglePassMode,
     ): string[] | undefined => {
       const lines = chunk.flatMap((piece) => {
         if (piece.videoOf) return [];
@@ -1840,8 +1860,8 @@ export async function writeCmoMonthPieces(
           : [];
         if (
           !bp ||
-          (singlePass &&
-            (piece.approach === "product-led" || piece.format === "carousel"))
+          singlePass === "carousel" ||
+          (singlePass === "buyer" && piece.approach === "product-led")
         )
           return direction;
         return [
@@ -2689,9 +2709,8 @@ export async function writeCmoMonthPieces(
       botVersion,
       offers,
     );
-    const singlePassSystems = new Map<string, string>();
-    const singlePassSystem = (piece: CmoPiece) => {
-      const singlePass = piece.format === "carousel" ? "carousel" : "buyer";
+    const singlePassSystems = new Map<SinglePassMode, string>();
+    const singlePassSystem = (singlePass: SinglePassMode) => {
       const cached = singlePassSystems.get(singlePass);
       if (cached) return cached;
       const prompt = cmoWriterSystem({ ...systemInput, singlePass });
@@ -2725,8 +2744,13 @@ export async function writeCmoMonthPieces(
         const ids = item.visualFileIds?.filter((id) => {
           const pic = picturesById.get(id);
           if (!pic) return false;
-          if (item.shortFormat ?? piece.shortFormat) return pic.kind !== "page";
-          return !picksPictures || pic.kind === "photo";
+          if (cmoPieceIsVideo(piece) && (item.shortFormat ?? piece.shortFormat))
+            return pic.kind !== "page";
+          return (
+            !picksPictures ||
+            pic.kind === "photo" ||
+            visualPlan(piece, item).imageTreatment === "card"
+          );
         });
         return {
           ...item,
@@ -2828,7 +2852,7 @@ export async function writeCmoMonthPieces(
     };
     chunksLaunched += primaryChunks.length;
     await Promise.all(
-      primaryChunks.map(({ chunk, singlePassModel }, index) => {
+      primaryChunks.map(({ chunk, singlePass, singlePassModel }, index) => {
         const chunkIds = new Set(chunk.map((piece) => piece.id));
         const chunkLead = proofLeadForChunk(index, totalChunks);
         const channel = chunk[0]!.channel;
@@ -2846,7 +2870,7 @@ export async function writeCmoMonthPieces(
           input,
           chunkModel.request,
           chunkModel.modelId,
-          singlePassModel ? singlePassSystem(chunk[0]!) : system,
+          singlePass ? singlePassSystem(singlePass) : system,
           cmoChunkPrompt(
             chunk,
             failedMedia,
@@ -2859,10 +2883,7 @@ export async function writeCmoMonthPieces(
               trendGuidance: trendGuidanceOf(channel),
               productContext: productContextOf(chunk),
               brandBrainContext: brandBrainContextOf(chunk),
-              formatDirectives: formatDirectivesOf(
-                chunk,
-                Boolean(singlePassModel),
-              ),
+              formatDirectives: formatDirectivesOf(chunk, singlePass),
               offers,
             },
           ),
@@ -2879,9 +2900,7 @@ export async function writeCmoMonthPieces(
           },
         )
           .then((results) =>
-            singlePassModel
-              ? groundChunk(results)
-              : humanizeChunk(chunk, results),
+            singlePass ? groundChunk(results) : humanizeChunk(chunk, results),
           )
           .catch(chunkFailed(input.turnId, recordChunkFailure))
           .then((results) => saveInTurn(results, chunkIds));
