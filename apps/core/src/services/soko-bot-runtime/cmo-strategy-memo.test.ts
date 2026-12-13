@@ -21,6 +21,35 @@ import {
   cmoStrategyStepSystem,
 } from "./cmo-strategy-step";
 
+it("keeps capability qualifiers, linked proof and complete destinations through strategy compilation", () => {
+  const editorial = {
+    capabilities: [
+      {
+        fact: "Custom layouts use the optional API. Standard layouts are built in.",
+      },
+    ],
+    customerStories: [
+      {
+        fact: "A museum reopened its archive.",
+        source: "https://press.example/archive",
+      },
+    ],
+    destinations: [
+      { kind: "pricing", url: "https://archive.example/compare?plan=staff" },
+    ],
+  };
+  const dossier = distillCmoStrategyDossier({ editorial });
+  expect(dossier).toContain(JSON.stringify(editorial));
+  for (const system of [
+    CMO_STRATEGIST_SYSTEM,
+    CMO_STRATEGY_CRITIC_SYSTEM,
+    cmoStrategyStepSystem(getSokoBotVersion("cmo-v36")),
+  ]) {
+    expect(system).toContain("different headline, buyer problem and payoff");
+    expect(system).toContain("social-proof and product-led");
+  }
+});
+
 vi.mock("@/lib/evlog", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/evlog")>();
   return {
@@ -477,7 +506,8 @@ describe("human-first lean cmoWriterSystem and cmoSaidLines", () => {
     expect(system).toContain(
       "NEVER assume the reader already saw the headline",
     );
-    expect(system).toContain("NEVER awkwardly cite generic reference docs");
+    expect(system).toContain("Leave internal sourcing notes out of the post");
+    expect(system).not.toContain("This general prelaunch test comes from");
     expect(system).toContain("(40 of 120 pieces");
     expect(system).toContain("Post number 0");
     expect(system).toContain("Post number 1");

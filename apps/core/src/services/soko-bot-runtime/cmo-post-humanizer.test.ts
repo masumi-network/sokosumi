@@ -57,6 +57,51 @@ function ctx(
 }
 
 describe("cmo-post-humanizer", () => {
+  it("gives the editor the private check, actual slides and resolved destination while keeping notes out of the caption", async () => {
+    const url = "https://studio.example/rates";
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "p1",
+            selfAudit: "Removed private verification notes",
+            draft: "Batch exports are built in. Compare plans in the reply.",
+            script: null,
+          },
+        ],
+      },
+    });
+    const result = await humanizeCmoWrittenPieces({
+      pieces: [
+        piece({
+          draft:
+            "Screenshots below. The customer did not verify the slides. Sign up.",
+          firstComment: url,
+        }),
+      ],
+      contexts: [
+        ctx({ isOffer: true, visualPlan: "Graphic card: Batch exports" }),
+      ],
+      editorial: {
+        destinations: [{ kind: "pricing", url }],
+        capabilities: [{ fact: "Batch exports are built in." }],
+        customerStories: [],
+      },
+      businessName: "Studio",
+      generate,
+      deadline: Date.now() + 120000,
+      request: dummyRequest,
+    });
+    const [{ prompt, system }] = generate.mock.calls[0]!;
+    expect(system).toContain("Omit unsupported details silently");
+    expect(system).toContain("Only describe screenshots in a real site tour");
+    expect(system).toContain('"kind":"pricing"');
+    expect(prompt).toContain("Graphic card: Batch exports");
+    expect(prompt).toContain(url);
+    expect(result.pieces[0]?.draft).toBe(
+      "Batch exports are built in. Compare plans in the reply.",
+    );
+  });
   it("keeps every schema item property required for OpenAI strict structured output", () => {
     const shape = cmoHumanizedBatchSchema.shape.posts.element.shape;
     for (const [key, field] of Object.entries(shape)) {

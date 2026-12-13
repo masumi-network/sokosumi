@@ -2,6 +2,9 @@ import type { CmoCalendarEntry } from "@sokosumi/soko-bot";
 
 type Treatment = NonNullable<CmoCalendarEntry["imageTreatment"]>;
 
+export const CMO_VISUAL_GROUNDING =
+  "Plan the visual before writing the caption. Prefer a relevant captured product photo for a demonstration, or an actual captured section for a short. Generated photos, illustrations and graphic cards are interpretations. A page or reference ID is private evidence, never proof that viewers will see a screen. Only describe screenshots in a real site tour. For a carousel refer only to what the slide headlines actually teach. When in doubt, describe the benefit without referring to the image.";
+
 const RHYTHM = [
   "photo",
   "template",
@@ -32,7 +35,16 @@ export function planFeedImages(pictures: readonly CmoCalendarEntry[]) {
   return plan;
 }
 
-export function feedImageDirection(treatment: Treatment): string {
+export function feedImageDirection(
+  treatment: Treatment,
+  piece: Pick<CmoCalendarEntry, "format" | "approach">,
+  hasPhoto: boolean,
+): string {
+  if (piece.format === "carousel")
+    return "Carousel: outline each slide first. Make the caption about the takeaway the cards support.";
+  if (hasPhoto && piece.approach === "product-led")
+    return "Product demonstration: choose a matching brand photo ID as a reference and build the scene around that real product. If none matches, explain the workflow with a graphic card.";
+
   switch (treatment) {
     case "photo":
       return "Picture: give a candid moment with an anonymous founder, operator or builder mid-task in a specific working environment. Describe the action and physical detail. Keep the lower third clear. Supply a short headline separately.";
