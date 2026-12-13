@@ -58,3 +58,7 @@ Each JSON records decoded dimensions, generation latency through download, stric
 Run the Studio chat suite with `STUDIO_IMAGE_SELF_QA=1`, `--suite studio-10`, `--judge` and an explicit `--budget-usd`. Each invocation has a separate meter. Deduct all earlier reservations and settled charges from the session budget before another invocation. A parent edit includes its source in the same conversation.
 
 Inspect both finished export placements, the cutout and its separate setting-only backdrop. Check decoded dimensions, exact opaque source pixels, transaction IDs and OCR separately from the six visual scores. For no-text work, keep every raw OCR token in the evidence even when its confidence is low. A high score cannot override a visible defect. Retain the first delivery and record unsuccessful independent repeats.
+
+The December verification kept every missed check in the score table. The consistency sheet shows independent development samples. The full suite did not qualify for post-verification repeats.
+
+[Ten-case delivery gallery](../../../../../docs/screenshots/studio-10of10-verified/01-full-10-case-gallery.jpg) · [First and final deliveries](../../../../../docs/screenshots/studio-10of10-verified/02-round-progression-before-after.jpg) · [Consistency qualification](../../../../../docs/screenshots/studio-10of10-verified/03-final-3x-consistency.jpg)
