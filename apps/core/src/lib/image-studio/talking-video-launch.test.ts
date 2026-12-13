@@ -221,6 +221,50 @@ it("returns to the original speaker just for an irrelevant B-roll insert", async
   expect(result?.usedBroll).toBe(false);
 });
 
+it("fits a reframed tall picture between the opening title and captions", async () => {
+  reviewEdit.mockResolvedValueOnce([
+    { beat: 1, start: 0, end: 1.26, issue: "framing", reuse: 0 },
+  ]);
+  await launch({
+    format: "voiceover",
+    pictures: [
+      { bytes: new Uint8Array([1]), viewport: { top: 464, height: 548 } },
+      { bytes: new Uint8Array([2]) },
+    ],
+  });
+  const graph = seen!.args.join(" ");
+  expect(graph).toContain(
+    "[pf0]scale=780:548:force_original_aspect_ratio=decrease",
+  );
+  expect(graph).toContain("overlay=120+(780-w)/2:464+(548-h)/2");
+});
+
+it("reserves room for the whole title without moving the donor shot", async () => {
+  reviewEdit.mockResolvedValueOnce([
+    { beat: 1, start: 0, end: 1.5, issue: "mismatch", reuse: 3 },
+    { beat: 2, start: 1.5, end: 3, issue: "mismatch", reuse: 3 },
+  ]);
+  await launch({
+    format: "voiceover",
+    words: [
+      { text: "From", start: 0, end: 1.5 },
+      { text: "here.", start: 1.5, end: 3 },
+      { text: "Next.", start: 3, end: 4 },
+    ],
+    seconds: 4,
+    pictures: [
+      { bytes: new Uint8Array([1]) },
+      { bytes: new Uint8Array([2]), viewport: { top: 240, height: 772 } },
+    ],
+  });
+  const graph = seen!.args.join(" ");
+  expect(graph).toContain("[pf0]crop=iw:548:");
+  expect(graph).toContain("[pb0][pt0]overlay=(1020-w)/2:464");
+  expect(graph).toContain("[pb1][pt1]overlay=(1020-w)/2:464");
+  expect(graph).toContain("[pf2]crop=iw:772:");
+  expect(graph).toContain("[pb2][pt2]overlay=(1020-w)/2:240");
+});
+
 it("reuses the specific insert selected by the judge without moving other shots", async () => {
   reviewEdit.mockResolvedValueOnce([
     { beat: 1, start: 0, end: 1.26, issue: "mismatch", reuse: 3 },
@@ -242,6 +286,28 @@ it("reuses the specific insert selected by the judge without moving other shots"
   });
   expect(after.cuts.slice(1)).toEqual(before.cuts.slice(1));
 });
+
+it.each(["defect", "continuity"])(
+  "changes motion for a single-cut voiceover %s without losing the last picture",
+  async (issue) => {
+    reviewEdit.mockResolvedValueOnce([
+      { beat: 3, start: 2.52, end: 3.78, issue, reuse: 0 },
+    ]);
+    await launch({
+      format: "voiceover",
+      pictures: [1, 2, 3].map((n) => ({ bytes: new Uint8Array([n]) })),
+    });
+    const [before, after] = reviewEdit.mock.calls.map((call) => call[1]);
+    const proof = before.cuts[2];
+    expect(proof).toMatchObject({ picture: 2, motion: { index: 2 } });
+    expect(after.cuts).toEqual(
+      before.cuts.with(2, {
+        ...proof,
+        motion: { ...proof.motion, index: 3 },
+      }),
+    );
+  },
+);
 
 it("recuts a stalled hold without replacing the proof with the opening picture", async () => {
   const words = readingTimings(

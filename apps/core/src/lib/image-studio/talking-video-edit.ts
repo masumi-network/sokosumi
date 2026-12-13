@@ -17,6 +17,7 @@ import type { FrameFailure, ReviewMaster } from "./talking-video-review";
 import { renderVideoCards, type VideoCardBrand } from "./video-cards";
 import {
   fitSubtitleWords,
+  pictureTopBelowHook,
   subtitleMargins,
   VIDEO_LAYOUTS,
   type VideoLayout,
@@ -999,8 +1000,11 @@ export function talkingVideoEditArgs(
   const parts: string[] = [];
   const pictures = files.pictures ?? [];
   let pictureIndex = 0;
+  let cutStart = 0;
 
   plan.cuts.forEach((cut, index) => {
+    const underHook = cutStart < plan.hookSeconds;
+    cutStart += cut.end - cut.start;
     const seconds = (cut.end - cut.start).toFixed(3);
     const seek = ["-ss", cut.start.toFixed(3), "-t", seconds];
     const still = ["-loop", "1", "-framerate", "30", "-t", seconds];
@@ -1052,7 +1056,11 @@ export function talkingVideoEditArgs(
     } else if (shot === "picture") {
       const source = (cut.picture ?? index) % pictures.length;
       const picture = addInput(...still, "-i", pictures[source]!);
-      const viewport = files.viewports?.[source];
+      let viewport = files.viewports?.[source];
+      if (viewport && underHook) {
+        const top = Math.max(viewport.top, pictureTopBelowHook(layout));
+        viewport = { top, height: viewport.top + viewport.height - top };
+      }
       // Every other picture pans up instead of down.
       const motion = cut.motion?.index ?? pictureIndex++;
       const duration = cut.motion?.duration.toFixed(3) ?? seconds;
@@ -1072,14 +1080,16 @@ export function talkingVideoEditArgs(
       if (cut.zoom < 1) {
         const { safe } = layout;
         const width = 2 * Math.floor((safe.right - safe.left) / 2);
+        const top = viewport?.top ?? safe.top;
         const height =
+          viewport?.height ??
           2 *
-          Math.floor((safe.bottom - safe.top - layout.text.caption * 2) / 2);
+            Math.floor((safe.bottom - safe.top - layout.text.caption * 2) / 2);
         graph.push(
           `[${picture}:v]split[pa${index}][pf${index}]`,
           `[pa${index}]${pan},boxblur=24,drawbox=c=black@0.35:t=fill[pb${index}]`,
           `[pf${index}]scale=${width}:${height}:force_original_aspect_ratio=decrease[pt${index}]`,
-          `[pb${index}][pt${index}]overlay=${safe.left}+(${width}-w)/2:${safe.top}+(${height}-h)/2,setsar=1,fps=30[v${index}]`,
+          `[pb${index}][pt${index}]overlay=${safe.left}+(${width}-w)/2:${top}+(${height}-h)/2,setsar=1,fps=30[v${index}]`,
         );
       } else if (viewport) {
         const { left, right } = layout.safe;
@@ -1338,13 +1348,24 @@ function repairCut(
   if (
     cut.shot === "picture" &&
     cut.motion &&
-    cut.motion.duration > end - start + 0.001 &&
     (failure.issue === "continuity" || failure.issue === "defect")
-  )
-    return {
-      ...cut,
-      motion: { index: failure.beat - 1, offset: 0, duration: end - start },
-    };
+  ) {
+    if (cut.motion.duration > end - start + 0.001)
+      return {
+        ...cut,
+        motion: { index: failure.beat - 1, offset: 0, duration: end - start },
+      };
+    if (
+      failure.reuse === 0 &&
+      sources.format === "voiceover" &&
+      cut.picture !== undefined &&
+      !sources.pictures?.[cut.picture]?.viewport
+    )
+      return {
+        ...cut,
+        motion: { ...cut.motion, index: cut.motion.index + 1 },
+      };
+  }
   if (
     cut.shot === "page" &&
     (failure.issue === "framing" ||

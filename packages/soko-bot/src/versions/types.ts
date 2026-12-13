@@ -77,7 +77,7 @@ export interface SokoBotVersion {
    * `strongPostWriter` inside `write_month_pieces` when set.
    */
   postWriterModel?: string;
-  /** Use strongModel once for eligible X and LinkedIn drafts. Also covers original vertical shorts. */
+  /** Use strongModel once for eligible X and LinkedIn drafts, Instagram carousels and original vertical shorts. */
   singlePassSocialPosts?: true;
   systemPrompt: string;
   skills: readonly string[];

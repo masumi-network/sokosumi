@@ -1,9 +1,9 @@
 # Cuso's own flows
 
-| Writing check                         | State (2026-12-13)                                                                                                                                                                                      |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Monthly drafts](making-the-month.md) | Weekly buyer questions, approved proof, page actions and visuals guide drafts. Cuso sends pillar swaps back for revision. Opt-in `cmo-v37` writes buyer examples and original short videos in one pass. |
-| [Single X posts](x.md)                | The writer and editor check a limit of 255 weighted characters.                                                                                                                                         |
+| Writing check                         | State (2026-12-13)                                                                                                                                                                                                                             |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Monthly drafts](making-the-month.md) | Weekly buyer questions, approved proof, page actions and visuals guide drafts. Cuso sends pillar swaps back for revision. Opt-in `cmo-v37` writes X and LinkedIn buyer examples, Instagram carousels and original vertical shorts in one pass. |
+| [Single X posts](x.md)                | The writer and editor check a limit of 255 weighted characters.                                                                                                                                                                                |
 
 What Cuso does without being asked, per channel, and what the owner should see come out of it. Rough steps, not a script. With [user flows](../user-flows/README.md) they are the spec for CMO's daily flow tests.
 

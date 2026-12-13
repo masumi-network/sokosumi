@@ -18,7 +18,11 @@ import {
   type SpokenWord,
   TALKING_VIDEO_HOOK_MAX_LENGTH,
 } from "./talking-video-edit";
-import { VIDEO_LAYOUTS, type VideoPicture } from "./video-layout";
+import {
+  pictureTopBelowHook,
+  VIDEO_LAYOUTS,
+  type VideoPicture,
+} from "./video-layout";
 import type { VideoSettings } from "./video-model";
 
 /**
@@ -528,7 +532,9 @@ export async function fitVideoPicture(
   // Invert the editor's centre crop and both limits of the moving vertical crop.
   // Leave room for two lines plus the subtitle box and its vertical margin.
   const top =
-    safe.top + (voiceover?.opening === false ? 0 : 2 * text.hook + 72);
+    voiceover?.opening === false
+      ? safe.top
+      : pictureTopBelowHook(VIDEO_LAYOUTS[shape]);
   const bottom = safe.bottom - 2 * text.caption - 48;
   const panX = (picturePan.width - width) / 2;
   const panY = picturePan.height - height;

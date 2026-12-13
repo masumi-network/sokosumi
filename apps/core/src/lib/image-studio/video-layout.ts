@@ -52,6 +52,10 @@ export interface VideoLayout {
   endCard: { logoCentre: number; textTop: number };
 }
 
+export function pictureTopBelowHook({ safe, text }: VideoLayout): number {
+  return safe.top + 2 * text.hook + 72;
+}
+
 /** libass draws the background box outside its line margins, up to 22 px. */
 export function subtitleMargins(layout: VideoLayout, repair = false) {
   const inset = repair ? 64 : 28;
