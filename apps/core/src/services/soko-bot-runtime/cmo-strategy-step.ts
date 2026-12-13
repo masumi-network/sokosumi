@@ -74,6 +74,7 @@ import { cmoApplyLogOf } from "@/services/cmo-change-apply.service";
 import { loadCmoMarketingContext } from "@/services/cmo-context.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import {
+  CHANNEL_FIT_TOP,
   cmoCalendarLanguage,
   cmoSideChannelFit,
   cmoStrategyRules,
@@ -93,6 +94,7 @@ import {
   UNPUBLISHED_POST_STATUSES,
   withMarketingFiles,
 } from "@/services/marketing-strategy.service";
+import { EDITORIAL_GROUNDING, EDITORIAL_SLATE } from "../cmo-editorial-context";
 import {
   type AuthorizedSokoBotRuntime,
   type ExecuteSokoBotToolInput,
@@ -277,6 +279,9 @@ export function cmoStrategyStepSystem(
     `Answer with one ${ANSWER_TOOL} call. strategy holds everything your strategy skill and the brief ask you to save: every field of the plan and the example posts in calendar. Where they say to save with save_strategy, in parts or calls, put all of it in this one answer instead: Core saves it. toOwner is what you tell the owner afterwards, in their language: one or two sentences on what the strategy does first (for a change, one sentence on what changed). Never mention tools, saves, Core or checks.`,
     "Saving a strategy only writes planned calendar entries, never drafted posts or ads. In changes[], campaigns[].assets, and toOwner, describe added or edited calendar entries as planned entries, briefs, or proposed ads, never as created drafts or ad drafts.",
     PILLAR_EVIDENCE,
+    EDITORIAL_SLATE,
+    EDITORIAL_GROUNDING,
+    `Use these Core channel rates for the full plan preview and its funnel plays unless the owner lowered them. Paid calendar volume follows the selected tier. ${JSON.stringify(CHANNEL_FIT_TOP)}`,
     "Strategic Pillar Altitude: every content pillar must be a durable, audience-facing recurring editorial theme buyers genuinely want to follow over months (real-world use cases, industry and category shifts, launch and growth playbooks, customer and builder proof, or concrete product-in-action stories), never narrow support-FAQ checklists, fee-floor math, wallet/account troubleshooting, or internal QA steps.",
     "Research ID Provenance: put internal research item IDs (i1, i2, ...) ONLY in structured `pillars[].sourceIds` and `calendar[].sourceIds`. NEVER write `(i3, i7, i11)` or any `iN` token inside `pillar.why`, `pillar.name`, `calendar[].brief`, `calendar[].why`, `summary`, or any other founder-facing copy.",
     "When Core sends back problems, answer once more with only what changes: each plan field you change, whole, and each calendar entry you change or add, whole under its id (status skipped drops one). Fix every problem named; change nothing else. toOwner is again what the owner hears about the strategy as it now stands (what it does first, or for a change what changed), never what you fixed.",
@@ -463,7 +468,7 @@ export function cmoStrategyStepPrompt(
   const strategyMemoSection = options.strategyMemo?.trim()
     ? [
         "## Finalized Strategic Memo (COMPILE FAITHFULLY)",
-        "A senior strategist and critic already wrote and stress-tested this strategic memo. Compile it faithfully into answer_strategy: preserve its unfair wedge, sharp thesis, specific content angles, bold real-artifact example posts, honest pricing framing, and website fixes. Do NOT water it down back into generic advice or invent fictional props.",
+        "A senior strategist and critic already wrote and stress-tested this strategic memo. Compile it faithfully into answer_strategy: preserve its unfair wedge, sharp thesis, specific content angles, bold real-artifact example posts, honest pricing framing, and website fixes. Resolve any repeated example headlines by giving each a different buyer decision and a different verified detail.",
         "",
         options.strategyMemo.trim(),
       ].join("\n")

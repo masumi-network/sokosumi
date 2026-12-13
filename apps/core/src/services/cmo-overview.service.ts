@@ -100,6 +100,7 @@ import {
   withSocialPostCalendar,
 } from "@/services/marketing-strategy.service";
 import { madeTestCopy } from "@/services/project-test-copy";
+import { cmoStrategyCadence } from "./cmo-editorial-context";
 
 /** Cuso's newest report cards the initial overview shows; older pages load via /updates. */
 const CMO_REPORTS_SHOWN = 60;
@@ -775,6 +776,14 @@ export async function getCmoOverview(
     };
   });
   const routines = searchCheck ? [...rhythms, searchCheck] : rhythms;
+  const displayedStrategy = cmoStrategyCadence(
+    strategy,
+    production.status.level,
+  );
+  const displayedRunning =
+    running === strategy
+      ? displayedStrategy
+      : cmoStrategyCadence(running, production.status.level);
   return {
     cuso,
     onboardingStep: cmoOnboardingStep({
@@ -811,14 +820,14 @@ export async function getCmoOverview(
     subscriptionActive: subscribed,
     viewerCanApprove,
     brandBrain,
-    strategy,
+    strategy: displayedStrategy,
     strategyShort: newest?.approvedAt
       ? null
       : cmoStrategyShortfall(bot.versionId, newest?.plan),
     strategyCalendarIncomplete: newest?.approvedAt
       ? false
       : cmoStrategyCalendarIncomplete(bot.versionId, newest?.plan),
-    approvedStrategy: approved ? running : null,
+    approvedStrategy: approved ? displayedRunning : null,
     strategyVersions,
     hiredAt,
     botStatus: bot.status,
@@ -1841,8 +1850,11 @@ export async function getCmoCalendar(
   }
 
   return {
-    strategy: windowedStrategy,
-    approvedStrategy: distinctApproved,
+    strategy: cmoStrategyCadence(windowedStrategy, production.status.level),
+    approvedStrategy: cmoStrategyCadence(
+      distinctApproved,
+      production.status.level,
+    ),
     strategyShort: newest?.approvedAt
       ? null
       : cmoStrategyShortfall(bot.versionId, newest?.plan),

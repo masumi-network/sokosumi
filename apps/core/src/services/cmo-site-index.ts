@@ -5,9 +5,21 @@ export const CMO_SITE_INDEX = "Site/pages.json";
 /** The same folder as a Drive path. */
 export const CMO_BRAND_SITE_FOLDER = "Brand research/Site";
 
+export const cmoPagePurpose = z.enum([
+  "signup",
+  "app",
+  "product",
+  "pricing",
+  "docs",
+  "case-study",
+  "homepage",
+  "other",
+]);
+
 export const cmoSitePageSchema = z.object({
   url: z.string(),
   title: z.string(),
+  purpose: cmoPagePurpose.optional(),
   /** One plain line: what the page offers and to whom. */
   summary: z.string(),
   /** Prices, features, proof and audience the page states, word for word where it can. */

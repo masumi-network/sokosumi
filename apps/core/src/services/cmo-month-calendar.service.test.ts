@@ -71,6 +71,7 @@ import {
   cmoMonthCalendarSystem,
   cmoMonthChunkPrompt,
   cmoMonthRepeats,
+  cmoMonthSlate,
   cmoMonthStart,
   cmoMonthWrittenSchema,
   cmoPillarSeeds,
@@ -733,6 +734,45 @@ describe("cmoSpreadPoints wiring on persistent calendar repeats", () => {
 });
 
 describe("the brief", () => {
+  it("shares weekly buyer decisions and reserved proof across parallel calls even without the story bank", () => {
+    const slate = cmoMonthSlate(
+      [
+        slot("a", {
+          date: START,
+          approach: "social-proof",
+          seed: "Bakery reduced waste",
+        }),
+        slot("b", {
+          date: "2026-12-22",
+          approach: "social-proof",
+          seed: "School opened a second kitchen",
+        }),
+      ],
+      START,
+      undefined,
+      [
+        { focus: "Measure waste" },
+        { focus: "Compare suppliers" },
+        { focus: "Train a team" },
+        { focus: "Expand operations" },
+      ],
+    );
+    const system = cmoMonthCalendarSystem({
+      businessName: "Kitchen",
+      websiteUrl: "https://kitchen.example",
+      plan: plan(),
+      brain: null,
+      proof: ["Bakery reduced waste", "School opened a second kitchen"],
+      industry: [],
+      slate,
+    });
+    expect(system).toContain("Week 1: Measure waste | Bakery reduced waste");
+    expect(system).toContain("Week 2: Compare suppliers");
+    expect(system).toContain(
+      "Week 4: Expand operations | School opened a second kitchen",
+    );
+  });
+
   it("shares the strategy, the examples and the research, and names what to avoid per call", () => {
     const system = cmoMonthCalendarSystem({
       businessName: "NMKR",

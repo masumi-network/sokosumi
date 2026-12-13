@@ -23,7 +23,8 @@ import {
  * the handler named the Network, by running this file against that tree.
  *
  * Only fal's key endpoint, fal's queue reads, the media download, Blob and the
- * copy into Files are stubbed.
+ * copy into Files are stubbed by default. The video concurrency test also
+ * stubs presenter review because its three-byte fixture has no real frames.
  */
 
 const {
@@ -74,6 +75,7 @@ import { errorHandler } from "@/helpers/error-handler";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { resetJwksCacheForTests } from "@/lib/image-studio/fal-webhook";
+import * as talkingVideoEdit from "@/lib/image-studio/talking-video-edit";
 import falImageJobs from "@/routes/webhooks/fal/image-jobs";
 import { reconcileStaleJobs } from "@/services/image-studio-jobs.service";
 import { expectCoreLog } from "@/test/core-log";
@@ -351,6 +353,9 @@ describe.skipIf(!enabled)("fal's callback on PostgreSQL", () => {
   });
 
   it("retries a concurrent video delivery without taking a second settlement slot or debit", async () => {
+    const review = vi
+      .spyOn(talkingVideoEdit, "reviewPresenterFallback")
+      .mockResolvedValue(undefined);
     const first = await makeJob("TALKING_VIDEO");
     const second = await makeJob("TALKING_VIDEO");
     const firstUrl = "https://v3b.fal.media/files/first.mp4";
@@ -418,6 +423,7 @@ describe.skipIf(!enabled)("fal's callback on PostgreSQL", () => {
       });
     }
     expect(downloadMediaMock).toHaveBeenCalledTimes(2);
+    expect(review).toHaveBeenCalledTimes(2);
     downloadMediaMock.mockResolvedValue({
       bytes: pngBytes(1024, 1024),
       contentType: "image/png",
