@@ -39,10 +39,50 @@ export interface VideoLayout {
     presenterX: string;
     page: Box;
     pageX: string;
+    pageY?: number;
   };
   /** A picture is drawn this large, about a tenth over the frame, to pan. */
   picturePan: Box;
   endCard: { logoCentre: number; textTop: number };
+}
+
+/** libass draws the background box outside its line margins, up to 22 px. */
+export function subtitleMargins(layout: VideoLayout, repair = false) {
+  const inset = repair ? 64 : 28;
+  return {
+    left: layout.safe.left + inset,
+    right: layout.frame.width - layout.safe.right + inset,
+  };
+}
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+export const MIN_VIDEO_TYPE_SIZE = 40;
+
+/** libass balances lines at spaces. Break unspaced text before it becomes tiny. */
+export function fitSubtitleWords(
+  words: readonly string[],
+  width: number,
+  size: number,
+): { size: number; words: string[][] } {
+  const tokens = words.map((word) =>
+    Array.from(graphemes.segment(word), ({ segment }) => segment),
+  );
+  const widest = Math.max(1, ...tokens.map((token) => token.length));
+  const fitted = Math.min(
+    size,
+    Math.max(MIN_VIDEO_TYPE_SIZE, Math.floor(width / widest)),
+  );
+  const columns = Math.max(1, Math.floor(width / fitted));
+  return {
+    size: fitted,
+    words: tokens.map((token) => {
+      const rows = Math.max(1, Math.ceil(token.length / columns));
+      const step = Math.ceil(token.length / rows);
+      return Array.from({ length: rows }, (_, i) =>
+        token.slice(i * step, (i + 1) * step).join(""),
+      );
+    }),
+  };
 }
 
 /**
@@ -61,8 +101,9 @@ const VERTICAL: VideoLayout = {
   overPage: {
     presenter: { width: 540, height: 960 },
     presenterX: "(W-w)/2",
-    page: { width: 810, height: 1440 },
-    pageX: "(W-w)/2",
+    page: { width: 600, height: 1066 },
+    pageX: "210",
+    pageY: 240,
   },
   picturePan: { width: 1188, height: 2112 },
   endCard: { logoCentre: 800, textTop: 1010 },

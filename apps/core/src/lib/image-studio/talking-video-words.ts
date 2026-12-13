@@ -26,6 +26,13 @@ function scriptWords(script: string): string[] {
     .filter(Boolean);
 }
 
+function wordKey(text: string): string {
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\p{P}\s]/gu, "");
+}
+
 /**
  * The transcript's timings with the script's own spelling, when both have the
  * same words: a transcript can mishear a brand name the script writes right.
@@ -34,10 +41,26 @@ export function withScriptSpelling(
   heard: readonly SpokenWord[],
   script: string,
 ): SpokenWord[] {
-  const written = scriptWords(script);
-  return written.length === heard.length
-    ? heard.map((word, index) => ({ ...word, text: written[index]! }))
-    : [...heard];
+  const matched: SpokenWord[] = [];
+  let index = 0;
+  for (const text of scriptWords(script)) {
+    const first = heard[index++];
+    if (!first) return [...heard];
+    const expected = wordKey(text);
+    let actual = wordKey(first.text);
+    let end = first.end;
+    while (actual.length < expected.length) {
+      const part = heard[index++];
+      // Never collapse a pause or a whole unspaced sentence into one cue.
+      if (!part || part.start - end > 0.3 || part.end - first.start > 1.4)
+        return [...heard];
+      actual += wordKey(part.text);
+      end = part.end;
+    }
+    if (actual !== expected) return [...heard];
+    matched.push({ text, start: first.start, end });
+  }
+  return index === heard.length ? matched : [...heard];
 }
 
 /**
@@ -70,13 +93,21 @@ export async function timeSpokenWords(input: {
       },
     );
     if (!response.ok) return [];
-    const heard = responseSchema
+    const transcript = responseSchema
       .parse(await response.json())
-      .words.flatMap(({ text, type, start, end }) =>
-        type === "word" && typeof start === "number" && typeof end === "number"
-          ? [{ text: text.trim(), start, end }]
-          : [],
-      );
+      .words.filter(({ type, text }) => type === "word" && text.trim());
+    const heard: SpokenWord[] = [];
+    for (const [index, word] of transcript.entries()) {
+      const previous = heard.at(-1);
+      const start = word.start ?? previous?.end ?? 0;
+      const end = word.end ?? transcript[index + 1]?.start;
+      if (start < 0 || end == null || end <= start) return [];
+      if (previous) {
+        if (start <= previous.start) return [];
+        previous.end = Math.min(previous.end, start);
+      }
+      heard.push({ text: word.text.trim(), start, end });
+    }
     return withScriptSpelling(heard, input.script);
   } catch {
     return [];

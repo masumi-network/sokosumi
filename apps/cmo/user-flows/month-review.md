@@ -17,6 +17,6 @@
 - One clear answer to "is this working?", with real numbers.
 - A short decision, not a report to study.
 - Their changes show up in the new month.
-- Feed pictures vary across the month. They see people at work alongside branded illustrations, comparisons and easy-to-read slides.
+- Feed pictures vary across the month. They see people at work alongside branded illustrations, comparisons and easy-to-read slides. When both logo variants are available, photos and cards use the one that contrasts with the background.
 
 For an Instagram or TikTok post that says “link in bio”, copy the profile link from the post and add it to the profile. Cuso does not change a shared profile automatically. Visits follow the link you place there.

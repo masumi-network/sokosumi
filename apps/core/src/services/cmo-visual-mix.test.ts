@@ -23,6 +23,11 @@ const input = {
   headline: "A day at work",
   slideHeadlines: null,
   visualFileIds: [],
+  brandPictures: [
+    { fileId: "site", kind: "page", alt: "Home" },
+    { fileId: "feature", kind: "section", alt: "Details" },
+    { fileId: "portrait", kind: "photo", alt: "The maker" },
+  ] as const,
 };
 
 it("plans from the available product media and the actual carousel format", () => {
@@ -66,6 +71,39 @@ it("persists the chosen treatment across planning reads", () => {
       .imageTreatment,
   ).toBe("card");
 });
+it("uses a card for one named page or section with its own short headline", () => {
+  const product = { ...input, purpose: "product", visualFileIds: ["site"] };
+  for (const fileId of ["site", "feature"]) {
+    expect(
+      chooseFeedImage(
+        "template",
+        { ...product, visualFileIds: [fileId] },
+        "image",
+        0,
+      ),
+    ).toBe("card");
+  }
+  for (const changes of [
+    { visualFileIds: ["site", "feature"] },
+    { visualFileIds: ["portrait"] },
+    { visualFileIds: ["unknown"] },
+    { visualFileIds: [] },
+    { headline: " " },
+    { headline: "x".repeat(61) },
+  ]) {
+    expect(
+      chooseFeedImage("card", { ...product, ...changes }, "image", 0),
+    ).toBe("template");
+  }
+  expect(
+    chooseFeedImage(
+      "card",
+      { ...product, slideHeadlines: ["First", "Last"] },
+      "carousel",
+      2,
+    ),
+  ).toBe("template");
+});
 it("gives explicit references and incomplete slides precedence over the mix", () => {
   expect(
     chooseFeedImage("photo", { ...input, visualFileIds: ["file"] }, "image", 0),
@@ -100,7 +138,7 @@ it("matches purpose and keeps copy out of the documentary brief", () => {
   ).toBe("photo");
   const prompt = editorialScene("A baker weighs flour.");
   expect(prompt).toContain("A baker weighs flour.");
-  expect(prompt).toContain("35mm");
+  expect(prompt).toContain("Turn screens away");
   expect(prompt).toContain("No text");
   expect(prompt).not.toContain(input.headline);
 });
