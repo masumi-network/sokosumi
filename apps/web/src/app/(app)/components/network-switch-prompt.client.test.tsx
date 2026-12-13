@@ -129,7 +129,7 @@ describe("NetworkSwitchPrompt", () => {
     pushMock.mockReset();
     replaceMock.mockReset();
     refreshMock.mockReset();
-    document.cookie = `${NETWORK_COOKIE_NAME}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+    document.cookie = `${NETWORK_COOKIE_NAME}=; Path=/; Max-Age=0`;
     setLocation("/agents/agent-1/jobs/job-1");
   });
 

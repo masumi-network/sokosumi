@@ -74,12 +74,9 @@ vi.mock("sonner", async (importOriginal) => {
   const actual = await importOriginal<typeof import("sonner")>();
   return {
     ...actual,
-    // A new function: `actual.toast` is shared with every later test file.
-    toast: Object.assign(
-      (...args: Parameters<typeof actual.toast>) => actual.toast(...args),
-      actual.toast,
-      { error: (...args: unknown[]) => toastErrorMock(...args) },
-    ),
+    toast: Object.assign(actual.toast, {
+      error: (...args: unknown[]) => toastErrorMock(...args),
+    }),
   };
 });
 

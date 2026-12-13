@@ -16,11 +16,6 @@ import { afterAll, afterEach, vi } from "vitest";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-// `sonner` outlives the file too: its `toast` object and its list of toasts are
-// shared by every file in the worker. Put both back after each one.
-const { toast } = await vi.importActual<typeof import("sonner")>("sonner");
-const toastBefore = Object.getOwnPropertyDescriptors(toast);
-
 // happy-dom 20.12+ implements WAAPI. `Animation.cancel()` rejects `finished`
 // with AbortError (spec). motion 13 calls cancel on unmount and does not catch
 // that promise, so vitest reports unhandled rejections.
@@ -119,12 +114,6 @@ function restoreOwnProperties(
   }
 }
 
-function restoreToasts() {
-  restoreOwnProperties(toast, toastBefore);
-  // Otherwise the next file's `<Toaster>` renders the toasts still listed.
-  toast.dismiss();
-}
-
 function restoreDocument() {
   restoreOwnProperties(document, documentBefore);
   for (const [prototype, before] of prototypesBefore) {
@@ -189,7 +178,6 @@ afterAll(async () => {
     await act(async () => start(async () => {}));
     view.unmount();
   } finally {
-    restoreToasts();
     restoreDocument();
     await resetBrowserState();
   }
