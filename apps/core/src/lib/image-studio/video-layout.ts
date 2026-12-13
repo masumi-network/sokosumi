@@ -5,6 +5,12 @@ interface Box {
   height: number;
 }
 
+export interface VideoPicture {
+  bytes: Uint8Array;
+  /** A tall detail can scroll inside this band between the title and captions. */
+  viewport?: { top: number; height: number };
+}
+
 /**
  * Where everything sits in one shape of video: the part the network's own
  * buttons and captions leave clear, the text sizes, and how a 9:16 presenter
@@ -92,7 +98,7 @@ export function fitSubtitleWords(
 const VERTICAL: VideoLayout = {
   frame: VIDEO_SHAPE_FRAMES["9:16"],
   safe: { left: 120, right: 900, top: 240, bottom: 1260 },
-  text: { caption: 100, hook: 58, label: 80, number: 200, card: 64 },
+  text: { caption: 100, hook: 76, label: 80, number: 200, card: 64 },
   camera: "crop",
   cameraTop: 0,
   // At 800 x 1422 the head covered the site's headline (NMKR's hero ran to
@@ -105,7 +111,7 @@ const VERTICAL: VideoLayout = {
     pageX: "210",
     pageY: 240,
   },
-  picturePan: { width: 1188, height: 2112 },
+  picturePan: { width: 1134, height: 2016 },
   endCard: { logoCentre: 800, textTop: 1010 },
 };
 

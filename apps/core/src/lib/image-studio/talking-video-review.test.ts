@@ -1,4 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import { planShortVideo } from "./talking-video-edit";
 import { reviewEdit } from "./talking-video-review";
 
@@ -6,9 +8,14 @@ const { generateText, inspect } = vi.hoisted(() => ({
   generateText: vi.fn(),
   inspect: vi.fn(),
 }));
-vi.mock("ai", () => ({ generateText, Output: { object: vi.fn() } }));
+vi.mock("ai", () => ({
+  generateText,
+  Output: { object: ({ schema }: { schema: z.ZodType }) => schema },
+}));
 vi.mock("@/lib/soko-bot/model-policy", () => ({
-  sokoBotModelRequest: vi.fn(),
+  sokoBotModelRequest: vi.fn(() => ({
+    providerOptions: { gateway: { only: ["vertex"] } },
+  })),
 }));
 vi.mock("./video-review", async (original) => ({
   ...(await original<typeof import("./video-review")>()),
@@ -70,11 +77,21 @@ it("matches source words to the output clock even after silence is cut and revie
     };
   });
   const failures = await run();
+  expect(sokoBotModelRequest).toHaveBeenCalledWith({
+    role: "judge",
+    model: "google/gemini-3.8-flash",
+  });
   expect(failures).toEqual([
     expect.objectContaining({ beat: 2, issue: "mismatch" }),
   ]);
   expect(generateText).toHaveBeenCalledWith(
-    expect.objectContaining({ maxRetries: 0 }),
+    expect.objectContaining({
+      maxRetries: 0,
+      providerOptions: {
+        gateway: { only: ["vertex"] },
+        google: { thinkingConfig: { thinkingLevel: "low" } },
+      },
+    }),
   );
 });
 
@@ -84,6 +101,24 @@ function verdicts(messages: { content: { text: string }[] }[]) {
     beat.frames.map((id) => ({ id, issue: "ok", reuse: 0 })),
   );
 }
+
+it("caps frames locally without putting maxItems in the Vertex request", async () => {
+  generateText.mockImplementation(async ({ messages, output }) => {
+    const schema: z.ZodType = output;
+    const frames = verdicts(messages);
+    expect(z.toJSONSchema(schema).properties?.frames).not.toHaveProperty(
+      "maxItems",
+    );
+    expect(
+      schema.safeParse({ frames: Array(96).fill(frames[0]) }).success,
+    ).toBe(true);
+    expect(
+      schema.safeParse({ frames: Array(97).fill(frames[0]) }).success,
+    ).toBe(false);
+    return { output: { frames } };
+  });
+  expect(await run()).toEqual([]);
+});
 
 it.each([
   "missing",

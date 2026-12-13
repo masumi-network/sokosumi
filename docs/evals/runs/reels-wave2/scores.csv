@@ -1,0 +1,57 @@
+comparison,case,first shown,X hook,X proof,X copy,X pace,Y hook,Y proof,Y copy,Y pace,pick
+script A,cmo,candidate,4,4,4,4,2,3,2,3,X
+script A,cmo,control,3,4,3,4,4,4,4,4,Y
+script A,cal,candidate,3,3,3,3,4,4,4,4,Y
+script A,cal,control,4,4,4,4,2,3,3,3,X
+script A,nmkr,control,3,4,3,4,3,2,2,3,X
+script A,nmkr,candidate,3,3,3,3,2,3,2,2,X
+script B,cmo,control,3,4,2,3,4,3,4,4,Y
+script B,cmo,candidate,4,4,4,4,2,3,2,2,X
+script B,cal,control,4,4,4,4,3,3,3,3,X
+script B,cal,candidate,4,3,4,4,3,4,3,3,X
+script B,nmkr,candidate,4,3,4,4,3,3,2,3,X
+script B,nmkr,control,4,4,3,4,4,3,3,3,X
+script C,cmo,control,2,4,2,3,4,3,4,4,Y
+script C,cmo,candidate,3,3,4,4,2,4,2,3,X
+script C,cal,control,4,4,4,4,2,3,3,3,X
+script C,cal,candidate,3,3,3,4,4,4,4,4,Y
+script C,nmkr,control,4,4,4,4,3,4,3,3,X
+script C,nmkr,candidate,4,4,4,4,3,3,2,3,X
+script D,cmo,candidate,4,4,4,4,2,3,2,3,X
+script D,cmo,control,3,3,2,3,4,4,4,4,Y
+script D,cal,control,4,4,4,4,3,4,3,3,X
+script D,cal,candidate,4,4,4,4,3,4,3,3,X
+script D,nmkr,candidate,4,4,3,4,2,3,2,2,X
+script D,nmkr,control,3,3,3,3,4,4,4,4,Y
+combined without generated photo,cmo,control,3,3,3,2,2,2,3,3,X
+combined without generated photo,cmo,candidate,3,3,3,4,3,2,3,2,X
+combined without generated photo,cal,control,3,2,3,2,3,4,3,4,Y
+combined without generated photo,cal,candidate,4,4,3,3,3,2,3,2,X
+combined without generated photo,nmkr,control,3,2,3,2,3,4,3,3,Y
+combined without generated photo,nmkr,candidate,3,4,3,3,2,2,2,2,X
+edit only,cmo,candidate,3,4,3,3,3,2,2,2,X
+edit only,cmo,control,3,3,3,3,3,4,3,3,Y
+edit only,cal,control,3,2,3,2,3,4,3,3,Y
+edit only,cal,candidate,3,4,3,3,3,2,3,2,X
+edit only,nmkr,control,3,2,3,2,3,2,3,2,Y
+edit only,nmkr,candidate,3,3,4,2,2,2,2,2,X
+full shot list,cmo,candidate,3,4,4,3,3,2,3,2,X
+full shot list,cmo,control,3,3,3,2,4,3,3,4,Y
+full shot list,cal,control,3,3,3,3,2,3,2,2,X
+full shot list,cal,candidate,3,4,3,3,2,2,2,2,X
+full shot list,nmkr,candidate,3,3,3,3,3,2,3,2,X
+full shot list,nmkr,control,3,2,3,3,3,3,3,2,Y
+first scene,cmo,candidate,3,4,3,3,3,2,3,2,X
+first scene,cmo,control,3,4,3,3,3,3,3,2,X
+first scene,cal,candidate,3,4,3,3,3,2,3,2,X
+first scene,cal,control,3,2,3,2,3,4,3,3,Y
+first scene,nmkr,candidate,3,4,3,3,3,2,3,2,X
+first scene,nmkr,control,3,2,3,2,3,3,3,3,Y
+overhead,cmo,control,3,2,3,2,3,4,3,4,Y
+overhead,cmo,candidate,3,3,3,3,3,2,3,2,X
+overhead,cal,control,3,2,3,2,3,4,4,3,Y
+overhead,cal,candidate,3,4,3,3,2,2,3,2,X
+overhead,nmkr,candidate,3,4,3,3,3,2,3,2,X
+overhead,nmkr,control,3,2,3,2,4,4,3,3,Y
+recut,nmkr,candidate,3,4,3,3,3,2,3,2,X
+recut,nmkr,control,3,2,3,2,3,3,3,3,Y

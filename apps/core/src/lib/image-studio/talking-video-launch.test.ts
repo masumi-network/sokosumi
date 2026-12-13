@@ -66,7 +66,7 @@ const launch = (extra: object = {}) =>
     words: WORDS,
     seconds: 4.5,
     hookLine: "New winter menu",
-    pictures: [new Uint8Array([2])],
+    pictures: [{ bytes: new Uint8Array([2]) }],
     launch: { date: "3 December", brand: BRAND },
     ...extra,
   });
@@ -227,15 +227,45 @@ it("reuses the specific insert selected by the judge without moving other shots"
   ]);
   await launch({
     format: "voiceover",
-    pictures: [1, 2, 3].map((n) => new Uint8Array([n])),
+    pictures: [1, 2, 3].map((n) => ({ bytes: new Uint8Array([n]) })),
   });
   const [before, after] = reviewEdit.mock.calls.map((call) => call[1]);
   expect(after.cuts[0]).toEqual({
     ...before.cuts[2],
+    motion: {
+      index: before.cuts[2].motion.index,
+      offset: 0,
+      duration: before.cuts[0].end - before.cuts[0].start,
+    },
     start: before.cuts[0].start,
     end: before.cuts[0].end,
   });
   expect(after.cuts.slice(1)).toEqual(before.cuts.slice(1));
+});
+
+it("recuts a stalled hold without replacing the proof with the opening picture", async () => {
+  const words = readingTimings(
+    "Pick a date. Choose a seat. The last screen shows your table number and the time to arrive for dinner.",
+  );
+  reviewEdit.mockResolvedValueOnce([
+    { beat: 4, start: 5, end: 7, issue: "defect", reuse: 0 },
+  ]);
+  await launch({
+    format: "voiceover",
+    pictures: [1, 2, 3].map((n) => ({ bytes: new Uint8Array([n]) })),
+    words,
+    seconds: words.at(-1)!.end,
+  });
+  const [before, after] = reviewEdit.mock.calls.map((call) => call[1]);
+  const held = before.cuts[3];
+  expect(held.picture).toBe(2);
+  expect(held.motion.offset).toBeGreaterThan(0);
+  expect(after.cuts).toEqual(
+    before.cuts.with(3, {
+      ...held,
+      motion: { index: 3, offset: 0, duration: held.end - held.start },
+    }),
+  );
 });
 
 it("keeps a date that only appeared on a rejected card", async () => {

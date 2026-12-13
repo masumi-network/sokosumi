@@ -3684,6 +3684,33 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
 });
 
 describe("single-pass social copy", () => {
+  it("keeps the opening, script and proof together for original vertical shorts", () => {
+    const originals = [
+      piece("clip", { channel: "tiktok", format: "video" }),
+      piece("reel", { channel: "instagram", format: "reel" }),
+      piece("short", { channel: "youtube", format: "short" }),
+    ];
+    const batch = [
+      ...originals,
+      piece("copy", { channel: "youtube", format: "short", videoOf: "clip" }),
+      piece("host", { channel: "instagram", format: "talking_video" }),
+    ];
+    const strongIds = (id: "cmo-v36" | "cmo-v37") => {
+      const version = getSokoBotVersion(id);
+      return cmoPrimaryWriterChunks(batch, version, new Map()).flatMap(
+        ({ chunk, singlePassModel }) =>
+          singlePassModel === version.strongModel ? chunk.map((p) => p.id) : [],
+      );
+    };
+    expect(strongIds("cmo-v36")).toEqual([]);
+    expect(strongIds("cmo-v37")).toEqual(["clip", "reel", "short"]);
+    const prompt = (singlePass: boolean) =>
+      cmoChunkPrompt(originals, new Set(), new Map(), [], [], { singlePass });
+    expect(prompt(true)).toContain("one sentence per selected picture");
+    expect(prompt(true)).toContain("explicit exclusion");
+    expect(prompt(false)).not.toContain("one sentence per selected picture");
+  });
+
   it("isolates original X and LinkedIn copy from other work in the same batch", () => {
     const posts = [
       piece("x1"),

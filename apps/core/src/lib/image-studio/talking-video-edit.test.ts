@@ -494,13 +494,13 @@ describe("planShortVideo", () => {
       cut.shot === "picture" ? `picture ${cut.picture}` : cut.shot,
     );
 
-  it("alternates the brand's pictures and its site in a story", () => {
+  it("uses the selected proof before falling back to the site", () => {
     expect(shots("voiceover")).toEqual([
       "picture 0",
-      "page",
       "picture 1",
       "page",
       "picture 0",
+      "page",
     ]);
   });
 
@@ -519,6 +519,51 @@ describe("planShortVideo", () => {
     ]);
   });
 
+  it.each([true, false])(
+    "keeps each voiceover picture with its sentence across paced cuts (site: %s)",
+    (page) => {
+      const words = readingTimings(
+        "Still waiting for a reply? Pick the days you want to work, then send one link. A booking appears on your calendar.",
+        13,
+      );
+      const plan = planShortVideo(words, 13, {
+        ...options,
+        format: "voiceover",
+        pictures: 3,
+        page,
+      })!;
+      expect(plan.cuts.length).toBeGreaterThan(3);
+      expect(plan.cuts.map((cut) => cut.picture)).toEqual(plan.cutSentence);
+      expect(plan.captions.map((cue) => cue.words[cue.active])).toEqual(
+        words.map((word) => word.text),
+      );
+    },
+  );
+
+  it("continues scrolling the fallback page when the last sentence needs several cuts", () => {
+    const words = readingTimings(
+      "One. Two. This list is long enough to take several shots to read.",
+      10,
+    );
+    const plan = planShortVideo(words, 10, {
+      ...options,
+      format: "voiceover",
+    })!;
+    const pages = plan.cuts.filter((cut) => cut.shot === "page");
+    expect(pages.length).toBeGreaterThan(1);
+    const graph = talkingVideoEditArgs(plan, {
+      pictures: ["opening.jpg", "proof.jpg"],
+      page: "page.jpg",
+      subtitles: "titles.ass",
+      fontsDir: "fonts",
+      voice: "voice.wav",
+      output: "short.mp4",
+    }).join(" ");
+    expect(graph).toContain(
+      `70*(t+${(pages[0]!.end - pages[0]!.start).toFixed(3)})`,
+    );
+  });
+
   it("walks down the site in a tour, every other shot inset", () => {
     const plan = planShortVideo(FIVE, 5, { ...options, format: "site_tour" })!;
 
@@ -527,6 +572,28 @@ describe("planShortVideo", () => {
       0, 640, 1280, 1920, 2560,
     ]);
     expect(plan.cuts.map((cut) => cut.zoom)).toEqual([1, 0.84, 1, 0.84, 1]);
+  });
+
+  it("continues each pan or push from the preceding cut on the edited clock", () => {
+    const words = [
+      { text: "See", start: 0, end: 1.5 },
+      { text: "times.", start: 1.5, end: 3 },
+      { text: "Book", start: 3, end: 4.5 },
+      { text: "now.", start: 4.5, end: 6 },
+    ];
+    const plan = planShortVideo(words, 6, { ...options, format: "voiceover" })!;
+    expect(plan.cuts.map((cut) => cut.picture)).toEqual([0, 0, 1, 1]);
+    expect(plan.hookSeconds).toBe(2);
+    const args = talkingVideoEditArgs(plan, {
+      pictures: ["a.jpg", "b.jpg"],
+      subtitles: "titles.ass",
+      fontsDir: "fonts",
+      voice: "voice.wav",
+      output: "short.mp4",
+    });
+    const graph = args[args.indexOf("-filter_complex") + 1]!;
+    expect(graph).toContain("(t+1.500)/3.000");
+    expect(graph).toContain("(on+45)/89");
   });
 
   it("does not imply a three-point list when the script only contains two points", () => {
@@ -702,7 +769,7 @@ describe("a short's ffmpeg arguments", () => {
     expect(args).toContain("anullsrc=r=44100:cl=stereo");
     expect(graph).toContain("volume=0.9");
     // No page: the tour's shots fall back to the picture, panned.
-    expect(graph).toContain("scale=1188:2112,crop=1080:1920:(iw-ow)/2:");
+    expect(graph).toContain("scale=1134:2016,crop=1080:1920:(iw-ow)/2:");
   });
 });
 
@@ -798,6 +865,20 @@ describe("other shapes", () => {
 });
 
 describe("the social cut", () => {
+  it("keeps a short spoken phrase together through its final stressed word", () => {
+    const words = ["Save", "the", "deal.", "Ship."].map((text, i) => ({
+      text,
+      start: i * 0.32,
+      end: i * 0.32 + 0.3,
+    }));
+    const cues = videoCaptions(words);
+    expect(cues[2]).toMatchObject({
+      words: ["Save", "the", "deal."],
+      active: 2,
+    });
+    expect(cues[3]).toMatchObject({ words: ["Ship."], active: 0 });
+  });
+
   it("keeps rapid words together and leaves the reaction silent", () => {
     const words = ["Did", "you", "see", "that?", "Again."].map((text, i) => {
       const start = i === 4 ? 3 : i * 0.15;

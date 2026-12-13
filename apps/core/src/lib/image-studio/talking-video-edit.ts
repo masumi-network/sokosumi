@@ -20,6 +20,7 @@ import {
   subtitleMargins,
   VIDEO_LAYOUTS,
   type VideoLayout,
+  type VideoPicture,
 } from "./video-layout";
 import { matchesProviderAspect } from "./video-review";
 
@@ -70,7 +71,7 @@ export interface EditCut {
   shot: EditShot;
   /** The picture a short's picture shot shows. */
   picture?: number;
-  motionIndex?: number;
+  motion?: { index: number; offset: number; duration: number };
   /** How far down the page a short's page shot starts, in pixels. */
   pageFrom?: number;
 }
@@ -125,7 +126,7 @@ const TAIL_SECONDS = 0.1;
 /** The last word rings out a little longer than a cut inside the video. */
 const FINAL_TAIL_SECONDS = 0.25;
 const SENTENCE_ZOOMS = [1, 1.2] as const;
-const WORDS_PER_CAPTION = 2;
+const WORDS_PER_CAPTION = 3;
 const HOOK_SECONDS = 2;
 /** How long the presenter is seen before the B-roll, and the clip's bounds. */
 const BROLL_LEAD_SECONDS = 1;
@@ -316,15 +317,17 @@ export function videoCaptions(words: readonly SpokenWord[]): CaptionEvent[] {
   for (let index = 0; index < words.length; ) {
     const first = words[index]!;
     const group = [first];
-    const limit = first.end - first.start < 0.24 ? 3 : WORDS_PER_CAPTION;
-    while (group.length < limit) {
+    while (group.length < WORDS_PER_CAPTION) {
       const next = words[index + group.length];
       const last = group.at(-1)!;
       if (
         !next ||
         SENTENCE_END.test(last.text) ||
         next.start - last.end > MAX_PAUSE_SECONDS ||
-        next.end - first.start > (group.length === 2 ? 0.55 : 1.4) ||
+        next.end - first.start > 1.4 ||
+        (group.length === 2 &&
+          next.end - first.start > 0.55 &&
+          !SENTENCE_END.test(next.text)) ||
         [...group, next].map((word) => word.text).join(" ").length > 15
       )
         break;
@@ -488,7 +491,8 @@ function shortShot(
       return picture(index);
     case "voiceover": {
       if (!options.page || !options.pictures) return picture(index);
-      const beforeSite = options.pictures > 2 ? options.pictures : 1;
+      const beforeSite =
+        sentences > 1 || options.pictures > 2 ? options.pictures : 1;
       if (index < beforeSite) return picture(index);
       const step = index - beforeSite;
       return step % 2 === 0
@@ -516,7 +520,8 @@ function sentenceTexts(words: readonly SpokenWord[]): string[] {
  * Plans a short without a presenter: the voice (or, for words shown on
  * screen, their reading time) is cut like a presenter clip, and each cut
  * shows one of the brand's pictures or its site. A long sentence
- * is split into several shots, so the picture keeps changing.
+ * is split into several shots, so the picture keeps changing in a slideshow.
+ * Ordered voiceovers keep the same picture moving through the sentence.
  */
 export function planShortVideo(
   spoken: readonly SpokenWord[],
@@ -530,19 +535,42 @@ export function planShortVideo(
   const onScreen = SHORT_VIDEO_TEXT_FORMATS.includes(options.format);
   const { cuts, cutSentence } = paceCuts(base, spoken);
   const sentences = (cutSentence.at(-1) ?? 0) + 1;
-  const shots = cuts.map((cut, index) => ({
-    start: cut.start,
-    end: cut.end,
-    ...shortShot(options, index, cutSentence[index]!, sentences),
-  }));
-
   const spans: { start: number; end: number }[] = [];
   let at = 0;
-  shots.forEach((cut, index) => {
+  const starts = cuts.map((cut, index) => {
     const sentence = cutSentence[index]!;
-    const end = at + cut.end - cut.start;
-    spans[sentence] = { start: spans[sentence]?.start ?? at, end };
-    at = end;
+    const start = at;
+    at += cut.end - cut.start;
+    spans[sentence] = { start: spans[sentence]?.start ?? start, end: at };
+    return start;
+  });
+  // A pacing cut within a sentence must not spend the next line's proof or restart its motion.
+  const ordered =
+    options.format === "voiceover" && sentences > 1 && options.pictures > 1;
+  let motionIndex = -1;
+  const shots = cuts.map(({ start, end }, index): EditCut => {
+    const sentence = cutSentence[index]!;
+    const shot = shortShot(
+      options,
+      ordered ? sentence : index,
+      sentence,
+      sentences,
+    );
+    const cut: EditCut = { start, end, ...shot };
+    if (cut.shot === "picture" || (ordered && cut.shot === "page")) {
+      if (
+        cut.shot === "picture" &&
+        (!ordered || sentence !== cutSentence[index - 1])
+      )
+        motionIndex++;
+      const span = spans[sentence]!;
+      cut.motion = {
+        index: motionIndex,
+        offset: ordered ? starts[index]! - span.start : 0,
+        duration: ordered ? span.end - span.start : end - start,
+      };
+    }
+    return cut;
   });
   const texts = sentenceTexts(spoken);
   const lines: ScreenLine[] = [];
@@ -580,7 +608,10 @@ export function planShortVideo(
     hookSeconds:
       shots[0]!.shot === "page"
         ? 0
-        : Math.min(base.hookSeconds, shots[0]!.end - shots[0]!.start),
+        : Math.min(
+            base.hookSeconds,
+            ordered ? spans[0]!.end : shots[0]!.end - shots[0]!.start,
+          ),
   };
 }
 
@@ -881,6 +912,7 @@ export interface TalkingVideoEditFiles {
   alpha?: string;
   /** A short's pictures, each the size of the frame. */
   pictures?: string[];
+  viewports?: VideoPicture["viewport"][];
   /** The colour of a card with no picture behind it, as `0xRRGGBB`. */
   cardColour?: string;
   /** Present when the video ends on a card. */
@@ -981,6 +1013,8 @@ export function talkingVideoEditArgs(
         );
     const clip = audio;
     const shot = availableShot(cut, files);
+    const elapsed = cut.motion?.offset ?? 0;
+    const time = elapsed ? `(t+${elapsed.toFixed(3)})` : "t";
     if (shot === "camera" && layout.camera === "pillar") {
       const width = 2 * Math.round(PRESENTER_CLIP.width / cut.zoom / 2);
       const height = 2 * Math.round(PRESENTER_CLIP.height / cut.zoom / 2);
@@ -1016,19 +1050,25 @@ export function talkingVideoEditArgs(
             ]),
       );
     } else if (shot === "picture") {
-      const picture = addInput(
-        ...still,
-        "-i",
-        pictures[(cut.picture ?? index) % pictures.length]!,
-      );
+      const source = (cut.picture ?? index) % pictures.length;
+      const picture = addInput(...still, "-i", pictures[source]!);
+      const viewport = files.viewports?.[source];
       // Every other picture pans up instead of down.
-      const motion = cut.motionIndex ?? pictureIndex++;
-      const along = motion % 4 === 0 ? `t/${seconds}` : `(1-t/${seconds})`;
+      const motion = cut.motion?.index ?? pictureIndex++;
+      const duration = cut.motion?.duration.toFixed(3) ?? seconds;
+      const along =
+        motion % 4 === 0 ? `${time}/${duration}` : `(1-${time}/${duration})`;
       const pan = `scale=${picturePan.width}:${picturePan.height},crop=${size}:(iw-ow)/2:'(ih-oh)*${along}'`;
-      const frames = Math.max(1, Math.round(Number(seconds) * 30) - 1);
+      const frames = Math.max(1, Math.round(Number(duration) * 30) - 1);
+      const frameAt = elapsed ? `(on+${Math.round(elapsed * 30)})` : "on";
       const progress =
-        motion % 4 === 1 ? `min(1,on/${frames})` : `max(0,1-on/${frames})`;
-      const push = `format=yuv444p,zoompan=z='1+0.08*${progress}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':s=${frame.width}x${frame.height}:d=1:fps=30`;
+        motion % 4 === 1
+          ? `min(1,${frameAt}/${frames})`
+          : `max(0,1-${frameAt}/${frames})`;
+      const zoom = Math.min(0.08, picturePan.width / frame.width - 1).toFixed(
+        3,
+      );
+      const push = `format=yuv444p,zoompan=z='1+${zoom}*${progress}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':s=${frame.width}x${frame.height}:d=1:fps=30`;
       if (cut.zoom < 1) {
         const { safe } = layout;
         const width = 2 * Math.floor((safe.right - safe.left) / 2);
@@ -1040,6 +1080,15 @@ export function talkingVideoEditArgs(
           `[pa${index}]${pan},boxblur=24,drawbox=c=black@0.35:t=fill[pb${index}]`,
           `[pf${index}]scale=${width}:${height}:force_original_aspect_ratio=decrease[pt${index}]`,
           `[pb${index}][pt${index}]overlay=${safe.left}+(${width}-w)/2:${safe.top}+(${height}-h)/2,setsar=1,fps=30[v${index}]`,
+        );
+      } else if (viewport) {
+        const { left, right } = layout.safe;
+        const progress = `clip((${time}/${duration}-0.1)/0.8,0,1)`;
+        graph.push(
+          `[${picture}:v]split[pa${index}][pf${index}]`,
+          `[pa${index}]scale=${size}:force_original_aspect_ratio=increase,crop=${size},boxblur=38,drawbox=c=black@0.76:t=fill[pb${index}]`,
+          `[pf${index}]crop=iw:${viewport.height}:0:'(ih-oh)*${progress}'[pt${index}]`,
+          `[pb${index}][pt${index}]overlay=(${left + right}-w)/2:${viewport.top},setsar=1,fps=30[v${index}]`,
         );
       } else
         graph.push(
@@ -1075,7 +1124,7 @@ export function talkingVideoEditArgs(
       graph.push(
         `[${page}:v]split[pa${index}][pf${index}]`,
         `[pa${index}]crop=${size}:0:${cut.pageFrom ?? PAGE_PAN_FROM},boxblur=24,drawbox=c=black@0.35:t=fill,setsar=1[pb${index}]`,
-        `[pf${index}]scale=${width}:-2,crop=${width}:${height}:0:'min(ih-oh,${Math.round(((cut.pageFrom ?? PAGE_PAN_FROM) * width) / frame.width)}+${PAGE_PAN}*t)'[pt${index}]`,
+        `[pf${index}]scale=${width}:-2,crop=${width}:${height}:0:'min(ih-oh,${Math.round(((cut.pageFrom ?? PAGE_PAN_FROM) * width) / frame.width)}+${PAGE_PAN}*${time})'[pt${index}]`,
         `[pb${index}][pt${index}]overlay=${offset},setsar=1,fps=30[v${index}]`,
       );
     } else if (shot === "page") {
@@ -1083,7 +1132,7 @@ export function talkingVideoEditArgs(
       const width = 2 * Math.round(frame.width / cut.zoom / 2);
       const height = 2 * Math.round(frame.height / cut.zoom / 2);
       graph.push(
-        `[${page}:v]crop=${width}:${height}:(iw-ow)/2:'min(ih-oh,${cut.pageFrom ?? PAGE_PAN_FROM}+${PAGE_PAN}*t)',scale=${size},setsar=1,fps=30[v${index}]`,
+        `[${page}:v]crop=${width}:${height}:(iw-ow)/2:'min(ih-oh,${cut.pageFrom ?? PAGE_PAN_FROM}+${PAGE_PAN}*${time})',scale=${size},setsar=1,fps=30[v${index}]`,
       );
     } else {
       const alpha = addInput(...seek, "-i", files.alpha!);
@@ -1231,7 +1280,7 @@ export interface ShortVideoEditInput extends Omit<EditExtras, "broll"> {
   seconds: number;
   hookLine: string | null;
   /** The brand's pictures, each a JPEG the size of the shape's frame. */
-  pictures: Uint8Array[];
+  pictures: VideoPicture[];
   /** A screenshot of the brand's page, at least the frame's width and height. */
   page?: Uint8Array;
   /** A card with no picture behind it, as `0xRRGGBB`. */
@@ -1253,7 +1302,7 @@ interface EditSources extends EditExtras {
   voice?: Uint8Array;
   alpha?: Uint8Array;
   page?: Uint8Array;
-  pictures?: Uint8Array[];
+  pictures?: VideoPicture[];
   cardColour?: string;
   format?: ShortVideoFormat;
   launch?: ShortVideoEditInput["launch"];
@@ -1276,7 +1325,26 @@ function repairCut(
     better !== cut &&
     (better.shot === "picture" || better.shot === "page")
   )
-    return { ...better, start, end };
+    return {
+      ...better,
+      start,
+      end,
+      motion: better.motion && {
+        index: better.motion.index,
+        offset: 0,
+        duration: end - start,
+      },
+    };
+  if (
+    cut.shot === "picture" &&
+    cut.motion &&
+    cut.motion.duration > end - start + 0.001 &&
+    (failure.issue === "continuity" || failure.issue === "defect")
+  )
+    return {
+      ...cut,
+      motion: { index: failure.beat - 1, offset: 0, duration: end - start },
+    };
   if (
     cut.shot === "page" &&
     (failure.issue === "framing" ||
@@ -1313,25 +1381,27 @@ async function renderEdit(
   sources: EditSources,
 ): Promise<EditResult> {
   const layout = VIDEO_LAYOUTS[sources.shape ?? "9:16"];
-  let motion = 0;
-  for (const cut of original.cuts) {
-    if (cut.shot === "picture") cut.motionIndex = motion++;
-  }
   const pages = original.cuts.filter((cut) => cut.shot === "page");
   if (sources.page && pages.length) {
     const { default: sharp } = await import("sharp");
     const { height } = await sharp(sources.page).metadata();
     const travel = Math.max(0, height - layout.frame.height);
+    let lastStart = 0;
     pages.forEach((cut, i) => {
       const limit = Math.max(
         0,
         travel -
-          Math.ceil((PAGE_PAN * (cut.end - cut.start)) / Math.min(1, cut.zoom)),
+          Math.ceil(
+            (PAGE_PAN * (cut.motion?.duration ?? cut.end - cut.start)) /
+              Math.min(1, cut.zoom),
+          ),
       );
-      cut.pageFrom = Math.min(
-        cut.pageFrom ?? 0,
-        Math.round((limit * (i + 1)) / pages.length),
-      );
+      if (!cut.motion?.offset)
+        lastStart = Math.min(
+          cut.pageFrom ?? 0,
+          Math.round((limit * (i + 1)) / pages.length),
+        );
+      cut.pageFrom = lastStart;
     });
   }
   const { reviewEdit } = await import("./talking-video-review");
@@ -1351,7 +1421,7 @@ async function renderEdit(
       [sources.music && "music.wav", sources.music],
       ...pictures.map(
         (name, index) =>
-          [name, sources.pictures![index]] as [string, Uint8Array],
+          [name, sources.pictures![index]!.bytes] as [string, Uint8Array],
       ),
       ...(sources.cards ?? []).map(
         (card, index) =>
@@ -1435,7 +1505,12 @@ async function renderEdit(
             ...(sources.voice ? { voice: "voice.mp3" } : {}),
             ...(sources.alpha ? { alpha: "alpha.mp4" } : {}),
             ...(sources.page ? { page: "page.jpg" } : {}),
-            ...(pictures.length ? { pictures } : {}),
+            ...(pictures.length
+              ? {
+                  pictures,
+                  viewports: sources.pictures?.map((p) => p.viewport),
+                }
+              : {}),
             ...(sources.cardColour ? { cardColour: sources.cardColour } : {}),
             ...(sources.endCard
               ? { endCard: { logo: "logo.png", dark: sources.endCard.dark } }

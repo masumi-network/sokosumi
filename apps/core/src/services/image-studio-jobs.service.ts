@@ -4243,8 +4243,14 @@ async function makeShortVideo(
   const [voice, pictures, page, endCard, brand] = await Promise.all([
     job.voiceBlobPathname ? readAssetBytes(job.voiceBlobPathname) : null,
     Promise.all(
-      settings.picturePathnames.map(async (pathname) =>
-        fitVideoPicture(await readAssetBytes(pathname), settings.shape),
+      settings.picturePathnames.map(async (pathname, index) =>
+        fitVideoPicture(
+          await readAssetBytes(pathname),
+          settings.shape,
+          settings.format === "voiceover"
+            ? { opening: index === 0 }
+            : undefined,
+        ),
       ),
     ),
     pagePathname ? readAssetBytes(pagePathname).catch(() => null) : null,

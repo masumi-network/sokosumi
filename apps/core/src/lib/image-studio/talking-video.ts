@@ -18,7 +18,7 @@ import {
   type SpokenWord,
   TALKING_VIDEO_HOOK_MAX_LENGTH,
 } from "./talking-video-edit";
-import { VIDEO_LAYOUTS } from "./video-layout";
+import { VIDEO_LAYOUTS, type VideoPicture } from "./video-layout";
 import type { VideoSettings } from "./video-model";
 
 /**
@@ -505,8 +505,9 @@ export function readTalkingVideoSettings(value: unknown): TalkingVideoSettings {
 export async function fitVideoPicture(
   bytes: Uint8Array,
   shape: VideoShape,
-): Promise<Uint8Array> {
-  const { frame, safe, picturePan } = VIDEO_LAYOUTS[shape];
+  voiceover?: { opening: boolean },
+): Promise<VideoPicture> {
+  const { frame, safe, text, picturePan } = VIDEO_LAYOUTS[shape];
   const { width, height } = frame;
   const { default: sharp } = await import("sharp");
   const source = sharp(bytes).autoOrient();
@@ -514,14 +515,21 @@ export async function fitVideoPicture(
   const pictureAspect = autoOrient.width / autoOrient.height;
   const ratio = pictureAspect / (width / height);
   // Vertical keeps the crop shorts have always had for pictures near the frame's shape.
-  if (ratio > 0.65 && ratio < 1.55) {
-    return await source
-      .resize(width, height, { fit: "cover", position: "attention" })
-      .jpeg({ quality: 92 })
-      .toBuffer();
+  const inset = shape === "9:16";
+  const retained = Math.min(ratio, 1 / ratio);
+  if (inset ? retained >= 0.94 : ratio > 0.65 && ratio < 1.55) {
+    return {
+      bytes: await source
+        .resize(width, height, { fit: "cover", position: "attention" })
+        .jpeg({ quality: 92 })
+        .toBuffer(),
+    };
   }
   // Invert the editor's centre crop and both limits of the moving vertical crop.
-  const inset = shape === "9:16";
+  // Leave room for two lines plus the subtitle box and its vertical margin.
+  const top =
+    safe.top + (voiceover?.opening === false ? 0 : 2 * text.hook + 72);
+  const bottom = safe.bottom - 2 * text.caption - 48;
   const panX = (picturePan.width - width) / 2;
   const panY = picturePan.height - height;
   const fit = inset
@@ -530,16 +538,29 @@ export async function fitVideoPicture(
           ((safe.right - safe.left) * width) / picturePan.width,
         ),
         height: Math.floor(
-          ((safe.bottom - safe.top - panY) * height) / picturePan.height,
+          ((bottom - top - panY) * height) / picturePan.height,
         ),
       }
     : frame;
+  const viewport = { top, height: bottom - top };
+  // Read a tall screenshot from top to bottom instead of shrinking the type to fit.
+  if (inset && voiceover && fit.width / pictureAspect > viewport.height) {
+    const bytes = await source
+      .resize({
+        width: safe.right - safe.left,
+        height: Math.floor(viewport.height * 1.5),
+        fit: "inside",
+      })
+      .jpeg({ quality: 92 })
+      .toBuffer();
+    return { bytes, viewport };
+  }
   const [backdrop, whole] = await Promise.all([
     source
       .clone()
       .resize(width, height, { fit: "cover" })
       .blur(40)
-      .modulate({ brightness: 0.8 })
+      .modulate({ brightness: inset ? 0.24 : 0.8 })
       .toBuffer(),
     source
       .clone()
@@ -550,18 +571,20 @@ export async function fitVideoPicture(
     ? (((safe.left + safe.right) / 2 + panX) * width) / picturePan.width
     : width / 2;
   const centreY = inset
-    ? (((safe.top + safe.bottom + panY) / 2) * height) / picturePan.height
+    ? (((top + bottom + panY) / 2) * height) / picturePan.height
     : height / 2;
-  return await sharp(backdrop)
-    .composite([
-      {
-        input: whole.data,
-        left: Math.round(centreX - whole.info.width / 2),
-        top: Math.round(centreY - whole.info.height / 2),
-      },
-    ])
-    .jpeg({ quality: 92 })
-    .toBuffer();
+  return {
+    bytes: await sharp(backdrop)
+      .composite([
+        {
+          input: whole.data,
+          left: Math.round(centreX - whole.info.width / 2),
+          top: Math.round(centreY - whole.info.height / 2),
+        },
+      ])
+      .jpeg({ quality: 92 })
+      .toBuffer(),
+  };
 }
 
 /** A picture kept as it was taken, only made small enough for any frame. */

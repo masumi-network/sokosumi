@@ -30,6 +30,7 @@ import {
 } from "@sokosumi/soko-bot";
 import {
   CMO_WRITTEN_SHORT_VIDEO_FORMATS,
+  isCmoShortVideoFormat,
   SHORT_VIDEO_TEXT_FORMATS,
   SOCIAL_POST_FIRST_COMMENT_MAX,
   SOCIAL_POST_TEXT_LIMITS,
@@ -437,8 +438,9 @@ export function cmoPrimaryWriterChunks(
 ): { chunk: CmoPiece[]; singlePassModel?: string }[] {
   const groups = Map.groupBy(pieces, (piece) =>
     version.singlePassSocialPosts &&
-    (piece.channel === "x" || piece.channel === "linkedin") &&
-    (piece.format === "post" || piece.format === "image") &&
+    (isCmoShortVideoFormat(piece.channel, piece.format) ||
+      ((piece.channel === "x" || piece.channel === "linkedin") &&
+        (piece.format === "post" || piece.format === "image"))) &&
     (piece.approach === "educational" || piece.approach === "product-led") &&
     !piece.videoOf &&
     !offers.has(piece.id) &&
@@ -804,6 +806,7 @@ export function selectWriterIndustryItems<T extends { id: string }>(
 
 /** cmo-v20: what a chunk adds to its lines, beyond cmo-v6's. */
 export interface ChunkExtras {
+  singlePass?: boolean;
   /** The chunk's network's writing skill, for that network alone. */
   skill?: string;
   /** Opt-in GTM buyer archetype and channel-tier focus for this chunk's network. */
@@ -925,6 +928,14 @@ export function cmoChunkPrompt(
         !piece.videoOf && cmoPieceIsVideo(piece) && !cmoPieceIsTalking(piece),
     )
       ? "For a short, make visual match the opening event in one scene without screens or lettering. For later lines, choose up to three [photo] or [section] IDs in visualFileIds in story order. Each must show the exact action or object named in its line. Skip unrelated images and whole [page] shots. Use an empty list if none fit. A site_tour shows only the homepage from the top down, with no clicks or page changes. The hookLine adds context to the caption. Omit it for slideshows."
+      : "",
+    extras.singlePass &&
+    chunk.some((p) => isCmoShortVideoFormat(p.channel, p.format))
+      ? [
+          "For a voiced short, find the awkward moment the buyer in strategy.focus wants to avoid. Say what happens in the first six words, then finish the thought in the same breath. Let us feel the human consequence. Use the words a teammate would actually say. Skip rhetorical questions, slogans and introductions. Give hookLine two to five words that add a specific way out or a stake the voice leaves out.",
+          "For voiceover, tell one story in 40 to 60 spoken words. Give the opening scene in visual one sentence, then one sentence per selected picture in visualFileIds order. Show the person making the choice. Use the exact question or action from the evidence when available. Explain when each option fits, who handles the next step and the practical hassle that disappears.",
+          "Keep the buyer as the subject, even in the brand’s voice. Replace feature pitches with a concrete example. Keep every condition and explicit exclusion that changes who qualifies. Read it aloud without the post. Cut repeated setup and end where the buyer gets the payoff.",
+        ].join("\n")
       : "",
     extras.gtmGuidance ?? "",
     extras.trendGuidance ?? "",
@@ -2842,6 +2853,7 @@ export async function writeCmoMonthPieces(
             chunkLead,
             saidForChannel(strategy.calendar, channel),
             {
+              singlePass: Boolean(singlePassModel),
               skill: skillOf(channel),
               gtmGuidance: gtmGuidanceOf(channel),
               trendGuidance: trendGuidanceOf(channel),
