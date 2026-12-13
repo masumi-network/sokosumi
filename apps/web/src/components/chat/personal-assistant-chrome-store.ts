@@ -25,10 +25,6 @@ export function publishPersonalAssistantChromeVisible(visible: boolean): void {
   notifyListeners();
 }
 
-export function clearPersonalAssistantChromeVisible(): void {
-  publishPersonalAssistantChromeVisible(false);
-}
-
 export function subscribePersonalAssistantChromeVisible(
   onStoreChange: () => void,
 ): () => void {

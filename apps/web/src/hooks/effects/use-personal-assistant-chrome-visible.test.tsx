@@ -3,8 +3,8 @@ import { Activity } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  clearPersonalAssistantChromeVisible,
   getPersonalAssistantChromeVisible,
+  publishPersonalAssistantChromeVisible,
 } from "@/components/chat/personal-assistant-chrome-store";
 import { usePersonalAssistantChromeVisible } from "./use-personal-assistant-chrome-visible";
 
@@ -15,11 +15,11 @@ function ChromeMarker() {
 
 describe("usePersonalAssistantChromeVisible", () => {
   beforeEach(() => {
-    clearPersonalAssistantChromeVisible();
+    publishPersonalAssistantChromeVisible(false);
   });
 
   afterEach(() => {
-    clearPersonalAssistantChromeVisible();
+    publishPersonalAssistantChromeVisible(false);
   });
 
   it("publishes visibility on mount and re-publishes on React Activity reveal after a clear", () => {
@@ -37,7 +37,7 @@ describe("usePersonalAssistantChromeVisible", () => {
         <ChromeMarker />
       </Activity>,
     );
-    clearPersonalAssistantChromeVisible();
+    publishPersonalAssistantChromeVisible(false);
     expect(getPersonalAssistantChromeVisible()).toBe(false);
 
     rerender(

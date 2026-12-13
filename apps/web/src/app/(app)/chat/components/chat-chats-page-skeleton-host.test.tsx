@@ -5,10 +5,7 @@ import {
   clearMembershipVisibleRoomsSnapshot,
   publishMembershipVisibleRooms,
 } from "@/components/chat/membership-visible-rooms-store";
-import {
-  clearPersonalAssistantChromeVisible,
-  publishPersonalAssistantChromeVisible,
-} from "@/components/chat/personal-assistant-chrome-store";
+import { publishPersonalAssistantChromeVisible } from "@/components/chat/personal-assistant-chrome-store";
 import {
   clearRoomReadOverlays,
   rememberRoomRead,
@@ -71,7 +68,7 @@ describe("ChatChatsPageSkeletonHost", () => {
   afterEach(() => {
     cleanup();
     clearMembershipVisibleRoomsSnapshot();
-    clearPersonalAssistantChromeVisible();
+    publishPersonalAssistantChromeVisible(false);
     clearRoomReadOverlays();
   });
 

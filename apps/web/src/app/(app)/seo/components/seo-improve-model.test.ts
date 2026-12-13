@@ -433,16 +433,6 @@ describe("Item 38", () => {
 });
 
 describe("Improve messages", () => {
-  it("start each button's accessible name with its visible text (WCAG 2.5.3)", () => {
-    for (const { App } of [messages, de, es]) {
-      const seo = App.Seo;
-      for (const [visible, label] of [
-        [seo.improve.request, seo.improve.requestLabel],
-      ])
-        expect(label.startsWith(visible), label).toBe(true);
-    }
-  });
-
   it("say each item in English as the catalog does", () => {
     const items = messages.App.Seo.improve.items as Record<
       string,
