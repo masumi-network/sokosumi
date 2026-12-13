@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { ACTION_LABELS } from "../action-labels.js";
-import { cmoUsesGtmChannelWeighting } from "../cmo-gtm.js";
-import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../policy.js";
+import { ACTION_LABELS } from "../../action-labels.js";
+import { cmoUsesGtmChannelWeighting } from "../../cmo-gtm.js";
+import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../../policy.js";
 import {
   ACTION_RESULT_CARD_KINDS,
   ACTION_RESULT_REMOVAL_KINDS,
@@ -9,29 +9,29 @@ import {
   type ChatResultReference,
   chatResultReferenceSchema,
   sokoBotPreviewResultInputSchema,
-} from "../result-previews.js";
+} from "../../result-previews.js";
 import {
   SOKO_BOT_TOOL_DESCRIPTIONS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
-} from "../tool-contracts.js";
-import { cmoUsesTrendRadar } from "../trends.js";
-import {
-  availableWritingSkills,
-  cmoUsesMarketingCouncil,
-  WRITING_SKILLS,
-} from "../writing-skills/index.js";
-import { cmoUsesLaunchVideoStorytelling } from "./cmo-launch-video-skill.js";
-import { cmoUsesWeeklyMetricsAdaptation } from "./cmo-playbooks-skill.js";
+} from "../../tool-contracts.js";
+import { cmoUsesTrendRadar } from "../../trends.js";
+import { cmoUsesLaunchVideoStorytelling } from "../../versions/cmo-launch-video-skill.js";
+import { cmoUsesWeeklyMetricsAdaptation } from "../../versions/cmo-playbooks-skill.js";
 import {
   applyVersionCapabilities,
   CMO_SOKO_BOT_VERSION_ID,
   DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotSkillForVersion,
   sokoBotToolDescription,
-} from "./index.js";
-import { SKILL_INDEX } from "./skill-index.js";
-import { SOKO_BOT_SKILLS } from "./skills.js";
-import type { SokoBotVersion } from "./types.js";
+} from "../../versions/index.js";
+import { SKILL_INDEX } from "../../versions/skill-index.js";
+import { SOKO_BOT_SKILLS } from "../../versions/skills.js";
+import type { SokoBotVersion } from "../../versions/types.js";
+import {
+  availableWritingSkills,
+  cmoUsesMarketingCouncil,
+  WRITING_SKILLS,
+} from "../../writing-skills/index.js";
 
 const ALL_CAPABILITIES: ReadonlySet<string> = new Set(SOKO_BOT_CAPABILITIES);
 const CARD_KINDS: ReadonlySet<string> = new Set(CHAT_RESULT_REFERENCE_KINDS);

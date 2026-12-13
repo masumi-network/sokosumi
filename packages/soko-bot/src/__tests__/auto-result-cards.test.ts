@@ -20,7 +20,7 @@ import {
   sokoBotToolDescription,
   versionShowsResultCards,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 const VALID_CARD_KINDS = new Set(
   chatResultReferenceSchema.options.map((option) => option.shape.kind.value),

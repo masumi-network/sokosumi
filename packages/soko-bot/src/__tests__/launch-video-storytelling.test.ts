@@ -23,9 +23,9 @@ import {
   sokoBotToolInputSchema,
   VIRAL_STORYTELLING_SKILL_ID,
   VIRAL_STORYTELLING_WRITING_SKILL,
-  versionIntegrityProblems,
   WRITING_SKILLS,
 } from "../index.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 import {
   allContractSources,
   checkCardAndFieldReferences,
@@ -33,7 +33,7 @@ import {
   checkUnknownToolNames,
   checkVersionToolReferences,
   evaluateContractFindings,
-} from "../versions/skill-contracts.js";
+} from "./support/skill-contracts.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 

@@ -15,7 +15,7 @@ import {
   sokoBotToolDescription,
   versionShowsResultCards,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("v40", () => {
   const v34 = getSokoBotVersion("v34");

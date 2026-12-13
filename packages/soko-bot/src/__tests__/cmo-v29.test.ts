@@ -21,8 +21,8 @@ import {
   sokoBotAllowsTaintedOwnerPostOps,
   versionShowsResultCards,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
 import { SKILL_INDEX } from "../versions/skill-index.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("cmo-v29", () => {
   const cmoV23 = getSokoBotVersion("cmo-v23");

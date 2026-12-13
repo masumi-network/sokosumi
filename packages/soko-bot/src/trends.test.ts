@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { versionIntegrityProblems } from "./__tests__/support/integrity.js";
+import {
+  allContractSources,
+  checkCardAndFieldReferences,
+  checkUniversalRuleContracts,
+  checkUnknownToolNames,
+  checkVersionToolReferences,
+  evaluateContractFindings,
+} from "./__tests__/support/skill-contracts.js";
 import {
   applyVersionCapabilities,
   CMO_PLAYBOOKS_SKILL,
@@ -25,16 +34,7 @@ import {
   trendPatternExtractionSchema,
   trendPlatformSchema,
   trendWatchlistInputSchema,
-  versionIntegrityProblems,
 } from "./index.js";
-import {
-  allContractSources,
-  checkCardAndFieldReferences,
-  checkUniversalRuleContracts,
-  checkUnknownToolNames,
-  checkVersionToolReferences,
-  evaluateContractFindings,
-} from "./versions/skill-contracts.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 
