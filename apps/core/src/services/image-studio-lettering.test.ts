@@ -1,6 +1,7 @@
 import "./image-studio-two-step.fixture";
 
 import { convertCreditsToCents } from "@sokosumi/utils";
+import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import {
   getImageCatalog,
@@ -43,6 +44,44 @@ describe("optional two-step lettering", () => {
     });
   });
 
+  it.each(["top", "bottom"] as const)(
+    "sends and records the %s Story mask chosen from the delivered backdrop",
+    async (band) => {
+      const width = 90,
+        height = 160;
+      const pixels = Buffer.alloc(width * height * 3, 200);
+      for (let y = 0; y < height; y++) {
+        if (y < height / 2 === (band === "top")) continue;
+        for (let x = 0; x < width; x++)
+          pixels.fill(
+            (x + y) % 2 ? 255 : 0,
+            (y * width + x) * 3,
+            (y * width + x + 1) * 3,
+          );
+      }
+      const bytes = await sharp(pixels, { raw: { width, height, channels: 3 } })
+        .png()
+        .toBuffer();
+      mocks.download.mockResolvedValue({ bytes, contentType: "image/png" });
+      await createImageJob({
+        ...INPUT,
+        settings: { ...SETTINGS, aspectRatio: "9:16" },
+      });
+      expect(mocks.submit.mock.calls[0]?.[0].input.prompt).toContain(
+        "15–40% down",
+      );
+      await settleWithMedia(
+        scope,
+        "job-1",
+        "https://v3.fal.media/backdrop.png",
+      );
+      expect(jobs[1]?.settings).toMatchObject({ headlineBand: band });
+      const area = band === "top" ? "15–40%" : "60–85%";
+      expect(mocks.submit.mock.calls[1]?.[0].input.prompt).toContain(
+        `the ${band} headline band, 5–95% across and ${area} down`,
+      );
+    },
+  );
   it("still buys one generation when overlay is requested explicitly", async () => {
     await createImageJob({ ...INPUT, lettering: "overlay" });
     await settleWithMedia(scope, "job-1", "https://v3.fal.media/backdrop.png");

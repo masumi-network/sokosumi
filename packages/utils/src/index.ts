@@ -585,10 +585,17 @@ export { SokosumiJobStatus } from "./sokosumi-job-status.js";
 export { strictBody } from "./strict-body.js";
 export { hasStripeBillingAddressWithCountry } from "./stripe-billing-address.js";
 export {
+  enrichStudioAdBrief,
   studioAdBrief,
   studioAdCopyPrompts,
   studioAdVariationIndex,
 } from "./studio-ad-prompts.js";
+export {
+  chooseStudioHeadlineBand,
+  type StudioHeadlineBand,
+  studioHeadlineArea,
+  studioHeadlineRect,
+} from "./studio-headline-layout.js";
 export {
   MAX_STUDIO_BATCH_IMAGES,
   MAX_STUDIO_HEADLINE_LENGTH,

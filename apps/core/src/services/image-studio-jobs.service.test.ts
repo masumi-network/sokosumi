@@ -2183,7 +2183,7 @@ describe("image studio job submission", () => {
     projectFindUniqueMock.mockResolvedValue({
       designMdUrl,
       websiteUrl: "https://styled.example",
-      contextMd: "We never use serif.",
+      contextMd: "Lighting: soft daylight",
     });
     ssrfSafeFetchMock.mockResolvedValue(
       new Response("# Brand\nUse crimson.", { status: 200 }),
@@ -2267,7 +2267,7 @@ describe("image studio job submission", () => {
       "https://abc123.public.blob.vercel-storage.com/design-md/jobs-brand.md";
     projectFindUniqueMock.mockResolvedValue({
       designMdUrl,
-      contextMd: "We never use serif.",
+      contextMd: "Lighting: soft daylight",
     });
     ssrfSafeFetchMock.mockResolvedValue(
       new Response("# Brand\nUse crimson.", { status: 200 }),
@@ -2284,8 +2284,8 @@ describe("image studio job submission", () => {
     expect(submitToQueueMock.mock.calls[0]![0].input.prompt).toBe(
       [
         "Follow this project's brand.",
-        "Design:\n# Brand\nUse crimson.",
-        "Memory:\nWe never use serif.",
+        "Use these as art direction. Print only copy requested by the brief.",
+        "Visual direction: Lighting: soft daylight",
         "Brief:\na calm product shot",
       ].join("\n\n"),
     );
@@ -2302,8 +2302,8 @@ describe("image studio job submission", () => {
           .update(
             [
               "Follow this project's brand.",
-              "Design:\n# Brand\nUse crimson.",
-              "Memory:\nWe never use serif.",
+              "Use these as art direction. Print only copy requested by the brief.",
+              "Visual direction: Lighting: soft daylight",
             ].join("\n\n"),
           )
           .digest("hex"),
@@ -2366,7 +2366,7 @@ describe("image studio job submission", () => {
           .update(
             [
               "Follow this project's brand.",
-              "Use these Studio choices for the ad's palette and fonts. They take precedence over any palette or typefaces in the other brand context.",
+              "Use these as art direction. Print only copy requested by the brief.",
               "Palette: #123456",
               "Fonts: Inter",
             ].join("\n\n"),
