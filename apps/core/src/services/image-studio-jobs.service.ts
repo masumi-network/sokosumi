@@ -2487,7 +2487,7 @@ async function prepareCommercial(
   const colors = brand.look?.colors.length
     ? brand.look.colors
     : (brand.designColors ?? []);
-  step("request_not_supported");
+  step("provider_error");
   const { story, planningTokens } = await directCommercial(
     brief,
     sources.brand + "\n" + studioBrandPromptBlock(brand),
@@ -6080,6 +6080,34 @@ async function storeLiveMedia(
       : { studioBlobPathname: blob.pathname, sizeBytes }),
     contentType: downloaded.contentType,
   });
+  if (
+    delivered.version !== null &&
+    job.idempotencyKey?.startsWith(CMO_COMMERCIAL_PREFIX)
+  ) {
+    waitUntil(
+      runAsBackgroundWork(async () => {
+        const { autoScheduleCmoCommercial } = await import(
+          "@/services/cmo-commercials.service"
+        );
+        await autoScheduleCmoCommercial({
+          jobId: job.id,
+          projectId: job.projectId,
+        });
+      }).catch((error: unknown) => {
+        emitCoreWarning(
+          {
+            operation: "cmo_commercial_auto_schedule",
+            imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
+          },
+          {
+            message: "Could not auto-schedule a completed weekly commercial",
+            why: "autoScheduleCmoCommercial threw after settlement",
+            fix: "The commercial stays completed and manually schedulable on Calendar.",
+          },
+        );
+      }),
+    );
+  }
   // The outage this dependency was in ends here, not earlier: publishing the
   // asset clears every clock in the same transaction that records the success.
   return delivered.version !== null;

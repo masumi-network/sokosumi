@@ -1028,7 +1028,147 @@ header {
 }
 .agent-stage-foot a { font-weight: 600; color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
 
-/* 4. CLOSING WAITLIST BAND */
+/* 3c. ALEXA-IN-THE-LOOP */
+.alexa-band {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 28px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 32px 36px;
+  background: var(--card);
+  box-shadow: 4px 4px 0 var(--iris);
+}
+.alexa-band__portrait {
+  position: relative;
+  width: 120px;
+  height: 120px;
+  flex-shrink: 0;
+}
+.alexa-band__avatar {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--border);
+  display: block;
+}
+.alexa-band__check {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #00D43B;
+  color: #000000;
+  border: 2px solid var(--card);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.alexa-band__eyebrow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-bottom: 10px;
+}
+.alexa-band__pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #000000;
+  background: var(--iris);
+  color: #000000;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1;
+}
+.alexa-band__free {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.alexa-band__title {
+  font-size: clamp(1.5rem, 2.8vw, 2.05rem);
+  line-height: 1.1;
+}
+.alexa-band__lead {
+  margin-top: 10px;
+  font-size: 15.5px;
+  color: var(--mute);
+  line-height: 1.55;
+  max-width: 64ch;
+}
+.alexa-band__points {
+  list-style: none;
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+}
+.alexa-band__points li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.alexa-band__points svg {
+  color: var(--ok);
+  flex-shrink: 0;
+}
+
+/* 4. BUILT BY A TEAM THAT CARES */
+.team-section { padding-top: 24px; padding-bottom: 32px; }
+.team-card {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr);
+  align-items: center;
+  gap: 32px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 28px 32px;
+  background: var(--card);
+}
+.team-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.team-copy h2 {
+  font-size: clamp(1.5rem, 2.8vw, 2.1rem);
+  line-height: 1.1;
+}
+.team-copy p {
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--mute);
+  max-width: 44ch;
+}
+.team-figure {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-color);
+  border-radius: 8px;
+  background: var(--tray);
+}
+.team-photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: center 45%;
+}
+
+/* 5. CLOSING WAITLIST BAND */
 .closing-section { padding-top: 16px; padding-bottom: 16px; }
 .closing-band {
   display: grid;
@@ -1160,6 +1300,7 @@ header {
   .glance-grid { grid-template-columns: 1fr; }
   .agent-stage { grid-template-columns: 1fr; }
   .agent-col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .team-card { grid-template-columns: 1fr; gap: 20px; padding: 22px; }
   .sec-head { flex-direction: column; align-items: flex-start; gap: 10px; }
   .sec-head p { text-align: left; max-width: 560px; }
   .logos-5x2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1223,6 +1364,10 @@ header {
   .platform-detail { min-height: 54px; flex-wrap: wrap; text-align: center; padding: 10px 12px; }
   .wl-sep { display: none; }
   .closing-band { grid-template-columns: 1fr; padding: 24px 18px; gap: 16px; justify-items: center; text-align: center; }
+  .alexa-band { grid-template-columns: 1fr; padding: 24px 18px; gap: 18px; justify-items: center; text-align: center; }
+  .alexa-band__eyebrow { justify-content: center; }
+  .alexa-band__points { justify-content: center; }
+  .alexa-band__portrait, .alexa-band__avatar { width: 96px; height: 96px; }
   .closing-band > div { width: 100%; }
   .closing-band .waitlist-wrap { max-width: 100%; }
   .closing-band .cuso-stage--lg { width: 112px; height: 112px; }

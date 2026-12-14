@@ -109,6 +109,23 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
       "report_update",
     ],
   },
+  "cmo-daily-watch-v39": {
+    useWhen:
+      "the daily run, or keeping the made month current with comments, pre-fetched daily industry news, Trend Radar breakouts, 24h-72h breakout-winner follow-ups, read-only ad-spend/CPC alerts, holidays, and owner changes.",
+    preloadOn: ["daily"],
+    requiresTools: [
+      "list_social_comments",
+      "handle_social_comment",
+      "save_strategy",
+      "report_update",
+    ],
+  },
+  "cmo-comment-replies-v39": {
+    useWhen:
+      "reading or answering comments on the brand's posts: skipping spam bots silently, handing complaints or leads to the owner, and writing brief human-founder replies without em dashes or AI filler.",
+    preloadOn: ["daily"],
+    requiresTools: ["list_social_comments", "handle_social_comment"],
+  },
   "cmo-measurement": {
     useWhen:
       "measuring what was published and how it did, the weekly review, or answering how the marketing is performing.",

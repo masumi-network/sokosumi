@@ -6,6 +6,7 @@
 2. During the weekly review, Core checks enabled Search campaigns linked to the approved strategy. It reads the last seven complete days of spend, impressions, clicks and conversions, including up to 200 search terms and 200 keywords per campaign ordered by cost.
 3. Cuso reports spend per conversion and per qualified lead when Google measures them. Cuso can also read pending changes with `list_ad_campaigns`. An unavailable account supplies no evidence.
 4. Today shows decisions that need attention. Results shows the review, including applied and dismissed changes. Only an owner or admin can apply a change.
+5. Daily (opt-in `cmo-v39`): when an active Google Ads account is connected (zero API calls otherwise), Core compares yesterday's complete UTC day against the prior 7 active days (at least 3 active prior days) for spend spikes, CPC spikes, and zero-click or zero-conversion burn. Any alert lands in the daily packet; Cuso reports exact numbers in `report_update` and directs the owner to review or pause in **Results -> Ads** without mutating live campaigns.
 
 ## How Core selects changes
 

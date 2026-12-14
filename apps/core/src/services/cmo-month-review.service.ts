@@ -1762,8 +1762,8 @@ export async function advanceCmoMonthReview(input: {
   const reviewSitePages = facts ? (rawSitePagesByFacts.get(facts) ?? []) : [];
   const reviewUsesProductContext =
     input.versionId === undefined
-      ? cmoUsesEditorialCraft(getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID).skills)
-      : cmoUsesEditorialCraft(getSokoBotVersion(input.versionId).skills);
+      ? cmoUsesEditorialCraft(getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID))
+      : cmoUsesEditorialCraft(getSokoBotVersion(input.versionId));
   const productContext =
     reviewUsesProductContext &&
     toCheck.length > 0 &&

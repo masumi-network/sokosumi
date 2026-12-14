@@ -1,0 +1,627 @@
+/* Authentic native platform previews inside the centered post detail modal. */
+
+.np-card {
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.np-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.np-head-meta {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+  line-height: 1.25;
+}
+
+.np-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 0.875rem;
+}
+
+.np-name-row b {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-chrome-icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.np-avatar {
+  display: inline-flex;
+  flex: none;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.np-avatar .business-mark {
+  border-radius: 50%;
+}
+
+.np-copy {
+  display: grid;
+  gap: 8px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.np-copy p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.np-copy ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.np-copy-heading {
+  font-weight: 600;
+}
+
+.np-tag {
+  color: var(--mark-linkedin);
+  font-weight: 500;
+}
+
+/* ── Shared media frame, carousel, loading & error states ── */
+.np-media-frame {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.np-media-frame.rounded {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.np-media-frame .post-media {
+  display: block;
+  width: 100%;
+  max-height: 460px;
+  border-radius: 0;
+  background: var(--surface);
+  object-fit: cover;
+}
+
+.np-media-frame video.post-media {
+  background: var(--mark-black);
+  object-fit: contain;
+}
+
+.np-media-fallback {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 36px 20px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+.np-media-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.np-media-retry:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.np-media-regen {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* Interactive carousel inside LinkedIn / Instagram / Facebook */
+.np-carousel {
+  position: relative;
+}
+
+.np-carousel-counter {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgb(10 10 10 / 0.72);
+  color: var(--mark-white);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.np-carousel-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 0.25);
+  border-radius: 50%;
+  background: rgb(10 10 10 / 0.68);
+  color: var(--mark-white);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.np-carousel-arrow.prev {
+  left: 10px;
+}
+
+.np-carousel-arrow.next {
+  right: 10px;
+}
+
+.np-carousel-arrow:focus-visible {
+  outline: 2px solid var(--mark-white);
+  outline-offset: 2px;
+}
+
+.np-carousel-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 0 4px;
+}
+
+.np-carousel-dot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--border);
+  cursor: pointer;
+}
+
+.np-carousel-dot[aria-current="true"] {
+  background: var(--mark-linkedin);
+}
+
+.np-carousel-dot:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+/* ── X native card ── */
+.np-x {
+  display: grid;
+  gap: 0;
+  padding: 16px;
+}
+
+.np-x-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.np-x-gutter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.np-x-thread-line {
+  width: 1px;
+  flex: 1;
+  min-height: 18px;
+  margin-top: 6px;
+  background: var(--border);
+}
+
+.np-x-main {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.np-x-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.np-x-head .np-chrome-icon {
+  margin-left: auto;
+}
+
+.np-x-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--border);
+}
+
+.np-x-grid img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  background: var(--surface);
+}
+
+.np-x-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 2px;
+  color: var(--muted);
+}
+
+.np-x-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+}
+
+.np-x-reply {
+  margin-top: 10px;
+}
+
+.np-x-reply-label {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+/* ── LinkedIn native card ── */
+.np-linkedin {
+  display: grid;
+  gap: 0;
+}
+
+.np-linkedin .np-head {
+  padding: 14px 16px 10px;
+}
+
+.np-linkedin-copy {
+  padding: 0 16px 12px;
+}
+
+.np-linkedin-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.np-linkedin-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 4px;
+}
+
+.np-comment-preview {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.np-comment-bubble {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ── Instagram feed / carousel native card ── */
+.np-instagram {
+  display: grid;
+  gap: 0;
+  max-width: 440px;
+}
+
+.np-instagram .np-head {
+  padding: 12px 14px;
+}
+
+.np-instagram .np-media-frame .post-media {
+  aspect-ratio: 4 / 5;
+  max-height: 480px;
+  object-fit: cover;
+}
+
+.np-ig-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px 6px;
+  color: var(--foreground);
+}
+
+.np-ig-bookmark {
+  margin-left: auto;
+}
+
+.np-ig-caption {
+  padding: 0 14px 14px;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.np-ig-handle {
+  margin-right: 6px;
+  font-weight: 700;
+}
+
+/* ── Vertical 9:16 Reels / TikTok / YouTube Shorts phone frame ── */
+.np-vertical {
+  display: grid;
+  gap: 12px;
+  max-width: 340px;
+  padding: 12px;
+  background: var(--card);
+}
+
+.np-vertical-phone {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  max-height: 520px;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--mark-black);
+  color: var(--mark-white);
+}
+
+.np-vertical-phone .post-media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+  background: var(--mark-black);
+  object-fit: cover;
+}
+
+.np-vertical-phone .np-media-regen {
+  top: 12px;
+  right: 12px;
+  left: auto;
+  pointer-events: none;
+}
+
+.np-vertical-top {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgb(10 10 10 / 0.62);
+  color: var(--mark-white);
+  font-size: 0.75rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* Keep bottom overlay well above native <video controls> so play/seek stay 100% clickable. */
+.np-vertical-overlay {
+  position: absolute;
+  right: 54px;
+  bottom: 62px;
+  left: 12px;
+  z-index: 2;
+  display: grid;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgb(10 10 10 / 0.56);
+  color: var(--mark-white);
+  pointer-events: none;
+}
+
+.np-vertical-author {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.np-vertical-caption {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.np-vertical-audio {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.6875rem;
+  opacity: 0.88;
+}
+
+.np-vertical-rail {
+  position: absolute;
+  right: 10px;
+  bottom: 72px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--mark-white);
+  pointer-events: none;
+}
+
+.np-vertical-rail-item {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(10 10 10 / 0.56);
+}
+
+.np-vertical-caption-full {
+  display: grid;
+  gap: 8px;
+  padding: 0 4px 4px;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* ── Facebook native card ── */
+.np-facebook {
+  display: grid;
+  gap: 0;
+}
+
+.np-facebook .np-head {
+  padding: 14px 16px 10px;
+}
+
+.np-facebook-copy {
+  padding: 0 16px 12px;
+}
+
+.np-facebook-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* ── Newsletter email inbox preview ── */
+.np-newsletter {
+  display: grid;
+  gap: 0;
+  max-width: 560px;
+}
+
+.np-email-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.np-email-headers {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.8125rem;
+}
+
+.np-email-header-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+
+.np-email-header-label {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.np-email-subject {
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.np-email-body {
+  padding: 18px 16px 20px;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}

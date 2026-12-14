@@ -24,11 +24,14 @@ import { toLocalDateKey } from "@/helpers/task-schedule";
 import {
   type AdCampaign,
   type AdCampaignCreate,
+  type AdCampaignDailyMetrics,
+  type AdCampaignDailySeries,
   type AdCampaignStatus,
   type AdCampaignUpdate,
   type AdRange,
   AGENT_PAUSED_ONLY_MESSAGE,
   buildAdCampaign,
+  completeRecentDaysRange,
   currencyFractionDigits,
   GOOGLE_DISPLAY_IMAGE_MAX_BYTES,
   GOOGLE_DISPLAY_IMAGE_MAX_LABEL,
@@ -249,6 +252,113 @@ export async function listGoogleCampaigns(
       totals.get(campaign.id) ?? noAdMetrics(0),
     ),
   );
+}
+
+const googleCampaignDailyRowSchema = z.object({
+  campaign: z.object({
+    id: z.coerce.string().min(1),
+    name: z.string(),
+    status: z.string(),
+    servingStatus: z.string().nullish(),
+  }),
+  campaignBudget: z
+    .object({ amountMicros: z.coerce.number().nullish() })
+    .nullish(),
+  segments: z.object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  }),
+  metrics: z.object({
+    costMicros: z.coerce.number().nullish(),
+    impressions: z.coerce.number().nullish(),
+    clicks: z.coerce.number().nullish(),
+    conversions: z.coerce.number().nullish(),
+  }),
+});
+
+/**
+ * Lightweight daily-segmented metrics for enabled campaigns over the last N
+ * complete UTC days (default 8: yesterday + prior 7 days), in one GAQL call.
+ */
+export async function listGoogleCampaignDailyMetrics(
+  input: AdsConnectedAccount & {
+    customerId: string;
+    days?: number;
+    now?: Date;
+  },
+): Promise<AdCampaignDailySeries[]> {
+  const { customerId, days = 8, now, ...connected } = input;
+  const { since, until } = completeRecentDaysRange(days, now);
+  const query = `SELECT campaign.id, campaign.name, campaign.status, campaign.serving_status, campaign_budget.amount_micros, segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions FROM campaign WHERE campaign.status = 'ENABLED' AND segments.date BETWEEN '${since}' AND '${until}'`;
+  const payload = await withAdsToolSession(
+    {
+      ...connected,
+      toolkit: PROJECT_AD_PROVIDERS.google_ads,
+      toolSlugs: [SEARCH_STREAM_GAQL],
+    },
+    (execute) =>
+      execute(SEARCH_STREAM_GAQL, { customer_id: customerId, query }),
+  );
+  const rows = parseToolRows(
+    requireToolRows(
+      payload,
+      "results",
+      "list Google Ads daily campaign metrics",
+    ),
+    googleCampaignDailyRowSchema,
+    "list Google Ads daily campaign metrics",
+  );
+  const byCampaign = new Map<
+    string,
+    {
+      campaignName: string;
+      status: AdCampaignStatus;
+      dailyBudget: number | null;
+      byDate: Map<string, AdCampaignDailyMetrics>;
+    }
+  >();
+  for (const row of rows) {
+    let entry = byCampaign.get(row.campaign.id);
+    if (!entry) {
+      entry = {
+        campaignName: row.campaign.name,
+        status: googleStatus(row.campaign.status, row.campaign.servingStatus),
+        dailyBudget:
+          row.campaignBudget?.amountMicros == null
+            ? null
+            : round(row.campaignBudget.amountMicros / MICROS, 2),
+        byDate: new Map(),
+      };
+      byCampaign.set(row.campaign.id, entry);
+    }
+    const existing = entry.byDate.get(row.segments.date) ?? {
+      date: row.segments.date,
+      spend: 0,
+      impressions: 0,
+      clicks: 0,
+      conversions: 0,
+    };
+    entry.byDate.set(row.segments.date, {
+      date: row.segments.date,
+      spend: round(existing.spend + (row.metrics.costMicros ?? 0) / MICROS, 4),
+      impressions: existing.impressions + (row.metrics.impressions ?? 0),
+      clicks: existing.clicks + (row.metrics.clicks ?? 0),
+      conversions: round(
+        existing.conversions + (row.metrics.conversions ?? 0),
+        4,
+      ),
+    });
+  }
+  return [...byCampaign.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([campaignId, entry]) => ({
+      campaignId,
+      campaignName: entry.campaignName,
+      status: entry.status,
+      dailyBudget: entry.dailyBudget,
+      days: [...entry.byDate.values()].sort((a, b) =>
+        a.date.localeCompare(b.date),
+      ),
+    }));
 }
 
 const campaignLookupRowSchema = z.object({
