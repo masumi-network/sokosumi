@@ -126,7 +126,7 @@ vi.mock("@/lib/db/prisma", () => ({
     member: {
       findUnique: prismaMemberFindUniqueMock,
     },
-    driveFolder: { createMany: vi.fn() },
+    driveFolder: { createMany: vi.fn(), updateMany: vi.fn() },
     $queryRaw: prismaQueryRawMock,
   },
 }));
