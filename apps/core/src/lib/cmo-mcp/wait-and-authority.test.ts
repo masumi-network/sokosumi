@@ -834,6 +834,7 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
       approvedStrategy: plan,
       strategyVersions: [],
       commercials: [],
+      postMetrics: {},
       viewerCanApprove: true,
       subscriptionActive: true,
       billing: {

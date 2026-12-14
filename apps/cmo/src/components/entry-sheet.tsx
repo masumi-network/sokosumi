@@ -1,6 +1,6 @@
 "use client";
 
-import type { CmoOverview } from "@sokosumi/core-client";
+import type { CmoOverview, CmoPostMetrics } from "@sokosumi/core-client";
 import {
   cmoShapedVideoTarget,
   cmoVideoShape,
@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  ExternalLink,
   Lightbulb,
   Loader2,
   Maximize2,
@@ -28,6 +29,11 @@ import {
   placementLabel,
 } from "../lib/calendar";
 import { formatHasImage, formatHasVideo, formatName } from "../lib/channels";
+import {
+  formatExactCount,
+  formatRelativeSync,
+  safeExternalHttpUrl,
+} from "../lib/metrics-format";
 import { BusinessMark, businessDisplayName, handleOf } from "./business-mark";
 import { ChannelIcon } from "./channel-icon";
 import { CopyButton } from "./copy-button";
@@ -250,16 +256,26 @@ export function EntrySheet({
         ) : null}
         <h3 className="sheet-title">{entry.title}</h3>
         {overview && draft && isSocialProvider(entry.channel.toLowerCase()) ? (
-          <PostPreview
-            key={entry.id}
-            entry={entry}
-            media={media}
-            text={draft}
-            overview={overview}
-            state={state}
-            onEdit={onEdit}
-            onRegenerateVisual={canRegenerate ? onRegenerateVisual : undefined}
-          />
+          <>
+            <PostPreview
+              key={entry.id}
+              entry={entry}
+              media={media}
+              text={draft}
+              overview={overview}
+              state={state}
+              onEdit={onEdit}
+              onRegenerateVisual={
+                canRegenerate ? onRegenerateVisual : undefined
+              }
+            />
+            {entry.status === "published" ? (
+              <PostPerformanceStrip
+                metrics={overview.postMetrics?.[entry.socialPostId ?? entry.id]}
+                fallbackUrl={entry.publishedUrl ?? null}
+              />
+            ) : null}
+          </>
         ) : (
           <>
             {state ? <p className="sheet-state">{state}</p> : null}
@@ -357,6 +373,65 @@ export function EntrySheet({
         ) : null}
       </motion.aside>
     </>
+  );
+}
+
+function PostPerformanceStrip({
+  metrics,
+  fallbackUrl,
+}: {
+  metrics?: CmoPostMetrics;
+  fallbackUrl: string | null;
+}) {
+  const counters: Array<{ label: string; value: number }> = [];
+  if (metrics) {
+    if (metrics.views !== null)
+      counters.push({ label: "Views", value: metrics.views });
+    if (metrics.likes !== null)
+      counters.push({ label: "Likes", value: metrics.likes });
+    if (metrics.comments !== null)
+      counters.push({ label: "Comments", value: metrics.comments });
+    if (metrics.shares !== null)
+      counters.push({ label: "Shares", value: metrics.shares });
+    if (metrics.saves !== null)
+      counters.push({ label: "Saves", value: metrics.saves });
+    if (metrics.clicks !== null)
+      counters.push({ label: "Clicks", value: metrics.clicks });
+  }
+  const syncLabel = formatRelativeSync(metrics?.fetchedAt);
+  const liveUrl = safeExternalHttpUrl(metrics?.publishedUrl ?? fallbackUrl);
+
+  return (
+    <section className="post-perf" aria-label="Post performance">
+      <div className="post-perf-head">
+        <span className="label">Performance</span>
+        {syncLabel ? <span className="note num">{syncLabel}</span> : null}
+        <span className="sp" />
+        {liveUrl ? (
+          <a
+            className="post-perf-link"
+            href={liveUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            View live post
+            <ExternalLink size={12} aria-hidden="true" />
+          </a>
+        ) : null}
+      </div>
+      {counters.length > 0 ? (
+        <dl className="post-perf-grid">
+          {counters.map((item) => (
+            <div key={item.label} className="post-perf-item">
+              <dt className="note">{item.label}</dt>
+              <dd className="num">{formatExactCount(item.value)}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="note">Numbers arrive after the daily sync</p>
+      )}
+    </section>
   );
 }
 

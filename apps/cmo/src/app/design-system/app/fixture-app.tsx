@@ -78,54 +78,124 @@ export const fixtureActions: CmoAppActions = {
   regenerateVisual: async () => ({ overview, error: null }),
   generateEntry: async () => ({ overview, error: null }),
   scheduleCommercial: async () => ({ overview, error: null }),
-  loadResults: async () => ({
-    windowDays: 28,
-    social: {
-      publishedPosts: 14,
-      measuredPosts: 12,
-      totalViews: 18420,
-      totalReactions: 642,
-      totalClicks: 215,
-      byNetwork: [
-        {
-          provider: "linkedin",
-          publishedPosts: 8,
-          measuredPosts: 7,
-          views: 11200,
-          reactions: 390,
-          clicks: 165,
+  loadResults: async (days = 90) => {
+    const count = days === 30 ? 30 : 90;
+    const end = new Date("2026-10-21T00:00:00Z");
+    const cmoStart = "2026-09-21";
+    const series = Array.from({ length: count }, (_, idx) => {
+      const date = new Date(end.getTime() - (count - 1 - idx) * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      const after = date >= cmoStart;
+      const postDay = after ? idx % 2 === 0 : idx % 5 === 0;
+      const step = after ? idx - (count - 31) : idx;
+      return {
+        date,
+        posts: postDay ? (after ? 2 : 1) : 0,
+        views: postDay
+          ? after
+            ? 1400 + Math.max(0, step) * 45
+            : 420 + (idx % 4) * 60
+          : null,
+        reactions: postDay
+          ? after
+            ? 52 + Math.max(0, step) * 2
+            : 14 + (idx % 3) * 4
+          : null,
+        clicks: postDay
+          ? after
+            ? 18 + (idx % 5) * 4
+            : 4 + (idx % 2) * 2
+          : null,
+        followers:
+          idx >= Math.max(0, count - 45)
+            ? 1120 + Math.round((idx - Math.max(0, count - 45)) * 6.5)
+            : null,
+      };
+    });
+    return {
+      windowDays: 28,
+      cmoStartedAt: new Date("2026-09-21T09:00:00Z"),
+      series,
+      followers: {
+        current: 1412,
+        delta: 292,
+        baseline: {
+          total: 1120,
+          observedAt: new Date("2026-09-20T00:00:00Z"),
+          basis: "measured" as const,
         },
-        {
-          provider: "x",
-          publishedPosts: 6,
-          measuredPosts: 5,
-          views: 7220,
-          reactions: 252,
-          clicks: 50,
-        },
-      ],
-      topPosts: [
-        {
-          id: "p1",
-          provider: "linkedin",
-          title: "How we cut onboarding time in half",
-          publishedAt: new Date("2026-10-18T09:00:00Z"),
-          views: 4200,
-          reactions: 148,
-          clicks: 62,
-        },
-      ],
-    },
-    search: {
-      from: "2026-09-23",
-      to: "2026-10-21",
-      clicks: 412,
-      views: 9850,
-      previousClicks: 310,
-      previousViews: 7400,
-      observedAt: new Date("2026-10-21T06:00:00Z"),
-    },
-  }),
+        byNetwork: [
+          { provider: "linkedin", current: 860, delta: 180 },
+          { provider: "x", current: 552, delta: 112 },
+        ],
+      },
+      beforeAfter:
+        count === 90
+          ? {
+              before: {
+                days: 59,
+                postsPerWeek: 1.4,
+                avgViewsPerPost: 510,
+                avgReactionsPerPost: 18,
+                clicksPerWeek: 7.2,
+              },
+              after: {
+                days: 31,
+                postsPerWeek: 6.5,
+                avgViewsPerPost: 2050,
+                avgReactionsPerPost: 76,
+                clicksPerWeek: 58.4,
+              },
+            }
+          : null,
+      social: {
+        publishedPosts: 14,
+        measuredPosts: 12,
+        totalViews: 18420,
+        totalReactions: 642,
+        totalClicks: 215,
+        byNetwork: [
+          {
+            provider: "linkedin",
+            publishedPosts: 8,
+            measuredPosts: 7,
+            views: 11200,
+            reactions: 390,
+            clicks: 165,
+          },
+          {
+            provider: "x",
+            publishedPosts: 6,
+            measuredPosts: 5,
+            views: 7220,
+            reactions: 252,
+            clicks: 50,
+          },
+        ],
+        topPosts: [
+          {
+            id: "p1",
+            provider: "linkedin",
+            title: "How we cut onboarding time in half",
+            publishedAt: new Date("2026-10-18T09:00:00Z"),
+            views: 4200,
+            reactions: 148,
+            clicks: 62,
+          },
+        ],
+      },
+      search: {
+        from: "2026-09-23",
+        to: "2026-10-21",
+        clicks: 412,
+        views: 9850,
+        previousClicks: 310,
+        previousViews: 7400,
+        observedAt: new Date("2026-10-21T06:00:00Z"),
+      },
+    };
+  },
   approveStrategy: async () => overview,
   requestStrategy: async () => ({ overview, error: null }),
   setAdBudget: async () => ({ overview, error: null }),

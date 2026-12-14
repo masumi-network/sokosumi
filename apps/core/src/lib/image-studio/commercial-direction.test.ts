@@ -59,14 +59,51 @@ it.each([
   { proof: "It changed my life." },
   { hook: "How do you keep the pages dry?" },
   { narration: "voice ".repeat(24) },
-])("rejects unsupported or overlong copy %j", async (variant) => {
-  generate.mockResolvedValueOnce({
-    output: { ...story, ...variant },
-    usage: {},
-  });
-  await expect(
-    directCommercial(brief, brand + " It changed my life.", []),
-  ).rejects.toThrow("Unsupported");
+])(
+  "rejects unsupported or overlong copy %j after 1 repair retry",
+  async (variant) => {
+    generate
+      .mockResolvedValueOnce({
+        output: { ...story, ...variant },
+        usage: { totalTokens: 400 },
+      })
+      .mockResolvedValueOnce({
+        output: { ...story, ...variant },
+        usage: { totalTokens: 350 },
+      });
+    await expect(
+      directCommercial(brief, brand + " It changed my life.", []),
+    ).rejects.toThrow("Unsupported");
+  },
+);
+
+it("repairs a non-verbatim proof and overlong hook in 1 targeted retry", async () => {
+  generate.mockClear();
+  generate
+    .mockResolvedValueOnce({
+      output: {
+        ...story,
+        proof: "Totally spill-free cap",
+        hook: "How do you keep the pages dry?",
+      },
+      usage: { totalTokens: 500 },
+    })
+    .mockResolvedValueOnce({
+      output: {
+        ...story,
+        proof: "  Leakproof   lid  ",
+        hook: "Another wet page?",
+      },
+      usage: { totalTokens: 420 },
+    });
+
+  const result = await directCommercial(brief, brand, ["#112244"]);
+  expect(result.planningTokens).toBe(920);
+  expect(result.story.proof).toBe("Leakproof lid");
+  expect(result.story.hook).toBe("Another wet page?");
+  expect(generate).toHaveBeenCalledTimes(2);
+  expect(generate.mock.calls[1]?.[0].prompt).toContain("verbatim substring");
+  expect(generate.mock.calls[1]?.[0].prompt).toContain("Hook had 7 words");
 });
 
 it("judges the payoff against the original performer and retains the correction", async () => {
