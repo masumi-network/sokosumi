@@ -1,4 +1,4 @@
-import { productBrief, studioPlacementRatios } from "@sokosumi/utils";
+import { productBrief } from "@sokosumi/utils";
 import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { createNetworkScope } from "@/lib/db/network-scope";
@@ -90,10 +90,7 @@ app.get("/options", async (c) => {
   const context = await authorize(c);
   if (context instanceof Response) return context;
   await ensureImageCatalogFresh();
-  return c.json({
-    ok: true,
-    catalog: { ...getImageCatalog("agent"), placements: studioPlacementRatios },
-  });
+  return c.json({ ok: true, catalog: getImageCatalog("agent") });
 });
 
 app.get("/versions", async (c) => {
@@ -266,8 +263,6 @@ app.post("/generations", async (c) => {
       userId: context.userId,
       sessionId: input.sessionId,
       prompt,
-      studioImageIntent: input.intent,
-      studioPlacementId: input.placementId ?? undefined,
       studioQaBrief:
         typeof raw.qaBrief === "string" && raw.qaBrief.trim()
           ? raw.qaBrief.slice(0, 8000)
@@ -288,19 +283,7 @@ app.post("/generations", async (c) => {
         organizationId: context.organizationId,
       },
       reuseParentPhotoIfAvailable: !input.catalogProductId,
-      preferProductCutout: Boolean(
-        input.useProductCutout && photoId && !brandAssetIds.length,
-      ),
-      groundedProduct: input.groundedProduct,
-      backdropPrompt:
-        input.backdropPrompt ??
-        (!input.useProductCutout
-          ? input.prompt
-          : input.parentAssetId
-            ? "Preserve the supplied empty setting, lighting and camera."
-            : "Photograph an empty, softly lit neutral studio setting."),
-      reuseParentCutout:
-        !input.catalogProductId && input.useProductCutout !== false,
+      reuseParentCutout: !input.catalogProductId,
       reuseParentBatchSlot: true,
       reuseParentHeadlineIfAvailable: !input.catalogProductId,
       parentAssetId: input.parentAssetId,

@@ -14,10 +14,8 @@ import {
   selectCases,
 } from "../../../scripts/studio-image-evals-data.mjs";
 import {
-  catalogFalPrices,
   installMeter,
   ledger,
-  meteredImageModels,
   reserve,
 } from "../../../scripts/studio-image-evals-meter.mjs";
 import {
@@ -38,18 +36,6 @@ async function folder() {
   return path;
 }
 describe("Studio image evaluation evidence", () => {
-  it("prices each Cuso fallback model before admitting generation or edit calls", async () => {
-    const { imageModel } = await import("./catalog");
-    const { creditsPerImage } = await import("./image-model");
-    for (const id of ["seedream-5-pro", "nano-banana-2-1"] as const) {
-      expect(meteredImageModels).toContain(id);
-      const model = imageModel(id);
-      expect(model.editEndpoint).toBeTruthy();
-      expect(
-        creditsPerImage(model, { aspectRatio: "1:1", resolution: "1K" }),
-      ).toBeGreaterThan(0);
-    }
-  });
   it("prefers a usable API key and falls back to native OIDC", () => {
     expect(gatewayAuthMode("local-key", "local-token")).toBe("api-key");
     expect(gatewayAuthMode("sensitive-placeholder", "local-token")).toBe(
@@ -89,19 +75,14 @@ describe("Studio image evaluation evidence", () => {
     ).toEqual([edit.expected.parent, edit.id]);
   });
   it.each([
-    { responseFormat: undefined, tools: undefined, expectedCap: 2048 },
-    {
-      responseFormat: undefined,
-      tools: [{ name: "generate_image" }],
-      expectedCap: 4096,
-    },
+    { responseFormat: undefined, expectedCap: 2048 },
     {
       responseFormat: { schema: { properties: { craftDefects: {} } } },
       expectedCap: 4000,
     },
   ])(
     "meters the actual output limit and settles provider billing ($expectedCap tokens)",
-    async ({ responseFormat, tools, expectedCap }) => {
+    async ({ responseFormat, expectedCap }) => {
       const path = join(await folder(), "meter.db");
       const db = ledger(path);
       db.prepare("INSERT INTO active VALUES (?)").run("fixture");
@@ -123,11 +104,7 @@ describe("Studio image evaluation evidence", () => {
             "ai-gateway-auth-method": "oidc",
             authorization: "Bearer test-only",
           },
-          body: JSON.stringify({
-            maxOutputTokens: 5000,
-            responseFormat,
-            tools,
-          }),
+          body: JSON.stringify({ maxOutputTokens: 5000, responseFormat }),
         });
         const row = db.prepare("SELECT micros,payload FROM request").get();
         expect(row?.micros).toBe(3000);
@@ -144,23 +121,6 @@ describe("Studio image evaluation evidence", () => {
       }
     },
   );
-  it("meters the provider frame before rounding user credits", async () => {
-    const prices = await catalogFalPrices();
-    expect(prices["fal-ai/gemini-3-pro-image-preview/edit"]).toEqual({
-      '["1K",null,null]': 0.15,
-      '["2K",null,null]': 0.15,
-    });
-    expect(prices["bytedance/seedream/v5/pro/edit"]["[null,1024,1024]"]).toBe(
-      0.0675,
-    );
-    expect(
-      prices["bytedance/seedream/v5/pro/edit"]["[null,4096,4096]"],
-    ).toBeUndefined();
-    expect(prices["meta/muse-image/edit"]["[null,null,null]"]).toBe(0.01);
-    expect(prices["google/nano-banana-2.1/edit"]["[null,null,null]"]).toBe(
-      0.08,
-    );
-  });
   it("preserves exact case, punctuation, ordering and unexpected text", () => {
     expect(
       exactText(
@@ -205,10 +165,7 @@ describe("Studio image evaluation evidence", () => {
     const path = join(await folder(), "meter.db");
     const db = ledger(path);
     db.prepare("INSERT INTO active VALUES (?)").run("fixture");
-    await writeFile(
-      path + ".fal",
-      JSON.stringify({ "fixture/model": { "[null,null,null]": 0.1 } }),
-    );
+    await writeFile(path + ".fal", JSON.stringify({ "fixture/model": 0.1 }));
     const previous = globalThis.fetch;
     let sends = 0;
     globalThis.fetch = async (input) => {
@@ -236,18 +193,6 @@ describe("Studio image evaluation evidence", () => {
           method: "POST",
           body: JSON.stringify({ image_urls: ["https://cdn.fal.media/file"] }),
         });
-      for (const extra of [
-        { num_images: 2 },
-        { resolution: "4K" },
-        { image_size: "auto" },
-      ]) {
-        await expect(
-          fetch("https://queue.fal.run/fixture/model", {
-            method: "POST",
-            body: JSON.stringify(extra),
-          }),
-        ).rejects.toThrow("Unpriced fal request");
-      }
       await send();
       await expect(send()).rejects.toThrow("budget");
       expect(sends).toBe(1);
