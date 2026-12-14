@@ -122,13 +122,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // Before the marker: when the marker write fails, the retry gets past the
     // checks above and writes both. The other order answers 409 on the retry
     // and leaves a folder without a row.
-    await ensureDriveFolder({
+    const folder = {
       workspaceId: workspace.workspaceId,
       scope: body.scope === "me" ? "user" : "organization",
       ownerId,
       folderPath,
       createdByUserId: userContext.userId,
-    });
+    } as const;
+    await ensureDriveFolder(folder);
 
     // Write the marker (one-byte blob; @vercel/blob requires non-empty body)
     try {
@@ -142,6 +143,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       }
       throw error;
     }
+
+    // Again after the marker: a folder delete that listed Blob before the
+    // marker was there removes the row above, and looks at Blob only once more.
+    await ensureDriveFolder(folder);
 
     return created(c, body);
   });

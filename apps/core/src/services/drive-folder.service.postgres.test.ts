@@ -1,7 +1,26 @@
 import { randomUUID } from "node:crypto";
 
 import { FileSourceScope } from "@sokosumi/database";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+// A folder delete or move looks at Blob once more after it removed rows.
+const { listMock } = vi.hoisted(() => ({ listMock: vi.fn() }));
+vi.mock("@vercel/blob", () => ({ list: listMock }));
+vi.mock("@/config/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/env")>();
+  return {
+    ...actual,
+    getEnv: () => ({ ...actual.getEnv(), BLOB_READ_WRITE_TOKEN: "t" }),
+  };
+});
 
 import prisma from "@/lib/db/prisma";
 import {
@@ -67,6 +86,16 @@ async function seed(paths: string[], ownerId = userId) {
   });
 }
 
+/** What Blob lists, as paths within the owner's store. */
+function blobHolds(paths: string[]) {
+  listMock.mockImplementation(async ({ prefix }: { prefix: string }) => ({
+    blobs: paths
+      .map((path) => ({ pathname: key(path).pathname }))
+      .filter((blob) => blob.pathname.startsWith(prefix)),
+    hasMore: false,
+  }));
+}
+
 const store = () => ({ workspaceId, scope: "user" as const, ownerId: userId });
 
 describe.skipIf(!enabled)("Drive folder rows", () => {
@@ -91,6 +120,7 @@ describe.skipIf(!enabled)("Drive folder rows", () => {
 
   beforeEach(async () => {
     await prisma.driveFolder.deleteMany({ where: { workspaceId } });
+    blobHolds([]);
   });
 
   afterAll(async () => {
@@ -263,8 +293,9 @@ describe.skipIf(!enabled)("Drive folder rows", () => {
       expect(await folders()).toEqual(["Docs 📁📁", "Docs 📁📁/sub"]);
     });
 
-    it("drops the rows an emptied folder left at the target", async () => {
-      await seed(["old", "old/kept", "new", "new/gone"]);
+    it("lands on rows already at the target without failing their unique key", async () => {
+      // Left by an emptied folder, or made by a write that got there first.
+      await seed(["old", "old/kept", "new", "new/there"]);
 
       await moveDriveFolder({
         ...store(),
@@ -272,7 +303,72 @@ describe.skipIf(!enabled)("Drive folder rows", () => {
         toFolderPath: "new",
       });
 
-      expect(await folders()).toEqual(["new", "new/kept"]);
+      expect(await folders()).toEqual(["new", "new/kept", "new/there"]);
+    });
+
+    it("keeps the nested folders of a folder that had no rows, as the routes call it", async () => {
+      // A folder from before these rows: the routes record where each object
+      // landed, then move the folder's rows.
+      await reconcileDriveUploadMoves({
+        workspaceId,
+        scope: "user",
+        moves: [
+          {
+            fromPathname: key("legacy/sub/deep/file.md").pathname,
+            toPathname: key("new/sub/deep/file.md").pathname,
+          },
+          {
+            fromPathname: key("legacy/empty/__drive_folder__").pathname,
+            toPathname: key("new/empty/__drive_folder__").pathname,
+          },
+        ],
+      });
+      await moveDriveFolder({
+        ...store(),
+        fromFolderPath: "legacy",
+        toFolderPath: "new",
+      });
+
+      expect(await folders()).toEqual([
+        "new",
+        "new/empty",
+        "new/sub",
+        "new/sub/deep",
+      ]);
+    });
+
+    it("keeps who made a moved folder", async () => {
+      await ensureDriveFolder({
+        ...store(),
+        folderPath: "plans",
+        createdByUserId: userId,
+      });
+
+      await moveDriveFolder({
+        ...store(),
+        fromFolderPath: "plans",
+        toFolderPath: "archive/plans",
+      });
+
+      expect(
+        await prisma.driveFolder.findMany({
+          where: { ownerId: userId, path: "archive/plans" },
+          select: { createdByUserId: true },
+        }),
+      ).toEqual([{ createdByUserId: userId }]);
+    });
+
+    it("keeps the rows of an upload that landed in the old folder during the move", async () => {
+      await seed(["old", "old/sub"]);
+      blobHolds(["old/sub/late.md"]);
+
+      await moveDriveFolder({
+        ...store(),
+        fromFolderPath: "old",
+        toFolderPath: "new",
+      });
+
+      expect(await folders()).toEqual(["new", "new/sub", "old", "old/sub"]);
     });
 
     it("records the target of a folder that has no rows yet", async () => {
@@ -295,6 +391,28 @@ describe.skipIf(!enabled)("Drive folder rows", () => {
 
       expect(await folders()).toEqual(["aXb", "aXb/x", "a_b2"]);
       expect(await folders(otherOwnerId)).toEqual(["a_b"]);
+    });
+
+    // The route lists Blob, finds it empty, then deletes the rows. A write
+    // can land on either side of that delete.
+    it("keeps the rows of a write that landed before the rows were deleted", async () => {
+      await ensureDriveFolder({ ...store(), folderPath: "Reports/2026" });
+      blobHolds(["Reports/2026/__drive_folder__", "Reports/late.pdf"]);
+
+      await deleteDriveFolder({ ...store(), folderPath: "Reports" });
+
+      expect(await folders()).toEqual(["Reports", "Reports/2026"]);
+    });
+
+    it("keeps the rows of a write that landed after the rows were deleted", async () => {
+      await seed(["Reports"]);
+
+      await deleteDriveFolder({ ...store(), folderPath: "Reports" });
+      // The writer's own record after its object, as New folder and a
+      // finalized upload make it.
+      await ensureDriveFolder({ ...store(), folderPath: "Reports/2026" });
+
+      expect(await folders()).toEqual(["Reports", "Reports/2026"]);
     });
   });
 });

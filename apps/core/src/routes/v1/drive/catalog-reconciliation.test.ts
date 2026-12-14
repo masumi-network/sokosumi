@@ -219,6 +219,7 @@ describe("folder delete", () => {
       pathnames: [`${PREFIX}q1.md`, `${PREFIX}q2.md`],
     });
     expect(deleteFolderMock).toHaveBeenCalledExactlyOnceWith({
+      workspaceId: "workspace-1",
       scope: "user",
       ownerId: "user_123",
       folderPath: "reports",
@@ -255,6 +256,7 @@ describe("folder delete", () => {
     expect(tombstoneManyMock).not.toHaveBeenCalled();
     // Blob holds nothing there, so a row left by an emptied folder goes too.
     expect(deleteFolderMock).toHaveBeenCalledExactlyOnceWith({
+      workspaceId: "workspace-1",
       scope: "user",
       ownerId: "user_123",
       folderPath: "reports",

@@ -87,17 +87,23 @@ beforeEach(() => {
 });
 
 describe("POST /v1/drive/folders", () => {
-  it("records the folder before it writes the marker", async () => {
+  it("records the folder before the marker, and again after it", async () => {
     const response = await create(NEW_FOLDER);
 
     expect(response.status).toBe(201);
-    expect(ensureFolderMock).toHaveBeenCalledExactlyOnceWith({
+    const folder = {
       workspaceId: "ws_1",
       scope: "organization",
       ownerId: "org_1",
       folderPath: "Marketing/Q4",
       createdByUserId: "u1",
-    });
+    };
+    expect(ensureFolderMock.mock.calls).toEqual([[folder], [folder]]);
+    // After the marker: a folder delete that listed Blob before the marker
+    // removes the first row and re-checks Blob only once.
+    expect(putMock.mock.invocationCallOrder[0]).toBeLessThan(
+      ensureFolderMock.mock.invocationCallOrder[1],
+    );
     expect(putMock).toHaveBeenCalledWith(
       "drive/organizations/org_1/Marketing/Q4/__drive_folder__",
       " ",

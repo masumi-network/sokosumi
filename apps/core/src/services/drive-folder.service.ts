@@ -1,12 +1,14 @@
 import { FileSourceScope, type Prisma } from "@sokosumi/database";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import {
+  buildOrganizationDriveFolderPrefix,
+  buildUserDriveFolderPrefix,
   driveFolderPathFromSourceId,
   normalizeDriveFolderPath,
 } from "@sokosumi/utils";
 
 import prisma from "@/lib/db/prisma";
-import { driveOwnerOf } from "@/lib/drive-blob";
+import { driveList, driveOwnerOf } from "@/lib/drive-blob";
 
 /**
  * The folder rows of a Drive store (`DriveFolder`).
@@ -17,8 +19,10 @@ import { driveOwnerOf } from "@/lib/drive-blob";
  *
  * Nothing reads these rows yet: Blob still answers whether a folder exists.
  * So a folder emptied by deleting or moving its files keeps its row while
- * Blob no longer shows it, and a rename or move first drops such rows from
- * where it lands.
+ * Blob no longer shows it. A row is never missing for a folder Blob shows:
+ * a writer records its rows after its object is written (again, when it also
+ * recorded them before), and a delete or move looks at Blob once more after
+ * it removed rows.
  */
 
 /** A folder path and every ancestor of it, shallowest first. */
@@ -129,8 +133,38 @@ export async function ensureDriveFoldersHolding(
 }
 
 /**
+ * Records the folders Blob still shows under a folder whose rows were just
+ * removed. A delete or move decides from a listing made before it removed the
+ * rows, so an upload or New folder that landed since would keep its object
+ * and lose its rows. Every writer records its rows again after its object is
+ * written, so one that lands after this listing has them too.
+ */
+async function restoreFoldersBlobStillShows(input: {
+  workspaceId: string;
+  scope: "user" | "organization";
+  ownerId: string;
+  folderPath: string;
+}): Promise<void> {
+  const prefix =
+    input.scope === "user"
+      ? buildUserDriveFolderPrefix(input.ownerId, input.folderPath)
+      : buildOrganizationDriveFolderPrefix(input.ownerId, input.folderPath);
+  let cursor: string | undefined;
+  do {
+    const page = await driveList({ prefix, cursor, limit: 1_000 });
+    await ensureDriveFoldersHolding(
+      input.workspaceId,
+      page.blobs.map((blob) => blob.pathname),
+    );
+    cursor = page.hasMore ? page.cursor : undefined;
+  } while (cursor);
+}
+
+/**
  * Follows a folder that was renamed or moved, its subfolders included, once
- * its objects are at the new path.
+ * its objects are at the new path. Rows already at the target stay: the ones
+ * `reconcileDriveUploadMoves` recorded for the moved objects, one a
+ * concurrent write made, or one an emptied folder left.
  */
 export async function moveDriveFolder(input: {
   workspaceId: string;
@@ -143,36 +177,57 @@ export async function moveDriveFolder(input: {
   const to = normalizeDriveFolderPath(input.toFolderPath);
   if (!from || !to || from === to) return;
   const sourceScope = toSourceScope(input.scope);
+  const store = {
+    workspaceId: input.workspaceId,
+    sourceScope,
+    ownerId: input.ownerId,
+  };
 
   await prisma.$transaction(async (tx) => {
-    // Blob had nothing at the target, so a row there is a folder that was
-    // emptied earlier. Never the moved folder's own rows.
+    const rows = await tx.$queryRaw<
+      { path: string; createdAt: Date; createdByUserId: string | null }[]
+    >`
+      SELECT "path", "createdAt", "createdByUserId"
+      FROM ${sharedTable("drive_folder")}
+      WHERE "sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
+        AND "ownerId" = ${input.ownerId}
+        AND ("path" = ${from} OR starts_with("path", ${`${from}/`}))`;
+    const moved = rows.map((row) => ({
+      ...store,
+      path: `${to}${row.path.slice(from.length)}`,
+      createdAt: row.createdAt,
+      createdByUserId: row.createdByUserId,
+    }));
+    const movedPaths = new Set(moved.map((row) => row.path));
+    // The target and its ancestors too: a folder from before these rows has
+    // none to follow it.
+    const added = withAncestors(to)
+      .filter((path) => !movedPaths.has(path))
+      .map((path) => ({ ...store, path, createdByUserId: null }));
+    // Inserted, not re-pathed: a row already at a target path is skipped,
+    // where an UPDATE onto it fails the unique key. One sorted statement, as
+    // `insertFolders`.
+    await tx.driveFolder.createMany({
+      data: [...moved, ...added].sort((a, b) =>
+        a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+      ),
+      skipDuplicates: true,
+    });
     await tx.$executeRaw`
       DELETE FROM ${sharedTable("drive_folder")}
       WHERE "sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
         AND "ownerId" = ${input.ownerId}
-        AND ("path" = ${to} OR starts_with("path", ${`${to}/`}))
-        AND NOT ("path" = ${from} OR starts_with("path", ${`${from}/`}))`;
-    // `length` in SQL: PostgreSQL counts characters, JavaScript UTF-16 units.
-    await tx.$executeRaw`
-      UPDATE ${sharedTable("drive_folder")}
-      SET "path" = ${to}::text || substr("path", length(${from}::text) + 1),
-          "updatedAt" = ${new Date()}
-      WHERE "sourceScope" = ${sourceScope}::${sharedType("FileSourceScope")}
-        AND "ownerId" = ${input.ownerId}
         AND ("path" = ${from} OR starts_with("path", ${`${from}/`}))`;
-    // A folder from before these rows has none to follow it.
-    await insertFolders(
-      { workspaceId: input.workspaceId, sourceScope, ownerId: input.ownerId },
-      [to],
-      null,
-      tx,
-    );
   });
+  await restoreFoldersBlobStillShows({ ...input, folderPath: from });
 }
 
-/** Forgets a deleted folder, its subfolders included. */
+/**
+ * Forgets a deleted folder, its subfolders included, once its objects are
+ * gone.
+ */
 export async function deleteDriveFolder(input: {
+  workspaceId: string;
   scope: "user" | "organization";
   ownerId: string;
   folderPath: string;
@@ -184,4 +239,5 @@ export async function deleteDriveFolder(input: {
     WHERE "sourceScope" = ${toSourceScope(input.scope)}::${sharedType("FileSourceScope")}
       AND "ownerId" = ${input.ownerId}
       AND ("path" = ${folderPath} OR starts_with("path", ${`${folderPath}/`}))`;
+  await restoreFoldersBlobStillShows({ ...input, folderPath });
 }
