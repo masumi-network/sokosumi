@@ -1030,6 +1030,30 @@ const CLAIMED_SUBMISSION = {
 
 class SubmissionClosed extends Error {}
 
+/** A single preview render can outlive the lease. Keep the claim without
+ * advancing the send marker or moving a newer provider lease backwards. */
+function holdVideoPreparationLease(id: string) {
+  let renewing = false;
+  const timer = setInterval(async () => {
+    if (renewing) return;
+    renewing = true;
+    try {
+      const now = new Date();
+      await prisma.projectImageJob.updateMany({
+        where: { id, ...CLAIMED_SUBMISSION, submitLeaseAt: { lt: now } },
+        data: { submitLeaseAt: now },
+      });
+    } catch {
+      // Retry next tick. The guarded write before each paid call decides
+      // whether this worker still owns the claim.
+    } finally {
+      renewing = false;
+    }
+  }, SUBMIT_LEASE_MS / 3);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
 /** Only the claim winner reaches here. Renew before each paid video stage too. */
 async function markProviderCall(id: string) {
   const now = new Date();
@@ -3724,6 +3748,7 @@ async function prepareAndSend(
     // No assembled prompt and no snapshot: the script is spoken as written.
     let reason: ImageJobFailureReason = "reference_not_sendable";
     let request: Record<string, unknown>;
+    const stopRenewing = holdVideoPreparationLease(job.id);
     try {
       // The voice is bought here, before the video: a few cents the studio
       // carries when a later step fails, since only a delivery is charged.
@@ -3738,6 +3763,8 @@ async function prepareAndSend(
     } catch (error) {
       if (error instanceof SubmissionClosed) throw error;
       return await failBeforeSend(job, reason, error);
+    } finally {
+      stopRenewing();
     }
     return await submitPreparedJob(job, request);
   }
@@ -4036,10 +4063,17 @@ function finishWithoutAsset(
   );
 }
 
-function failSubmission(job: RenderJobIdentity, reason: ImageJobFailureReason) {
+function failSubmission(
+  job: RenderJobIdentity,
+  reason: ImageJobFailureReason,
+  where: Prisma.ProjectImageJobWhereUniqueInput = {
+    id: job.id,
+    ...CLAIMED_SUBMISSION,
+  },
+) {
   return withRenderFallback(job, (tx) =>
     tx.projectImageJob.update({
-      where: { id: job.id, ...CLAIMED_SUBMISSION },
+      where,
       data: {
         status: ProjectImageJobStatus.FAILED,
         error: imageJobFailureMessage(reason),
@@ -4131,7 +4165,7 @@ async function submitPreparedJob(
           fix: "Nothing was queued or charged and the job is marked failed. Look up the status under provider.",
         },
       );
-      return await failSubmission(job, "provider_rejected");
+      return await failSubmission(job, "provider_rejected", where);
     }
     case "uncertain":
       recordCoreWarning(

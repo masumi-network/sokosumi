@@ -337,6 +337,32 @@ beforeEach(() => {
 });
 
 describe("starting a short", () => {
+  it("keeps the voice lease current through a slow storyboard", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    try {
+      const duringStoryboard = vi.fn();
+      directVoiceoverMock.mockImplementationOnce(async () => {
+        await vi.advanceTimersByTimeAsync(110_000);
+        duringStoryboard(jobUpdateManyMock.mock.calls.at(-1)![0]);
+        return STORY;
+      });
+      const job = await createShortVideoJob(CMO_INPUT);
+      const { where, data } = duringStoryboard.mock.calls[0]![0];
+      expect(where).toMatchObject({
+        id: "job-1",
+        submitAttempts: 1,
+        status: { in: ["PENDING", "SUBMITTING"] },
+      });
+      expect(data).toEqual({ submitLeaseAt: expect.any(Date) });
+      expect(data.submitLeaseAt.getTime()).toBeGreaterThan(Date.now() - 90_000);
+      expect(job.status).toBe("QUEUED");
+      expect(submitToQueueMock).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("quotes music, voice and timing, and sends the music as its one request", async () => {
     await createShortVideoJob(CMO_INPUT);
 

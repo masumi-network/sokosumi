@@ -2496,6 +2496,30 @@ describe("commercial production", () => {
     expect(filmMocks.directCommercial).not.toHaveBeenCalled();
     expect(submitToQueueMock).not.toHaveBeenCalled();
   });
+  it("keeps a slow preview claimed without marking it sent", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    try {
+      const duringRender = vi.fn();
+      filmMocks.renderCommercial.mockImplementationOnce(async () => {
+        await vi.advanceTimersByTimeAsync(110_000);
+        duringRender({ ...stored });
+        return Buffer.from([7]);
+      });
+      const job = await createCommercialVideoJob(request);
+      const preview = duringRender.mock.calls[0]![0];
+      expect(preview.status).toBe("PENDING");
+      expect(preview.submittedAt).toBeUndefined();
+      expect(preview.submitLeaseAt.getTime()).toBeGreaterThan(
+        Date.now() - 90_000,
+      );
+      expect(job.status).toBe("QUEUED");
+      expect(submitToQueueMock).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   async function startCommercial() {
     await createCommercialVideoJob(request);
     jobFindUniqueMock.mockImplementation(async () => ({ ...stored }));

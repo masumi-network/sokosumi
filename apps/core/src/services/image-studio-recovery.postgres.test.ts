@@ -382,6 +382,44 @@ describe.skipIf(!enabled)("stalled submissions", () => {
     },
   );
 
+  it("settles a definitive rejection after a sweep marked the send uncertain", async () => {
+    const job = await makeJob({
+      status: "PENDING",
+      submitAttempts: 0,
+      submittedAt: null,
+      falRequestId: null,
+      createdAt: new Date(Date.now() - 120_000),
+      settings: {
+        aspectRatio: "1:1",
+        resolution: "1K",
+        outputFormat: "png",
+        seed: null,
+      },
+    });
+    expectCoreLog("warn", "The image provider refused a generation", 1);
+    submitToQueueMock.mockImplementationOnce(async () => {
+      await sweepStalledSubmissions(new Date(Date.now() + 120_000), {
+        projectId,
+      });
+      expect(
+        await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: job.id },
+        }),
+      ).toMatchObject({ status: "SUBMISSION_UNCERTAIN" });
+      return { kind: "rejected", status: 422 };
+    });
+    await otherInstance.recoverUnclaimedReservations({ projectId });
+    expect(
+      await prisma.projectImageJob.findUniqueOrThrow({ where: { id: job.id } }),
+    ).toMatchObject({
+      status: "FAILED",
+      failureReason: "provider_rejected",
+      settledAt: expect.any(Date),
+      transactionId: null,
+    });
+    expect(submitToQueueMock).toHaveBeenCalledOnce();
+  });
+
   it("releases only an expired preparation and keeps a possible send uncertain", async () => {
     const now = new Date();
     const stalled = {
