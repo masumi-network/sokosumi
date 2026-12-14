@@ -614,19 +614,19 @@ export AGENT_BROWSER_SESSION_NAME=sokosumi   # auto-saves/restores cookies
 
 ## Agent skills
 
-When implementing or reviewing UI in this app, load and follow these app-scoped skills. Read them by path even when a root-started session does not list them. Do not invent parallel UI rules.
+When implementing or reviewing UI in this app, load only the skills whose trigger below matches the change, and follow them. Read them by path even when a root-started session does not list them. Do not invent parallel UI rules.
 
-- [`.agents/skills/better-ui/`](.agents/skills/better-ui/)
-- [`.agents/skills/better-typography/`](.agents/skills/better-typography/)
-- [`.agents/skills/better-colors/`](.agents/skills/better-colors/)
-- [`.agents/skills/better-accessibility/`](.agents/skills/better-accessibility/)
-- [`.agents/skills/better-layout/`](.agents/skills/better-layout/)
-- [`.agents/skills/better-writing/`](.agents/skills/better-writing/)
-- [`.agents/skills/better-interface/`](.agents/skills/better-interface/)
-- [`.agents/skills/interface-review/`](.agents/skills/interface-review/)
-- [`.agents/skills/explain-interface/`](.agents/skills/explain-interface/)
-- [`.agents/skills/variant/`](.agents/skills/variant/)
-- [`.agents/skills/break/`](.agents/skills/break/)
+- [`.agents/skills/better-ui/`](.agents/skills/better-ui/) for polishing a surface or icon: border radius, optical alignment, shadows, icon states
+- [`.agents/skills/better-typography/`](.agents/skills/better-typography/) for setting or reviewing how text renders: type scale, spacing, wrapping, truncation
+- [`.agents/skills/better-colors/`](.agents/skills/better-colors/) for building or changing a palette or color token, measuring contrast
+- [`.agents/skills/better-accessibility/`](.agents/skills/better-accessibility/) for keyboard and focus behavior, ARIA, accessible names, forms, screen-reader announcements, motion, zoom
+- [`.agents/skills/better-layout/`](.agents/skills/better-layout/) for grouping, alignment, reading order, responsive structure, room for translated text
+- [`.agents/skills/better-writing/`](.agents/skills/better-writing/) for interface copy: labels, errors, empty states, confirmations
+- [`.agents/skills/better-interface/`](.agents/skills/better-interface/) for one ranked report on a screen, flow, or whole interface
+- [`.agents/skills/interface-review/`](.agents/skills/interface-review/) for the interface problems a branch, PR, or uncommitted change introduced (user-invoked)
+- [`.agents/skills/explain-interface/`](.agents/skills/explain-interface/) for how a site, effect, or animation was built, from a URL or screenshot (user-invoked)
+- [`.agents/skills/variant/`](.agents/skills/variant/) for several variants of one component to pick from (user-invoked)
+- [`.agents/skills/break/`](.agents/skills/break/) for a component under every scenario that can reach it, on a temporary page (user-invoked)
 - [`modern-web-guidance`](../../.agents/skills/modern-web-guidance/) (root skill) – run its `search` first for any HTML, CSS, or client-side platform API (dialogs, popovers, forms, view transitions, CWV); the `better-*` skills above judge the design, this one picks the current platform feature
 
 ## Additional Rules
