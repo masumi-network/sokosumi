@@ -1,3 +1,4 @@
+import { CMO_NATURAL_WRITING } from "@sokosumi/soko-bot";
 import {
   SHORT_VIDEO_FORMAT_GUIDE,
   type ShortVideoFormat,
@@ -222,6 +223,7 @@ const hookLineSchema = z.object({ line: z.string() });
  * script. Null when it cannot be written: the video is made without one.
  */
 export async function writeTalkingVideoHookLine(options: {
+  isCmo?: boolean;
   script: string;
   languageCode: string;
 }): Promise<string | null> {
@@ -229,7 +231,9 @@ export async function writeTalkingVideoHookLine(options: {
     const { output } = await generateText({
       telemetry: { functionId: "talking-video-hook" },
       ...sokoBotModelRequest({ role: "agent", model: SCRIPT_MODEL }),
-      system: HOOK_LINE_SYSTEM,
+      system: options.isCmo
+        ? `${HOOK_LINE_SYSTEM}\n${CMO_NATURAL_WRITING}`
+        : HOOK_LINE_SYSTEM,
       prompt: JSON.stringify({
         language: options.languageCode,
         script: options.script,
