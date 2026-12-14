@@ -1028,7 +1028,50 @@ header {
 }
 .agent-stage-foot a { font-weight: 600; color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
 
-/* 4. CLOSING WAITLIST BAND */
+/* 4. BUILT BY A TEAM THAT CARES */
+.team-section { padding-top: 24px; padding-bottom: 32px; }
+.team-card {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr);
+  align-items: center;
+  gap: 32px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 28px 32px;
+  background: var(--card);
+}
+.team-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.team-copy h2 {
+  font-size: clamp(1.5rem, 2.8vw, 2.1rem);
+  line-height: 1.1;
+}
+.team-copy p {
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--mute);
+  max-width: 44ch;
+}
+.team-figure {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-color);
+  border-radius: 8px;
+  background: var(--tray);
+}
+.team-photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: center 45%;
+}
+
+/* 5. CLOSING WAITLIST BAND */
 .closing-section { padding-top: 16px; padding-bottom: 16px; }
 .closing-band {
   display: grid;
@@ -1160,6 +1203,7 @@ header {
   .glance-grid { grid-template-columns: 1fr; }
   .agent-stage { grid-template-columns: 1fr; }
   .agent-col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .team-card { grid-template-columns: 1fr; gap: 20px; padding: 22px; }
   .sec-head { flex-direction: column; align-items: flex-start; gap: 10px; }
   .sec-head p { text-align: left; max-width: 560px; }
   .logos-5x2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }

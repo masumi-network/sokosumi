@@ -947,6 +947,10 @@ export function CmoApp({
                         firstName={name.trim().split(/\s+/)[0] ?? ""}
                         open={go}
                         openEntry={openOnCalendar}
+                        onAsk={async (text) => {
+                          await actions.sendMessage(text);
+                          await refresh();
+                        }}
                         loadText={actions.loadPieceText}
                         loadComments={actions.loadComments}
                         onConnectChannel={async (channel) => {
@@ -1088,6 +1092,7 @@ export function CmoApp({
                         await actions.sendMessage(text);
                         await refresh();
                       }}
+                      onOpenChat={() => go("chat")}
                     />
                   ) : view === "strategy" ? (
                     <StrategyPage
@@ -1513,7 +1518,6 @@ function ProductionCard({
         <PublishingStatus
           canApprove={canApprove}
           status={publishing}
-          openDraft={openCalendar}
           connect={connect}
         />
       ) : null}

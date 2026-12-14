@@ -4,15 +4,19 @@ import type { CmoOverview } from "@sokosumi/core-client";
 import { lazyChunk, usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import { AnimatePresence } from "motion/react";
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type {
   LoadCommentsOptions,
   LoadCommentsResult,
 } from "../../app/cmo-actions";
-import { AGENT_NAME } from "../../lib/agent";
-import { channelLabel, wholeWords } from "../../lib/calendar";
 import {
-  type ParkedChannelSummary,
+  channelLabel,
+  connectedNetworks,
+  pieceMade,
+  waitsForNetwork,
+  wholeWords,
+} from "../../lib/calendar";
+import {
   parkedByChannel,
   parkedPostsNote,
   rollingHorizonDays,
@@ -30,6 +34,7 @@ import {
   todayAttention,
   todayLine,
   tomorrowPosts,
+  waitingPosts,
   weekOf,
   withMonthGap,
 } from "../../lib/today";
@@ -53,6 +58,66 @@ const entrySheet = lazyChunk(
   () => import("../entry-sheet").then((module) => module.EntrySheet),
 );
 
+interface UnconnectedChannelNeed {
+  channel: string;
+  written: number;
+  planned: number;
+}
+
+/** Merges written-and-waiting posts with parked planned posts per unconnected channel. */
+function unconnectedChannelNeeds(
+  overview: CmoOverview,
+  now: Date,
+): UnconnectedChannelNeed[] {
+  const connected = connectedNetworks(overview.channels);
+  const media = mediaEntryIds(overview);
+  const writtenByChannel = new Map<string, number>();
+
+  for (const entry of monthEntries(overview, now)) {
+    if (entry.status === "draft" && entry.notSent) continue;
+    if (!pieceMade(entry, media.has(entry.id))) continue;
+    const network = waitsForNetwork(entry, connected);
+    if (network) {
+      writtenByChannel.set(network, (writtenByChannel.get(network) ?? 0) + 1);
+    }
+  }
+
+  // Ensure every channel reported by Core's publishing summary appears even if
+  // individual calendar entries aren't counted in the current rolling window.
+  const waiting = waitingPosts(overview);
+  for (const ch of waiting.waitingChannels) {
+    const key = ch.toLowerCase();
+    if (!writtenByChannel.has(key)) {
+      writtenByChannel.set(key, 0);
+    }
+  }
+
+  const parked = parkedByChannel(overview);
+  const byChannel = new Map<string, UnconnectedChannelNeed>();
+  for (const [channel, written] of writtenByChannel) {
+    byChannel.set(channel, { channel, written, planned: 0 });
+  }
+  for (const item of parked) {
+    const existing = byChannel.get(item.channel);
+    if (existing) {
+      existing.planned += item.count;
+    } else {
+      byChannel.set(item.channel, {
+        channel: item.channel,
+        written: 0,
+        planned: item.count,
+      });
+    }
+  }
+
+  return [...byChannel.values()].sort(
+    (a, b) =>
+      b.written - a.written ||
+      b.planned - a.planned ||
+      a.channel.localeCompare(b.channel),
+  );
+}
+
 interface TodayPageProps {
   approve?: DraftActions["approve"];
   overview: CmoOverview;
@@ -61,11 +126,13 @@ interface TodayPageProps {
   open: (view: View) => void;
   /** Opens one post of the month on the Calendar. */
   openEntry: (entryId: string) => void;
+  /** Sends Cuso a quick-chat request scoped to a post opened from Today. */
+  onAsk?: (text: string) => Promise<void>;
   /** The words of a piece kept in the owner's Files, for the post sheet. */
   loadText?: (entryId: string) => Promise<string | null>;
   /** Paginated handled comments across all connected channels. */
   loadComments?: (options?: LoadCommentsOptions) => Promise<LoadCommentsResult>;
-  /** Starts OAuth for a parked channel (or opens Channels). */
+  /** Starts OAuth for an unconnected channel (or opens Channels). */
   onConnectChannel?: (channel: string) => Promise<string | null>;
   /** Sets how an unconnected channel produces posts (manual, dismissed, parked). */
   onSetChannelMode?: (
@@ -77,8 +144,8 @@ interface TodayPageProps {
 }
 
 /**
- * Home: how far the month is, what goes out this week, urgent actions that
- * need the owner, parked channels, and recent comments.
+ * Home: what goes out this week right up top, unified Needs you (including
+ * unconnected channels), month progress, compact autopilot grid, and comments.
  */
 export function TodayPage({
   approve,
@@ -87,6 +154,7 @@ export function TodayPage({
   onRetryComment,
   open,
   openEntry,
+  onAsk,
   loadText,
   loadComments,
   onConnectChannel,
@@ -103,7 +171,10 @@ export function TodayPage({
     (entry) => entry.id === retried && entry.firstCommentStatus === "sent",
   );
   const entries = monthEntries(overview, now);
-  const parkedChannels = parkedByChannel(overview);
+  const unconnectedChannels = useMemo(
+    () => unconnectedChannelNeeds(overview, now),
+    [overview, now],
+  );
   const publishing = overview.production.publishing;
   const parkedNote = parkedPostsNote(overview);
   const upcomingCount = upcomingEntryIds(overview).size;
@@ -117,7 +188,7 @@ export function TodayPage({
   const planning = livePlanning ? null : planningLine(overview.production);
   const showBar = !planning && !livePlanning && entries.length > 0;
   const today = dayIn(overview.timeZone, now);
-  // A week post opens here in the sheet; its arrows step through its day.
+  // A week post opens here in the modal; its arrows step through its day.
   const sheet = entries.find((entry) => entry.id === sheetId) ?? null;
   const sheetDay = sheet
     ? entries.filter((entry) => entry.date === sheet.date)
@@ -157,51 +228,6 @@ export function TodayPage({
         approve={approve}
       />
 
-      {publishing || month !== null || entries.length > 0 ? (
-        <section className="card today-month" aria-labelledby="today-month">
-          <div className="today-section-head">
-            <h2 id="today-month">
-              {publishing
-                ? "Upcoming social posts"
-                : upcomingCount > 0
-                  ? `Next ${horizonDays} days`
-                  : "This month"}
-            </h2>
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              {...viewIntent("results")}
-              onClick={() => open("results")}
-            >
-              Results
-            </button>
-          </div>
-          {planning ? <p className="month-lead muted">{planning}</p> : null}
-          {publishing ? (
-            <>
-              <PublishingStatus
-                canApprove={overview.viewerCanApprove}
-                status={publishing}
-                connect={() => open("channels")}
-                openDraft={setSheetId}
-              />
-              {upcomingNote ? (
-                <p className="note month-upcoming-note">{upcomingNote}</p>
-              ) : null}
-            </>
-          ) : showBar ? (
-            <MonthBar
-              entries={entries}
-              media={media}
-              month={month}
-              parkedNote={parkedNote}
-              upcomingNote={upcomingNote}
-            />
-          ) : null}
-          {monthLine ? <MonthStatusLine status={monthLine} /> : null}
-        </section>
-      ) : null}
-
       <section
         // An empty week keeps its own height instead of filling the screen.
         className={
@@ -232,16 +258,60 @@ export function TodayPage({
         />
       </section>
 
-      <NeedsYouList items={needs} open={open} openEntry={openEntry} />
-
-      <DailyAutopilotCard overview={overview} open={open} />
-
-      <ParkedChannelsCard
-        channels={parkedChannels}
+      <NeedsYouList
+        items={needs}
+        unconnectedChannels={unconnectedChannels}
         open={open}
+        openEntry={openEntry}
         onConnectChannel={onConnectChannel}
         onSetChannelMode={onSetChannelMode}
       />
+
+      {publishing || month !== null || entries.length > 0 ? (
+        <section className="card today-month" aria-labelledby="today-month">
+          <div className="today-section-head">
+            <h2 id="today-month">
+              {publishing
+                ? "Upcoming social posts"
+                : upcomingCount > 0
+                  ? `Next ${horizonDays} days`
+                  : "This month"}
+            </h2>
+            <button
+              type="button"
+              className="button button-ghost button-small"
+              {...viewIntent("results")}
+              onClick={() => open("results")}
+            >
+              Results
+            </button>
+          </div>
+          {planning ? <p className="month-lead muted">{planning}</p> : null}
+          {publishing ? (
+            <>
+              <PublishingStatus
+                canApprove={overview.viewerCanApprove}
+                status={publishing}
+                connect={() => open("channels")}
+              />
+              {upcomingNote ? (
+                <p className="note month-upcoming-note">{upcomingNote}</p>
+              ) : null}
+            </>
+          ) : showBar ? (
+            <MonthBar
+              entries={entries}
+              media={media}
+              month={month}
+              parkedNote={parkedNote}
+              upcomingNote={upcomingNote}
+            />
+          ) : null}
+          {monthLine ? <MonthStatusLine status={monthLine} /> : null}
+        </section>
+      ) : null}
+
+      <DailyAutopilotCard overview={overview} open={open} />
 
       <CommentsList
         comments={overview.comments}
@@ -256,6 +326,8 @@ export function TodayPage({
             media={overview.media.find((item) => item.entryId === sheet.id)}
             overview={overview}
             loadText={loadText}
+            onAsk={onAsk}
+            onOpenChat={() => open("chat")}
             onClose={() => setSheetId(null)}
             openIn={{
               label: "Open in Calendar",
@@ -385,14 +457,25 @@ function TomorrowPreview({
   );
 }
 
-function ParkedChannelsCard({
-  channels,
+function formatUnconnectedCounts(item: UnconnectedChannelNeed): string {
+  const parts: string[] = [];
+  if (item.written > 0) parts.push(`${item.written} written`);
+  if (item.planned > 0) parts.push(`${item.planned} planned`);
+  return parts.length > 0 ? parts.join(" · ") : "Waiting to connect";
+}
+
+function NeedsYouList({
+  items,
+  unconnectedChannels,
   open,
+  openEntry,
   onConnectChannel,
   onSetChannelMode,
 }: {
-  channels: ParkedChannelSummary[];
+  items: NeedsYou[];
+  unconnectedChannels: UnconnectedChannelNeed[];
   open: (view: View) => void;
+  openEntry: (entryId: string) => void;
   onConnectChannel?: (channel: string) => Promise<string | null>;
   onSetChannelMode?: (
     channel: string,
@@ -401,7 +484,17 @@ function ParkedChannelsCard({
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  if (channels.length === 0) return null;
+
+  const nonChannelItems =
+    unconnectedChannels.length > 0
+      ? items.filter((item) => item.id !== "connect")
+      : items;
+  const badgeCount =
+    items.length > 0 ? items.length : unconnectedChannels.length;
+
+  if (nonChannelItems.length === 0 && unconnectedChannels.length === 0) {
+    return null;
+  }
 
   async function handleConnect(channel: string) {
     if (busy) return;
@@ -436,78 +529,16 @@ function ParkedChannelsCard({
   }
 
   return (
-    <section className="card today-parked" aria-labelledby="today-parked">
-      <div className="today-section-head">
-        <h2 id="today-parked">More channels planned</h2>
-      </div>
-      <p className="note">
-        Connect a channel whenever you are ready and {AGENT_NAME} generates its
-        planned posts on demand.
-      </p>
-      <ul className="today-parked-list">
-        {channels.map((item) => {
-          const name = channelLabel(item.channel);
-          return (
-            <li key={item.channel} className="today-parked-row">
-              <ChannelIcon channel={item.channel} size={18} />
-              <span className="today-parked-name">
-                <b>{name}</b>
-                <span className="note num">
-                  {item.count === 1 ? "1 planned" : `${item.count} planned`}
-                </span>
-              </span>
-              {onSetChannelMode ? (
-                <button
-                  type="button"
-                  className="button button-ghost button-small"
-                  disabled={busy !== null}
-                  onClick={() => void handleDismiss(item.channel)}
-                >
-                  {busy === `dismiss:${item.channel}` ? "Hiding…" : "Turn off"}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="button button-secondary button-small"
-                disabled={busy !== null}
-                onClick={() => void handleConnect(item.channel)}
-              >
-                {busy === `connect:${item.channel}` ? "Opening…" : "Connect"}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      {error ? (
-        <p className="alert" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </section>
-  );
-}
-
-function NeedsYouList({
-  items,
-  open,
-  openEntry,
-}: {
-  items: NeedsYou[];
-  open: (view: View) => void;
-  openEntry: (entryId: string) => void;
-}) {
-  if (items.length === 0) return null;
-  return (
     <section
       className="today-section today-needs"
       aria-labelledby="today-needs"
     >
       <div className="today-section-head">
         <h2 id="today-needs">Needs you</h2>
-        <span className="count num">{items.length}</span>
+        <span className="count num">{badgeCount}</span>
       </div>
       <ul className="needs">
-        {items.map((item, index) => (
+        {nonChannelItems.map((item, index) => (
           <li key={item.id} className="needs-row">
             <span className="needs-mark" aria-hidden="true">
               !
@@ -531,7 +562,58 @@ function NeedsYouList({
             </button>
           </li>
         ))}
+        {unconnectedChannels.map((item, index) => {
+          const name = channelLabel(item.channel);
+          const isPrimary = nonChannelItems.length === 0 && index === 0;
+          return (
+            <li
+              key={`channel-${item.channel}`}
+              className="needs-row needs-channel-row"
+            >
+              <span className="needs-channel-icon" aria-hidden="true">
+                <ChannelIcon channel={item.channel} size={16} />
+              </span>
+              <span className="needs-text">
+                <b>Connect {name}</b>
+                <span className="note num">
+                  {formatUnconnectedCounts(item)}
+                </span>
+              </span>
+              <span className="needs-channel-actions">
+                {onSetChannelMode && item.planned > 0 ? (
+                  <button
+                    type="button"
+                    className="button button-ghost button-small"
+                    disabled={busy !== null}
+                    onClick={() => void handleDismiss(item.channel)}
+                  >
+                    {busy === `dismiss:${item.channel}`
+                      ? "Hiding…"
+                      : "Turn off"}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={
+                    isPrimary
+                      ? "button"
+                      : "button button-secondary button-small"
+                  }
+                  disabled={busy !== null}
+                  onClick={() => void handleConnect(item.channel)}
+                >
+                  {busy === `connect:${item.channel}` ? "Opening…" : "Connect"}
+                </button>
+              </span>
+            </li>
+          );
+        })}
       </ul>
+      {error ? (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      ) : null}
     </section>
   );
 }

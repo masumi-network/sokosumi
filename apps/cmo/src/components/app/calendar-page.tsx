@@ -55,7 +55,6 @@ import { CommercialCard } from "./commercial-card";
 import { CommercialSheet } from "./commercial-sheet";
 import { type DraftActions, DraftPost } from "./draft-post";
 import { FirstCommentAlert, type RetryComment } from "./first-comment-alert";
-import { PublishingStatus } from "./publishing-status";
 import { XPostThumb } from "./x-post-thumb";
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
@@ -162,6 +161,7 @@ export function CalendarPage({
   overview,
   drafts,
   onAsk,
+  onOpenChat,
   loadText,
   onEditPieceText,
   onRegenerateVisual,
@@ -190,6 +190,8 @@ export function CalendarPage({
   /** Schedules a completed weekly commercial video onto connected channels. */
   onScheduleCommercial?: ScheduleCommercialAction;
   onAsk: (text: string) => Promise<void>;
+  /** Opens the full Chat view after sending a quick-chat message from a post modal. */
+  onOpenChat?: () => void;
   /** The words of a piece kept in the owner's Files. */
   loadText?: (entryId: string) => Promise<string | null>;
   /** Saves edited words for a non-social piece kept in Files. */
@@ -214,9 +216,6 @@ export function CalendarPage({
   const [channel, setChannel] = useState<string | null>(null);
   const [pillar, setPillar] = useState<string | null>(null);
   const [showParked, setShowParked] = useState(true);
-  const [connectingChannel, setConnectingChannel] = useState<string | null>(
-    null,
-  );
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
   const [queuedIds, setQueuedIds] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -392,29 +391,62 @@ export function CalendarPage({
   // Posts only, the count Today and the chat say; ads are counted apart.
   const { ready, total } = monthMade(overview);
   const ads = monthAdCount(live);
-  const headNotes = [
-    ...(planning
-      ? liveProgress
-        ? []
-        : [planning]
-      : publishing && overview.production.state === "ready"
-        ? []
-        : [
-            `${ready} ready${ready < total ? ` · ${total - ready} ${stoppedState.toLowerCase()}` : ""}`,
-          ]),
-    ...(upcomingTotal > 0
-      ? [
-          `${upcomingTotal} planned ahead (generated automatically ${horizonDays} days before going out)`,
-        ]
-      : []),
-    ...(!publishing && parkedTotal > 0
-      ? [`${parkedTotal} paused until channels connect (no credits spent yet)`]
-      : []),
-    ...(ads > 0 ? [ads === 1 ? "1 ad" : `${ads} ads`] : []),
-    ...(beyond.size > 0
-      ? [`${beyond.size} more with a bigger plan, in Settings`]
-      : []),
-  ];
+  const statusParts = publishing
+    ? [
+        `${publishing.scheduled} scheduled`,
+        ...(publishing.written > 0 || publishing.paused > 0
+          ? [`${publishing.written} written`, `${publishing.paused} paused`]
+          : []),
+        ...(upcomingTotal > 0 ? [`${upcomingTotal} planned`] : []),
+        ...(overview.production.state === "running" && ready < total
+          ? [`${ready} ready · ${total - ready} ${stoppedState.toLowerCase()}`]
+          : []),
+        ...(ads > 0 ? [ads === 1 ? "1 ad" : `${ads} ads`] : []),
+        ...(beyond.size > 0
+          ? [`${beyond.size} more with a bigger plan, in Settings`]
+          : []),
+      ]
+    : [
+        ...(planning
+          ? liveProgress
+            ? []
+            : [planning]
+          : [
+              `${ready} ready${ready < total ? ` · ${total - ready} ${stoppedState.toLowerCase()}` : ""}`,
+            ]),
+        ...(upcomingTotal > 0 ? [`${upcomingTotal} planned`] : []),
+        ...(parkedTotal > 0 ? [`${parkedTotal} paused`] : []),
+        ...(ads > 0 ? [ads === 1 ? "1 ad" : `${ads} ads`] : []),
+        ...(beyond.size > 0
+          ? [`${beyond.size} more with a bigger plan, in Settings`]
+          : []),
+      ];
+  const needsApprovalCount = publishing?.needsApproval ?? 0;
+  const showConnectButton = Boolean(
+    onConnect &&
+      (waits ||
+        unconnectedTotal > 0 ||
+        (publishing && (publishing.written > 0 || publishing.paused > 0))),
+  );
+  const pillarStats = pillars.map(({ name }, idx) => {
+    const count =
+      forPillarCounts.filter((entry) => samePillar(entry.pillar, name)).length +
+      commercialsForPillarCounts.filter((item) =>
+        commercialMatchesPillar(item, name),
+      ).length;
+    return { name, count, tone: idx % 6 };
+  });
+  const totalPillarCount = pillarStats.reduce(
+    (sum, item) => sum + item.count,
+    0,
+  );
+  const pillarRows = pillarStats.map((item) => ({
+    ...item,
+    pct:
+      totalPillarCount > 0
+        ? Math.round((item.count / totalPillarCount) * 100)
+        : 0,
+  }));
   const openCommercialJobId = parseCommercialCalendarId(openId);
   const openCommercial = openCommercialJobId
     ? commercials.find((item) => item.id === openCommercialJobId)
@@ -440,12 +472,7 @@ export function CalendarPage({
 
   async function startConnect(target: string): Promise<string | null> {
     if (onConnectChannel) {
-      setConnectingChannel(target);
-      try {
-        return await onConnectChannel(target);
-      } finally {
-        setConnectingChannel(null);
-      }
+      return onConnectChannel(target);
     }
     onConnect?.();
     return null;
@@ -455,79 +482,134 @@ export function CalendarPage({
     <div className="cal">
       {waiting}
       <div className="card cal-head">
-        {publishing ? (
-          <PublishingStatus
-            canApprove={overview.viewerCanApprove}
-            status={publishing}
-            connect={onConnect}
-            openDraft={(id) => {
-              setShowParked(true);
-              setChannel(null);
-              setPillar(null);
-              setOpenId(id);
-            }}
-          />
-        ) : null}
-        {headNotes.length > 0 ? (
-          <p className="note num">{headNotes.join(" · ")}</p>
-        ) : null}
-        {waits ? (
-          <p className="cal-waits">
-            <StatusDisc status="warn" decorative />
-            <span className="grow">{waits}</span>
-            {onConnect ? (
-              <button
-                type="button"
-                className="button button-secondary button-small"
-                onClick={onConnect}
-              >
-                Connect
-              </button>
+        {/* Row 1: Slim status bar */}
+        <div className="cal-status-bar">
+          <div className="cal-status-summary">
+            {statusParts.length > 0 ? (
+              <p className="note num">{statusParts.join(" · ")}</p>
             ) : null}
-          </p>
-        ) : null}
-        {unconnectedTotal > 0 ? (
-          <div className="cal-parked">
-            {parkedChannels.length > 0 ? (
-              <div className="cal-parked-channels">
-                {parkedChannels.map((item) => (
-                  <button
-                    key={item.channel}
-                    type="button"
-                    className="button button-secondary button-small"
-                    disabled={connectingChannel !== null}
-                    onClick={() => void startConnect(item.channel)}
-                  >
-                    <ChannelIcon channel={item.channel} size={13} />
-                    Connect {channelLabel(item.channel)}
-                    <span className="num">({item.count})</span>
-                  </button>
-                ))}
+            {needsApprovalCount > 0 ? (
+              <p className="note num cal-approval-note">
+                <b>{needsApprovalCount} to approve</b> ·{" "}
+                {overview.viewerCanApprove
+                  ? "You decide whether to publish."
+                  : "An owner or admin decides whether to publish."}
+              </p>
+            ) : null}
+            {waits ? (
+              <p className="cal-waits note">
+                <StatusDisc status="warn" decorative />
+                <span>{waits}</span>
+              </p>
+            ) : null}
+          </div>
+          {unconnectedTotal > 0 || showConnectButton ? (
+            <div className="cal-status-actions">
+              {unconnectedTotal > 0 ? (
+                <button
+                  type="button"
+                  className="button button-ghost button-small"
+                  onClick={() => {
+                    const hiding = showParked;
+                    setShowParked((prev) => !prev);
+                    if (hiding && channel) {
+                      const key = channel.toLowerCase();
+                      if (
+                        parkedChannels.some((p) => p.channel === key) ||
+                        (isSocialProvider(key) && !connected.includes(key))
+                      ) {
+                        setChannel(null);
+                      }
+                    }
+                  }}
+                >
+                  {showParked
+                    ? "Hide unconnected"
+                    : `Show unconnected (${unconnectedTotal})`}
+                </button>
+              ) : null}
+              {showConnectButton && onConnect ? (
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  onClick={onConnect}
+                >
+                  Connect channels
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {/* Row 2: Interactive content pillar mix bar + clickable legend */}
+        {pillarRows.length > 0 ? (
+          <div className="cal-pillars-block">
+            {totalPillarCount > 0 ? (
+              <div
+                className="cal-pillar-bar"
+                role="group"
+                aria-label="Content pillar mix"
+              >
+                {pillarRows
+                  .filter((item) => item.count > 0)
+                  .map((item) => (
+                    <button
+                      key={item.name}
+                      type="button"
+                      className="cal-pillar-seg"
+                      data-tone={item.tone}
+                      data-dim={
+                        pillar !== null && pillar !== item.name ? "" : undefined
+                      }
+                      style={{ flexGrow: item.count }}
+                      aria-pressed={pillar === item.name}
+                      aria-label={`Filter by ${item.name}: ${item.pct}% (${item.count})`}
+                      title={`${item.name} · ${item.pct}% (${item.count})`}
+                      onClick={() =>
+                        setPillar(pillar === item.name ? null : item.name)
+                      }
+                    />
+                  ))}
               </div>
             ) : null}
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              onClick={() => {
-                const hiding = showParked;
-                setShowParked((prev) => !prev);
-                if (hiding && channel) {
-                  const key = channel.toLowerCase();
-                  if (
-                    parkedChannels.some((p) => p.channel === key) ||
-                    (isSocialProvider(key) && !connected.includes(key))
-                  ) {
-                    setChannel(null);
-                  }
-                }
-              }}
+            <div
+              className="cal-filters cal-pillar-legend"
+              role="group"
+              aria-label="Pillar"
             >
-              {showParked
-                ? "Hide unconnected"
-                : `Show unconnected (${unconnectedTotal})`}
-            </button>
+              <button
+                type="button"
+                className="cal-filter"
+                aria-pressed={pillar === null}
+                onClick={() => setPillar(null)}
+              >
+                All pillars
+              </button>
+              {pillarRows.map((item) => (
+                <button
+                  key={item.name}
+                  type="button"
+                  className="cal-filter"
+                  aria-pressed={pillar === item.name}
+                  onClick={() =>
+                    setPillar(pillar === item.name ? null : item.name)
+                  }
+                >
+                  <span
+                    className="cal-pillar-dot"
+                    data-tone={item.tone}
+                    aria-hidden="true"
+                  />
+                  <span>{item.name}</span>
+                  <span className="cal-pillar-pct num">{item.pct}%</span>
+                  <span className="num cal-pillar-count">({item.count})</span>
+                </button>
+              ))}
+            </div>
           </div>
         ) : null}
+
+        {/* Row 3: Channel filter row */}
         <div className="cal-filters" role="group" aria-label="Network">
           <button
             type="button"
@@ -568,37 +650,6 @@ export function CalendarPage({
             </button>
           ) : null}
         </div>
-        {pillars.length > 0 ? (
-          <div className="cal-filters" role="group" aria-label="Pillar">
-            <button
-              type="button"
-              className="cal-filter"
-              aria-pressed={pillar === null}
-              onClick={() => setPillar(null)}
-            >
-              Every pillar
-            </button>
-            {pillars.map(({ name }) => (
-              <button
-                key={name}
-                type="button"
-                className="cal-filter"
-                aria-pressed={pillar === name}
-                onClick={() => setPillar(name)}
-              >
-                {name}
-                <span className="num">
-                  {forPillarCounts.filter((entry) =>
-                    samePillar(entry.pillar, name),
-                  ).length +
-                    commercialsForPillarCounts.filter((item) =>
-                      commercialMatchesPillar(item, name),
-                    ).length}
-                </span>
-              </button>
-            ))}
-          </div>
-        ) : null}
       </div>
 
       {weeks.map((week, weekIndex) => {
@@ -803,6 +854,20 @@ export function CalendarPage({
                   ? (text) => onEditPieceText(open.id, text)
                   : undefined
             }
+            onApprove={
+              !openParked &&
+              !openUpcoming &&
+              open.delivery?.status === "NEEDS_APPROVAL" &&
+              overview.viewerCanApprove &&
+              open.channel.toLowerCase() !== "tiktok" &&
+              overview.postRevisions[open.socialPostId ?? open.id] !== undefined
+                ? () =>
+                    drafts.approve(
+                      open.socialPostId ?? open.id,
+                      overview.postRevisions[open.socialPostId ?? open.id] ?? 0,
+                    )
+                : undefined
+            }
             onRegenerateVisual={
               !openParked &&
               !openUpcoming &&
@@ -813,6 +878,7 @@ export function CalendarPage({
             }
             onClose={() => setOpenId(null)}
             onAsk={onAsk}
+            onOpenChat={onOpenChat}
             loadText={loadText}
             extra={
               <>
