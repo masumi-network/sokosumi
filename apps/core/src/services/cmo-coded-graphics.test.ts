@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -456,6 +456,32 @@ describe("feed raster", () => {
       }
     },
   );
+  it("silences Fontconfig error on stderr when FONTCONFIG_FILE is unset by loading bundled fonts.conf", () => {
+    const { FONTCONFIG_FILE: _omitted, ...baseEnv } = process.env;
+    const env: NodeJS.ProcessEnv = { ...baseEnv, PANGOCAIRO_BACKEND: "fc" };
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "--input-type=module",
+        "-e",
+        `
+        import { renderFeedImage } from "./src/services/cmo-coded-graphics.ts";
+        const png = await renderFeedImage({ brand: ${JSON.stringify({ ...brand, fonts: [] })}, aspectRatio: "1:1", headline: "Fontconfig clean" });
+        console.log(png.byteLength);
+      `,
+      ],
+      {
+        cwd: fileURLToPath(new URL("../../", import.meta.url)),
+        env,
+        encoding: "utf8",
+      },
+    );
+    expect(result.status).toBe(0);
+    expect(Number(result.stdout.trim())).toBeGreaterThan(1000);
+    expect(result.stderr).not.toContain("Fontconfig error");
+  });
   it.each(["", "   \t"])("rejects an empty headline %j", async (headline) => {
     await expect(
       renderFeedImage({ brand, aspectRatio: "1:1", headline }),

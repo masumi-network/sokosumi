@@ -1862,6 +1862,57 @@ describe("advanceCmoProduction", () => {
     }
   });
 
+  it("conservatively merges harnessChain when coalescing waiting kicks and clears it on a fresh kick", async () => {
+    const gates: Array<() => void> = [];
+    advanceMedia.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          gates.push(resolve);
+        }),
+    );
+    vi.mocked(findCusoForBot).mockResolvedValue(
+      cuso([post({ draft: "Done." })], []) as never,
+    );
+    onTestFinished(() => {
+      for (const release of gates) release();
+    });
+
+    // Pass 1 holds the per-bot serialization lock.
+    await kickCmoProduction("bot-1");
+    await vi.waitFor(() => expect(advanceMedia).toHaveBeenCalledTimes(1));
+
+    // Two chained kicks coalesce into the same waiting slot: keep earliest startedAtMs and highest localJobsStarted.
+    await kickCmoProduction("bot-1", {
+      harnessChain: { startedAtMs: 2_000, localJobsStarted: 1 },
+    });
+    await kickCmoProduction("bot-1", {
+      harnessChain: { startedAtMs: 1_500, localJobsStarted: 2 },
+    });
+
+    // Release pass 1 -> pass 2 runs with the conservatively merged harnessChain.
+    gates.shift()?.();
+    await vi.waitFor(() => expect(advanceMedia).toHaveBeenCalledTimes(2));
+    expect(advanceMedia.mock.calls[1]?.[0]).toMatchObject({
+      harnessChain: { startedAtMs: 1_500, localJobsStarted: 2 },
+    });
+
+    // While pass 2 is in flight, a chained kick followed by a fresh kick clears harnessChain.
+    await kickCmoProduction("bot-1", {
+      harnessChain: { startedAtMs: 1_500, localJobsStarted: 2 },
+    });
+    await kickCmoProduction("bot-1");
+
+    gates.shift()?.();
+    await vi.waitFor(() => expect(advanceMedia).toHaveBeenCalledTimes(3));
+    expect(advanceMedia.mock.calls[2]?.[0]).not.toHaveProperty(
+      "harnessChain",
+      expect.anything(),
+    );
+
+    gates.shift()?.();
+    await Promise.all(vi.mocked(waitUntil).mock.calls.map(([work]) => work));
+  });
+
   it("retries a scoped kick in the sync when its pass threw, once its invocation is over", async () => {
     expectCoreLog("warn", "CMO production did not start");
     // The kick reads the clock; the fixtures are dated against NOW.
