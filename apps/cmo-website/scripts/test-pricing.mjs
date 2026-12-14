@@ -32,6 +32,19 @@ test("shows identical channel icons across all 3 tiers and updated volume counts
   assert.match(pricingPage, /28 short videos \/ week/);
 });
 
+test("each tier ends with the Alexa review bonus below its signup link", () => {
+  const [intro, ...plans] = pricingPage.split("data-plan-card");
+  assert.doesNotMatch(intro, /Alexa-In-The-Loop/);
+  assert.equal(plans.length, 3);
+  for (const plan of plans) {
+    const cta = plan.indexOf("pr-card__cta");
+    const bonus = plan.indexOf("pr-card__bonus");
+    assert(cta > 0 && bonus > cta);
+    assert.doesNotMatch(plan.slice(0, bonus), /Alexa-In-The-Loop/);
+    assert.match(plan.slice(bonus, plan.indexOf("</li>", bonus)), /Alexa-In-The-Loop.*Bonus/s);
+  }
+});
+
 function makeEl(tag, initial = {}) {
   const attrs = new Map();
   const classes = new Set();
