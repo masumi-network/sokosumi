@@ -44,14 +44,15 @@ The visual system for app.cmo.xyz: **neobrutalism** on the Masumi palette, unifi
 | `--strip`               | the black strip                                    | `#0C0C0C`        | `#FAFAFA`         |
 | `--strip-foreground`    | text and lines on a strip                          | `#FFFFFF`        | `#0C0C0C`         |
 | `--stage`               | Cuso's avatar circle                               | `#F5F5F5`        | `#F5F5F5`         |
-| `--scrim`               | behind a modal sheet only                          | black at 30%     | black at 30%      |
+| `--scrim`               | behind a modal or dialog only                      | dark at 42%      | black at 62%      |
+| `--scrim-blur`          | frosted blur behind a modal or dialog only         | `8px`            | `8px`             |
 
 - **Iris is the one accent.** The button shadow, the current step, today and Cuso's stage. Peach appears only behind Cuso, never next to an Iris surface.
 - **Dark Iris fills rest at `#D141D1`** and go to `#FF51FF` on hover (approved for CMO 2026-11-04). The button shadow is `#FF51FF` in both themes, as the brand guide's buttons board has it.
 - **Green, yellow and Iris are fills only**, under a Neutral 950 glyph. On white they measure 1.4 to 2.7:1, so they never carry text or a thin mark.
 - **Channel marks** keep their networks' colours (`--mark-*`); they are logos, not palette.
 - **Network fills** (`--net-linkedin`, `--net-x`, `--net-facebook`, `--net-instagram`, `--net-youtube`, `--net-tiktok`, `--net-newsletter`, `--net-seo`, `--net-ads`; the `.net-<channel>` classes) are light, solid tints of each network's colour under a Neutral 950 glyph, the same in both themes, so a week of posts tells its networks apart at a glance. Like Iris, green and yellow they are fills only, never text or a line. They mean the network and nothing else.
-- No gradients, no glow, no blur, no transparency washes. The scrim behind a modal sheet is the one see-through colour.
+- No gradients, no glow, no surface blur, no transparency washes. Modal scrims and native dialog backdrops use `--scrim` with `--scrim-blur` (`8px` frosted blur).
 
 ## Type
 

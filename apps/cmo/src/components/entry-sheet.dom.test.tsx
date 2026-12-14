@@ -407,3 +407,195 @@ describe("EntrySheet non-social file editing", () => {
     expect(host.textContent).toContain("Body of second article.");
   });
 });
+
+describe("EntrySheet native platform previews and corner Cuso quick-chat", () => {
+  it("renders authentic native previews for X (with thread reply), LinkedIn carousel, Instagram feed, vertical 9:16 video, Facebook, and Newsletter", async () => {
+    const overview = cmoOverview();
+
+    // X with hashtags + thread reply connector
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={{
+            ...baseEntry,
+            channel: "x",
+            format: "post",
+            draft: "Ship faster with #automation and @team.",
+            firstComment: "Pricing link right here.",
+          }}
+          overview={overview}
+          onClose={() => {}}
+        />,
+      );
+    });
+    expect(
+      host.querySelector('.entry-modal [data-platform="x"]'),
+    ).not.toBeNull();
+    expect(host.querySelector(".np-x-thread-line")).not.toBeNull();
+    expect(
+      [...host.querySelectorAll(".np-tag")].map((el) => el.textContent),
+    ).toEqual(["#automation", "@team"]);
+
+    // LinkedIn interactive multi-slide carousel
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={{
+            ...baseEntry,
+            channel: "linkedin",
+            format: "carousel",
+            draft: "Three lessons from launch week.",
+          }}
+          media={{
+            entryId: "cal-1",
+            kind: "image",
+            url: "https://blob/1.jpg",
+            slides: ["https://blob/1.jpg", "https://blob/2.jpg"],
+          }}
+          overview={overview}
+          onClose={() => {}}
+        />,
+      );
+    });
+    expect(
+      host.querySelector('.entry-modal [data-platform="linkedin"]'),
+    ).not.toBeNull();
+    expect(host.querySelector(".np-carousel-counter")?.textContent).toBe(
+      "1 / 2",
+    );
+    await act(async () => {
+      host
+        .querySelector<HTMLButtonElement>('[aria-label="Next slide"]')
+        ?.click();
+    });
+    expect(host.querySelector(".np-carousel-counter")?.textContent).toBe(
+      "2 / 2",
+    );
+
+    // Vertical 9:16 TikTok / Reels / Shorts video frame
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={{
+            ...baseEntry,
+            channel: "tiktok",
+            format: "talking_video",
+            draft: "Watch this 60s walkthrough.",
+          }}
+          media={{
+            entryId: "cal-1",
+            kind: "video",
+            url: "https://blob/clip.mp4",
+          }}
+          overview={overview}
+          onClose={() => {}}
+        />,
+      );
+    });
+    expect(host.querySelector(".np-vertical-phone video")).not.toBeNull();
+    expect(host.querySelector(".np-vertical-top")?.textContent).toContain(
+      "TikTok",
+    );
+
+    // Facebook native post
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={{
+            ...baseEntry,
+            channel: "facebook",
+            format: "post",
+            draft: "Behind the scenes with the team.",
+          }}
+          overview={overview}
+          onClose={() => {}}
+        />,
+      );
+    });
+    expect(
+      host.querySelector('.entry-modal [data-platform="facebook"]'),
+    ).not.toBeNull();
+
+    // Newsletter inbox preview
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={{
+            ...baseEntry,
+            channel: "newsletter",
+            format: "newsletter",
+            draft:
+              "Subject: November update\n\nThree launches shipped this week.",
+          }}
+          overview={overview}
+          onClose={() => {}}
+        />,
+      );
+    });
+    expect(
+      host.querySelector('.entry-modal [data-platform="newsletter"]'),
+    ).not.toBeNull();
+    expect(host.querySelector(".np-email-subject")?.textContent).toBe(
+      "November update",
+    );
+  });
+
+  it("opens the corner Cuso quick-chat popover, sends scoped post revisions, and offers Open Chat", async () => {
+    const overview = cmoOverview();
+    const onAsk = vi.fn(async () => {});
+    const onOpenChat = vi.fn();
+    const onClose = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={{ ...baseEntry, channel: "x", format: "image" }}
+          media={{
+            entryId: "cal-1",
+            kind: "image",
+            url: "https://blob/i.png",
+          }}
+          overview={overview}
+          onAsk={onAsk}
+          onOpenChat={onOpenChat}
+          onClose={onClose}
+        />,
+      );
+    });
+
+    const launcher = host.querySelector<HTMLButtonElement>(".cuso-corner-btn");
+    expect(launcher).not.toBeNull();
+    expect(launcher?.querySelector("img.cuso-face")).not.toBeNull();
+
+    await act(async () => {
+      launcher?.click();
+    });
+
+    const pop = host.querySelector(".cuso-corner-pop");
+    expect(pop).not.toBeNull();
+    expect(pop?.textContent).toContain("Sharpen the hook");
+    expect(pop?.textContent).toContain("Make it shorter");
+    expect(pop?.textContent).toContain("Change the visual");
+
+    const chip = [
+      ...(pop?.querySelectorAll<HTMLButtonElement>("button.chip") ?? []),
+    ].find((button) => button.textContent === "Sharpen the hook");
+    await act(async () => {
+      chip?.click();
+    });
+
+    expect(onAsk).toHaveBeenCalledWith(
+      'Change this post: "Trace a request through a workflow" (x, 2026-10-27, id cal-1). Sharpen the hook',
+    );
+    expect(pop?.textContent).toContain("Sent to Cuso");
+
+    const openChatBtn = [
+      ...(pop?.querySelectorAll<HTMLButtonElement>("button") ?? []),
+    ].find((button) => button.textContent?.includes("Open Chat"));
+    await act(async () => {
+      openChatBtn?.click();
+    });
+    expect(onOpenChat).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

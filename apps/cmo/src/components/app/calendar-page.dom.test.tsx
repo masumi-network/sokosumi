@@ -893,6 +893,14 @@ it("cross-filters network and pillar pill counts symmetrically without hiding ze
       [...group.querySelectorAll("button.cal-filter")]
         .filter((btn) => btn.querySelector(".num") !== null)
         .map((btn) => {
+          if (groupLabel === "Pillar") {
+            const countText =
+              btn.querySelector(".cal-pillar-count")?.textContent?.trim() ?? "";
+            const count = Number(countText.replace(/[()]/g, ""));
+            const label =
+              btn.querySelectorAll("span")[1]?.textContent?.trim() ?? "";
+            return [label, count];
+          }
           const count = Number(btn.querySelector(".num")?.textContent?.trim());
           const label = (btn.textContent ?? "")
             .replace(btn.querySelector(".num")?.textContent ?? "", "")
@@ -950,9 +958,20 @@ it("cross-filters network and pillar pill counts symmetrically without hiding ze
   });
   expect(renderedCards()).toBe(2);
 
-  // 5. Resetting both restores unfiltered totals.
+  // 5. Clicking a bar segment directly filters by that pillar too.
   await press("All", networkGroup);
-  await press("Every pillar", pillarGroup);
+  const barSegment = container.querySelector<HTMLButtonElement>(
+    '.cal-pillar-seg[aria-label^="Filter by Buyer proof"]',
+  );
+  expect(barSegment).not.toBeNull();
+  await act(async () => {
+    barSegment?.click();
+  });
+  expect(renderedCards()).toBe(3);
+
+  // 6. Resetting both restores unfiltered totals.
+  await press("All", networkGroup);
+  await press("All pillars", pillarGroup);
   expect(readCounts("Network")).toEqual({ X: 3, LinkedIn: 4, Instagram: 3 });
   expect(readCounts("Pillar")).toEqual({
     "Launch stories": 3,

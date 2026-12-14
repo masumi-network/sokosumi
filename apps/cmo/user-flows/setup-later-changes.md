@@ -10,7 +10,7 @@
 - Changes the plan, checks remaining credits and the per-category breakdown (writing, pictures, short videos, talking videos, SEO audits) from the circular credits ring in the sidebar footer, in Settings, or via "See breakdown" from Chat and Results, tops up credits, opens billing.
 - Changes the time zone.
 - Updates talking and short video preferences under "Video and presenter" in Settings (upload or remove a consented selfie, toggle background music and hook B-roll, choose a default presenter and voice).
-- Opens any unsent piece on the Calendar to click "Regenerate visual" for a fresh image or video, or click "Edit text" to edit non-social Markdown pieces (articles, newsletters, landing copy) inline.
+- Opens any unsent piece on the Calendar or Today in the centered native post preview modal to edit copy live, copy or download media, click "Regenerate visual" for a fresh image or video, edit non-social Markdown pieces (articles, newsletters, landing copy) inline, or tap the bottom-right mini Cuso launcher to send a scoped quick-chat change request with suggestion chips or custom text.
 - Connects Claude, Cursor, Codex, OpenClaw, or another MCP agent from the "Connect your own agent" CTA at the bottom of the sidebar (which opens a setup modal) or under "Connect your agent" in Settings (`https://mcp.cmo.xyz`, client snippets, and a brand-tailored starter prompt).
 - Hires a second Cuso for another website, and switches between them.
 - Reads the AI content notice and can add cmo.xyz as a preferred Google source in Settings.

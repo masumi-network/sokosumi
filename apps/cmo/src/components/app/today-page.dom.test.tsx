@@ -75,15 +75,16 @@ it("opens on Today: the greeting, the month, the week, what needs the owner befo
   const sections = [...container.querySelectorAll(".today h2")].map(
     (head) => head.textContent,
   );
-  // Needs you precedes Comments so urgent owner actions appear before scrolling comments.
+  // This week leads above the fold; Needs you merges unconnected channels and precedes Comments.
   expect(sections).toEqual([
-    "This month",
     "This week",
     "Needs you",
+    "This month",
     "Every day on autopilot",
-    "More channels planned",
     "Comments",
   ]);
+  expect(container.textContent).not.toContain("More channels planned");
+  expect(container.querySelectorAll(".today-autopilot-tile")).toHaveLength(4);
   const needs = [...container.querySelectorAll(".needs-row b")].map(
     (row) => row.textContent,
   );
@@ -95,8 +96,14 @@ it("opens on Today: the greeting, the month, the week, what needs the owner befo
       ? "1 post waits for your OK"
       : `${waiting} posts wait for your OK`,
   );
+  expect(
+    container.querySelectorAll(".needs-channel-row").length,
+  ).toBeGreaterThan(0);
+  const needsBadge = container.querySelector(
+    ".today-needs .count",
+  )?.textContent;
   expect(container.querySelector(".nav a.active")?.textContent).toBe(
-    `Today${needs.length}`,
+    `Today${needsBadge}`,
   );
   // One primary action on the page.
   expect(
@@ -774,14 +781,8 @@ it.each([false, true])(
     expect(summary.textContent).toContain("1 written");
     expect(summary.textContent).toContain("5 paused");
     expect(summary.textContent).toContain("LinkedIn");
-    await act(async () =>
-      [...summary.querySelectorAll("button")]
-        .find((b) => b.textContent === "View draft")!
-        .click(),
-    );
-    expect(container.querySelector(".sheet")?.textContent).toContain(
-      "Copy this sample",
-    );
+    expect(summary.textContent).toContain("Connect channels");
+    expect(summary.textContent).not.toContain("View draft");
   },
 );
 
