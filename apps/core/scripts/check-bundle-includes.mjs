@@ -46,10 +46,11 @@
  * wrote `dist/soko-bot-runner.mjs` at 01:35:55.060 and this guard ran at
  * 01:35:55.437.
  */
-import { globSync, readFileSync, statSync } from "node:fs";
+import { existsSync, globSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
+import { ocrBundleFailures } from "./ocr-bundle.mjs";
 
 /** Both of them: pdf.mjs loads the worker from a variable at runtime. */
 const SPECIFIERS = [
@@ -220,6 +221,20 @@ for (const { file, why } of BUILD_OUTPUTS) {
           `(${why})`
         : `${file}: not matched by the includeFiles glob in vercel.json ` +
           `(${included.pattern}) — ${why}`,
+  );
+}
+
+// OCR ships by tracing, not by the glob: see `OCR_RUNTIME_FILES`. Read from
+// the bundle, so only a built tree can be checked; `vercel-build` builds first.
+const outDir = sync ? "dist-sync" : "dist";
+if (existsSync(`${outDir}/${sync ? "sync" : "index"}.js`)) {
+  failures.push(
+    ...ocrBundleFailures(
+      globSync(`${outDir}/*.js`)
+        .map((file) => readFileSync(file, "utf8"))
+        .join("\n"),
+      outDir,
+    ),
   );
 }
 

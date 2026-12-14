@@ -2183,7 +2183,7 @@ describe("image studio job submission", () => {
     projectFindUniqueMock.mockResolvedValue({
       designMdUrl,
       websiteUrl: "https://styled.example",
-      contextMd: "We never use serif.",
+      contextMd: "Lighting: soft daylight",
     });
     ssrfSafeFetchMock.mockResolvedValue(
       new Response("# Brand\nUse crimson.", { status: 200 }),
@@ -2267,7 +2267,7 @@ describe("image studio job submission", () => {
       "https://abc123.public.blob.vercel-storage.com/design-md/jobs-brand.md";
     projectFindUniqueMock.mockResolvedValue({
       designMdUrl,
-      contextMd: "We never use serif.",
+      contextMd: "Lighting: soft daylight",
     });
     ssrfSafeFetchMock.mockResolvedValue(
       new Response("# Brand\nUse crimson.", { status: 200 }),
@@ -2284,8 +2284,8 @@ describe("image studio job submission", () => {
     expect(submitToQueueMock.mock.calls[0]![0].input.prompt).toBe(
       [
         "Follow this project's brand.",
-        "Design:\n# Brand\nUse crimson.",
-        "Memory:\nWe never use serif.",
+        "Use these as art direction. Print only copy requested by the brief.",
+        "Visual direction: Lighting: soft daylight",
         "Brief:\na calm product shot",
       ].join("\n\n"),
     );
@@ -2302,8 +2302,8 @@ describe("image studio job submission", () => {
           .update(
             [
               "Follow this project's brand.",
-              "Design:\n# Brand\nUse crimson.",
-              "Memory:\nWe never use serif.",
+              "Use these as art direction. Print only copy requested by the brief.",
+              "Visual direction: Lighting: soft daylight",
             ].join("\n\n"),
           )
           .digest("hex"),
@@ -2316,6 +2316,27 @@ describe("image studio job submission", () => {
         variationIndex: null,
       },
     });
+  });
+
+  it("keeps the original Composer brief for recovery and sends CTA guidance to the provider", async () => {
+    const prompt = "Launch the new coffee collection";
+    const settings = { ...BASE_INPUT.settings, composerAd: true };
+    const stored = jobRow({ prompt, settings });
+    jobCreateMock.mockResolvedValue(stored);
+    jobFindUniqueOrThrowMock.mockResolvedValue(stored);
+    submitToQueueMock.mockResolvedValue({ kind: "queued", requestId: "fal-1" });
+
+    await createImageJob({ ...BASE_INPUT, prompt, composerAd: true });
+
+    expect(jobCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        prompt,
+        settings: expect.objectContaining({ composerAd: true }),
+      }),
+    });
+    expect(submitToQueueMock.mock.calls[0]![0].input.prompt).toContain(
+      "one clear call to action",
+    );
   });
 
   it("persists the generation context and brand look with the exact headline guidance", async () => {
@@ -2366,7 +2387,7 @@ describe("image studio job submission", () => {
           .update(
             [
               "Follow this project's brand.",
-              "Use these Studio choices for the ad's palette and fonts. They take precedence over any palette or typefaces in the other brand context.",
+              "Use these as art direction. Print only copy requested by the brief.",
               "Palette: #123456",
               "Fonts: Inter",
             ].join("\n\n"),

@@ -122,15 +122,24 @@ export function creditsPerImageCents(
   price: ImagePriceFigures,
   frame: ImageFrame,
 ): number | null {
+  const usd = imageListPriceUsd(price, frame);
+  return usd === null ? null : Math.ceil(usd * 100);
+}
+
+/** Provider cost before the user credit quote rounds up to whole cents. */
+export function imageListPriceUsd(
+  price: ImagePriceFigures,
+  frame: ImageFrame,
+): number | null {
   const verified = price.perImageUsd?.[frame.resolution];
   if (typeof verified === "number" && Number.isFinite(verified)) {
-    return Math.ceil(verified * 100);
+    return verified;
   }
   if (!Number.isFinite(price.unitPriceUsd) || price.unitPriceUsd < 0) {
     return null;
   }
   if (PER_IMAGE_UNITS.includes(price.unit)) {
-    return Math.ceil(price.unitPriceUsd * 100);
+    return price.unitPriceUsd;
   }
   if (PER_MEGAPIXEL_UNITS.includes(price.unit)) {
     // Priced on an area nobody here chose. Guessing it undercharges or
@@ -142,7 +151,7 @@ export function creditsPerImageCents(
       frame.resolution,
     );
     if (!Number.isFinite(megapixels) || megapixels <= 0) return null;
-    return Math.ceil(price.unitPriceUsd * megapixels * 100);
+    return price.unitPriceUsd * megapixels;
   }
   // compute seconds, units, credits: how long a run takes or how many internal
   // units it consumes is not knowable before it runs.

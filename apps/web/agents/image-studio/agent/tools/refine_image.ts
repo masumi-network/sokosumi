@@ -1,4 +1,9 @@
 import { ImageStudioRoute } from "@sokosumi/core-client";
+import {
+  studioImageIntentSchema,
+  studioPlacementRatios,
+  studioPlacementSchema,
+} from "@sokosumi/utils";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
@@ -11,7 +16,9 @@ import {
 import {
   CURATED_EDIT_MODEL_IDS,
   STUDIO_RASTER_MODEL_GUIDANCE,
+  studioRasterRouting,
 } from "../lib/models";
+import { productCutoutFields } from "../lib/product-cutout";
 import { studioRouterForSession } from "../lib/router-trial";
 
 const editGeometry = z.object({
@@ -41,6 +48,7 @@ export default defineTool({
       .describe(
         "Relevant image IDs from read_brand_context. Use gemini-pro with references; allow four total, including the source version and product photo.",
       ),
+    ...productCutoutFields,
     catalogProductId: z
       .string()
       .uuid()
@@ -56,7 +64,9 @@ export default defineTool({
       .string()
       .min(1)
       .max(4000)
-      .describe("What should change, and what should stay the same."),
+      .describe(
+        "Name only the requested SKU or lighting change. Lock camera, framing, crop, landmark positions and handedness to their respective references. Preserve label hues under warmer light.",
+      ),
     variant: z
       .number()
       .int()
@@ -70,8 +80,12 @@ export default defineTool({
       .enum(CURATED_EDIT_MODEL_IDS)
       .default("gemini-pro")
       .describe(STUDIO_RASTER_MODEL_GUIDANCE),
-    placementId: z
-      .string()
+    intent: studioImageIntentSchema
+      .optional()
+      .describe(
+        "Carry exact requested headline lines, physical line lock, subject count and normalized clearance rectangle from the brief. Coordinates measure from top left. Supply safeArea only for an explicit placement clearance in the user request. Keep your own compositional suggestions in the prompt. Omit unspecified requirements.",
+      ),
+    placementId: studioPlacementSchema
       .nullable()
       .default(null)
       .describe(
@@ -93,7 +107,15 @@ export default defineTool({
   label: { start: ({ prompt }) => `Refine: ${prompt.slice(0, 60)}` },
   async execute(input, ctx) {
     const identity = identityFrom(ctx);
-    let geometry = editGeometry.safeParse(input);
+    const requestedRatio =
+      input.aspectRatio ??
+      (input.placementId
+        ? studioPlacementRatios[input.placementId]
+        : undefined);
+    let geometry = editGeometry.safeParse({
+      ...input,
+      aspectRatio: requestedRatio,
+    });
     if (!geometry.success) {
       const { versions } = await listVersions(identity);
       const parent = versions.find(
@@ -102,7 +124,7 @@ export default defineTool({
       const settings = parent?.settings;
       geometry = editGeometry.safeParse({
         ...(typeof settings === "object" ? settings : {}),
-        ...(input.aspectRatio && { aspectRatio: input.aspectRatio }),
+        ...(requestedRatio && { aspectRatio: requestedRatio }),
         ...(input.resolution && { resolution: input.resolution }),
       });
       if (!geometry.success)
@@ -112,8 +134,11 @@ export default defineTool({
     }
     const { job } = await startGeneration(identity, {
       prompt: input.prompt,
+      useProductCutout: input.useProductCutout,
+      groundedProduct: input.groundedProduct,
+      backdropPrompt: input.backdropPrompt,
       qaBrief: studioUserBrief(ctx.messages),
-      route: input.route,
+      intent: input.intent,
       experimentArm: studioRouterForSession(ctx.session.id).arm,
       parentAssetId: input.sourceVersionId,
       // The same version is both the lineage parent and the visual reference.
@@ -125,7 +150,10 @@ export default defineTool({
         ? { catalogProductId: input.catalogProductId }
         : {}),
       ...geometry.data,
-      modelId: input.modelId,
+      aspectRatio: input.placementId
+        ? input.aspectRatio
+        : geometry.data.aspectRatio,
+      ...studioRasterRouting(input, true, true, ctx.messages),
       placementId: input.placementId,
       outputFormat: input.outputFormat,
       seed: input.seed,

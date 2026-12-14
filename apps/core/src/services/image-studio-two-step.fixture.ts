@@ -62,6 +62,7 @@ vi.mock("@/lib/drive-blob", () => ({
   driveReadUrl: vi.fn(),
 }));
 vi.mock("@/lib/image-studio/product-cutout", () => ({
+  isFlatStudioCutout: vi.fn().mockResolvedValue(false),
   validateStudioProductCutout: vi.fn(),
   composeStudioProductCutout: mocks.compose,
 }));
