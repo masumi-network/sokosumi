@@ -1623,28 +1623,30 @@ async function loadHarnessReferenceAssets(input: {
   };
   const seenFileIds = new Set<string>();
   for (const item of named) {
-    if (!CREATIVE_SAFE_ASSET_NAME.test(item.name)) continue;
-    if (seenFileIds.has(item.fileId) || Object.hasOwn(assets, item.name)) {
+    const fileId = item.fileId.trim();
+    if (!fileId || !CREATIVE_SAFE_ASSET_NAME.test(item.name)) continue;
+    if (seenFileIds.has(fileId) || Object.hasOwn(assets, item.name)) {
       continue;
     }
     try {
       const downloaded = await downloadStudioFileReference(
         input.workspaceId,
-        item.fileId,
+        fileId,
         actor,
       );
       assets[item.name] = await sharp(downloaded.bytes).png().toBuffer();
-      if (item.description.trim()) {
-        assetDescriptions[item.name] = item.description.trim();
+      const desc = item.description.replace(/\s+/g, " ").trim().slice(0, 160);
+      if (desc) {
+        assetDescriptions[item.name] = desc;
       }
-      seenFileIds.add(item.fileId);
+      seenFileIds.add(fileId);
     } catch (error) {
       emitCoreWarning(
         {
           operation: "image_studio.creative_harness_asset",
           workspaceId: input.workspaceId,
           assetName: item.name,
-          fileId: item.fileId,
+          fileId,
         },
         {
           message:
@@ -1657,8 +1659,9 @@ async function loadHarnessReferenceAssets(input: {
     }
   }
   let refIndex = 1;
-  for (const fileId of input.referenceFileIds) {
-    if (seenFileIds.has(fileId)) continue;
+  for (const rawFileId of input.referenceFileIds) {
+    const fileId = rawFileId.trim();
+    if (!fileId || seenFileIds.has(fileId)) continue;
     while (Object.hasOwn(assets, `ref-${refIndex}.png`)) {
       refIndex += 1;
     }

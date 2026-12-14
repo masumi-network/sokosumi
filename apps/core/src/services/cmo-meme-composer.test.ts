@@ -227,13 +227,80 @@ describe("cmo-meme-composer", () => {
   });
 });
 
-it("refuses to render a calendar title in place of missing meme copy", () => {
-  expect(() =>
+it("handles 1-line drafts and headline fallbacks gracefully and only throws when all copy fields are empty", async () => {
+  // Multi-sentence single-line draft splits cleanly on sentence boundaries.
+  expect(
+    deriveMemeCaptions({
+      layout: "top_bar",
+      draft: "Shipped on Friday at 4:59 PM. Pager went off at 5:01 PM.",
+    }),
+  ).toEqual({
+    topText: "Shipped on Friday at 4:59 PM.\nPager went off at 5:01 PM.",
+    bottomText: null,
+  });
+
+  // Single punchy sentence on top_bar renders a valid single-line top bar PNG.
+  const singleLine = deriveMemeCaptions({
+    layout: "top_bar",
+    draft: "When the client asks for one quick tweak before launch",
+  });
+  expect(singleLine).toEqual({
+    topText: "When the client asks for one quick tweak before launch",
+    bottomText: null,
+  });
+  const scene = await makeBlankScene(800, 600);
+  const composed = await composeMemeImage({
+    sceneBuffer: scene,
+    layout: "top_bar",
+    topText: singleLine.topText,
+    bottomText: singleLine.bottomText,
+    format: "png",
+  });
+  expect(composed.mimeType).toBe("image/png");
+  expect(composed.height).toBeGreaterThan(600);
+
+  // Single-sentence draft on two_panel pairs distinct headline with draft, or drops bottomText when identical.
+  expect(
+    deriveMemeCaptions({
+      layout: "two_panel",
+      headline: "What the roadmap says",
+      draft: "What actually ships on Friday",
+    }),
+  ).toEqual({
+    topText: "What the roadmap says",
+    bottomText: "What actually ships on Friday",
+  });
+  expect(
+    deriveMemeCaptions({
+      layout: "two_panel",
+      headline: "Same line",
+      draft: "Same line",
+    }),
+  ).toEqual({
+    topText: "Same line",
+    bottomText: null,
+  });
+
+  // Empty draft falls back to headline/title instead of deadlocking production.
+  expect(
     deriveMemeCaptions({
       layout: "top_bar",
       title: "Final final V7",
       headline: "File names",
       draft: null,
     }),
-  ).toThrow(/punchline/);
+  ).toEqual({
+    topText: "File names",
+    bottomText: null,
+  });
+
+  // Throws only when draft, headline, and title are all empty.
+  expect(() =>
+    deriveMemeCaptions({
+      layout: "top_bar",
+      title: "   ",
+      headline: null,
+      draft: "",
+    }),
+  ).toThrow(/draft, headline, or title/);
 });

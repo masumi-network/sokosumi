@@ -396,7 +396,10 @@ async function runWithRenderer(
       const meta = await sharp(data)
         .metadata()
         .catch(() => null);
-      const description = input.assetDescriptions?.[name]?.trim();
+      const description = input.assetDescriptions?.[name]
+        ?.replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 160);
       assetCatalog.set(name, {
         width: meta?.width ?? 0,
         height: meta?.height ?? 0,
@@ -752,14 +755,24 @@ async function runWithRenderer(
               }),
             ]
           : [];
+      const cleanWebsite = input.brand?.website
+        ?.replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 160);
+      const cleanVoiceTone = input.brand?.voiceTone
+        ?.replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 160);
+      const cleanBrandSummary = input.brand?.brandSummary
+        ?.replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 320);
       const brandLines = input.brand
         ? [
-            ...(input.brand.website ? [`Website: ${input.brand.website}`] : []),
-            ...(input.brand.voiceTone
-              ? [`Voice tone: ${input.brand.voiceTone}`]
-              : []),
-            ...(input.brand.brandSummary
-              ? [`Brand summary: ${input.brand.brandSummary}`]
+            ...(cleanWebsite ? [`Website: ${cleanWebsite}`] : []),
+            ...(cleanVoiceTone ? [`Voice tone: ${cleanVoiceTone}`] : []),
+            ...(cleanBrandSummary
+              ? [`Brand summary: ${cleanBrandSummary}`]
               : []),
           ]
         : [];

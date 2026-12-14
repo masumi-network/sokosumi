@@ -161,9 +161,17 @@ export function chooseMemeLayout(input: {
   return "top_bar";
 }
 
+function cleanFallbackCaption(value: string | null | undefined): string {
+  return (value ?? "").replace(/\s+/g, " ").trim();
+}
+
+const MEME_TRAILER_LINE_RE =
+  /^https?:|^#|^(?:link in|learn more|read more|sign up)\b/i;
+
 /**
- * Extracts crisp top/bottom meme captions from a post's draft or brief when a
- * piece does not explicitly pass separate meme lines.
+ * Extracts crisp top/bottom meme captions from a post's draft (falling back
+ * cleanly to a single-line top bar or headline/title when a draft has no
+ * newline so humor posts never deadlock media attachment).
  */
 export function deriveMemeCaptions(input: {
   layout: CmoMemeLayout;
@@ -171,15 +179,62 @@ export function deriveMemeCaptions(input: {
   draft?: string | null;
   title?: string | null;
 }): { topText: string; bottomText: string | null } {
-  const [setup, payoff] = memeLines(input.draft);
-  if (!setup || !payoff)
-    throw new Error(
-      "A meme needs a buyer situation and a punchline on separate lines.",
-    );
+  const [pairedSetup, pairedPayoff] = memeLines(input.draft);
+  if (pairedSetup && pairedPayoff) {
+    if (input.layout === "top_bar") {
+      return { topText: `${pairedSetup}\n${pairedPayoff}`, bottomText: null };
+    }
+    return { topText: pairedSetup, bottomText: pairedPayoff };
+  }
+
+  // `memeLines` returns [] on 1-line or longer drafts; parse lines directly so
+  // humanizer/repair single-line edits never stall meme attachment.
+  const draftLines = (input.draft ?? "")
+    .trim()
+    .split(/\r?\n+/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter((line) => line.length > 0 && !MEME_TRAILER_LINE_RE.test(line));
+
+  let setup = draftLines[0];
+  let payoff = draftLines[1];
+
+  if (setup && !payoff) {
+    const sentences = setup
+      .split(/(?<=[.?!])\s+/)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (sentences.length >= 2) {
+      setup = sentences[0]!;
+      payoff = sentences.slice(1).join(" ");
+    } else if (input.layout === "top_bar") {
+      return { topText: setup, bottomText: null };
+    } else {
+      const lead =
+        cleanFallbackCaption(input.headline) ||
+        cleanFallbackCaption(input.title);
+      if (lead && lead.toLowerCase() !== setup.toLowerCase()) {
+        return { topText: lead, bottomText: setup };
+      }
+      return { topText: setup, bottomText: null };
+    }
+  }
+
+  if (!setup) {
+    const fallback =
+      cleanFallbackCaption(input.headline) || cleanFallbackCaption(input.title);
+    if (!fallback) {
+      throw new Error(
+        "A meme needs a draft, headline, or title to render captions.",
+      );
+    }
+    return { topText: fallback, bottomText: null };
+  }
+
   // Modern top_bar meme: preserve the setup/payoff line break.
-  if (input.layout === "top_bar")
+  if (input.layout === "top_bar") {
     return { topText: `${setup}\n${payoff}`, bottomText: null };
-  return { topText: setup, bottomText: payoff };
+  }
+  return { topText: setup, bottomText: payoff ?? null };
 }
 
 interface RasterizedText {

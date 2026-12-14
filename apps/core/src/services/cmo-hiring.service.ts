@@ -767,20 +767,30 @@ export async function restartCmoInPlace(input: {
           await tx.marketingStrategy.deleteMany({
             where: { projectId: cuso.projectId },
           });
-          // Clear stale pre-restart CMO media and weekly commercial jobs so a
-          // freshly restarted calendar never displays old or failed commercials
-          // and fresh commercials do not collide with prior idempotency keys.
-          // Published posts keep their exported Drive files untouched.
-          if (typeof tx.projectImageJob?.deleteMany === "function") {
-            await tx.projectImageJob.deleteMany({
+          // Retire pre-restart weekly commercial jobs in place so a freshly
+          // restarted calendar hides old/failed commercials and frees weekly
+          // idempotency slots while preserving ProjectImageAsset rows, History,
+          // in-flight jobs, and paid media spend (chargedCents).
+          if (
+            typeof tx.projectImageJob?.findMany === "function" &&
+            typeof tx.projectImageJob?.update === "function"
+          ) {
+            const commercialJobs = await tx.projectImageJob.findMany({
               where: {
                 projectId: cuso.projectId,
-                OR: [
-                  { idempotencyKey: { startsWith: "cmo-media:" } },
-                  { idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX } },
-                ],
+                idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX },
               },
+              select: { id: true, idempotencyKey: true },
             });
+            for (const row of commercialJobs) {
+              if (!row.idempotencyKey) continue;
+              await tx.projectImageJob.update({
+                where: { id: row.id },
+                data: {
+                  idempotencyKey: `retired:${row.id}:${row.idempotencyKey}`,
+                },
+              });
+            }
           }
           if (typeof tx.cmoPicturePick?.deleteMany === "function") {
             await tx.cmoPicturePick.deleteMany({

@@ -52587,6 +52587,15 @@ export const SocialPostSchema = {
                     minLength: 1,
                     maxLength: 160
                 },
+                sourceIds: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 24
+                    },
+                    maxItems: 6
+                },
                 pillar: {
                     type: 'string',
                     minLength: 1,

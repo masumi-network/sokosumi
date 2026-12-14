@@ -4326,13 +4326,17 @@ async function composeCmoMemeAsset(
   });
   if (!asset) throw new Error("Missing source image for meme captions.");
   const rawBytes = await readAssetBytes(asset.blobPathname);
-  const layout = chooseMemeLayout(piece);
+  const chosenLayout = chooseMemeLayout(piece);
   const captions = deriveMemeCaptions({
-    layout,
+    layout: chosenLayout,
     headline: piece.headline,
     draft: piece.draft,
     title: piece.title,
   });
+  const layout =
+    chosenLayout !== "top_bar" && !captions.bottomText
+      ? "top_bar"
+      : chosenLayout;
 
   const composed = await composeMemeImage({
     sceneBuffer: Buffer.from(rawBytes),

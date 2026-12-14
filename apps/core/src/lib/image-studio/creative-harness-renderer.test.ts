@@ -482,5 +482,68 @@ describe("creative-harness-renderer", () => {
       expect(pageCloseMock).toHaveBeenCalledTimes(1);
       expect(contextCloseMock).toHaveBeenCalledTimes(1);
     });
+
+    it("serializes concurrent local browser fallback calls and respects AbortSignal while queued", async () => {
+      let active = 0;
+      let peakActive = 0;
+      const order: string[] = [];
+      let releaseFirst = () => {};
+      let firstEntered = () => {};
+      const firstEnteredPromise = new Promise<void>((resolve) => {
+        firstEntered = resolve;
+      });
+
+      withBrowserMock.mockImplementation(
+        async (fn: (browser: unknown) => Promise<unknown>) => {
+          active += 1;
+          peakActive = Math.max(peakActive, active);
+          try {
+            return await fn({});
+          } finally {
+            active -= 1;
+          }
+        },
+      );
+
+      const first = withCreativeRenderer(async () => {
+        order.push("first:start");
+        firstEntered();
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+        order.push("first:end");
+        return "first";
+      });
+
+      await firstEnteredPromise;
+
+      const abortedController = new AbortController();
+      const aborted = withCreativeRenderer(
+        async () => {
+          order.push("aborted:start");
+          return "aborted";
+        },
+        { signal: abortedController.signal },
+      );
+
+      const third = withCreativeRenderer(async () => {
+        order.push("third:start");
+        order.push("third:end");
+        return "third";
+      });
+
+      abortedController.abort(new Error("cancelled while waiting"));
+      await expect(aborted).rejects.toThrow("cancelled while waiting");
+
+      releaseFirst();
+      expect(await Promise.all([first, third])).toEqual(["first", "third"]);
+      expect(peakActive).toBe(1);
+      expect(order).toEqual([
+        "first:start",
+        "first:end",
+        "third:start",
+        "third:end",
+      ]);
+    });
   });
 });
