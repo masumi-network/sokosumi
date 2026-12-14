@@ -2480,6 +2480,7 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
       scope,
       olderThanMs: 60_000,
       limit: 10,
+      shouldContinue: () => true,
     });
 
     expect(summary.reconciled).toBe(1);
@@ -2506,6 +2507,32 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
     await vi.waitFor(() =>
       expect(startCmoProductionMock).toHaveBeenCalledWith("project-1"),
     );
+  });
+  it("stops reconciling stale jobs once the sync deadline has passed", async () => {
+    // recoverUnclaimedReservations -> [], finaliseCancellations -> [],
+    // refused -> [], stale -> three jobs
+    jobFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: "job-a" },
+        { id: "job-b" },
+        { id: "job-c" },
+      ]);
+    // Reconciling finds nothing to do, so each job costs one row read.
+    jobFindUniqueMock.mockResolvedValue(null);
+    // Time for one job, then the deadline passes (SOKOSUMI-CORE-5Z).
+    let checks = 0;
+    const summary = await reconcileStaleJobs({
+      scope,
+      olderThanMs: 60_000,
+      limit: 10,
+      shouldContinue: () => checks++ < 1,
+    });
+
+    expect(summary.reconciled).toBe(1);
+    expect(jobFindUniqueMock).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -2550,7 +2577,7 @@ export function _settlementTakesOnlyMainnet(
     svg: "<svg/>",
     aspectRatio: "1:1",
   };
-  const stale = { olderThanMs: 1, limit: 1 };
+  const stale = { olderThanMs: 1, limit: 1, shouldContinue: () => true };
 
   void createDrawnSvgJob({ scope: mainnet, ...draw });
   void settleWithMedia(mainnet, "j", "u");

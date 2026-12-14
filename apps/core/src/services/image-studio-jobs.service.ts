@@ -6658,11 +6658,17 @@ export async function reconcileWorkspaceJobs(
  *
  * Vercel runs crons on production only, which is precisely why
  * `reconcileProjectJobs` exists as well.
+ *
+ * Stops between jobs once `shouldContinue` says the run's deadline has
+ * passed. A run that kept going held the sync lock past the next tick, so
+ * every later tick answered 409 (SOKOSUMI-CORE-5Z). A job already started
+ * finishes; the next run takes the rest, oldest first.
  */
 export async function reconcileStaleJobs(options: {
   scope: MainnetScope;
   olderThanMs: number;
   limit: number;
+  shouldContinue: () => boolean;
 }): Promise<{
   swept: number;
   reconciled: number;
@@ -6670,11 +6676,16 @@ export async function reconcileStaleJobs(options: {
   abandoned: number;
   cancelled: number;
 }> {
+  const { shouldContinue } = options;
   const swept = await sweepStalledSubmissions();
   // Reservations whose process died before it reached fal. Provably unsent,
   // so finishing them costs nothing that was not already intended.
-  const recovery = await recoverUnclaimedReservations();
-  const cancelled = await finaliseCancellations(options.scope, options.limit);
+  const recovery = await recoverUnclaimedReservations({ shouldContinue });
+  const cancelled = await finaliseCancellations(
+    options.scope,
+    options.limit,
+    shouldContinue,
+  );
   // Deliveries refused for capacity first: live jobs still waiting on fal,
   // older than them, must not keep them out of the batch.
   // Reserve at most half for fast recovery. The rest always goes to the
@@ -6709,6 +6720,7 @@ export async function reconcileStaleJobs(options: {
   const shape = await nextVideoShape({}, { createdAt: "asc" });
   let reconciled = 0;
   for (const job of [...refused, ...stale, ...shape]) {
+    if (!shouldContinue()) break;
     try {
       await reconcileJob(options.scope, job.id);
       reconciled += 1;
@@ -6798,6 +6810,7 @@ export async function requestCancel(options: {
 async function finaliseCancellations(
   scope: MainnetScope,
   limit: number,
+  shouldContinue: () => boolean,
 ): Promise<number> {
   const requested = await prisma.projectImageJob.findMany({
     where: {
@@ -6821,6 +6834,7 @@ async function finaliseCancellations(
 
   let finalised = 0;
   for (const job of requested) {
+    if (!shouldContinue()) break;
     // The delivery sweep below owns these even when the queue has expired.
     if (!job.falRequestId || readRefusedMedia(job)) continue;
     const status = await fetchQueueStatus({
@@ -6867,7 +6881,12 @@ async function finaliseCancellations(
  * retry the same stuck row.
  */
 export async function recoverUnclaimedReservations(
-  options: { projectId?: string; now?: Date } = {},
+  options: {
+    projectId?: string;
+    now?: Date;
+    /** The cron sweep's deadline: stop before the next reservation. */
+    shouldContinue?: () => boolean;
+  } = {},
 ): Promise<{ submitted: number; abandoned: number; denied: number }> {
   const now = options.now ?? new Date();
   const stale = await prisma.projectImageJob.findMany({
@@ -6895,6 +6914,7 @@ export async function recoverUnclaimedReservations(
   let abandoned = 0;
   let denied = 0;
   for (const job of stale) {
+    if (options.shouldContinue && !options.shouldContinue()) break;
     // Past this age the person who asked has long gone; releasing the slot is
     // kinder than buying an image nobody is waiting for.
     if (job.createdAt.getTime() < now.getTime() - PENDING_ABANDON_AFTER_MS) {
