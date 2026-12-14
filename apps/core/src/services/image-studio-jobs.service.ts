@@ -6901,7 +6901,8 @@ async function finaliseCancellation(
       ProjectImageJobStatus.CANCELED,
       "cancelled",
     );
-    return settled.count;
+    if (settled.count > 0) return settled.count;
+    // A callback may have saved media after the sweep selected its deliveries.
   }
   // Still queued, running, or finished: the ordinary reconcile handles it,
   // including keeping an image that arrived despite the cancellation.
