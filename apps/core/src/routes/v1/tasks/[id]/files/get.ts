@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -8,13 +8,7 @@ import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { taskFilesSchema } from "@/schemas/task-file.schema";
 import { taskFileApiInclude } from "@/types/task";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "get",
@@ -22,7 +16,7 @@ const route = createRoute({
   description: "List files uploaded to a task (newest first)",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(taskFilesSchema, "Task files"),

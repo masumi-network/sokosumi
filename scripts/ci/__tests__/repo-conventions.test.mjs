@@ -461,6 +461,16 @@ function raw204BodyCalls(text) {
   return found;
 }
 
+// A route file's path-param schemas, without their names and formatting.
+function paramSchemas(text) {
+  const blocks = text.matchAll(
+    /^(?:export )?const \w*[Pp]arams\w* = (z\.object\([\s\S]*?\);)$/gm,
+  );
+  return [...blocks].map(([, body]) =>
+    body.replace(/\s/g, "").replace(/,(?=[}\])])/g, ""),
+  );
+}
+
 describe("repo conventions", () => {
   test("registry dependencies are pinned to an exact version", () => {
     const manifests = tracked("package.json", "*/package.json");
@@ -733,6 +743,20 @@ describe("repo conventions", () => {
         raw204BodyCalls(read(file) ?? "").map((line) => `${file}:${line}`),
       );
     assert.deepEqual(offenders, [], "Return empty(c) from @/helpers/response.");
+  });
+
+  test("Core routes do not copy a schema from their params.ts", () => {
+    const shared = tracked("apps/core/src/routes/**/params.ts");
+    assert.ok(shared.length > 5, "params.ts files not found");
+    const offenders = shared.flatMap((params) => {
+      const known = new Set(paramSchemas(read(params) ?? ""));
+      return tracked(`${dirname(params)}/*.ts`)
+        .filter((file) => file !== params)
+        .filter((file) =>
+          paramSchemas(read(file) ?? "").some((schema) => known.has(schema)),
+        );
+    });
+    assert.deepEqual(offenders, [], "Import the schema from params.ts.");
   });
 
   test("convention baselines only shrink", () => {

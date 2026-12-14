@@ -14,13 +14,7 @@ import {
 } from "@/schemas/drive-file.schema";
 import { findGoogleSheetLink } from "@/services/drive-google-sheet.service";
 import { loadEditableResource } from "@/services/file-metadata.service";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({ param: { name: "id", in: "path" } }),
-});
+import { driveIdParamsSchema } from "../../../params";
 
 const querySchema = z.object({
   scope: driveFileScopeSchema,
@@ -34,7 +28,7 @@ const route = withCoworkerContextHeaderParameters(
     description:
       "The Google Sheet this file copies. 204 for a plain file, 404 for one the caller cannot see.",
     tags: ["Drive"],
-    request: { params: paramsSchema, query: querySchema },
+    request: { params: driveIdParamsSchema, query: querySchema },
     responses: {
       200: jsonSuccessResponse(driveGoogleSheetSchema, "Linked Google Sheet"),
       204: { description: "A plain file: no linked sheet" },

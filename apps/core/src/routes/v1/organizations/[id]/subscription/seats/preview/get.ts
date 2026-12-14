@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { resolvePurchasedSeats } from "@sokosumi/database/helpers";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
@@ -17,14 +17,7 @@ import {
   organizationSubscriptionSeatsPreviewQuerySchema,
   organizationSubscriptionSeatsPreviewSchema,
 } from "@/schemas/subscription.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-});
+import { organizationParamsSchema } from "../../../../params";
 
 const route = createRoute({
   method: "get",
@@ -33,7 +26,7 @@ const route = createRoute({
     "Preview what changing the purchased seat count would cost. Adding seats uses Stripe's own proration and tax; Stripe prorates by the second, so the charge can differ slightly from this preview. Removing seats charges and refunds nothing and takes effect at `effectiveAt`. Nothing changes until `PUT /{id}/subscription/seats` is called. Only organization owners and admins may do this.",
   tags: ["Organizations"],
   request: {
-    params,
+    params: organizationParamsSchema,
     query: organizationSubscriptionSeatsPreviewQuerySchema,
   },
   responses: {

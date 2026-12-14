@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { getEmailLocale } from "@sokosumi/utils";
 import { getWebAppBaseUrl } from "@/config/env";
@@ -33,16 +33,7 @@ import {
 } from "@/schemas/chat-room-invitation.schema";
 
 import { requireRoomMemberCanInviteGuests } from "../../helpers";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomParamsSchema } from "../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -52,7 +43,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Invite an external guest to an external channel by email. Caller must be a host-org room member (`access=member`). Rejects host-org member emails (they should self-join). Sends a channel invitation email to the invitee.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
       body: {
         content: {
           "application/json": {

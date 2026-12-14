@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
@@ -11,14 +11,7 @@ import {
   patchVendorAdminRequestSchema,
   vendorSchema,
 } from "@/schemas/vendor.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Vendor ID",
-    example: "01960001-0001-7001-8001-000000000001",
-  }),
-});
+import { vendorParamsSchema } from "../params";
 
 const route = createRoute({
   method: "patch",
@@ -28,7 +21,7 @@ const route = createRoute({
     "Update vendor profile fields (vendor admin only). Name and logos only; slug is immutable.",
   tags: ["Vendors"],
   request: {
-    params,
+    params: vendorParamsSchema,
     body: {
       content: {
         "application/json": {

@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { memberRepository } from "@sokosumi/database/repositories";
 
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -8,14 +8,7 @@ import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { membersSchema } from "@/schemas/member.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-});
+import { organizationParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "get",
@@ -24,7 +17,7 @@ const route = createRoute({
     "List members of an organization for the current member, including a session-derived last-seen timestamp per member.",
   tags: ["Organizations"],
   request: {
-    params,
+    params: organizationParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(

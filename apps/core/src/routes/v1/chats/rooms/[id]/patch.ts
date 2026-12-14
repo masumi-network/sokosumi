@@ -36,6 +36,7 @@ import {
   requireChatRoomUserAccess,
 } from "../helpers";
 import { recordGroupNameChange } from "../membership-status";
+import { roomParamsSchema } from "../params";
 
 const ONLY_GROUP_DIRECTS_CAN_BE_NAMED = "Only group Directs can be named.";
 
@@ -100,16 +101,6 @@ async function updateGroupName(
   };
 }
 
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
-
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
     method: "patch",
@@ -118,7 +109,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Update a Channel's name, topic or discoverability (organization owner/admin), or a group Direct's `groupName`. Members are added and removed through `/members`, `/coworkers` and `/soko-bots`.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
       body: {
         content: {
           "application/json": {

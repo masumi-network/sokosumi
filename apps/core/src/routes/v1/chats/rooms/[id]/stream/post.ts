@@ -85,6 +85,7 @@ import {
   resolveThreadParentMessageId,
   resolveWorkspaceIdForChatRoom,
 } from "../../helpers";
+import { roomParamsSchema } from "../../params";
 import { ensureCoworkerProviderConversationForRoom } from "./coworker-provider-conversation";
 
 /**
@@ -98,16 +99,6 @@ import { ensureCoworkerProviderConversationForRoom } from "./coworker-provider-c
  * URLs) and reach the model as image/file input; the persisted room message
  * keeps the markdown links from the text part.
  */
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
 
 async function validateUiMessagesOrBadRequest(
   messages: UIMessage[],
@@ -153,7 +144,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Stream a coworker 1:1 reply into a chat room (AI SDK SSE). Persists to chat_room_message; does not write conversation* rows. Optional parentMessageId scopes the turn as a thread reply under that top-level message. Optional quote snapshots another same-room message into metadata.quote without setting parentMessageId. Requires a direct room with exactly one user member (the caller) and one coworker member.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
       body: {
         content: {
           "application/json": {

@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { CHAT_ROOM_FILE_MAX_SIZE_BYTES } from "@sokosumi/utils";
 
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -23,18 +23,9 @@ import {
   requireChatRoomCoworkerAccess,
   requireChatRoomSokoBotAccess,
 } from "../../helpers";
+import { roomParamsSchema } from "../../params";
 import { requireWritableChatRoom } from "../../writable-chat-room";
 import { requireChatRoomFileUpload } from "./upload-policy";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -59,7 +50,7 @@ const route = withOrganizationSlugHeaderParameter(
     ].join("\n"),
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
       body: {
         required: true,
         content: {

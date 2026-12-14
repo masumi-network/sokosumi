@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { afterResponse } from "@/helpers/after-response";
 
@@ -22,16 +22,7 @@ import {
   requireJoinableOrgChannel,
 } from "../../../helpers";
 import { recordChannelMembershipStatus } from "../../../membership-status";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomParamsSchema } from "../../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -41,7 +32,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Self-join an active channel in the active organization. Public and external channels are joinable by any org member; private channels by organization owners and admins only. Idempotent when already a member. If the caller is already a guest and is now a host-org member, upgrades access to member. Unknown, wrong-org, direct, archived, or private-for-plain-member rooms return 404 (or 400 when the locked row is no longer joinable). External-channel guests join via room invitation, not this endpoint.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(chatRoomSchema, "Joined the room"),

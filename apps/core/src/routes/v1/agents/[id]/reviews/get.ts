@@ -12,15 +12,9 @@ import {
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
 import { agentReviewsSchema } from "@/schemas/agent.schema";
+import { agentParamsSchema } from "../../params";
 
 const RECENT_REVIEW_LIMIT = 10;
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "cmaeygqwa000e8i0s9s7wif8i",
-  }),
-});
 
 const query = z.object({
   limit: z.coerce
@@ -43,7 +37,7 @@ const route = withOrganizationSlugHeaderParameter(
     description: "Get public review details for an agent",
     tags: ["Agents"],
     request: {
-      params,
+      params: agentParamsSchema,
       query,
     },
     responses: {

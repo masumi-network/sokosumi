@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { parseOrganizationMetadata } from "@sokosumi/utils";
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -10,14 +10,7 @@ import {
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
 import { organizationWithRoleSchema } from "@/schemas/organization.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-});
+import { organizationParamsSchema } from "../params";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -27,7 +20,7 @@ const route = withCoworkerContextHeaderParameters(
       "Get organization details by ID for the effective user when they are a member (session user or coworker with authorized context headers)",
     tags: ["Organizations"],
     request: {
-      params,
+      params: organizationParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(

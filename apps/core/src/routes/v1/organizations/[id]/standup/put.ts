@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { MemberRole } from "@sokosumi/database";
 import { badRequest } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -15,13 +15,7 @@ import {
   TeamStandupSettingsError,
   updateTeamStandup,
 } from "@/services/team-standup-settings.service";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-  }),
-});
+import { organizationStandupParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "put",
@@ -31,7 +25,7 @@ const route = createRoute({
     "Turn the organization's daily agent stand-up on or off and set its time (HH:MM), weekdays, time zone and the weekday of its weekly week in review. Only organization owners and admins may do this.",
   tags: ["Organizations"],
   request: {
-    params,
+    params: organizationStandupParamsSchema,
     body: {
       content: { "application/json": { schema: updateTeamStandupSchema } },
     },

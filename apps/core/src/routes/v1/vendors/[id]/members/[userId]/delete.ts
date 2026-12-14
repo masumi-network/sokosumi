@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { jsonErrorResponse } from "@/helpers/openapi";
 import { empty } from "@/helpers/response";
 import {
@@ -8,19 +8,7 @@ import {
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Vendor ID",
-    example: "01960001-0001-7001-8001-000000000001",
-  }),
-  userId: z.string().openapi({
-    param: { name: "userId", in: "path" },
-    description: "Member user ID",
-    example: "user_123",
-  }),
-});
+import { vendorMemberParamsSchema } from "../../../params";
 
 const route = createRoute({
   method: "delete",
@@ -30,7 +18,7 @@ const route = createRoute({
     "Remove a vendor member by user ID (vendor admin only). Also removes that user's coworker assignments for this vendor. Cannot remove the last admin.",
   tags: ["Vendors"],
   request: {
-    params,
+    params: vendorMemberParamsSchema,
   },
   responses: {
     204: {

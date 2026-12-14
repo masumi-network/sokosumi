@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import {
   isOrganizationLogoAllowedContentType,
   ORGANIZATION_LOGO_MAX_SIZE_BYTES,
@@ -15,14 +15,7 @@ import {
   createVendorLogoUploadRequestSchema,
   vendorLogoUploadSessionSchema,
 } from "@/schemas/vendor-logo-upload.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Vendor ID",
-    example: "01960001-0001-7001-8001-000000000001",
-  }),
-});
+import { vendorParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "post",
@@ -42,7 +35,7 @@ const route = createRoute({
   ].join("\n"),
   tags: ["Vendors"],
   request: {
-    params,
+    params: vendorParamsSchema,
     body: {
       required: true,
       content: {

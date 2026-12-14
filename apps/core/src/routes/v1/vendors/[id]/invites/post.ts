@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import {
   findUserIdByEmail,
   invitationExpiresAt,
@@ -21,14 +21,7 @@ import {
   createVendorMemberInviteRequestSchema,
   vendorMemberInviteSchema,
 } from "@/schemas/vendor.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Vendor ID",
-    example: "01960001-0001-7001-8001-000000000001",
-  }),
-});
+import { vendorParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "post",
@@ -38,7 +31,7 @@ const route = createRoute({
     "Invite a user to join a vendor as a member by email (vendor admin only). Creates a pending invitation whether or not the email maps to a registered account, so the response cannot enumerate registered users. A membership is created only when the invitee accepts. Role is optional and defaults to developer.",
   tags: ["Vendors"],
   request: {
-    params,
+    params: vendorParamsSchema,
     body: {
       content: {
         "application/json": {

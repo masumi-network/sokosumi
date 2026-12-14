@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { NotificationKind } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { waitUntil } from "@vercel/functions";
@@ -25,16 +25,7 @@ import {
   membershipAccessForUser,
   requireArchivedChatRoomUserAccess,
 } from "../helpers";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomParamsSchema } from "../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -44,7 +35,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Permanently delete a soft-archived organization chat room. Removes the room row and cascaded members, messages, and read states. Only an organization owner or admin may delete. The room must already be archived. Direct rooms cannot be deleted this way.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
     },
     responses: {
       204: {

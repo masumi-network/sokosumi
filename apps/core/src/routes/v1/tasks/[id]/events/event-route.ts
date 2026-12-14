@@ -5,11 +5,8 @@ import { isPreprodOn } from "@/lib/network";
 import { taskStatusSchema } from "@/schemas/domain-enums.schema";
 import { taskEventSchema } from "@/schemas/task.schema";
 import { taskWorkerContextSchema } from "@/schemas/task-worker-context.schema";
-import {
-  createTaskEventRequestSchema,
-  seoSettlementFields,
-  taskEventParamsSchema,
-} from "./schema";
+import { taskParamsSchema } from "../../params";
+import { createTaskEventRequestSchema, seoSettlementFields } from "./schema";
 import { failedAdmissionSchema, startAdmissionSchema } from "./seo-admission";
 
 export type TaskEventRouteMode =
@@ -68,7 +65,7 @@ export function createTaskEventRoute(mode: TaskEventRouteMode) {
     description,
     tags: ["Tasks"],
     request: {
-      params: taskEventParamsSchema,
+      params: taskParamsSchema,
       body: {
         required:
           mode === "failed-admission" ||

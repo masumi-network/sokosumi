@@ -682,7 +682,6 @@ const baseEnvSchema = z.object({
 
   // Omi Beta (private voice capture integration)
   OMI_API_KEY: optionalTrimmedSecretSchema,
-  OMI_MCP_API_KEY: optionalTrimmedSecretSchema,
   OMI_WEBHOOK_SECRET: optionalTrimmedSecretSchema,
 });
 
