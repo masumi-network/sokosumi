@@ -268,7 +268,7 @@ export function scopedReportEvidence(
       reason: action.why,
       evidence: [...new Set(action.evidence)].slice(0, evidenceLimit),
       nextCheck: action.expectedEffect,
-      ...seasonalPlanFields(idea, through),
+      ...seasonalPlanFields(idea, through, idea.passedAt),
     });
   }
   const promoted = new Set(seasonalActions.map((row) => row.idea));
@@ -282,6 +282,22 @@ export function scopedReportEvidence(
       idea.language !== data.languageCode
     )
       continue;
+    const decided = idea.seasonalDecisions;
+    if (decided) {
+      const step = decided.planStep;
+      if (!step) continue;
+      candidates.push({
+        kind: "content",
+        pageUrl: idea.url,
+        title: step.title,
+        reason: step.reason,
+        evidence: step.evidence.slice(0, evidenceLimit),
+        ...(step.nextCheck && { nextCheck: step.nextCheck }),
+        ...seasonalPlanFields(idea, step.through, step.until),
+      });
+      continue;
+    }
+    // Legacy: reports from before seo-bot seasonalDecisions. Remove when no shown report predates it.
     const windows = idea.windows.filter(
       (w) =>
         idea.observedMonths?.some(

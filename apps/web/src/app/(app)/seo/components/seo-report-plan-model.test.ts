@@ -414,6 +414,24 @@ it("lifts a seasonal page due now to step 2 and keeps the lead", () => {
     "Repair the major problem.",
     copy.title,
   ]);
+  // seo-bot's end of the season wins over the window's own last day.
+  const ended = {
+    ...seasonal,
+    season: { ...seasonal.season!, passedAt: new Date("2027-02-05T10:00Z") },
+  };
+  expect(
+    seoReportPlan(
+      data,
+      {
+        ...report,
+        observedAt: new Date("2027-02-05"),
+        planCandidates: [repair("critical"), ended],
+      },
+      { ...brief, objective: "traffic" },
+      false,
+      new Date("2027-02-05T12:00Z"),
+    )?.runnerUp,
+  ).toBeUndefined();
 });
 
 it("uses a booking event chosen for this page and calls out missing booking evidence", () => {

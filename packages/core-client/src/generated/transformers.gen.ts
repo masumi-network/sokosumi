@@ -5224,6 +5224,9 @@ const projectSeoObservationSchemaResponseTransformer = (data: any) => {
         data.planCandidates = data.planCandidates.map((item: any) => {
             if (item.season) {
                 item.season.through = new Date(item.season.through);
+                if (item.season.passedAt) {
+                    item.season.passedAt = new Date(item.season.passedAt);
+                }
             }
             return item;
         });

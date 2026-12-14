@@ -57732,6 +57732,10 @@ export const ProjectSeoObservationSchema = {
                                 type: 'string',
                                 format: 'date'
                             },
+                            passedAt: {
+                                type: 'string',
+                                format: 'date-time'
+                            },
                             windows: {
                                 type: 'array',
                                 items: {

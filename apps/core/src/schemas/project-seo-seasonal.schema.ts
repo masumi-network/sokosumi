@@ -29,6 +29,48 @@ const historicalCycle = z.object({
     .optional(),
 });
 
+const decisionText = z.string().min(1).max(2000);
+/**
+ * The plan decisions seo-bot made for a seasonal idea (masumi-network/seo-bot seasonal-plan.ts). Core reads them
+ * instead of deciding itself. Reports from before them have none, and a group Core cannot read is dropped, not the idea.
+ */
+export const seoSeasonalDecisionsSchema = z.object({
+  version: z.literal(1),
+  queries: z.array(z.string().min(1).max(200)).max(50),
+  pageGap: z.boolean(),
+  planWindows: z
+    .array(z.object({ month: period, peaks: z.array(period).min(1).max(2) }))
+    .max(4),
+  planSignals: z
+    .array(
+      z.object({
+        source: z.enum(["covered", "season", "trend_flat", "trend"]),
+        peaks: z.array(period).min(1).max(8).optional(),
+        evidence: decisionText,
+      }),
+    )
+    .max(4),
+  planStep: z
+    .object({
+      title: decisionText,
+      reason: decisionText,
+      evidence: z.array(decisionText).max(5),
+      nextCheck: decisionText.nullable(),
+      through: day,
+      until: z.iso.datetime(),
+    })
+    .nullable(),
+  followUpTargets: z
+    .array(
+      z.object({
+        period,
+        baseline: z.number().nonnegative(),
+        threshold: z.number().nonnegative(),
+      }),
+    )
+    .max(4),
+});
+
 export const seoSeasonalIdeaSchema = z.object({
   marketBasis: z.literal("vendor_scenario").optional(),
   origin: z.literal("market_history").optional(),
@@ -160,8 +202,11 @@ export const seoSeasonalIdeaSchema = z.object({
       "Observed months must be distinct and chronological",
     )
     .optional(),
+  seasonalDecisions: seoSeasonalDecisionsSchema.optional().catch(undefined),
 });
-/** Core sets the action ID. An imported report cannot. */
-export const seoWorkspaceSeasonalIdeaSchema = seoSeasonalIdeaSchema.extend({
-  actionId: z.string().optional(),
-});
+/** Core sets the action ID. An imported report cannot. seo-bot's plan decisions stay in Core's plan. */
+export const seoWorkspaceSeasonalIdeaSchema = seoSeasonalIdeaSchema
+  .omit({ seasonalDecisions: true })
+  .extend({
+    actionId: z.string().optional(),
+  });

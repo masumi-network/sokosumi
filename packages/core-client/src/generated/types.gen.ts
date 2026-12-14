@@ -14419,6 +14419,7 @@ export type ProjectSeoObservation = {
         season?: {
             country: string;
             through: Date;
+            passedAt?: Date;
             windows?: Array<{
                 month: string;
                 peaks: Array<string>;

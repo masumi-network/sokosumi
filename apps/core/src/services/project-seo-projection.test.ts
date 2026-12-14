@@ -2462,6 +2462,29 @@ it("keeps seasonal suggestions within their audited page and market and retires 
   ]);
   input.observations = [observation(input, read, raw.header.capturedAt)];
   expect(projectSeoProjection(input).seasonalIdeas).toEqual([idea]);
+  // seo-bot's plan decisions feed the plan, not the idea the workspace shows.
+  const decisions = {
+    version: 1,
+    queries: [idea.keyword],
+    pageGap: false,
+    planWindows: [],
+    planSignals: [],
+    planStep: null,
+    followUpTargets: [],
+  };
+  input.observations = [
+    observation(
+      input,
+      parsePublicSeoArtifact({
+        ...raw,
+        seasonalReview: {
+          insights: [{ ...idea, seasonalDecisions: decisions }],
+        },
+      }),
+      raw.header.capturedAt,
+    ),
+  ];
+  expect(projectSeoProjection(input).seasonalIdeas).toEqual([idea]);
   input.observations.unshift(
     observation(input, parsePublicSeoArtifact(raw), "2026-11-02T12:00:00Z"),
   );
@@ -3277,40 +3300,37 @@ it("keeps a completed seasonal Task and reopens its recommendation after an inde
     header: { ...raw.header, capturedAt: at(day) },
   });
   const original = page("2026-08-01", "a");
+  const insight = {
+    keyword,
+    url: SEO_TEST_PAGE,
+    country: "US",
+    language: "en",
+    asOf: "2026-08-01",
+    audience: "boat owners",
+    pageQuote: "Prepare the battery before winter storage.",
+    action: "improve_existing_page",
+    limitations: ["timing_uncertain"],
+    event: null,
+    comparison: null,
+    windows: [
+      {
+        targetPeriod: "2026-09",
+        historicalPeriod: "2025-09",
+        historicalVolume: 80,
+        baselineMedian: 30,
+      },
+    ],
+    demand: {
+      status: "observed",
+      keyword,
+      months: [{ year: 2025, month: 9, search_volume: 80 }],
+    },
+  };
   const old = observation(
     input,
     parsePublicSeoArtifact({
       ...original,
-      seasonalReview: {
-        insights: [
-          {
-            keyword,
-            url: SEO_TEST_PAGE,
-            country: "US",
-            language: "en",
-            asOf: "2026-08-01",
-            audience: "boat owners",
-            pageQuote: "Prepare the battery before winter storage.",
-            action: "improve_existing_page",
-            limitations: ["timing_uncertain"],
-            event: null,
-            comparison: null,
-            windows: [
-              {
-                targetPeriod: "2026-09",
-                historicalPeriod: "2025-09",
-                historicalVolume: 80,
-                baselineMedian: 30,
-              },
-            ],
-            demand: {
-              status: "observed",
-              keyword,
-              months: [{ year: 2025, month: 9, search_volume: 80 }],
-            },
-          },
-        ],
-      },
+      seasonalReview: { insights: [insight] },
     }),
     at("2026-08-01"),
   );
@@ -3409,6 +3429,43 @@ it("keeps a completed seasonal Task and reopens its recommendation after an inde
     {
       status: "needs_review",
       followUpReview: { observationId: measured.id, after: 75 },
+    },
+  ]);
+  // seo-bot decides the month and the volume that counts as a return when the report carries its decisions.
+  const decided = (threshold: number) =>
+    observation(
+      input,
+      parsePublicSeoArtifact({
+        ...original,
+        seasonalReview: {
+          insights: [
+            {
+              ...insight,
+              seasonalDecisions: {
+                version: 1,
+                queries: [keyword],
+                pageGap: false,
+                planWindows: [],
+                planSignals: [],
+                planStep: null,
+                followUpTargets: [
+                  { period: "2026-09", baseline: 30, threshold },
+                ],
+              },
+            },
+          ],
+        },
+      }),
+      at("2026-08-01"),
+    );
+  // 75 searches clear Core's own rule for a median of 30, but not seo-bot's 76.
+  input.observations = [unrelated, measured, decided(76)];
+  expect(observed()).toEqual([]);
+  input.observations = [unrelated, measured, decided(75)];
+  expect(observed()).toMatchObject([
+    {
+      status: "needs_review",
+      followUpReview: { before: 30, after: 75, period: "2026-09" },
     },
   ]);
 });
