@@ -64,6 +64,8 @@ describe("sendBillingNotificationEmail", () => {
         subject: "Sokosumi - Your credits are running low",
       }),
     );
+    // No sender of its own: the email client sends it as Sokosumi.
+    expect(sendEmailMock.mock.calls[0]?.[0]).not.toHaveProperty("from");
     expect(sendEmailMock.mock.calls[0]?.[0].html).toContain(
       "https://example.com/billing?tab=credits",
     );
@@ -144,6 +146,9 @@ describe("sendCusoLowCreditsEmail", () => {
         tag: "cuso-low-credits",
         subject: "Cuso for acme.com is low on credits",
       }),
+    );
+    expect(sendEmailMock.mock.calls[0]?.[0].from).toBe(
+      "CMO.XYZ <no-reply@example.com>",
     );
     const html: string = sendEmailMock.mock.calls[0]?.[0].html;
     expect(html).toContain("https://app.cmo.xyz/settings?project=p-1");
