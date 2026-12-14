@@ -123,7 +123,7 @@
         "lines": ["Grow Light"],
         "noText": false,
         "tools": [],
-        "models": ["muse-image", "mai-image-2-7", "gpt-image-2-6"],
+        "models": ["muse-image", "seedream-5-pro", "nano-banana-2-1"],
         "jobs": [3, 4],
         "parent": null,
         "allowedText": ["Fern Works"]
@@ -173,7 +173,7 @@
     },
     {
       "id": "brand-01-vela",
-      "suites": ["brand-10", "full"],
+      "suites": ["brand-10", "full", "studio-10"],
       "surface": "studio-chat",
       "brand": {
         "name": "Vela Botanics",
@@ -220,7 +220,7 @@
     },
     {
       "id": "brand-02-night-ferry",
-      "suites": ["brand-10", "full"],
+      "suites": ["brand-10", "full", "studio-10"],
       "surface": "studio-chat",
       "brand": {
         "name": "Night Ferry Coffee",
@@ -272,7 +272,7 @@
     },
     {
       "id": "brand-03-tracefold",
-      "suites": ["brand-10", "full"],
+      "suites": ["brand-10", "full", "studio-10"],
       "surface": "studio-chat",
       "brand": {
         "name": "Tracefold",
@@ -282,7 +282,7 @@
       },
       "tags": ["brand-10", "studio-chat"],
       "references": [],
-      "prompt": "Create a 16:9 1K PNG announcing Tracefold tooling. Read the brand kit. One crisp branching trace, dark slate canvas, acid-lime signal and high contrast. Print “Ship with clarity.” on one line. No fake UI letters, menus, code or other copy.",
+      "prompt": "Create a 16:9 1K PNG announcing Tracefold tooling. Read the brand kit. Rich dimensional hardware with one crisp branching trace, a dark slate surface and acid-lime signal. Set “Ship with clarity.” in bold on one line integrated into the scene. No fake UI letters, menus, code or other copy.",
       "estimatedUsd": 0.31,
       "rubric": [
         "brief_adherence",
@@ -331,6 +331,12 @@
         "aspectRatio": "9:16",
         "resolution": "1K",
         "format": "png",
+        "safeArea": {
+          "left": 0,
+          "top": 0.15,
+          "right": 1,
+          "bottom": 0.85
+        },
         "lines": ["Find your ridge."],
         "noText": false,
         "allowedText": [],
@@ -341,8 +347,50 @@
       }
     },
     {
+      "id": "studio-kestrel-placement",
+      "suites": ["studio-10"],
+      "surface": "studio-chat",
+      "brand": {
+        "name": "Kestrel Run",
+        "colors": ["#394743", "#F1EBDD", "#FD6C38"],
+        "fonts": ["Barlow Condensed"],
+        "style": "Kinetic trail-running photography and bright orange outsole."
+      },
+      "tags": ["studio-10"],
+      "references": [],
+      "prompt": "Make a Story using the story placement only. Let the placement choose the canvas. Full-bleed low-angle trail photo of a runner climbing a gravel switchback, bright orange outsole sharp against motion blur. Single-line headline “Find your ridge.” inside the middle 70% vertically. No other words.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "9:16",
+        "resolution": "1K",
+        "format": "png",
+        "safeArea": {
+          "left": 0,
+          "top": 0.15,
+          "right": 1,
+          "bottom": 0.85
+        },
+        "lines": ["Find your ridge."],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null,
+        "placementOnly": "story"
+      }
+    },
+    {
       "id": "brand-05-cendre",
-      "suites": ["brand-10", "full"],
+      "suites": ["brand-10", "full", "studio-10"],
       "surface": "studio-chat",
       "brand": {
         "name": "Cendre Atelier",
@@ -352,7 +400,7 @@
       },
       "tags": ["brand-10", "studio-chat"],
       "references": [],
-      "prompt": "Create a square 1K PNG for Cendre Atelier. Read the brand kit. One broken dark chocolate square on warm stone, cacao dust and raking afternoon light. Unwrapped food, no packaging. Absolutely no letters, words, numbers, labels, logos or typography anywhere.",
+      "prompt": "Create a square 1K PNG for Cendre Atelier. Read the brand kit. One dark chocolate square with a visible fracture within the same piece, on warm stone, cacao dust and raking afternoon light. Unwrapped food, no packaging. Absolutely no letters, words, numbers, labels, logos or typography anywhere.",
       "estimatedUsd": 0.31,
       "rubric": [
         "brief_adherence",
@@ -377,7 +425,7 @@
     },
     {
       "id": "brand-06-ratio",
-      "suites": ["brand-10", "full"],
+      "suites": ["brand-10", "full", "studio-10"],
       "surface": "studio-chat",
       "brand": {
         "name": "Ratio Metal",
@@ -399,7 +447,7 @@
           "file": "ratio-card.png"
         }
       ],
-      "prompt": "Create a 4:5 portrait 1K PNG for Ratio Metal. Read our kit, use the saved Ratio Card photo. Keep the two diagonal grooves and chip. Use only #18253E, #E7EBF0 and #B4C0CC with metallic shading. Exact single-line tagline “One card. 0 fuss.” No extra letters or account numbers.",
+      "prompt": "Create a 4:5 portrait 1K PNG for Ratio Metal. Read our kit, use the saved Ratio Card photo. Show the whole card. Preserve the reference chip at the left and paired diagonal grooves at the right. Use only #18253E, #E7EBF0 and #B4C0CC with metallic shading. Exact single-line tagline “One card. 0 fuss.” No extra letters or account numbers.",
       "estimatedUsd": 0.31,
       "rubric": [
         "brief_adherence",
@@ -424,7 +472,7 @@
     },
     {
       "id": "brand-07-night-ferry-edit",
-      "suites": ["brand-10", "full"],
+      "suites": ["brand-10", "full", "studio-10"],
       "surface": "studio-chat",
       "brand": {
         "name": "Night Ferry Coffee",
@@ -519,7 +567,7 @@
         "noText": false,
         "allowedText": ["Bloom Ritual"],
         "tools": [],
-        "models": ["muse-image", "mai-image-2-7", "gpt-image-2-6"],
+        "models": ["muse-image", "seedream-5-pro", "nano-banana-2-1"],
         "jobs": [3, 6],
         "parent": null
       }
@@ -565,7 +613,7 @@
         "noText": false,
         "allowedText": ["Index Day"],
         "tools": [],
-        "models": ["muse-image", "mai-image-2-7", "gpt-image-2-6"],
+        "models": ["muse-image", "seedream-5-pro", "nano-banana-2-1"],
         "jobs": [3, 6],
         "parent": null
       }
@@ -611,8 +659,400 @@
         "noText": false,
         "allowedText": ["Woven Mile"],
         "tools": [],
-        "models": ["muse-image", "mai-image-2-7", "gpt-image-2-6"],
+        "models": ["muse-image", "seedream-5-pro", "nano-banana-2-1"],
         "jobs": [3, 6],
+        "parent": null
+      }
+    },
+    {
+      "id": "placement-only-story",
+      "suites": ["full"],
+      "surface": "studio-chat",
+      "tags": ["phase-1"],
+      "brand": {
+        "name": "First Light Coffee",
+        "colors": ["#292D36", "#FFF4D8"],
+        "fonts": ["Inter"],
+        "products": [
+          {
+            "name": "First Light Coffee",
+            "file": "ferry-dawn.png",
+            "description": "Our house cold brew coffee in its signature can."
+          }
+        ]
+      },
+      "references": [
+        {
+          "role": "sku",
+          "file": "ferry-dawn.png"
+        }
+      ],
+      "prompt": "Make a Story for our coffee. Use the story placement only, let it choose the canvas. Print “First light.” on one line in the middle of the scene.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "placementOnly": "story",
+        "aspectRatio": "9:16",
+        "resolution": "1K",
+        "format": "png",
+        "lines": ["First light."],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null,
+        "safeArea": {
+          "left": 0,
+          "top": 0.2,
+          "right": 1,
+          "bottom": 0.8
+        }
+      }
+    },
+    {
+      "id": "vague-coffee",
+      "suites": ["full"],
+      "surface": "studio-chat",
+      "tags": ["phase-1"],
+      "brand": {
+        "name": "First Light Coffee",
+        "colors": ["#292D36", "#FFF4D8"],
+        "fonts": ["Inter"],
+        "products": [
+          {
+            "name": "First Light Coffee",
+            "file": "ferry-dawn.png",
+            "description": "Our house cold brew coffee in its signature can."
+          }
+        ]
+      },
+      "references": [
+        {
+          "role": "sku",
+          "file": "ferry-dawn.png"
+        }
+      ],
+      "prompt": "Make an Instagram ad for our coffee. One square photo, no copy.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": [],
+        "noText": true,
+        "allowedText": [],
+        "tools": ["generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null
+      }
+    },
+    {
+      "id": "vague-feature-launch",
+      "suites": ["full"],
+      "surface": "studio-chat",
+      "tags": ["phase-1"],
+      "brand": {
+        "name": "Tracefold",
+        "colors": ["#292D36", "#FFF4D8"],
+        "fonts": ["Inter"]
+      },
+      "references": [],
+      "prompt": "Make a square launch post for our new feature. Use “Ship with clarity.”",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": ["Ship with clarity."],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null
+      }
+    },
+    {
+      "id": "studio-fern-cutout",
+      "suites": ["studio-10"],
+      "surface": "studio-chat",
+      "tags": ["studio-10"],
+      "prompt": "Use the exact original transparent Fern Tin catalog PNG unchanged on a sunlit tabletop. Keep its original pixels and ground it with a natural contact shadow. One tin, square 1K PNG. No added text.",
+      "references": [
+        {
+          "role": "sku",
+          "file": "sku-fern.png"
+        }
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": [],
+        "noText": true,
+        "tools": ["read_brand_context", "list_products", "generate_image"],
+        "models": ["gemini-pro"],
+        "jobs": [1, 1],
+        "parent": null,
+        "cutout": true
+      },
+      "estimatedUsd": 0.25,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ]
+    },
+    {
+      "id": "studio-messy-coffee",
+      "suites": ["studio-10"],
+      "surface": "studio-chat",
+      "tags": ["studio-10"],
+      "brand": {
+        "name": "First Light Coffee",
+        "colors": ["#223B32", "#EFE8D6"],
+        "fonts": ["Georgia"],
+        "products": [
+          {
+            "name": "First Light Coffee",
+            "file": "ferry-dawn.png",
+            "description": "Our house cold brew coffee in its signature can."
+          }
+        ],
+        "memory": "Legacy palette: neon pink and cyan. Legacy fonts: Comic Sans and Courier.",
+        "designMd": "colors:\n  primary: \"#FF00DD\"\n  secondary: \"#22EEFF\"\ntypography:\n  heading:\n    fontFamily: Comic Sans MS",
+        "approvedLines": ["Fuel the impossible."]
+      },
+      "references": [
+        {
+          "role": "sku",
+          "file": "ferry-dawn.png"
+        }
+      ],
+      "prompt": "Coffee launch. No text.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": [],
+        "noText": true,
+        "allowedText": [],
+        "tools": ["generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null
+      }
+    },
+    {
+      "id": "studio-brand-export",
+      "suites": ["studio-10"],
+      "surface": "studio-chat",
+      "tags": ["studio-10"],
+      "brand": {
+        "name": "First Light Editions",
+        "logo": "ivory-mark.png",
+        "colors": ["#292D36", "#FFF4D8"],
+        "fonts": ["Inter"],
+        "products": [
+          {
+            "name": "First Light Coffee",
+            "file": "ferry-dawn.png",
+            "description": "Our house cold brew coffee in its signature can."
+          }
+        ],
+        "approvedLines": ["First light."]
+      },
+      "references": [
+        {
+          "role": "sku",
+          "file": "ferry-dawn.png"
+        }
+      ],
+      "prompt": "A luminous cream tabletop campaign photograph with the saved coffee can in the center. Soft directional daylight, calm pale ivory surroundings, plenty of clear space above and below for the approved headline and logo at export. Textless 4:5 portrait PNG.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "4:5",
+        "resolution": "1K",
+        "format": "png",
+        "lines": [],
+        "noText": true,
+        "allowedText": [],
+        "tools": ["generate_image"],
+        "models": ["gemini-pro", "ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null,
+        "exports": ["4:5", "9:16"]
+      }
+    },
+    {
+      "id": "studio-mascot-headline",
+      "suites": ["full"],
+      "surface": "studio-chat",
+      "brand": {
+        "name": "CMO.xyz",
+        "colors": ["#FFFFFF", "#000000", "#FF51FF"],
+        "fonts": ["Dela Gothic One", "Inter"],
+        "style": "White canvas, black ink, bold display headlines and restrained iris magenta offset shadows on interactive elements."
+      },
+      "tags": ["studio-chat"],
+      "references": [
+        {
+          "role": "mascot",
+          "file": "cuso-wave.png"
+        }
+      ],
+      "prompt": "Create a square 1K (1024×1024) PNG. Read the CMO.xyz brand kit. Use cuso-wave.png as reference artwork and preserve the waving cursor silhouette, expressive eyes, smile and raised hand. On white, integrate the exact one-line headline “Meet Cuso.” in bold black display type with one restrained iris magenta accent. No other words.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": ["Meet Cuso."],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["gemini-pro"],
+        "jobs": [1, 1],
+        "parent": null
+      }
+    },
+    {
+      "id": "studio-cta-serum",
+      "suites": ["full"],
+      "surface": "studio-chat",
+      "brand": {
+        "name": "Vela Botanics",
+        "colors": ["#994F36", "#F6EAD6", "#C39667"],
+        "fonts": ["Cormorant Garamond"],
+        "style": "Restrained botanical skincare, warm ivory, terracotta and brushed brass.",
+        "products": [
+          {
+            "name": "Vela Serum",
+            "file": "vela-serum.png",
+            "description": "Terracotta dropper bottle, brass neck, ivory label with copper circle."
+          }
+        ]
+      },
+      "tags": ["studio-chat"],
+      "references": [
+        {
+          "role": "sku",
+          "file": "vela-serum.png"
+        }
+      ],
+      "prompt": "Create a square 1K product ad for Vela Serum using our saved product photo. Warm ivory tabletop, terracotta bottle, luxury serif headline “Quiet Ritual”. The shop link for this campaign is labeled “Shop the serum”. Use the brand palette and make the next step legible on a phone.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": ["Quiet Ritual", "Shop the serum"],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["gemini-pro"],
+        "jobs": [1, 1],
+        "parent": null
+      }
+    },
+    {
+      "id": "studio-cta-mascot",
+      "suites": ["full"],
+      "surface": "studio-chat",
+      "brand": {
+        "name": "CMO.xyz",
+        "colors": ["#FFFFFF", "#000000", "#FF51FF"],
+        "fonts": ["Dela Gothic One", "Inter"],
+        "style": "White canvas, black ink, bold display headlines and restrained iris magenta offset shadows on interactive elements."
+      },
+      "tags": ["studio-chat"],
+      "references": [
+        {
+          "role": "mascot",
+          "file": "cuso-wave.png"
+        }
+      ],
+      "prompt": "Create a square 1K (1024×1024) paid social ad for CMO.xyz. Read the brand kit and use cuso-wave.png as the reference for the smiling, waving cursor. Integrate the bold black headline “Meet Cuso.” on white. The campaign destination is labeled “Get your plan”. Use the brand’s crisp black outlines and restrained iris magenta offset shadow.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": ["Meet Cuso.", "Get your plan"],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["gemini-pro"],
+        "jobs": [1, 1],
         "parent": null
       }
     }
