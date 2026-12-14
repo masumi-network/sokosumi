@@ -851,11 +851,11 @@ function ownerAnsweredMap(brain: BrandBrain): {
   return { answeredPoints, answeredBySection };
 }
 
-/** Sections whose findings require praise-gating before entering post-writer prompts. */
-const WRITER_PROOF_GATED_SECTIONS = new Set<CmoBrandSectionKey>(["proof"]);
-
-/** Legacy cmo-v6..v37 compact JSON Brand Brain gates both proof and customers. */
-const LEGACY_COMPACT_PROOF_GATED_SECTIONS = new Set<CmoBrandSectionKey>([
+/**
+ * Sections whose findings require praise-gating in `compactBrandBrainForWriter`
+ * and `selectBrandBrainFindingsForChunk` (`cmo-v6..v37` writer paths).
+ */
+const WRITER_PROOF_GATED_SECTIONS = new Set<CmoBrandSectionKey>([
   "proof",
   "customers",
 ]);
@@ -868,8 +868,12 @@ const WRITER_EXCLUDED_CHUNK_SECTIONS = new Set<CmoBrandSectionKey>([
 export interface WriterBrandBrainOptions {
   /**
    * When provided (from `cmoPraiseOnly(cmoProofPoints(brain))`), findings from
-   * `proof` and `customers` are filtered to this approved set so complaints
-   * never leak into post-writer prompts.
+   * `proof` and `customers` are gated out of `compactBrandBrainForWriter` and
+   * `selectBrandBrainFindingsForChunk` so unapproved complaints never leak into
+   * post-writer prompts. In `formatBrandBrainForWriter` (`cmo-v38`), `proof`
+   * remains gated and `reputation` excluded while factual `customers` mechanics
+   * stay available and all findings/VoC are filtered against unapproved `proof`
+   * and `reputation` entries.
    */
   approvedProofPoints?: ReadonlySet<string>;
 }
@@ -894,8 +898,7 @@ function writerSectionSummary(
   const answered = answeredBySection.get(key) ?? [];
   if (!section && answered.length === 0) return null;
   const gateProof =
-    approvedProofSet !== undefined &&
-    LEGACY_COMPACT_PROOF_GATED_SECTIONS.has(key);
+    approvedProofSet !== undefined && WRITER_PROOF_GATED_SECTIONS.has(key);
   // Approved proof already appears verbatim in the writer's dedicated proof list.
   if (gateProof) return null;
   const findings = section?.findings ?? [];

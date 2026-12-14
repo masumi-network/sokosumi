@@ -99,11 +99,10 @@ export function wrapMemeLines(
       if (current.length + 1 + word.length <= maxCharsPerLine) {
         current = `${current} ${word}`;
       } else {
-        lines.push(current);
-        current = word;
         if (lines.length === maxLines - 1) {
           const rest = [
-            words.slice(i).join(" "),
+            current,
+            ...words.slice(i),
             ...paragraphs.slice(pIndex + 1),
           ]
             .filter(Boolean)
@@ -117,6 +116,8 @@ export function wrapMemeLines(
           }
           return lines;
         }
+        lines.push(current);
+        current = word;
       }
     }
     if (current) {

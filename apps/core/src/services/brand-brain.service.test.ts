@@ -2027,5 +2027,23 @@ describe("compactBrandBrain", () => {
     expect(tight).toContain(
       "Your close should take an afternoon, not two weeks.",
     );
+
+    // Chunk-level findings in selectBrandBrainFindingsForChunk still gate `customers`
+    // when approvedProofPoints is provided (protecting cmo-v37 chunk prompts).
+    const chunkCustomerFindings = selectBrandBrainFindingsForChunk(
+      brain,
+      [
+        {
+          pillar: "Finance close",
+          title: "How seed-to-Series-B teams run monthly close",
+          claim: "400+ finance teams close faster",
+        },
+      ],
+      undefined,
+      { approvedProofPoints: new Set<string>() },
+    );
+    expect(chunkCustomerFindings).not.toContain(
+      "400+ seed-to-Series-B teams run monthly close through Northwind.",
+    );
   });
 });

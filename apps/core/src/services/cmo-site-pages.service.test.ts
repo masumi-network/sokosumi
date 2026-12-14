@@ -60,6 +60,7 @@ import {
   cmoWriterSitePages,
   documentCmoSitePages,
   preCrawlCmoSiteDigest,
+  sanitizeCmoPageSummary,
   stripRepeatedSiteChrome,
 } from "./cmo-site-pages.service";
 
@@ -712,5 +713,55 @@ describe("cmo-v38 site-crawl writer fuel helpers", () => {
     expect(parsed.pages[0]?.signatureLines).toEqual([
       "Close the books before lunch.",
     ]);
+  });
+
+  it("stripRepeatedSiteChrome normalizes spaced punctuation in both passes so repeated chrome lines are stripped", () => {
+    const pages = [
+      {
+        url: "https://northwind.example/",
+        text: "Home . Pricing . Docs\nClose every month in one afternoon .",
+      },
+      {
+        url: "https://northwind.example/pricing",
+        text: "Home . Pricing . Docs\nStarter plan is $0/month .",
+      },
+      {
+        url: "https://northwind.example/docs",
+        text: "Home . Pricing . Docs\nWire approvals run over signed webhooks .",
+      },
+    ];
+    const cleaned = stripRepeatedSiteChrome(pages);
+    expect(cleaned.get("https://northwind.example/")).toBe(
+      "Close every month in one afternoon.",
+    );
+    expect(cleaned.get("https://northwind.example/pricing")).toBe(
+      "Starter plan is $0/month.",
+    );
+    expect(cleaned.get("https://northwind.example/docs")).toBe(
+      "Wire approvals run over signed webhooks.",
+    );
+  });
+
+  it("sanitizeCmoPageSummary trims, drops empties, clips >160 chars, and caps at 3 signatureLines without dropping the page", () => {
+    const oversized = `  ${"Long line ".repeat(22)}  `;
+    const sanitized = sanitizeCmoPageSummary({
+      purpose: "pricing",
+      summary: "  Three clear plans for finance teams.  ",
+      facts: ["  Starter is $0/mo  ", ""],
+      signatureLines: [
+        "   ",
+        oversized,
+        "  Close the books before lunch.  ",
+        "Every wire rule is auditable.",
+        "Fourth extra line that should be dropped",
+      ],
+    });
+    expect(sanitized.purpose).toBe("pricing");
+    expect(sanitized.summary).toBe("Three clear plans for finance teams.");
+    expect(sanitized.facts).toEqual(["Starter is $0/mo"]);
+    expect(sanitized.signatureLines).toHaveLength(3);
+    expect(sanitized.signatureLines?.[0]?.length).toBeLessThanOrEqual(160);
+    expect(sanitized.signatureLines?.[1]).toBe("Close the books before lunch.");
+    expect(sanitized.signatureLines?.[2]).toBe("Every wire rule is auditable.");
   });
 });

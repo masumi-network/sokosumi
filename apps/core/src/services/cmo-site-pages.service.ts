@@ -156,8 +156,33 @@ const summarySchema = z.object({
   purpose: cmoPagePurpose,
   summary: z.string(),
   facts: z.array(z.string()),
-  signatureLines: z.array(z.string().trim().min(1).max(160)).max(3).optional(),
+  signatureLines: z.array(z.string()).optional(),
 });
+
+/** Sanitizes model-returned page summary fields without discarding the page on minor list/length overflows. */
+export function sanitizeCmoPageSummary(raw: unknown): {
+  purpose: z.infer<typeof cmoPagePurpose>;
+  summary: string;
+  facts: string[];
+  signatureLines?: string[];
+} {
+  const { summary, facts, purpose, signatureLines } = summarySchema.parse(raw);
+  const cleanSignatureLines = (signatureLines ?? [])
+    .map((line) => line.replace(/\s+/g, " ").trim().slice(0, 160))
+    .filter(Boolean)
+    .slice(0, 3);
+  return {
+    purpose,
+    summary: summary.trim().slice(0, 240),
+    facts: facts
+      .map((fact) => fact.trim().slice(0, 200))
+      .filter(Boolean)
+      .slice(0, MAX_PAGE_FACTS),
+    ...(cleanSignatureLines.length > 0
+      ? { signatureLines: cleanSignatureLines }
+      : {}),
+  };
+}
 
 export const SUMMARY_SYSTEM = `You document one page of a business's website for its marketing team. Read the page's words and answer with:
 - purpose: classify what a visitor can actually do on THIS page. Use signup only for registration or starting a trial here, app for opening the tool, product for an offer, pricing for plans, docs for instructions, case-study for a customer story, homepage for the main site, otherwise other. A navigation link to another page does not count.
@@ -190,24 +215,10 @@ async function summarisePage(
       maxOutputTokens: 1_600,
       abortSignal: AbortSignal.timeout(30_000),
     }).catch((error) => rethrowAiGatewayFailure(error, "cmo"));
-    const { summary, facts, purpose, signatureLines } = summarySchema.parse(
-      result.output,
-    );
+    const parsed = sanitizeCmoPageSummary(result.output);
     const usage = gatewayCallUsage(result as never);
-    const cleanSignatureLines = (signatureLines ?? [])
-      .map((line) => line.replace(/\s+/g, " ").trim().slice(0, 160))
-      .filter(Boolean)
-      .slice(0, 3);
     return {
-      purpose,
-      summary: summary.trim().slice(0, 240),
-      facts: facts
-        .map((fact) => fact.trim().slice(0, 200))
-        .filter(Boolean)
-        .slice(0, MAX_PAGE_FACTS),
-      ...(cleanSignatureLines.length > 0
-        ? { signatureLines: cleanSignatureLines }
-        : {}),
+      ...parsed,
       costUsd:
         gatewayCostUsd(result.providerMetadata) ||
         usage.inputTokens * PRICE.input + usage.outputTokens * PRICE.output,
@@ -759,12 +770,17 @@ export function stripRepeatedSiteChrome(
 
   const repeatThreshold = Math.max(2, Math.ceil(pages.length * 0.6));
   const linePageCounts = new Map<string, number>();
+  const normalizeLine = (line: string): string =>
+    line
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/\s+([.,;:])/g, "$1");
 
   if (pages.length >= 3) {
     for (const page of pages) {
       const seenOnPage = new Set<string>();
       for (const rawLine of page.text.split(/\r?\n/)) {
-        const clean = rawLine.replace(/\s+/g, " ").trim();
+        const clean = normalizeLine(rawLine);
         if (!clean || clean.length >= 180) continue;
         const key = clean.toLowerCase();
         if (seenOnPage.has(key)) continue;
@@ -777,10 +793,7 @@ export function stripRepeatedSiteChrome(
   for (const page of pages) {
     const kept: string[] = [];
     for (const rawLine of page.text.split(/\r?\n/)) {
-      const clean = rawLine
-        .replace(/\s+/g, " ")
-        .trim()
-        .replace(/\s+([.,;:])/g, "$1");
+      const clean = normalizeLine(rawLine);
       if (!clean) continue;
       if (clean.length > 40 && LEAKED_HTML_ATTR_RE.test(clean)) continue;
       if (

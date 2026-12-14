@@ -49,6 +49,18 @@ describe("cmo-meme-composer", () => {
     expect(lines[0]!.length).toBeLessThanOrEqual(34);
   });
 
+  it("never exceeds maxLines when paragraph 1 leaves maxLines - 1 lines and paragraph 2 wraps", () => {
+    const lines = wrapMemeLines(
+      "Setup line fits once.\nSecond paragraph is deliberately much longer so it wraps across multiple widths.\nThird paragraph trailing.",
+      28,
+      2,
+    );
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe("Setup line fits once.");
+    expect(lines[1]!.endsWith("...")).toBe(true);
+    expect(lines[1]!.length).toBeLessThanOrEqual(30);
+  });
+
   it("derives clean top and bottom captions from drafts and headlines", () => {
     expect(
       deriveMemeCaptions({
