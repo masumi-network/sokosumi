@@ -21,7 +21,14 @@ import {
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { type ReactNode, useId, useMemo, useState, useTransition } from "react";
+import {
+  type ReactNode,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { useEventListener } from "../hooks/effects/use-event-listener";
 import { useLoaded } from "../hooks/effects/use-loaded";
 import { AGENT_NAME } from "../lib/agent";
@@ -173,11 +180,16 @@ export function EntrySheet({
   const canCornerChat = Boolean(
     onAsk && entry.status !== "published" && !parkedActions && !upcomingActions,
   );
+  const [prevEntryId, setPrevEntryId] = useState(entry.id);
   const [quickChatOpen, setQuickChatOpen] = useState(false);
+  if (prevEntryId !== entry.id) {
+    setPrevEntryId(entry.id);
+    setQuickChatOpen(false);
+  }
 
   useEventListener("window", "keydown", (event) => {
     if (event.key === "Escape") {
-      if (quickChatOpen) {
+      if (quickChatOpen && canCornerChat) {
         setQuickChatOpen(false);
         return;
       }
@@ -827,6 +839,7 @@ function CusoCornerChat({
   const [sentRequest, setSentRequest] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [sending, startSending] = useTransition();
+  const sendingRef = useRef(false);
   const panelId = useId();
   const inputId = useId();
 
@@ -836,7 +849,8 @@ function CusoCornerChat({
 
   function send(raw: string) {
     const request = raw.trim();
-    if (!request || sending) return;
+    if (!request || sending || sendingRef.current) return;
+    sendingRef.current = true;
     startSending(async () => {
       setFailed(false);
       try {
@@ -847,6 +861,8 @@ function CusoCornerChat({
         setText("");
       } catch {
         setFailed(true);
+      } finally {
+        sendingRef.current = false;
       }
     });
   }

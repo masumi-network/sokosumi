@@ -453,6 +453,13 @@
   object-fit: cover;
 }
 
+.np-vertical-phone .np-media-regen {
+  top: 12px;
+  right: 12px;
+  left: auto;
+  pointer-events: none;
+}
+
 .np-vertical-top {
   position: absolute;
   top: 12px;

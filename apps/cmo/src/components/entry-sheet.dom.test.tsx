@@ -598,4 +598,127 @@ describe("EntrySheet native platform previews and corner Cuso quick-chat", () =>
     expect(onOpenChat).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("resets MediaImage error state when stepping from a broken slide to a valid slide", async () => {
+    const overview = cmoOverview();
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={{
+            ...baseEntry,
+            channel: "linkedin",
+            format: "carousel",
+            draft: "Two slides.",
+          }}
+          media={{
+            entryId: "cal-1",
+            kind: "image",
+            url: "https://blob/broken-1.jpg",
+            slides: ["https://blob/broken-1.jpg", "https://blob/valid-2.jpg"],
+          }}
+          overview={overview}
+          onClose={() => {}}
+        />,
+      );
+    });
+
+    const firstImg = host.querySelector<HTMLImageElement>(
+      ".np-carousel img.post-media",
+    );
+    expect(firstImg?.getAttribute("src")).toBe("https://blob/broken-1.jpg");
+    await act(async () => {
+      firstImg?.dispatchEvent(new Event("error"));
+    });
+    expect(host.querySelector(".np-media-fallback")?.textContent).toContain(
+      "Image preview could not load.",
+    );
+
+    await act(async () => {
+      host
+        .querySelector<HTMLButtonElement>('[aria-label="Next slide"]')
+        ?.click();
+    });
+    expect(host.querySelector(".np-media-fallback")).toBeNull();
+    expect(
+      host
+        .querySelector<HTMLImageElement>(".np-carousel img.post-media")
+        ?.getAttribute("src"),
+    ).toBe("https://blob/valid-2.jpg");
+  });
+
+  it("resets corner quick-chat state on entry change, closes via Escape on published posts, and blocks same-tick double submit", async () => {
+    const overview = cmoOverview();
+    const pending = Promise.withResolvers<void>();
+    const onAsk = vi.fn(() => pending.promise);
+    const onClose = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={{ ...baseEntry, id: "unsent-1", channel: "x", format: "post" }}
+          overview={overview}
+          onAsk={onAsk}
+          onClose={onClose}
+        />,
+      );
+    });
+
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>(".cuso-corner-btn")?.click();
+    });
+    expect(host.querySelector(".cuso-corner-pop")).not.toBeNull();
+
+    // Same-tick double click on a suggestion chip sends only once.
+    const chip = [
+      ...(host.querySelectorAll<HTMLButtonElement>(
+        ".cuso-corner-pop button.chip",
+      ) ?? []),
+    ].find((button) => button.textContent === "Sharpen the hook");
+    await act(async () => {
+      chip?.click();
+      chip?.click();
+    });
+    expect(onAsk).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      pending.resolve();
+      await Promise.resolve();
+    });
+
+    // Stepping to a published entry resets quickChatOpen so Escape closes the modal immediately.
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={{
+            ...baseEntry,
+            id: "published-2",
+            channel: "x",
+            format: "post",
+            status: "published",
+          }}
+          overview={overview}
+          onAsk={onAsk}
+          onClose={onClose}
+        />,
+      );
+    });
+    expect(host.querySelector(".cuso-corner-pop")).toBeNull();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Stepping to another unsent entry starts with quick-chat closed.
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={{ ...baseEntry, id: "unsent-3", channel: "x", format: "post" }}
+          overview={overview}
+          onAsk={onAsk}
+          onClose={onClose}
+        />,
+      );
+    });
+    expect(host.querySelector(".cuso-corner-pop")).toBeNull();
+  });
 });

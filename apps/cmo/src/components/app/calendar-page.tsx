@@ -215,7 +215,6 @@ export function CalendarPage({
   const [channel, setChannel] = useState<string | null>(null);
   const [pillar, setPillar] = useState<string | null>(null);
   const [showParked, setShowParked] = useState(true);
-  const [, setConnectingChannel] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
   const [queuedIds, setQueuedIds] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -472,12 +471,7 @@ export function CalendarPage({
 
   async function startConnect(target: string): Promise<string | null> {
     if (onConnectChannel) {
-      setConnectingChannel(target);
-      try {
-        return await onConnectChannel(target);
-      } finally {
-        setConnectingChannel(null);
-      }
+      return onConnectChannel(target);
     }
     onConnect?.();
     return null;
@@ -567,6 +561,7 @@ export function CalendarPage({
                         pillar !== null && pillar !== item.name ? "" : undefined
                       }
                       style={{ flexGrow: item.count }}
+                      aria-pressed={pillar === item.name}
                       aria-label={`Filter by ${item.name}: ${item.pct}% (${item.count})`}
                       title={`${item.name} · ${item.pct}% (${item.count})`}
                       onClick={() =>

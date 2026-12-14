@@ -117,8 +117,15 @@ function MediaImage({
   alt: string;
   className?: string;
 }) {
+  const [prevSrc, setPrevSrc] = useState(src);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+
+  if (prevSrc !== src) {
+    setPrevSrc(src);
+    setFailed(false);
+    setAttempt(0);
+  }
 
   if (failed) {
     return (
@@ -216,7 +223,7 @@ function CarouselMedia({
         ) : null}
       </div>
       {total > 1 ? (
-        <div className="np-carousel-dots" role="tablist" aria-label="Slides">
+        <div className="np-carousel-dots" role="group" aria-label="Slides">
           {slides.map((slide, idx) => (
             <button
               key={`${slide}-${idx}`}

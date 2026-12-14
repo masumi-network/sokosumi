@@ -24,6 +24,12 @@ test("shows identical channel icons across all 3 tiers and updated volume counts
   assert.match(pricingPage, /~210 posts\/mo on 6 networks/);
   assert.match(pricingPage, /~320 posts\/mo on 6 networks/);
   assert.match(pricingPage, /~530 posts\/mo on 6 networks/);
+  assert.match(pricingPage, /1 commercial video \/ week/);
+  assert.match(pricingPage, /10 short videos \/ week/);
+  assert.match(pricingPage, /2 commercial videos \/ week/);
+  assert.match(pricingPage, /16 short videos \/ week/);
+  assert.match(pricingPage, /3 commercial videos \/ week/);
+  assert.match(pricingPage, /28 short videos \/ week/);
 });
 
 function makeEl(tag, initial = {}) {

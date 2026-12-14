@@ -302,6 +302,7 @@ const TOKENS: Record<string, string> = {
   "--shadow-button": "var(--offset) var(--offset) 0 var(--iris)",
   "--radius": "6px",
   "--radius-mark": "4px",
+  "--scrim-blur": "8px",
   "--tracking-heading": "-0.03em",
 };
 
