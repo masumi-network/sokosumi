@@ -1378,6 +1378,58 @@ describe("advanceCmoProduction", () => {
     );
   });
 
+  it("defers month-ready email until advanceCmoMonthReview finishes and skips it while review is pending", async () => {
+    const order: string[] = [];
+    const setup = cuso(
+      [post({ draft: "Done." })],
+      [
+        {
+          clientTurnId: `${RUN}:1:0`,
+          status: "COMPLETED",
+          createdAt: hoursAgo(2),
+        },
+      ],
+    );
+    approvedStrategy.mockResolvedValue({
+      id: "strategy-1",
+      projectId: "project-1",
+      plan: {
+        ...strategy([]),
+        channels: [],
+        monthWriter: {
+          state: "written",
+          level: "all_in",
+          attempts: 1,
+          startedAt: NOW.toISOString(),
+        },
+      },
+      approvedAt: new Date(APPROVED),
+    });
+
+    // While review returns "pending", notifyCmoMonthReady must not fire.
+    cmoRunnerUserId.mockClear();
+    advanceCmoMonthReview.mockImplementationOnce(async () => {
+      order.push("review-pending");
+      return "pending";
+    });
+    await advanceCmoProduction(setup, NOW);
+    expect(order).toEqual(["review-pending"]);
+    expect(cmoRunnerUserId).not.toHaveBeenCalled();
+
+    // Once review returns "done", notifyCmoMonthReady runs strictly AFTER advanceCmoMonthReview.
+    order.length = 0;
+    advanceCmoMonthReview.mockImplementationOnce(async () => {
+      order.push("review-done");
+      return "done";
+    });
+    cmoRunnerUserId.mockImplementationOnce(async () => {
+      order.push("notify-ready-lookup");
+      return null;
+    });
+    await advanceCmoProduction(setup, NOW);
+    expect(order).toEqual(["review-done", "notify-ready-lookup"]);
+  });
+
   it("wires site-page and industry research into brandFacts for ready month reviews", async () => {
     getBrandBrain.mockResolvedValueOnce({
       body: {

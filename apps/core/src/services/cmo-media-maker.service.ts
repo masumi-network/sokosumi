@@ -2132,6 +2132,8 @@ interface ActiveProjectConnections {
 
 interface ResolvedMediaContext extends MediaContext {
   activeConnectionsFor: () => Promise<ActiveProjectConnections>;
+  /** Tracks last overdue rescheduled timestamp (ms) per `provider:connectionId` to enforce 30m spacing. */
+  overdueRescheduleCursor: Map<string, number>;
 }
 
 /**
@@ -2311,6 +2313,7 @@ export async function advanceCmoMedia(
       (activeConnectionsPromise ??= loadActiveProjectConnections(
         context.cuso.projectId,
       )),
+    overdueRescheduleCursor: new Map<string, number>(),
   };
   for (const piece of unscheduled) {
     try {
@@ -3061,25 +3064,48 @@ async function withoutOutdatedPictures(
   const outdated = new Set<string>();
   for (const piece of candidates) {
     if (!cmoPictureOutdated(piece, jobs)) continue;
-    const dropped = piece.socialPostId
-      ? await prisma.socialPost.updateMany({
+    let droppedCount = 0;
+    if (piece.socialPostId) {
+      const resetDraft = await prisma.socialPost.updateMany({
+        where: {
+          id: piece.socialPostId,
+          marketingStrategyId: context.versionId,
+          status: { in: ["DRAFT", "SCHEDULED"] },
+        },
+        data: {
+          media: [],
+          status: "DRAFT",
+          scheduledByUserId: null,
+          scheduledByCoworkerId: null,
+          revision: { increment: 1 },
+        },
+      });
+      droppedCount += resetDraft.count;
+      if (resetDraft.count === 0) {
+        const keptApproval = await prisma.socialPost.updateMany({
           where: {
             id: piece.socialPostId,
-            status: { in: ["DRAFT", "SCHEDULED", "NEEDS_APPROVAL"] },
+            marketingStrategyId: context.versionId,
+            status: "NEEDS_APPROVAL",
           },
           data: {
             media: [],
-            status: "DRAFT",
+            status: "NEEDS_APPROVAL",
             scheduledByUserId: null,
             scheduledByCoworkerId: null,
             revision: { increment: 1 },
           },
-        })
-      : await prisma.marketingStrategyFile.updateMany({
-          where: { marketingStrategyId: context.versionId, entryId: piece.id },
-          data: { mediaFileIds: [] },
         });
-    if (dropped.count > 0) outdated.add(piece.id);
+        droppedCount += keptApproval.count;
+      }
+    } else {
+      const droppedFile = await prisma.marketingStrategyFile.updateMany({
+        where: { marketingStrategyId: context.versionId, entryId: piece.id },
+        data: { mediaFileIds: [] },
+      });
+      droppedCount += droppedFile.count;
+    }
+    if (droppedCount > 0) outdated.add(piece.id);
   }
   return pieces.map((piece) =>
     outdated.has(piece.id)
@@ -4313,6 +4339,8 @@ async function scheduleWhenComplete(
 
 /** Lead time when rescheduling a same-day CMO draft whose planned time already passed. */
 const PAST_DUE_RESCHEDULE_LEAD_MS = 15 * 60_000;
+/** Minimum spacing between overdue rescheduled posts on the same (provider, socialConnectionId). */
+const OVERDUE_RESCHEDULE_SPACING_MS = 30 * 60_000;
 
 type ScheduleRefusalReason =
   | "missing_connection"
@@ -4444,10 +4472,20 @@ async function schedule(
   const nowMs = Date.now();
   // A same-day post whose planned slot passed while the month was generating
   // would otherwise stay an unscheduled draft and keep the month unfinished.
-  const scheduledAt =
-    post.scheduledAt.getTime() <= nowMs + SOCIAL_POST_MIN_SCHEDULE_LEAD_MS
-      ? new Date(nowMs + PAST_DUE_RESCHEDULE_LEAD_MS)
-      : post.scheduledAt;
+  // Space overdue posts per (provider, socialConnectionId) by at least 30 min
+  // so two rescheduled posts never collide on the same minute.
+  let scheduledAt = post.scheduledAt;
+  if (post.scheduledAt.getTime() <= nowMs + SOCIAL_POST_MIN_SCHEDULE_LEAD_MS) {
+    const connectionKey = `${provider}:${resolvedSocialConnectionId ?? post.socialConnectionId ?? ""}`;
+    const lastMs = context.overdueRescheduleCursor.get(connectionKey);
+    const earliestMs = nowMs + PAST_DUE_RESCHEDULE_LEAD_MS;
+    const nextMs =
+      lastMs !== undefined
+        ? Math.max(earliestMs, lastMs + OVERDUE_RESCHEDULE_SPACING_MS)
+        : earliestMs;
+    context.overdueRescheduleCursor.set(connectionKey, nextMs);
+    scheduledAt = new Date(nextMs);
+  }
   await scheduleSocialPost({
     ...scope,
     revision: post.revision,

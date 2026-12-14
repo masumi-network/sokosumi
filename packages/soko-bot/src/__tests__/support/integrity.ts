@@ -250,6 +250,14 @@ export function versionIntegrityProblems(
       problems.push("singlePassSocialPosts requires strongModel");
     }
   }
+  if (version.editorialSocialV38 === true) {
+    if (version.profile !== "cmo") {
+      problems.push("editorialSocialV38 is only supported on CMO versions");
+    }
+    if (!version.strongModel) {
+      problems.push("editorialSocialV38 requires strongModel");
+    }
+  }
   if (version.postWriterModel !== undefined) {
     if (version.profile !== "cmo") {
       problems.push("postWriterModel is only supported on CMO versions");
