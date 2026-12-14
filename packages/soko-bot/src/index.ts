@@ -526,6 +526,13 @@ export {
   cmoUsesEditorialCraft,
 } from "./versions/cmo-v32-skills.js";
 export {
+  CMO_COMMENT_REPLIES_V39,
+  CMO_COMMENT_REPLIES_V39_SKILL,
+  CMO_DAILY_WATCH_V39,
+  CMO_DAILY_WATCH_V39_SKILL,
+  cmoUsesDailySignals,
+} from "./versions/cmo-v39-skills.js";
+export {
   CMO_VIDEO_SHAPES,
   CMO_VIDEO_SHAPES_SKILL,
   cmoPostsVideoShapes,

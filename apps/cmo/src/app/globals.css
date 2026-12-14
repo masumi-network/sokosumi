@@ -6379,6 +6379,132 @@ button.cal-card.cal-placeholder:hover {
   }
 }
 
+/* Centered comment thread dialog showing full post, comment, and reply context. */
+dialog.cmt-dialog {
+  margin: auto;
+  width: min(560px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: min(680px, calc(100dvh - 32px));
+  padding: 20px 24px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  overflow: hidden;
+}
+
+dialog.cmt-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+dialog.cmt-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.cmt-dialog::backdrop {
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(var(--scrim-blur));
+  backdrop-filter: blur(var(--scrim-blur));
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.cmt-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cmt-dialog-author {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.cmt-dialog-author > svg {
+  align-self: center;
+  flex: none;
+}
+
+.cmt-dialog-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.cmt-dialog-body {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cmt-dialog-block {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.cmt-dialog-post,
+.cmt-dialog-reply {
+  background: var(--surface);
+}
+
+.cmt-dialog-owner {
+  border-color: var(--foreground);
+}
+
+.cmt-dialog-block-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.cmt-dialog-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.cmt-dialog-owner .cmt-dialog-label {
+  color: var(--foreground);
+}
+
+.cmt-dialog-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cmt-dialog-link:hover {
+  color: var(--muted);
+}
+
+.cmt-dialog-copy {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 /*
  * The week: seven days side by side, today on Iris. A day counts its posts
  * per network and shows three; the rest open with "+N more".

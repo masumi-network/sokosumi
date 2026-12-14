@@ -15,3 +15,7 @@ Approve a monthly ad budget in your strategy and connect the ad account in Chann
 2. Review the country, language, broad adult audience, creative, button and website link. Check your Market if the audience looks wrong. Choose an eligible Facebook Page and enter the daily budget.
 3. Press **Create paused Meta ad**. Meta receives the media, creative, campaign, ad set and ad. Nothing spends yet. Use Ads Manager to check any incomplete upload before retrying.
 4. Press **Launch / Resume** to start paid delivery or **Pause** to stop it. You can also open the campaign in Ads Manager. Earlier empty campaigns and carousels still need Ads Manager.
+
+## Daily ad alerts (opt-in `cmo-v39`)
+
+When an active Google Ads or Meta Ads account is connected, Cuso's daily check-in flags unusual spend spikes, CPC spikes, or zero-click / zero-conversion burn from yesterday compared with the campaign's daily budget and prior 7 active days. Cuso never pauses or edits live campaigns; open **Results -> Ads** to review or pause any flagged campaign.
