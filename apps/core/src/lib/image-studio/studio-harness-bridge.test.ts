@@ -97,6 +97,8 @@ describe("studio-harness-bridge", () => {
   it("holds each model at no less than the catalog lists", () => {
     expect(STUDIO_HARNESS_COST_USD).toEqual({
       "mai-image-2-7": 0.05,
+      "gpt-image-2-6-flare": 0.1,
+      "recraft-v4-1-pro": 0.21,
       "ideogram-v3": 0.06,
       "nano-banana-2-1": 0.08,
       "seedream-5-pro": 0.0675,

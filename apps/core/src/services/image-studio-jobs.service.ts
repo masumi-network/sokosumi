@@ -89,6 +89,7 @@ import {
   commercialShots,
   creditsPerCommercialVideo,
   type Film,
+  fallbackFailedShotToGateway,
   filmCredits,
   filmSchema,
   nextTake,
@@ -187,6 +188,10 @@ import {
   findVideoModelForEndpoint,
   videoModel,
 } from "@/lib/image-studio/video-catalog";
+import {
+  generateGatewayVideoClip,
+  isGatewayVideoFallbackAvailable,
+} from "@/lib/image-studio/video-gateway-fallback";
 import {
   buildFalVideoInput,
   creditsPerVideo,
@@ -2789,19 +2794,72 @@ async function retryCommercialShot(
     const record = readSettingsRecord(job?.settings);
     const parsed = filmSchema.safeParse(record.film);
     const film = parsed.success ? parsed.data : null;
-    const take = film ? retryFailedShot(film) : null;
+    if (!job || !film || job.cancelRequestedAt) {
+      await releaseSettlementLease(jobId, lease);
+      return false;
+    }
+    const settings = () => jsonInput({ ...record, film });
+    const rescueViaGateway = async (
+      take: Film["takes"][number],
+    ): Promise<boolean> => {
+      if (!isGatewayVideoFallbackAvailable()) return false;
+      // Payoff shots require image-to-video continuity against film.reference.
+      if (take.name === "payoff" && film.reference) return false;
+      film.processing = true;
+      const saved = await prisma.projectImageJob.updateMany({
+        where: { ...where, cancelRequestedAt: null },
+        data: { settings: settings(), settleLeaseAt: new Date() },
+      });
+      if (saved.count !== 1) return false;
+      const clip = await generateGatewayVideoClip({
+        prompt: take.prompt,
+        aspectRatio: film.brief.aspectRatio,
+        durationSeconds: take.seconds,
+        timeoutMs: 110_000,
+      });
+      film.processing = false;
+      const cleared = await prisma.projectImageJob.updateMany({
+        where: { ...where, cancelRequestedAt: null },
+        data: { settings: settings(), settleLeaseAt: new Date() },
+      });
+      if (cleared.count !== 1) return false;
+      recordCoreWarning(
+        {
+          operation: "image_job_settle",
+          imageJobs: [{ id: jobId, failureReason: "provider_error" }],
+        },
+        {
+          message:
+            "Rescued a commercial's failed shot through Vercel AI Gateway video fallback",
+          why: `fal did not deliver the shot; generated via ${clip.modelId}`,
+          fix: "Nothing to do: the film continues within its original quote.",
+        },
+      );
+      await continueCommercial(job, film, lease, clip.bytes);
+      return true;
+    };
+
+    const take = retryFailedShot(film);
+    if (!take) {
+      const gatewayTake = fallbackFailedShotToGateway(film);
+      if (
+        gatewayTake &&
+        gatewayTake.model === job.model &&
+        convertCreditsToCents(filmCredits(film)) <= (job.chargedCents ?? 0n) &&
+        (await rescueViaGateway(gatewayTake))
+      ) {
+        return true;
+      }
+      await releaseSettlementLease(jobId, lease);
+      return false;
+    }
     if (
-      !job ||
-      !film ||
-      !take ||
-      job.cancelRequestedAt ||
       take.model !== job.model ||
       convertCreditsToCents(filmCredits(film)) > (job.chargedCents ?? 0n)
     ) {
       await releaseSettlementLease(jobId, lease);
       return false;
     }
-    const settings = () => jsonInput({ ...record, film });
     // A lost response must never cause a second paid submission.
     film.processing = true;
     const saved = await prisma.projectImageJob.updateMany({
@@ -2818,6 +2876,15 @@ async function retryCommercialShot(
       webhookUrl: webhookUrl(),
     });
     if (outcome.kind === "rejected") {
+      film.processing = false;
+      const gatewayTake = fallbackFailedShotToGateway(film);
+      if (gatewayTake && (await rescueViaGateway(gatewayTake))) {
+        return true;
+      }
+      await prisma.projectImageJob.updateMany({
+        where,
+        data: { settings: settings() },
+      });
       await releaseSettlementLease(jobId, lease);
       return false;
     }
@@ -2860,6 +2927,16 @@ async function retryCommercialShot(
     return true;
   } catch (error) {
     await releaseSettlementLease(jobId, lease);
+    const activeElsewhere = await prisma.projectImageJob.findFirst({
+      where: {
+        id: jobId,
+        falRequestId: requestId,
+        status: { in: [...LIVE_STATUSES] },
+        settleLeaseOwner: { not: null },
+      },
+      select: { id: true },
+    });
+    if (activeElsewhere) return true;
     recordCoreWarning(
       {
         operation: "image_job_settle",
@@ -2901,7 +2978,7 @@ async function continueCommercial(
   const checkpoint = async () => {
     const saved = await prisma.projectImageJob.updateMany({
       where: { ...where, cancelRequestedAt: null },
-      data: { settings: settings() },
+      data: { settings: settings(), settleLeaseAt: new Date() },
     });
     if (saved.count !== 1) throw new Error("Lost commercial lease");
   };
@@ -2984,7 +3061,7 @@ async function continueCommercial(
   if (outcome.kind === "rejected")
     throw new Error("Commercial request refused");
   film.processing = false;
-  await prisma.projectImageJob.updateMany({
+  const advanced = await prisma.projectImageJob.updateMany({
     where,
     data: {
       settings: settings(),
@@ -2995,6 +3072,7 @@ async function continueCommercial(
       settleLeaseAt: null,
     },
   });
+  if (advanced.count !== 1) throw new Error("Lost commercial lease");
 }
 
 async function finishCommercial(

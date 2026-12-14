@@ -35,6 +35,7 @@ import {
   VISUAL_ONLY_FINDING_CODES,
 } from "@/lib/image-studio/creative-mechanical-audit";
 import {
+  allPosterArchetypesMenu,
   matchPosterArchetypes,
   PIECE_HARNESS_MODES,
   type PieceHarnessMode,
@@ -82,7 +83,7 @@ const MAX_PHOTO_TRIES = 2;
 const MAX_RENDERS = 3;
 const MIN_STILL_RENDERS_BEFORE_FINALIZE = 2;
 const MAX_CAROUSEL_SLIDES = 10;
-const MAX_STUDIO_POSTERS = 1;
+const MAX_STUDIO_POSTERS = 2;
 const MAX_BRAND_SHEET_ASSETS = 9;
 /** What must stay free after a Studio poster to inspect it and finalize. */
 const STUDIO_POSTER_FINISH_RESERVE_USD = 0.05;
@@ -91,6 +92,8 @@ const MUSE_IMAGE = "muse-image";
 const GENERATE_IMAGE_MODELS = [
   MUSE_IMAGE,
   "mai-image-2-7",
+  "gpt-image-2-6-flare",
+  "recraft-v4-1-pro",
   "nano-banana-2-1",
   "seedream-5-pro",
   "flux-3-1-image",
@@ -130,18 +133,18 @@ export const PIECE_HARNESS_INSTRUCTIONS = [
   "A meme carries its punchline inside the image (memeTopText and memeBottomText). Its caption is a distinct riff and never repeats the image text.",
   "A carousel is one argument: slide 1 hooks, each middle slide gives one proof, the last slide sums up and names the next step. Write one line of slideCopy per slide before designing.",
   "Every slide of a carousel MUST use ONE shared header and footer shell and ONE identical logo asset, in the same place, with the same pill treatment. Never switch the logo style between slides. An inner slide NEVER repeats the caption's opening sentence word for word.",
-  "You are given two poster archetypes. They are soft art direction (layout principles, proportions, contrast, focal anchor, type hierarchy and text density), not templates. Author every pixel yourself in compact static HTML with inline CSS and SVG at the exact artboard size. No scripts, remote URLs or external fonts.",
+  "You are given a menu of visual archetypes plus two detailed starting suggestions. They are soft art direction (layout principles, proportions, contrast, focal anchor, type hierarchy and text density), not templates or locks. Pick whichever archetype best serves the post and avoid repeating recent channel looks. When using render_html, author every pixel yourself in compact static HTML with inline CSS and SVG at the exact artboard size. No scripts, remote URLs or external fonts.",
   "Use Inter (400/700) and Montserrat (900), which are embedded. Body margin 0, border-box and Inter as the default font are already set. Never name a serif font.",
   'Place a registered PNG with <img src="asset:filename.png">. Place the brand logo as an <img> so its contrast can be measured: asset:logo-light.png is the logo for dark backgrounds, asset:logo-dark.png the logo for light backgrounds. If neither clears 3 to 1 against what is behind it, set it on a clean pill.',
   "Use real captures (asset:site-*.png), brand photos (asset:photo-*.png) and video stills (asset:video-poster-*.png) as proof when they fit. Call generate_image only when a wordless photograph of a person, place or object strengthens the post. A generated photograph never shows text, paper, code or a screen.",
   "When a Brand Assets sheet is attached, inspect it before you use any asset:site-*.png, asset:photo-*.png or asset:video-poster-*.png, and use an asset only when what it really shows fits the post. NEVER place a photo or video still that shows an identifiable real person's face, a founder portrait or a team photo on a post, unless the brief is explicitly about the team, the founder story or behind the scenes.",
-  "For a still or a meme, render_studio_poster (when it is offered) makes one option as a finished Content Studio poster. Reach for it for an editorial photo poster, a lifestyle or storytelling campaign, a visual metaphor or a reaction meme: mai-image-2-7 (fast, low-cost default for rich editorial photography with bold integrated display typography), ideogram-v3 for typography-first graphic posters, gemini-pro or nano-banana-2-1 or flux-3-1-image for high-craft photographic or three-plane sculptural ads with integrated short headlines, seedream-5-pro for crisp modern editorial photography. Write prompts like a senior art director: name foreground, midground and architectural background planes, directional light, physical materials and mood, integrate the exact checked headline into open negative space of the continuous scene (never an opaque caption panel), and never write layout words like 'margin', 'band', 'strip' or 'border' in the image prompt. The official logo is placed for you afterwards, so never ask the image model to draw it.",
-  "Use render_html for a product UI spotlight built on asset:site-*.png, a metric data poster, an architecture or flow diagram, a split contrast and Swiss typography.",
-  "NEVER draw empty wireframe boxes, blank form lines or generic placeholder cards. When a post has no real UI capture and no concrete diagram data, use render_studio_poster or rich Swiss editorial typography instead.",
+  "For a still or a meme, render_studio_poster (when it is offered) makes a finished Content Studio poster. Reach for it for an editorial photo poster, a lifestyle or storytelling campaign, a reaction meme, OR ANY abstract SaaS, workflow or approval concept that has no real asset:site-*.png capture: translate the abstract idea into a concrete physical metaphor or 3-plane sculptural editorial scene instead of falling back to a plain black text-box HTML card. Model guide: mai-image-2-7 (fast low-cost default for magazine editorial photography with bold integrated display typography), gpt-image-2-6-flare (crisp conceptual objects, editorial illustration and exact short lettering across 1:1, 4:5 and 16:9), recraft-v4-1-pro (2K bold graphic design and poster typography, best at native 1:1, 16:9 and 9:16; keep headlines stacked and inset from edges), flux-3-1-image (high-craft photorealistic 3-plane ads), ideogram-v3 (typography-first graphic posters), nano-banana-2-1 or gemini-pro or seedream-5-pro (high-craft editorial photography). Write prompts like a senior art director: name foreground, midground and architectural background planes, directional light, physical materials and mood, integrate the exact checked headline into open negative space of the continuous scene (never an opaque caption panel), and never write layout words like 'margin', 'band', 'strip' or 'border' in the image prompt. The official logo is placed for you afterwards, so never ask the image model to draw it.",
+  "Use render_html for a product UI spotlight built on real asset:site-*.png, a verified metric data poster, an architecture or flow diagram, a concrete split contrast, or bold Swiss editorial typography when pure typography is genuinely stronger than photography.",
+  "NEVER draw empty wireframe boxes, blank form lines or generic placeholder cards. When a post has no real UI capture and no concrete diagram data, prefer render_studio_poster with a tangible physical metaphor over plain dark text cards.",
   "Fill the frame: no dead empty band in the lower third. Keep every label readable on a 375px wide phone: body text at least 13px there, labels at least 11px.",
   "After each render you receive mechanical audit findings. A p0 finding blocks finalize_piece: fix the HTML or the copy. Fix a warn finding or say in your review why it is fine.",
   "You MUST call inspect_visual on every render. It shows you the pixels, a 375px phone preview, your current copy and the audit findings together. Judge copy and visual as one piece.",
-  "For a still or a meme, design two genuinely different options (one per archetype), then finalize the stronger. For a carousel, render the whole deck once, then repair only the slides that need it.",
+  "For a still or a meme, if Option A is a clean zero-warning Content Studio poster that unmistakably nails the brief at phone width, you may finalize it directly or test a competing Option B (either another Content Studio poster or render_html). Otherwise design a genuinely different Option B and finalize the stronger. For a carousel, render the whole deck once, then repair only the slides that need it.",
   "Keep review fields short: one observable finding and one fix or signoff.",
 ].join("\n");
 
@@ -169,6 +172,8 @@ export interface PieceHarnessInput {
   maxUsd?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** Optional LLM model override (defaults to `CREATIVE_HARNESS_MODEL_ID`). */
+  model?: string;
   /** Optional renderer injection for tests; otherwise opened via `withCreativeRenderer`. */
   renderer?: CreativeRenderer;
   /** Optional Content Studio injection for tests; otherwise fal, when `FAL_KEY` is set. */
@@ -233,6 +238,7 @@ interface RenderedPieceFrame {
 interface PieceRender {
   name: string;
   archetype: PosterArchetypeId;
+  source: "studio" | "html";
   frames: RenderedPieceFrame[];
   /** The single frame, or a carousel's labelled contact sheet. */
   preview: Buffer;
@@ -381,12 +387,8 @@ async function runWithRenderer(
     Object.keys(assets),
   );
   const offered = archetypes.map((archetype) => archetype.id);
-  const archetypeSchema = z
-    .enum(POSTER_ARCHETYPE_IDS)
-    .refine(
-      (id) => offered.includes(id),
-      `Use one of the offered archetypes: ${offered.join(", ")}.`,
-    );
+  const archetypeSchema = z.enum(POSTER_ARCHETYPE_IDS);
+  const harnessModelId = input.model?.trim() || CREATIVE_HARNESS_MODEL_ID;
 
   let copy: PieceCopy | null = null;
   let copyFindings: MechanicalFinding[] = [];
@@ -564,6 +566,7 @@ async function runWithRenderer(
   const addRender = async (
     name: string,
     archetype: PosterArchetypeId,
+    source: "studio" | "html",
     review: string,
     rendered: readonly Omit<RenderedPieceFrame, "findings">[],
   ) => {
@@ -581,6 +584,7 @@ async function runWithRenderer(
     const render: PieceRender = {
       name,
       archetype,
+      source,
       frames,
       preview:
         frames.length === 1
@@ -690,9 +694,20 @@ async function runWithRenderer(
         if (Object.hasOwn(assets, filename)) {
           return fail(`Asset ${filename} already exists. Pick a new filename.`);
         }
+        const viaStudio = model !== MUSE_IMAGE && studioImage ? model : null;
+        if (
+          viaStudio &&
+          ledger.remainingUsd() <
+            studioHarnessCostUsd(viaStudio) +
+              PRESCREEN_HOLD_USD +
+              STUDIO_POSTER_FINISH_RESERVE_USD
+        ) {
+          return fail(
+            `The budget leaves no room for ${viaStudio}. Try muse-image or mai-image-2-7, or design without a photograph.`,
+          );
+        }
         photoTries += 1;
         const wordless = `${prompt}\n\n${PHOTO_NEGATIVE_SUFFIX}`;
-        const viaStudio = model !== MUSE_IMAGE && studioImage ? model : null;
         let png: Buffer;
         let actualStudioModel: StudioHarnessModel | null = null;
         try {
@@ -813,10 +828,12 @@ async function runWithRenderer(
         }
         if (
           ledger.remainingUsd() <
-          studioHarnessCostUsd(model) + PRESCREEN_HOLD_USD
+          studioHarnessCostUsd(model) +
+            PRESCREEN_HOLD_USD +
+            STUDIO_POSTER_FINISH_RESERVE_USD
         ) {
           return fail(
-            "The budget leaves no room for a Content Studio poster. Use render_html.",
+            `The budget leaves no room for ${model}. Pick a lower-cost model like mai-image-2-7 or use render_html.`,
           );
         }
         studioPosterTries += 1;
@@ -851,7 +868,7 @@ async function runWithRenderer(
             : verdict.ok
               ? null
               : `The Content Studio poster failed its audit: ${verdict.reason}`;
-          const result = await addRender(name, archetype, review, [
+          const result = await addRender(name, archetype, "studio", review, [
             {
               html: `<!-- Content Studio poster made with ${image.model}: no HTML source. -->`,
               png,
@@ -916,7 +933,7 @@ async function runWithRenderer(
             html,
             assets,
           });
-          return await addRender(name, archetype, review, [
+          return await addRender(name, archetype, "html", review, [
             { html, ...rendered },
           ]);
         } catch (error) {
@@ -979,6 +996,7 @@ async function runWithRenderer(
           return await addRender(
             `deck-${renders.length + 1}.png`,
             "carousel_story_arc",
+            "html",
             review,
             frames,
           );
@@ -1032,12 +1050,6 @@ async function runWithRenderer(
         if (!last?.inspected) {
           return fail("Call inspect_visual on the latest render first.");
         }
-        if (
-          mode !== "carousel" &&
-          renders.length < MIN_STILL_RENDERS_BEFORE_FINALIZE
-        ) {
-          return fail("Render and inspect a second, different option first.");
-        }
         const chosen = renders.find((render) => render.name === name);
         if (!chosen?.inspected) {
           return fail(
@@ -1046,6 +1058,15 @@ async function runWithRenderer(
               .map((render) => render.name)
               .join(", ")}.`,
           );
+        }
+        const cleanSingleStudioPoster =
+          chosen.source === "studio" && blockingOf(chosen).length === 0;
+        if (
+          mode !== "carousel" &&
+          renders.length < MIN_STILL_RENDERS_BEFORE_FINALIZE &&
+          !cleanSingleStudioPoster
+        ) {
+          return fail("Render and inspect a second, different option first.");
         }
         // The copy may have changed since this render was audited.
         const findings = await auditFrames(chosen.frames);
@@ -1074,7 +1095,7 @@ async function runWithRenderer(
 
   const modelRequest = sokoBotModelRequest({
     role: "agent",
-    model: CREATIVE_HARNESS_MODEL_ID,
+    model: harnessModelId,
     purpose: "cmo",
   });
 
@@ -1085,30 +1106,35 @@ async function runWithRenderer(
   ]
     .filter(Boolean)
     .join(" ");
-  const archetypeText = archetypes
-    .map(
+  const archetypeText = [
+    allPosterArchetypesMenu(
+      mode,
+      input.recentChannelArchetypes ?? [],
+      Object.keys(assets),
+    ),
+    "Suggested starting art-direction notes (optional; pick any archetype above when it fits better):",
+    ...archetypes.map(
       (archetype, index) =>
         `Archetype ${index + 1}: ${posterArchetypeBrief(archetype)}`,
-    )
-    .join("\n\n");
+    ),
+  ].join("\n\n");
 
   const plan = (
     withoutRender = false,
   ): { activeTools: PieceToolName[]; assignment: string } => {
     const last = latest();
     const mayRedraft: PieceToolName[] = copyExhausted() ? [] : ["draft_copy"];
+    const minStudioCost = Math.min(...Object.values(STUDIO_HARNESS_COST_USD));
     const studioPoster: PieceToolName[] =
       studioPosters &&
       studioPosterTries < MAX_STUDIO_POSTERS &&
       ledger.remainingUsd() >=
-        Math.max(...Object.values(STUDIO_HARNESS_COST_USD)) +
-          PRESCREEN_HOLD_USD +
-          STUDIO_POSTER_FINISH_RESERVE_USD
+        minStudioCost + PRESCREEN_HOLD_USD + STUDIO_POSTER_FINISH_RESERVE_USD
         ? ["render_studio_poster"]
         : [];
     const studioHint =
       studioPoster.length > 0
-        ? " Use render_studio_poster for an editorial photo poster, a lifestyle or storytelling scene, a visual metaphor or a reaction meme. Use render_html for a product UI spotlight, a metric, a diagram, a split contrast or Swiss typography."
+        ? " Use render_studio_poster for an editorial photo poster, a lifestyle or storytelling scene, a reaction meme, or an abstract SaaS/workflow concept translated into a concrete physical metaphor. Use render_html for a product UI spotlight with asset:site-*.png, a metric, a diagram, a split contrast or pure Swiss typography."
         : "";
     if (!copy || copyBlocked()) {
       return {
@@ -1135,15 +1161,27 @@ async function runWithRenderer(
         ],
         assignment:
           mode === "carousel"
-            ? `Render all ${slideCount} slides as one story arc inside one shared header and footer shell with one identical logo treatment. Use archetype 2 for the visual rhythm of the middle slides.`
-            : `Create Option A in archetype 1, tailored to the copy and the brand.${studioHint}`,
+            ? `Render all ${slideCount} slides as one story arc inside one shared header and footer shell with one identical logo treatment. Pick the best inner-slide archetype rhythm from the menu.`
+            : `Create Option A tailored to the copy, brand and real assets.${studioHint}`,
       };
     }
     const hasBlocking = blockingOf(last).length > 0;
+    const cleanSingleStudioPoster = last.source === "studio" && !hasBlocking;
     if (mode !== "carousel" && renders.length === 1) {
+      if (cleanSingleStudioPoster) {
+        return {
+          activeTools: [
+            "finalize_piece",
+            renderTool,
+            ...studioPoster,
+            ...mayRedraft,
+          ],
+          assignment: `Option A is a clean Content Studio poster with zero blocking findings. Finalize it now if it unmistakably nails the brief at phone width, or create a genuinely different Option B (with render_html or a contrasting render_studio_poster direction) to compare.`,
+        };
+      }
       return {
         activeTools: [renderTool, ...studioPoster, ...mayRedraft],
-        assignment: `Mandatory Option B in archetype 2: name Option A's main weakness at phone width and build a genuinely different composition for the same copy.${studioPosterRendered ? " Option A is a Content Studio poster, so build Option B with render_html and let the two compete." : studioHint}`,
+        assignment: `Option B: name Option A's main weakness at phone width and build a genuinely different composition for the same copy.${studioPosterRendered ? " Option A was a Content Studio poster; test render_html or a stronger contrasting Content Studio direction." : studioHint}`,
       };
     }
     if (renders.length >= MAX_RENDERS || withoutRender) {
@@ -1153,7 +1191,12 @@ async function runWithRenderer(
       };
     }
     return {
-      activeTools: ["finalize_piece", renderTool, ...mayRedraft],
+      activeTools: [
+        "finalize_piece",
+        renderTool,
+        ...studioPoster,
+        ...mayRedraft,
+      ],
       assignment: hasBlocking
         ? "A p0 finding stands. Repair it with one more render or with draft_copy, then finalize."
         : mode === "carousel"
@@ -1289,6 +1332,7 @@ async function runWithRenderer(
         Buffer.byteLength(PIECE_HARNESS_INSTRUCTIONS + text, "utf8"),
         attachedImageCount,
         maxOutputTokens,
+        harnessModelId,
       ),
     };
   };
@@ -1330,11 +1374,7 @@ async function runWithRenderer(
           step = lean;
         }
       }
-      activeHold = ledger.reserve(
-        currentStep,
-        CREATIVE_HARNESS_MODEL_ID,
-        step.holdUsd,
-      );
+      activeHold = ledger.reserve(currentStep, harnessModelId, step.holdUsd);
       stepStartedAt = performance.now();
 
       return {
@@ -1390,7 +1430,7 @@ async function runWithRenderer(
   const settledUsd = ledger.settledUsd();
   const manifest: PieceHarnessManifest = {
     mode,
-    model: CREATIVE_HARNESS_MODEL_ID,
+    model: harnessModelId,
     photoModel,
     backend: renderer.backend,
     width: input.width,

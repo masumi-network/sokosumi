@@ -6,6 +6,7 @@ import {
   commercialShots,
   creditsPerCommercialVideo,
   type Film,
+  fallbackFailedShotToGateway,
   filmCredits,
   nextTake,
   retryFailedShot,
@@ -148,4 +149,28 @@ it("never sends again a shot that was stored, found faulty or is being worked on
   expect(retryFailedShot(film({ processing: true }))).toBeNull();
   expect(retryFailedShot(film({}, { path: "take.mp4" }))).toBeNull();
   expect(retryFailedShot(film({}, { defect: "blurred" }))).toBeNull();
+});
+
+it("allows one Vercel AI Gateway video fallback per film for a waiting take", () => {
+  const brief = briefSchema.parse({ prompt: "restore family recordings" });
+  const take = {
+    name: "hero" as const,
+    model: "model",
+    prompt: "she listens",
+    credits: 40,
+    seconds: 5 as const,
+  };
+  const waiting = {
+    brief,
+    preview: "board",
+    colors: [],
+    planningTokens: 100,
+    processing: false,
+    providerRetries: 1,
+    takes: [take],
+  } as unknown as Film;
+
+  expect(fallbackFailedShotToGateway(waiting)).toBe(waiting.takes[0]);
+  expect(waiting.gatewayFallbacks).toBe(1);
+  expect(fallbackFailedShotToGateway(waiting)).toBeNull();
 });

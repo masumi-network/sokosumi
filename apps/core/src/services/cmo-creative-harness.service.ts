@@ -404,16 +404,33 @@ export function composeSignal(
   return callerSignal ? AbortSignal.any([timeout, callerSignal]) : timeout;
 }
 
+const MODEL_HOLD_RATES: Readonly<
+  Record<string, { input: number; output: number }>
+> = {
+  [CREATIVE_HARNESS_MODEL_ID]: {
+    input: INPUT_HOLD_USD_PER_TOKEN,
+    output: OUTPUT_HOLD_USD_PER_TOKEN,
+  },
+  "openai/gpt-6.3-astra": {
+    input: 0.000_005,
+    output: 0.000_02,
+  },
+};
+
 export function estimateStepHoldUsd(
   promptBytes: number,
   attachedImageCount: number,
   maxOutputTokens: number,
+  modelId: string = CREATIVE_HARNESS_MODEL_ID,
 ): number {
+  const rates = MODEL_HOLD_RATES[modelId] ?? {
+    input: INPUT_HOLD_USD_PER_TOKEN,
+    output: OUTPUT_HOLD_USD_PER_TOKEN,
+  };
   const textTokens = Math.ceil(promptBytes / 2) + SCHEMA_OVERHEAD_TOKENS;
   const imageTokens = attachedImageCount * VISION_IMAGE_HOLD_TOKENS;
   return (
-    (textTokens + imageTokens) * INPUT_HOLD_USD_PER_TOKEN +
-    maxOutputTokens * OUTPUT_HOLD_USD_PER_TOKEN
+    (textTokens + imageTokens) * rates.input + maxOutputTokens * rates.output
   );
 }
 

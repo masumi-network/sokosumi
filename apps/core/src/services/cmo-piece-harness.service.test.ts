@@ -820,9 +820,16 @@ describe("cmo-piece-harness.service", () => {
         "Option A: a.png",
         "375px phone preview of a.png",
       ]);
-      // One Studio poster a piece: Option B competes in HTML.
-      expect(steps[4]?.toolNames).toEqual(["draft_copy", "render_html"]);
-      expect(steps[4]?.text).toContain("Option A is a Content Studio poster");
+      // Clean Studio poster: may finalize right away, or compare with HTML or another Studio direction.
+      expect(steps[4]?.toolNames).toEqual([
+        "draft_copy",
+        "render_studio_poster",
+        "render_html",
+        "finalize_piece",
+      ]);
+      expect(steps[4]?.text).toContain(
+        "Option A is a clean Content Studio poster",
+      );
 
       const frame = result.frames[0]!;
       const meta = await sharp(frame.png).metadata();
@@ -849,6 +856,44 @@ describe("cmo-piece-harness.service", () => {
       });
       // Six agent steps at 0.002, the audit at 0.0005 and the poster at 0.06.
       expect(result.settledUsd).toBeCloseTo(0.0725, 5);
+    });
+
+    it("lets a clean zero-warning Studio poster finalize in one shot and choose any archetype freely", async () => {
+      const generateStudioImage = await studioHook();
+      const steps = script([
+        toolCall("draft_copy", COPY),
+        toolCall("render_studio_poster", {
+          name: "a.png",
+          archetype: "editorial_photo_scrim",
+          model: "mai-image-2-7",
+          prompt:
+            "Sculptural brass key on matte black slate, warm studio light",
+          visibleText: COPY.headline,
+          review: "Single-shot sculptural editorial poster",
+        }),
+        textAnswer({
+          ok: true,
+          reason: "Clean integrated display text, no seams or unwanted faces.",
+        }),
+        toolCall("inspect_visual", { render: "a.png" }),
+        toolCall("finalize_piece", {
+          render: "a.png",
+          rationale: "Single shot nails the concept at phone width",
+          review: "Zero warnings, sharp typography and contrast",
+        }),
+      ]);
+
+      const result = await runPieceHarness({
+        ...base,
+        assets: { "logo-light.png": await lightLogo() },
+        renderer: renderer(),
+        generateStudioImage,
+      });
+
+      expect(result.renders).toBe(1);
+      expect(result.archetypeUsed).toBe("editorial_photo_scrim");
+      expect(steps[1]?.text).toContain("Available visual archetypes");
+      expect(generateStudioImage).toHaveBeenCalledTimes(1);
     });
 
     it("blocks a Studio poster that fails its audit and finalizes the HTML option", async () => {
@@ -928,7 +973,11 @@ describe("cmo-piece-harness.service", () => {
       });
 
       expect(steps[2]?.text).toContain("Design this option with render_html.");
-      expect(steps[2]?.toolNames).toEqual(["generate_image", "render_html"]);
+      expect(steps[2]?.toolNames).toEqual([
+        "generate_image",
+        "render_studio_poster",
+        "render_html",
+      ]);
       expect(
         result.manifest.charges.find(
           (charge) => charge.kind === "studio/ideogram-v3",
@@ -941,7 +990,7 @@ describe("cmo-piece-harness.service", () => {
       const cases = [
         { ...base },
         { ...base, allowPhoto: false, generateStudioImage: await studioHook() },
-        { ...base, maxUsd: 0.12, generateStudioImage: await studioHook() },
+        { ...base, maxUsd: 0.09, generateStudioImage: await studioHook() },
         {
           ...base,
           mode: "carousel" as const,

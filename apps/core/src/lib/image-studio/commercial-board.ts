@@ -142,6 +142,8 @@ export const filmSchema = z.object({
   processing: z.boolean(),
   /** Shots sent again after the provider failed them; one per film. */
   providerRetries: z.number().int().optional(),
+  /** Shots rescued via Vercel AI Gateway video fallback; one per film. */
+  gatewayFallbacks: z.number().int().optional(),
   takes: z.array(takeSchema).min(1).max(5),
 });
 export type Film = z.infer<typeof filmSchema>;
@@ -195,6 +197,18 @@ export function retryFailedShot(film: Film) {
   if (film.providerRetries || film.processing || take.path || take.defect)
     return null;
   film.providerRetries = 1;
+  return take;
+}
+
+/**
+ * The waiting shot to rescue via Vercel AI Gateway when fal fails or refuses
+ * it (at most once per film, keeping total shots within the original quote).
+ */
+export function fallbackFailedShotToGateway(film: Film) {
+  const take = film.takes.at(-1)!;
+  if (film.gatewayFallbacks || film.processing || take.path || take.defect)
+    return null;
+  film.gatewayFallbacks = 1;
   return take;
 }
 

@@ -23,6 +23,8 @@ import { readGatewayCostUsd } from "@/services/cmo-creative-harness.service";
 /** The Content Studio models the piece harness may ask for a poster or a scene. */
 export const STUDIO_HARNESS_MODELS = [
   "mai-image-2-7",
+  "gpt-image-2-6-flare",
+  "recraft-v4-1-pro",
   "ideogram-v3",
   "nano-banana-2-1",
   "seedream-5-pro",
@@ -36,8 +38,38 @@ const GATEWAY_STUDIO_MODELS: Readonly<
   Partial<Record<StudioHarnessModel, string>>
 > = {
   "mai-image-2-7": "microsoft/mai-image-2.7",
+  "gpt-image-2-6-flare": "openai/gpt-image-2.6-flare",
+  "recraft-v4-1-pro": "recraft/recraft-v4.1-pro",
   "flux-3-1-image": "bfl/flux-3.1-image",
 };
+
+type GatewaySizeSpec = `${number}x${number}`;
+
+/**
+ * Gateway models that require an explicit pixel `size` instead of `aspectRatio`.
+ * Sizes are probed against the live Vercel AI Gateway.
+ */
+function gatewayImageSizeFor(
+  model: StudioHarnessModel,
+  aspectRatio: string,
+): GatewaySizeSpec | null {
+  const [wStr, hStr] = aspectRatio.split(":");
+  const w = Number(wStr);
+  const h = Number(hStr);
+  const ratio = Number.isFinite(w) && Number.isFinite(h) && h > 0 ? w / h : 1;
+  if (model === "gpt-image-2-6-flare") {
+    if (ratio > 1.15) return "1536x1024";
+    if (ratio < 0.87) return "1024x1536";
+    return "1024x1024";
+  }
+  if (model === "recraft-v4-1-pro") {
+    if (ratio >= 1.45) return "2688x1536";
+    if (ratio <= 0.72) return "1536x2688";
+    // 1:1, 4:5, 3:4, 4:3, 5:4: 2048x2048 gives crisp 2K with minimal cover trim.
+    return "2048x2048";
+  }
+  return null;
+}
 
 const GATEWAY_FALLBACK_MODEL: StudioHarnessModel = "mai-image-2-7";
 
@@ -49,6 +81,8 @@ export const STUDIO_HARNESS_COST_USD: Readonly<
   Record<StudioHarnessModel, number>
 > = {
   "mai-image-2-7": 0.05,
+  "gpt-image-2-6-flare": 0.1,
+  "recraft-v4-1-pro": 0.21,
   "ideogram-v3": 0.06,
   "nano-banana-2-1": 0.08,
   "seedream-5-pro": 0.0675,
@@ -114,11 +148,14 @@ async function generateViaGateway(
     ? AbortSignal.any([request.abortSignal, timeoutSignal])
     : timeoutSignal;
   let response: Awaited<ReturnType<typeof generateImage>>;
+  const explicitSize = gatewayImageSizeFor(model, request.aspectRatio);
   try {
     response = await generateImage({
       model: aiGateway("cmo").image(gatewayModelId),
       prompt: request.prompt,
-      aspectRatio: request.aspectRatio as `${number}:${number}`,
+      ...(explicitSize
+        ? { size: explicitSize }
+        : { aspectRatio: request.aspectRatio as `${number}:${number}` }),
       n: 1,
       maxRetries: 0,
       abortSignal: signal,
@@ -128,7 +165,9 @@ async function generateViaGateway(
       APICallError.isInstance(error) &&
       error.statusCode !== undefined &&
       error.statusCode >= 400 &&
-      error.statusCode < 500;
+      error.statusCode < 500 &&
+      error.statusCode !== 408 &&
+      error.statusCode !== 499;
     throw new StudioHarnessImageError(
       error instanceof Error
         ? `Content Studio gateway image failed: ${error.message}`
@@ -172,8 +211,14 @@ export async function generateStudioHarnessImage(
   const { model, abortSignal } = request;
   const hasGatewayKey = Boolean(getEnv().AI_GATEWAY_API_KEY);
   const hasFalKey = Boolean(getEnv().FAL_KEY);
+  if (!hasGatewayKey && !hasFalKey) {
+    throw new StudioHarnessImageError(
+      "No image provider API key is configured.",
+      false,
+    );
+  }
   const gatewayModelId = GATEWAY_STUDIO_MODELS[model];
-  if (gatewayModelId && (hasGatewayKey || !hasFalKey)) {
+  if (gatewayModelId && hasGatewayKey) {
     return await generateViaGateway(model, gatewayModelId, request);
   }
 
@@ -185,10 +230,11 @@ export async function generateStudioHarnessImage(
     );
   }
 
-  const endpoint = falModelForKind("GENERATE", model);
-  const submitted = await submitToQueue({
-    model: endpoint,
-    input: buildFalInput(
+  let endpoint: string;
+  let falInput: Record<string, unknown>;
+  try {
+    endpoint = falModelForKind("GENERATE", model);
+    falInput = buildFalInput(
       {
         prompt: request.prompt,
         aspectRatio: request.aspectRatio,
@@ -198,7 +244,18 @@ export async function generateStudioHarnessImage(
         imageUrls: [],
       },
       endpoint,
-    ),
+    );
+  } catch (error) {
+    throw new StudioHarnessImageError(
+      error instanceof Error
+        ? `Content Studio model ${model} is unavailable on fal without AI_GATEWAY_API_KEY: ${error.message}`
+        : `Content Studio model ${model} is unavailable on fal.`,
+      false,
+    );
+  }
+  const submitted = await submitToQueue({
+    model: endpoint,
+    input: falInput,
     webhookUrl: null,
   });
   if (submitted.kind !== "queued") {

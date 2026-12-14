@@ -80,6 +80,8 @@ export interface CreativeRenderInput {
   height: number;
   html: string;
   assets?: Readonly<Record<string, Buffer>>;
+  /** Omit Chromium's default white canvas so CSS transparency is preserved in the PNG. */
+  transparent?: boolean;
 }
 
 export interface CreativeRenderOutput {
@@ -413,6 +415,7 @@ async function renderInBrowser(
     }
     const rawPng = await page.screenshot({
       type: "png",
+      omitBackground: Boolean(input.transparent),
       clip: { x: 0, y: 0, width: input.width, height: input.height },
     });
     const png = Buffer.from(rawPng);
@@ -522,7 +525,7 @@ if (mode === "playwright") {
         await page.setContent(documentFor(frame), { waitUntil: "load" });
         const metrics = await collectMetrics(page);
         if (metrics.missing > 0) throw missingError(frame, metrics);
-        await page.screenshot({ path: frame.outputPath, type: "png", animations: "disabled" });
+        await page.screenshot({ path: frame.outputPath, type: "png", omitBackground: Boolean(frame.transparent), animations: "disabled" });
         results.push(metrics);
       } finally {
         await context.close();
@@ -553,7 +556,7 @@ if (mode === "playwright") {
         await page.setContent(documentFor(frame), { waitUntil: "load", timeout: ${PAGE_LOAD_TIMEOUT_MS} });
         const metrics = await collectMetrics(page);
         if (metrics.missing > 0) throw missingError(frame, metrics);
-        const png = await page.screenshot({ type: "png", clip: { x: 0, y: 0, width: frame.width, height: frame.height } });
+        const png = await page.screenshot({ type: "png", omitBackground: Boolean(frame.transparent), clip: { x: 0, y: 0, width: frame.width, height: frame.height } });
         writeFileSync(frame.outputPath, Buffer.from(png));
         results.push(metrics);
       } finally {
@@ -586,6 +589,7 @@ async function renderInSandbox(
     htmlPath: `/tmp/input-${index}.html`,
     outputPath: `/tmp/output-${index}.png`,
     label: inputs.length > 1 ? `Slide ${index + 1}: ` : "",
+    transparent: Boolean(input.transparent),
   }));
   const spec = {
     prefix: creativeDocumentPrefix(fallbackFontRule),

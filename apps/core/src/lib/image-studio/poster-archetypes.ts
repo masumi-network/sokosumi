@@ -296,3 +296,41 @@ export function posterArchetypeBrief(archetype: PosterArchetype): string {
     `Avoid: ${archetype.avoid}`,
   ].join("\n");
 }
+
+/**
+ * Compact menu of all poster archetypes so the harness chooses freely instead
+ * of being locked into two regex-matched choices. Flags recent channel
+ * archetypes to keep the feed varied and notes when a real site capture is
+ * required.
+ */
+export function allPosterArchetypesMenu(
+  mode: PieceHarnessMode,
+  recentChannelArchetypes: readonly string[],
+  availableAssets: readonly string[],
+): string {
+  const hasSite = availableAssets.some((name) => /^site-\d+\.png$/.test(name));
+  const recent = new Set(
+    recentChannelArchetypes.slice(0, RECENT_PENALTIES.length),
+  );
+  const candidates: PosterArchetypeId[] =
+    mode === "carousel"
+      ? ["carousel_story_arc", ...STILL_ORDER]
+      : mode === "meme"
+        ? ["meme_framing", ...STILL_ORDER]
+        : [...STILL_ORDER];
+  const lines = [
+    "Available visual archetypes (pick whichever best serves the idea; avoid repeating recent channel looks):",
+    ...candidates.map((id) => {
+      const archetype = POSTER_ARCHETYPES[id];
+      const tags: string[] = [];
+      if (recent.has(id))
+        tags.push("used recently on this channel, avoid repeating");
+      if (id === "product_ui_spotlight" && !hasSite) {
+        tags.push("requires real asset:site-*.png, none attached");
+      }
+      const suffix = tags.length > 0 ? ` [${tags.join("; ")}]` : "";
+      return `- ${id} (${archetype.name}): ${archetype.bestFor}${suffix}`;
+    }),
+  ];
+  return lines.join("\n");
+}
