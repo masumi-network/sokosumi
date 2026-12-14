@@ -48,6 +48,7 @@ import {
   type Role,
   roles,
 } from "./artifact.js";
+import { copyBaselines } from "./baseline-fixture.js";
 import { runBootstrapDeploy } from "./bootstrap.js";
 import { repositoryRoot } from "./check-baseline-source.js";
 import { runResolveChild } from "./child.js";
@@ -1556,10 +1557,16 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         await dropDb(legacy);
 
         // The reference is what the window builds: a bootstrap deploy of the committed baselines.
+        const cutover = copyBaselines(tempDir);
+        const original = buildArtifact(
+          join(cutover, "shared"),
+          join(cutover, "network"),
+        );
         const realRef = await createDb("register_real_ref_");
         const realTpl = await createDb("register_real_tpl_");
         expect(
           await runBootstrapDeploy({
+            artifact: original,
             env: {
               ...environment(realRef),
               NETWORK_BOOTSTRAP_TEMPLATE_URL: url(realTpl),
@@ -1570,6 +1577,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
 
         expect(
           await registerMoveBaselines({
+            artifact: original,
             env: {
               ...environment(moved),
               NETWORK_MOVE_REFERENCE_URL: url(realRef),

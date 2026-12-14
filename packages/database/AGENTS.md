@@ -28,6 +28,12 @@ Use the [entry points](database-reference.md#entry-points) for imports and [conv
 - Use default exports in repositories
 - Re-export `@sokosumi/utils` symbols from database helpers
 
+## Migrations
+
+For schema, trigger or migration changes follow [the per-set workflow](../../docs/agents/migrations.md#add-a-migration) and [release rules](database-reference.md#migrations). Choose `shared` or `network` from `prisma/network-tables.json`. Append a folder beside the selected baseline. Keep applied SQL and `source.json` unchanged.
+
+For [a local database without Neon](database-reference.md#migrations), `prisma:apply-baselines` builds an empty database from both complete histories. Only the Core build uses the guarded production deploy.
+
 ## Prisma skills
 
 This package is Prisma 7 (`package.json`). CLI reference: [`.agents/skills/prisma-cli/`](.agents/skills/prisma-cli/). Connection setup and repair for the installed version: [`.agents/skills/prisma-orm-setup/`](.agents/skills/prisma-orm-setup/). Driver-adapter work: [`.agents/skills/prisma-driver-adapter-implementation/`](.agents/skills/prisma-driver-adapter-implementation/).

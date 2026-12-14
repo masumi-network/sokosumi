@@ -213,7 +213,7 @@ describe("prisma.config.ts", () => {
       );
       expect(child.status).not.toBe(0);
       expect(child.stderr).toContain(
-        `prisma migrate ${command} is closed after the Network switch until the new migration workflow lands; see packages/database/AGENTS.md.`,
+        `prisma migrate ${command} is closed for the legacy history; see packages/database/AGENTS.md.`,
       );
     },
   );

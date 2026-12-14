@@ -1,11 +1,12 @@
 import { expect, it } from "vitest";
 import { releaseArtifact, roles, verifyArtifact } from "./artifact.js";
+import { baselineName } from "./check-baseline-source.js";
 import { childEnvironment } from "./child.js";
 
-it("admits the committed release artifact with one baseline per role", async () => {
+it("admits the committed release artifact starting with each role’s baseline", async () => {
   if (!releaseArtifact) throw Error("no release artifact");
   for (const role of roles)
-    expect(releaseArtifact.roles[role].migrations).toHaveLength(1);
+    expect(releaseArtifact.roles[role].migrations[0]?.name).toBe(baselineName);
   const environment = (role: (typeof roles)[number]) =>
     childEnvironment(
       {
