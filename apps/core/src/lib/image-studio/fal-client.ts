@@ -655,6 +655,21 @@ export function isAllowedMediaUrl(candidate: string): boolean {
 }
 
 /**
+ * The host answered and Core refused what it sent: a file over the limit, no
+ * body, or an address the allow-list forbids. Asking again returns the same
+ * answer, so a settler treats this as a verdict, not an outage.
+ */
+export class MediaRefusedError extends Error {
+  constructor(
+    message: string,
+    /** The size the host declared, when that was the refusal. */
+    readonly declaredBytes?: number,
+  ) {
+    super(message);
+  }
+}
+
+/**
  * Download a generated image or video.
  *
  * Redirects are followed by hand so every hop is re-checked against the
@@ -676,7 +691,7 @@ export async function downloadMedia<T = never>(
   let current = url;
   for (let hop = 0; ; hop += 1) {
     if (!isAllowedMediaUrl(current)) {
-      throw new Error("image URL is not an allowed provider host");
+      throw new MediaRefusedError("image URL is not an allowed provider host");
     }
     const response = await fetch(current, {
       redirect: "manual",
@@ -685,9 +700,10 @@ export async function downloadMedia<T = never>(
 
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel().catch(() => {});
-      if (hop >= MAX_REDIRECTS) throw new Error("too many redirects");
+      if (hop >= MAX_REDIRECTS)
+        throw new MediaRefusedError("too many redirects");
       const location = response.headers.get("location");
-      if (!location) throw new Error("redirect without a location");
+      if (!location) throw new MediaRefusedError("redirect without a location");
       // Resolve relative redirects against the hop we are on, then re-check.
       current = new URL(location, current).toString();
       continue;
@@ -701,9 +717,13 @@ export async function downloadMedia<T = never>(
     const declared = Number(response.headers.get("content-length") ?? "0");
     if (Number.isFinite(declared) && declared > maxBytes) {
       await response.body?.cancel().catch(() => {});
-      throw new Error(`image is larger than ${maxBytes} bytes`);
+      throw new MediaRefusedError(
+        `image is larger than ${maxBytes} bytes`,
+        declared,
+      );
     }
-    if (!response.body) throw new Error("image response had no body");
+    if (!response.body)
+      throw new MediaRefusedError("image response had no body");
 
     const contentType =
       response.headers.get("content-type") ?? fallbackContentType;
@@ -716,7 +736,7 @@ export async function downloadMedia<T = never>(
       // Enforced per chunk: `content-length` is a claim, the body is the
       // fact, and waiting for the end to find out is the whole problem.
       if (total > maxBytes) {
-        throw new Error(`image is larger than ${maxBytes} bytes`);
+        throw new MediaRefusedError(`image is larger than ${maxBytes} bytes`);
       }
       return value;
     }
