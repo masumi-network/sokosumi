@@ -38,6 +38,32 @@ it("plans from the available product media and the actual carousel format", () =
     feedImageDirection("photo", { ...entry, format: "carousel" }, true),
   ).toContain("outline each slide");
   expect(feedImageDirection("card", entry, false)).not.toContain("photo ID");
+  const multiImage = feedImageDirection(
+    "photo",
+    { ...entry, format: "images" },
+    true,
+    { carousel: true },
+  );
+  expect(multiImage).toContain("slideHeadlines");
+  expect(multiImage).toContain("slides");
+});
+it("rotates photographic viewpoints even across single-post writer calls", () => {
+  const directions = [0, 1, 2].map((photoIndex) =>
+    feedImageDirection("photo", entry, false, { photoIndex }),
+  );
+  expect(new Set(directions).size).toBe(3);
+  expect(feedImageDirection("photo", entry, false, { photoIndex: 3 })).toBe(
+    directions[0],
+  );
+});
+it("keeps panel structure out of the conversational caption", () => {
+  const direction = feedImageDirection("card", entry, false);
+  expect(direction).toContain("feedCopy");
+  expect(direction).not.toContain("separate lines of the draft");
+  const photo = feedImageDirection("photo", entry, false);
+  expect(photo).toContain("headline");
+  expect(photo).toContain("working environment");
+  expect(photo).toContain("feedCopy");
 });
 it("keeps a balanced schedule per feed across out-of-order chunks and skips humor", () => {
   const pictures = ["x", "linkedin", "instagram", "facebook"].flatMap(
@@ -139,6 +165,8 @@ it("matches purpose and keeps copy out of the documentary brief", () => {
   const prompt = editorialScene("A baker weighs flour.");
   expect(prompt).toContain("A baker weighs flour.");
   expect(prompt).toContain("Turn screens away");
+  expect(prompt).toContain("lower third");
+  expect(prompt).toContain("anatomically");
   expect(prompt).toContain("No text");
   expect(prompt).not.toContain(input.headline);
 });

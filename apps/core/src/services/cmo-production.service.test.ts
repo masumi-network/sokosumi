@@ -842,7 +842,7 @@ describe("cmoProductionMessage", () => {
       failedMedia: new Set(["x"]),
     });
     expect(message).toContain(
-      "carousel of 3 slides: one visual and a line per slide in slides, Core makes each slide · (write its visual)",
+      "carousel of 3 slides: give each slide its own supporting sentence in slides and a short title in slideHeadlines · (write its visual)",
     );
     expect(message).toContain(
       "(its picture failed twice: write a different visual)",

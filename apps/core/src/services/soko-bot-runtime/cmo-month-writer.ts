@@ -8,6 +8,7 @@ import {
   CMO_SHORTS_WRITING_GUIDE,
   CMO_VARIED_PIECE_WRITING_GUIDE,
   type CmoCalendarEntry,
+  cmoCalendarEntrySchema,
   cmoGtmChannelTierGuidance,
   cmoGtmChannelTiers,
   cmoRevisedWritingSkills,
@@ -89,6 +90,7 @@ import {
   startCmoProduction,
 } from "@/services/cmo-cuso.service";
 import { readRecentCmoDailyNewsLines } from "@/services/cmo-daily-news.service";
+import { groundedFeedCopy } from "@/services/cmo-feed-copy";
 import {
   cmoIndustryLine,
   cmoReadsIndustry,
@@ -332,6 +334,15 @@ const writtenPieceSchema = z.object({
   purpose: z.enum(REFERENCE_PURPOSES).nullable(),
   headline: z.string().nullable(),
   slideHeadlines: z.array(z.string()).nullable(),
+  // Bound the lettering when saving so one long line cannot reject a full chunk.
+  feedCopy: z
+    .object({
+      kind: cmoCalendarEntrySchema.shape.feedCopy.unwrap().shape.kind,
+      kicker: z.string(),
+      takeaway: z.string(),
+      items: z.array(z.object({ label: z.string(), text: z.string() })),
+    })
+    .nullable(),
   draft: z.string().nullable(),
   firstComment: z.string().nullable(),
   script: z.string().nullable(),
@@ -635,6 +646,7 @@ export function cmoWriterSystem(input: {
     `Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching Brand Brain and contentLanguage). Never write in third-person brand self-citation. Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:"). Avoid em dashes, calendar boilerplate and narrating homepage button clicks. Name only the steps and results a customer's source actually documents.`,
     EDITORIAL_GROUNDING,
     CMO_VISUAL_GROUNDING,
+    input.picked ? FEED_LETTERING : "Leave feedCopy null.",
     input.editorial
       ? JSON.stringify({
           ...input.editorial,
@@ -664,7 +676,7 @@ export function cmoWriterSystem(input: {
             ? CMO_VARIED_PIECE_WRITING_GUIDE
             : CMO_PIECE_WRITING_GUIDE,
     input.styles && input.picked
-      ? "Pictures here borrow an old print's layout and are drawn in the brand's own look: give every piece with a picture a styleLook (the composition), a pictureKind, and a headline or slideHeadlines. Leave pictureKind null for any other piece."
+      ? "Templates borrow an old print's layout and use the brand's own look. Give every picture a styleLook (the composition), a pictureKind, and a headline or slideHeadlines. Keep photographic scenes natural. Vary the setting, subject and camera distance across the month, even when several posts share a topic. Leave pictureKind null for any other piece."
       : input.styles
         ? "Pictures here take an old print's style: give every piece with a picture a styleLook, and a headline or slideHeadlines."
         : input.picked
@@ -1039,6 +1051,12 @@ export function cmoCompactChannelSkill(
     })
     .join("\n\n");
 }
+
+const FEED_LETTERING = [
+  "Write all lettering in sentence case in the post's language. Keep proper names and acronyms intact. For each feed image, including a photograph, supply feedCopy alongside the headline. Use a specific topic as kicker (up to 32 characters) and one practical consequence as takeaway (up to 104 characters). Each should add something to the headline. Leave feedCopy null for video, text-only posts and memes.",
+  "Choose the strongest shape supported by the actual caption. For stat, copy the exact value from the draft into the first item label and explain its scope in text. Add up to two breakdown items when given. For comparison, give two named choices and their respective outcomes. For steps, give two or three actions, each with a short verb label and a concrete instruction. Otherwise use insight with items []. Keep labels within 24 characters and text within 76. Never invent figures, quotes or claims.",
+  "For a carousel, pair each slideHeadlines title with a different supporting sentence in slides at the same index. Give one reason, action or example in at most 90 characters. These words print on the slide, so omit artwork instructions.",
+].join("\n");
 
 /**
  * Compact schema & media-field instructions for `cmo-v32+` (replaces the 5k
@@ -1840,13 +1858,26 @@ export async function writeCmoMonthPieces(
       hookOpenerByEntryId.get(
         readResult.pieceEntryIds?.get(piece.id) ?? piece.id,
       ) ?? hookOpenerByEntryId.get(piece.id);
-    const feedImages = planFeedImages(
-      picksPictures ? strategy.calendar.filter(cmoPieceTakesStyle) : [],
-    );
+    const feedEntries = picksPictures
+      ? strategy.calendar.filter(cmoPieceTakesStyle)
+      : [];
+    const feedImages = planFeedImages(feedEntries);
+    const entryById = new Map(feedEntries.map((entry) => [entry.id, entry]));
+    const photoCounts = new Map<string, number>();
+    const photoIndices = new Map<string, number>();
+    for (const [id, treatment] of feedImages) {
+      const entry = entryById.get(id)!;
+      if ((entry.imageTreatment ?? treatment) !== "photo") continue;
+      const index = photoCounts.get(entry.channel) ?? 0;
+      photoIndices.set(id, index);
+      photoCounts.set(entry.channel, index + 1);
+    }
+    const feedEntryId = (piece: CmoPiece) =>
+      feedImages.has(piece.id)
+        ? piece.id
+        : (readResult.pieceEntryIds?.get(piece.id) ?? piece.id);
     const imageFor = (piece: CmoPiece) =>
-      piece.imageTreatment ??
-      feedImages.get(piece.id) ??
-      feedImages.get(readResult.pieceEntryIds?.get(piece.id) ?? piece.id);
+      piece.imageTreatment ?? feedImages.get(feedEntryId(piece));
     const visualPlan = (piece: CmoPiece, written: WrittenPiece) => {
       const preferred = imageFor(piece);
       const slideCount = cmoPieceSlides({
@@ -1879,7 +1910,15 @@ export async function writeCmoMonthPieces(
         const image = imageFor(piece);
         const direction = image
           ? [
-              `- ${piece.id}: ${feedImageDirection(image, piece, hasProductPhoto)}`,
+              `- ${piece.id}: ${feedImageDirection(
+                image,
+                piece,
+                hasProductPhoto,
+                {
+                  carousel: cmoPieceSlides(piece) > 0,
+                  photoIndex: photoIndices.get(feedEntryId(piece)),
+                },
+              )}`,
             ]
           : [];
         if (
@@ -2271,7 +2310,11 @@ export async function writeCmoMonthPieces(
         !cmoPieceIsTalking(piece);
       const rawWrittenVisual = written.visual?.trim() || null;
       const writtenVisual =
-        rawWrittenVisual && styles && sceneVisuals && cmoPieceTakesStyle(piece)
+        rawWrittenVisual &&
+        styles &&
+        sceneVisuals &&
+        cmoPieceTakesStyle(piece) &&
+        visualPlan(piece, written).imageTreatment !== "photo"
           ? sanitizeCmoSceneVisual(rawWrittenVisual)
           : rawWrittenVisual;
       if (
@@ -2474,6 +2517,10 @@ export async function writeCmoMonthPieces(
           }
         }
         const { imageTreatment, slideCount } = visualPlan(piece, written);
+        const feedCopy =
+          imageTreatment === "card" || imageTreatment === "photo"
+            ? groundedFeedCopy(written.feedCopy, piece.draft || written.draft)
+            : undefined;
         const lettered =
           styleReferenceId ||
           imageTreatment === "photo" ||
@@ -2501,6 +2548,7 @@ export async function writeCmoMonthPieces(
             : { visualFileIds: (written.visualFileIds ?? []).slice(0, 3) }),
           ...(plan.short ?? {}),
           ...(imageTreatment ? { imageTreatment } : {}),
+          ...(feedCopy ? { feedCopy } : {}),
           ...(pictureKind ? { pictureKind } : {}),
           ...(slideCount && written.slides?.length
             ? { slides: written.slides.slice(0, slideCount) }

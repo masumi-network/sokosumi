@@ -125,6 +125,7 @@ vi.mock("@/services/social-posts.service", () => ({
 }));
 
 import { X_SINGLE_POST_GUIDE } from "@/services/cmo-post-formats";
+import { feedImageDirection } from "@/services/cmo-visual-mix";
 import {
   cmoChunkPrompt,
   cmoChunkProof,
@@ -185,6 +186,7 @@ function written(id: string, extra: Record<string, unknown> = {}) {
     purpose: null,
     headline: null,
     slideHeadlines: null,
+    feedCopy: null,
     script: null,
     presenter: null,
     voice: null,
@@ -1014,6 +1016,70 @@ describe("writeCmoMonthPieces", () => {
     expect(cmoWriterModelTimeoutMs(100_000, 50_000)).toBe(35_000);
     expect(cmoWriterModelTimeoutMs(100_000, 90_000)).toBe(0);
     expect(cmoMonthWriterBudgetMs()).toBe(100_000);
+  });
+
+  it("rotates photo viewpoints in chronological order independently on three channels", async () => {
+    m.styles.on = false;
+    const channels = ["x", "linkedin", "instagram"];
+    const photoDays = [20, 21, 26];
+    const saved: Record<number, CmoPiece["imageTreatment"]> = {
+      21: "photo",
+      24: "card",
+    };
+    const calendar = [26, 25, 24, 23, 22, 21, 20].flatMap((day) =>
+      channels.map((channel) =>
+        piece(`${channel}-${day}`, {
+          channel,
+          date: `2026-11-${day}`,
+          format: "image",
+          claim: "Check the release date before publishing.",
+          imageTreatment: saved[day],
+        }),
+      ),
+    );
+    const pending = calendar.filter((post) =>
+      photoDays.some((day) => post.date === `2026-11-${day}`),
+    );
+    const snapshot = {
+      strategy: { ...strategy, calendar },
+      failedMedia: new Set(),
+    };
+    m.readCmoProduction
+      .mockResolvedValueOnce({ ...snapshot, pending })
+      .mockResolvedValue({ ...snapshot, pending: [] });
+    m.generateText.mockImplementation(async ({ prompt, telemetry }) => {
+      if (telemetry?.functionId === "cmo-post-humanizer")
+        return { output: { posts: [] } };
+      const pieces = pending
+        .filter((post) => prompt.includes(`- ${post.id} `))
+        .map((post) =>
+          written(post.id, {
+            headline: "Check the date",
+            visual: "A publisher reviews a proof.",
+          }),
+        );
+      return { output: { pieces } };
+    });
+
+    await writeCmoMonthPieces(writerRuntime(runtime()), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v37" },
+    } as never);
+
+    const lines: string[] = m.generateText.mock.calls.flatMap(([call]) =>
+      call.prompt.split("\n"),
+    );
+    for (const channel of channels) {
+      for (const [photoIndex, day] of photoDays.entries()) {
+        const id = `${channel}-${day}`;
+        const post = pending.find((entry) => entry.id === id)!;
+        const direction = feedImageDirection("photo", post, false, {
+          photoIndex,
+        });
+        expect(lines.find((line) => line.startsWith(`- ${id}: `))).toBe(
+          `- ${id}: ${direction}`,
+        );
+      }
+    }
   });
 
   it("assigns a treatment when the hydrated calendar uses the Social post id", async () => {
@@ -3686,6 +3752,70 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
 });
 
 describe("single-pass social copy", () => {
+  it.each([
+    ["photo", "14 days", true],
+    ["card", "14 days", true],
+    ["card", "4 days", false],
+    ["card", "14%", false],
+  ] as const)(
+    "saves grounded lettering for a %s with a proposed stat of %s",
+    async (imageTreatment, label, grounded) => {
+      m.styles.on = imageTreatment === "photo";
+      const visual =
+        "An illustrator checks a calendar with no screens visible.";
+      const post = piece("trial", {
+        format: "image",
+        imageTreatment,
+        claim: "The trial lasts 14 days.",
+      });
+      const draft =
+        "Your trial ends in 14 days. Set a reminder before renewal.";
+      const feedCopy = {
+        kind: "stat",
+        kicker: "Trial terms",
+        takeaway: "Set a reminder before renewal.",
+        items: [{ label, text: "until the trial ends" }],
+      };
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          strategy: { ...strategy, calendar: [post] },
+          pending: [post],
+          failedMedia: new Set(),
+        })
+        .mockResolvedValue({
+          strategy: { ...strategy, calendar: [{ ...post, draft }] },
+          pending: [],
+          failedMedia: new Set(),
+        });
+      m.generateText.mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written(post.id, {
+              draft,
+              visual,
+              styleLook: "Studio portrait",
+              headline: "When does your trial end?",
+              feedCopy,
+            }),
+          ],
+        },
+      });
+      const tools = runtime();
+      await writeCmoMonthPieces(writerRuntime(tools), input, {
+        turn: { ...authorizedTurn, versionId: "cmo-v37" },
+      } as never);
+      expect(m.generateText).toHaveBeenCalledTimes(1);
+      const saved = tools.executeTool.mock.calls
+        .map(([call]) => call)
+        .find((call) => call.capability === "save_strategy")?.input.strategy
+        .calendar[0];
+      expect(saved).toMatchObject({ imageTreatment });
+      if (imageTreatment === "photo") expect(saved?.visual).toBe(visual);
+      expect(saved?.feedCopy).toEqual(grounded ? feedCopy : undefined);
+      expect(m.generateText.mock.calls[0]?.[0].system).toContain("feedCopy");
+    },
+  );
+
   it("writes and grounds an original v37 Reel in one low-effort strong model call", async () => {
     const reel = piece("reel", {
       channel: "instagram",
@@ -3958,6 +4088,7 @@ describe("single-pass social copy", () => {
     const call = m.generateText.mock.calls[0]![0];
     expect(call.providerOptions.openai.reasoningEffort).toBe("low");
     expect(call.system).toContain("Each slide must advance the argument");
+    expect(call.system).toContain("sentence case");
     expect(call.system).toContain("a practical test that adds to the image");
     expect(call.prompt).toContain("carousel of 3 slides");
     expect(call.prompt).not.toContain("one sentence per selected picture");
@@ -4474,6 +4605,15 @@ describe("cmoWrittenChunkSchema", () => {
     expect([...(piece.required ?? [])].sort()).toEqual(
       Object.keys(piece.properties).sort(),
     );
+    expect(piece.properties.feedCopy).toMatchObject({
+      anyOf: [
+        {
+          required: ["kind", "kicker", "takeaway", "items"],
+          properties: { items: { items: { required: ["label", "text"] } } },
+        },
+        { type: "null" },
+      ],
+    });
   });
 });
 
