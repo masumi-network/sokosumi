@@ -81247,6 +81247,86 @@ export const CmoBrandMediaSchema = {
             },
             description: 'The large pictures on the brand\'s pages: products, screens, people.'
         },
+        videos: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    url: {
+                        type: 'string'
+                    },
+                    fileId: {
+                        anyOf: [
+                            {
+                                type: 'string'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
+                    title: {
+                        type: 'string'
+                    },
+                    pageUrl: {
+                        type: 'string'
+                    },
+                    contentType: {
+                        type: 'string'
+                    },
+                    durationSec: {
+                        anyOf: [
+                            {
+                                type: 'number'
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
+                    poster: {
+                        anyOf: [
+                            {
+                                type: 'object',
+                                properties: {
+                                    url: {
+                                        type: 'string'
+                                    },
+                                    fileId: {
+                                        anyOf: [
+                                            {
+                                                type: 'string'
+                                            },
+                                            {
+                                                type: 'null'
+                                            }
+                                        ]
+                                    }
+                                },
+                                required: [
+                                    'url',
+                                    'fileId'
+                                ]
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ],
+                        description: 'A still of the video, a JPEG.'
+                    }
+                },
+                required: [
+                    'url',
+                    'fileId',
+                    'title',
+                    'pageUrl',
+                    'contentType',
+                    'durationSec',
+                    'poster'
+                ]
+            },
+            description: 'The video files the brand\'s pages play (product demos, hero loops), each with a still. Absent when the site has none or the capture predates them.'
+        },
         logos: {
             type: 'object',
             properties: {

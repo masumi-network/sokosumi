@@ -16,6 +16,8 @@ export interface PageCapture {
   screenshot: Buffer;
   /** Large pictures on the page, biggest first. */
   images: SiteImage[];
+  /** Video files the page plays, biggest on screen first. */
+  videos: SiteVideo[];
   /** Where the page's header and footer lead on its own site. */
   links: SiteLink[];
   /** JPEG of the page from the top, when `fullScreens` asked for it. */
@@ -63,6 +65,19 @@ export interface SiteImage {
   alt: string;
 }
 
+/** A video file a page plays: a product demo, a hero loop. */
+export interface SiteVideo {
+  url: string;
+  posterUrl?: string | null;
+  title?: string | null;
+  alt?: string | null;
+  width?: number | null;
+  height?: number | null;
+  durationSec?: number | null;
+  pageUrl: string;
+  contentType?: string | null;
+}
+
 export const DESKTOP = { width: 1440, height: 900 } as const;
 export const MOBILE = { width: 390, height: 844 } as const;
 
@@ -91,6 +106,9 @@ const JPEG_QUALITY = 72;
 const MIN_IMAGE_WIDTH = 480;
 const MIN_IMAGE_HEIGHT = 270;
 const MAX_IMAGES = 8;
+/** Narrower videos are icons and decorations, not material. */
+const MIN_VIDEO_WIDTH = 120;
+const MAX_PAGE_VIDEOS = 6;
 /** Pages open at once in this process: more starve each other's requests. */
 const MAX_OPEN_PAGES = 3;
 /** Requests a page cannot render without; one that fails is tried again. */
@@ -255,6 +273,9 @@ async function capture(
       title: (await page.title()).slice(0, 200),
       screenshot,
       images: await largeImages(page),
+      videos: await page
+        .evaluate(findVideos, MIN_VIDEO_WIDTH, MAX_PAGE_VIDEOS)
+        .catch(() => [] as SiteVideo[]),
       links: await siteLinks(page),
       ...(fullPage ? { fullPage } : {}),
       sections: viewport.sections
@@ -461,6 +482,139 @@ async function largeImages(page: Page): Promise<SiteImage[]> {
     })
     .sort((a, b) => b.width * b.height - a.width * a.height)
     .slice(0, MAX_IMAGES);
+}
+
+/**
+ * Runs in the page. The video files it plays: each `<video>` by the file it
+ * loaded, its `<source>` children or its lazy attributes, then the page's
+ * `og:video`. Streams (HLS, DASH), `blob:` and `data:` addresses and embedded
+ * players are left out: only a file can be saved.
+ */
+export function findVideos(minWidth: number, limit: number): SiteVideo[] {
+  const pageUrl = location.href;
+  const types: Record<string, string> = {
+    mp4: "video/mp4",
+    m4v: "video/mp4",
+    webm: "video/webm",
+    mov: "video/quicktime",
+  };
+  const resolve = (raw: string | null | undefined): URL | null => {
+    const value = (raw ?? "").trim();
+    if (!value || /^(blob|data):/i.test(value)) return null;
+    try {
+      const url = new URL(value, pageUrl);
+      return /^https?:$/.test(url.protocol) &&
+        !/\.(m3u8|mpd)$/i.test(url.pathname)
+        ? url
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const typeOf = (url: URL, declared?: string | null): string | null => {
+    const type = (declared ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+    if (Object.values(types).includes(type)) return type;
+    const extension = url.pathname.match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase();
+    return (extension && types[extension]) || null;
+  };
+  const words = (text: string | null | undefined) =>
+    (text ?? "").replace(/\s+/g, " ").trim().slice(0, 200) || null;
+  const nearestHeading = (video: Element): string | null => {
+    let parent = video.parentElement;
+    for (let depth = 0; parent && depth < 5; depth++) {
+      const heading = words(parent.querySelector("h1, h2, h3")?.textContent);
+      if (heading) return heading;
+      parent = parent.parentElement;
+    }
+    return null;
+  };
+
+  const found: (SiteVideo & { area: number })[] = [];
+  for (const video of document.querySelectorAll<HTMLVideoElement>("video")) {
+    const rect = video.getBoundingClientRect();
+    if (
+      (rect.width > 0 && rect.width < minWidth) ||
+      (video.videoWidth > 0 && video.videoWidth < minWidth)
+    )
+      continue;
+    const loaded = resolve(video.currentSrc || video.src);
+    const candidates = [
+      ...(loaded ? [{ url: loaded, type: typeOf(loaded) }] : []),
+      ...[...video.querySelectorAll<HTMLSourceElement>("source")].flatMap(
+        (source) => {
+          const url = resolve(
+            source.getAttribute("src") ?? source.getAttribute("data-src"),
+          );
+          const type = url ? typeOf(url, source.getAttribute("type")) : null;
+          // A source of another kind (a stream manifest) is not a file.
+          return url && type ? [{ url, type }] : [];
+        },
+      ),
+      ...["data-src", "data-video-src"].flatMap((name) => {
+        const url = resolve(video.getAttribute(name));
+        return url ? [{ url, type: typeOf(url) }] : [];
+      }),
+    ];
+    // MP4 plays everywhere; a WebM beside it is the same clip.
+    const file =
+      candidates.find((candidate) => candidate.type === "video/mp4") ??
+      candidates[0];
+    if (!file) continue;
+    const caption = words(
+      video.closest("figure")?.querySelector("figcaption")?.textContent,
+    );
+    const label = words(video.getAttribute("aria-label"));
+    found.push({
+      url: file.url.href,
+      posterUrl: resolve(video.getAttribute("poster"))?.href ?? null,
+      title:
+        words(video.getAttribute("title")) ??
+        nearestHeading(video) ??
+        caption ??
+        label,
+      alt: label ?? caption,
+      width: video.videoWidth || null,
+      height: video.videoHeight || null,
+      durationSec:
+        Number.isFinite(video.duration) && video.duration > 0
+          ? Math.round(video.duration * 10) / 10
+          : null,
+      pageUrl,
+      contentType: file.type,
+      area: rect.width * rect.height,
+    });
+  }
+  for (const meta of document.querySelectorAll<HTMLMetaElement>(
+    'meta[property="og:video"], meta[property="og:video:secure_url"], meta[property="og:video:url"]',
+  )) {
+    const url = resolve(meta.getAttribute("content"));
+    const type = url ? typeOf(url) : null;
+    // og:video often names an embedded player: only a file is kept.
+    if (!url || (type !== "video/mp4" && type !== "video/webm")) continue;
+    found.push({
+      url: url.href,
+      posterUrl: null,
+      title: words(document.title),
+      alt: null,
+      width: null,
+      height: null,
+      durationSec: null,
+      pageUrl,
+      contentType: type,
+      area: 0,
+    });
+  }
+  const seen = new Set<string>();
+  return found
+    .sort((a, b) => b.area - a.area)
+    .filter((video) => {
+      const key = video.url.split(/[?#]/)[0] ?? video.url;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, limit)
+    .map(({ area: _area, ...video }) => video);
 }
 
 /** The page from the top down to `maxHeight`, lazy content already loaded. */

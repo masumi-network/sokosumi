@@ -18912,6 +18912,24 @@ export type CmoBrandMedia = {
         alt: string;
     }>;
     /**
+     * The video files the brand's pages play (product demos, hero loops), each with a still. Absent when the site has none or the capture predates them.
+     */
+    videos?: Array<{
+        url: string;
+        fileId: string | null;
+        title: string;
+        pageUrl: string;
+        contentType: string;
+        durationSec: number | null;
+        /**
+         * A still of the video, a JPEG.
+         */
+        poster: {
+            url: string;
+            fileId: string | null;
+        } | null;
+    }>;
+    /**
      * The brand's logo as its site shows it, read from its DESIGN.md: the full logo, its version for a dark background and the square mark, each a PNG. Null where the site gave none.
      */
     logos: {

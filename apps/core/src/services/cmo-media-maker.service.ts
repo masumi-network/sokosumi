@@ -65,8 +65,11 @@ import type { StudioLogoPosition } from "@/schemas/project-image-studio.schema";
 import { parseBrandBrain } from "@/services/brand-brain.service";
 import {
   type CmoBrandPicture,
+  type CmoBrandVideo,
+  cmoBrandVideoStills,
   isCmoPeopleOrAvatarPicture,
   listCmoBrandPictures,
+  listCmoBrandVideos,
   readCmoBrandLogo,
 } from "@/services/cmo-brand-media.service";
 import {
@@ -74,7 +77,10 @@ import {
   designMdIsDarkSurface,
 } from "@/services/cmo-brand-visual.service";
 import { feedLogo, feedSupportingCopy } from "@/services/cmo-coded-graphics";
-import type { CreativeHarnessBrandContext } from "@/services/cmo-creative-harness.service";
+import type {
+  CreativeHarnessBrandContext,
+  CreativeHarnessBrandVideo,
+} from "@/services/cmo-creative-harness.service";
 import type { Cuso } from "@/services/cmo-cuso.service";
 import { groundedFeedCopy, groundedFeedKicker } from "@/services/cmo-feed-copy";
 import {
@@ -2349,15 +2355,38 @@ interface StyleBrand {
 
 const MAX_HARNESS_SITE_CAPTURES = 2;
 const MAX_HARNESS_BRAND_PHOTOS = 1;
+const MAX_HARNESS_VIDEO_STILLS = 2;
+/** Videos named to the harness: enough to know the site, short in its prompt. */
+const MAX_HARNESS_BRAND_VIDEOS = 8;
+
+/**
+ * The site's videos as the harness reads them, named `video-1.mp4` onwards in
+ * the site's order. The stills attached as `video-poster-N.png` name these.
+ */
+export function cmoHarnessBrandVideos(
+  videos: readonly CmoBrandVideo[],
+): CreativeHarnessBrandVideo[] {
+  return videos.slice(0, MAX_HARNESS_BRAND_VIDEOS).map((video, index) => ({
+    name: `video-${index + 1}.${video.name.match(/\.([a-z0-9]+)$/i)?.[1] ?? "mp4"}`,
+    title: video.title,
+    fileId: video.fileId,
+    durationSec: video.durationSec,
+    width: video.width,
+    height: video.height,
+    pageUrl: video.pageUrl,
+  }));
+}
 
 /**
  * Builds semantic named reference files (`logo.png`, `site-1.png`, `site-2.png`,
- * `photo-1.png`) for the Creative Sandbox Harness from the brand's saved logo,
- * indexed site captures/photos, and any explicit piece/chat references.
+ * `photo-1.png`, `video-poster-1.png`, `video-poster-2.png`) for the Creative
+ * Sandbox Harness from the brand's saved logo, indexed site captures/photos,
+ * stills of the videos its site plays, and any explicit piece/chat references.
  */
 export function buildCmoHarnessNamedReferences(input: {
   logoFileId?: string | null;
   brandPictures?: readonly CmoBrandPicture[];
+  brandVideos?: readonly CmoBrandVideo[];
   explicitReferenceIds?: readonly string[];
 }): {
   namedReferenceFiles: NamedHarnessReferenceFile[];
@@ -2418,6 +2447,35 @@ export function buildCmoHarnessNamedReferences(input: {
     }
   }
 
+  // One still per video, two videos at most; a lone video also gives its
+  // later frame.
+  const catalogue = cmoHarnessBrandVideos(input.brandVideos ?? []);
+  const stills = (input.brandVideos ?? [])
+    .slice(0, catalogue.length)
+    .flatMap((video, index) =>
+      video.posterFileId
+        ? [{ video, listed: catalogue[index], fileId: video.posterFileId }]
+        : [],
+    );
+  const lone = stills.length === 1 ? stills[0] : undefined;
+  if (lone?.video.frameFileId)
+    stills.push({ ...lone, fileId: lone.video.frameFileId });
+  let stillCount = 0;
+  for (const { video, listed, fileId } of stills) {
+    if (stillCount >= MAX_HARNESS_VIDEO_STILLS) break;
+    if (seen.has(fileId)) continue;
+    stillCount += 1;
+    const seconds = video.durationSec
+      ? `, ${Math.round(video.durationSec)}s`
+      : "";
+    namedReferenceFiles.push({
+      name: `video-poster-${stillCount}.png`,
+      fileId,
+      description: `Still from the website's product video ${listed?.name ?? video.name}${seconds}: ${video.title || "untitled"}`,
+    });
+    seen.add(fileId);
+  }
+
   const extraReferenceFileIds: string[] = [];
   for (const fileId of explicit) {
     if (!fileId || seen.has(fileId)) continue;
@@ -2438,6 +2496,7 @@ export function buildCmoHarnessBrand(input: {
   colours: readonly string[];
   fonts?: readonly string[];
   darkSurface?: boolean;
+  brandVideos?: readonly CmoBrandVideo[];
 }): CreativeHarnessBrandContext {
   const parsed = parseBrandBrain(input.cuso.brandBrain);
   const raw =
@@ -2464,7 +2523,9 @@ export function buildCmoHarnessBrand(input: {
     (typeof raw?.summary === "string" ? raw.summary : undefined);
   const brandSummary = rawSummary?.trim().slice(0, 320);
   const website = input.cuso.websiteUrl?.trim();
+  const brandVideos = cmoHarnessBrandVideos(input.brandVideos ?? []);
   return {
+    ...(brandVideos.length > 0 ? { brandVideos } : {}),
     businessName: input.cuso.businessName,
     ...(website ? { website } : {}),
     colours: input.colours,
@@ -2661,6 +2722,7 @@ export async function advanceCmoMedia(
       where: { projectId, status: { in: [...LIVE] }, ...NOT_A_VIDEO_SHAPE_JOB },
     }));
   let brandPictures: CmoBrandPicture[] | null = null;
+  let brandVideos: CmoBrandVideo[] | null = null;
   let styleBrand: StyleBrand | null = null;
   const brandFor = async () => (styleBrand ??= await loadStyleBrand(projectId));
   const picks = picker
@@ -2858,6 +2920,15 @@ export async function advanceCmoMedia(
           piece.shortFormat === "voiceover" && !piece.visualFileIds?.length
             ? []
             : (brandPictures ??= await listCmoBrandPictures(projectId));
+        // The site's videos ground a harness design, and a short may show
+        // their stills; no other kind of piece reads them.
+        const availableVideos =
+          isHarnessAttempt ||
+          (action.step === "short" && availablePictures.length > 0)
+            ? (brandVideos ??= await listCmoBrandVideos(projectId).catch(
+                () => [],
+              ))
+            : [];
         // A cmo-v11 picture starts its alternatives together.
         const attempts =
           typeof action.attempt === "string" && action.attempt.startsWith("p")
@@ -2913,7 +2984,10 @@ export async function advanceCmoMedia(
                   ? references(piece, availablePictures)
                   : []
                 : action.step === "short"
-                  ? cmoShortPictures(piece, availablePictures)
+                  ? cmoShortPictures(piece, [
+                      ...availablePictures,
+                      ...cmoBrandVideoStills(availableVideos),
+                    ])
                   : action.step === "video" ||
                       action.step === "talking" ||
                       isCmoMemePiece(piece) ||
@@ -2929,6 +3003,7 @@ export async function advanceCmoMedia(
             darkSurface: styleMeta?.darkSurface === true,
             logoFileId: styleMeta?.logoFileId ?? null,
             brandPictures: availablePictures,
+            brandVideos: availableVideos,
             previousFailure,
             ...(attempt === "h1"
               ? {
@@ -3560,6 +3635,8 @@ async function start(
     logoFileId?: string | null;
     /** Indexed brand screenshots and photos for Creative Sandbox Harness grounding. */
     brandPictures?: readonly CmoBrandPicture[];
+    /** The videos the brand's site plays, for Creative Sandbox Harness grounding. */
+    brandVideos?: readonly CmoBrandVideo[];
     /** A cmo-v11 picture: the reference's composition and the brand's look. */
     layout?: { composition: string | null; pictureStyle: string } | null;
     /** A styled picture leaves a panel for the brand's real screen. */
@@ -3650,6 +3727,7 @@ async function start(
         buildCmoHarnessNamedReferences({
           logoFileId: input.logoFileId,
           brandPictures: input.brandPictures,
+          brandVideos: input.brandVideos,
           explicitReferenceIds: input.references,
         });
       await createCreativeHarnessJob({
@@ -3681,6 +3759,7 @@ async function start(
           colours: input.colours,
           fonts: input.fonts ?? [],
           darkSurface: input.darkSurface === true,
+          brandVideos: input.brandVideos,
         }),
         ...(input.harnessChain ? { harnessChain: input.harnessChain } : {}),
       });

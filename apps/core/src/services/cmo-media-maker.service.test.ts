@@ -19,6 +19,7 @@ const {
   updateSocialPost,
   scheduleSocialPost,
   brandPictures,
+  brandVideos,
   jobs,
   checkStyledPicture,
   brandLogo,
@@ -49,6 +50,7 @@ const {
   updateSocialPost: vi.fn(),
   scheduleSocialPost: vi.fn(),
   brandPictures: vi.fn(),
+  brandVideos: vi.fn(async (): Promise<CmoBrandVideo[]> => []),
   jobs: {
     findUnique: vi.fn(),
     create: vi.fn(
@@ -184,6 +186,7 @@ vi.mock("@/services/cmo-brand-media.service", async (importOriginal) => ({
     typeof import("@/services/cmo-brand-media.service")
   >()),
   listCmoBrandPictures: brandPictures,
+  listCmoBrandVideos: brandVideos,
   readCmoBrandLogo: brandLogo,
 }));
 vi.mock("@/services/cuso-project-files.service", () => ({
@@ -233,6 +236,10 @@ vi.mock("@vercel/blob", () => ({
 
 import { coreEvlogMiddleware } from "@/lib/evlog";
 import { VIDEO_REVIEW_FAILED } from "@/lib/image-studio/talking-video";
+import {
+  type CmoBrandVideo,
+  cmoBrandVideoStills,
+} from "@/services/cmo-brand-media.service";
 import * as feedImages from "@/services/cmo-feed-images.service";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 import {
@@ -242,6 +249,8 @@ import {
 } from "@/test/core-log";
 import {
   advanceCmoMedia,
+  buildCmoHarnessBrand,
+  buildCmoHarnessNamedReferences,
   CMO_ATTACH_FAILED,
   type CmoMediaJob,
   type CmoMediaPiece,
@@ -582,6 +591,101 @@ describe("a cmo-v20 short video piece", () => {
     expect(
       cmoShortPictures(short({ script, visualFileIds: [] }), pictures),
     ).toEqual([]);
+  });
+
+  it("offers a short the still of a site video its script talks about", () => {
+    const video = (
+      fileId: string,
+      title: string,
+      posterFileId: string | null,
+    ): CmoBrandVideo => ({
+      fileId,
+      name: `${fileId}.mp4`,
+      title,
+      pageUrl: "https://acme.io/",
+      contentType: "video/mp4",
+      durationSec: 20,
+      width: 1280,
+      height: 720,
+      posterFileId,
+      frameFileId: null,
+    });
+    const stills = cmoBrandVideoStills([
+      video("v-editor", "Metadata editor walkthrough", "still-editor"),
+      // A video without a still has nothing a short can show.
+      video("v-bare", "Checkout flow", null),
+    ]);
+    expect(stills).toEqual([
+      {
+        fileId: "still-editor",
+        alt: "Metadata editor walkthrough",
+        kind: "video",
+      },
+    ]);
+    const pictures = [
+      { fileId: "home", alt: "Home page screenshot", kind: "page" as const },
+      { fileId: "desk", alt: "Desk lamp", kind: "photo" as const },
+      ...stills,
+    ];
+    expect(
+      cmoShortPictures(
+        short({ script: "Open the metadata editor walkthrough." }),
+        pictures,
+      ),
+    ).toEqual(["still-editor"]);
+  });
+
+  it("names two videos' stills and every video to the harness, and none twice", () => {
+    const video = (index: number, poster: boolean): CmoBrandVideo => ({
+      fileId: `v${index}`,
+      name: `0${index}-clip.${index === 2 ? "webm" : "mp4"}`,
+      title: `Clip ${index}`,
+      pageUrl: "https://acme.io/",
+      contentType: "video/mp4",
+      durationSec: null,
+      width: null,
+      height: null,
+      posterFileId: poster ? `p${index}` : null,
+      frameFileId: `f${index}`,
+    });
+    const videos = [
+      video(1, false),
+      video(2, true),
+      video(3, true),
+      video(4, true),
+    ];
+    expect(
+      buildCmoHarnessNamedReferences({
+        brandVideos: videos,
+        explicitReferenceIds: ["p2", "other"],
+      }),
+    ).toEqual({
+      namedReferenceFiles: [
+        {
+          name: "video-poster-1.png",
+          fileId: "p2",
+          description:
+            "Still from the website's product video video-2.webm: Clip 2",
+        },
+        {
+          name: "video-poster-2.png",
+          fileId: "p3",
+          description:
+            "Still from the website's product video video-3.mp4: Clip 3",
+        },
+      ],
+      extraReferenceFileIds: ["other"],
+    });
+    expect(
+      buildCmoHarnessBrand({
+        cuso: { businessName: "Acme" },
+        colours: [],
+        brandVideos: videos,
+      }).brandVideos?.map((entry) => entry.name),
+    ).toEqual(["video-1.mp4", "video-2.webm", "video-3.mp4", "video-4.mp4"]);
+    expect(
+      buildCmoHarnessBrand({ cuso: { businessName: "Acme" }, colours: [] }),
+    ).not.toHaveProperty("brandVideos");
   });
 
   it("keeps unrelated brand pictures out of a scripted short when no descriptions match", () => {
@@ -5750,7 +5854,21 @@ describe("a cmo-v11 picture", () => {
       }
     });
 
-    it("passes logo.png, site captures, brand photo, and Brand Brain context into createCreativeHarnessJob", async () => {
+    it("passes logo.png, site captures, brand photo, the site's video stills and Brand Brain context into createCreativeHarnessJob", async () => {
+      brandVideos.mockResolvedValueOnce([
+        {
+          fileId: "video-demo-id",
+          name: "01-product-demo.mp4",
+          title: "Product demo",
+          pageUrl: "https://acme.example/",
+          contentType: "video/mp4",
+          durationSec: 12.4,
+          width: 1280,
+          height: 720,
+          posterFileId: "video-demo-poster-id",
+          frameFileId: "video-demo-frame-id",
+        },
+      ]);
       const envMod = await import("@/config/env");
       const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
         ...envMod.getEnv(),
@@ -5842,8 +5960,32 @@ describe("a cmo-v11 picture", () => {
                 description:
                   "Real brand photo: Founder reviewing campaign metrics",
               },
+              // The site's only video gives both of its stills.
+              {
+                name: "video-poster-1.png",
+                fileId: "video-demo-poster-id",
+                description:
+                  "Still from the website's product video video-1.mp4, 12s: Product demo",
+              },
+              {
+                name: "video-poster-2.png",
+                fileId: "video-demo-frame-id",
+                description:
+                  "Still from the website's product video video-1.mp4, 12s: Product demo",
+              },
             ],
             brand: expect.objectContaining({
+              brandVideos: [
+                {
+                  name: "video-1.mp4",
+                  title: "Product demo",
+                  fileId: "video-demo-id",
+                  durationSec: 12.4,
+                  width: 1280,
+                  height: 720,
+                  pageUrl: "https://acme.example/",
+                },
+              ],
               businessName: "Acme",
               website: "https://acme.example",
               voiceTone: "Direct and calm, Plainspoken",

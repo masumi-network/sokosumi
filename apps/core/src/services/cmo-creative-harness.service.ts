@@ -51,14 +51,50 @@ export type CreativeDesignKind =
   | "quote_card"
   | "custom";
 
+/** A video file the brand's own site plays, saved in the Project's files. */
+export interface CreativeHarnessBrandVideo {
+  /** How the harness names it: "video-1.mp4". */
+  name: string;
+  title: string;
+  fileId: string;
+  durationSec: number | null;
+  width: number | null;
+  height: number | null;
+  pageUrl: string;
+}
+
 export interface CreativeHarnessBrandContext {
   businessName: string;
+  /** The videos on the brand's site; a still of one may be a registered asset. */
+  brandVideos?: readonly CreativeHarnessBrandVideo[];
   website?: string | null;
   colours?: readonly string[];
   fonts?: readonly string[];
   darkSurface?: boolean;
   voiceTone?: string | null;
   brandSummary?: string | null;
+}
+
+/**
+ * The site's videos as lines of the harness's task: what each shows, so a
+ * design can name a real demo. A video is not an asset; only its still
+ * (`video-poster-N.png`, when registered) can be placed.
+ */
+export function creativeHarnessVideoLines(
+  videos: readonly CreativeHarnessBrandVideo[],
+): string[] {
+  if (videos.length === 0) return [];
+  return [
+    "Videos on the brand's website (real product footage; only a registered video-poster still can be placed):",
+    ...videos.map((video) => {
+      const facts = [
+        video.durationSec ? `${Math.round(video.durationSec)}s` : null,
+        video.width && video.height ? `${video.width}x${video.height}` : null,
+      ].filter(Boolean);
+      const title = video.title.replace(/\s+/g, " ").trim().slice(0, 120);
+      return `- ${video.name}${facts.length > 0 ? ` (${facts.join(", ")})` : ""}: ${title || "untitled"}`;
+    }),
+  ];
 }
 
 export interface CreativeHarnessInput {
@@ -774,6 +810,7 @@ async function runWithRenderer(
             ...(cleanBrandSummary
               ? [`Brand summary: ${cleanBrandSummary}`]
               : []),
+            ...creativeHarnessVideoLines(input.brand.brandVideos ?? []),
           ]
         : [];
       const text = [
