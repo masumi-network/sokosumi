@@ -627,6 +627,52 @@ describe.skipIf(!enabled)("a talking video whose edit keeps failing", () => {
     }
   }
 
+  it("ships the presenter once when a capacity-refused captioned video is oversized", async () => {
+    const job = await fundedJob();
+    const before = new Set((await payerDebits()).map(({ id }) => id));
+    const url = "https://v3b.fal.media/files/captioned.mp4";
+    await prisma.projectImageJob.update({
+      where: { id: job.id },
+      data: {
+        pendingMediaUrl: AVATAR_URL,
+        settings: {
+          refusedMedia: { requestId: job.falRequestId, url },
+        },
+      },
+    });
+    const refusal = new MediaRefusedError(
+      "video is larger than 134217728 bytes",
+    );
+    downloadMediaMock
+      .mockRejectedValueOnce(refusal)
+      .mockRejectedValueOnce(new Error("clip download failed (503)"))
+      .mockRejectedValueOnce(refusal);
+    expectCoreLog("warn", "Deferred settling an image job");
+
+    await reconcileJob(scope, job.id);
+
+    expect(
+      await prisma.projectImageJob.findUniqueOrThrow({ where: { id: job.id } }),
+    ).toMatchObject({
+      status: "RUNNING",
+      resultUnreachableSince: expect.any(Date),
+      settleLeaseOwner: null,
+      transactionId: null,
+      chargedCents: QUOTED,
+    });
+
+    await reconcileJob(scope, job.id);
+    await reconcileJob(scope, job.id);
+
+    expect(downloadMediaMock.mock.calls.map(([url]) => url)).toEqual([
+      url,
+      AVATAR_URL,
+      url,
+      AVATAR_URL,
+    ]);
+    await expectShippedOnce(job.id, before);
+  });
+
   it.each([true, false])(
     "preserves both delivery and edit clock when refusal writes first = %s",
     async (refusalFirst) => {
@@ -1454,7 +1500,6 @@ describe.skipIf(!enabled)("a delivery that cannot settle", () => {
   });
 
   it("does not fail a job another settler took over meanwhile", async () => {
-    expectCoreLog("warn", "Failed an image job whose media Core refuses");
     const job = await makeJob();
     downloadMediaMock.mockImplementation(async () => {
       // This settler's lease ran out and a webhook took the job over.

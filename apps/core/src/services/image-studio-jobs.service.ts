@@ -4903,6 +4903,43 @@ async function storeLiveMedia(
     // settlement for ever. Nothing was debited (that happens only when an
     // asset is written), so failing it moves no money.
     if (error instanceof MediaRefusedError) {
+      // A captioned video's presenter clip is another file: deliver that, as
+      // a failed caption step does. Not through `failImageJob`, whose
+      // `storeMedia` would find this job already settling here and defer.
+      // The clip's own download never comes back here: it is `clipUrl` then.
+      const refusedUrl = video ? clipUrl : sourceUrl;
+      if (
+        job.kind === ProjectImageJobKind.TALKING_VIDEO &&
+        job.pendingMediaUrl &&
+        job.pendingMediaUrl !== refusedUrl
+      ) {
+        await releaseSettlementLease(job.id, lease);
+        return await storeLiveMedia(
+          scope,
+          job,
+          job.pendingMediaUrl,
+          undefined,
+          {
+            requestId: job.falRequestId ?? undefined,
+            fromReconcile: requests?.fromReconcile,
+          },
+        );
+      }
+      // Under the lease: released first, a webhook or sync settler could take
+      // the job and deliver it while this write failed it. `job` lets a
+      // make_realistic render put its paid layout back.
+      const failed = await finishWithoutAsset(
+        job,
+        {
+          id: job.id,
+          status: { in: [...LIVE_STATUSES] },
+          settleLeaseOwner: lease,
+        },
+        ProjectImageJobStatus.FAILED,
+        "storage_unavailable",
+      );
+      await releaseSettlementLease(job.id, lease);
+      if (!failed.count) return false;
       recordCoreWarning(
         {
           operation: "image_job_settle",
@@ -4923,34 +4960,7 @@ async function storeLiveMedia(
           fix: "Nothing was charged. If declaredBytes shows a model routinely over the limit, raise the limit or change that model's output size.",
         },
       );
-      // A captioned video's presenter clip is another file: deliver that, as
-      // a failed caption step does. Not through `failImageJob`, whose
-      // `storeMedia` would find this job already settling here and defer.
-      // The clip's own download never comes back here: it is `clipUrl` then.
-      const refusedUrl = video ? clipUrl : sourceUrl;
-      if (
-        job.kind === ProjectImageJobKind.TALKING_VIDEO &&
-        job.pendingMediaUrl &&
-        job.pendingMediaUrl !== refusedUrl
-      ) {
-        await releaseSettlementLease(job.id, lease);
-        return await storeLiveMedia(scope, job, job.pendingMediaUrl);
-      }
-      // Under the lease: released first, a webhook or sync settler could take
-      // the job and deliver it while this write failed it. `job` lets a
-      // make_realistic render put its paid layout back.
-      const failed = await finishWithoutAsset(
-        job,
-        {
-          id: job.id,
-          status: { in: [...LIVE_STATUSES] },
-          settleLeaseOwner: lease,
-        },
-        ProjectImageJobStatus.FAILED,
-        "storage_unavailable",
-      );
-      await releaseSettlementLease(job.id, lease);
-      if (failed.count) nudgeCmoMonth(job.id);
+      nudgeCmoMonth(job.id);
       return false;
     }
     // fal has already produced the image, so it has already been paid for. A

@@ -1705,7 +1705,6 @@ describe("a captioned video over the size limit", () => {
       resultUnreachableSince: null,
       authUnreachableSince: null,
     });
-    expectCoreLog("warn", "Failed an image job whose media Core refuses");
 
     await settleWithMedia(scope, "job-1", captioned, undefined, "fal-2");
 
