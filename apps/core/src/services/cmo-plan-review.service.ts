@@ -3,6 +3,7 @@ import {
   CMO_AIDA_STAGES,
   CMO_CHANNEL_FIT_STRATEGY_SKILL,
   CMO_CLAIMS_STRATEGY_SKILL,
+  CMO_NATURAL_WRITING,
   CMO_PART_PATCH_STRATEGY_SKILL,
   CMO_PLAIN_WORDS_STRATEGY_SKILL,
   CMO_STAGE_SPREAD_STRATEGY_SKILL,
@@ -70,7 +71,7 @@ export const CMO_SHARE_TOLERANCE = 7;
  */
 export const CMO_MAX_VIDEOS_PER_MONTH = 4;
 /**
- * cmo-v14 plans short video every day (the current top month holds 140 short
+ * cmo-v14 plans short video every day (the current top month holds 112 short
  * videos, each one file on TikTok, Reels and Shorts, and at most four talking
  * videos; kept at 210 so previously saved months up to 196 videos remain valid):
  * a five-second video costs about 30 credits, so the cap moves to the
@@ -1107,9 +1108,9 @@ interface Volume {
 
 /**
  * The top volume per network on cmo-v14, from the plan table every plan
- * reads (`CMO_NETWORK_VOLUME.all_in`): X five a day, LinkedIn five a week,
- * Instagram ten picture posts or carousels a week and five Reels a day,
- * Facebook ten a week, five TikToks and five YouTube Shorts a day. A side
+ * reads (`CMO_NETWORK_VOLUME.all_in`): X four a day, LinkedIn four a week,
+ * Instagram eight picture posts or carousels a week and four Reels a day,
+ * Facebook eight a week, four TikToks and four YouTube Shorts a day. A side
  * network (another buyer) takes its network's rate too.
  */
 export const CHANNEL_FIT_TOP: Record<string, Volume> = Object.fromEntries(
@@ -1119,7 +1120,7 @@ export const CHANNEL_FIT_TOP: Record<string, Volume> = Object.fromEntries(
   ]),
 );
 
-/** "5 a day", "5 a week", "10 picture posts or carousels a week and 5 Reels a day", "5 TikToks a day". */
+/** "4 a day", "4 a week", "8 picture posts or carousels a week and 4 Reels a day", "4 TikToks a day". */
 function cmoRateCadence(key: string, rate: CmoNetworkRate): string {
   const name: Record<string, string> = {
     instagram: "Reels",
@@ -2265,7 +2266,7 @@ const CADENCE_UNIT_RE =
 
 /**
  * A cadence of pictures and videos on one network, the videos named as
- * such: "2 images, 7 Reels daily", "10 picture posts or carousels a week and 5 Reels a day".
+ * such: "2 images, 7 Reels daily", "8 picture posts or carousels a week and 4 Reels a day".
  */
 function cadenceParts(
   cadence: string,
@@ -3523,8 +3524,10 @@ export async function cmoSpreadPoints(
     batches.map((batch) =>
       ask({
         label: "cmo-spread-points",
-        system:
+        system: [
+          CMO_NATURAL_WRITING,
           "You move pieces of a marketing month onto points of their own. For each piece write a new title (at most 10 words, sentence case), a one-line brief and a claim (one short sentence in plain words a reader can agree or disagree with), within its pillar and its approach, in the language of its title. Use only the facts listed: never add a customer, a number, a quote or a result they do not name, and never build a piece on a complaint or a critical review of the business.",
+        ].join("\n"),
         prompt: [
           "Points the month already makes enough (give no piece any of them, not in other words):",
           ...points.map((point) => `- ${point}`),

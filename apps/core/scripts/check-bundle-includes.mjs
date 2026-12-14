@@ -198,7 +198,7 @@ for (const specifier of SPECIFIERS) {
   }
 }
 
-for (const font of ["Inter-Regular.ttf", "Inter-Bold.ttf"]) {
+for (const font of ["Inter-Regular.ttf", "Inter-Bold.ttf", "fonts.conf"]) {
   const file = `assets/fonts/${font}`;
   if (
     !included.matched.has(file) ||

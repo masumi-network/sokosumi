@@ -22,7 +22,8 @@ import {
 import prisma from "@/lib/db/prisma";
 import { isEvalCusoProject } from "@/lib/evals/eval-guard";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
-import type { CmoBrandMedia } from "@/schemas/cmo.schema";
+import type { CmoBrandMedia, CmoPostMetrics } from "@/schemas/cmo.schema";
+import { socialPostStatisticsSchema } from "@/schemas/social-post-statistics.schema";
 import { parseBrandBrain } from "@/services/brand-brain.service";
 import {
   type CmoBilling,
@@ -105,10 +106,76 @@ import {
   withSocialPostCalendar,
 } from "@/services/marketing-strategy.service";
 import { madeTestCopy } from "@/services/project-test-copy";
+import { buildSocialCommentUrl } from "@/services/social-comments.service";
 import { cmoStrategyCadence } from "./cmo-editorial-context";
 
 /** Cuso's newest report cards the initial overview shows; older pages load via /updates. */
 const CMO_REPORTS_SHOWN = 60;
+
+function nonNegativeMetricInt(value: number | null | undefined): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    return null;
+  }
+  return Math.round(value);
+}
+
+/** Extracts per-post performance metrics for PUBLISHED strategy posts, keyed by socialPostId. */
+export function buildCmoPostMetrics(
+  posts: ReadonlyArray<{
+    entry: { id: string; socialPostId?: string; status?: string };
+    status?: string;
+    statistics?: unknown;
+    publishedUrl?: string;
+  }>,
+): Record<string, CmoPostMetrics> {
+  const result: Record<string, CmoPostMetrics> = {};
+  for (const post of posts) {
+    if (post.status !== "PUBLISHED" && post.entry.status !== "published") {
+      continue;
+    }
+    const parsed = socialPostStatisticsSchema.safeParse(post.statistics);
+    const valid = parsed.success && parsed.data.error === null;
+    const metrics = valid ? parsed.data.metrics : null;
+    const impressions = nonNegativeMetricInt(metrics?.impressions);
+    const videoViews = nonNegativeMetricInt(metrics?.views);
+    const views = impressions ?? videoViews;
+    const likes = nonNegativeMetricInt(metrics?.likes);
+    const comments = nonNegativeMetricInt(metrics?.comments);
+    const shares = nonNegativeMetricInt(metrics?.shares);
+    const saves = nonNegativeMetricInt(metrics?.saves);
+    const clicks = nonNegativeMetricInt(metrics?.clicks);
+    const reactions = [likes, comments, shares, saves].every(
+      (value) => value === null,
+    )
+      ? null
+      : (likes ?? 0) + (comments ?? 0) + (shares ?? 0) + (saves ?? 0);
+    const fetchedAt = valid ? (parsed.data.fetchedAt ?? null) : null;
+    const publishedUrl = post.publishedUrl ?? null;
+    const hasAny =
+      views !== null ||
+      likes !== null ||
+      comments !== null ||
+      shares !== null ||
+      saves !== null ||
+      clicks !== null ||
+      reactions !== null ||
+      publishedUrl !== null;
+    if (!hasAny) continue;
+    const key = post.entry.socialPostId ?? post.entry.id;
+    result[key] = {
+      views,
+      likes,
+      comments,
+      shares,
+      saves,
+      clicks,
+      reactions,
+      fetchedAt,
+      publishedUrl,
+    };
+  }
+  return result;
+}
 
 export interface CmoUpNextItem {
   id: string;
@@ -153,6 +220,25 @@ export function cmoOnboardingStep(input: {
   return input.connected ? "done" : "accounts";
 }
 
+export interface CmoHumanApproval {
+  reviewerName: string;
+  approvedAt: string;
+}
+
+function humanApprovalsFromPosts(
+  posts: readonly import("@/services/marketing-strategy.service").MarketingStrategyPost[],
+): Record<string, CmoHumanApproval> {
+  const entries: Array<[string, CmoHumanApproval]> = [];
+  for (const post of posts) {
+    if (!post.humanApproval) continue;
+    entries.push([post.entry.id, post.humanApproval]);
+    if (post.entryId && post.entryId !== post.entry.id) {
+      entries.push([post.entryId, post.humanApproval]);
+    }
+  }
+  return Object.fromEntries(entries);
+}
+
 export interface CmoOverview {
   cuso: Cuso;
   onboardingStep: CmoOnboardingStep;
@@ -162,6 +248,10 @@ export interface CmoOverview {
   commercials: CmoCommercialItem[];
   /** Each month post's revision by post id, for an owner's edit of its words. */
   postRevisions: Record<string, number>;
+  /** Latest synced metrics for published Social posts, keyed by socialPostId. */
+  postMetrics: Record<string, CmoPostMetrics>;
+  /** Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post/entry id. */
+  humanApprovals?: Record<string, CmoHumanApproval>;
   /** Cuso's Workspace's organization, when it is not a personal one. */
   organizationSlug: string | null;
   projectName: string;
@@ -273,6 +363,8 @@ export type CmoOverviewShell = Omit<
   | "media"
   | "commercials"
   | "postRevisions"
+  | "postMetrics"
+  | "humanApprovals"
   | "strategyVersions"
   | "updates"
   | "brandBrain"
@@ -297,6 +389,8 @@ export interface CmoCalendarResult {
   media: CmoCalendarMedia[];
   commercials: CmoCommercialItem[];
   postRevisions: Record<string, number>;
+  postMetrics: Record<string, CmoPostMetrics>;
+  humanApprovals?: Record<string, CmoHumanApproval>;
   production: import("@/services/cmo-production.service").CmoProductionStatus;
   upNext: CmoUpNextItem[];
   calendarRevision: string;
@@ -319,6 +413,9 @@ export interface CmoHandledComment {
   note: string | null;
   handledAt: string;
   postUrl: string | null;
+  commentUrl: string | null;
+  replyUrl: string | null;
+  postText: string | null;
 }
 
 export interface CmoCommentsResult {
@@ -818,6 +915,8 @@ export async function getCmoOverview(
     postRevisions: Object.fromEntries(
       posts.map((post) => [post.entry.id, post.revision]),
     ),
+    postMetrics: buildCmoPostMetrics(posts),
+    humanApprovals: humanApprovalsFromPosts(posts),
     learning,
     work,
     activity,
@@ -1057,6 +1156,12 @@ async function cmoMailingListSize(
   return rows[0]?.size ?? 0;
 }
 
+function clipPostText(text: string | null | undefined): string | null {
+  const trimmed = text?.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, 280);
+}
+
 /** Comments Cuso answered or left for the owner in the last few days, newest first. */
 export async function recentHandledSocialComments(
   projectId: string,
@@ -1068,12 +1173,15 @@ export async function recentHandledSocialComments(
       id: string;
       provider: string;
       status: string;
-      authorName: string;
+      authorName: string | null;
+      externalCommentId: string;
+      replyExternalId: string | null;
       text: string;
       reply: string | null;
       note: string | null;
       handledAt: Date | null;
       publishedUrl: string | null;
+      postText: string | null;
     }>
   >`
     SELECT
@@ -1081,11 +1189,14 @@ export async function recentHandledSocialComments(
       sc."provider",
       sc."status"::text AS "status",
       sc."authorName",
+      sc."externalCommentId",
+      sc."replyExternalId",
       sc."text",
       sc."reply",
       sc."note",
       sc."handledAt",
-      sp."publishedUrl"
+      sp."publishedUrl",
+      sp."text" AS "postText"
     FROM ${sharedTable("social_comment")} AS sc
     INNER JOIN ${sharedTable("social_post")} AS sp ON sp."id" = sc."socialPostId"
     WHERE sc."projectId" = ${projectId}::uuid
@@ -1103,11 +1214,22 @@ export async function recentHandledSocialComments(
     status:
       row.status === "REPLIED" ? ("replied" as const) : ("owner" as const),
     author: row.authorName,
-    text: row.text.slice(0, 280),
+    text: row.text,
     reply: row.reply,
     note: row.note,
     handledAt: (row.handledAt ?? now).toISOString(),
     postUrl: row.publishedUrl,
+    commentUrl: buildSocialCommentUrl(
+      row.provider,
+      row.externalCommentId,
+      row.publishedUrl,
+    ),
+    replyUrl: buildSocialCommentUrl(
+      row.provider,
+      row.replyExternalId,
+      row.publishedUrl,
+    ),
+    postText: clipPostText(row.postText),
   }));
 }
 
@@ -1202,6 +1324,8 @@ export async function listHandledSocialComments(
       provider: true,
       status: true,
       authorName: true,
+      externalCommentId: true,
+      replyExternalId: true,
       text: true,
       reply: true,
       note: true,
@@ -1209,6 +1333,7 @@ export async function listHandledSocialComments(
       socialPost: {
         select: {
           publishedUrl: true,
+          text: true,
         },
       },
     },
@@ -1243,6 +1368,17 @@ export async function listHandledSocialComments(
       note: row.note,
       handledAt: (row.handledAt ?? now).toISOString(),
       postUrl: row.socialPost.publishedUrl,
+      commentUrl: buildSocialCommentUrl(
+        row.provider,
+        row.externalCommentId,
+        row.socialPost.publishedUrl,
+      ),
+      replyUrl: buildSocialCommentUrl(
+        row.provider,
+        row.replyExternalId,
+        row.socialPost.publishedUrl,
+      ),
+      postText: clipPostText(row.socialPost.text),
     })),
     total,
     hasMore,
@@ -1896,6 +2032,8 @@ export async function getCmoCalendar(
   let filteredRevisions = Object.fromEntries(
     posts.map((post) => [post.entry.id, post.revision]),
   );
+  let filteredMetrics = buildCmoPostMetrics(posts);
+  let filteredHumanApprovals = humanApprovalsFromPosts(posts);
   if (options.from || options.to) {
     const visibleEntryIds = new Set<string>();
     for (const entry of windowedStrategy?.calendar ?? []) {
@@ -1909,6 +2047,14 @@ export async function getCmoCalendar(
     filteredMedia = media.filter((item) => visibleEntryIds.has(item.entryId));
     filteredRevisions = Object.fromEntries(
       Object.entries(filteredRevisions).filter(([id]) =>
+        visibleEntryIds.has(id),
+      ),
+    );
+    filteredMetrics = Object.fromEntries(
+      Object.entries(filteredMetrics).filter(([id]) => visibleEntryIds.has(id)),
+    );
+    filteredHumanApprovals = Object.fromEntries(
+      Object.entries(filteredHumanApprovals).filter(([id]) =>
         visibleEntryIds.has(id),
       ),
     );
@@ -1931,6 +2077,8 @@ export async function getCmoCalendar(
     media: filteredMedia,
     commercials,
     postRevisions: filteredRevisions,
+    postMetrics: filteredMetrics,
+    humanApprovals: filteredHumanApprovals,
     production: production.status,
     upNext: cmoUpNext(
       running,

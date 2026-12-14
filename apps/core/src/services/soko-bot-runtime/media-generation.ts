@@ -17,8 +17,14 @@ import {
 } from "@/lib/image-studio/talking-video";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { dailyCreditCapRefusalNow } from "@/lib/soko-bot/daily-credit-cap";
+import {
+  listCmoBrandPictures,
+  listCmoBrandVideos,
+} from "@/services/cmo-brand-media.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import {
+  buildCmoHarnessBrand,
+  buildCmoHarnessNamedReferences,
   cmoLayoutPrompt,
   cmoRetryFeedback,
   finishCmoChatMeme,
@@ -38,7 +44,9 @@ import { loadLiveResources } from "@/services/file-search.service";
 import { getJob } from "@/services/image-studio-assets.service";
 import { ensureStudioAssetDriveFile } from "@/services/image-studio-drive.service";
 import {
+  CREATIVE_HARNESS_MODEL,
   createCommercialVideoJob,
+  createCreativeHarnessJob,
   createImageJob,
   createShortVideoJob,
   createTalkingVideoJob,
@@ -116,7 +124,7 @@ export async function generateImage(
 ) {
   // Checked again here, after the reservation: a price or access change
   // since the preflight still refuses before anything is sent.
-  const { input, model, settings, credits, referenceFileIds, style } =
+  const { input, model, settings, credits, referenceFileIds, style, design } =
     await runtime
       .checkImageRequest(authorized, raw, toolCallId)
       .catch((error: unknown) => {
@@ -125,6 +133,66 @@ export async function generateImage(
           { cause: error },
         );
       });
+  if (design) {
+    const cuso = await findCusoForBot(authorized.turn.sokoBotId);
+    if (!cuso)
+      throw new SokoBotImageRefusedError("This bot has no CMO Project.");
+    const [brand, brandPictures, brandVideos] = await Promise.all([
+      loadStyleBrand(cuso.projectId),
+      listCmoBrandPictures(cuso.projectId).catch(() => []),
+      listCmoBrandVideos(cuso.projectId).catch(() => []),
+    ]);
+    const { namedReferenceFiles, extraReferenceFileIds } =
+      buildCmoHarnessNamedReferences({
+        logoFileId: brand.logoFileId,
+        brandPictures,
+        brandVideos,
+        explicitReferenceIds: referenceFileIds,
+      });
+    let job: Awaited<ReturnType<typeof createCreativeHarnessJob>>;
+    try {
+      job = await createCreativeHarnessJob({
+        projectId: input.projectId,
+        workspaceId: authorized.turn.workspaceId,
+        userId: actingMemberOf(authorized),
+        prompt: input.prompt,
+        aspectRatio: settings.aspectRatio,
+        channel: design.channel ?? null,
+        designKind: design.kind,
+        headline: design.headline ?? null,
+        allowPhoto: design.allowPhoto,
+        brand: buildCmoHarnessBrand({
+          cuso,
+          colours: brand.colours,
+          fonts: brand.fonts ?? [],
+          darkSurface: brand.darkSurface === true,
+          brandVideos,
+        }),
+        referenceFileIds: extraReferenceFileIds,
+        ...(namedReferenceFiles.length > 0 ? { namedReferenceFiles } : {}),
+        sokoBotId: cuso.sokoBotId,
+        idempotencyKey: `soko-bot:${authorized.turn.id}:${toolCallId}`,
+      });
+    } catch (error) {
+      if (error instanceof HTTPException) {
+        throw new SokoBotImageRefusedError(error.message, { cause: error });
+      }
+      throw error;
+    }
+    return {
+      jobId: job.id,
+      projectId: input.projectId,
+      status: job.status,
+      model: CREATIVE_HARNESS_MODEL,
+      credits,
+      note:
+        job.status === "SUCCEEDED"
+          ? "Ready now: call get_image in this turn for its fileId and link (do not call wait_for)."
+          : job.status === "FAILED"
+            ? "Failed. Call get_image for the reason before deciding how to proceed."
+            : "Started in Creative Studio (2 competing layouts with visual review). It takes about a minute: call wait_for with its jobId, then get_image.",
+    };
+  }
   const cuso = style ? await findCusoForBot(authorized.turn.sokoBotId) : null;
   if (style && !cuso)
     throw new SokoBotImageRefusedError("This bot has no CMO Project.");

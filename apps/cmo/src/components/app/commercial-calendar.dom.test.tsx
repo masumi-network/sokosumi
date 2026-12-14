@@ -186,7 +186,8 @@ it("surfaces completed, rendering, and failed weekly commercials on Calendar wit
   const launchPillarFilter = [
     ...container.querySelectorAll<HTMLButtonElement>(".cal-filter"),
   ].find((btn) => btn.textContent?.includes("Launch stories"));
-  expect(launchPillarFilter?.textContent).toContain("Launch stories2");
+  expect(launchPillarFilter?.textContent).toContain("Launch stories");
+  expect(launchPillarFilter?.textContent).toContain("(2)");
   await act(async () => launchPillarFilter?.click());
   expect(commercialsFilter?.textContent).toContain("Commercials2");
 

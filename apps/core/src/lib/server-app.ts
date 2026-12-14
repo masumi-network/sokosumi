@@ -27,8 +27,10 @@ export function createCoreApp() {
   app.use(sentryMiddleware());
   app.use(coreEvlogMiddleware());
   app.use(bindCoreRequestContext());
-  app.use(betterAuthEvlogMiddleware());
+  // Keep the 503 inside request logging and redaction, but outside Better
+  // Auth logging: its finally block can read, refresh or delete a session.
   app.use(maintenanceMiddleware());
+  app.use(betterAuthEvlogMiddleware());
   app.onError(errorHandler);
   return app;
 }

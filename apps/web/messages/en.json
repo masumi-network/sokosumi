@@ -3805,6 +3805,10 @@
           "viewPart": "View part {part} on X",
           "retryDescription": "Only the remaining parts will be posted."
         },
+        "humanReview": {
+          "approvedBadge": "{reviewer}-Approved",
+          "approvedTooltip": "{reviewer}-Approved · Reviewed by our CMO"
+        },
         "quote": {
           "label": "Quote",
           "choose": "Quote a post",
@@ -5384,6 +5388,7 @@
         "submission_uncertain": "The image provider did not confirm it received this request, so it may or may not have run.",
         "reference_not_sendable": "A reference image could not be sent to the image provider.",
         "invalid_vector_image": "Studio could not safely convert the generated artwork to PNG.",
+        "creative_harness_failed": "Studio could not finish designing this visual.",
         "product_cutout_unavailable": "The original product photo must be an accessible, still PNG with a transparent background.",
         "voice_unavailable": "The voice for this video could not be made, so nothing was sent.",
         "request_not_supported": "This model, or these settings, are no longer available from the image provider.",
@@ -6928,6 +6933,10 @@
           "adEvals": {
             "title": "Ad evals",
             "description": "Compare ad models, judge agreement and training exports."
+          },
+          "cmoReview": {
+            "title": "CMO review (Alexa in the loop)",
+            "description": "Review, rewrite, or regenerate upcoming CMO social posts before they ship."
           },
           "cmoWaitlist": {
             "title": "CMO waitlist",
@@ -8878,6 +8887,60 @@
           "title": "Preprod access could not be loaded.",
           "description": "The rest of the page works.",
           "retry": "Try again"
+        }
+      },
+      "CmoReview": {
+        "title": "Alexa-in-the-loop review queue",
+        "description": "Fast human quality check on upcoming CMO posts across every live workspace.",
+        "alexaAlt": "Alexa, CMO",
+        "loadFailed": "Could not load the CMO review queue. Try refreshing.",
+        "approveFailed": "Could not approve this post. Please try again.",
+        "rewriteFailed": "Could not save your rewrite. Please try again.",
+        "rewriteEmptyError": "Write some post text before saving.",
+        "rewriteSuccess": "Saved and marked Alexa-Approved.",
+        "regenerateFailed": "Could not queue regeneration. Please try again.",
+        "regenerateSuccess": "Sent back for regeneration.",
+        "remainingCount": "{count} left",
+        "pendingCount": "{count} pending review",
+        "allCaughtUpBadge": "All caught up",
+        "reviewedCount": "{count} reviewed this session",
+        "refresh": "Refresh",
+        "unscheduled": "Draft (unscheduled)",
+        "mediaAlt": "Post media preview {index}",
+        "rewriteLabel": "Rewrite post text",
+        "charCount": "{count} characters",
+        "cancel": "Cancel",
+        "saveAndApprove": "Save & approve",
+        "regeneratePrompt": "What should Cuso remake?",
+        "regenerateNotePlaceholder": "Optional 1-line note (for example: sharper hook, cleaner visual)",
+        "confirmRegenerate": "Send to regenerate",
+        "shortcutsHint": "Keyboard shortcuts: A or Right Arrow to approve · E to rewrite · R or Left Arrow to regenerate",
+        "emptyTitle": "All caught up. Every upcoming post is Alexa-Approved!",
+        "emptyDescription": "No unreviewed posts remain for the current filters.",
+        "checkAgain": "Check for new posts",
+        "filters": {
+          "workspaces": "Workspace:",
+          "allWorkspaces": "All workspaces",
+          "channels": "Channel:",
+          "allChannels": "All channels"
+        },
+        "actions": {
+          "approve": "Approve",
+          "rewrite": "Rewrite",
+          "regenerate": "Regenerate"
+        },
+        "targets": {
+          "copy": "Copy",
+          "visual": "Visual",
+          "both": "Both"
+        },
+        "providers": {
+          "linkedin": "LinkedIn",
+          "x": "X",
+          "instagram": "Instagram",
+          "facebook": "Facebook",
+          "tiktok": "TikTok",
+          "youtube": "YouTube"
         }
       },
       "CmoWaitlist": {

@@ -44,7 +44,10 @@ const SOURCE = FILES.filter(
 const STYLESHEET = "app/globals.css";
 
 /** Drawings of the networks' own UIs; exempt from the visual-system guards. */
-const ALLOWLIST = ["components/phone-feeds.css"];
+const ALLOWLIST = [
+  "components/phone-feeds.css",
+  "components/app/native-post-preview.css",
+];
 
 /** Every stylesheet and non-test source file except the allowlist. */
 const STYLED = FILES.filter(
@@ -299,6 +302,7 @@ const TOKENS: Record<string, string> = {
   "--shadow-button": "var(--offset) var(--offset) 0 var(--iris)",
   "--radius": "6px",
   "--radius-mark": "4px",
+  "--scrim-blur": "8px",
   "--tracking-heading": "-0.03em",
 };
 
@@ -628,12 +632,53 @@ describe("buttons act, pickers pick", () => {
   });
 });
 
+/**
+ * Modal backdrop blur (`backdrop-filter: blur(var(--scrim-blur))`) is an
+ * approved design-system pattern on modal scrims and native `::backdrop`
+ * pseudo-elements only; blur anywhere else (cards, panels, filters, inline
+ * styles) remains forbidden.
+ */
+const MODAL_BACKDROP_SELECTOR = /^(?:\.sheet-scrim|dialog[\w.-]*::backdrop)$/;
+const MODAL_BACKDROP_BLUR =
+  /^(?:-webkit-)?backdrop-filter:\s*blur\(var\(--scrim-blur\)\)$/;
+
+function unapprovedBlurInCss(css: string): string[] {
+  const hits: string[] = [];
+  for (const { selector, body } of rulesOf(css)) {
+    const declarations = body
+      .split(";")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    for (const declaration of declarations) {
+      if (!BLUR.test(declaration)) continue;
+      if (
+        MODAL_BACKDROP_SELECTOR.test(selector) &&
+        MODAL_BACKDROP_BLUR.test(declaration)
+      ) {
+        continue;
+      }
+      hits.push(`${selector} { ${declaration}; }`);
+    }
+  }
+  return hits;
+}
+
 describe("visual system", () => {
-  it("allows only the hard shadow tokens and no blur", () => {
+  it("allows only the hard shadow tokens and modal backdrop blur", () => {
     expect(
       findLines(STYLED, /box-?[sS]hadow/).filter((hit) => badShadow(hit)),
     ).toEqual([]);
-    expect(findLines(STYLED, BLUR)).toEqual([]);
+    expect(
+      findLines(
+        STYLED.filter((file) => !file.rel.endsWith(".css")),
+        BLUR,
+      ),
+    ).toEqual([]);
+    expect(
+      STYLED.filter((file) => file.rel.endsWith(".css")).flatMap((file) =>
+        unapprovedBlurInCss(file.text).map((hit) => `${file.rel}: ${hit}`),
+      ),
+    ).toEqual([]);
   });
 
   it("takes every radius from the tokens", () => {
@@ -680,10 +725,28 @@ describe("visual system", () => {
       expect(badShadow("  box-shadow: none;")).toBe(false);
     });
 
-    it("flags blur and passes a plain filter", () => {
+    it("flags blur on surfaces and passes modal backdrop blur and plain filters", () => {
       expect(BLUR.test("  backdrop-filter: blur(12px);")).toBe(true);
       expect(BLUR.test("  filter: blur(2px);")).toBe(true);
       expect(BLUR.test("  filter: grayscale(1);")).toBe(false);
+      expect(
+        unapprovedBlurInCss(
+          ".sheet-scrim { backdrop-filter: blur(var(--scrim-blur)); -webkit-backdrop-filter: blur(var(--scrim-blur)); }",
+        ),
+      ).toEqual([]);
+      expect(
+        unapprovedBlurInCss(
+          "dialog.trend-sheet::backdrop { backdrop-filter: blur(var(--scrim-blur)); }",
+        ),
+      ).toEqual([]);
+      expect(
+        unapprovedBlurInCss(
+          ".card { backdrop-filter: blur(var(--scrim-blur)); }",
+        ),
+      ).toEqual([".card { backdrop-filter: blur(var(--scrim-blur)); }"]);
+      expect(
+        unapprovedBlurInCss(".sheet-scrim { backdrop-filter: blur(20px); }"),
+      ).toEqual([".sheet-scrim { backdrop-filter: blur(20px); }"]);
     });
 
     it("flags a size off the type scale and passes the scale's own", () => {

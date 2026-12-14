@@ -29,6 +29,7 @@ const {
   submitToQueueMock,
   uploadReferenceMock,
   readAssetBytesMock,
+  readStoredAssetBytesMock,
   requireProjectAccessMock,
   createTaskEventTransactionMock,
   jobAggregateMock,
@@ -42,6 +43,9 @@ const {
   waitUntilMock,
   adEventCreateMock,
   readReferenceImageMock,
+  runCreativeHarnessMock,
+  recordSokoBotCheckUsageMock,
+  sokoBotFindFirstMock,
 } = vi.hoisted(() => ({
   jobCountMock: vi.fn(),
   jobCreateMock: vi.fn(),
@@ -57,6 +61,7 @@ const {
   submitToQueueMock: vi.fn(),
   uploadReferenceMock: vi.fn(),
   readAssetBytesMock: vi.fn(),
+  readStoredAssetBytesMock: vi.fn(),
   requireProjectAccessMock: vi.fn(),
   createTaskEventTransactionMock: vi.fn(),
   jobAggregateMock: vi.fn(),
@@ -72,6 +77,9 @@ const {
   readReferenceImageMock: vi.fn<
     () => Promise<{ bytes: Uint8Array; contentType: string } | null>
   >(async () => null),
+  runCreativeHarnessMock: vi.fn(),
+  recordSokoBotCheckUsageMock: vi.fn(async () => undefined),
+  sokoBotFindFirstMock: vi.fn(async () => null),
 }));
 const {
   isEvalWorkspaceMock,
@@ -140,6 +148,7 @@ vi.mock("@/lib/db/prisma", () => {
       create: vi.fn(),
     },
     project: { findUnique: projectFindUniqueMock },
+    sokoBot: { findFirst: sokoBotFindFirstMock },
     projectImagePromptSnapshot: { upsert: snapshotUpsertMock },
     adEvent: { create: adEventCreateMock },
     transaction: { create: vi.fn() },
@@ -191,9 +200,19 @@ vi.mock("@/services/file-search.service", () => ({
 
 vi.mock("@/services/image-studio-assets.service", () => ({
   readAssetBytes: readAssetBytesMock,
+  readStoredAssetBytes: readStoredAssetBytesMock,
 }));
 vi.mock("@/services/reference-library.service", () => ({
   readReferenceImage: readReferenceImageMock,
+}));
+vi.mock("@/services/cmo-creative-harness.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/cmo-creative-harness.service")
+  >()),
+  runCreativeHarness: runCreativeHarnessMock,
+}));
+vi.mock("@/services/soko-bot-billing.service", () => ({
+  recordSokoBotCheckUsage: recordSokoBotCheckUsageMock,
 }));
 
 vi.mock("@sokosumi/net", async (importOriginal) => ({
@@ -209,9 +228,13 @@ import type {
 import { imageModel } from "@/lib/image-studio/catalog";
 import { STUDIO_PROMPT_ASSEMBLY_VERSION } from "@/lib/image-studio/studio-brand";
 import {
+  CREATIVE_HARNESS_MODEL,
+  createCreativeHarnessJob,
   createDrawnSvgJob,
   createImageJob,
+  creativeHarnessQuoteCredits,
   failImageJob,
+  readPieceHarnessOutcome,
   readProviderSize,
   reconcileJob,
   reconcileProjectJobs,
@@ -844,6 +867,447 @@ describe("image studio job submission", () => {
         expect(submitToQueueMock).not.toHaveBeenCalled();
       },
     );
+  });
+
+  describe("createCreativeHarnessJob", () => {
+    const scope = { network: "mainnet" } as MainnetScope;
+    const harnessInput = {
+      scope,
+      projectId: "project-1",
+      workspaceId: "workspace-1",
+      userId: "user-1",
+      prompt: "Launch graphic for automated bookkeeping",
+      aspectRatio: "16:9",
+      channel: "x",
+      idempotencyKey: "cmo-media:v1:p1:0:image:abc1234567:h1",
+      sokoBotId: "bot-1",
+    };
+    let studioPutSpy: MockInstance;
+
+    beforeEach(() => {
+      getEnvMock.mockReturnValue({
+        FAL_KEY: "fal-key",
+        IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN: "studio-blob-token",
+        CMO_CREATIVE_HARNESS_MAX_USD: 0.25,
+        SOKO_BOT_CREDITS_PER_USD: 100,
+      });
+      studioPutSpy = vi
+        .spyOn(blobStore, "studioPut")
+        .mockImplementation(async (pathname) => ({
+          pathname,
+          url: `https://studio.blob/${pathname}`,
+          downloadUrl: `https://studio.blob/${pathname}`,
+          contentType: "image/png",
+          contentDisposition: "",
+          etag: "etag-1",
+        }));
+      jobUpdateManyMock.mockResolvedValue({ count: 1 });
+      (publishStudioAssetToFiles as ReturnType<typeof vi.fn>).mockResolvedValue(
+        undefined,
+      );
+      waitUntilMock.mockImplementation((work: Promise<unknown>) => work);
+    });
+
+    afterEach(() => {
+      studioPutSpy.mockRestore();
+    });
+
+    it("settles eval workspaces immediately with 0 credits and stub PNG", async () => {
+      isEvalWorkspaceMock
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(true);
+      jobCreateMock.mockImplementation(({ data }) => jobRow(data));
+      const done = jobRow({
+        status: "SUCCEEDED",
+        model: CREATIVE_HARNESS_MODEL,
+        chargedCents: 0n,
+      });
+      jobFindUniqueOrThrowMock.mockResolvedValueOnce(done);
+
+      const res = await createCreativeHarnessJob(harnessInput);
+      expect(res.status).toBe("SUCCEEDED");
+      expect(runCreativeHarnessMock).not.toHaveBeenCalled();
+      expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+      expect(jobCreateMock).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          model: CREATIVE_HARNESS_MODEL,
+          status: "RUNNING",
+          chargedCents: 0n,
+        }),
+      });
+    });
+
+    it("reserves RUNNING job, stores private PNG/HTML/manifest in background, and settles clamped metered credits", async () => {
+      const png = pngBytes(1600, 900);
+      const hash = createHash("sha256").update(png).digest("hex");
+      jobCreateMock.mockImplementation(({ data }) =>
+        jobRow({ ...data, id: "job-ch-1" }),
+      );
+      runCreativeHarnessMock.mockResolvedValueOnce({
+        png,
+        html: "<div>Winner</div>",
+        hash,
+        width: 1600,
+        height: 900,
+        winningFilename: "option-b.png",
+        rationale: "Cleaner hierarchy",
+        review: "Mobile readable",
+        winningDifference: "Larger headline",
+        renders: 2,
+        usedPhoto: false,
+        totalUsd: 0.064,
+        settledUsd: 0.064,
+        backend: "browser",
+        manifest: { renders: 2, totalUsd: 0.064 },
+      });
+
+      const pendingPromises: Promise<unknown>[] = [];
+      waitUntilMock.mockImplementation((work: Promise<unknown>) => {
+        pendingPromises.push(work);
+      });
+
+      const job = await createCreativeHarnessJob(harnessInput);
+      expect(job.status).toBe("RUNNING");
+      expect(job.model).toBe(CREATIVE_HARNESS_MODEL);
+      expect(creativeHarnessQuoteCredits(0.25)).toBe(25);
+      await Promise.all(pendingPromises);
+
+      expect(studioPutSpy).toHaveBeenCalledWith(
+        "projects/project-1/image-studio/job-ch-1-source.html",
+        expect.any(Buffer),
+        expect.objectContaining({
+          access: "private",
+          contentType: "text/html; charset=utf-8",
+        }),
+      );
+      expect(studioPutSpy).toHaveBeenCalledWith(
+        "projects/project-1/image-studio/job-ch-1-manifest.json",
+        expect.any(Buffer),
+        expect.objectContaining({
+          access: "private",
+          contentType: "application/json",
+        }),
+      );
+      expect(studioPutSpy).toHaveBeenCalledWith(
+        `projects/project-1/image-studio/job-ch-1-${hash.slice(0, 16)}`,
+        png,
+        expect.objectContaining({
+          access: "private",
+          contentType: "image/png",
+        }),
+      );
+      // 0.064 USD * 100 credits/USD = 6.4 -> ceil = 7 credits (clamped within [1, 25]).
+      expect(createTaskEventTransactionMock).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          cents: convertCreditsToCents(7),
+          scope,
+        }),
+      );
+    });
+
+    it("fails with creative_harness_failed (0 Studio credits) and logs partial Gateway spend on error", async () => {
+      const { CreativeHarnessRunError } = await import(
+        "@/services/cmo-creative-harness.service"
+      );
+      jobCreateMock.mockImplementation(({ data }) =>
+        jobRow({ ...data, id: "job-ch-fail" }),
+      );
+      runCreativeHarnessMock.mockRejectedValueOnce(
+        new CreativeHarnessRunError("loop exhausted", 0.032),
+      );
+      const pendingPromises: Promise<unknown>[] = [];
+      waitUntilMock.mockImplementation((work: Promise<unknown>) => {
+        pendingPromises.push(work);
+      });
+
+      expectCoreLog("warn", "Creative harness job failed", 1);
+      await createCreativeHarnessJob(harnessInput);
+      await Promise.all(pendingPromises);
+
+      expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+      expect(jobUpdateManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: "FAILED",
+            failureReason: "creative_harness_failed",
+          }),
+        }),
+      );
+      expect(recordSokoBotCheckUsageMock).toHaveBeenCalledWith({
+        sokoBotId: "bot-1",
+        key: "cmo-creative-harness-partial:job-ch-fail",
+        costUsd: 0.032,
+      });
+    });
+
+    it("still logs Gateway spend telemetry when post-harness blob upload fails", async () => {
+      const png = Buffer.from("fake-png-bytes");
+      jobCreateMock.mockImplementation(({ data }) =>
+        jobRow({ ...data, id: "job-ch-blob-fail" }),
+      );
+      runCreativeHarnessMock.mockResolvedValueOnce({
+        png,
+        html: "<div>ok</div>",
+        hash: "b".repeat(64),
+        width: 400,
+        height: 300,
+        winningFilename: "option-b.png",
+        rationale: "Clearer",
+        review: "Good",
+        winningDifference: "Contrast",
+        renders: 2,
+        usedPhoto: false,
+        totalUsd: 0.051,
+        settledUsd: 0.051,
+        backend: "browser",
+        manifest: { renders: 2, totalUsd: 0.051 },
+      });
+      studioPutSpy.mockRejectedValueOnce(new Error("blob storage unavailable"));
+      const pendingPromises: Promise<unknown>[] = [];
+      waitUntilMock.mockImplementation((work: Promise<unknown>) => {
+        pendingPromises.push(work);
+      });
+
+      expectCoreLog("warn", "Creative harness job failed", 1);
+      await createCreativeHarnessJob(harnessInput);
+      await Promise.all(pendingPromises);
+
+      expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+      expect(jobUpdateManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: "FAILED",
+            failureReason: "creative_harness_failed",
+          }),
+        }),
+      );
+      expect(recordSokoBotCheckUsageMock).toHaveBeenCalledWith({
+        sokoBotId: "bot-1",
+        key: "cmo-creative-harness-partial:job-ch-blob-fail",
+        costUsd: 0.051,
+      });
+    });
+
+    it("enforces CMO_CREATIVE_HARNESS_CONCURRENT_JOBS cap before creating a job", async () => {
+      jobCountMock.mockResolvedValueOnce(2);
+      await expect(createCreativeHarnessJob(harnessInput)).rejects.toThrow(
+        /already has 2 creative designs running/,
+      );
+      expect(jobCreateMock).not.toHaveBeenCalled();
+    });
+
+    it("clamps runCreativeHarness timeoutMs to remaining Lambda budget and forwards harnessChain into nudgeCmoMonth", async () => {
+      const startedAtMs = Date.now() - 150_000;
+      const harnessChain = { startedAtMs, localJobsStarted: 2 };
+      const cmoIdempotencyKey = "cmo-media:v1:piece-1:0:image:key:h1";
+      const cmoHarnessRow = jobRow({
+        id: "job-ch-budget",
+        model: CREATIVE_HARNESS_MODEL,
+        status: "RUNNING",
+        idempotencyKey: cmoIdempotencyKey,
+        projectId: "project-1",
+        workspaceId: "workspace-1",
+      });
+      jobCreateMock.mockResolvedValueOnce(cmoHarnessRow);
+      jobFindUniqueMock
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(cmoHarnessRow);
+      const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1]);
+      runCreativeHarnessMock.mockResolvedValueOnce({
+        png,
+        html: "<div>ok</div>",
+        hash: "fedcba9876543210fedcba9876543210",
+        width: 1080,
+        height: 1080,
+        totalUsd: 0.05,
+        settledUsd: 0.05,
+        manifest: {
+          model: "openai/gpt-6.2-sol",
+          photoModel: "meta/muse-image-1.0",
+          backend: "browser",
+          width: 1080,
+          height: 1080,
+          renders: 2,
+          usedPhoto: false,
+          winningFilename: "v2.png",
+          rationale: "Clean",
+          review: "Good",
+          winningDifference: "Better contrast",
+          totalUsd: 0.05,
+          settledUsd: 0.05,
+          charges: [],
+          decisions: [],
+        },
+      });
+      const pendingPromises: Promise<unknown>[] = [];
+      waitUntilMock.mockImplementation((work: Promise<unknown>) => {
+        pendingPromises.push(work);
+      });
+
+      await createCreativeHarnessJob({
+        ...harnessInput,
+        idempotencyKey: cmoIdempotencyKey,
+        harnessChain,
+      });
+      // Drain both the harness work and the chained nudgeCmoMonth work.
+      while (pendingPromises.length > 0) {
+        const batch = pendingPromises.splice(0, pendingPromises.length);
+        await Promise.all(batch);
+      }
+
+      const call = runCreativeHarnessMock.mock.calls[0]?.[0];
+      expect(call?.timeoutMs).toBeGreaterThanOrEqual(30_000);
+      expect(call?.timeoutMs).toBeLessThanOrEqual(90_000);
+      expect(startCmoProductionMock).toHaveBeenCalledWith("project-1", {
+        harnessChain,
+      });
+    });
+
+    it("loads namedReferenceFiles under semantic filenames, skips failed optional downloads, and passes assetDescriptions to runCreativeHarness", async () => {
+      const sharpMod = (await import("sharp")).default;
+      const logoBytes = await sharpMod({
+        create: {
+          width: 120,
+          height: 40,
+          channels: 4,
+          background: { r: 20, g: 20, b: 20, alpha: 1 },
+        },
+      })
+        .png()
+        .toBuffer();
+      const siteBytes = await sharpMod({
+        create: {
+          width: 400,
+          height: 250,
+          channels: 4,
+          background: { r: 240, g: 240, b: 240, alpha: 1 },
+        },
+      })
+        .png()
+        .toBuffer();
+
+      loadLiveResourcesMock.mockImplementation(
+        async (input: { resourceIds?: string[] }) => {
+          const rows: Record<string, unknown>[] = [];
+          for (const id of input.resourceIds ?? []) {
+            if (id === "file-logo") {
+              rows.push({
+                id: "file-logo",
+                displayName: "logo.png",
+                sourceKind: FileSourceKind.DRIVE_UPLOAD,
+                sourceId: "drive/logo.png",
+                mimeType: "image/png",
+                sizeBytes: logoBytes.byteLength,
+              });
+            } else if (id === "file-site") {
+              rows.push({
+                id: "file-site",
+                displayName: "site.jpg",
+                sourceKind: FileSourceKind.DRIVE_UPLOAD,
+                sourceId: "drive/site.jpg",
+                mimeType: "image/jpeg",
+                sizeBytes: siteBytes.byteLength,
+              });
+            }
+          }
+          return rows;
+        },
+      );
+      driveHeadMock.mockImplementation(async (pathname: string) => ({
+        pathname,
+        size: 1000,
+        access: "public",
+        url: `https://blob.example/${pathname}`,
+      }));
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (inputUrl) => {
+          const url = String(inputUrl);
+          const body = url.includes("logo") ? logoBytes : siteBytes;
+          return new Response(new Uint8Array(body), {
+            status: 200,
+            headers: { "content-type": "image/png" },
+          });
+        });
+
+      const outPng = Buffer.from("fake-out-png");
+      const hash = createHash("sha256").update(outPng).digest("hex");
+      jobCreateMock.mockImplementation(({ data }) =>
+        jobRow({ ...data, id: "job-ch-named" }),
+      );
+      runCreativeHarnessMock.mockResolvedValueOnce({
+        png: outPng,
+        html: "<div>ok</div>",
+        hash,
+        width: 1080,
+        height: 1350,
+        winningFilename: "a.png",
+        rationale: "Uses logo and screenshot",
+        review: "Clean",
+        winningDifference: "Real proof",
+        renders: 2,
+        usedPhoto: false,
+        totalUsd: 0.04,
+        settledUsd: 0.04,
+        backend: "browser",
+        manifest: { renders: 2, totalUsd: 0.04 },
+      });
+
+      const pendingPromises: Promise<unknown>[] = [];
+      waitUntilMock.mockImplementation((work: Promise<unknown>) => {
+        pendingPromises.push(work);
+      });
+
+      expectCoreLog(
+        "warn",
+        "Skipped optional creative harness reference asset that failed to load",
+        1,
+      );
+      try {
+        await createCreativeHarnessJob({
+          ...harnessInput,
+          referenceFileIds: ["file-site"],
+          namedReferenceFiles: [
+            {
+              name: "logo.png",
+              fileId: "file-logo",
+              description: "Official brand logo mark",
+            },
+            {
+              name: "site-1.png",
+              fileId: "file-site",
+              description: "Real product/website capture: Homepage",
+            },
+            {
+              name: "photo-1.png",
+              fileId: "file-missing",
+              description: "Real brand photo: Missing file",
+            },
+          ],
+        });
+        await Promise.all(pendingPromises);
+      } finally {
+        fetchSpy.mockRestore();
+      }
+
+      expect(runCreativeHarnessMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          assets: expect.objectContaining({
+            "logo.png": expect.any(Buffer),
+            "site-1.png": expect.any(Buffer),
+          }),
+          assetDescriptions: {
+            "logo.png": "Official brand logo mark",
+            "site-1.png": "Real product/website capture: Homepage",
+          },
+        }),
+      );
+      const passedAssets = runCreativeHarnessMock.mock.calls[0]?.[0]
+        ?.assets as Record<string, Buffer>;
+      expect(passedAssets["photo-1.png"]).toBeUndefined();
+      // file-site was already loaded as site-1.png, so it must not duplicate as ref-1.png.
+      expect(passedAssets["ref-1.png"]).toBeUndefined();
+    });
   });
   it("persists the chosen model before submitting the model-specific payload", async () => {
     const stored = jobRow({
@@ -2023,7 +2487,7 @@ describe("stalled submission sweep", () => {
       new Date("2026-09-25T12:00:00.000Z"),
     );
 
-    expect(swept).toBe(4);
+    expect(swept).toBe(6);
     expect(jobUpdateManyMock).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
@@ -2035,6 +2499,20 @@ describe("stalled submission sweep", () => {
         data: expect.objectContaining({
           status: "FAILED",
           failureReason: "invalid_vector_image",
+        }),
+      }),
+    );
+    expect(jobUpdateManyMock).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        where: {
+          model: CREATIVE_HARNESS_MODEL,
+          status: "RUNNING",
+          createdAt: { lt: new Date("2026-09-25T11:55:00.000Z") },
+        },
+        data: expect.objectContaining({
+          status: "FAILED",
+          failureReason: "creative_harness_failed",
         }),
       }),
     );
@@ -2052,7 +2530,7 @@ describe("stalled submission sweep", () => {
       projectId: "project-1",
     });
 
-    expect(swept).toBe(4);
+    expect(swept).toBe(6);
     expect(jobUpdateManyMock).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
@@ -2070,6 +2548,17 @@ describe("stalled submission sweep", () => {
           model: "studio-draw-svg",
           status: "RUNNING",
           createdAt: { lt: new Date("2026-09-25T11:57:00.000Z") },
+        },
+      }),
+    );
+    expect(jobUpdateManyMock).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        where: {
+          projectId: "project-1",
+          model: CREATIVE_HARNESS_MODEL,
+          status: "RUNNING",
+          createdAt: { lt: new Date("2026-09-25T11:55:00.000Z") },
         },
       }),
     );
@@ -2255,6 +2744,44 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
     await vi.waitFor(() =>
       expect(startCmoProductionMock).toHaveBeenCalledWith("project-1"),
     );
+  });
+});
+
+describe("readPieceHarnessOutcome", () => {
+  const job = { projectId: "project-1", id: "job-1" };
+  const stored = (value: string) =>
+    readStoredAssetBytesMock.mockResolvedValueOnce(
+      new TextEncoder().encode(value),
+    );
+
+  it("reads the record, with or without the words the job started from", async () => {
+    const record = {
+      mode: "still",
+      archetypeUsed: "swiss_editorial_poster",
+      copy: { caption: "Words." },
+      extraSlides: [],
+      visibleText: ["Words."],
+    };
+    stored(JSON.stringify(record));
+    expect(await readPieceHarnessOutcome(job)).toEqual(record);
+    stored(JSON.stringify({ ...record, seedCaption: null }));
+    expect(await readPieceHarnessOutcome(job)).toMatchObject({
+      seedCaption: null,
+    });
+  });
+
+  it("is null when nothing is stored or the record is not one", async () => {
+    readStoredAssetBytesMock.mockResolvedValueOnce(null);
+    expect(await readPieceHarnessOutcome(job)).toBeNull();
+    stored("{ not json");
+    expect(await readPieceHarnessOutcome(job)).toBeNull();
+    stored(JSON.stringify({ mode: "still" }));
+    expect(await readPieceHarnessOutcome(job)).toBeNull();
+  });
+
+  it("throws when the store fails, so a deck is not read as a visual-only job", async () => {
+    readStoredAssetBytesMock.mockRejectedValueOnce(new Error("fetch failed"));
+    await expect(readPieceHarnessOutcome(job)).rejects.toThrow("fetch failed");
   });
 });
 

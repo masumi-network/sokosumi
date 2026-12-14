@@ -41,6 +41,18 @@ export const CMO_POST_HUMANIZER_TIMEOUT_MS = 40_000;
 
 const DASH_RE = /[\u2014\u2013]/;
 
+const NON_LATIN_SCRIPT_FAMILIES: readonly RegExp[] = [
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u,
+  /\p{Script=Cyrillic}/u,
+  /\p{Script=Arabic}/u,
+];
+
+function introducesUnexpectedScript(original: string, edited: string): boolean {
+  return NON_LATIN_SCRIPT_FAMILIES.some(
+    (re) => re.test(edited) && !re.test(original),
+  );
+}
+
 function addsUrl(original: string, edited: string): boolean {
   const allowed = new Set(urlsIn(original));
   return urlsIn(edited).some((url) => !allowed.has(url));
@@ -120,7 +132,7 @@ export const CMO_POST_HUMANIZER_SYSTEM = [
   "- Cut leftover hedge debris ('We'd...', 'could potentially', 'arguably') and agentless passive voice. Cut throat-clearing, repetition, and redundant wrap-up sentences.",
   "- Zero em dashes, zero en dashes, zero Markdown (**bold**, # headings), zero sparkles.",
   "Platform, approach & shape rules:",
-  "- PRESERVE ASSIGNED FORMAT SHAPE & HOOK: When a piece lists an assigned format blueprint (`shape=bullets`, `numbered`, `qa`, `labeled-pair`, `one-liner`, `two-line`, `question`), an `Opening hook:` directive, or `winningHook`, preserve that exact visual structure, assigned opening hook phrase, length target, and opening tension instead of flattening it into plain prose or stripping the opening hook as throat-clearing.",
+  "- PRESERVE ASSIGNED FORMAT SHAPE & HOOK: When a piece lists an assigned format blueprint (`shape=bullets`, `numbered`, `qa`, `labeled-pair`, `one-liner`, `two-line`, `question`), preserve that visual structure and length target instead of flattening it into plain prose. Preserve an `Opening hook:` phrase ONLY when an `Opening hook:` directive is explicitly present on that piece; never lock or invent generic opener labels when none is assigned.",
   "- LinkedIn: put the substance before the fold and use natural, readable paragraphs (2-3 sentences per paragraph where natural) — NO one-sentence-per-line theatrics. Do not force a closing question or CTA unless the format asks for one.",
   `- X: concise, blunt, active voice. Respect micro length targets (55-140 chars, 1-2 crisp lines, zero padding) and keep standard X posts at or below ${X_SINGLE_POST_TARGET} weighted characters. NEVER write 'first comment' on X. Use 'in the reply' or 'reply below' ONLY when offer: yes or firstComment has a URL; otherwise mention NO link at all.`,
   "- Educational & humor purity: when `approach: educational` and `offer: no`, keep the piece as pure standalone audience/industry insight with ZERO brand, product, pricing, or waitlist pitch. When `angle: industry_humor` or `approach: entertainment`, preserve the deadpan comedic timing, satirical dialogue/meme labels, and punchline -- never flatten a joke into polite corporate advice or explain the joke at the end.",
@@ -159,6 +171,9 @@ function validateHumanizedDraft(input: {
   const provider = asProvider(context.channel);
   const nextDraft = draft?.trim() ?? "";
   if (!nextDraft) return "empty_draft";
+  if (introducesUnexpectedScript(original.draft, nextDraft)) {
+    return "unexpected_script_switch";
+  }
   if (DASH_RE.test(nextDraft)) return "dash_in_draft";
   if (bannedCopyProblems(nextDraft).length > 0) return "banned_copy";
   if (stackedCaveatsProblem(nextDraft)) return "stacked_caveats";
@@ -195,6 +210,9 @@ function validateHumanizedScript(input: {
   const origScript = original.script.trim();
   const nextScript = script.trim();
   if (!nextScript) return "empty_script";
+  if (introducesUnexpectedScript(origScript, nextScript)) {
+    return "unexpected_script_switch";
+  }
   if (addsUrl(origScript, nextScript)) return "injected_url_in_script";
   if (DASH_RE.test(nextScript)) return "dash_in_script";
   if (bannedCopyProblems(nextScript).length > 0) return "banned_script";
@@ -218,6 +236,7 @@ export interface HumanizeCmoWrittenPiecesOptions<T extends HumanizablePiece> {
   businessName: string;
   editorial?: ReturnType<typeof cmoEditorialContext>;
   voice?: string | null;
+  editorialSocialV38?: boolean;
   request: ReturnType<typeof sokoBotModelRequest>;
   deadline: number;
   turnId?: string;
@@ -297,7 +316,9 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
                 channel: ctx.channel,
                 approach: ctx.approach,
                 hasOfferLink,
-                hookOpener: ctx.hookOpener,
+                hookOpener: options.editorialSocialV38
+                  ? undefined
+                  : ctx.hookOpener,
               },
             )}`,
           ]

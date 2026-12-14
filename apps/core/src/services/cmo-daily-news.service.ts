@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { BrandBrain } from "@sokosumi/soko-bot";
+import { type BrandBrain, CMO_NATURAL_WRITING } from "@sokosumi/soko-bot";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { thirdPartyHost } from "@/lib/competitors/news";
@@ -323,6 +323,7 @@ async function distillDailyNewsCandidates(input: {
       ),
       system: [
         `You curate fresh industry news for ${input.businessName}'s marketing team.`,
+        CMO_NATURAL_WRITING,
         `Industry: ${input.industryLabel}. Target buyers: ${input.buyerLabel}.`,
         ...(input.supportedScope
           ? [`Supported scope from Brand Brain: ${input.supportedScope}`]

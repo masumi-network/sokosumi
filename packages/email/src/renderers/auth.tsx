@@ -1,6 +1,7 @@
-import { CMO_PRODUCT_NAME } from "../components/email-shell.js";
+import { CMO_PRODUCT_NAME, cmoStage } from "../components/cmo-shell.js";
 import { createEmailTranslator } from "../i18n/translate.js";
 import { renderActionEmail } from "../templates/action-email.js";
+import { renderCmoCodeEmail } from "../templates/cmo-emails.js";
 import { renderCodeEmail } from "../templates/code-email.js";
 import type {
   ChatRoomInvitationEmailProps,
@@ -110,16 +111,22 @@ export async function renderEmailCodeEmail({
   const { locale: lang, t } = createEmailTranslator(locale);
   const product = brand === "cmo" ? CMO_PRODUCT_NAME : "Sokosumi";
 
-  return renderCodeEmail({
+  const email = {
     lang,
-    brand,
     body: t("auth.emailCode.message", { minutes: expiresInMinutes, product }),
     code,
     footer: t("auth.emailCode.footer"),
     greeting: t("auth.emailCode.greeting"),
     subject: t("auth.emailCode.subject", { code, product }),
     title: t("auth.emailCode.title", { product }),
-  });
+  };
+
+  return brand === "cmo"
+    ? renderCmoCodeEmail({
+        ...email,
+        stage: cmoStage(t, "yourCode"),
+      })
+    : renderCodeEmail(email);
 }
 
 export async function renderOrganizationInvitationEmail({

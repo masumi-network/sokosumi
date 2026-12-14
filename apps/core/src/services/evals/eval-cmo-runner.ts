@@ -721,7 +721,7 @@ export async function prepareCmoChatCase(
       workspaceId: lane.workspaceId,
       creatorSokoBotId: lane.cusoBotId,
       provider: "instagram",
-      text: "Scheduling should take one link, not ten emails. Share your Cal link and let people pick a time that works.",
+      text: "Scheduling should take one link, not ten emails. Share your Cal link and let people pick a time that works. Then try booking a call with yourself. Read every question on the form as if you were meeting for the first time. What would you hesitate to share with someone you just met? If you won't use the answer on the call, try leaving that field out.",
       status: "PUBLISHED",
       publishedAt: new Date(now - 6 * 60 * 60_000),
     },

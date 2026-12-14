@@ -129,8 +129,8 @@ describe("liveMonthGeneration", () => {
       strategy: {
         ...cmoStrategy,
         channels: [
-          { channel: "x", cadence: "5 a day" },
-          { channel: "linkedin", cadence: "5 a week" },
+          { channel: "x", cadence: "4 a day" },
+          { channel: "linkedin", cadence: "4 a week" },
         ],
         monthWriter: { state: "examples", attempts: 0 },
       },
@@ -148,7 +148,7 @@ describe("liveMonthGeneration", () => {
       percent: null,
       hasVisuals: true,
     });
-    expect(live?.countLabel).toBe("At least 160 posts");
+    expect(live?.countLabel).toBe("At least 128 posts");
     expect(live?.detail).not.toMatch(/\b6 posts\b/);
   });
 
@@ -160,8 +160,8 @@ describe("liveMonthGeneration", () => {
       approvedStrategy: {
         ...cmoStrategy,
         channels: [
-          { channel: "x", cadence: "5 a day" },
-          { channel: "linkedin", cadence: "5 a week" },
+          { channel: "x", cadence: "4 a day" },
+          { channel: "linkedin", cadence: "4 a week" },
         ],
         monthWriter: { state: "examples", attempts: 0 },
       },
@@ -174,7 +174,7 @@ describe("liveMonthGeneration", () => {
     });
     expect(liveMonthGeneration(overview)).toMatchObject({
       stage: "planning",
-      countLabel: "At least 160 posts",
+      countLabel: "At least 128 posts",
     });
   });
 

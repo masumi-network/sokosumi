@@ -3805,6 +3805,10 @@
           "viewPart": "Teil {part} auf X ansehen",
           "retryDescription": "Es werden nur die verbleibenden Teile veröffentlicht."
         },
+        "humanReview": {
+          "approvedBadge": "Von {reviewer} geprüft",
+          "approvedTooltip": "Von {reviewer} geprüft · Freigegeben durch unsere CMO"
+        },
         "quote": {
           "label": "Zitat",
           "choose": "Beitrag zitieren",
@@ -5384,6 +5388,7 @@
         "submission_uncertain": "Der Bildanbieter hat den Empfang dieser Anfrage nicht bestätigt, sie kann also gelaufen sein oder nicht.",
         "reference_not_sendable": "Ein Referenzbild konnte nicht an den Bildanbieter gesendet werden.",
         "invalid_vector_image": "Studio konnte die erstellte Grafik nicht sicher in ein PNG umwandeln.",
+        "creative_harness_failed": "Studio konnte das Design dieser Grafik nicht abschließen.",
         "product_cutout_unavailable": "Das Originalfoto muss ein zugängliches, statisches PNG mit transparentem Hintergrund sein.",
         "voice_unavailable": "Die Stimme für dieses Video konnte nicht erzeugt werden, daher wurde nichts gesendet.",
         "request_not_supported": "Dieses Modell oder diese Einstellungen sind beim Bildanbieter nicht mehr verfügbar.",
@@ -6716,6 +6721,10 @@
           "adEvals": {
             "title": "Anzeigenbewertungen",
             "description": "Anzeigenmodelle, Bewertungsübereinstimmung und Trainingsexporte vergleichen."
+          },
+          "cmoReview": {
+            "title": "CMO-Prüfung (Alexa-In-The-Loop)",
+            "description": "Anstehende CMO-Beiträge prüfen, umschreiben oder neu generieren lassen, bevor sie live gehen."
           },
           "cmoWaitlist": {
             "title": "CMO-Warteliste",
@@ -8809,6 +8818,60 @@
           "title": "Der Preprod-Zugang konnte nicht geladen werden.",
           "description": "Der Rest der Seite funktioniert.",
           "retry": "Erneut versuchen"
+        }
+      },
+      "CmoReview": {
+        "title": "Alexa-In-The-Loop-Prüfwarteschlange",
+        "description": "Schnelle menschliche Qualitätsprüfung für anstehende CMO-Beiträge in allen aktiven Workspaces.",
+        "alexaAlt": "Alexa, CMO",
+        "loadFailed": "Die CMO-Prüfwarteschlange konnte nicht geladen werden. Bitte neu laden.",
+        "approveFailed": "Dieser Beitrag konnte nicht freigegeben werden. Bitte erneut versuchen.",
+        "rewriteFailed": "Die Überarbeitung konnte nicht gespeichert werden. Bitte erneut versuchen.",
+        "rewriteEmptyError": "Bitte gib vor dem Speichern einen Beitragstext ein.",
+        "rewriteSuccess": "Gespeichert und als von Alexa geprüft markiert.",
+        "regenerateFailed": "Neugenerierung konnte nicht gestartet werden. Bitte erneut versuchen.",
+        "regenerateSuccess": "Zur Neugenerierung zurückgegeben.",
+        "remainingCount": "{count} offen",
+        "pendingCount": "{count} zur Prüfung offen",
+        "allCaughtUpBadge": "Alles erledigt",
+        "reviewedCount": "{count} in dieser Sitzung geprüft",
+        "refresh": "Aktualisieren",
+        "unscheduled": "Entwurf (ungeplant)",
+        "mediaAlt": "Medienvorschau {index}",
+        "rewriteLabel": "Beitragstext umschreiben",
+        "charCount": "{count} Zeichen",
+        "cancel": "Abbrechen",
+        "saveAndApprove": "Speichern & freigeben",
+        "regeneratePrompt": "Was soll Cuso neu erstellen?",
+        "regenerateNotePlaceholder": "Optionaler Hinweis in einer Zeile (z. B. schärferer Einstieg, klareres Bild)",
+        "confirmRegenerate": "Neu generieren",
+        "shortcutsHint": "Tastenkürzel: A oder Pfeil rechts zum Freigeben · E zum Umschreiben · R oder Pfeil links zum Neu generieren",
+        "emptyTitle": "Alles erledigt. Jeder anstehende Beitrag ist von Alexa geprüft!",
+        "emptyDescription": "Für die aktuellen Filter stehen keine ungeprüften Beiträge mehr aus.",
+        "checkAgain": "Nach neuen Beiträgen suchen",
+        "filters": {
+          "workspaces": "Workspace:",
+          "allWorkspaces": "Alle Workspaces",
+          "channels": "Kanal:",
+          "allChannels": "Alle Kanäle"
+        },
+        "actions": {
+          "approve": "Freigeben",
+          "rewrite": "Umschreiben",
+          "regenerate": "Neu generieren"
+        },
+        "targets": {
+          "copy": "Text",
+          "visual": "Bild/Video",
+          "both": "Beides"
+        },
+        "providers": {
+          "linkedin": "LinkedIn",
+          "x": "X",
+          "instagram": "Instagram",
+          "facebook": "Facebook",
+          "tiktok": "TikTok",
+          "youtube": "YouTube"
         }
       },
       "CmoWaitlist": {

@@ -842,7 +842,7 @@ describe("cmoProductionMessage", () => {
       failedMedia: new Set(["x"]),
     });
     expect(message).toContain(
-      "carousel of 3 slides: one visual and a line per slide in slides, Core makes each slide · (write its visual)",
+      "carousel of 3 slides: give each slide its own supporting sentence in slides and a short title in slideHeadlines · (write its visual)",
     );
     expect(message).toContain(
       "(its picture failed twice: write a different visual)",
@@ -1378,6 +1378,58 @@ describe("advanceCmoProduction", () => {
     );
   });
 
+  it("defers month-ready email until advanceCmoMonthReview finishes and skips it while review is pending", async () => {
+    const order: string[] = [];
+    const setup = cuso(
+      [post({ draft: "Done." })],
+      [
+        {
+          clientTurnId: `${RUN}:1:0`,
+          status: "COMPLETED",
+          createdAt: hoursAgo(2),
+        },
+      ],
+    );
+    approvedStrategy.mockResolvedValue({
+      id: "strategy-1",
+      projectId: "project-1",
+      plan: {
+        ...strategy([]),
+        channels: [],
+        monthWriter: {
+          state: "written",
+          level: "all_in",
+          attempts: 1,
+          startedAt: NOW.toISOString(),
+        },
+      },
+      approvedAt: new Date(APPROVED),
+    });
+
+    // While review returns "pending", notifyCmoMonthReady must not fire.
+    cmoRunnerUserId.mockClear();
+    advanceCmoMonthReview.mockImplementationOnce(async () => {
+      order.push("review-pending");
+      return "pending";
+    });
+    await advanceCmoProduction(setup, NOW);
+    expect(order).toEqual(["review-pending"]);
+    expect(cmoRunnerUserId).not.toHaveBeenCalled();
+
+    // Once review returns "done", notifyCmoMonthReady runs strictly AFTER advanceCmoMonthReview.
+    order.length = 0;
+    advanceCmoMonthReview.mockImplementationOnce(async () => {
+      order.push("review-done");
+      return "done";
+    });
+    cmoRunnerUserId.mockImplementationOnce(async () => {
+      order.push("notify-ready-lookup");
+      return null;
+    });
+    await advanceCmoProduction(setup, NOW);
+    expect(order).toEqual(["review-done", "notify-ready-lookup"]);
+  });
+
   it("wires site-page and industry research into brandFacts for ready month reviews", async () => {
     getBrandBrain.mockResolvedValueOnce({
       body: {
@@ -1808,6 +1860,57 @@ describe("advanceCmoProduction", () => {
       // The drain after each test awaits every pass.
       for (const finish of finishes) finish();
     }
+  });
+
+  it("conservatively merges harnessChain when coalescing waiting kicks and clears it on a fresh kick", async () => {
+    const gates: Array<() => void> = [];
+    advanceMedia.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          gates.push(resolve);
+        }),
+    );
+    vi.mocked(findCusoForBot).mockResolvedValue(
+      cuso([post({ draft: "Done." })], []) as never,
+    );
+    onTestFinished(() => {
+      for (const release of gates) release();
+    });
+
+    // Pass 1 holds the per-bot serialization lock.
+    await kickCmoProduction("bot-1");
+    await vi.waitFor(() => expect(advanceMedia).toHaveBeenCalledTimes(1));
+
+    // Two chained kicks coalesce into the same waiting slot: keep earliest startedAtMs and highest localJobsStarted.
+    await kickCmoProduction("bot-1", {
+      harnessChain: { startedAtMs: 2_000, localJobsStarted: 1 },
+    });
+    await kickCmoProduction("bot-1", {
+      harnessChain: { startedAtMs: 1_500, localJobsStarted: 2 },
+    });
+
+    // Release pass 1 -> pass 2 runs with the conservatively merged harnessChain.
+    gates.shift()?.();
+    await vi.waitFor(() => expect(advanceMedia).toHaveBeenCalledTimes(2));
+    expect(advanceMedia.mock.calls[1]?.[0]).toMatchObject({
+      harnessChain: { startedAtMs: 1_500, localJobsStarted: 2 },
+    });
+
+    // While pass 2 is in flight, a chained kick followed by a fresh kick clears harnessChain.
+    await kickCmoProduction("bot-1", {
+      harnessChain: { startedAtMs: 1_500, localJobsStarted: 2 },
+    });
+    await kickCmoProduction("bot-1");
+
+    gates.shift()?.();
+    await vi.waitFor(() => expect(advanceMedia).toHaveBeenCalledTimes(3));
+    expect(advanceMedia.mock.calls[2]?.[0]).not.toHaveProperty(
+      "harnessChain",
+      expect.anything(),
+    );
+
+    gates.shift()?.();
+    await Promise.all(vi.mocked(waitUntil).mock.calls.map(([work]) => work));
   });
 
   it("retries a scoped kick in the sync when its pass threw, once its invocation is over", async () => {

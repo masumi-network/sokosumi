@@ -851,7 +851,10 @@ function ownerAnsweredMap(brain: BrandBrain): {
   return { answeredPoints, answeredBySection };
 }
 
-/** Sections whose findings require praise-gating before entering post-writer prompts. */
+/**
+ * Sections whose findings require praise-gating in `compactBrandBrainForWriter`
+ * and `selectBrandBrainFindingsForChunk` (`cmo-v6..v37` writer paths).
+ */
 const WRITER_PROOF_GATED_SECTIONS = new Set<CmoBrandSectionKey>([
   "proof",
   "customers",
@@ -865,8 +868,12 @@ const WRITER_EXCLUDED_CHUNK_SECTIONS = new Set<CmoBrandSectionKey>([
 export interface WriterBrandBrainOptions {
   /**
    * When provided (from `cmoPraiseOnly(cmoProofPoints(brain))`), findings from
-   * `proof` and `customers` are filtered to this approved set so complaints
-   * never leak into post-writer prompts.
+   * `proof` and `customers` are gated out of `compactBrandBrainForWriter` and
+   * `selectBrandBrainFindingsForChunk` so unapproved complaints never leak into
+   * post-writer prompts. In `formatBrandBrainForWriter` (`cmo-v38`), `proof`
+   * remains gated and `reputation` excluded while factual `customers` mechanics
+   * stay available and all findings/VoC are filtered against unapproved `proof`
+   * and `reputation` entries.
    */
   approvedProofPoints?: ReadonlySet<string>;
 }
@@ -1086,6 +1093,457 @@ function buildWriterBrandBrainCandidate(
       ? { profile: Object.fromEntries(profileEntries) }
       : {}),
   };
+}
+
+/** Default strict budget for `formatBrandBrainForWriter` (`cmo-v38+`). */
+export const WRITER_FORMATTED_BRAND_BRAIN_MAX_CHARS = 4_000;
+
+const WRITER_MECHANICS_SECTIONS: readonly CmoBrandSectionKey[] = [
+  "offer",
+  "technology",
+  "pricing",
+  "useCases",
+  "value",
+  "customers",
+];
+
+const HARD_BOUNDARY_RE =
+  /\b(fdic|not\s+a\s+bank|member\s+fdic|regulated|regulatory|legal|disclosure|disclaimer|licen[cs]ed?|charter|eligible|eligibility|qualify|qualification|minimum|maximum|subject\s+to|terms\s+apply|only\s+available|not\s+available|excluded|exclusion|does\s+not\s+(?:include|offer|support|provide)|cannot\s+(?:offer|guarantee|provide)|must\s+be|required\s+by|compliance|apr|apy|fee\s+schedule|billed\s+annually|billed\s+yearly|cancel\s+anytime|guarantee|warranty|not\s+true:)\b/i;
+
+function matchesBlockedComplaint(
+  quote: string,
+  blocked: ReadonlySet<string>,
+): boolean {
+  if (blocked.size === 0) return false;
+  const norm = normalizeFactKey(quote);
+  if (!norm) return true;
+  if (blocked.has(norm)) return true;
+  for (const entry of blocked) {
+    if (
+      entry.length >= 16 &&
+      (norm.includes(entry) || (norm.length >= 16 && entry.includes(norm)))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Voice-first, human-readable Brand Brain brief for `cmo-v38+` month copywriting.
+ * Structured in four blocks (VOICE DNA, VERIFIED RECEIPTS & PRODUCT MECHANICS,
+ * BRAND TENSION & BUYER REALITY, HARD GROUNDING BOUNDARIES) and strictly bounded
+ * to `maxChars` (default 4,000 chars) while never dropping verbatim voice
+ * examples to zero when present.
+ */
+export function formatBrandBrainForWriter(
+  businessName: string,
+  brain: BrandBrain | null,
+  options?: WriterBrandBrainOptions & {
+    maxChars?: number;
+    siteSignatureLines?: readonly string[];
+  },
+): string {
+  const maxChars = options?.maxChars ?? WRITER_FORMATTED_BRAND_BRAIN_MAX_CHARS;
+  if (!brain || maxChars <= 0) return "";
+
+  const approvedProofSet = normalizeApprovedProofSet(
+    options?.approvedProofPoints,
+  );
+  const { answeredPoints, answeredBySection } = ownerAnsweredMap(brain);
+
+  // Build blocked set from reputation + unapproved proof entries so private
+  // VoC tensions can never leak complaints or unapproved reviews.
+  const blockedComplaints = new Set<string>();
+  const addBlocked = (raw: string | undefined) => {
+    const norm = raw ? normalizeFactKey(raw) : "";
+    if (norm) blockedComplaints.add(norm);
+  };
+  const reputation = brain.profile?.reputation;
+  if (reputation) {
+    addBlocked(reputation.headline);
+    addBlocked(reputation.answer);
+    for (const f of reputation.findings ?? []) addBlocked(f.point);
+  }
+  const proofSection = brain.profile?.proof;
+  if (proofSection) {
+    const isApproved = (text: string | undefined) =>
+      Boolean(text && approvedProofSet?.has(normalizeFactKey(text)));
+    if (!isApproved(proofSection.headline)) addBlocked(proofSection.headline);
+    if (!isApproved(proofSection.answer)) addBlocked(proofSection.answer);
+    for (const f of proofSection.findings ?? []) {
+      if (!isApproved(f.point)) addBlocked(f.point);
+    }
+  }
+
+  // 1. VOICE DNA
+  const voiceTone = clipSentence(brain.voice?.tone, 180);
+  const voiceDo = (brain.voice?.do ?? [])
+    .map((rule) => clipSentence(rule, 110))
+    .filter(Boolean)
+    .slice(0, 5);
+  const voiceDont = (brain.voice?.dont ?? [])
+    .map((rule) => clipSentence(rule, 110))
+    .filter(Boolean)
+    .slice(0, 5);
+  const voiceExamples: string[] = [];
+  const seenExamples = new Set<string>();
+  const pushExample = (raw: string | undefined) => {
+    const clean = clipSentence(raw, 160);
+    if (!clean) return;
+    const key = normalizeFactKey(clean);
+    if (seenExamples.has(key)) return;
+    seenExamples.add(key);
+    voiceExamples.push(clean);
+  };
+  for (const example of brain.voice?.examples ?? []) {
+    if (voiceExamples.length >= 6) break;
+    pushExample(example);
+  }
+  for (const line of options?.siteSignatureLines ?? []) {
+    if (voiceExamples.length >= 6) break;
+    pushExample(line);
+  }
+
+  // 2. VERIFIED RECEIPTS & PRODUCT MECHANICS
+  const summary = clipSentence(brain.summary, 320);
+  const positioning = clipSentence(brain.reveal?.positioning, 160);
+  const gtmBits = [
+    brain.gtmModel ? `GTM: ${brain.gtmModel}` : "",
+    brain.salesMotion ? `Motion: ${brain.salesMotion}` : "",
+    brain.priceTier ? `Tier: ${brain.priceTier}` : "",
+  ].filter(Boolean);
+  const products = (brain.products ?? [])
+    .map((item) => clipSentence(item, 80))
+    .filter(Boolean)
+    .slice(0, 10);
+  const offers = (brain.offers ?? []).slice(0, 8).map((offer) => {
+    const name = clipSentence(offer.name, 70);
+    const what = clipSentence(offer.what, 120);
+    const price = clipSentence(offer.price, 60);
+    const forWhom = offer.forWhom ? clipSentence(offer.forWhom, 70) : "";
+    return [
+      name,
+      price ? `(${price})` : "",
+      what ? `: ${what}` : "",
+      forWhom ? ` [for: ${forWhom}]` : "",
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .replace(" :", ":");
+  });
+
+  const mechanicsFacts: string[] = [];
+  const seenMechanics = new Set<string>();
+  const pushMechanic = (raw: string | undefined) => {
+    const clean = clipSentence(raw, 175);
+    if (!clean) return;
+    const key = normalizeFactKey(clean);
+    if (seenMechanics.has(key)) return;
+    if (matchesBlockedComplaint(clean, blockedComplaints)) return;
+    seenMechanics.add(key);
+    mechanicsFacts.push(clean);
+  };
+  const unresolvedFixSections = new Set<CmoBrandSectionKey>([
+    ...brandBrainOpenFixes(brain).map((fix) => fix.section),
+    ...brandBrainCorrections(brain).map((correction) => correction.section),
+  ]);
+  for (const key of WRITER_MECHANICS_SECTIONS) {
+    const section = brain.profile?.[key];
+    // Skip sections whose owner correction has not yet been rewritten.
+    if (unresolvedFixSections.has(key)) continue;
+    const findings = section?.findings ?? [];
+    const answered = answeredBySection.get(key) ?? [];
+    let perSection = 0;
+    for (const finding of findings) {
+      if (perSection >= 3) break;
+      if (isOwnerConfirmedFinding(finding, answeredPoints)) {
+        const beforeLen = mechanicsFacts.length;
+        pushMechanic(finding.point);
+        if (mechanicsFacts.length > beforeLen) perSection += 1;
+      }
+    }
+    for (const point of answered) {
+      if (perSection >= 3) break;
+      const beforeLen = mechanicsFacts.length;
+      pushMechanic(point);
+      if (mechanicsFacts.length > beforeLen) perSection += 1;
+    }
+    for (const finding of findings) {
+      if (perSection >= 3) break;
+      if (finding.evidence !== "fact" || finding.confidence === "low") continue;
+      const beforeLen = mechanicsFacts.length;
+      pushMechanic(finding.point);
+      if (mechanicsFacts.length > beforeLen) perSection += 1;
+    }
+  }
+
+  // 3. BRAND TENSION & BUYER REALITY
+  const insights = (brain.reveal?.insights ?? [])
+    .map((item) => {
+      if (typeof item === "string") return clipSentence(item, 150);
+      const title = clipSentence(item.title, 60);
+      const detail = clipSentence(item.detail, 140);
+      return title && detail ? `${title}: ${detail}` : detail || title;
+    })
+    .filter(Boolean)
+    .slice(0, 3);
+  const buyers = (brain.reveal?.buyers ?? [])
+    .slice(0, 4)
+    .map((buyer) => {
+      const role = clipSentence(buyer.role, 70);
+      const wants = clipSentence(buyer.wants, 110);
+      const worry = clipSentence(buyer.worry, 110);
+      return `${role}: wants ${wants}; worry: ${worry}`;
+    })
+    .filter(Boolean);
+  const tensions: string[] = [];
+  const seenTensions = new Set<string>();
+  for (const entry of brain.voiceOfCustomer ?? []) {
+    if (tensions.length >= 4) break;
+    if (entry.kind !== "pain" && entry.kind !== "objection") continue;
+    if (matchesBlockedComplaint(entry.quote, blockedComplaints)) continue;
+    const clean = clipSentence(entry.quote, 140);
+    if (!clean) continue;
+    const key = normalizeFactKey(clean);
+    if (seenTensions.has(key)) continue;
+    seenTensions.add(key);
+    tensions.push(`[${entry.kind}] ${clean}`);
+  }
+
+  // 4. HARD GROUNDING BOUNDARIES
+  const boundaries: string[] = [];
+  const seenBoundaries = new Set<string>();
+  const pushBoundary = (raw: string | undefined) => {
+    const clean = clipSentence(raw, 200);
+    if (!clean) return;
+    const key = normalizeFactKey(clean);
+    if (seenBoundaries.has(key)) return;
+    seenBoundaries.add(key);
+    boundaries.push(clean);
+  };
+  for (const fix of brandBrainOpenFixes(brain)) {
+    pushBoundary(`Owner correction (${fix.section}): ${fix.note}`);
+  }
+  for (const correction of brandBrainCorrections(brain)) {
+    pushBoundary(
+      `Owner correction (${correction.section}): ${correction.note ?? `Not true: ${correction.statement}`}`,
+    );
+  }
+  for (const key of CMO_BRAND_SECTION_KEYS) {
+    if (key === "reputation" || key === "proof") continue;
+    const section = brain.profile?.[key];
+    if (!section || unresolvedFixSections.has(key)) continue;
+    for (const finding of section.findings ?? []) {
+      if (finding.confidence === "low") continue;
+      if (
+        /^not\s+true:/i.test(finding.point) ||
+        HARD_BOUNDARY_RE.test(finding.point)
+      ) {
+        pushBoundary(finding.point);
+      }
+    }
+    if (HARD_BOUNDARY_RE.test(section.answer)) {
+      pushBoundary(section.answer);
+    }
+  }
+  for (const rule of brain.voice?.dont ?? []) {
+    if (HARD_BOUNDARY_RE.test(rule)) pushBoundary(rule);
+  }
+
+  interface RenderCaps {
+    examples: number;
+    voiceRules: number;
+    offers: number;
+    products: number;
+    facts: number;
+    insights: number;
+    buyers: number;
+    tensions: number;
+    boundaries: number;
+    summaryChars: number;
+  }
+
+  const render = (caps: RenderCaps): string => {
+    const voiceLines: string[] = [
+      `## VOICE DNA (${businessName.trim() || "Brand"})`,
+    ];
+    if (voiceTone) voiceLines.push(`Tone: ${voiceTone}`);
+    if (voiceDo.length > 0 && caps.voiceRules > 0) {
+      voiceLines.push(`Do: ${voiceDo.slice(0, caps.voiceRules).join(" | ")}`);
+    }
+    if (voiceDont.length > 0 && caps.voiceRules > 0) {
+      voiceLines.push(
+        `Don't: ${voiceDont.slice(0, caps.voiceRules).join(" | ")}`,
+      );
+    }
+    const keptExamples = voiceExamples.slice(
+      0,
+      Math.max(voiceExamples.length > 0 ? 1 : 0, caps.examples),
+    );
+    if (keptExamples.length > 0) {
+      voiceLines.push("Verbatim voice examples (match this cadence):");
+      for (const ex of keptExamples) voiceLines.push(`- "${ex}"`);
+    }
+
+    const receiptLines: string[] = ["## VERIFIED RECEIPTS & PRODUCT MECHANICS"];
+    if (summary) {
+      receiptLines.push(
+        `What we do: ${clipSentence(summary, caps.summaryChars)}`,
+      );
+    }
+    if (positioning) receiptLines.push(`Positioning: ${positioning}`);
+    if (gtmBits.length > 0) receiptLines.push(gtmBits.join(" | "));
+    if (products.length > 0 && caps.products > 0) {
+      receiptLines.push(
+        `Products: ${products.slice(0, caps.products).join(", ")}`,
+      );
+    }
+    if (offers.length > 0 && caps.offers > 0) {
+      receiptLines.push("Offers:");
+      for (const offer of offers.slice(0, caps.offers)) {
+        receiptLines.push(`- ${offer}`);
+      }
+    }
+    if (mechanicsFacts.length > 0 && caps.facts > 0) {
+      receiptLines.push("Verified facts:");
+      for (const fact of mechanicsFacts.slice(0, caps.facts)) {
+        receiptLines.push(`- ${fact}`);
+      }
+    }
+
+    const tensionLines: string[] = [];
+    const keptInsights = insights.slice(0, caps.insights);
+    const keptBuyers = buyers.slice(0, caps.buyers);
+    const keptTensions = tensions.slice(0, caps.tensions);
+    if (
+      keptInsights.length > 0 ||
+      keptBuyers.length > 0 ||
+      keptTensions.length > 0
+    ) {
+      tensionLines.push(
+        "## BRAND TENSION & BUYER REALITY (private context only; never quote as brand praise or complaints)",
+      );
+      if (keptInsights.length > 0) {
+        tensionLines.push("Market insights:");
+        for (const insight of keptInsights) tensionLines.push(`- ${insight}`);
+      }
+      if (keptBuyers.length > 0) {
+        tensionLines.push("Buyers:");
+        for (const buyer of keptBuyers) tensionLines.push(`- ${buyer}`);
+      }
+      if (keptTensions.length > 0) {
+        tensionLines.push("Buyer pain & objections (private tension context):");
+        for (const t of keptTensions) tensionLines.push(`- ${t}`);
+      }
+    }
+
+    const boundaryLines: string[] = [];
+    const keptBoundaries = boundaries.slice(0, caps.boundaries);
+    if (keptBoundaries.length > 0) {
+      boundaryLines.push(
+        "## HARD GROUNDING BOUNDARIES (retain required legal, regulatory, and eligibility disclosures verbatim)",
+      );
+      for (const b of keptBoundaries) boundaryLines.push(`- ${b}`);
+    }
+
+    return [
+      voiceLines.join("\n"),
+      receiptLines.length > 1 ? receiptLines.join("\n") : "",
+      tensionLines.join("\n"),
+      boundaryLines.join("\n"),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  };
+
+  const tiers: readonly RenderCaps[] = [
+    {
+      examples: 6,
+      voiceRules: 5,
+      offers: 8,
+      products: 10,
+      facts: 12,
+      insights: 3,
+      buyers: 4,
+      tensions: 4,
+      boundaries: 6,
+      summaryChars: 320,
+    },
+    {
+      examples: 5,
+      voiceRules: 4,
+      offers: 6,
+      products: 8,
+      facts: 8,
+      insights: 3,
+      buyers: 3,
+      tensions: 3,
+      boundaries: 5,
+      summaryChars: 240,
+    },
+    {
+      examples: 4,
+      voiceRules: 3,
+      offers: 4,
+      products: 6,
+      facts: 5,
+      insights: 2,
+      buyers: 2,
+      tensions: 2,
+      boundaries: 4,
+      summaryChars: 180,
+    },
+    {
+      examples: 2,
+      voiceRules: 2,
+      offers: 2,
+      products: 4,
+      facts: 2,
+      insights: 1,
+      buyers: 1,
+      tensions: 1,
+      boundaries: 3,
+      summaryChars: 140,
+    },
+    {
+      examples: 1,
+      voiceRules: 1,
+      offers: 1,
+      products: 2,
+      facts: 0,
+      insights: 0,
+      buyers: 0,
+      tensions: 0,
+      boundaries: 2,
+      summaryChars: 100,
+    },
+  ];
+
+  for (const tier of tiers) {
+    const rendered = render(tier);
+    if (rendered.length <= maxChars) return rendered;
+  }
+
+  // Final hard backstop: preserve VOICE DNA (with at least 1 verbatim example when present) first.
+  const floor = render({
+    examples: 1,
+    voiceRules: 0,
+    offers: 0,
+    products: 0,
+    facts: 0,
+    insights: 0,
+    buyers: 0,
+    tensions: 0,
+    boundaries: 0,
+    summaryChars: 80,
+  });
+  return floor.length <= maxChars
+    ? floor
+    : `${floor.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…`.slice(
+        0,
+        maxChars,
+      );
 }
 
 /**

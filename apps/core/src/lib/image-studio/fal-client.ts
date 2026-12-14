@@ -26,6 +26,8 @@ const SUBMIT_TIMEOUT_MS = 20_000;
 const STATUS_TIMEOUT_MS = 15_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
+const LARGE_MEDIA_DOWNLOAD_THRESHOLD_BYTES = 64 * 1024 * 1024;
+const LARGE_MEDIA_DOWNLOAD_TIMEOUT_MS = 120_000;
 
 /**
  * What we learned from trying to submit.
@@ -710,9 +712,13 @@ export async function downloadMedia<T = never>(
     if (!isAllowedMediaUrl(current)) {
       throw new Error("image URL is not an allowed provider host");
     }
+    const downloadTimeoutMs =
+      maxBytes > LARGE_MEDIA_DOWNLOAD_THRESHOLD_BYTES
+        ? LARGE_MEDIA_DOWNLOAD_TIMEOUT_MS
+        : DOWNLOAD_TIMEOUT_MS;
     const response = await fetch(current, {
       redirect: "manual",
-      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      signal: AbortSignal.timeout(downloadTimeoutMs),
     });
 
     if (response.status >= 300 && response.status < 400) {
