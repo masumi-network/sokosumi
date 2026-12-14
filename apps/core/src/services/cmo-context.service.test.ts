@@ -39,6 +39,16 @@ const buildMonthlyTrendPacket = vi.hoisted(() =>
 const buildWeeklyTrendPacket = vi.hoisted(() =>
   vi.fn(async () => ({ markdown: "", breakoutCount: 0, risingFormatCount: 0 })),
 );
+const buildDailySignalsPacket = vi.hoisted(() =>
+  vi.fn(async () => ({
+    markdown: null as string | null,
+    winners: [] as unknown[],
+    adAlerts: [] as unknown[],
+  })),
+);
+const buildDailyNewsPacket = vi.hoisted(() =>
+  vi.fn(async () => ({ markdown: "", itemCount: 0, refreshed: false })),
+);
 vi.mock("@/services/competitor-feed.service", () => ({
   recentCompetitorMoves,
 }));
@@ -46,6 +56,12 @@ vi.mock("@/services/cmo-trend-packet.service", () => ({
   buildDailyTrendPacket,
   buildMonthlyTrendPacket,
   buildWeeklyTrendPacket,
+}));
+vi.mock("@/services/cmo-daily-news.service", () => ({
+  buildDailyNewsPacket,
+}));
+vi.mock("@/services/cmo-daily-signals.service", () => ({
+  buildDailySignalsPacket,
 }));
 vi.mock("@/lib/design-md-blob", () => ({
   readDesignMdContent: readDesignMd,
@@ -615,6 +631,82 @@ describe("buildCmoBeatPacket", () => {
       expect(onDaily.packet).not.toContain(
         CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
       );
+    } finally {
+      versionOverride.current = null;
+    }
+  });
+
+  it("injects daily signals ONLY on cmo-daily-run when dailySignals is enabled (cmo-v39) and adds nothing when quiet or throwing", async () => {
+    const { getSokoBotVersion } = await import("@sokosumi/soko-bot");
+    const { buildCmoBeatPacket } = await import("./cmo-context.service");
+    const now = new Date("2026-12-14T08:00:00Z");
+
+    cusoFind.mockResolvedValue({
+      userId: "user-1",
+      workspaceId: "ws-1",
+      projectId: "project-1",
+      businessName: "Acme",
+      websiteUrl: "https://acme.io",
+      goals: "More leads",
+      brandBrain: { summary: "Acme" },
+      updates: [],
+    });
+    seedStrategy(strategy, { approvedAt: new Date("2026-12-01T09:00:00Z") });
+    subscriptionFindFirst.mockResolvedValue(null);
+    connectionFindMany.mockResolvedValue([]);
+    postFindMany.mockResolvedValue([]);
+    buildDailySignalsPacket.mockClear();
+
+    const v38 = getSokoBotVersion("cmo-v38");
+    const v39 = getSokoBotVersion("cmo-v39");
+    try {
+      // cmo-v38: zero daily signal calls.
+      versionOverride.current = v38;
+      const v38Daily = await buildCmoBeatPacket("bot-1", now, "cmo-daily-run");
+      expect(buildDailySignalsPacket).not.toHaveBeenCalled();
+      expect(v38Daily.packet).not.toContain("## 24h-72h Breakout Winners");
+
+      // cmo-v39 weekly review: zero daily signal calls.
+      versionOverride.current = v39;
+      await buildCmoBeatPacket("bot-1", now, "cmo-weekly-review");
+      expect(buildDailySignalsPacket).not.toHaveBeenCalled();
+
+      // cmo-v39 daily run when quiet (markdown: null): zero extra prompt text.
+      buildDailySignalsPacket.mockResolvedValueOnce({
+        markdown: null,
+        winners: [],
+        adAlerts: [],
+      });
+      const quietDaily = await buildCmoBeatPacket(
+        "bot-1",
+        now,
+        "cmo-daily-run",
+      );
+      expect(buildDailySignalsPacket).toHaveBeenCalledTimes(1);
+      expect(quietDaily.packet).not.toContain("## 24h-72h Breakout Winners");
+      expect(quietDaily.packet).not.toContain("## Ad-Spend & CPC Alerts");
+
+      // cmo-v39 daily run when signals fire: appends packet.
+      buildDailySignalsPacket.mockResolvedValueOnce({
+        markdown:
+          "## 24h-72h Breakout Winners\n- [x] postId=p-1 | 3.8x median clicks",
+        winners: [{ postId: "p-1" }],
+        adAlerts: [],
+      });
+      const activeDaily = await buildCmoBeatPacket(
+        "bot-1",
+        now,
+        "cmo-daily-run",
+      );
+      expect(activeDaily.packet).toContain("## 24h-72h Breakout Winners");
+      expect(activeDaily.packet).toContain("3.8x median clicks");
+
+      // Fail-open when buildDailySignalsPacket throws.
+      expectCoreLog("warn", "Could not build daily signals packet");
+      buildDailySignalsPacket.mockRejectedValueOnce(new Error("boom"));
+      const failOpen = await buildCmoBeatPacket("bot-1", now, "cmo-daily-run");
+      expect(failOpen.skip).toBe(false);
+      expect(failOpen.packet).not.toContain("## 24h-72h Breakout Winners");
     } finally {
       versionOverride.current = null;
     }

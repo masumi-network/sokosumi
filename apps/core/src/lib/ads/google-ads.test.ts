@@ -43,6 +43,7 @@ import {
   editGoogleCampaign,
   getGoogleCampaignDetails,
   listGoogleAdAccounts,
+  listGoogleCampaignDailyMetrics,
   listGoogleCampaigns,
   listGoogleLanguages,
   reviewGoogleSearch,
@@ -3756,5 +3757,86 @@ describe("weekly Search review", () => {
     expect(executeToolMock.mock.calls.at(-1)?.[0].toolSlug).toBe(
       "GOOGLEADS_SEARCH_STREAM_GAQL",
     );
+  });
+});
+
+describe("listGoogleCampaignDailyMetrics", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    createSessionMock.mockResolvedValue("sess_daily");
+  });
+
+  it("queries 8 complete UTC days in one GAQL call and groups daily metrics per campaign", async () => {
+    executeToolMock.mockResolvedValue({
+      results: [
+        {
+          campaign: {
+            id: "101",
+            name: "Search Brand",
+            status: "ENABLED",
+            servingStatus: "SERVING",
+          },
+          campaignBudget: { amountMicros: "25000000" },
+          segments: { date: "2026-12-13" },
+          metrics: {
+            costMicros: "62500000",
+            impressions: "1200",
+            clicks: "40",
+            conversions: "2",
+          },
+        },
+        {
+          campaign: {
+            id: "101",
+            name: "Search Brand",
+            status: "ENABLED",
+            servingStatus: "SERVING",
+          },
+          campaignBudget: { amountMicros: "25000000" },
+          segments: { date: "2026-12-12" },
+          metrics: {
+            costMicros: "20000000",
+            impressions: "500",
+            clicks: "20",
+            conversions: "1",
+          },
+        },
+      ],
+    });
+
+    const result = await listGoogleCampaignDailyMetrics({
+      ...input,
+      customerId: "111",
+      now: new Date("2026-12-14T10:00:00Z"),
+    });
+
+    expect(executeToolMock).toHaveBeenCalledTimes(1);
+    expect(executeToolMock.mock.calls[0]?.[0].arguments.query).toContain(
+      "segments.date BETWEEN '2026-12-06' AND '2026-12-13'",
+    );
+    expect(result).toEqual([
+      {
+        campaignId: "101",
+        campaignName: "Search Brand",
+        status: "ACTIVE",
+        dailyBudget: 25,
+        days: [
+          {
+            date: "2026-12-12",
+            spend: 20,
+            impressions: 500,
+            clicks: 20,
+            conversions: 1,
+          },
+          {
+            date: "2026-12-13",
+            spend: 62.5,
+            impressions: 1200,
+            clicks: 40,
+            conversions: 2,
+          },
+        ],
+      },
+    ]);
   });
 });

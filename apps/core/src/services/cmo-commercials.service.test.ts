@@ -32,6 +32,9 @@ const mockTx = {
   socialPost: {
     findMany: txSocialPostFindMany,
   },
+  project: {
+    findUniqueOrThrow: vi.fn(),
+  },
 };
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -88,6 +91,7 @@ vi.mock("@/services/social-studio-events.service", () => ({
 
 import { CmoNotFoundError } from "@/services/cmo-cuso.service";
 import {
+  autoScheduleCmoCommercial,
   listCmoCommercials,
   scheduleCmoCommercial,
 } from "./cmo-commercials.service";
@@ -131,6 +135,9 @@ beforeEach(() => {
   });
   socialPostFindMany.mockResolvedValue([]);
   txSocialPostFindMany.mockResolvedValue([]);
+  mockTx.project.findUniqueOrThrow.mockResolvedValue({
+    cmoChannelReviews: null,
+  });
   serializableTransaction.mockImplementation(
     async (run: (tx: typeof mockTx) => Promise<unknown>) => run(mockTx),
   );
@@ -601,5 +608,129 @@ describe("scheduleCmoCommercial", () => {
     expect(serializableTransaction).toHaveBeenCalledTimes(1);
     expect(createSocialPost).not.toHaveBeenCalled();
     expect(recordSocialStudioAdEvents).not.toHaveBeenCalled();
+  });
+});
+
+describe("autoScheduleCmoCommercial", () => {
+  const succeededJob = {
+    id: JOB_ID_1,
+    idempotencyKey: "cmo-commercial:2026-12-14:1",
+    prompt: "Make a commercial for Acme.\nFocus on Launch speed.",
+    settings: {
+      commercialBrief: { cta: "Start free trial" },
+      film: {
+        story: {
+          hook: "Ship faster — before Friday.",
+          cta: "Start free trial",
+        },
+      },
+      durationSeconds: 30,
+      aspectRatio: "9:16",
+    },
+    workspaceId: "ws-1",
+    requestedByUserId: "user-1",
+    project: {
+      name: "Acme",
+      workspace: { organizationId: "org-1" },
+      sokoBots: [{ ingestTimezone: "Europe/Berlin" }],
+    },
+    asset: {
+      id: "asset-1",
+      contentType: "video/mp4",
+      bytes: 4_200_000,
+      durationSeconds: 30,
+      aiGenerated: true,
+    },
+  };
+
+  it("auto-schedules across connected video channels, respects channel reviews, keeps TikTok NEEDS_APPROVAL, and stays idempotent", async () => {
+    projectImageJobFindFirst.mockResolvedValue(succeededJob);
+    projectSocialConnectionFindMany.mockResolvedValue([
+      { id: "conn-ig", provider: "instagram" },
+      { id: "conn-tt", provider: "tiktok" },
+      { id: "conn-li", provider: "linkedin" },
+      { id: "conn-x", provider: "x" },
+    ]);
+    mockTx.project.findUniqueOrThrow.mockResolvedValue({
+      cmoChannelReviews: { linkedin: "always" },
+    });
+    // Instagram already has an active post for this commercial -> must be skipped (idempotent).
+    txSocialPostFindMany.mockResolvedValue([
+      {
+        id: "post-ig-existing",
+        provider: "instagram",
+        status: "SCHEDULED",
+        media: [
+          {
+            pathname: DRIVE_PATH_1,
+            fileUrl: "https://blob.example/commercial.mp4",
+            name: "make-a-commercial-for-acme-22223333.mp4",
+            size: 4_200_000,
+            mimeType: "video/mp4",
+            kind: "video",
+          },
+        ],
+      },
+    ]);
+
+    const now = new Date("2026-12-14T11:00:00.000Z"); // past 09:00 UTC slot -> schedules at now + 30m
+    const expectedAt = new Date("2026-12-14T11:30:00.000Z");
+    const result = await autoScheduleCmoCommercial({
+      jobId: JOB_ID_1,
+      projectId: "proj-1",
+      now,
+    });
+
+    expect(result.channels).toEqual(["tiktok", "linkedin", "x"]);
+    expect(createSocialPost).toHaveBeenCalledTimes(3);
+
+    // TikTok stays strictly NEEDS_APPROVAL with no scheduledAt.
+    expect(createSocialPost).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        socialConnectionId: "conn-tt",
+        agent: true,
+        text: "Ship faster, before Friday. Start free trial",
+      }),
+      mockTx,
+    );
+    expect(createSocialPost.mock.calls[0]?.[0].scheduledAt).toBeUndefined();
+
+    // LinkedIn has review="always" -> NEEDS_APPROVAL with scheduledAt.
+    expect(createSocialPost).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        socialConnectionId: "conn-li",
+        agent: true,
+        scheduledAt: expectedAt,
+        timezone: "Europe/Berlin",
+      }),
+      mockTx,
+    );
+
+    // X auto-schedules cleanly.
+    expect(createSocialPost).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        socialConnectionId: "conn-x",
+        scheduledAt: expectedAt,
+        timezone: "Europe/Berlin",
+      }),
+      mockTx,
+    );
+    expect(createSocialPost.mock.calls[2]?.[0]).not.toHaveProperty("agent");
+  });
+
+  it("is a clean no-op when zero video channels are connected", async () => {
+    projectImageJobFindFirst.mockResolvedValue(succeededJob);
+    projectSocialConnectionFindMany.mockResolvedValue([]);
+
+    const result = await autoScheduleCmoCommercial({
+      jobId: JOB_ID_1,
+      projectId: "proj-1",
+    });
+
+    expect(result).toEqual({ postIds: [], channels: [] });
+    expect(createSocialPost).not.toHaveBeenCalled();
   });
 });

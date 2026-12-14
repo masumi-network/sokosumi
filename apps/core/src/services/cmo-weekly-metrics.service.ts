@@ -274,7 +274,7 @@ export function extractFirstLineHook(text: string, maxChars = 100): string {
   return `${firstLine.slice(0, maxChars - 3).trimEnd()}...`;
 }
 
-function parsePostMetrics(raw: unknown): {
+export function parsePostMetrics(raw: unknown): {
   hasStats: boolean;
   statsError: string | null;
   impressions: number | null;
