@@ -915,6 +915,23 @@ export const cmoBrandMediaSchema = z
       .describe(
         "The large pictures on the brand's pages: products, screens, people.",
       ),
+    videos: z
+      .array(
+        cmoMediaFileSchema.extend({
+          /** Its heading or caption on the page; empty when the site gave none. */
+          title: z.string(),
+          pageUrl: z.string(),
+          contentType: z.string(),
+          durationSec: z.union([z.number(), z.null()]),
+          poster: z
+            .union([cmoMediaFileSchema, z.null()])
+            .describe("A still of the video, a JPEG."),
+        }),
+      )
+      .optional()
+      .describe(
+        "The video files the brand's pages play (product demos, hero loops), each with a still. Absent when the site has none or the capture predates them.",
+      ),
     logos: z
       .object({
         logo: z.union([cmoMediaFileSchema, z.null()]),

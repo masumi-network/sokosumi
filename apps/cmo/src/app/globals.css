@@ -3715,7 +3715,8 @@ video.draft-media {
   display: block;
 }
 
-.bm-pictures img {
+.bm-pictures img,
+.bm-pictures video {
   display: block;
   width: auto;
   max-width: 420px;
@@ -3727,10 +3728,17 @@ video.draft-media {
 }
 
 @media (max-width: 600px) {
-  .bm-pictures img {
+  .bm-pictures img,
+  .bm-pictures video {
     max-width: 280px;
     height: 160px;
   }
+}
+
+/* A video from the site: it plays in place, its heading under it. */
+.bm-videos li {
+  display: grid;
+  gap: 6px;
 }
 
 /* A page's sections: the same row, each named under its picture. */

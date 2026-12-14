@@ -524,6 +524,26 @@ describe("cmo-creative-harness.service", () => {
         fonts: ["Inter"],
         voiceTone: "Direct, founder-led",
         brandSummary: "Automated workflow QA for engineering teams.",
+        brandVideos: [
+          {
+            name: "video-1.mp4",
+            title: "Approval queue\n walkthrough",
+            fileId: "file-video-1",
+            durationSec: 12.4,
+            width: 1280,
+            height: 720,
+            pageUrl: "https://acme.example/",
+          },
+          {
+            name: "video-2.webm",
+            title: "",
+            fileId: "file-video-2",
+            durationSec: null,
+            width: null,
+            height: null,
+            pageUrl: "https://acme.example/pricing",
+          },
+        ],
       },
       assets: {
         "logo.png": logoPng,
@@ -552,6 +572,13 @@ describe("cmo-creative-harness.service", () => {
     expect(promptText).toContain("Voice tone: Direct, founder-led");
     expect(promptText).toContain(
       "Brand summary: Automated workflow QA for engineering teams.",
+    );
+    expect(promptText).toContain(
+      [
+        "Videos on the brand's website (real product footage; only a registered video-poster still can be placed):",
+        "- video-1.mp4 (12s, 1280x720): Approval queue walkthrough",
+        "- video-2.webm: untitled",
+      ].join("\n"),
     );
     expect(promptText).toContain(
       "- asset:logo.png (320x120): Official brand logo mark",
