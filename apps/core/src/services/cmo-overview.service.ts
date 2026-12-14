@@ -105,6 +105,7 @@ import {
   withSocialPostCalendar,
 } from "@/services/marketing-strategy.service";
 import { madeTestCopy } from "@/services/project-test-copy";
+import { buildSocialCommentUrl } from "@/services/social-comments.service";
 import { cmoStrategyCadence } from "./cmo-editorial-context";
 
 /** Cuso's newest report cards the initial overview shows; older pages load via /updates. */
@@ -319,6 +320,9 @@ export interface CmoHandledComment {
   note: string | null;
   handledAt: string;
   postUrl: string | null;
+  commentUrl: string | null;
+  replyUrl: string | null;
+  postText: string | null;
 }
 
 export interface CmoCommentsResult {
@@ -1057,6 +1061,12 @@ async function cmoMailingListSize(
   return rows[0]?.size ?? 0;
 }
 
+function clipPostText(text: string | null | undefined): string | null {
+  const trimmed = text?.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, 280);
+}
+
 /** Comments Cuso answered or left for the owner in the last few days, newest first. */
 export async function recentHandledSocialComments(
   projectId: string,
@@ -1068,12 +1078,15 @@ export async function recentHandledSocialComments(
       id: string;
       provider: string;
       status: string;
-      authorName: string;
+      authorName: string | null;
+      externalCommentId: string;
+      replyExternalId: string | null;
       text: string;
       reply: string | null;
       note: string | null;
       handledAt: Date | null;
       publishedUrl: string | null;
+      postText: string | null;
     }>
   >`
     SELECT
@@ -1081,11 +1094,14 @@ export async function recentHandledSocialComments(
       sc."provider",
       sc."status"::text AS "status",
       sc."authorName",
+      sc."externalCommentId",
+      sc."replyExternalId",
       sc."text",
       sc."reply",
       sc."note",
       sc."handledAt",
-      sp."publishedUrl"
+      sp."publishedUrl",
+      sp."text" AS "postText"
     FROM ${sharedTable("social_comment")} AS sc
     INNER JOIN ${sharedTable("social_post")} AS sp ON sp."id" = sc."socialPostId"
     WHERE sc."projectId" = ${projectId}::uuid
@@ -1103,11 +1119,22 @@ export async function recentHandledSocialComments(
     status:
       row.status === "REPLIED" ? ("replied" as const) : ("owner" as const),
     author: row.authorName,
-    text: row.text.slice(0, 280),
+    text: row.text,
     reply: row.reply,
     note: row.note,
     handledAt: (row.handledAt ?? now).toISOString(),
     postUrl: row.publishedUrl,
+    commentUrl: buildSocialCommentUrl(
+      row.provider,
+      row.externalCommentId,
+      row.publishedUrl,
+    ),
+    replyUrl: buildSocialCommentUrl(
+      row.provider,
+      row.replyExternalId,
+      row.publishedUrl,
+    ),
+    postText: clipPostText(row.postText),
   }));
 }
 
@@ -1202,6 +1229,8 @@ export async function listHandledSocialComments(
       provider: true,
       status: true,
       authorName: true,
+      externalCommentId: true,
+      replyExternalId: true,
       text: true,
       reply: true,
       note: true,
@@ -1209,6 +1238,7 @@ export async function listHandledSocialComments(
       socialPost: {
         select: {
           publishedUrl: true,
+          text: true,
         },
       },
     },
@@ -1243,6 +1273,17 @@ export async function listHandledSocialComments(
       note: row.note,
       handledAt: (row.handledAt ?? now).toISOString(),
       postUrl: row.socialPost.publishedUrl,
+      commentUrl: buildSocialCommentUrl(
+        row.provider,
+        row.externalCommentId,
+        row.socialPost.publishedUrl,
+      ),
+      replyUrl: buildSocialCommentUrl(
+        row.provider,
+        row.replyExternalId,
+        row.socialPost.publishedUrl,
+      ),
+      postText: clipPostText(row.socialPost.text),
     })),
     total,
     hasMore,

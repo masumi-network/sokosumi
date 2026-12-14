@@ -13,6 +13,7 @@ import {
   cmoGtmChannelTiers,
   cmoRevisedWritingSkills,
   cmoShortsWritingGuide,
+  cmoUsesDailySignals,
   cmoUsesEditorialCraft,
   cmoUsesGtmChannelWeighting,
   cmoUsesTrendRadar,
@@ -678,7 +679,9 @@ export function cmoWriterSystem(input: {
     }
     return lines.join("\n");
   })();
-  const isEditorial = cmoUsesEditorialCraft(input.versionSkills);
+  const isEditorial =
+    cmoUsesEditorialCraft(input.versionSkills) ||
+    cmoUsesDailySignals(input.versionSkills);
   const isV38 = input.editorialSocialV38 === true;
   const v38BrandBrainBlock = isV38
     ? formatBrandBrainForWriter(input.businessName, input.brain, {
@@ -1937,7 +1940,7 @@ export async function writeCmoMonthPieces(
       brandPicturesAll.map((pic) => [pic.fileId, pic]),
     );
     const versionSkills = botVersion.skills;
-    const editorialCraft = cmoUsesEditorialCraft(versionSkills);
+    const editorialCraft = cmoUsesEditorialCraft(botVersion);
     const editorialSocialV38 = botVersion.editorialSocialV38 === true;
     const siteSignatureLines = sitePagesList.flatMap(
       (page) => page.signatureLines ?? [],

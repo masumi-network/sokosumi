@@ -19090,6 +19090,9 @@ export type CmoComment = {
     note: string | null;
     handledAt: string;
     postUrl: string | null;
+    commentUrl?: string | null;
+    replyUrl?: string | null;
+    postText?: string | null;
 };
 
 /**

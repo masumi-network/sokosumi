@@ -19,6 +19,7 @@ import {
   CMO_PRODUCTION_TOOLS,
   cmoCompactProduction,
 } from "../../versions/cmo-v26-skills.js";
+import { CMO_DAILY_WATCH_V39_SKILL } from "../../versions/cmo-v39-skills.js";
 import {
   DECLINE_OPTIONS_RULE,
   DECLINE_OPTIONS_V2_RULE,
@@ -256,6 +257,16 @@ export function versionIntegrityProblems(
     }
     if (!version.strongModel) {
       problems.push("editorialSocialV38 requires strongModel");
+    }
+  }
+  if (version.dailySignals === true) {
+    if (version.profile !== "cmo") {
+      problems.push("dailySignals is only supported on CMO versions");
+    }
+    if (!version.skills.includes(CMO_DAILY_WATCH_V39_SKILL)) {
+      problems.push(
+        `dailySignals requires "${CMO_DAILY_WATCH_V39_SKILL}" skill`,
+      );
     }
   }
   if (version.postWriterModel !== undefined) {

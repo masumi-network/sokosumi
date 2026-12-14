@@ -285,6 +285,9 @@ export const overview: CmoOverview = cmoOverview({
       note: null,
       handledAt: "2026-11-22T08:05:00.000Z",
       postUrl: "https://x.com/acme/status/1",
+      commentUrl: "https://x.com/i/web/status/1900111222333444555",
+      replyUrl: "https://x.com/i/web/status/1900111222333444999",
+      postText: "Metadata validation runs automatically before every mint.",
     },
     {
       id: "cmt-2",

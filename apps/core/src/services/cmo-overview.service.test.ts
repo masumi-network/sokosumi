@@ -187,7 +187,10 @@ describe("recentHandledSocialComments", () => {
         reply: "Agreed. Studio checks metadata before the mint.",
         note: null,
         handledAt: new Date("2026-11-22T08:05:00.000Z"),
+        externalCommentId: "1900111222333444555",
+        replyExternalId: "1900111222333444999",
         publishedUrl: "https://x.com/nmkr_io/status/1",
+        postText: "Ship clean metadata before mint day.",
       },
       {
         id: "c-2",
@@ -198,7 +201,10 @@ describe("recentHandledSocialComments", () => {
         reply: null,
         note: "Asks for a refund",
         handledAt: new Date("2026-11-22T08:06:00.000Z"),
+        externalCommentId: "li-c-2",
+        replyExternalId: null,
         publishedUrl: null,
+        postText: null,
       },
     ]);
     const comments = await recentHandledSocialComments("p-1", now);
@@ -215,7 +221,15 @@ describe("recentHandledSocialComments", () => {
     expect(comments[0]).toMatchObject({
       reply: "Agreed. Studio checks metadata before the mint.",
       postUrl: "https://x.com/nmkr_io/status/1",
+      commentUrl: "https://x.com/i/web/status/1900111222333444555",
+      replyUrl: "https://x.com/i/web/status/1900111222333444999",
+      postText: "Ship clean metadata before mint day.",
       handledAt: "2026-11-22T08:05:00.000Z",
+    });
+    expect(comments[1]).toMatchObject({
+      commentUrl: null,
+      replyUrl: null,
+      postText: null,
     });
   });
 });
@@ -242,7 +256,12 @@ describe("listHandledSocialComments", () => {
           reply: "Thanks Alice!",
           note: null,
           handledAt: handled1,
-          socialPost: { publishedUrl: "https://x.com/acme/status/1" },
+          externalCommentId: "1900222333444555666",
+          replyExternalId: "1900222333444555777",
+          socialPost: {
+            publishedUrl: "https://x.com/acme/status/1",
+            text: "New release is live today.",
+          },
         },
         {
           id: id2,
@@ -253,7 +272,12 @@ describe("listHandledSocialComments", () => {
           reply: null,
           note: "Sales inquiry",
           handledAt: handled2,
-          socialPost: { publishedUrl: "https://linkedin.com/posts/2" },
+          externalCommentId: "li-comment-2",
+          replyExternalId: null,
+          socialPost: {
+            publishedUrl: "https://linkedin.com/posts/2",
+            text: "How teams automate launches.",
+          },
         },
         {
           id: id3,
@@ -264,7 +288,9 @@ describe("listHandledSocialComments", () => {
           reply: "Glad it helped!",
           note: null,
           handledAt: handled3,
-          socialPost: { publishedUrl: null },
+          externalCommentId: "tt-3",
+          replyExternalId: "tt-r-3",
+          socialPost: { publishedUrl: null, text: null },
         },
       ] as never);
     const count = vi
@@ -305,6 +331,9 @@ describe("listHandledSocialComments", () => {
           note: null,
           handledAt: "2026-11-22T08:06:00.000Z",
           postUrl: "https://x.com/acme/status/1",
+          commentUrl: "https://x.com/i/web/status/1900222333444555666",
+          replyUrl: "https://x.com/i/web/status/1900222333444555777",
+          postText: "New release is live today.",
         },
         {
           id: id2,
@@ -316,6 +345,9 @@ describe("listHandledSocialComments", () => {
           note: "Sales inquiry",
           handledAt: "2026-11-20T08:05:00.000Z",
           postUrl: "https://linkedin.com/posts/2",
+          commentUrl: null,
+          replyUrl: null,
+          postText: "How teams automate launches.",
         },
       ],
       total: 12,

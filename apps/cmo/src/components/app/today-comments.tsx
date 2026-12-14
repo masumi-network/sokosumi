@@ -1,13 +1,16 @@
 "use client";
 
 import type { CmoComments, CmoOverview } from "@sokosumi/core-client";
-import { useRef, useState } from "react";
+import { ExternalLink, X } from "lucide-react";
+import { useId, useRef, useState } from "react";
 import type {
   LoadCommentsOptions,
   LoadCommentsResult,
 } from "../../app/cmo-actions";
+import { useModalDialog } from "../../hooks/effects/use-modal-dialog";
 import { AGENT_NAME } from "../../lib/agent";
 import { channelLabel } from "../../lib/calendar";
+import { safeExternalUrl } from "../../lib/trends";
 import { ChannelIcon } from "../channel-icon";
 import { LocalStamp } from "../local-day";
 
@@ -16,6 +19,139 @@ const COMMENTS_SHOWN = 4;
 const COMMENTS_PAGE_SIZE = 50;
 
 type CommentStatusFilter = "all" | "replied" | "owner";
+type HandledComment = CmoOverview["comments"][number];
+
+function CommentThreadDialog({
+  comment,
+  onClose,
+}: {
+  comment: HandledComment;
+  onClose: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useModalDialog(dialogRef, true, onClose);
+
+  const networkLabel = channelLabel(comment.network);
+  const authorLabel = comment.author ?? "Someone";
+  const postUrl = safeExternalUrl(comment.postUrl);
+  const commentUrl = safeExternalUrl(comment.commentUrl);
+  const replyUrl = safeExternalUrl(comment.replyUrl);
+  const directReplyUrl = replyUrl ?? commentUrl ?? postUrl;
+  const directOwnerUrl = commentUrl ?? postUrl;
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="cmt-dialog"
+      aria-labelledby={titleId}
+      {...({ closedby: "any" } as Record<string, string>)}
+    >
+      <div className="cmt-dialog-head">
+        <div className="cmt-dialog-author">
+          <ChannelIcon channel={comment.network} size={16} />
+          <h2 id={titleId} className="cmt-dialog-title">
+            {authorLabel}
+          </h2>
+          <span className="note">on {networkLabel}</span>
+          <span className="note num">
+            <LocalStamp at={comment.handledAt} />
+          </span>
+        </div>
+        <button
+          type="button"
+          className="sheet-close"
+          aria-label="Close"
+          onClick={onClose}
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="cmt-dialog-body">
+        {comment.postText || postUrl ? (
+          <section className="cmt-dialog-block cmt-dialog-post">
+            <div className="cmt-dialog-block-head">
+              <span className="cmt-dialog-label">Original post</span>
+              {postUrl ? (
+                <a
+                  className="cmt-dialog-link"
+                  href={postUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open post
+                  <ExternalLink size={12} aria-hidden="true" />
+                </a>
+              ) : null}
+            </div>
+            {comment.postText ? (
+              <p className="cmt-dialog-copy">{comment.postText}</p>
+            ) : null}
+          </section>
+        ) : null}
+
+        <section className="cmt-dialog-block">
+          <div className="cmt-dialog-block-head">
+            <span className="cmt-dialog-label">{authorLabel}</span>
+            {commentUrl ? (
+              <a
+                className="cmt-dialog-link"
+                href={commentUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open comment on {networkLabel}
+                <ExternalLink size={12} aria-hidden="true" />
+              </a>
+            ) : null}
+          </div>
+          <p className="cmt-dialog-copy">{comment.text}</p>
+        </section>
+
+        {comment.status === "replied" ? (
+          <section className="cmt-dialog-block cmt-dialog-reply">
+            <div className="cmt-dialog-block-head">
+              <span className="cmt-dialog-label">{AGENT_NAME} replied</span>
+              {directReplyUrl ? (
+                <a
+                  className="cmt-dialog-link"
+                  href={directReplyUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open reply on {networkLabel}
+                  <ExternalLink size={12} aria-hidden="true" />
+                </a>
+              ) : null}
+            </div>
+            <p className="cmt-dialog-copy">{comment.reply}</p>
+          </section>
+        ) : (
+          <section className="cmt-dialog-block cmt-dialog-owner">
+            <div className="cmt-dialog-block-head">
+              <span className="cmt-dialog-label">Left for you</span>
+              {directOwnerUrl ? (
+                <a
+                  className="cmt-dialog-link"
+                  href={directOwnerUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open on {networkLabel}
+                  <ExternalLink size={12} aria-hidden="true" />
+                </a>
+              ) : null}
+            </div>
+            {comment.note ? (
+              <p className="cmt-dialog-copy">{comment.note}</p>
+            ) : null}
+          </section>
+        )}
+      </div>
+    </dialog>
+  );
+}
 
 /** What Cuso did with handled comments: collapsed to latest 4, expandable to all channels. */
 export function CommentsList({
@@ -34,6 +170,7 @@ export function CommentsList({
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<CommentStatusFilter>("all");
   const [networkFilter, setNetworkFilter] = useState<string | null>(null);
+  const [selected, setSelected] = useState<HandledComment | null>(null);
   const [seenStatuses, setSeenStatuses] = useState<{
     replied: boolean;
     owner: boolean;
@@ -316,20 +453,24 @@ export function CommentsList({
                   </span>
                 )}
               </span>
-              {comment.postUrl ? (
-                <a
-                  className="button button-ghost button-small"
-                  href={comment.postUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  View
-                </a>
-              ) : null}
+              <button
+                type="button"
+                className="button button-ghost button-small"
+                onClick={() => setSelected(comment)}
+              >
+                View
+              </button>
             </li>
           ))
         )}
       </ul>
+
+      {selected ? (
+        <CommentThreadDialog
+          comment={selected}
+          onClose={() => setSelected(null)}
+        />
+      ) : null}
 
       {expanded && loaded?.hasMore ? (
         <div className="cmts-more">

@@ -208,7 +208,7 @@ it("speaks about each page while nothing needs the owner", async () => {
   );
 });
 
-it("shows what Cuso answered, and what he left for the owner", async () => {
+it("shows what Cuso answered, and what he left for the owner, with a full thread dialog", async () => {
   await act(async () => root.render(<FixtureApp view="today" />));
   const rows = [...container.querySelectorAll(".cmts-row")].map((row) =>
     row.textContent?.replace(/\s+/g, " ").trim(),
@@ -219,10 +219,62 @@ it("shows what Cuso answered, and what he left for the owner", async () => {
   expect(container.querySelector(".today-cmts .note")?.textContent).toBe(
     "2 answered in 3 days",
   );
-  // A post on its own network opens there, never inside Sokosumi.
-  const link = container.querySelector<HTMLAnchorElement>(".cmts-row a");
-  expect(link?.href).toBe("https://x.com/acme/status/1");
-  expect(link?.target).toBe("_blank");
+
+  // Clicking View opens the centered comment-thread dialog with untruncated copy and direct links.
+  const viewButtons =
+    container.querySelectorAll<HTMLButtonElement>(".cmts-row button");
+  expect(viewButtons).toHaveLength(3);
+  await act(async () => viewButtons[0]?.click());
+
+  const dialog =
+    container.querySelector<HTMLDialogElement>("dialog.cmt-dialog");
+  expect(dialog).not.toBeNull();
+  expect(dialog?.textContent).toContain(
+    "Metadata validation runs automatically before every mint.",
+  );
+  expect(dialog?.textContent).toContain(
+    "+1, metadata is where it usually goes wrong for first-time drops.",
+  );
+  expect(dialog?.textContent).toContain(
+    "Agreed. The Studio checks your metadata before the mint, so a typo never reaches the chain.",
+  );
+  const links = [...(dialog?.querySelectorAll<HTMLAnchorElement>("a") ?? [])];
+  expect(
+    links.map((anchor) => [
+      anchor.textContent?.trim(),
+      anchor.href,
+      anchor.target,
+    ]),
+  ).toEqual([
+    ["Open post", "https://x.com/acme/status/1", "_blank"],
+    [
+      "Open comment on X",
+      "https://x.com/i/web/status/1900111222333444555",
+      "_blank",
+    ],
+    [
+      "Open reply on X",
+      "https://x.com/i/web/status/1900111222333444999",
+      "_blank",
+    ],
+  ]);
+
+  // Close dismisses the dialog cleanly.
+  await act(async () =>
+    dialog?.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.click(),
+  );
+  expect(container.querySelector("dialog.cmt-dialog")).toBeNull();
+
+  // Owner-handed comments without a postUrl also open in the dialog showing the Left for you note.
+  await act(async () => viewButtons[1]?.click());
+  const ownerDialog =
+    container.querySelector<HTMLDialogElement>("dialog.cmt-dialog");
+  expect(ownerDialog?.textContent).toContain(
+    "We were charged twice this month. Who can help?",
+  );
+  expect(ownerDialog?.textContent).toContain("Left for you");
+  expect(ownerDialog?.textContent).toContain("Billing question: charged twice");
+  expect(ownerDialog?.querySelectorAll("a")).toHaveLength(0);
 });
 
 it("offers Ask Cuso what worked on Results and prefills Chat", async () => {

@@ -1033,6 +1033,9 @@ export const cmoCommentSchema = z
     note: z.union([z.string(), z.null()]),
     handledAt: z.string(),
     postUrl: z.union([z.string(), z.null()]),
+    commentUrl: z.union([z.string(), z.null()]).optional(),
+    replyUrl: z.union([z.string(), z.null()]).optional(),
+    postText: z.union([z.string(), z.null()]).optional(),
   })
   .openapi("CmoComment");
 
