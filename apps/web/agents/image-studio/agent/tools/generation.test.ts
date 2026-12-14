@@ -192,21 +192,28 @@ describe("image generation tools", () => {
     expect(startGeneration).not.toHaveBeenCalled();
   });
 
-  it("keeps the original 1K request when the planner upgrades the square ad", async () => {
-    await generate.execute(
-      { ...base, resolution: "2K" },
-      {
-        ...ctx,
-        messages: [
-          { role: "user", content: "Make one square 1K PNG for Vela." },
-        ],
-      },
-    );
-    expect(startGeneration).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ resolution: "1K" }),
-    );
-  });
+  it.each([
+    ["Make one square 1K PNG for Vela.", "1K"],
+    ["Create a square 1K product ad.", "1K"],
+    ["A 1K paid social ad.", "1K"],
+    ["1K", "1K"],
+    ["Use 1K instead of 2K.", "1K"],
+    ["Celebrate 1K followers in a square ad.", "2K"],
+    ["Render the headline “First 1K” on our ad.", "2K"],
+    ["Use the placement minimum, not 1K.", "2K"],
+  ])(
+    "resolves the planner's 2K selection against %s",
+    async (content, resolution) => {
+      await generate.execute(
+        { ...base, resolution: "2K" },
+        { ...ctx, messages: [{ role: "user", content }] },
+      );
+      expect(startGeneration).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ resolution }),
+      );
+    },
+  );
 
   it("routes integrated lettering on referenced mascot artwork to Gemini", async () => {
     const input = {

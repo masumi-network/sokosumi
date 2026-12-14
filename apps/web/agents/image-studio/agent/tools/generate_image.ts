@@ -93,6 +93,17 @@ export default defineTool({
   async execute(input, ctx) {
     const identity = identityFrom(ctx);
     const brief = studioUserBrief(ctx.messages);
+    // A selected canvas tier can precede any description ("1K product ad").
+    // Exclude quoted artwork copy, audience counts and explicitly rejected tiers.
+    const tiers = brief
+      ?.replace(/“[^”]*”|"[^"]*"|‘[^’]*’/gu, "")
+      .replace(
+        /\b(?:not|avoid|instead of|rather than|from)\s+(?:0\.5|1|2)k\b/gi,
+        "",
+      )
+      .match(
+        /\b(?:0\.5|1|2)k\b(?![-\s]+(?:followers|customers|subscribers|users|views|sales|downloads|likes|visits)\b)/gi,
+      );
     const { job } = await startGeneration(identity, {
       prompt: input.prompt,
       useProductCutout: input.useProductCutout,
@@ -105,9 +116,7 @@ export default defineTool({
       referenceAssetIds: [],
       aspectRatio: input.aspectRatio,
       resolution:
-        /\b1k\s+(?:png|jpe?g|webp|image|resolution|ad|output)\b|\b(?:at|in|use|render|resolution[:=]?)\s+1k\b/i.test(
-          brief ?? "",
-        ) && !/\b(?:0\.5|2)k\b/i.test(brief ?? "")
+        tiers?.length && tiers.every((tier) => tier.toUpperCase() === "1K")
           ? "1K"
           : input.resolution,
       ...studioRasterRouting(
