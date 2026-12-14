@@ -329,6 +329,57 @@ describe("optional two-step lettering", () => {
     }
   });
 
+  it("drops the parent's headline when new required copy differs", async () => {
+    const actor = {
+      kind: "interactive" as const,
+      userId: "user-1",
+      organizationId: null,
+    };
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(new Uint8Array([7, 8, 9]), {
+          headers: { "content-type": "image/png" },
+        }),
+    );
+    try {
+      await createImageJob({
+        ...INPUT,
+        lettering: "overlay",
+        useProductCutout: true,
+        referenceFileIds: ["photo-1"],
+        referenceFileActor: actor,
+      });
+      await settleWithMedia(scope, "job-1", "https://v3.fal.media/scene.png");
+      Object.assign(assets[0] ?? {}, {
+        headline: { text: INPUT.exportHeadline },
+      });
+      const parent = String(assets[0]?.id);
+      await createImageJob({
+        ...INPUT,
+        exportHeadline: undefined,
+        lettering: "overlay",
+        idempotencyKey: "new-copy",
+        prompt: 'Change the headline to "Brew slowly."',
+        studioQaBrief: 'Change the headline to "Brew slowly."',
+        studioImageIntent: { requiredLines: ["Brew slowly."] },
+        parentAssetId: parent,
+        referenceAssetIds: [parent],
+        reuseParentCutout: true,
+        reuseParentHeadlineIfAvailable: true,
+        referenceFileActor: actor,
+      });
+      const prompt = mocks.submit.mock.calls[1]?.[0].input.prompt;
+      expect(prompt).toContain("Brew slowly.");
+      expect(prompt).not.toContain("leave marketing text out");
+      expect(jobs[1]?.exportHeadline).toBeUndefined();
+      await settleWithMedia(scope, "job-2", "https://v3.fal.media/new.png");
+      expect(assets[1]).not.toHaveProperty("headline");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("creates a fresh cutout revision from a regular parent and reuses its clean backdrop on the next edit", async () => {
     const actor = {
       kind: "interactive" as const,

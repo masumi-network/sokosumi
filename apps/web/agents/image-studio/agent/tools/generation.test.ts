@@ -242,7 +242,12 @@ describe("image generation tools", () => {
     );
   });
 
-  it("never replaces a model the person named, for either tool", async () => {
+  it.each([
+    "Use Ideogram v3 for my headline",
+    "Use Ideogram3 for my headline",
+    "ideogramv3 please",
+    "Try Ideo-gram",
+  ])("never replaces a model named as %s, for either tool", async (wording) => {
     const input = {
       ...base,
       prompt: "Keep our mascot and integrate the headline",
@@ -252,7 +257,7 @@ describe("image generation tools", () => {
     const named = {
       ...ctx,
       messages: [
-        { role: "user" as const, content: "Use Ideogram v3 for my headline" },
+        { role: "user" as const, content: wording },
         { role: "user" as const, content: "Now make it warmer" },
       ],
     };

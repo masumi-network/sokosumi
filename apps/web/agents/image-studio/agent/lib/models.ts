@@ -26,7 +26,8 @@ export function studioRasterRouting(
 ) {
   // A model the person named is their spend decision: never swap it.
   const chosenByPerson = messages.some((message) =>
-    /\bideogram\b/i.test(studioUserBrief([message]) ?? ""),
+    // No word boundaries: "Ideogram3" and "ideo-gram v3" name it too.
+    /ideo[\s_-]*gram/i.test(studioUserBrief([message]) ?? ""),
   );
   if (
     !chosenByPerson &&

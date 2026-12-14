@@ -741,6 +741,8 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
         requireApprovedStudioHeadline(exportHeadline, brand?.body);
       else if (
         inheritedHeadline &&
+        // New required copy replaces the parent's: never send or save both.
+        !dropsRequiredCopy(input.studioImageIntent, inheritedHeadline) &&
         isApprovedStudioHeadline(inheritedHeadline, brand?.body)
       ) {
         exportHeadline = inheritedHeadline;
