@@ -264,12 +264,13 @@
         "button": "Añadir créditos"
       },
       "cusoLowCredits": {
-        "subject": "CMO - A {cusoName} para {businessName} se le acaban los créditos",
+        "subject": "{cusoName} de {businessName} tiene pocos créditos",
         "preview": "A {cusoName} le quedan {credits} créditos.",
         "title": "Créditos agotándose",
         "body": "A {cusoName} para {businessName} le quedan {credits} créditos. Se pausa cuando se acaban.",
-        "nextGrant": "Sus próximos créditos del plan llegan el {date}.",
-        "button": "Recargar o cambiar de plan"
+        "button": "Recargar o cambiar de plan",
+        "creditsLeft": "Créditos restantes",
+        "nextPlanCredits": "Próximos créditos del plan"
       },
       "cmoMonthReady": {
         "subject": "CMO - {cusoName} terminó tu mes de publicaciones para {businessName}",
@@ -326,7 +327,6 @@
   "cusoReply": {
     "title": "Tu mensaje a Cuso",
     "openInApp": "Abrir en {product}",
-    "footer": "Responde a este correo para seguir hablando con Cuso. {product} de Sumico, Inc.",
     "failure": {
       "cancelled": "La respuesta se detuvo antes de terminar.",
       "usageLimit": "Tu asistente alcanzó su límite de uso. Podrá responder de nuevo cuando se amplíe o se restablezca el límite.",
@@ -334,7 +334,6 @@
     }
   },
   "cusoFixedReply": {
-    "footer": "{product} de Sumico, Inc.",
     "chooseBusiness": {
       "body": "Trabajas conmigo para más de un negocio. ¿De qué negocio se trata?",
       "after": "Responde con su número o su nombre y contestaré tu mensaje.",
@@ -360,13 +359,23 @@
   "cusoAsk": {
     "strategy": {
       "subject": "Tu estrategia para {business} está lista",
-      "body": "Escribí tu estrategia para {business}. Apruébala y preparo el mes. Nada se publica hasta que la apruebes. Responde a este correo si quieres que cambie algo.",
+      "body": "Escribí tu estrategia para {business}. Apruébala y preparo el mes. Nada se publica hasta que la apruebes.",
       "link": "Revisar estrategia"
     },
     "drafts": {
       "subject": "{count, plural, one {# publicación para {business} espera} other {# publicaciones para {business} esperan}} tu OK",
-      "body": "{count, plural, one {# publicación que hice para {business} espera} other {# publicaciones que hice para {business} esperan}} tu OK. Nada se publica hasta que lo apruebes. Responde a este correo si quieres que cambie algo.",
+      "body": "{count, plural, one {# publicación que hice para {business} espera} other {# publicaciones que hice para {business} esperan}} tu OK. Nada se publica hasta que lo apruebes.",
       "link": "Revisar publicaciones"
-    }
+    },
+    "changes": "¿Quieres cambiar algo antes? Responde a este correo y Cuso contesta en tu chat."
+  },
+  "cmo": {
+    "pill": {
+      "yourCode": "Tu código",
+      "needsYou": "Te toca",
+      "monthReady": "Mes listo",
+      "newFromCuso": "Nuevo de Cuso"
+    },
+    "replyPanel": "<b>Responde a este correo</b> para contestar a Cuso. Tu respuesta aparece en tu chat con él."
   }
 }

@@ -208,9 +208,7 @@ describe("email renderers", () => {
       recipientName: "Sandro",
     });
 
-    expect(rendered.subject).toBe(
-      "CMO - Cuso for acme.com is running low on credits",
-    );
+    expect(rendered.subject).toBe("Cuso for acme.com is low on credits");
     expect(rendered.html).toContain("900");
     expect(rendered.html).toContain("December 1, 2026");
     expect(rendered.html).toContain("https://app.cmo.xyz/settings?project=p-1");
@@ -227,7 +225,7 @@ describe("email renderers", () => {
       nextGrantAt: null,
     });
 
-    expect(rendered.html).not.toContain("next plan credits");
+    expect(rendered.html).not.toContain("Next plan credits");
   });
 
   it("renders a CMO month-ready email branded for CMO.XYZ with calendar link", async () => {
