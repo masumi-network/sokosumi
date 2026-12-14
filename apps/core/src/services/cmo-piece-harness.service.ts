@@ -83,7 +83,7 @@ const MAX_RENDERS = 3;
 const MIN_STILL_RENDERS_BEFORE_FINALIZE = 2;
 const MAX_CAROUSEL_SLIDES = 10;
 const MAX_STUDIO_POSTERS = 1;
-const MAX_BRAND_SHEET_ASSETS = 6;
+const MAX_BRAND_SHEET_ASSETS = 9;
 /** What must stay free after a Studio poster to inspect it and finalize. */
 const STUDIO_POSTER_FINISH_RESERVE_USD = 0.05;
 const BRAND_SHEET_ASSET_RE = /^(site|photo|video-poster)-\d+\.png$/;

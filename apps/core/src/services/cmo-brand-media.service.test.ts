@@ -333,51 +333,6 @@ describe("isCmoPeopleOrAvatarPicture", () => {
     ).toBe(true);
   });
 
-  it("flags team, founder, speaker and conference cues in alt text and URLs", () => {
-    for (const alt of [
-      "Built by a team that cares",
-      "Real humans behind the product",
-      "Meet the crew",
-      "Who we are",
-      "Our people at the summer offsite",
-      "On stage at the developer conference",
-      "Panel discussion with three guests",
-      "Keynote in the main hall",
-      "Smiling woman holding a laptop",
-      "Portrait in the studio",
-      "Founder at her desk",
-      "Team photo 2026",
-      "About us",
-      "Staff at the front desk",
-      "People in a meeting room",
-    ]) {
-      expect(isCmoPeopleOrAvatarPicture({ alt }), alt).toBe(true);
-    }
-    for (const url of [
-      "https://acme.io/img/about/hero.jpg",
-      "https://acme.io/img/about-us-banner.jpg",
-      "https://acme.io/media/conference-2026.jpg",
-      "https://acme.io/media/keynote_stage.png",
-      "https://acme.io/img/meet-the-team.webp",
-      "https://acme.io/img/who-we-are.jpg",
-      "https://acme.io/img/our-people.jpg",
-      "https://acme.io/img/panel-discussion.jpg",
-      "https://acme.io/img/speaker-01.jpg",
-      "https://acme.io/img/founder.jpg",
-    ]) {
-      expect(isCmoPeopleOrAvatarPicture({ url }), url).toBe(true);
-    }
-    for (const kept of [
-      { alt: "Admin control panel with usage chart" },
-      { url: "https://acme.io/img/control-panel.png" },
-      { alt: "Checkout screen on a phone" },
-    ]) {
-      expect(isCmoPeopleOrAvatarPicture(kept), JSON.stringify(kept)).toBe(
-        false,
-      );
-    }
-  });
-
   it("keeps product, dashboard, and generic brand scene photos", () => {
     expect(
       isCmoPeopleOrAvatarPicture({

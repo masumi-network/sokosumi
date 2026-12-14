@@ -1039,7 +1039,7 @@ describe("cmo-piece-harness.service", () => {
     });
   });
 
-  it("attaches one labelled Brand Assets sheet before the first render, capped at six assets", async () => {
+  it("attaches one labelled Brand Assets sheet before the first render, capped at nine assets", async () => {
     const frame = await makeFrame("#101010");
     const tall = await sharp({
       create: { width: 200, height: 2000, channels: 3, background: "#335577" },
@@ -1074,15 +1074,18 @@ describe("cmo-piece-harness.service", () => {
           "site-3.png": frame,
           "photo-1.png": frame,
           "photo-2.png": frame,
+          "photo-3.png": frame,
+          "photo-4.png": frame,
           "video-poster-1.png": frame,
           "video-poster-2.png": frame,
+          "video-poster-3.png": frame,
         },
         renderer: renderer({ render }),
       }),
     ).rejects.toThrow();
 
     const sheet =
-      "Brand Assets sheet (asset:site-1.png, asset:site-2.png, asset:site-3.png, asset:photo-1.png, asset:photo-2.png, asset:video-poster-1.png): look at each one before you place it.";
+      "Brand Assets sheet (asset:site-1.png, asset:site-2.png, asset:site-3.png, asset:photo-1.png, asset:photo-2.png, asset:photo-3.png, asset:photo-4.png, asset:video-poster-1.png, asset:video-poster-2.png): look at each one before you place it.";
     expect(steps[0]?.labels).toEqual([sheet]);
     expect(steps[1]?.labels).toEqual([sheet]);
     // Once a render exists the sheet is no longer sent.

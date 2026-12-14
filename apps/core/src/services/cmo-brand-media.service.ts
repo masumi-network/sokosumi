@@ -321,21 +321,17 @@ export function isNonSoftwareBrand(
 /** Pages whose photos are usually staff/team headshots rather than product shots. */
 const PEOPLE_PAGE_LABEL_RE = /^(about|team|people|leadership|founders?)$/i;
 
-/** URL path or filename tokens that mark team headshots, avatars, event or author portraits. */
+/** URL path or filename tokens that mark team headshots, avatars, or author portraits. */
 const PEOPLE_IMAGE_URL_RE =
-  /(?:^|[/._-])(team|teams|staff|member|members|founder|founders|co[-_]?founder|ceo|cto|cfo|coo|cmo|author|authors|avatar|avatars|headshot|headshots|portrait|portraits|profile|profiles|speaker|speakers|advisor|advisors|leadership|people|humans?|employee|employees|testimonial[-_]?avatar|about|about[-_]?us|who[-_]?we[-_]?are|meet[-_]?the[-_]?\w+|our[-_]?(?:people|team|story)|conference|keynote|panelists?|panel[-_]?(?:discussion|talk|session)|smiling)(?:$|[/._-])/i;
+  /(?:^|[/._-])(team|staff|member|members|founder|founders|co[-_]?founder|ceo|cto|cfo|coo|cmo|author|authors|avatar|avatars|headshot|headshots|portrait|portraits|profile|profiles|speaker|speakers|advisor|advisors|leadership|people|employee|employees|testimonial[-_]?avatar)(?:$|[/._-])/i;
 
-/**
- * Alt text cues that mark team member headshots, executive roles, avatars,
- * event stage shots or "who we are" pictures. A bare "team" stays out, so a
- * product scene described as "team at work" is kept.
- */
+/** Alt text cues that mark team member headshots, executive roles, or avatars. */
 const PEOPLE_IMAGE_ALT_RE =
-  /\b(team\s+(?:member|photo|picture|portrait|that\s+cares)|headshot|portraits?|avatar|profile\s+(?:photo|picture|pic|image)|co[- ]?founders?|founders?|ceo|cto|cfo|coo|chief\s+\w+\s+officer|head\s+of|vp\s+of|director\s+of|managing\s+director|advisor|author\s+(?:photo|avatar|image)|our\s+(?:team|people)|the\s+team|meet\s+(?:the|our)|who\s+we\s+are|about\s+us|built\s+by|real\s+humans?|staff|people|speakers?|conference|keynote|panelists?|panel\s+(?:discussion|talk|session)|on\s+(?:a|the)\s+panel|smiling)\b/i;
+  /\b(team\s+member|headshot|portrait\s+of|avatar|profile\s+(?:photo|picture|pic|image)|co[- ]?founder|founder|ceo|cto|cfo|coo|chief\s+\w+\s+officer|head\s+of|vp\s+of|director\s+of|managing\s+director|advisor|author\s+(?:photo|avatar|image)|our\s+team|the\s+team|staff\s+member)\b/i;
 
 /**
- * Whether a scraped site photo looks like a team headshot, founder or author
- * portrait, event stage shot or avatar rather than a product or venue shot. Used both at capture time and as
+ * Whether a scraped site photo looks like a team headshot, author portrait, or
+ * avatar rather than a product or venue shot. Used both at capture time and as
  * a guard when selecting unrequested fallback photos for existing workspaces.
  */
 export function isCmoPeopleOrAvatarPicture(input: {
