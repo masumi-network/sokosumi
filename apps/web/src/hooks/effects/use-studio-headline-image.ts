@@ -3,7 +3,7 @@
 import type { StudioLogoPosition } from "@sokosumi/core-client";
 import { useEffect, useState } from "react";
 
-import { fetchStudioHeadlineSource } from "@/app/projects/components/image-studio/studio-ad-download";
+import { fetchStudioAd } from "@/app/projects/components/image-studio/studio-ad-download";
 import {
   renderStudioHeadline,
   type StudioHeadlineLook,
@@ -57,15 +57,15 @@ export function useStudioHeadlineImage(
 
     async function render(text: string) {
       try {
-        const frame = await fetchStudioHeadlineSource(
+        const response = await fetchStudioAd(
           { id, projectId },
           { placement, logo },
           request.signal,
         );
         const blob = await renderStudioHeadline(
-          frame.source,
+          await response.blob(),
           text,
-          frame.logo,
+          logo,
           look,
         );
         if (request.signal.aborted) return;

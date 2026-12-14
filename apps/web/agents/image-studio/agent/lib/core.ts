@@ -10,7 +10,6 @@ import {
   type StudioRouterArm,
   saveStudioAgentAdHeadline,
 } from "@sokosumi/core-client";
-import type { StudioImageIntent, studioPlacementRatios } from "@sokosumi/utils";
 
 import { mintGrant } from "./grant";
 
@@ -429,7 +428,7 @@ export async function listImageOptions(identity: AgentIdentity): Promise<{
   catalog: Pick<
     ProjectImageStudioCatalog,
     "defaultModelId" | "models" | "snapshotDate" | "refreshedAt"
-  > & { placements: typeof studioPlacementRatios };
+  >;
 }> {
   return await call(identity, "/image-studio-agent/options", { method: "GET" });
 }
@@ -533,16 +532,12 @@ export async function startGeneration(
   identity: AgentIdentity,
   input: {
     qaBrief?: string;
-    intent?: StudioImageIntent;
     prompt: string;
     parentAssetId: string | null;
     referenceAssetIds: string[];
     brandAssetIds?: string[];
     catalogProductId?: string;
-    useProductCutout?: boolean;
-    groundedProduct?: boolean;
-    backdropPrompt?: string;
-    aspectRatio?: string;
+    aspectRatio: string;
     resolution: string;
     modelId?: string;
     route?: ImageStudioRoute;

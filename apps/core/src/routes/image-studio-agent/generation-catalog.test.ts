@@ -96,8 +96,6 @@ describe("agent catalog and generation HTTP contract", () => {
         parentAssetId: sourceId,
         referenceAssetIds: [sourceId],
         catalogProductId,
-        useProductCutout: true,
-        groundedProduct: true,
       }),
     });
   }
@@ -172,8 +170,6 @@ describe("agent catalog and generation HTTP contract", () => {
         route: "edit",
         experimentArm: "router:opus-5.5",
         product: { id: productId, name: "Clay mug" },
-        preferProductCutout: true,
-        groundedProduct: true,
         parentAssetId: sourceId,
         referenceAssetIds: [sourceId],
         referenceFileIds: [fileId],
@@ -324,15 +320,7 @@ describe("agent catalog and generation HTTP contract", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       ok: true,
-      catalog: {
-        ...JSON.parse(JSON.stringify(getImageCatalog("agent"))),
-        placements: expect.objectContaining({
-          story: "9:16",
-          feed: "4:5",
-          square: "1:1",
-          landscape: "16:9",
-        }),
-      },
+      catalog: JSON.parse(JSON.stringify(getImageCatalog("agent"))),
     });
     const vector = expect.objectContaining({
       id: "recraft-v4-1-text-to-vector",
@@ -374,23 +362,6 @@ describe("agent catalog and generation HTTP contract", () => {
   it("does not expose the catalog through the agent surface without authorization", async () => {
     authorize.mockResolvedValue(new Response(null, { status: 401 }));
     expect((await app.request("/options")).status).toBe(401);
-  });
-
-  it("accepts a Muse product draft through the generation route", async () => {
-    createJob.mockResolvedValueOnce({ id: "job", status: "QUEUED" });
-    const input = {
-      modelId: "muse-image",
-      route: "photo_ad",
-      prompt: "A draft product hero",
-      idempotencyKey: "draft-product-image",
-    };
-    const response = await app.request("/generations", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(input),
-    });
-    expect(response.status).toBe(200);
-    expect(createJob).toHaveBeenCalledWith(expect.objectContaining(input));
   });
 
   it("forwards all user settings and returns the persisted model metadata", async () => {

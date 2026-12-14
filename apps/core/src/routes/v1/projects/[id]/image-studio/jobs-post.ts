@@ -76,7 +76,6 @@ export default function mount(app: Pick<OpenAPIHonoWithAuth, "openapi">): void {
         userId: userContext.userId,
         sessionId: input.sessionId,
         prompt: input.prompt,
-        composerAd: true,
         templateId: input.templateId,
         creativeDirection: input.creativeDirection,
         variationIndex: input.variationIndex,

@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  enrichStudioAdBrief,
   studioAdBrief,
   studioAdCopyPrompts,
   studioAdVariationIndex,
-  withStudioAdCta,
 } from "./studio-ad-prompts.js";
 
 describe("Studio ad briefs", () => {
@@ -33,38 +31,4 @@ describe("Studio ad briefs", () => {
     expect(studioAdCopyPrompts(brief, 2, brief.length)).toEqual([brief, brief]);
     expect(studioAdBrief(brief)).toBe(brief);
   });
-});
-
-it("enriches a single vague brief by subject and varies full-length briefs without losing user copy", () => {
-  expect(studioAdCopyPrompts("coffee", 1, 4000)[0]).toContain("material");
-  expect(studioAdCopyPrompts("SaaS feature", 1, 4000)[0]).toContain("workflow");
-  expect(studioAdCopyPrompts("yoga retreat", 1, 4000)[0]).toContain("gesture");
-  const long = "feature launch ".repeat(267);
-  expect(enrichStudioAdBrief(long, 0)).toContain(long);
-  expect(enrichStudioAdBrief(long, 1)).not.toEqual(
-    enrichStudioAdBrief(long, 0),
-  );
-});
-
-it("adds a legible CTA to campaign variations and preserves copy exclusions", () => {
-  const ad = "Promote our new coffee collection";
-  const [first] = studioAdCopyPrompts(ad, 1, 4000);
-  expect(withStudioAdCta(first!)).toContain("one clear call to action");
-  expect(studioAdBrief(first!)).toBe(ad);
-  expect(studioAdCopyPrompts(first!, 2, 4000).map(studioAdBrief)).toEqual([
-    ad,
-    ad,
-  ]);
-  for (const brief of [
-    "Coffee launch. No text.",
-    "A pure product scene",
-    "Exact-copy-only: Quiet Ritual",
-    "Headline only. No other words.",
-    "A visual-only scene",
-    "An ad without a CTA",
-  ]) {
-    expect(withStudioAdCta(enrichStudioAdBrief(brief, 0))).not.toContain(
-      "one clear call to action",
-    );
-  }
 });
