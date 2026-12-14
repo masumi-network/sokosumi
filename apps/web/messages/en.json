@@ -6935,7 +6935,7 @@
             "description": "Compare ad models, judge agreement and training exports."
           },
           "cmoReview": {
-            "title": "CMO Review (Alexa-In-The-Loop)",
+            "title": "CMO review (Alexa in the loop)",
             "description": "Review, rewrite, or regenerate upcoming CMO social posts before they ship."
           },
           "cmoWaitlist": {
@@ -8890,7 +8890,7 @@
         }
       },
       "CmoReview": {
-        "title": "Alexa-In-The-Loop Review Queue",
+        "title": "Alexa-in-the-loop review queue",
         "description": "Fast human quality check on upcoming CMO posts across every live workspace.",
         "alexaAlt": "Alexa, CMO",
         "loadFailed": "Could not load the CMO review queue. Try refreshing.",
@@ -8910,7 +8910,7 @@
         "rewriteLabel": "Rewrite post text",
         "charCount": "{count} characters",
         "cancel": "Cancel",
-        "saveAndApprove": "Save & Approve",
+        "saveAndApprove": "Save & approve",
         "regeneratePrompt": "What should Cuso remake?",
         "regenerateNotePlaceholder": "Optional 1-line note (for example: sharper hook, cleaner visual)",
         "confirmRegenerate": "Send to regenerate",
