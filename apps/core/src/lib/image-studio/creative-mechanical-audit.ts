@@ -28,6 +28,10 @@ export const MECHANICAL_FINDING_CODES = [
 ] as const;
 export type MechanicalFindingCode = (typeof MECHANICAL_FINDING_CODES)[number];
 
+/** Blocking findings only a new render clears; new words never do. */
+export const VISUAL_ONLY_FINDING_CODES: ReadonlySet<MechanicalFindingCode> =
+  new Set(["broken_image", "logo_contrast"]);
+
 export interface MechanicalFinding {
   code: MechanicalFindingCode;
   /** `p0` blocks finalize; `warn` is handed to the designer to fix or sign off. */
@@ -99,7 +103,11 @@ export async function logoContrastRatio(
   const meta = await sharp(png).metadata();
   const frameWidth = meta.width ?? 0;
   const frameHeight = meta.height ?? 0;
-  const pad = Math.max(6, Math.round(Math.min(rect.width, rect.height) * 0.2));
+  // A thin ring, so a logo on a compact pill is read against the pill.
+  const pad = Math.min(
+    4,
+    Math.max(2, Math.round(Math.min(rect.width, rect.height) * 0.2)),
+  );
   const left = Math.max(0, Math.floor(rect.x - pad));
   const top = Math.max(0, Math.floor(rect.y - pad));
   const right = Math.min(frameWidth, Math.ceil(rect.x + rect.width + pad));
@@ -186,16 +194,54 @@ function parseNumber(raw: string, suffix: string): number | null {
   return value * scale;
 }
 
+const MONTH_NAME =
+  "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
+const DAY_OF_MONTH = "(?:3[01]|[12]?\\d)(?:st|nd|rd|th)?";
+/** A number ends here: no letter or digit follows, and no further digit group. */
+const NUMBER_END = "(?![A-Za-z0-9]|[.,]\\d)";
+
 /**
- * Numbers a text states as claims, normalised so `130,000` and `130k` are
- * one value. Step and slide numbers (bare integers up to 12) and
- * calendar years are left out.
+ * Digits that state no claim: round-the-clock, ordinals, clock times and
+ * calendar dates. Months are matched capitalised, so "may 30" stays a claim.
+ */
+const NON_CLAIM_PATTERNS: readonly RegExp[] = [
+  /(?<![A-Za-z0-9])24\/7(?![A-Za-z0-9])/g,
+  /(?<![A-Za-z0-9])\d[\d.,]*(?:st|nd|rd|th)\b/gi,
+  /(?<![A-Za-z0-9])\d{1,2}:\d{2}(?::\d{2})?(?![A-Za-z0-9])/g,
+  /(?<![A-Za-z0-9])\d{4}-\d{1,2}-\d{1,2}(?![A-Za-z0-9])/g,
+  /(?<![A-Za-z0-9])\d{1,2}([./])\d{1,2}\1\d{2,4}(?![A-Za-z0-9])/g,
+  new RegExp(`\\b${MONTH_NAME}\\.? ${DAY_OF_MONTH}${NUMBER_END}`, "g"),
+  new RegExp(
+    `(?<![A-Za-z0-9$€£.,])${DAY_OF_MONTH} (?:of )?${MONTH_NAME}\\b`,
+    "g",
+  ),
+];
+
+const CLAIM_PATTERN = new RegExp(
+  `(?<![A-Za-z0-9])(?<!\\d[.,])([$€£])?\\s?(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?)\\s?(%|percent\\b|bn\\b|[kmbx]\\b)?${NUMBER_END}`,
+  "gi",
+);
+
+/** What a number counts: money, a share, a multiple, or things. */
+function unitClass(currency: string | undefined, suffix: string): string {
+  if (currency) return currency;
+  if (suffix === "%" || suffix === "percent") return "%";
+  return suffix === "x" ? "x" : "count";
+}
+
+/**
+ * Numbers a text states as claims, keyed by unit and value, so `130,000` and
+ * `130k` are one claim while `40 customers`, `40%`, `$40` and `40x` are four.
+ * A number inside a word (`B2B`, `v2.0`), step and slide numbers (bare
+ * integers up to 12), calendar years and `NON_CLAIM_PATTERNS` are left out.
  */
 export function claimedNumbers(text: string): Map<string, string> {
   const found = new Map<string, string>();
-  const pattern =
-    /([$€£])?\s?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s?(%|percent\b|bn\b|[kmbx]\b)?/gi;
-  for (const match of text.matchAll(pattern)) {
+  const claims = NON_CLAIM_PATTERNS.reduce(
+    (rest, pattern) => rest.replace(pattern, " "),
+    text,
+  );
+  for (const match of claims.matchAll(CLAIM_PATTERN)) {
     const [whole, currency, digits, rawSuffix] = match;
     const suffix = (rawSuffix ?? "").toLowerCase();
     const value = parseNumber(digits!, suffix);
@@ -204,7 +250,7 @@ export function claimedNumbers(text: string): Map<string, string> {
     const bare = /^\d+$/.test(digits!);
     if (!marked && bare && value <= STRUCTURAL_NUMBER_MAX) continue;
     if (!marked && bare && value >= 1900 && value <= 2100) continue;
-    const key = String(Number(value.toPrecision(12)));
+    const key = `${unitClass(currency, suffix)}:${Number(value.toPrecision(12))}`;
     if (!found.has(key)) found.set(key, whole.trim());
   }
   return found;

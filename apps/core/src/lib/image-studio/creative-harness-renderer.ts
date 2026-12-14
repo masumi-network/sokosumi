@@ -226,17 +226,19 @@ export function validateCreativeHtml(
   }
 }
 
-const ASSET_IMAGE_SRC = /\bsrc\s*=\s*(["'])asset:([a-zA-Z0-9_-]{1,45}\.png)\1/g;
+const ASSET_IMAGE_SRC =
+  /\bsrc\s*=\s*(["']?)asset:([a-zA-Z0-9_-]{1,45}\.png)\1(?![a-zA-Z0-9_.-])/g;
 
 /**
  * Marks each `<img src="asset:name.png">` with its asset name, so the page
- * can report where the logo sits once the token is a data URI.
+ * can report where the logo sits once the token is a data URI. An unquoted
+ * `src=asset:name.png` is quoted, since its data URI holds `=`.
  */
 export function tagCreativeAssetImages(html: string): string {
   return html.replace(
     ASSET_IMAGE_SRC,
     (_match, quote: string, name: string) =>
-      `data-creative-asset="${name}" src=${quote}asset:${name}${quote}`,
+      `data-creative-asset="${name}" src=${quote || '"'}asset:${name}${quote || '"'}`,
   );
 }
 

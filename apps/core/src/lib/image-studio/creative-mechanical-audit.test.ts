@@ -75,7 +75,7 @@ describe("creative mechanical audit", () => {
   it("normalizes claimed numbers and skips step numbers and years", () => {
     expect([
       ...claimedNumbers("130,000 NFTs, 130k, 42% and $9").keys(),
-    ]).toEqual(["130000", "42", "9"]);
+    ]).toEqual(["count:130000", "%:42", "$:9"]);
     expect(claimedNumbers("Step 3 of 5 in 2026").size).toBe(0);
     expect(
       ungroundedNumbers("130,000 NFTs sold", ["We sold 130k NFTs"]),
@@ -83,6 +83,42 @@ describe("creative mechanical audit", () => {
     expect(ungroundedNumbers("130,000 NFTs sold", ["No code needed"])).toEqual([
       "130,000",
     ]);
+  });
+
+  it("reads no claim from a number inside a word, a time, an ordinal or a date", () => {
+    for (const text of [
+      "B2B teams on v2.0",
+      "Support 24/7",
+      "Live on March 15",
+      "Our 20th release, the 20,000th order",
+      "Doors open at 9:30",
+      "Ends 15 Dec, 14.12.2026 or 2026-12-14",
+      "March 15, 2026",
+    ]) {
+      expect([...claimedNumbers(text).values()], text).toEqual([]);
+    }
+    // The real claims beside them are still read.
+    expect([
+      ...claimedNumbers("B2B: 40% more by March 15,000 users, $2B").keys(),
+    ]).toEqual(["%:40", "count:15000", "$:2000000000"]);
+  });
+
+  it("grounds a number only in a source of the same unit", () => {
+    const sources = ["We serve 40 customers"];
+    expect(ungroundedNumbers("40 customers", sources)).toEqual([]);
+    expect(ungroundedNumbers("40% faster", sources)).toEqual(["40%"]);
+    expect(ungroundedNumbers("From $40", sources)).toEqual(["$40"]);
+    expect(ungroundedNumbers("40x the reach", sources)).toEqual(["40x"]);
+    expect(ungroundedNumbers("40 percent", ["Up 40%"])).toEqual([]);
+  });
+
+  it("reads a logo on a compact pill against the pill, not the page behind it", async () => {
+    // A dark logo on a white pill that sits on a dark page.
+    const png = await frame("#101010", [
+      { x: 36, y: 36, w: 128, h: 48, fill: "#ffffff" },
+      ...logoInk("#101010"),
+    ]);
+    expect(await logoContrastRatio(png, LOGO)).toBeGreaterThan(3);
   });
 
   it("finds a product term the copy never uses in those words", () => {

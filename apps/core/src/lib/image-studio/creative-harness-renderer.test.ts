@@ -236,6 +236,16 @@ describe("creative-harness-renderer", () => {
       );
     });
 
+    it("tags and quotes an unquoted asset src", () => {
+      expect(
+        tagCreativeAssetImages(
+          "<img src=asset:logo-light.png><img src=asset:site-1.png alt=x><img src=asset:a.png.exe>",
+        ),
+      ).toBe(
+        '<img data-creative-asset="logo-light.png" src="asset:logo-light.png"><img data-creative-asset="site-1.png" src="asset:site-1.png" alt=x><img src=asset:a.png.exe>',
+      );
+    });
+
     it("stitches slides into one labelled sheet, three to a row", async () => {
       const slide = await makeTestPng(400, 500);
       const sheet = await stitchContactSheet(

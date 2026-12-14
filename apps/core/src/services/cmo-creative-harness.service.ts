@@ -188,6 +188,11 @@ export class CreativeBudgetLedger {
     return this.spentOrHeldNanos() / 1e9;
   }
 
+  /** What the cap still leaves to hold. */
+  remainingUsd(): number {
+    return (this.maxNanos - this.spentOrHeldNanos()) / 1e9;
+  }
+
   settledUsd(): number {
     let total = 0;
     for (const charge of this.settledCharges) {

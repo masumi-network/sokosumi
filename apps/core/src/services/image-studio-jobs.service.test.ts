@@ -29,6 +29,7 @@ const {
   submitToQueueMock,
   uploadReferenceMock,
   readAssetBytesMock,
+  readStoredAssetBytesMock,
   requireProjectAccessMock,
   createTaskEventTransactionMock,
   jobAggregateMock,
@@ -60,6 +61,7 @@ const {
   submitToQueueMock: vi.fn(),
   uploadReferenceMock: vi.fn(),
   readAssetBytesMock: vi.fn(),
+  readStoredAssetBytesMock: vi.fn(),
   requireProjectAccessMock: vi.fn(),
   createTaskEventTransactionMock: vi.fn(),
   jobAggregateMock: vi.fn(),
@@ -198,6 +200,7 @@ vi.mock("@/services/file-search.service", () => ({
 
 vi.mock("@/services/image-studio-assets.service", () => ({
   readAssetBytes: readAssetBytesMock,
+  readStoredAssetBytes: readStoredAssetBytesMock,
 }));
 vi.mock("@/services/reference-library.service", () => ({
   readReferenceImage: readReferenceImageMock,
@@ -231,6 +234,7 @@ import {
   createImageJob,
   creativeHarnessQuoteCredits,
   failImageJob,
+  readPieceHarnessOutcome,
   readProviderSize,
   reconcileJob,
   reconcileProjectJobs,
@@ -2652,6 +2656,44 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
     await vi.waitFor(() =>
       expect(startCmoProductionMock).toHaveBeenCalledWith("project-1"),
     );
+  });
+});
+
+describe("readPieceHarnessOutcome", () => {
+  const job = { projectId: "project-1", id: "job-1" };
+  const stored = (value: string) =>
+    readStoredAssetBytesMock.mockResolvedValueOnce(
+      new TextEncoder().encode(value),
+    );
+
+  it("reads the record, with or without the words the job started from", async () => {
+    const record = {
+      mode: "still",
+      archetypeUsed: "swiss_editorial_poster",
+      copy: { caption: "Words." },
+      extraSlides: [],
+      visibleText: ["Words."],
+    };
+    stored(JSON.stringify(record));
+    expect(await readPieceHarnessOutcome(job)).toEqual(record);
+    stored(JSON.stringify({ ...record, seedCaption: null }));
+    expect(await readPieceHarnessOutcome(job)).toMatchObject({
+      seedCaption: null,
+    });
+  });
+
+  it("is null when nothing is stored or the record is not one", async () => {
+    readStoredAssetBytesMock.mockResolvedValueOnce(null);
+    expect(await readPieceHarnessOutcome(job)).toBeNull();
+    stored("{ not json");
+    expect(await readPieceHarnessOutcome(job)).toBeNull();
+    stored(JSON.stringify({ mode: "still" }));
+    expect(await readPieceHarnessOutcome(job)).toBeNull();
+  });
+
+  it("throws when the store fails, so a deck is not read as a visual-only job", async () => {
+    readStoredAssetBytesMock.mockRejectedValueOnce(new Error("fetch failed"));
+    await expect(readPieceHarnessOutcome(job)).rejects.toThrow("fetch failed");
   });
 });
 

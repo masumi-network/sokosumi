@@ -246,8 +246,10 @@ import {
 } from "@/test/core-log";
 import {
   advanceCmoMedia,
+  brandBrainFacts,
   buildCmoHarnessNamedReferences,
   CMO_ATTACH_FAILED,
+  CMO_STYLE_REJECTED,
   type CmoMediaJob,
   type CmoMediaPiece,
   cmoAllowedKinds,
@@ -5729,6 +5731,7 @@ describe("a cmo-v11 picture", () => {
           text: "The caption written with the deck.",
           media: [],
         });
+        postUpdateMany.mockResolvedValue({ count: 1 });
 
         await advanceCmoMedia(ctx, [carousel]);
 
@@ -5758,7 +5761,211 @@ describe("a cmo-v11 picture", () => {
           "cmo-deck-slide-2.jpg",
           "cmo-deck-slide-3.jpg",
         ]);
+        // The update marked the words as written; the stamp keeps that, and
+        // goes only onto the revision the update left.
+        expect(planned).toMatchObject({ textAuthored: true });
+        expect(
+          postUpdateMany.mock.calls.find(
+            ([args]) => args?.data?.planning?.coAuthored,
+          )?.[0].where,
+        ).toMatchObject({ id: "post-deck-1", revision: 2 });
+        // The words go on before any slide is stored in the Drive.
+        expect(updateSocialPost.mock.invocationCallOrder[0]).toBeLessThan(
+          (saveCusoProjectFile as ReturnType<typeof vi.fn>).mock
+            .invocationCallOrder[0]!,
+        );
       });
+    });
+
+    describe("attaching a finished deck", () => {
+      const deck: CmoMediaPiece = {
+        id: "ig-deck-1",
+        channel: "instagram",
+        format: "carousel",
+        status: "draft",
+        title: "Three steps",
+        visual: "A three slide walkthrough",
+        styleReferenceId: "ref-1",
+        slides: ["One", "Two", "Three"],
+        draft: "Seed caption.",
+        socialPostId: "post-deck-1",
+        date: "2026-12-14",
+        media: [],
+      };
+      const ctx = {
+        cuso: {
+          sokoBotId: "bot-1",
+          projectId: "project-1",
+          workspaceId: "ws-1",
+          businessName: "Acme",
+        },
+        versionId: "v-p1",
+        connected: new Set(["instagram"]),
+        picksPictures: true,
+      };
+      const outcome = {
+        mode: "carousel",
+        archetypeUsed: "carousel_story_arc",
+        copy: {
+          caption: "The caption written with the deck.",
+          slideCopy: ["Step one", "Step two", "Step three"],
+        },
+        seedCaption: "Seed caption.",
+        extraSlides: [
+          { blobPathname: "studio/job-deck-slide-2.png" },
+          { blobPathname: "studio/job-deck-slide-3.png" },
+        ],
+        visibleText: ["Step one", "Step two", "Step three"],
+      };
+
+      /** One sync over a deck whose Piece Harness job has finished. */
+      async function attachDeck(postText: string) {
+        const { saveCusoProjectFile } = await import(
+          "@/services/cuso-project-files.service"
+        );
+        const save = vi.mocked(saveCusoProjectFile);
+        await withHarnessMode("stills_and_decks", async () => {
+          jobCount.mockResolvedValue(0);
+          jobFindMany.mockResolvedValueOnce([
+            {
+              id: "job-deck",
+              idempotencyKey: `cmo-media:v-p1:ig-deck-1:0:image:${cmoVisualKey(deck)}:h1`,
+              status: "SUCCEEDED",
+              prompt: deck.visual,
+              error: null,
+              styleLayoutOnly: false,
+              createdAt: new Date("2026-12-14T10:00:00Z"),
+              asset: { id: "asset-deck" },
+            },
+          ]);
+          ensureDriveFile.mockResolvedValue({
+            id: "drive-png-1",
+            pathname: "drive/cmo-deck.png",
+            name: "cmo-deck.png",
+            size: 1000,
+            mimeType: "image/png",
+          });
+          save.mockResolvedValue("drive-jpg" as never);
+          postFindUnique.mockResolvedValue({
+            id: "post-deck-1",
+            provider: "instagram",
+            socialConnectionId: "conn-1",
+            text: postText,
+            media: [],
+            revision: 1,
+            status: "DRAFT",
+            scheduledAt: new Date("2026-12-20T12:00:00Z"),
+            planning: {
+              id: "ig-deck-1",
+              title: "Three steps",
+              format: "carousel",
+              slides: ["One", "Two", "Three"],
+              textAuthored: true,
+            },
+          });
+          updateSocialPost.mockResolvedValue({
+            id: "post-deck-1",
+            revision: 2,
+            status: "DRAFT",
+            text: "The caption written with the deck.",
+            media: [],
+          });
+          await advanceCmoMedia(ctx, [deck]);
+        });
+        return {
+          save,
+          wroteWords: updateSocialPost.mock.calls.some(
+            ([input]) => input.text !== undefined,
+          ),
+          rejection: jobs.updateMany.mock.calls
+            .map(([args]) => args?.data?.error)
+            .find((error) => typeof error === "string"),
+        };
+      }
+
+      beforeEach(() => {
+        postUpdateMany.mockResolvedValue({ count: 1 });
+        jobs.updateMany.mockResolvedValue({ count: 1 });
+        updateSocialPost.mockReset();
+        readPieceHarnessOutcome.mockReset();
+      });
+
+      it("keeps a caption the owner wrote while the job ran", async () => {
+        readPieceHarnessOutcome.mockResolvedValue(outcome);
+        const { wroteWords, save } = await attachDeck("The owner's own words.");
+        expect(wroteWords).toBe(false);
+        expect(
+          postUpdateMany.mock.calls.some(
+            ([args]) => args?.data?.planning?.coAuthored,
+          ),
+        ).toBe(false);
+        // Its slides state nothing the post does not, so they still go on.
+        expect(save).toHaveBeenCalledTimes(3);
+      });
+
+      it("writes the words when the post still reads as the job found it", async () => {
+        readPieceHarnessOutcome.mockResolvedValue(outcome);
+        const { wroteWords } = await attachDeck("Seed caption.");
+        expect(wroteWords).toBe(true);
+      });
+
+      it("rejects the piece, storing no slide, when the post moved on before its stamp", async () => {
+        readPieceHarnessOutcome.mockResolvedValue(outcome);
+        postUpdateMany.mockResolvedValue({ count: 0 });
+        const { rejection, save } = await attachDeck("Seed caption.");
+        expect(rejection).toContain("edited while its words were saved");
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      it("leaves the deck for the next sync when its record cannot be read", async () => {
+        readPieceHarnessOutcome.mockRejectedValue(new Error("blob store 503"));
+        expectCoreLog("warn", "Skipped a CMO piece whose media step threw");
+        const { rejection, save } = await attachDeck("Seed caption.");
+        // Not handed to the template path, and nothing posted or stored.
+        expect(String(rejection ?? "")).not.toContain(CMO_STYLE_REJECTED);
+        expect(save).not.toHaveBeenCalled();
+        expect(updateSocialPost).not.toHaveBeenCalled();
+      });
+
+      it("rejects a deck with no slide record instead of posting its cover alone", async () => {
+        readPieceHarnessOutcome.mockResolvedValue(null);
+        const { rejection, save } = await attachDeck("Seed caption.");
+        expect(rejection).toContain("slide record is missing");
+        expect(save).not.toHaveBeenCalled();
+        expect(updateSocialPost).not.toHaveBeenCalled();
+      });
+    });
+
+    it("splits the Brand Brain into facts of 1,200 characters, proof first", () => {
+      const long = (lead: string) =>
+        Array.from(
+          { length: 40 },
+          (_, at) => `${lead} ${at} ${"x".repeat(60)}`,
+        );
+      const facts = brandBrainFacts({
+        summary: "A studio for NFT creators.",
+        products: long("Product"),
+        offers: ["Launch plan at $40 a month"],
+        profile: {
+          company: { findings: long("Company") },
+          proof: { findings: [{ point: "Creators sold 130,000 NFTs" }] },
+          customers: { findings: [{ point: "40 customers in Europe" }] },
+        },
+        questions: [],
+      });
+      expect(facts.slice(0, 3).map((fact) => fact.split(":")[0])).toEqual([
+        "proof",
+        "customers",
+        "offers",
+      ]);
+      expect(facts[0]).toContain("130,000");
+      expect(facts.every((fact) => fact.length <= 1_200)).toBe(true);
+      // A long section becomes several facts instead of one cut-off string.
+      expect(facts.filter((fact) => fact.startsWith("products")).length).toBe(
+        40,
+      );
+      expect(facts.some((fact) => fact.startsWith("questions"))).toBe(false);
+      expect(brandBrainFacts(null)).toEqual([]);
     });
   });
 

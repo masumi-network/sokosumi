@@ -225,7 +225,10 @@ import {
   pieceHarnessOutcomeSchema,
   runPieceHarness,
 } from "@/services/cmo-piece-harness.service";
-import { readAssetBytes } from "@/services/image-studio-assets.service";
+import {
+  readAssetBytes,
+  readStoredAssetBytes,
+} from "@/services/image-studio-assets.service";
 import {
   ensureStudioAssetDriveFile,
   publishStudioAssetToFiles,
@@ -1622,19 +1625,22 @@ function pieceHarnessOutcomePath(job: { projectId: string; id: string }) {
 /**
  * What a Piece Harness job wrote beside its picture: the co-authored copy,
  * the archetype, and a carousel's slides after the first. Null for a job
- * that designed a visual only.
+ * that designed a visual only (nothing is stored) or whose record cannot be
+ * read as one. A failed read throws, so the next sync tries again.
  */
 export async function readPieceHarnessOutcome(job: {
   projectId: string;
   id: string;
 }): Promise<PieceHarnessOutcome | null> {
-  const bytes = await readAssetBytes(pieceHarnessOutcomePath(job)).catch(
-    () => null,
-  );
+  const bytes = await readStoredAssetBytes(pieceHarnessOutcomePath(job));
   if (!bytes) return null;
-  const parsed = pieceHarnessOutcomeSchema.safeParse(
-    JSON.parse(Buffer.from(bytes).toString("utf8")),
-  );
+  let record: unknown;
+  try {
+    record = JSON.parse(Buffer.from(bytes).toString("utf8"));
+  } catch {
+    return null;
+  }
+  const parsed = pieceHarnessOutcomeSchema.safeParse(record);
   return parsed.success ? parsed.data : null;
 }
 
@@ -1644,6 +1650,7 @@ async function storePieceHarnessOutcome(
   piece: Pick<PieceHarnessResult, "mode" | "copy" | "archetypeUsed"> & {
     frames: readonly { png: Buffer; visibleText: string }[];
   },
+  seedCaption: string | null,
   token: string,
 ): Promise<void> {
   const objectPath = studioObjectPath(job);
@@ -1662,6 +1669,7 @@ async function storePieceHarnessOutcome(
     mode: piece.mode,
     archetypeUsed: piece.archetypeUsed,
     copy: piece.copy,
+    seedCaption,
     extraSlides,
     visibleText: piece.frames.map((frame) => frame.visibleText),
   };
@@ -1849,6 +1857,7 @@ export async function createCreativeHarnessJob(
               visibleText: "",
             })),
           },
+          input.piece.seedCopy?.caption?.trim() || null,
           token,
         );
       }
@@ -1940,7 +1949,14 @@ export async function createCreativeHarnessJob(
         harnessSettledUsd = result.settledUsd;
         const checksum = result.hash;
         const objectPath = studioObjectPath(job);
-        if (piece) await storePieceHarnessOutcome(job, piece, token);
+        if (piece) {
+          await storePieceHarnessOutcome(
+            job,
+            piece,
+            input.piece?.seedCopy?.caption?.trim() || null,
+            token,
+          );
+        }
         await putStudioBlob(
           `${objectPath}-source.html`,
           Buffer.from(

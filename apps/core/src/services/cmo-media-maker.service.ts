@@ -2539,6 +2539,72 @@ export function buildCmoHarnessBrand(input: {
 }
 
 const VERIFIED_BRAND_BRAIN_MAX_CHARS = 12_000;
+/** The Piece Harness shows the designer this much of each verified fact. */
+const VERIFIED_FACT_MAX_CHARS = 1_200;
+/** The Brand Brain sections a post most often takes its numbers from. */
+const BRAND_BRAIN_FACTS_FIRST = [
+  "proof",
+  "customers",
+  "offers",
+  "differentiators",
+];
+
+/**
+ * One section as facts of at most `VERIFIED_FACT_MAX_CHARS`: whole when it
+ * fits, else one fact per entry, and a long sentence cut at a word end so no
+ * number is cut in two.
+ */
+function brandBrainSectionFacts(name: string, value: unknown): string[] {
+  if (value === null || value === undefined || value === "") return [];
+  if (typeof value === "object" && Object.keys(value).length === 0) return [];
+  const text = `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+  if (text.length <= VERIFIED_FACT_MAX_CHARS) return [text];
+  if (typeof value !== "object") {
+    const cut = text.slice(0, VERIFIED_FACT_MAX_CHARS);
+    return [cut.slice(0, Math.max(cut.lastIndexOf(" "), name.length))];
+  }
+  return Object.entries(value).flatMap(([key, part]) =>
+    brandBrainSectionFacts(
+      Array.isArray(value) ? name : `${name}.${key}`,
+      part,
+    ),
+  );
+}
+
+/**
+ * The Brand Brain as verified facts, one or more per section (the company
+ * profile's sections each count as one), proof first. As one JSON string the
+ * designer saw only its first `VERIFIED_FACT_MAX_CHARS`.
+ */
+export function brandBrainFacts(brandBrain: unknown): string[] {
+  if (
+    !brandBrain ||
+    typeof brandBrain !== "object" ||
+    Array.isArray(brandBrain)
+  ) {
+    return [];
+  }
+  const { profile, ...rest } = brandBrain as Record<string, unknown>;
+  const sections = Object.entries(
+    profile && typeof profile === "object" && !Array.isArray(profile)
+      ? { ...profile, ...rest }
+      : { ...rest, profile },
+  );
+  const rank = (key: string) => {
+    const at = BRAND_BRAIN_FACTS_FIRST.indexOf(key);
+    return at === -1 ? BRAND_BRAIN_FACTS_FIRST.length : at;
+  };
+  const facts: string[] = [];
+  let chars = 0;
+  for (const [key, value] of sections.sort(([a], [b]) => rank(a) - rank(b))) {
+    for (const fact of brandBrainSectionFacts(key, value)) {
+      chars += fact.length;
+      if (chars > VERIFIED_BRAND_BRAIN_MAX_CHARS) return facts;
+      facts.push(fact);
+    }
+  }
+  return facts;
+}
 
 /**
  * What a piece may state: its own brief and first draft, and the Brand
@@ -2548,12 +2614,6 @@ function cmoPieceVerifiedFacts(
   context: Pick<MediaContext, "cuso">,
   piece: CmoMediaPiece,
 ): string[] {
-  const brain = context.cuso.brandBrain
-    ? JSON.stringify(context.cuso.brandBrain).slice(
-        0,
-        VERIFIED_BRAND_BRAIN_MAX_CHARS,
-      )
-    : null;
   return [
     piece.title,
     piece.draft,
@@ -2561,7 +2621,7 @@ function cmoPieceVerifiedFacts(
     piece.headline,
     ...(piece.slides ?? []),
     ...(piece.slideHeadlines ?? []),
-    brain,
+    ...brandBrainFacts(context.cuso.brandBrain),
   ].filter((fact): fact is string => Boolean(fact?.trim()));
 }
 
@@ -4057,6 +4117,18 @@ async function saveCoAuthoredCopy(
   if (!post || (post.status !== "DRAFT" && post.status !== "NEEDS_APPROVAL")) {
     return kept();
   }
+  // Words the owner wrote while the job ran are theirs, and stay.
+  const current = post.text.trim();
+  const seed = outcome.seedCaption;
+  if (
+    seed !== undefined &&
+    current !== copy.caption.trim() &&
+    (seed === null
+      ? postWritten(post, planningMetaOf(post.planning))
+      : current !== seed.trim())
+  ) {
+    return kept();
+  }
   const planning =
     post.planning &&
     typeof post.planning === "object" &&
@@ -4103,15 +4175,14 @@ async function saveCoAuthoredCopy(
     allowMonthMediaReuse: true,
   });
   if (problems.length > 0) return kept();
-  let text: string;
+  let updated: Awaited<ReturnType<typeof updateSocialPost>>;
   try {
-    const updated = await updateSocialPost({
+    updated = await updateSocialPost({
       ...scope,
       revision: post.revision,
       text: copy.caption,
       ...(firstComment ? { firstComment } : {}),
     });
-    text = updated.text;
   } catch (error) {
     if (
       error instanceof HTTPException &&
@@ -4123,16 +4194,23 @@ async function saveCoAuthoredCopy(
     }
     throw error;
   }
-  await prisma.socialPost.updateMany({
-    where: { id: post.id, projectId: context.cuso.projectId },
+  // `next` was read before the words went on: the update marked them as
+  // written, and only the revision it left may take the planning record.
+  const stamped = await prisma.socialPost.updateMany({
+    where: {
+      id: post.id,
+      projectId: context.cuso.projectId,
+      revision: updated.revision,
+    },
     data: {
       planning: jsonInput({
         ...next,
+        textAuthored: true,
         coAuthored: {
           ...stamp,
           visualKey: cmoVisualKey({
             ...piece,
-            draft: text,
+            draft: updated.text,
             headline: next.headline,
             slideHeadlines: next.slideHeadlines,
           }),
@@ -4140,14 +4218,16 @@ async function saveCoAuthoredCopy(
       }),
     },
   });
-  return "saved";
+  return stamped.count === 0
+    ? { rejected: "the post was edited while its words were saved" }
+    : "saved";
 }
 
 /**
  * Attaches a Piece Harness job's picture, or every slide of its carousel in
  * order, as JPEGs, with the words written for it. The words go on before the
- * pictures, so the post is scheduled as it will read and a refused piece
- * leaves nothing on the post.
+ * pictures are stored, so the post is scheduled as it will read and a refused
+ * piece leaves nothing on the post or in the Drive.
  */
 async function attachCoAuthoredPiece(
   context: ResolvedMediaContext,
@@ -4182,6 +4262,15 @@ async function attachCoAuthoredPiece(
     jobId: job.id,
   });
   if (!first) return false;
+  const alreadySaved =
+    piece.coAuthored?.sourceVisualKey === job.visualKey &&
+    piece.coAuthored.visualKey === cmoVisualKey(piece);
+  if (!alreadySaved) {
+    const saved = await saveCoAuthoredCopy(context, drive, piece, job, outcome);
+    if (typeof saved === "object") {
+      return rejectCoAuthoredPiece(job, saved.rejected);
+    }
+  }
   const { default: sharp } = await import("sharp");
   const files: Parameters<typeof attachDriveFile>[3][] = [];
   for (const [index, blobPathname] of blobs.entries()) {
@@ -4207,15 +4296,6 @@ async function attachCoAuthoredPiece(
       mimeType: "image/jpeg",
     });
   }
-  const alreadySaved =
-    piece.coAuthored?.sourceVisualKey === job.visualKey &&
-    piece.coAuthored.visualKey === cmoVisualKey(piece);
-  if (!alreadySaved) {
-    const saved = await saveCoAuthoredCopy(context, drive, piece, job, outcome);
-    if (typeof saved === "object") {
-      return rejectCoAuthoredPiece(job, saved.rejected);
-    }
-  }
   for (const file of files) {
     if (!(await attachDriveFile(context, drive, piece, file))) return false;
   }
@@ -4239,6 +4319,12 @@ async function attachFile(
     if (outcome) {
       onStage?.("attach");
       return attachCoAuthoredPiece(context, drive, piece, job, outcome);
+    }
+    // Only the Piece Harness makes a deck in one job. Without its record
+    // there is one frame for several slots, so the deck goes back to the
+    // template path instead of posting its cover alone.
+    if (slotsOf(piece) > 1) {
+      return rejectCoAuthoredPiece(job, "the deck's slide record is missing");
     }
   }
   const layoutOnly =

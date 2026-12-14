@@ -400,6 +400,9 @@ describe("cmo-piece-harness.service", () => {
     expect(renderBatch.mock.calls[0]?.[0]).toHaveLength(3);
     expect(renderBatch.mock.calls[1]?.[0]).toHaveLength(1);
     expect(steps[1]?.toolNames).toEqual(["render_carousel_slides"]);
+    // The first call has room for every slide, a repair for the flagged ones.
+    expect(doGenerateMock.mock.calls[1]?.[0].maxOutputTokens).toBe(5_100);
+    expect(doGenerateMock.mock.calls[3]?.[0].maxOutputTokens).toBe(3_600);
     // The first audit names the slide with the invented number.
     expect(steps[2]?.text).toContain("Slide 2: The visual shows 250,000");
     expect(steps[3]?.labels).toEqual([
@@ -479,6 +482,142 @@ describe("cmo-piece-harness.service", () => {
     expect(afterRefusal?.labels).toEqual([]);
     expect(result.usedPhoto).toBe(false);
     expect(render.mock.calls[0]?.[0].assets).toEqual({});
+  });
+
+  it("stops as soon as the last render is inspected and no render can be finalized", async () => {
+    const frame = await makeFrame("#101010");
+    const broken = rendered(frame, "No code");
+    const render = vi.fn().mockResolvedValue({
+      ...broken,
+      metrics: { ...broken.metrics, missing: 1 },
+    });
+    const option = (name: string) => [
+      toolCall("render_html", {
+        name,
+        archetype: "swiss_editorial_poster",
+        html: "<div><img src=asset:gone.png></div>",
+        review: "Poster",
+      }),
+      toolCall("inspect_visual", { render: name }),
+    ];
+    const steps = script([
+      toolCall("draft_copy", { caption: "You need no code to start." }),
+      ...option("a.png"),
+      ...option("b.png"),
+      ...option("c.png"),
+      // Never reached: new words cannot mend a picture that did not load.
+      toolCall("draft_copy", { caption: "Start with no code." }),
+      toolCall("finalize_piece", {
+        render: "c.png",
+        rationale: "Last one",
+        review: "Fine",
+      }),
+    ]);
+
+    await expect(
+      runPieceHarness({
+        mode: "still",
+        brief: "A founder who needs no code",
+        channel: "linkedin",
+        width: WIDTH,
+        height: HEIGHT,
+        verifiedFacts: [],
+        allowPhoto: false,
+        renderer: renderer({ render }),
+      }),
+    ).rejects.toThrow("stopped without a finalized piece");
+    expect(steps).toHaveLength(7);
+  });
+
+  it("offers only finalize when the budget cannot hold another render", async () => {
+    const optionA = await makeFrame("#101010");
+    const optionB = await makeFrame("#f4f4f4");
+    const render = vi
+      .fn()
+      .mockResolvedValueOnce(rendered(optionA, "130,000 NFTs, no code"))
+      .mockResolvedValueOnce(rendered(optionB, "250,000 NFTs sold"));
+    const steps = script([
+      toolCall("draft_copy", COPY),
+      toolCall("render_html", {
+        name: "a.png",
+        archetype: "metric_data_poster",
+        html: "<div>A</div>",
+        review: "Hero numeral",
+      }),
+      toolCall("inspect_visual", { render: "a.png" }),
+      toolCall("render_html", {
+        name: "b.png",
+        archetype: "swiss_editorial_poster",
+        // Long enough that sending it back for a repair outweighs the budget.
+        html: `<div>${"B".repeat(80_000)}</div>`,
+        review: "Typographic take",
+      }),
+      toolCall("inspect_visual", { render: "b.png" }),
+      toolCall("finalize_piece", {
+        render: "a.png",
+        rationale: "Grounded number",
+        review: "Caption and numeral agree",
+      }),
+    ]);
+
+    const result = await runPieceHarness({
+      mode: "still",
+      brief: "Show how many NFTs creators sold without code",
+      channel: "x",
+      width: WIDTH,
+      height: HEIGHT,
+      verifiedFacts: FACTS,
+      allowPhoto: false,
+      maxUsd: 0.17,
+      renderer: renderer({ render }),
+    });
+
+    // Option B holds a p0, yet no repair render is offered or paid for.
+    expect(steps[5]?.toolNames).toEqual(["draft_copy", "finalize_piece"]);
+    expect(steps[5]?.text).toContain("The budget leaves no room");
+    expect(steps[5]?.text).toContain('"rendersLeft":0');
+    expect(steps[5]?.text).not.toContain("latestHtml");
+    expect(doGenerateMock.mock.calls[5]?.[0].maxOutputTokens).toBe(1_400);
+    expect(result.frames[0]?.png.equals(optionA)).toBe(true);
+    expect(result.renders).toBe(2);
+  });
+
+  it("keeps the last render back when a clean piece could not be finalized after it", async () => {
+    const frame = await makeFrame("#101010");
+    const render = vi.fn().mockResolvedValue(rendered(frame, "No code"));
+    const option = (name: string) => [
+      toolCall("render_html", {
+        name,
+        archetype: "swiss_editorial_poster",
+        html: "<div>Poster</div>",
+        review: "Poster",
+      }),
+      toolCall("inspect_visual", { render: name }),
+    ];
+    const steps = script([
+      toolCall("draft_copy", { caption: "You need no code to start." }),
+      ...option("a.png"),
+      ...option("b.png"),
+      toolCall("finalize_piece", {
+        render: "b.png",
+        rationale: "Cleaner",
+        review: "Reads well",
+      }),
+    ]);
+
+    await runPieceHarness({
+      mode: "still",
+      brief: "A founder who needs no code",
+      channel: "linkedin",
+      width: WIDTH,
+      height: HEIGHT,
+      verifiedFacts: [],
+      allowPhoto: false,
+      maxUsd: 0.14,
+      renderer: renderer({ render }),
+    });
+
+    expect(steps[5]?.toolNames).toEqual(["draft_copy", "finalize_piece"]);
   });
 
   it("stops without a piece when the copy never clears its findings", async () => {

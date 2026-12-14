@@ -31,6 +31,7 @@ import {
   blockingFindings,
   type MechanicalFinding,
   type PieceCopy,
+  VISUAL_ONLY_FINDING_CODES,
 } from "@/lib/image-studio/creative-mechanical-audit";
 import {
   matchPosterArchetypes,
@@ -309,6 +310,24 @@ async function runWithRenderer(
   const latest = () => renders.at(-1) ?? null;
   const copyBlocked = () => blockingFindings(copyFindings).length > 0;
   const copyExhausted = () => copyDrafts >= MAX_COPY_DRAFTS;
+  /** Set once the budget cannot hold another render. */
+  let renderBudgetSpent = false;
+  const blockingOf = (render: PieceRender) =>
+    blockingFindings(render.frames.flatMap((frame) => frame.findings));
+  /** Whether a render can still be finalized, as it is or after new words. */
+  const salvageable = (render: PieceRender) => {
+    const blocking = blockingOf(render);
+    if (blocking.length === 0) return true;
+    if (copyExhausted()) return false;
+    return !blocking.some((finding) =>
+      VISUAL_ONLY_FINDING_CODES.has(finding.code),
+    );
+  };
+  /** No render is left, and none that was made can be finalized. */
+  const deadEnd = () =>
+    (renders.length >= MAX_RENDERS || renderBudgetSpent) &&
+    Boolean(latest()?.inspected) &&
+    !renders.some(salvageable);
 
   const auditCopy = (draft: PieceCopy) =>
     auditPieceCopy({
@@ -772,7 +791,9 @@ async function runWithRenderer(
     )
     .join("\n\n");
 
-  const plan = (): { activeTools: PieceToolName[]; assignment: string } => {
+  const plan = (
+    withoutRender = false,
+  ): { activeTools: PieceToolName[]; assignment: string } => {
     const last = latest();
     const mayRedraft: PieceToolName[] = copyExhausted() ? [] : ["draft_copy"];
     if (!copy || copyBlocked()) {
@@ -803,21 +824,18 @@ async function runWithRenderer(
             : "Create Option A in archetype 1, tailored to the copy and the brand.",
       };
     }
-    const hasBlocking =
-      blockingFindings(last.frames.flatMap((frame) => frame.findings)).length >
-      0;
-    if (renders.length >= MAX_RENDERS) {
-      return {
-        activeTools: ["finalize_piece", ...mayRedraft],
-        assignment:
-          "No renders are left. Finalize the strongest inspected render. If a p0 finding concerns the words, fix it with draft_copy first.",
-      };
-    }
+    const hasBlocking = blockingOf(last).length > 0;
     if (mode !== "carousel" && renders.length === 1) {
       return {
         activeTools: [renderTool, ...mayRedraft],
         assignment:
           "Mandatory Option B in archetype 2: name Option A's main weakness at phone width and build a genuinely different composition for the same copy.",
+      };
+    }
+    if (renders.length >= MAX_RENDERS || withoutRender) {
+      return {
+        activeTools: ["finalize_piece", ...mayRedraft],
+        assignment: `${withoutRender ? "The budget leaves no room for another render" : "No renders are left"}. Finalize the strongest inspected render. If a p0 finding concerns the words, fix it with draft_copy first.`,
       };
     }
     return {
@@ -827,6 +845,130 @@ async function runWithRenderer(
         : mode === "carousel"
           ? "Read the contact sheet against the copy. Finalize, or repair only the slides that need it."
           : "Compare the options against the copy at phone width and finalize the stronger. Spend the last render only on a serious defect.",
+    };
+  };
+
+  /** What one turn is sent, and what holding its cost takes. */
+  const composeStep = (
+    { activeTools, assignment }: ReturnType<typeof plan>,
+    rendersLeft = MAX_RENDERS - renders.length,
+  ) => {
+    const last = latest();
+    const waitingInspection = Boolean(last && !last.inspected);
+    const mayRender = activeTools.includes(renderTool);
+    // A repair sends only the slides that need it; the first call, all.
+    const slidesToWrite = last
+      ? Math.min(
+          slideCount,
+          Math.max(
+            2,
+            last.frames.filter((frame) => frame.findings.length > 0).length,
+          ),
+        )
+      : slideCount;
+    const maxOutputTokens = mayRender
+      ? mode === "carousel"
+        ? Math.min(10_000, 600 + 1_500 * slidesToWrite)
+        : 4_800
+      : waitingInspection
+        ? 300
+        : 1_400;
+
+    const registeredAssets = Object.keys(assets).map((name) => {
+      const entry = assetCatalog.get(name);
+      const dims =
+        entry && entry.width > 0 ? ` (${entry.width}x${entry.height})` : "";
+      return `- asset:${name}${dims}${entry?.description ? `: ${entry.description}` : ""}`;
+    });
+    const statePayload: Record<string, unknown> = {
+      mode,
+      width: input.width,
+      height: input.height,
+      channel: input.channel ?? null,
+      ...(mode === "carousel" ? { slideCount } : {}),
+      brief: input.brief,
+      ...(input.seedCopy ? { seedCopy: input.seedCopy } : {}),
+      ...(input.brand ? { brand: input.brand } : {}),
+      copy,
+      copyAudit: findingLines(copyFindings),
+      copyDraftsLeft: MAX_COPY_DRAFTS - copyDrafts,
+      ...(photo ? { photo: `asset:${photo.filename}` } : {}),
+      renders: renders.map((render) => ({
+        name: render.name,
+        archetype: render.archetype,
+        inspected: render.inspected,
+        audit: findingLines(render.frames.flatMap((frame) => frame.findings)),
+      })),
+      rendersLeft,
+      availableTools: activeTools,
+      assignment,
+      ...(decisions.length > 0 ? { decisions } : {}),
+      ...(last && !waitingInspection && mayRender
+        ? {
+            latestHtml:
+              last.frames.length === 1
+                ? last.frames[0]!.html
+                : last.frames.map((frame, index) => ({
+                    slide: index + 1,
+                    html: frame.html,
+                  })),
+          }
+        : {}),
+      ...(lastFeedback ? { lastResult: lastFeedback } : {}),
+    };
+    const text = [
+      taskSummary,
+      archetypeText,
+      ...(registeredAssets.length > 0
+        ? ["Registered assets:", ...registeredAssets]
+        : []),
+      "Verified facts:",
+      ...input.verifiedFacts.map((fact) => `- ${fact.slice(0, 1_200)}`),
+      "Workspace state:",
+      JSON.stringify(statePayload),
+    ].join("\n");
+    const content: UserContent = [{ type: "text", text }];
+    let attachedImageCount = 0;
+    const attach = (label: string, data: Buffer) => {
+      content.push(
+        { type: "text", text: label },
+        { type: "file", data, mediaType: "image/png" },
+      );
+      attachedImageCount += 1;
+    };
+    if (!waitingInspection) {
+      if (renders.length === 0 && photo) {
+        attach(`Generated photograph: ${photo.filename}`, photo.preview);
+      }
+      const inspected = renders.filter((render) => render.inspected);
+      const shown = mode === "carousel" ? inspected.slice(-1) : inspected;
+      shown.forEach((render, index) => {
+        attach(
+          mode === "carousel"
+            ? `Contact sheet: ${render.name}`
+            : `Option ${"ABC"[index] ?? index + 1}: ${render.name}`,
+          render.preview,
+        );
+      });
+      const newest = inspected.at(-1);
+      if (newest) {
+        attach(
+          `375px phone preview of ${newest.name}${mode === "carousel" ? " (its smallest-type slide)" : ""}`,
+          newest.mobilePreview,
+        );
+      }
+    }
+
+    return {
+      activeTools,
+      mayRender,
+      maxOutputTokens,
+      content,
+      holdUsd: estimateStepHoldUsd(
+        Buffer.byteLength(PIECE_HARNESS_INSTRUCTIONS + text, "utf8"),
+        attachedImageCount,
+        maxOutputTokens,
+      ),
     };
   };
 
@@ -848,124 +990,39 @@ async function runWithRenderer(
       isStepCount(MAX_AGENT_STEPS),
       () => Boolean(outcome.final),
       () => copyExhausted() && copyBlocked(),
+      deadEnd,
     ],
     prepareStep: ({ stepNumber }) => {
       currentStep = stepNumber + 1;
-      const { activeTools, assignment } = plan();
-      const last = latest();
-      const waitingInspection = Boolean(last && !last.inspected);
-      const mayRender = activeTools.includes(renderTool);
-      const maxOutputTokens = mayRender
-        ? mode === "carousel"
-          ? Math.min(10_000, 600 + 1_500 * slideCount)
-          : 4_800
-        : waitingInspection
-          ? 300
-          : 1_400;
-
-      const registeredAssets = Object.keys(assets).map((name) => {
-        const entry = assetCatalog.get(name);
-        const dims =
-          entry && entry.width > 0 ? ` (${entry.width}x${entry.height})` : "";
-        return `- asset:${name}${dims}${entry?.description ? `: ${entry.description}` : ""}`;
-      });
-      const statePayload: Record<string, unknown> = {
-        mode,
-        width: input.width,
-        height: input.height,
-        channel: input.channel ?? null,
-        ...(mode === "carousel" ? { slideCount } : {}),
-        brief: input.brief,
-        ...(input.seedCopy ? { seedCopy: input.seedCopy } : {}),
-        ...(input.brand ? { brand: input.brand } : {}),
-        copy,
-        copyAudit: findingLines(copyFindings),
-        copyDraftsLeft: MAX_COPY_DRAFTS - copyDrafts,
-        ...(photo ? { photo: `asset:${photo.filename}` } : {}),
-        renders: renders.map((render) => ({
-          name: render.name,
-          archetype: render.archetype,
-          inspected: render.inspected,
-          audit: findingLines(render.frames.flatMap((frame) => frame.findings)),
-        })),
-        rendersLeft: MAX_RENDERS - renders.length,
-        availableTools: activeTools,
-        assignment,
-        ...(decisions.length > 0 ? { decisions } : {}),
-        ...(last && !waitingInspection && mayRender
-          ? {
-              latestHtml:
-                last.frames.length === 1
-                  ? last.frames[0]!.html
-                  : last.frames.map((frame, index) => ({
-                      slide: index + 1,
-                      html: frame.html,
-                    })),
-            }
-          : {}),
-        ...(lastFeedback ? { lastResult: lastFeedback } : {}),
-      };
-      const text = [
-        taskSummary,
-        archetypeText,
-        ...(registeredAssets.length > 0
-          ? ["Registered assets:", ...registeredAssets]
-          : []),
-        "Verified facts:",
-        ...input.verifiedFacts.map((fact) => `- ${fact.slice(0, 1_200)}`),
-        "Workspace state:",
-        JSON.stringify(statePayload),
-      ].join("\n");
-      const content: UserContent = [{ type: "text", text }];
-      let attachedImageCount = 0;
-      const attach = (label: string, data: Buffer) => {
-        content.push(
-          { type: "text", text: label },
-          { type: "file", data, mediaType: "image/png" },
-        );
-        attachedImageCount += 1;
-      };
-      if (!waitingInspection) {
-        if (renders.length === 0 && photo) {
-          attach(`Generated photograph: ${photo.filename}`, photo.preview);
-        }
-        const inspected = renders.filter((render) => render.inspected);
-        const shown = mode === "carousel" ? inspected.slice(-1) : inspected;
-        shown.forEach((render, index) => {
-          attach(
-            mode === "carousel"
-              ? `Contact sheet: ${render.name}`
-              : `Option ${"ABC"[index] ?? index + 1}: ${render.name}`,
-            render.preview,
-          );
-        });
-        const newest = inspected.at(-1);
-        if (newest) {
-          attach(
-            `375px phone preview of ${newest.name}${mode === "carousel" ? " (its smallest-type slide)" : ""}`,
-            newest.mobilePreview,
-          );
+      let step = composeStep(plan());
+      if (step.mayRender && step.activeTools.includes("finalize_piece")) {
+        // A render the budget cannot hold, or one that would leave no room to
+        // finalize a piece that is already clean, is not offered.
+        const lean = composeStep(plan(true), 0);
+        const left = ledger.remainingUsd();
+        const last = latest();
+        const clean = Boolean(last && blockingOf(last).length === 0);
+        if (step.holdUsd > left) {
+          renderBudgetSpent = true;
+          step = lean;
+        } else if (clean && left < step.holdUsd + lean.holdUsd) {
+          step = lean;
         }
       }
-
       activeHold = ledger.reserve(
         currentStep,
         CREATIVE_HARNESS_MODEL_ID,
-        estimateStepHoldUsd(
-          Buffer.byteLength(PIECE_HARNESS_INSTRUCTIONS + text, "utf8"),
-          attachedImageCount,
-          maxOutputTokens,
-        ),
+        step.holdUsd,
       );
       stepStartedAt = performance.now();
 
       return {
-        messages: [{ role: "user" as const, content }],
-        activeTools,
-        maxOutputTokens,
+        messages: [{ role: "user" as const, content: step.content }],
+        activeTools: step.activeTools,
+        maxOutputTokens: step.maxOutputTokens,
         toolChoice:
-          activeTools.length === 1
-            ? { type: "tool" as const, toolName: activeTools[0]! }
+          step.activeTools.length === 1
+            ? { type: "tool" as const, toolName: step.activeTools[0]! }
             : ("required" as const),
       };
     },
@@ -1065,6 +1122,11 @@ export const pieceHarnessOutcomeSchema = z.object({
     memeBottomText: z.string().nullish(),
     slideCopy: z.array(z.string()).readonly().optional(),
   }),
+  /**
+   * The post's own words when the job started, null when it had none yet.
+   * Words that differ at attach time are the owner's, and are kept.
+   */
+  seedCaption: z.string().nullable().optional(),
   /** A carousel's slides after the first, in order; the first is the job's asset. */
   extraSlides: z.array(z.object({ blobPathname: z.string() })),
   /** Each frame's visible text, to check its numbers against other words. */
