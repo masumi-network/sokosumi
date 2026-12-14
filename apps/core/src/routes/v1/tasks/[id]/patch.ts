@@ -22,6 +22,7 @@ import {
   assertWorkspaceThirdPartyTaskAddAllowed,
   boundTaskCapForActor,
   isWorkspaceAdminForWorkspace,
+  lockTaskSpendPolicy,
   optionalCreditsToCents,
   resolveBillingWorkspaceId,
 } from "@/helpers/coworker-grants";
@@ -437,11 +438,18 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             userId: userContext.userId,
           },
         );
+        let requestNetwork: "mainnet" | "preprod" | undefined;
+        try {
+          requestNetwork = c.var.networkScope?.network;
+        } catch {
+          requestNetwork = "preprod";
+        }
         await assertWorkspaceThirdPartyTaskAddAllowed(
           {
             workspaceId: task.workspaceId,
             coworkerId: assigneeWrite.assigneeId,
             actorKind: "user",
+            network: requestNetwork,
           },
           tx,
         );
@@ -569,6 +577,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           workspaceTagIds,
           dismissedWorkspaceTagIds,
         );
+      }
+      if (editsBudget || assigneeWrite) {
+        await lockTaskSpendPolicy(id, tx);
       }
       const jobScope = requestJobScope(c.var.networkScope);
       let updatedTask = await withTaskResponseJobs(

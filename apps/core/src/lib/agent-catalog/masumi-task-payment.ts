@@ -6,6 +6,7 @@ import {
 } from "@sokosumi/database";
 import { normalizeMasumiPaymentUnit } from "@sokosumi/masumi";
 
+import { masumiClients } from "@/clients/masumi";
 import { assertMasumiPaymentTimestamps } from "@/helpers/coworker-credit-safety";
 import { unprocessableEntity } from "@/helpers/error";
 import { isV2MasumiTaskPayment } from "@/helpers/masumi-task-payment";
@@ -23,6 +24,7 @@ import { aggregateAmountsByUnit, isV2HireAgent } from "./hire";
 
 export interface MasumiTaskPaymentCandidate {
   agentIdentifier: string;
+  sellerVkey: string;
   submitResultTime: string;
   payByTime: string;
   unlockTime: string;
@@ -39,6 +41,8 @@ export interface MasumiTaskPaymentCandidate {
 
 export interface VerifiedMasumiTaskPaymentCatalog {
   agentId: string;
+  agentName: string;
+  sellerVkey: string;
 }
 
 function aggregateStringAmountsByUnit(
@@ -249,5 +253,31 @@ export async function verifyMasumiTaskPaymentCatalog(params: {
     }
   }
 
-  return { agentId: agent.id };
+  // Bind sellerVkey to the Masumi registry's registered seller wallet for this
+  // exact agentIdentifier so a third-party coworker cannot redirect escrow to
+  // an attacker-controlled seller wallet while displaying a listed agent.
+  const registryInfo = await masumiClients(
+    scope.network,
+  ).registry.getPaymentInformation(agent.blockchainIdentifier);
+  if (registryInfo.isErr()) {
+    throw unprocessableEntity(
+      "Could not verify the registered Masumi seller wallet for this agent",
+    );
+  }
+  const registeredSellerVkey = registryInfo.value.sellerWallet?.vkey?.trim();
+  if (
+    !registeredSellerVkey ||
+    registeredSellerVkey.toLowerCase() !==
+      masumiPayment.sellerVkey.trim().toLowerCase()
+  ) {
+    throw unprocessableEntity(
+      "Masumi payment sellerVkey does not match the registered agent's seller wallet",
+    );
+  }
+
+  return {
+    agentId: agent.id,
+    agentName: agent.name,
+    sellerVkey: registeredSellerVkey,
+  };
 }

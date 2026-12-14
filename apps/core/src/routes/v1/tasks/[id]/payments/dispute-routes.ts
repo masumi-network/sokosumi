@@ -282,23 +282,80 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
     }
 
-    const refundResult = await masumiClients(
-      networkScope.network,
-    ).payment.requestRefund(claim.blockchainIdentifier);
-    if (refundResult.isErr()) {
-      throw unprocessableEntity(
-        "Failed to submit Masumi refund dispute to payment service",
-      );
-    }
-
-    const updatedClaim = await db.taskPaymentClaim.update({
-      where: { id: claim.id },
+    // Durable pre-call CAS: mark DISPUTE_REQUESTED BEFORE calling the external
+    // Masumi payment service so a process crash or DB outage after external
+    // submission never strands the claim in PURCHASED (sweepMasumiDisputesAndReminders
+    // reconciles every DISPUTE_REQUESTED claim against on-chain state).
+    const casClaim = await db.taskPaymentClaim.updateMany({
+      where: {
+        id: claim.id,
+        status: TaskPaymentClaimStatus.PURCHASED,
+      },
       data: {
         status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
         disputeRequestedAt: now,
         disputeRequestedById: userContext.userId,
         disputeReason: body.reason ?? null,
       },
+    });
+    if (casClaim.count !== 1) {
+      throw conflict(
+        "This payment claim is already disputed or no longer eligible",
+      );
+    }
+
+    const paymentClient = masumiClients(networkScope.network).payment;
+    const refundResult = await paymentClient.requestRefund(
+      claim.blockchainIdentifier,
+    );
+    if (refundResult.isErr()) {
+      const lookup = await paymentClient.getPurchaseByBlockchainIdentifier(
+        claim.blockchainIdentifier,
+      );
+      const onChain =
+        lookup.isOk() && lookup.value
+          ? String(lookup.value.onChainState ?? "")
+          : null;
+      const requestedAction =
+        lookup.isOk() && lookup.value
+          ? String(lookup.value.NextAction?.requestedAction ?? "")
+          : null;
+      const alreadyDisputedOnNode =
+        onChain === "Disputed" ||
+        onChain === "RefundRequested" ||
+        onChain === "RefundWithdrawn" ||
+        onChain === "DisputedWithdrawn" ||
+        requestedAction === "SetRefundRequested";
+
+      if (alreadyDisputedOnNode) {
+        // Recoverable success: the dispute is already recorded on the node;
+        // keep DISPUTE_REQUESTED so the sweep reconciles the refund.
+      } else if (onChain === "FundsLocked") {
+        // Deterministic pre-dispute failure confirmed by node: safely revert CAS.
+        await db.taskPaymentClaim.updateMany({
+          where: {
+            id: claim.id,
+            status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
+            disputeRequestedAt: now,
+            refundTransactionId: null,
+          },
+          data: {
+            status: TaskPaymentClaimStatus.PURCHASED,
+            disputeRequestedAt: null,
+            disputeRequestedById: null,
+            disputeReason: null,
+          },
+        });
+        throw unprocessableEntity(
+          "Failed to submit Masumi refund dispute to payment service",
+        );
+      }
+      // Ambiguous lookup error: keep DISPUTE_REQUESTED so the reconciler sweep
+      // either submits or settles the refund without stranding buyer credits.
+    }
+
+    const updatedClaim = await db.taskPaymentClaim.findUniqueOrThrow({
+      where: { id: claim.id },
       include: {
         agent: { select: { name: true } },
         transaction: { select: { amount: true } },

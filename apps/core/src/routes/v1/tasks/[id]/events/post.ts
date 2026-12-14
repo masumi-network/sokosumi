@@ -301,10 +301,7 @@ function mountTaskEventRoute(
         if (
           isCoworkerAuthContext(authContext) &&
           getCoworkerTrustTier(authContext) === VendorTrustTier.THIRD_PARTY &&
-          isRestrictedThirdPartyCoworker(
-            authContext,
-            isNetworkRoutingEnabled() ? scope.network : undefined,
-          )
+          isRestrictedThirdPartyCoworker(authContext, scope.network)
         ) {
           requireTaskStatusChargeable(task.status);
         }
@@ -344,6 +341,7 @@ function mountTaskEventRoute(
                         taskId,
                         rail: TaskSpendApprovalRail.MASUMI_PAYMENT,
                         agentId: verifiedMasumiAgentId,
+                        agentName: verifiedMasumiAgentName,
                         approvalId: body.approvalId ?? null,
                         idempotencyKey: masumiPayment.blockchainIdentifier,
                       },
@@ -422,7 +420,7 @@ function mountTaskEventRoute(
           purchasePayload: {
             blockchainIdentifier: masumiPayment.blockchainIdentifier,
             agentIdentifier: masumiPayment.agentIdentifier,
-            sellerVkey: masumiPayment.sellerVkey,
+            sellerVkey: verifiedMasumiSellerVkey ?? masumiPayment.sellerVkey,
             submitResultTime: masumiPayment.submitResultTime,
             payByTime: masumiPayment.payByTime,
             unlockTime: masumiPayment.unlockTime,
@@ -525,6 +523,8 @@ function mountTaskEventRoute(
       };
     };
     let verifiedMasumiAgentId: string | null = null;
+    let verifiedMasumiAgentName: string | null = null;
+    let verifiedMasumiSellerVkey: string | null = null;
     if (
       isCoworkerAuthContext(authContext) &&
       getCoworkerTrustTier(authContext) === VendorTrustTier.THIRD_PARTY &&
@@ -541,18 +541,15 @@ function mountTaskEventRoute(
         },
         db: prisma,
       });
-      if (
-        isRestrictedThirdPartyCoworker(
-          authContext,
-          isNetworkRoutingEnabled() ? preflightScope.network : undefined,
-        )
-      ) {
+      if (isRestrictedThirdPartyCoworker(authContext, preflightScope.network)) {
         const verified = await verifyMasumiTaskPaymentCatalog({
           scope: preflightScope,
           authContext,
           masumiPayment: body.masumiPayment,
         });
         verifiedMasumiAgentId = verified.agentId;
+        verifiedMasumiAgentName = verified.agentName;
+        verifiedMasumiSellerVkey = verified.sellerVkey;
       }
     }
 

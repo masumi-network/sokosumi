@@ -9,7 +9,7 @@ import { forbidden } from "@/helpers/error";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { Network } from "@/lib/network";
-import type { AuthEnv } from "@/middleware/auth";
+import { type AuthEnv, isCoworkerAuthContext } from "@/middleware/auth";
 import type { CoworkerGrantScope } from "@/schemas/coworker-grant.schema";
 
 type RoutePolicyEnv = {
@@ -269,6 +269,14 @@ export function thirdPartyCoworkerRoutePolicyMiddleware(
     } catch {
       // A refused Preprod scope proxy throws on property read; fail closed as preprod.
       requestNetwork = "preprod";
+    }
+    if (
+      isAuthenticated &&
+      authContext &&
+      isCoworkerAuthContext(authContext) &&
+      requestNetwork !== undefined
+    ) {
+      authContext.requestNetwork = requestNetwork;
     }
     if (
       !isAuthenticated ||

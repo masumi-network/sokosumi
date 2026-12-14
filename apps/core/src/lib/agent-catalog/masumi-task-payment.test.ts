@@ -7,7 +7,19 @@ import {
 } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { getPaymentInformationMock } = vi.hoisted(() => ({
+  getPaymentInformationMock: vi.fn(),
+}));
+
+vi.mock("@/clients/masumi", () => ({
+  masumiClients: () => ({
+    registry: {
+      getPaymentInformation: getPaymentInformationMock,
+    },
+  }),
+}));
 
 import { MS_PER_DAY } from "@/helpers/coworker-credit-safety";
 import type { NetworkScope } from "@/lib/db/network-scope";
@@ -24,6 +36,7 @@ const NOW_MS = BigInt(NOW.getTime());
 const V1_POLICY = "1".repeat(56);
 const V1_AGENT_ID_UPPER = `${V1_POLICY}ABCDEF0123`;
 const V1_AGENT_ID_LOWER = V1_AGENT_ID_UPPER.toLowerCase();
+const REGISTERED_SELLER_VKEY = "a".repeat(56);
 
 const V2_POLICY = "7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f77";
 const V2_AGENT_IDENTIFIER = `${V2_POLICY}0001020304050607`;
@@ -62,6 +75,7 @@ function makeV1Payment(
   const ext = unlock + BigInt(7 * MS_PER_DAY);
   return {
     agentIdentifier: V1_AGENT_ID_LOWER,
+    sellerVkey: REGISTERED_SELLER_VKEY,
     payByTime: payBy.toString(),
     submitResultTime: submit.toString(),
     unlockTime: unlock.toString(),
@@ -74,6 +88,7 @@ function makeV1Payment(
 function makeV1Agent(overrides: Record<string, unknown> = {}) {
   return {
     id: "agent_v1",
+    name: "Catalog Agent",
     blockchainIdentifier: V1_AGENT_ID_UPPER,
     status: AgentStatus.ONLINE,
     type: AgentEntryType.STANDARD,
@@ -114,6 +129,19 @@ async function catchHttp(promise: Promise<unknown>) {
 }
 
 describe("verifyMasumiTaskPaymentCatalog", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getPaymentInformationMock.mockResolvedValue({
+      isErr: () => false,
+      isOk: () => true,
+      value: {
+        sellerWallet: {
+          address: "addr_test1seller",
+          vkey: REGISTERED_SELLER_VKEY,
+        },
+      },
+    });
+  });
   it("matches V1 uppercase blockchainIdentifier case-insensitively and returns agentId", async () => {
     const scope = buildScope({ agents: [makeV1Agent()] });
     const result = await verifyMasumiTaskPaymentCatalog({
@@ -122,7 +150,11 @@ describe("verifyMasumiTaskPaymentCatalog", () => {
       masumiPayment: makeV1Payment(),
       now: NOW,
     });
-    expect(result).toEqual({ agentId: "agent_v1" });
+    expect(result).toEqual({
+      agentId: "agent_v1",
+      agentName: "Catalog Agent",
+      sellerVkey: REGISTERED_SELLER_VKEY,
+    });
   });
 
   it("rejects unlisted, offline, non-STANDARD, and FREE/DYNAMIC agents", async () => {
@@ -332,7 +364,44 @@ describe("verifyMasumiTaskPaymentCatalog", () => {
       masumiPayment: { ...baseV2Payment, supportedPaymentSourceIndex: 1 },
       now: NOW,
     });
-    expect(ok).toEqual({ agentId: "agent_v2" });
+    expect(ok).toEqual({
+      agentId: "agent_v2",
+      agentName: "Catalog Agent",
+      sellerVkey: REGISTERED_SELLER_VKEY,
+    });
+  });
+
+  it("rejects Masumi payment when sellerVkey does not match the registered agent's seller wallet", async () => {
+    const scope = buildScope({ agents: [makeV1Agent()] });
+    const err = await catchHttp(
+      verifyMasumiTaskPaymentCatalog({
+        scope,
+        authContext: thirdPartyCtx,
+        masumiPayment: makeV1Payment({
+          sellerVkey: "f".repeat(56),
+        }),
+        now: NOW,
+      }),
+    );
+    expect(err.status).toBe(422);
+  });
+
+  it("fails closed when Masumi registry seller wallet verification fails", async () => {
+    getPaymentInformationMock.mockResolvedValueOnce({
+      isErr: () => true,
+      isOk: () => false,
+      error: "registry unavailable",
+    });
+    const scope = buildScope({ agents: [makeV1Agent()] });
+    const err = await catchHttp(
+      verifyMasumiTaskPaymentCatalog({
+        scope,
+        authContext: thirdPartyCtx,
+        masumiPayment: makeV1Payment(),
+        now: NOW,
+      }),
+    );
+    expect(err.status).toBe(422);
   });
 
   it("enforces 7-day dispute floor for THIRD_PARTY coworkers", async () => {

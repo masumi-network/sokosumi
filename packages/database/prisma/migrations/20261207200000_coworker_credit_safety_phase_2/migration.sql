@@ -146,49 +146,61 @@ LEFT JOIN "workspace" w
 WHERE cu."transactionId" = t."id"
   AND (t."coworkerId" IS NULL OR t."workspaceId" IS NULL);
 
--- 2. Task event charges
+-- 2. Task event charges (attribute to canonical billing workspace, not moved placement workspace)
 UPDATE "Transaction" t
 SET
   "coworkerId" = COALESCE(t."coworkerId", te."coworkerId"),
-  "workspaceId" = COALESCE(t."workspaceId", task."workspaceId"),
+  "workspaceId" = COALESCE(t."workspaceId", bw."id", task."workspaceId"),
   "taskId" = COALESCE(t."taskId", task."id")
 FROM "task_event_charge" tec
 JOIN "taskEvent" te ON te."id" = tec."taskEventId"
 JOIN "task" task ON task."id" = te."taskId"
+LEFT JOIN "workspace" bw
+  ON (task."organizationId" IS NOT NULL AND bw."organizationId" = task."organizationId")
+  OR (task."organizationId" IS NULL AND bw."userId" = task."ownerId" AND bw."organizationId" IS NULL)
 WHERE tec."transactionId" = t."id"
   AND (t."coworkerId" IS NULL OR t."workspaceId" IS NULL OR t."taskId" IS NULL);
 
--- 3. Masumi TaskPaymentClaim charges and refunds
+-- 3. Masumi TaskPaymentClaim charges and refunds (canonical billing workspace)
 UPDATE "Transaction" t
 SET
   "coworkerId" = COALESCE(t."coworkerId", te."coworkerId", task."assigneeId"),
-  "workspaceId" = COALESCE(t."workspaceId", task."workspaceId"),
+  "workspaceId" = COALESCE(t."workspaceId", bw."id", task."workspaceId"),
   "taskId" = COALESCE(t."taskId", task."id")
 FROM "task_payment_claim" tpc
 JOIN "taskEvent" te ON te."id" = tpc."taskEventId"
 JOIN "task" task ON task."id" = te."taskId"
+LEFT JOIN "workspace" bw
+  ON (task."organizationId" IS NOT NULL AND bw."organizationId" = task."organizationId")
+  OR (task."organizationId" IS NULL AND bw."userId" = task."ownerId" AND bw."organizationId" IS NULL)
 WHERE (tpc."transactionId" = t."id" OR tpc."refundTransactionId" = t."id")
   AND (t."coworkerId" IS NULL OR t."workspaceId" IS NULL OR t."taskId" IS NULL);
 
--- 4. x402 Task payments and refunds
+-- 4. x402 Task payments and refunds (canonical billing workspace)
 UPDATE "Transaction" t
 SET
   "coworkerId" = COALESCE(t."coworkerId", te."coworkerId", task."assigneeId"),
-  "workspaceId" = COALESCE(t."workspaceId", task."workspaceId"),
+  "workspaceId" = COALESCE(t."workspaceId", bw."id", task."workspaceId"),
   "taskId" = COALESCE(t."taskId", task."id")
 FROM "task_x402_payment" txp
 JOIN "task" task ON task."id" = txp."taskId"
 LEFT JOIN "taskEvent" te ON te."id" = txp."taskEventId"
+LEFT JOIN "workspace" bw
+  ON (task."organizationId" IS NOT NULL AND bw."organizationId" = task."organizationId")
+  OR (task."organizationId" IS NULL AND bw."userId" = task."ownerId" AND bw."organizationId" IS NULL)
 WHERE (txp."transactionId" = t."id" OR txp."refundTransactionId" = t."id")
   AND (t."coworkerId" IS NULL OR t."workspaceId" IS NULL OR t."taskId" IS NULL);
 
--- 5. Coworker-created Jobs and their refunds
+-- 5. Coworker-created Jobs and their refunds (canonical billing workspace)
 UPDATE "Transaction" t
 SET
   "coworkerId" = COALESCE(t."coworkerId", j."creatorCoworkerId"),
-  "workspaceId" = COALESCE(t."workspaceId", j."workspaceId"),
+  "workspaceId" = COALESCE(t."workspaceId", bw."id", j."workspaceId"),
   "taskId" = COALESCE(t."taskId", j."taskId")
 FROM "Job" j
+LEFT JOIN "workspace" bw
+  ON (j."organizationId" IS NOT NULL AND bw."organizationId" = j."organizationId")
+  OR (j."organizationId" IS NULL AND bw."userId" = j."ownerId" AND bw."organizationId" IS NULL)
 WHERE j."creatorCoworkerId" IS NOT NULL
   AND (j."transactionId" = t."id" OR j."refundedTransactionId" = t."id")
   AND (t."coworkerId" IS NULL OR t."workspaceId" IS NULL OR t."taskId" IS NULL);

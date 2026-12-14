@@ -126,3 +126,45 @@ export async function boundTaskCapForActor(
   }
   return params.maxCents;
 }
+
+/**
+ * Transaction-scoped advisory lock shared between Spend Guard and every
+ * CoworkerGrant mutation (pause, resume, revoke, scope/cap updates).
+ * Must be called inside an open database transaction so the lock holds until commit.
+ */
+export async function lockCoworkerGrantPolicy(
+  params: { coworkerId: string; workspaceId: string },
+  tx: Prisma.TransactionClient,
+): Promise<void> {
+  const key = `coworker_spend_guard:${params.coworkerId}:${params.workspaceId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}::TEXT, 0))`;
+}
+
+/**
+ * Acquires grant policy locks for multiple workspaces (e.g. billing + placement
+ * on a moved Task) in deterministic lexicographical order to avoid deadlocks.
+ */
+export async function lockCoworkerGrantPolicies(
+  params: { coworkerId: string; workspaceIds: readonly string[] },
+  tx: Prisma.TransactionClient,
+): Promise<void> {
+  const uniqueSorted = [...new Set(params.workspaceIds)].sort();
+  for (const workspaceId of uniqueSorted) {
+    await lockCoworkerGrantPolicy(
+      { coworkerId: params.coworkerId, workspaceId },
+      tx,
+    );
+  }
+}
+
+/**
+ * Transaction-scoped advisory lock shared between Spend Guard and Task budget /
+ * placement writers (PATCH budget edits, spend-approval auto-approve, workspace move).
+ */
+export async function lockTaskSpendPolicy(
+  taskId: string,
+  tx: Prisma.TransactionClient,
+): Promise<void> {
+  const key = `coworker_spend_guard_task:${taskId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}::TEXT, 0))`;
+}

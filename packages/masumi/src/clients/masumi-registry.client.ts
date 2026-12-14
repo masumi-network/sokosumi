@@ -3,6 +3,8 @@ import { err, ok, type Result } from "neverthrow";
 import { extractNodeErrorMessageForLog } from "./node-error.js";
 import { createClient } from "./openapi/generated/registry/client/index.js";
 import {
+  getPaymentInformation,
+  type PaymentInformation,
   type PostRegistryDiffResponse,
   type PostRegistryEntryData,
   type PostRegistryEntryResponse,
@@ -116,6 +118,30 @@ export function createRegistryClient(
         signal: options.signal,
       });
       return readEntries(response, apiKey);
+    },
+
+    async getPaymentInformation(
+      agentIdentifier: string,
+      options: RegistryClientRequestOptions = {},
+    ): Promise<Result<PaymentInformation, string>> {
+      const response = await getPaymentInformation({
+        client: client(),
+        query: { agentIdentifier },
+        signal: options.signal,
+      });
+      if (
+        !response.data ||
+        response.error ||
+        !response.data.data ||
+        response.response?.status !== 200
+      ) {
+        return err(
+          response.error
+            ? extractNodeErrorMessageForLog(response.error, apiKey)
+            : "Unknown error",
+        );
+      }
+      return ok(response.data.data);
     },
   };
 }

@@ -23,6 +23,7 @@ const CENTS_PER_CREDIT = 10_000_000_000n;
 
 function makeTx(overrides: Record<string, unknown> = {}) {
   return {
+    $executeRaw: vi.fn().mockResolvedValue(1),
     coworker: {
       findFirst: vi.fn(),
     },

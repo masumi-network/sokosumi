@@ -128,6 +128,7 @@ interface TaskRecord {
 }
 
 interface TransactionMock {
+  $executeRaw?: ReturnType<typeof vi.fn>;
   job: {
     findFirst?: ReturnType<typeof vi.fn>;
     updateMany: ReturnType<typeof vi.fn>;
@@ -377,6 +378,7 @@ describe("PUT /tasks/{id}/workspace", () => {
     );
 
     mockTransaction({
+      $executeRaw: vi.fn().mockResolvedValue(1),
       job: {
         findFirst: jobFindFirstMock,
         updateMany: jobUpdateManyMock,
@@ -909,6 +911,7 @@ describe("PUT /tasks/{id}/workspace", () => {
     };
     taskFindUniqueOrThrowMock.mockResolvedValue(currentTaskWithIncludes);
     mockTransaction({
+      $executeRaw: vi.fn().mockResolvedValue(1),
       job: {
         findFirst: jobFindFirstMock,
         updateMany: jobUpdateManyMock,

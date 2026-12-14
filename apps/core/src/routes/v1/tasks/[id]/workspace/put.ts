@@ -8,7 +8,10 @@ import {
 } from "@/helpers/access-control";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
 import { lockCalendarScope, lockTaskRows } from "@/helpers/calendar-locks";
-import { assertWorkspaceThirdPartyTaskAddAllowed } from "@/helpers/coworker-grants";
+import {
+  assertWorkspaceThirdPartyTaskAddAllowed,
+  lockTaskSpendPolicy,
+} from "@/helpers/coworker-grants";
 import { badRequest, conflict } from "@/helpers/error";
 import { requestJobScope } from "@/helpers/job-projection";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -241,6 +244,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             workspaceId: targetWorkspace.id,
             coworkerId: movedTask.assigneeId,
             actorKind: "user",
+            network: jobScope?.network ?? "preprod",
           },
           tx,
         );
@@ -253,6 +257,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         );
       }
 
+      await lockTaskSpendPolicy(id, tx);
       await tx.task.update({
         where: {
           id,

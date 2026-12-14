@@ -165,6 +165,25 @@ export async function sweepMasumiDisputesAndReminders(
       if (lookup.isErr() || !lookup.value) continue;
 
       const onChain = String(lookup.value.onChainState ?? "");
+      const requestedAction = String(
+        lookup.value.NextAction?.requestedAction ?? "",
+      );
+      // Outbox self-heal: if Core crashed between durable CAS to
+      // DISPUTE_REQUESTED and the external requestRefund call, submit the
+      // refund while the dispute window is still open.
+      if (
+        onChain === "FundsLocked" &&
+        requestedAction !== "SetRefundRequested"
+      ) {
+        const unlockTime = extractMasumiUnlockTime(claim.purchasePayload);
+        if (unlockTime && now < unlockTime) {
+          await masumiClients(scope.network).payment.requestRefund(
+            claim.blockchainIdentifier,
+          );
+        }
+        continue;
+      }
+
       const withdrawnForSeller = lookup.value.WithdrawnForSeller ?? [];
       const withdrawnForBuyer = lookup.value.WithdrawnForBuyer ?? [];
       // Refund only when funds were actually returned to the buyer:

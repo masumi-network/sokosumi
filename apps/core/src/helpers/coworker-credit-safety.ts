@@ -1,7 +1,6 @@
 import { TaskStatus, VendorTrustTier } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
-import { getEnv } from "@/config/env";
 import { forbidden, unprocessableEntity } from "@/helpers/error";
 import { chargesCredits } from "@/lib/credits/policy";
 import type { NetworkScope } from "@/lib/db/network-scope";
@@ -61,19 +60,20 @@ export function getCoworkerTrustTier(
 
 /**
  * Whether this coworker carries active Mainnet grandfathering.
- * Always false on Preprod (`!chargesCredits(network)`) and for any non-grandfathered coworker.
+ * Always false on Preprod and fails closed whenever the request network is
+ * unknown or omitted so Preprod requests can never inherit Mainnet privileges.
  */
 export function isLegacyUnrestrictedCoworker(
-  authContext: Pick<CoworkerAuthenticationContext, "legacyUnrestricted">,
+  authContext: Pick<CoworkerAuthenticationContext, "legacyUnrestricted"> & {
+    requestNetwork?: Network;
+  },
   network?: Network,
 ): boolean {
   if (authContext.legacyUnrestricted !== true) {
     return false;
   }
-  if (network !== undefined) {
-    return network === "mainnet";
-  }
-  return getEnv().NETWORK === "Mainnet";
+  const effectiveNetwork = network ?? authContext.requestNetwork;
+  return effectiveNetwork === "mainnet";
 }
 
 /**

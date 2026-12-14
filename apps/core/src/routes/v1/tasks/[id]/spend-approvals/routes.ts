@@ -15,6 +15,8 @@ import {
   boundTaskCapForActor,
   getCoworkerGrant,
   isWorkspaceAdminForWorkspace,
+  lockCoworkerGrantPolicy,
+  lockTaskSpendPolicy,
   optionalCreditsToCents,
   resolveBillingWorkspaceId,
 } from "@/helpers/coworker-grants";
@@ -250,6 +252,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             organizationId: true,
             workspaceId: true,
             status: true,
+            maxCents: true,
             name: true,
             projectId: true,
             project: { select: { name: true } },
@@ -388,31 +391,39 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         });
 
         if (body.mode === "auto_approve_task") {
+          await lockTaskSpendPolicy(taskId, tx);
           const requestedCap = optionalCreditsToCents(body.newTaskMaxCredits);
-          const boundedCap =
-            requestedCap !== undefined
-              ? await boundTaskCapForActor(
-                  {
-                    coworkerId: approval.coworkerId,
-                    billingWorkspaceId: approval.workspaceId,
-                    isWorkspaceAdmin: isApprovalWorkspaceAdmin,
-                    maxCents: requestedCap,
-                    autoApproveSpendWithinCap: true,
-                  },
-                  tx,
-                )
-              : undefined;
+          const effectiveCap =
+            requestedCap !== undefined ? requestedCap : currentTask.maxCents;
+          const boundedCap = await boundTaskCapForActor(
+            {
+              coworkerId: approval.coworkerId,
+              billingWorkspaceId: approval.workspaceId,
+              isWorkspaceAdmin: isApprovalWorkspaceAdmin,
+              maxCents: effectiveCap,
+              autoApproveSpendWithinCap: true,
+            },
+            tx,
+          );
           await tx.task.update({
             where: { id: taskId },
             data: {
               autoApproveSpendWithinCap: true,
-              ...(boundedCap !== undefined ? { maxCents: boundedCap } : {}),
+              maxCents: boundedCap,
               ...(currentTask.status === TaskStatus.APPROVAL_REQUIRED
                 ? { status: TaskStatus.READY }
                 : {}),
             },
           });
         } else if (body.mode === "raise_grant_cap") {
+          await lockCoworkerGrantPolicy(
+            {
+              coworkerId: approval.coworkerId,
+              workspaceId: approval.workspaceId,
+            },
+            tx,
+          );
+          await lockTaskSpendPolicy(taskId, tx);
           const nextDailyCents = optionalCreditsToCents(
             body.newDailyMaxCredits,
           );

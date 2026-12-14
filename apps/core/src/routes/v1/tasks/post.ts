@@ -403,6 +403,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           dueOn: body.dueOn ? new Date(`${body.dueOn}T00:00:00.000Z`) : null,
           maxCents: boundedMaxCents,
           autoApproveSpendWithinCap: requestedAutoApprove,
+          network: (() => {
+            try {
+              return c.var.networkScope?.network;
+            } catch {
+              return "preprod" as const;
+            }
+          })(),
           channel: body.channel,
           visibility: body.visibility,
           priority: body.priority,

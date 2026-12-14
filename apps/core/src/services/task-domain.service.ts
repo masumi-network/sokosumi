@@ -54,6 +54,7 @@ import {
   throwGrantAccessError,
 } from "@/helpers/vendor-grants";
 import { creatorFields } from "@/helpers/work-creator";
+import type { Network } from "@/lib/network";
 import { archiveTaskRecord } from "./task-domain-archive";
 import {
   requireAssigneeForExecutableStatus,
@@ -107,6 +108,8 @@ export interface CreateTaskDomainInput {
   maxCents?: bigint | null;
   /** Opt-in: allow third-party coworker charges within caps on this Task. */
   autoApproveSpendWithinCap?: boolean;
+  /** Request network for Mainnet-only legacy grandfathering checks. */
+  network?: Network;
   channel?: Channel;
   /** Server-reserved effect identity, committed with this operation. */
   effectEventId?: string;
@@ -175,6 +178,8 @@ export async function requireTaskReferences(
     assigneeAuthorization?: TaskAssigner;
     /** The Task as it will be after the write; a shared bot gates on it. */
     assignedTask?: AssignedTask;
+    /** Request network for Mainnet-only legacy grandfathering checks. */
+    network?: Network;
   },
   tx: Prisma.TransactionClient,
 ): Promise<void> {
@@ -191,6 +196,7 @@ export async function requireTaskReferences(
         workspaceId: input.workspaceId,
         coworkerId: input.assigneeId,
         actorKind: input.actor.kind,
+        network: input.network,
       },
       tx,
     );
@@ -342,6 +348,7 @@ export async function createTaskForActor(
         workspaceId: input.workspaceId,
         coworkerId: assigneeId,
         actorKind: input.actor.kind,
+        network: input.network,
       },
       tx,
     );

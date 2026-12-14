@@ -18,6 +18,7 @@ const {
   prismaTransactionMock,
   memberFindFirstMock,
   claimFindFirstMock,
+  claimFindUniqueOrThrowMock,
   claimUpdateMock,
   claimUpdateManyMock,
   claimFindManyMock,
@@ -36,6 +37,7 @@ const {
   prismaTransactionMock: vi.fn(),
   memberFindFirstMock: vi.fn(),
   claimFindFirstMock: vi.fn(),
+  claimFindUniqueOrThrowMock: vi.fn(),
   claimUpdateMock: vi.fn(),
   claimUpdateManyMock: vi.fn(),
   claimFindManyMock: vi.fn(),
@@ -101,6 +103,7 @@ vi.mock("@/lib/db/prisma", () => ({
   networkPrisma: () => ({
     taskPaymentClaim: {
       findUnique: claimFindFirstMock,
+      findUniqueOrThrow: claimFindUniqueOrThrowMock,
       findFirst: claimFindFirstMock,
       update: claimUpdateMock,
       updateMany: claimUpdateManyMock,
@@ -188,7 +191,7 @@ describe("Masumi TaskPaymentClaim dispute routes & 24h unviewed reminder", () =>
       transaction: { amount: -35_000_000_000n },
       agent: { name: "Audit Agent" },
     });
-    claimUpdateMock.mockResolvedValue({
+    claimFindUniqueOrThrowMock.mockResolvedValue({
       id: "claim_1",
       taskEventId: "evt_1",
       agentId: "agent_1",
@@ -408,5 +411,114 @@ describe("Masumi TaskPaymentClaim dispute routes & 24h unviewed reminder", () =>
       where: { id: "claim_buyer_won" },
       data: { refundTransactionId: "tx_refund_1" },
     });
+  });
+
+  it("reverts pre-call CAS back to PURCHASED when requestRefund fails and node confirms FundsLocked", async () => {
+    const unlockFutureSec = Math.floor((Date.now() + 3 * 86_400_000) / 1000);
+    taskFindUniqueMock.mockResolvedValue({
+      id: "tsk_1",
+      ownerId: "user_owner",
+      organizationId: null,
+      workspaceId: WORKSPACE_ID,
+      assigneeId: "cow_tp",
+    });
+    claimFindFirstMock.mockResolvedValue({
+      id: "claim_1",
+      taskEventId: "evt_1",
+      agentId: "agent_1",
+      blockchainIdentifier: "bc_fail",
+      status: TaskPaymentClaimStatus.PURCHASED,
+      createdAt: new Date("2026-12-07T00:00:00Z"),
+      purchasePayload: { unlockTime: unlockFutureSec },
+      transaction: { amount: -35_000_000_000n },
+      agent: { name: "Audit Agent" },
+    });
+    requestRefundMock.mockResolvedValueOnce({
+      isErr: () => true,
+      isOk: () => false,
+      error: "rejected",
+    });
+    purchaseByIdentifierMock.mockResolvedValueOnce({
+      isErr: () => false,
+      isOk: () => true,
+      value: { onChainState: "FundsLocked" },
+    });
+
+    const { app } = createApp(ownerAuth);
+    const res = await app.request(
+      "http://localhost/tsk_1/payments/claim_1/dispute",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "Wrong output" }),
+      },
+    );
+
+    expect(res.status).toBe(422);
+    expect(claimUpdateManyMock).toHaveBeenCalledTimes(2);
+    expect(claimUpdateManyMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: TaskPaymentClaimStatus.PURCHASED,
+        }),
+      }),
+    );
+  });
+
+  it("treats already-disputed node state as recoverable success without reverting DISPUTE_REQUESTED", async () => {
+    const unlockFutureSec = Math.floor((Date.now() + 3 * 86_400_000) / 1000);
+    taskFindUniqueMock.mockResolvedValue({
+      id: "tsk_1",
+      ownerId: "user_owner",
+      organizationId: null,
+      workspaceId: WORKSPACE_ID,
+      assigneeId: "cow_tp",
+    });
+    claimFindFirstMock.mockResolvedValue({
+      id: "claim_1",
+      taskEventId: "evt_1",
+      agentId: "agent_1",
+      blockchainIdentifier: "bc_already",
+      status: TaskPaymentClaimStatus.PURCHASED,
+      createdAt: new Date("2026-12-07T00:00:00Z"),
+      purchasePayload: { unlockTime: unlockFutureSec },
+      transaction: { amount: -35_000_000_000n },
+      agent: { name: "Audit Agent" },
+    });
+    claimFindUniqueOrThrowMock.mockResolvedValue({
+      id: "claim_1",
+      taskEventId: "evt_1",
+      agentId: "agent_1",
+      status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
+      createdAt: new Date("2026-12-07T00:00:00Z"),
+      disputeRequestedAt: new Date(),
+      disputeReason: "Retry",
+      purchasePayload: { unlockTime: unlockFutureSec },
+      transaction: { amount: -35_000_000_000n },
+      agent: { name: "Audit Agent" },
+    });
+    requestRefundMock.mockResolvedValueOnce({
+      isErr: () => true,
+      isOk: () => false,
+      error: "409 already requested",
+    });
+    purchaseByIdentifierMock.mockResolvedValueOnce({
+      isErr: () => false,
+      isOk: () => true,
+      value: { onChainState: "RefundRequested" },
+    });
+
+    const { app } = createApp(ownerAuth);
+    const res = await app.request(
+      "http://localhost/tsk_1/payments/claim_1/dispute",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "Retry" }),
+      },
+    );
+
+    expect(res.status).toBe(200);
+    expect(claimUpdateManyMock).toHaveBeenCalledTimes(1);
   });
 });

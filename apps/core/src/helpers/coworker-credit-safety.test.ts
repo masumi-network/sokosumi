@@ -57,6 +57,15 @@ describe("coworker-credit-safety", () => {
       expect(isRestrictedThirdPartyCoworker(ctx, "mainnet")).toBe(false);
       expect(isLegacyUnrestrictedCoworker(ctx, "preprod")).toBe(false);
       expect(isRestrictedThirdPartyCoworker(ctx, "preprod")).toBe(true);
+      // Fails closed when network is omitted (never falls back to NETWORK=Mainnet env).
+      expect(isLegacyUnrestrictedCoworker(ctx)).toBe(false);
+      expect(isRestrictedThirdPartyCoworker(ctx)).toBe(true);
+      expect(
+        isLegacyUnrestrictedCoworker({ ...ctx, requestNetwork: "preprod" }),
+      ).toBe(false);
+      expect(
+        isLegacyUnrestrictedCoworker({ ...ctx, requestNetwork: "mainnet" }),
+      ).toBe(true);
     });
 
     it("does not restrict FIRST_PARTY or VERIFIED coworkers", () => {

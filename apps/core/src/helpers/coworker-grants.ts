@@ -16,9 +16,11 @@ import {
 } from "@sokosumi/utils";
 
 import { isLegacyUnrestrictedCoworker } from "@/helpers/coworker-credit-safety";
+import { lockCoworkerGrantPolicy } from "@/helpers/coworker-grant-workspace";
 import { forbidden, notFound, unprocessableEntity } from "@/helpers/error";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import type { Network } from "@/lib/network";
 import {
   COWORKER_GRANT_SCOPES,
   type CoworkerGrantScope,
@@ -132,8 +134,21 @@ export async function getCoworkerGrant(
 export {
   boundTaskCapForActor,
   isWorkspaceAdminForWorkspace,
+  lockCoworkerGrantPolicies,
+  lockCoworkerGrantPolicy,
+  lockTaskSpendPolicy,
   resolveBillingWorkspaceId,
 } from "@/helpers/coworker-grant-workspace";
+
+function withGrantPolicyTx<T>(
+  tx: Prisma.TransactionClient,
+  work: (innerTx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  if (tx === (prisma as unknown as Prisma.TransactionClient)) {
+    return prisma.$transaction((innerTx) => work(innerTx));
+  }
+  return work(tx);
+}
 
 /**
  * Computes net spend in cents (spends minus refunds, floored at 0) for a
@@ -266,74 +281,80 @@ export async function upsertCoworkerGrant(
   },
   tx: Prisma.TransactionClient = prisma,
 ) {
-  const coworker = await tx.coworker.findFirst({
-    where: { id: params.coworkerId, archivedAt: null },
-    select: {
-      id: true,
-      vendor: { select: { trustTier: true } },
-    },
-  });
-  if (!coworker) {
-    throw notFound("Coworker not found");
-  }
-
-  const normalizedScopes = normalizeCoworkerGrantScopes(params.scopes);
-  if (
-    normalizedScopes.includes("credits.charge_usage") &&
-    coworker.vendor.trustTier === VendorTrustTier.THIRD_PARTY
-  ) {
-    throw unprocessableEntity(
-      "Scope credits.charge_usage is restricted to FIRST_PARTY and VERIFIED vendors",
-      { kind: CORE_API_ERROR_KINDS.COWORKER_BILLING_NOT_ALLOWED },
+  return await withGrantPolicyTx(tx, async (innerTx) => {
+    await lockCoworkerGrantPolicy(
+      { coworkerId: params.coworkerId, workspaceId: params.workspaceId },
+      innerTx,
     );
-  }
+    const coworker = await innerTx.coworker.findFirst({
+      where: { id: params.coworkerId, archivedAt: null },
+      select: {
+        id: true,
+        vendor: { select: { trustTier: true } },
+      },
+    });
+    if (!coworker) {
+      throw notFound("Coworker not found");
+    }
 
-  const now = new Date();
-  return await tx.coworkerGrant.upsert({
-    where: {
-      coworkerId_workspaceId: {
+    const normalizedScopes = normalizeCoworkerGrantScopes(params.scopes);
+    if (
+      normalizedScopes.includes("credits.charge_usage") &&
+      coworker.vendor.trustTier === VendorTrustTier.THIRD_PARTY
+    ) {
+      throw unprocessableEntity(
+        "Scope credits.charge_usage is restricted to FIRST_PARTY and VERIFIED vendors",
+        { kind: CORE_API_ERROR_KINDS.COWORKER_BILLING_NOT_ALLOWED },
+      );
+    }
+
+    const now = new Date();
+    return await innerTx.coworkerGrant.upsert({
+      where: {
+        coworkerId_workspaceId: {
+          coworkerId: params.coworkerId,
+          workspaceId: params.workspaceId,
+        },
+      },
+      create: {
         coworkerId: params.coworkerId,
         workspaceId: params.workspaceId,
+        status: params.status,
+        pausedAt: null,
+        scopes: normalizedScopes,
+        spendPolicy: params.spendPolicy,
+        maxPerChargeCents: params.maxPerChargeCents ?? null,
+        maxDailyCents: params.maxDailyCents ?? null,
+        maxMonthlyCents: params.maxMonthlyCents ?? null,
+        defaultTaskMaxCents: params.defaultTaskMaxCents ?? null,
+        expiresAt: params.expiresAt ?? null,
+        resolvedAt: now,
+        resolvedById: params.actorUserId,
       },
-    },
-    create: {
-      coworkerId: params.coworkerId,
-      workspaceId: params.workspaceId,
-      status: params.status,
-      pausedAt: null,
-      scopes: normalizedScopes,
-      spendPolicy: params.spendPolicy,
-      maxPerChargeCents: params.maxPerChargeCents ?? null,
-      maxDailyCents: params.maxDailyCents ?? null,
-      maxMonthlyCents: params.maxMonthlyCents ?? null,
-      defaultTaskMaxCents: params.defaultTaskMaxCents ?? null,
-      expiresAt: params.expiresAt ?? null,
-      resolvedAt: now,
-      resolvedById: params.actorUserId,
-    },
-    update: {
-      status: params.status,
-      scopes: normalizedScopes,
-      spendPolicy: params.spendPolicy,
-      ...(params.maxPerChargeCents !== undefined && {
-        maxPerChargeCents: params.maxPerChargeCents,
-      }),
-      ...(params.maxDailyCents !== undefined && {
-        maxDailyCents: params.maxDailyCents,
-      }),
-      ...(params.maxMonthlyCents !== undefined && {
-        maxMonthlyCents: params.maxMonthlyCents,
-      }),
-      ...(params.defaultTaskMaxCents !== undefined && {
-        defaultTaskMaxCents: params.defaultTaskMaxCents,
-      }),
-      ...(params.expiresAt !== undefined && {
-        expiresAt: params.expiresAt,
-      }),
-      resolvedAt: now,
-      resolvedById: params.actorUserId,
-    },
-    include: coworkerGrantInclude,
+      update: {
+        status: params.status,
+        scopes: normalizedScopes,
+        spendPolicy: params.spendPolicy,
+        ...(params.maxPerChargeCents !== undefined && {
+          maxPerChargeCents: params.maxPerChargeCents,
+        }),
+        ...(params.maxDailyCents !== undefined && {
+          maxDailyCents: params.maxDailyCents,
+        }),
+        ...(params.maxMonthlyCents !== undefined && {
+          maxMonthlyCents: params.maxMonthlyCents,
+        }),
+        ...(params.defaultTaskMaxCents !== undefined && {
+          defaultTaskMaxCents: params.defaultTaskMaxCents,
+        }),
+        ...(params.expiresAt !== undefined && {
+          expiresAt: params.expiresAt,
+        }),
+        resolvedAt: now,
+        resolvedById: params.actorUserId,
+      },
+      include: coworkerGrantInclude,
+    });
   });
 }
 
@@ -345,74 +366,89 @@ export async function pauseCoworkerGrant(
   params: { coworkerId: string; workspaceId: string; actorUserId: string },
   tx: Prisma.TransactionClient = prisma,
 ) {
-  const existing = await tx.coworkerGrant.findUnique({
-    where: {
-      coworkerId_workspaceId: {
-        coworkerId: params.coworkerId,
-        workspaceId: params.workspaceId,
-      },
-    },
-  });
-  const now = new Date();
-  const grant = existing
-    ? await tx.coworkerGrant.update({
-        where: { id: existing.id },
-        data: { pausedAt: now },
-        include: coworkerGrantInclude,
-      })
-    : await tx.coworkerGrant.create({
-        data: {
+  return await withGrantPolicyTx(tx, async (innerTx) => {
+    await lockCoworkerGrantPolicy(
+      { coworkerId: params.coworkerId, workspaceId: params.workspaceId },
+      innerTx,
+    );
+    const existing = await innerTx.coworkerGrant.findUnique({
+      where: {
+        coworkerId_workspaceId: {
           coworkerId: params.coworkerId,
           workspaceId: params.workspaceId,
-          status: CoworkerGrantStatus.GRANTED,
-          pausedAt: now,
-          scopes: ["tasks.collaborate", "credits.spend_agents"],
-          spendPolicy: CoworkerSpendPolicy.APPROVE_EACH,
-          resolvedAt: now,
-          resolvedById: params.actorUserId,
         },
-        include: coworkerGrantInclude,
-      });
+      },
+    });
+    const now = new Date();
+    const grant = existing
+      ? await innerTx.coworkerGrant.update({
+          where: { id: existing.id },
+          data: { pausedAt: now },
+          include: coworkerGrantInclude,
+        })
+      : await innerTx.coworkerGrant.create({
+          data: {
+            coworkerId: params.coworkerId,
+            workspaceId: params.workspaceId,
+            status: CoworkerGrantStatus.GRANTED,
+            pausedAt: now,
+            scopes: ["tasks.collaborate", "credits.spend_agents"],
+            spendPolicy: CoworkerSpendPolicy.APPROVE_EACH,
+            resolvedAt: now,
+            resolvedById: params.actorUserId,
+          },
+          include: coworkerGrantInclude,
+        });
 
-  await tx.taskSchedule.updateMany({
-    where: {
-      workspaceId: params.workspaceId,
-      assigneeId: params.coworkerId,
-      state: TaskScheduleState.ACTIVE,
-    },
-    data: {
-      state: TaskScheduleState.PAUSED,
-      nextRunAt: null,
-    },
+    await innerTx.taskSchedule.updateMany({
+      where: {
+        workspaceId: params.workspaceId,
+        assigneeId: params.coworkerId,
+        state: TaskScheduleState.ACTIVE,
+      },
+      data: {
+        state: TaskScheduleState.PAUSED,
+        nextRunAt: null,
+      },
+    });
+
+    return grant;
   });
-
-  return grant;
 }
 
 export async function resumeCoworkerGrant(
   params: { coworkerId: string; workspaceId: string },
   tx: Prisma.TransactionClient = prisma,
 ) {
-  const existing = await tx.coworkerGrant.findUnique({
-    where: {
-      coworkerId_workspaceId: {
-        coworkerId: params.coworkerId,
-        workspaceId: params.workspaceId,
+  return await withGrantPolicyTx(tx, async (innerTx) => {
+    await lockCoworkerGrantPolicy(
+      { coworkerId: params.coworkerId, workspaceId: params.workspaceId },
+      innerTx,
+    );
+    const existing = await innerTx.coworkerGrant.findUnique({
+      where: {
+        coworkerId_workspaceId: {
+          coworkerId: params.coworkerId,
+          workspaceId: params.workspaceId,
+        },
       },
-    },
-  });
-  if (!existing) {
-    throw notFound("Coworker grant not found");
-  }
-  if (existing.status !== CoworkerGrantStatus.GRANTED) {
-    throw unprocessableEntity("Only a GRANTED coworker grant can be resumed", {
-      kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_REVOKED,
     });
-  }
-  return await tx.coworkerGrant.update({
-    where: { id: existing.id },
-    data: { pausedAt: null },
-    include: coworkerGrantInclude,
+    if (!existing) {
+      throw notFound("Coworker grant not found");
+    }
+    if (existing.status !== CoworkerGrantStatus.GRANTED) {
+      throw unprocessableEntity(
+        "Only a GRANTED coworker grant can be resumed",
+        {
+          kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_REVOKED,
+        },
+      );
+    }
+    return await innerTx.coworkerGrant.update({
+      where: { id: existing.id },
+      data: { pausedAt: null },
+      include: coworkerGrantInclude,
+    });
   });
 }
 
@@ -425,87 +461,96 @@ export async function revokeCoworkerGrant(
   params: { coworkerId: string; workspaceId: string; actorUserId: string },
   tx: Prisma.TransactionClient = prisma,
 ) {
-  const now = new Date();
-  const grant = await tx.coworkerGrant.upsert({
-    where: {
-      coworkerId_workspaceId: {
+  return await withGrantPolicyTx(tx, async (innerTx) => {
+    await lockCoworkerGrantPolicy(
+      { coworkerId: params.coworkerId, workspaceId: params.workspaceId },
+      innerTx,
+    );
+    const now = new Date();
+    const grant = await innerTx.coworkerGrant.upsert({
+      where: {
+        coworkerId_workspaceId: {
+          coworkerId: params.coworkerId,
+          workspaceId: params.workspaceId,
+        },
+      },
+      create: {
         coworkerId: params.coworkerId,
         workspaceId: params.workspaceId,
+        status: CoworkerGrantStatus.REVOKED,
+        pausedAt: null,
+        scopes: [],
+        spendPolicy: CoworkerSpendPolicy.NONE,
+        resolvedAt: now,
+        resolvedById: params.actorUserId,
       },
-    },
-    create: {
-      coworkerId: params.coworkerId,
-      workspaceId: params.workspaceId,
-      status: CoworkerGrantStatus.REVOKED,
-      pausedAt: null,
-      scopes: [],
-      spendPolicy: CoworkerSpendPolicy.NONE,
-      resolvedAt: now,
-      resolvedById: params.actorUserId,
-    },
-    update: {
-      status: CoworkerGrantStatus.REVOKED,
-      pausedAt: null,
-      resolvedAt: now,
-      resolvedById: params.actorUserId,
-    },
-    include: coworkerGrantInclude,
-  });
-
-  await tx.taskSpendApproval.updateMany({
-    where: {
-      workspaceId: params.workspaceId,
-      coworkerId: params.coworkerId,
-      status: {
-        in: [TaskSpendApprovalStatus.PENDING, TaskSpendApprovalStatus.APPROVED],
+      update: {
+        status: CoworkerGrantStatus.REVOKED,
+        pausedAt: null,
+        resolvedAt: now,
+        resolvedById: params.actorUserId,
       },
-    },
-    data: { status: TaskSpendApprovalStatus.CANCELED },
-  });
+      include: coworkerGrantInclude,
+    });
 
-  await tx.task.updateMany({
-    where: {
-      workspaceId: params.workspaceId,
-      assigneeId: params.coworkerId,
-      status: TaskStatus.GRANT_PENDING,
-    },
-    data: { status: TaskStatus.CANCELED },
-  });
-
-  await tx.taskSchedule.updateMany({
-    where: {
-      workspaceId: params.workspaceId,
-      assigneeId: params.coworkerId,
-      state: {
-        in: [TaskScheduleState.ACTIVE, TaskScheduleState.PAUSED],
-      },
-    },
-    data: {
-      state: TaskScheduleState.ENDED,
-      nextRunAt: null,
-    },
-  });
-
-  // Detach coworker from workspace chat rooms while preserving ChatRoomMessage history.
-  const workspace = await tx.workspace.findUnique({
-    where: { id: params.workspaceId },
-    select: { organizationId: true, userId: true },
-  });
-  if (workspace) {
-    await tx.chatRoomCoworkerMember.deleteMany({
+    await innerTx.taskSpendApproval.updateMany({
       where: {
+        workspaceId: params.workspaceId,
         coworkerId: params.coworkerId,
-        room: workspace.organizationId
-          ? { organizationId: workspace.organizationId }
-          : {
-              organizationId: null,
-              creatorUserId: workspace.userId ?? undefined,
-            },
+        status: {
+          in: [
+            TaskSpendApprovalStatus.PENDING,
+            TaskSpendApprovalStatus.APPROVED,
+          ],
+        },
+      },
+      data: { status: TaskSpendApprovalStatus.CANCELED },
+    });
+
+    await innerTx.task.updateMany({
+      where: {
+        workspaceId: params.workspaceId,
+        assigneeId: params.coworkerId,
+        status: TaskStatus.GRANT_PENDING,
+      },
+      data: { status: TaskStatus.CANCELED },
+    });
+
+    await innerTx.taskSchedule.updateMany({
+      where: {
+        workspaceId: params.workspaceId,
+        assigneeId: params.coworkerId,
+        state: {
+          in: [TaskScheduleState.ACTIVE, TaskScheduleState.PAUSED],
+        },
+      },
+      data: {
+        state: TaskScheduleState.ENDED,
+        nextRunAt: null,
       },
     });
-  }
 
-  return grant;
+    // Detach coworker from workspace chat rooms while preserving ChatRoomMessage history.
+    const workspace = await innerTx.workspace.findUnique({
+      where: { id: params.workspaceId },
+      select: { organizationId: true, userId: true },
+    });
+    if (workspace) {
+      await innerTx.chatRoomCoworkerMember.deleteMany({
+        where: {
+          coworkerId: params.coworkerId,
+          room: workspace.organizationId
+            ? { organizationId: workspace.organizationId }
+            : {
+                organizationId: null,
+                creatorUserId: workspace.userId ?? undefined,
+              },
+        },
+      });
+    }
+
+    return grant;
+  });
 }
 
 /**
@@ -517,6 +562,7 @@ export async function assertWorkspaceThirdPartyTaskAddAllowed(
     workspaceId: string;
     coworkerId: string;
     actorKind: "user" | "coworker" | "soko_bot";
+    network?: Network;
   },
   tx: Prisma.TransactionClient = prisma,
 ): Promise<{
@@ -538,7 +584,7 @@ export async function assertWorkspaceThirdPartyTaskAddAllowed(
 
   const isThirdPartyRestricted =
     coworker.vendor.trustTier === VendorTrustTier.THIRD_PARTY &&
-    !isLegacyUnrestrictedCoworker(coworker);
+    !isLegacyUnrestrictedCoworker(coworker, params.network);
 
   if (!isThirdPartyRestricted) {
     return { isThirdPartyRestricted: false, grant: null };

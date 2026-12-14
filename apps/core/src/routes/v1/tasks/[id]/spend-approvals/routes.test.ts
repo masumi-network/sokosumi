@@ -12,6 +12,7 @@ import type { AuthenticationContext } from "@/middleware/auth";
 
 const {
   prismaTransactionMock,
+  prismaExecuteRawMock,
   prismaQueryRawMock,
   workspaceFindFirstMock,
   workspaceFindUniqueMock,
@@ -25,11 +26,13 @@ const {
   approvalUpdateMock,
   approvalUpdateManyMock,
   memberFindUniqueMock,
+  coworkerGrantFindUniqueMock,
   coworkerGrantUpsertMock,
   requireWorkspaceConsentAccessMock,
   dispatchTaskNotificationMock,
 } = vi.hoisted(() => ({
   prismaTransactionMock: vi.fn(),
+  prismaExecuteRawMock: vi.fn(),
   prismaQueryRawMock: vi.fn(),
   workspaceFindFirstMock: vi.fn(),
   workspaceFindUniqueMock: vi.fn(),
@@ -43,6 +46,7 @@ const {
   approvalUpdateMock: vi.fn(),
   approvalUpdateManyMock: vi.fn(),
   memberFindUniqueMock: vi.fn(),
+  coworkerGrantFindUniqueMock: vi.fn(),
   coworkerGrantUpsertMock: vi.fn(),
   requireWorkspaceConsentAccessMock: vi.fn(),
   dispatchTaskNotificationMock: vi.fn().mockResolvedValue(undefined),
@@ -59,6 +63,7 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     $transaction: prismaTransactionMock,
+    $executeRaw: prismaExecuteRawMock,
     $queryRaw: prismaQueryRawMock,
     workspace: {
       findFirst: workspaceFindFirstMock,
@@ -83,7 +88,7 @@ vi.mock("@/lib/db/prisma", () => ({
       findUnique: memberFindUniqueMock,
     },
     coworkerGrant: {
-      findUnique: vi.fn().mockResolvedValue(null),
+      findUnique: coworkerGrantFindUniqueMock,
       upsert: coworkerGrantUpsertMock,
     },
   },
@@ -144,7 +149,9 @@ describe("Task spend-approval & viewed routes", () => {
     taskEventCreateMock.mockResolvedValue({ id: "evt_1" });
     dispatchTaskNotificationMock.mockResolvedValue(undefined);
     requireWorkspaceConsentAccessMock.mockResolvedValue(undefined);
+    prismaExecuteRawMock.mockResolvedValue(1);
     prismaQueryRawMock.mockResolvedValue([{ id: APPROVAL_ID }]);
+    coworkerGrantFindUniqueMock.mockResolvedValue(null);
     approvalUpdateManyMock.mockResolvedValue({ count: 1 });
     workspaceFindFirstMock.mockResolvedValue({ id: WORKSPACE_ID });
     workspaceFindUniqueMock.mockResolvedValue({
@@ -154,6 +161,7 @@ describe("Task spend-approval & viewed routes", () => {
     prismaTransactionMock.mockImplementation(
       async (callback: (tx: unknown) => unknown) =>
         callback({
+          $executeRaw: prismaExecuteRawMock,
           $queryRaw: prismaQueryRawMock,
           workspace: {
             findFirst: workspaceFindFirstMock,
@@ -176,7 +184,7 @@ describe("Task spend-approval & viewed routes", () => {
           },
           member: { findUnique: memberFindUniqueMock },
           coworkerGrant: {
-            findUnique: vi.fn().mockResolvedValue(null),
+            findUnique: coworkerGrantFindUniqueMock,
             upsert: coworkerGrantUpsertMock,
           },
         }),
@@ -193,6 +201,7 @@ describe("Task spend-approval & viewed routes", () => {
       workspaceId: WORKSPACE_ID,
       projectId: null,
       status: TaskStatus.APPROVAL_REQUIRED,
+      maxCents: null as bigint | null,
       project: null,
       assignee: { name: "External Bot" },
       assigneeSokoBot: null,
@@ -409,6 +418,50 @@ describe("Task spend-approval & viewed routes", () => {
     );
 
     expect(res.status).toBe(409);
+  });
+
+  it("bounds an existing high Task cap down to the grant ceiling when non-admin enables auto_approve_task without newTaskMaxCredits", async () => {
+    stubPendingApproval("org_1");
+    memberFindUniqueMock.mockResolvedValue({ role: MemberRole.MEMBER });
+    taskFindFirstMock.mockResolvedValue({
+      id: "tsk_1",
+      name: "Test Task",
+      ownerId: "user_owner",
+      assigneeUserId: null,
+      organizationId: "org_1",
+      workspaceId: WORKSPACE_ID,
+      projectId: null,
+      status: TaskStatus.APPROVAL_REQUIRED,
+      maxCents: 100n * CENTS,
+      project: null,
+      assignee: { name: "External Bot" },
+      assigneeSokoBot: null,
+    });
+    coworkerGrantFindUniqueMock.mockResolvedValue({
+      defaultTaskMaxCents: 10n * CENTS,
+      maxDailyCents: 20n * CENTS,
+    });
+
+    const app = createApp({ ...ownerAuth, organizationId: "org_1" });
+    const res = await app.request(
+      `http://localhost/tsk_1/spend-approvals/${APPROVAL_ID}/approve`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "auto_approve_task" }),
+      },
+    );
+
+    expect(res.status).toBe(200);
+    expect(taskUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "tsk_1" },
+        data: expect.objectContaining({
+          autoApproveSpendWithinCap: true,
+          maxCents: 10n * CENTS,
+        }),
+      }),
+    );
   });
 
   it("records ownerLastViewedAt on POST /{id}/viewed for the Task owner", async () => {

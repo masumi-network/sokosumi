@@ -16,6 +16,9 @@ import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety
 import {
   getCoworkerGrant,
   getCoworkerRollingSpendCents,
+  lockCoworkerGrantPolicies,
+  lockCoworkerGrantPolicy,
+  lockTaskSpendPolicy,
   resolveBillingWorkspaceId,
 } from "@/helpers/coworker-grants";
 import { conflict, forbidden } from "@/helpers/error";
@@ -409,7 +412,7 @@ export async function enforceCoworkerSpendGuard(params: {
   const coworkerId = guard.authContext.coworkerId;
   const txClient = tx as unknown as Prisma.TransactionClient;
 
-  const task = await tx.task.findUnique({
+  const initialTask = await tx.task.findUnique({
     where: { id: guard.taskId },
     select: {
       id: true,
@@ -424,24 +427,58 @@ export async function enforceCoworkerSpendGuard(params: {
   // Authorize spend against the billing workspace (which owns the debited
   // credits), even if the Task was moved to another placement workspace.
   const billingWorkspaceId =
-    task && (task.organizationId !== undefined || task.ownerId !== undefined)
+    initialTask &&
+    (initialTask.organizationId !== undefined ||
+      initialTask.ownerId !== undefined)
       ? await resolveBillingWorkspaceId(
           {
-            ownerId: task.ownerId ?? null,
-            organizationId: task.organizationId ?? null,
-            fallbackWorkspaceId: task.workspaceId ?? guard.workspaceId,
+            ownerId: initialTask.ownerId ?? null,
+            organizationId: initialTask.organizationId ?? null,
+            fallbackWorkspaceId: initialTask.workspaceId ?? guard.workspaceId,
           },
           txClient,
         )
       : guard.workspaceId;
 
-  // Serialize concurrent spend bursts for the same (coworkerId, billingWorkspaceId)
-  // and Task using transaction-scoped advisory locks rather than row FOR UPDATE
-  // locks so an out-of-band `parkTaskSpendApprovalCommitted` write never deadlocks.
-  const grantLockKey = `coworker_spend_guard:${coworkerId}:${billingWorkspaceId}`;
-  const taskLockKey = `coworker_spend_guard_task:${guard.taskId}`;
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${grantLockKey}::TEXT, 0))`;
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${taskLockKey}::TEXT, 0))`;
+  const initialPlacementWorkspaceId =
+    initialTask?.workspaceId ?? guard.workspaceId;
+
+  // Serialize Spend Guard with concurrent spend bursts AND grant/Task policy
+  // mutations (pause, revoke, scope removal, cap reduction, Task move) by
+  // locking both billing and placement grant keys in deterministic order, then
+  // the Task key, before reading the authoritative grant and Task caps.
+  await lockCoworkerGrantPolicies(
+    {
+      coworkerId,
+      workspaceIds: [billingWorkspaceId, initialPlacementWorkspaceId],
+    },
+    txClient,
+  );
+  await lockTaskSpendPolicy(guard.taskId, txClient);
+
+  const task =
+    (await tx.task.findUnique({
+      where: { id: guard.taskId },
+      select: {
+        id: true,
+        ownerId: true,
+        organizationId: true,
+        workspaceId: true,
+        maxCents: true,
+        autoApproveSpendWithinCap: true,
+      },
+    })) ?? initialTask;
+
+  const placementWorkspaceId = task?.workspaceId ?? initialPlacementWorkspaceId;
+  if (
+    placementWorkspaceId !== billingWorkspaceId &&
+    placementWorkspaceId !== initialPlacementWorkspaceId
+  ) {
+    await lockCoworkerGrantPolicy(
+      { coworkerId, workspaceId: placementWorkspaceId },
+      txClient,
+    );
+  }
 
   const grant = await getCoworkerGrant(
     { coworkerId, workspaceId: billingWorkspaceId },
@@ -451,7 +488,6 @@ export async function enforceCoworkerSpendGuard(params: {
 
   // If the Task was moved to a different placement workspace, pausing or
   // revoking the coworker in that placement workspace also blocks spend.
-  const placementWorkspaceId = task?.workspaceId ?? guard.workspaceId;
   if (placementWorkspaceId !== billingWorkspaceId) {
     const placementGrant = await getCoworkerGrant(
       { coworkerId, workspaceId: placementWorkspaceId },

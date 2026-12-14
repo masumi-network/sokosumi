@@ -84,6 +84,8 @@ export interface CoworkerAuthenticationContext {
   trustTier?: VendorTrustTier;
   /** One-way revocable Mainnet grandfathering flag. Fail-closed to false when absent. */
   legacyUnrestricted?: boolean;
+  /** Request network stamped by route-policy middleware so downstream authz fails closed on Preprod. */
+  requestNetwork?: "mainnet" | "preprod";
   context?: WorkspaceActorRequestContext;
 }
 
