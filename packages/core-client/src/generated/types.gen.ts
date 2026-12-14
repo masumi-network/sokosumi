@@ -520,6 +520,8 @@ export type AdminCmoReviewHumanReview = {
     reviewerName: string;
     reviewedAt: string;
     note?: string | null;
+    requestedRevision?: number;
+    requestedTarget?: 'copy' | 'visual' | 'both';
 };
 
 export type AdminCmoReviewRewriteResponse = {
@@ -13481,6 +13483,8 @@ export type SocialPost = {
             reviewerName: string;
             reviewedAt: string;
             note?: string | null;
+            requestedRevision?: number;
+            requestedTarget?: 'copy' | 'visual' | 'both';
         } | null;
     } | null;
     createdAt: Date;
@@ -25006,6 +25010,21 @@ export type ApproveAdminCmoReviewPostErrors = {
         };
     };
     /**
+     * Conflict - post cannot be approved or changed concurrently
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
      * Unprocessable Entity - validation failed
      */
     422: {
@@ -25050,6 +25069,21 @@ export type RewriteAdminCmoReviewPostData = {
 };
 
 export type RewriteAdminCmoReviewPostErrors = {
+    /**
+     * Bad Request - text exceeds provider character limit
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
     /**
      * Unauthorized
      */
@@ -25096,7 +25130,7 @@ export type RewriteAdminCmoReviewPostErrors = {
         };
     };
     /**
-     * Conflict - post is already published
+     * Conflict - post cannot be rewritten or changed concurrently
      */
     409: {
         error: string;
@@ -25201,7 +25235,7 @@ export type RegenerateAdminCmoReviewPostErrors = {
         };
     };
     /**
-     * Conflict - post is already published
+     * Conflict - post cannot be regenerated or changed concurrently
      */
     409: {
         error: string;

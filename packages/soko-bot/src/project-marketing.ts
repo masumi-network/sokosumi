@@ -678,6 +678,8 @@ export const socialPostHumanReviewSchema = z.object({
   reviewerName: z.string().trim().min(1).max(80),
   reviewedAt: z.string().max(40),
   note: z.string().trim().max(400).nullable().optional(),
+  requestedRevision: z.number().int().min(0).optional(),
+  requestedTarget: z.enum(["copy", "visual", "both"]).optional(),
 });
 export type SocialPostHumanReview = z.infer<typeof socialPostHumanReviewSchema>;
 

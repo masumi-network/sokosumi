@@ -16,7 +16,6 @@ export function AlexaApprovedBadge({
     <span
       className={compact ? "alexa-badge alexa-badge-compact" : "alexa-badge"}
       title={fullLabel}
-      aria-label={fullLabel}
     >
       <span className="alexa-badge-face" aria-hidden="true">
         <img

@@ -2514,6 +2514,18 @@ export const AdminCmoReviewHumanReviewSchema = {
                 'null'
             ],
             maxLength: 400
+        },
+        requestedRevision: {
+            type: 'integer',
+            minimum: 0
+        },
+        requestedTarget: {
+            type: 'string',
+            enum: [
+                'copy',
+                'visual',
+                'both'
+            ]
         }
     },
     required: [
@@ -2559,7 +2571,7 @@ export const AdminCmoReviewRewriteRequestSchema = {
         text: {
             type: 'string',
             minLength: 1,
-            maxLength: 10000
+            maxLength: 63206
         }
     },
     required: [
@@ -53107,6 +53119,18 @@ export const SocialPostSchema = {
                                 'null'
                             ],
                             maxLength: 400
+                        },
+                        requestedRevision: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        requestedTarget: {
+                            type: 'string',
+                            enum: [
+                                'copy',
+                                'visual',
+                                'both'
+                            ]
                         }
                     },
                     required: [

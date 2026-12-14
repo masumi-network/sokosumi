@@ -1319,7 +1319,10 @@ export function ProjectSocialPosts({
             </time>
           </p>
         ) : null}
-        {post.threadPartCount > 1 || post.quotedPostId || showStatus ? (
+        {post.threadPartCount > 1 ||
+        post.quotedPostId ||
+        showStatus ||
+        post.planning?.humanReview?.status === "approved" ? (
           <div className="flex flex-wrap items-center gap-2">
             {canBulkApprove(post) ? (
               // A 24px box on phones and tablets; the label pads the tap area.

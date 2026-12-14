@@ -208,7 +208,7 @@
   height: 48px;
   border-radius: 50%;
   object-fit: cover;
-  border: 1.5px solid var(--border);
+  border: 2px solid var(--border);
   display: block;
 }
 
@@ -221,7 +221,7 @@
   border-radius: 50%;
   background: #00D43B;
   color: #000000;
-  border: 1.5px solid var(--card);
+  border: 2px solid var(--card);
   display: inline-flex;
   align-items: center;
   justify-content: center;

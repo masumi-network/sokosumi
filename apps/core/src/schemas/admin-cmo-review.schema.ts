@@ -95,7 +95,7 @@ export const adminCmoReviewApproveResponseSchema = z
 
 export const adminCmoReviewRewriteRequestSchema = z
   .object({
-    text: z.string().trim().min(1).max(10_000),
+    text: z.string().trim().min(1).max(63_206),
   })
   .openapi("AdminCmoReviewRewriteRequest");
 

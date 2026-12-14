@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { SocialPostProviderIcon } from "@/components/social-post-provider-icon";
@@ -89,6 +89,8 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
   const [isMutating, startMutation] = useTransition();
   const [isRefreshing, startRefresh] = useTransition();
   const slideTimer = useScheduledTimeout();
+  const inFlightRef = useRef(false);
+  const loadSeqRef = useRef(0);
 
   const current = items[0] ?? null;
   const remainingCount = Math.max(totalPending, items.length);
@@ -98,6 +100,8 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
     provider: ProviderKey | null,
     showToastOnError = true,
   ) {
+    slideTimer.cancel();
+    const seq = ++loadSeqRef.current;
     startRefresh(async () => {
       const result = await fetchAdminCmoReviewQueueAction({
         input: {
@@ -106,6 +110,7 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
           ...(provider ? { provider } : {}),
         },
       });
+      if (seq !== loadSeqRef.current) return;
       if (!result.ok) {
         if (showToastOnError) {
           toast.error(result.error.message || t("loadFailed"));
@@ -120,7 +125,18 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
     });
   }
 
-  function advanceCard(direction: "right" | "left", removedPostId: string) {
+  function advanceCard(
+    direction: "right" | "left",
+    removedPostId: string,
+    removedProjectId: string,
+  ) {
+    const remainingLocal = items.filter(
+      (item) => item.id !== removedPostId,
+    ).length;
+    const shouldRefill = remainingLocal === 0 && totalPending > 1;
+    const projectFilter = selectedProjectId;
+    const providerFilter = selectedProvider;
+
     setSlideDir(direction);
     setMode("review");
     setRewriteText("");
@@ -128,18 +144,12 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
     setRegenTarget("both");
 
     slideTimer.schedule(() => {
-      setItems((prev) => {
-        const next = prev.filter((item) => item.id !== removedPostId);
-        if (next.length === 0 && totalPending > 1) {
-          loadQueue(selectedProjectId, selectedProvider, false);
-        }
-        return next;
-      });
+      setItems((prev) => prev.filter((item) => item.id !== removedPostId));
       setTotalPending((prev) => Math.max(0, prev - 1));
       setProjects((prev) =>
         prev
           .map((project) =>
-            project.projectId === current?.projectId
+            project.projectId === removedProjectId
               ? {
                   ...project,
                   pendingCount: Math.max(0, project.pendingCount - 1),
@@ -150,76 +160,116 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
       );
       setReviewedCount((prev) => prev + 1);
       setSlideDir(null);
+      if (shouldRefill) {
+        loadQueue(projectFilter, providerFilter, false);
+      }
     }, 180);
   }
 
   function handleApprove() {
-    if (!current || isMutating || slideDir !== null) return;
+    if (!current || inFlightRef.current || isMutating || slideDir !== null) {
+      return;
+    }
+    inFlightRef.current = true;
     const postId = current.id;
+    const projectId = current.projectId;
+    const seq = loadSeqRef.current;
     startMutation(async () => {
-      const result = await approveAdminCmoReviewPostAction({
-        input: { postId },
-      });
-      if (!result.ok) {
-        toast.error(result.error.message || t("approveFailed"));
-        return;
+      try {
+        const result = await approveAdminCmoReviewPostAction({
+          input: { postId },
+        });
+        if (!result.ok) {
+          toast.error(result.error.message || t("approveFailed"));
+          return;
+        }
+        if (seq === loadSeqRef.current) {
+          advanceCard("right", postId, projectId);
+        }
+      } finally {
+        inFlightRef.current = false;
       }
-      advanceCard("right", postId);
     });
   }
 
   function openRewrite() {
-    if (!current || isMutating || slideDir !== null) return;
+    if (!current || inFlightRef.current || isMutating || slideDir !== null) {
+      return;
+    }
     setRewriteText(current.text);
     setMode("rewrite");
   }
 
   function handleSubmitRewrite() {
-    if (!current || isMutating || slideDir !== null) return;
+    if (!current || inFlightRef.current || isMutating || slideDir !== null) {
+      return;
+    }
     const trimmed = rewriteText.trim();
     if (!trimmed) {
       toast.error(t("rewriteEmptyError"));
       return;
     }
+    inFlightRef.current = true;
     const postId = current.id;
+    const projectId = current.projectId;
+    const seq = loadSeqRef.current;
     startMutation(async () => {
-      const result = await rewriteAdminCmoReviewPostAction({
-        input: { postId, text: trimmed },
-      });
-      if (!result.ok) {
-        toast.error(result.error.message || t("rewriteFailed"));
-        return;
+      try {
+        const result = await rewriteAdminCmoReviewPostAction({
+          input: { postId, text: trimmed },
+        });
+        if (!result.ok) {
+          toast.error(result.error.message || t("rewriteFailed"));
+          return;
+        }
+        toast.success(t("rewriteSuccess"));
+        if (seq === loadSeqRef.current) {
+          advanceCard("right", postId, projectId);
+        }
+      } finally {
+        inFlightRef.current = false;
       }
-      toast.success(t("rewriteSuccess"));
-      advanceCard("right", postId);
     });
   }
 
   function openRegenerate() {
-    if (!current || isMutating || slideDir !== null) return;
+    if (!current || inFlightRef.current || isMutating || slideDir !== null) {
+      return;
+    }
     setRegenNote("");
     setRegenTarget("both");
     setMode("regenerate");
   }
 
   function handleSubmitRegenerate() {
-    if (!current || isMutating || slideDir !== null) return;
+    if (!current || inFlightRef.current || isMutating || slideDir !== null) {
+      return;
+    }
+    inFlightRef.current = true;
     const postId = current.id;
+    const projectId = current.projectId;
     const note = regenNote.trim();
+    const seq = loadSeqRef.current;
     startMutation(async () => {
-      const result = await regenerateAdminCmoReviewPostAction({
-        input: {
-          postId,
-          target: regenTarget,
-          ...(note ? { note } : {}),
-        },
-      });
-      if (!result.ok) {
-        toast.error(result.error.message || t("regenerateFailed"));
-        return;
+      try {
+        const result = await regenerateAdminCmoReviewPostAction({
+          input: {
+            postId,
+            target: regenTarget,
+            ...(note ? { note } : {}),
+          },
+        });
+        if (!result.ok) {
+          toast.error(result.error.message || t("regenerateFailed"));
+          return;
+        }
+        toast.success(t("regenerateSuccess"));
+        if (seq === loadSeqRef.current) {
+          advanceCard("left", postId, projectId);
+        }
+      } finally {
+        inFlightRef.current = false;
       }
-      toast.success(t("regenerateSuccess"));
-      advanceCard("left", postId);
     });
   }
 
@@ -234,7 +284,9 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
   }
 
   useEventListener("window", "keydown", (event: KeyboardEvent) => {
-    if (!current || isMutating || slideDir !== null) return;
+    if (!current || inFlightRef.current || isMutating || slideDir !== null) {
+      return;
+    }
 
     if (event.key === "Escape" && mode !== "review") {
       event.preventDefault();
@@ -258,12 +310,14 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
       target &&
       (target.tagName === "INPUT" ||
         target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT" ||
         target.isContentEditable)
     ) {
       return;
     }
 
     if (mode !== "review") return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
 
     if (event.key === "ArrowRight" || event.key === "a" || event.key === "A") {
       event.preventDefault();

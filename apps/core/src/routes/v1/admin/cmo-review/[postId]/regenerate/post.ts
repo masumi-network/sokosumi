@@ -36,7 +36,9 @@ const route = createRoute({
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found - social post not found"),
-    409: jsonErrorResponse("Conflict - post is already published"),
+    409: jsonErrorResponse(
+      "Conflict - post cannot be regenerated or changed concurrently",
+    ),
     422: jsonErrorResponse("Unprocessable Entity - validation failed"),
   },
 });

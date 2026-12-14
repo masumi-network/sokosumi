@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFormats } from "@/i18n/time-format";
 
@@ -87,6 +87,10 @@ describe("CmoReviewDeck", () => {
     vi.useFakeTimers();
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("approves the active card and advances to the next card", async () => {
     approveActionMock.mockResolvedValue({
       ok: true,
@@ -119,6 +123,116 @@ describe("CmoReviewDeck", () => {
 
     expect(screen.getByText("Second post")).toBeInTheDocument();
     expect(screen.getByText("1 left")).toBeInTheDocument();
+  });
+
+  it("ignores browser modifier shortcuts (Cmd/Ctrl/Alt) and key repeats so Cmd+A and Cmd+R never trigger review actions", async () => {
+    renderDeck();
+
+    fireEvent.keyDown(window, { key: "a", metaKey: true });
+    fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "a", altKey: true });
+    fireEvent.keyDown(window, { key: "a", repeat: true });
+    fireEvent.keyDown(window, { key: "r", metaKey: true });
+    fireEvent.keyDown(window, { key: "r", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "e", metaKey: true });
+
+    expect(approveActionMock).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("textbox", { name: /Rewrite post text/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByPlaceholderText(/Optional 1-line note/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("prevents duplicate approve mutations on rapid double-click", async () => {
+    let resolveApprove: (value: unknown) => void = () => {};
+    approveActionMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolveApprove = resolve;
+      }),
+    );
+
+    renderDeck();
+    const approveButton = screen.getByRole("button", { name: /Approve/i });
+
+    fireEvent.click(approveButton);
+    fireEvent.click(approveButton);
+
+    expect(approveActionMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveApprove({
+        ok: true,
+        value: {
+          id: POST_1.id,
+          humanReview: {
+            status: "approved",
+            reviewerName: "Alexa",
+            reviewedAt: "2026-12-14T12:00:00.000Z",
+          },
+        },
+      });
+    });
+  });
+
+  it("ignores stale filter-switch responses when a newer filter request finishes first", async () => {
+    let resolveFirst: (value: unknown) => void = () => {};
+    let resolveSecond: (value: unknown) => void = () => {};
+    fetchQueueActionMock
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveSecond = resolve;
+        }),
+      );
+
+    renderDeck();
+    fireEvent.click(screen.getByRole("button", { name: "X" }));
+    fireEvent.click(screen.getByRole("button", { name: "LinkedIn" }));
+
+    await act(async () => {
+      resolveSecond({
+        ok: true,
+        value: {
+          items: [POST_1],
+          totalPending: 1,
+          projects: [
+            {
+              projectId: POST_1.projectId,
+              businessName: POST_1.businessName,
+              pendingCount: 1,
+            },
+          ],
+        },
+      });
+    });
+
+    await act(async () => {
+      resolveFirst({
+        ok: true,
+        value: {
+          items: [POST_2],
+          totalPending: 1,
+          projects: [
+            {
+              projectId: POST_2.projectId,
+              businessName: POST_2.businessName,
+              pendingCount: 1,
+            },
+          ],
+        },
+      });
+    });
+
+    expect(
+      screen.getByText("Why daily shipping compounds"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Second post")).not.toBeInTheDocument();
   });
 
   it("supports inline rewrite and save & approve", async () => {

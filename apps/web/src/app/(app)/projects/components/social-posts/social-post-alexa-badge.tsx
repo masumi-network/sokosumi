@@ -23,7 +23,6 @@ export function SocialPostAlexaBadge({ planning }: SocialPostAlexaBadgeProps) {
       variant="outline"
       className="text-foreground gap-1.5 py-0.5 pr-2 pl-1"
       title={label}
-      aria-label={label}
       data-testid="social-post-alexa-approved"
     >
       <span className="relative inline-flex size-4 shrink-0" aria-hidden="true">
