@@ -606,11 +606,11 @@ describe("Vercel web turbo build command", () => {
     const core = JSON.parse(await readRepoFile("apps", "core", "vercel.json"));
     assert.equal(
       web.installCommand,
-      "pnpm install --frozen-lockfile --filter web...",
+      "node ../../scripts/ci/vercel-install.mjs web",
     );
     assert.equal(
       core.installCommand,
-      "pnpm install --frozen-lockfile --filter @sokosumi/core...",
+      "node ../../scripts/ci/vercel-install.mjs @sokosumi/core",
     );
   });
 

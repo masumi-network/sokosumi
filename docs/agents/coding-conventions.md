@@ -107,6 +107,7 @@ Commands and backticked paths are relative to the repository root unless stated 
 ## Dependency updates
 
 - **Review the resolved graph for patch-only bumps.** pnpm 12.28.0 can remove unrelated optional peer bindings when regenerating the lockfile. If that happens, retain the existing graph and incorporate pnpm's generated records for the requested versions and their affected references. Compare the lockfile diff against the target package list and verify it with `pnpm install --frozen-lockfile`.
+- **Install on Vercel through `scripts/ci/vercel-install.mjs`, never a bare `pnpm install` in `installCommand`.** pnpm resolves a relative `virtualStoreDir` that it gets from outside the repo against the directory it runs in. Vercel runs `installCommand` in the app's Root Directory, so the virtual store then moves to `apps/<app>/node_modules/.pnpm`. A filtered install on a restored build cache linked from `node_modules/.pnpm` fails with `ERR_PNPM_UNEXPECTED_VIRTUAL_STORE`, and a filtered install never recreates `node_modules`. The wrapper installs from the workspace root with the virtual store pinned, and it deletes a restored `node_modules` that records another store. The mainnet builds of bb596ff2cd hit this. `turbo-remote-cache.test.mjs` and `vercel-deploy.test.mjs` pin the commands.
 
 ## Security
 

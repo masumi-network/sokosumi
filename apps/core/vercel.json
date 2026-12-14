@@ -3,7 +3,7 @@
   "framework": "hono",
   "regions": ["fra1"],
   "outputDirectory": "dist",
-  "installCommand": "pnpm install --frozen-lockfile --filter @sokosumi/core...",
+  "installCommand": "node ../../scripts/ci/vercel-install.mjs @sokosumi/core",
   "buildCommand": "pnpm vercel-build",
   "ignoreCommand": "node ../../scripts/ci/vercel-ignore.mjs @sokosumi/core",
   "env": {
