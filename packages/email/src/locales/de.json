@@ -270,7 +270,8 @@
         "body": "{cusoName} für {businessName} hat noch {credits} Credits. Er pausiert, wenn sie aufgebraucht sind.",
         "button": "Aufladen oder Plan ändern",
         "creditsLeft": "Verbleibende Credits",
-        "nextPlanCredits": "Nächste Plan-Credits"
+        "nextPlanCredits": "Nächste Plan-Credits",
+        "footer": "Du bekommst diese E-Mail, weil du mit Cuso für {businessName} arbeitest."
       },
       "cmoMonthReady": {
         "subject": "CMO - {cusoName} hat deinen Beitragsmonat für {businessName} fertiggestellt",

@@ -32,7 +32,6 @@ const lowCredits = (locale: string) =>
     locale,
     nextGrantAt: new Date("2027-01-01T00:00:00.000Z"),
     recipientName: "Maya",
-    settingsUrl: SETTINGS_URL,
   });
 
 type Render = (locale: string) => Promise<{ html: string }>;
@@ -361,14 +360,21 @@ describe("a Cuso's low credits", () => {
     expect(rendered).toMatchObject({ subject });
   });
 
-  it("links CMO Settings from the footer", async () => {
-    const { html } = await lowCredits("en");
+  it.each([
+    ["en", "You get this because you work with Cuso for acme.com."],
+    [
+      "de",
+      "Du bekommst diese E-Mail, weil du mit Cuso für acme.com arbeitest.",
+    ],
+    ["es", "Recibes este correo porque trabajas con Cuso para acme.com."],
+  ])("says why it came and offers no setting (%s)", async (locale, why) => {
+    const { html } = await lowCredits(locale);
 
-    expect(html).toMatch(
-      new RegExp(
-        `href="${SETTINGS_URL.replace("?", "\\?")}"[^>]*>your notification settings</a>`,
-      ),
-    );
+    expect(html).toContain(why);
+    // The button, the address to paste and cmo.xyz: nothing else to press.
+    expect(
+      [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((match) => match[1]),
+    ).toEqual([SETTINGS_URL, SETTINGS_URL, "https://cmo.xyz"]);
   });
 });
 

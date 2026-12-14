@@ -270,7 +270,8 @@
         "body": "{cusoName} for {businessName} has {credits} credits left. He pauses when they run out.",
         "button": "Top up or change plan",
         "creditsLeft": "Credits left",
-        "nextPlanCredits": "Next plan credits"
+        "nextPlanCredits": "Next plan credits",
+        "footer": "You get this because you work with Cuso for {businessName}."
       },
       "cmoMonthReady": {
         "subject": "CMO - {cusoName} finished your month of posts for {businessName}",

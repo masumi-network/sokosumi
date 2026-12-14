@@ -98,8 +98,6 @@ export async function sendCusoLowCreditsEmail(input: {
     locale: "en",
     nextGrantAt: input.nextGrantAt,
     recipientName: reader.name,
-    // His Settings page on CMO_APP_BASE_URL: this email never leads to Sokosumi.
-    settingsUrl: input.actionUrl,
   });
 
   await sendEmail({

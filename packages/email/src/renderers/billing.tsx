@@ -49,9 +49,8 @@ export function renderCusoLowCreditsEmail({
   locale,
   nextGrantAt,
   recipientName,
-  settingsUrl,
 }: CusoLowCreditsEmailProps): Promise<RenderedEmail> {
-  const { locale: lang, rich, t } = createEmailTranslator(locale);
+  const { locale: lang, t } = createEmailTranslator(locale);
   const scope = `${BILLING_SCOPE}.cusoLowCredits`;
   const trimmedName = recipientName?.trim();
   const values = { businessName, credits: String(credits), cusoName };
@@ -72,7 +71,7 @@ export function renderCusoLowCreditsEmail({
     actionUrl,
     body: t(`${scope}.body`, values),
     facts,
-    footer: footerNote(rich, `${BILLING_SCOPE}.footer`, settingsUrl),
+    footer: t(`${scope}.footer`, values),
     lang,
     greeting: trimmedName
       ? t(`${BILLING_SCOPE}.greeting`, { name: trimmedName })

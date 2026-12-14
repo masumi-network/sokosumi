@@ -270,7 +270,8 @@
         "body": "A {cusoName} para {businessName} le quedan {credits} créditos. Se pausa cuando se acaban.",
         "button": "Recargar o cambiar de plan",
         "creditsLeft": "Créditos restantes",
-        "nextPlanCredits": "Próximos créditos del plan"
+        "nextPlanCredits": "Próximos créditos del plan",
+        "footer": "Recibes este correo porque trabajas con Cuso para {businessName}."
       },
       "cmoMonthReady": {
         "subject": "CMO - {cusoName} terminó tu mes de publicaciones para {businessName}",

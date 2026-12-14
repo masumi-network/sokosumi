@@ -150,13 +150,14 @@ describe("sendCusoLowCreditsEmail", () => {
     expect(html).not.toContain("/billing");
   });
 
-  it("sends the footer's settings link to CMO Settings, never Sokosumi's", async () => {
+  it("says why it came, promising no setting and naming no Sokosumi page", async () => {
     await sendCusoLowCreditsEmail(CUSO_EMAIL);
 
     const html: string = sendEmailMock.mock.calls[0]?.[0].html;
-    expect(html).toMatch(
-      /href="https:\/\/app\.cmo\.xyz\/settings\?project=p-1"[^>]*>your notification settings</,
+    expect(html).toContain(
+      "You get this because you work with Cuso for acme.com.",
     );
+    expect(html).not.toContain("notification settings");
     expect(html).not.toContain("/account/notifications");
   });
 
