@@ -7,7 +7,7 @@ export const cmoV37: SokoBotVersion = {
   name: "cmo-v37 · Buyer decisions",
   createdAt: "2026-12-13",
   summary:
-    "Cuso shows buyer decisions in X and LinkedIn posts and Instagram carousels.",
+    "Cuso shows how buyers make decisions in X and LinkedIn posts, Instagram carousels and original vertical shorts.",
   whatsNew: ["See examples of the choices your customers face."],
   releaseNote:
     "I use examples to show buyers when your product makes a difference.",

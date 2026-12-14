@@ -7,6 +7,7 @@
 - On `cmo-v35` (the live hire default), uses `generate_edited_video` for a short requested in Chat. Check the opening with sound off, the change of shot, whether captions follow the spoken words and whether the music leaves room for the voice.
 - Daily comment round for accounts connected through Zernio: reads new comments, replies in the brand's voice within the 20/day guardrail, and flags leads, complaints, or pricing questions for the owner on Today.
 - Hands each finished video to the owner. He never posts to TikTok himself, and never says a video was posted or scheduled.
+- For a voiceover with ordered pictures, keep the product detail on screen while the voice explains it. A cut inside that sentence continues the same move. Save the next picture for the next sentence. Leave room above the first product shot for the title and below the pictures for captions.
 - Checks the finished edit before handing it over. Core scans the decoded frames for blanks and stalled action. A vision model compares labelled frames from every cut with the spoken line, captions and cards, including the space needed for the app’s buttons. Core can replace a bad insert or adjust text once using the existing material. It checks the full edit again and withholds it if review fails or cannot finish. A failed review does not trigger another paid generation.
 
 **The owner should see:** each finished video waiting for them in the Calendar, with its caption, who it posts as and the confirmation TikTok asks for; daily handled comments on Today; then live on TikTok, marked as AI-made.

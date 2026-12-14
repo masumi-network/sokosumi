@@ -30,6 +30,7 @@ import {
 } from "@sokosumi/soko-bot";
 import {
   CMO_WRITTEN_SHORT_VIDEO_FORMATS,
+  isCmoShortVideoFormat,
   SHORT_VIDEO_TEXT_FORMATS,
   SOCIAL_POST_FIRST_COMMENT_MAX,
   SOCIAL_POST_TEXT_LIMITS,
@@ -453,6 +454,7 @@ export function cmoPrimaryWriterChunks(
       piece.angle === "breaking_news"
     )
       return undefined;
+    if (isCmoShortVideoFormat(piece.channel, piece.format)) return "short";
     if (piece.channel === "instagram" && piece.format === "carousel")
       return "carousel";
     if (
@@ -822,6 +824,7 @@ export function selectWriterIndustryItems<T extends { id: string }>(
 
 /** cmo-v20: what a chunk adds to its lines, beyond cmo-v6's. */
 export interface ChunkExtras {
+  singlePass?: SinglePassMode;
   /** The chunk's network's writing skill, for that network alone. */
   skill?: string;
   /** Opt-in GTM buyer archetype and channel-tier focus for this chunk's network. */
@@ -944,6 +947,13 @@ export function cmoChunkPrompt(
     )
       ? "For a short, make visual match the opening event in one scene without screens or lettering. For later lines, choose up to three [photo] or [section] IDs in visualFileIds in story order. Each must show the exact action or object named in its line. Skip unrelated images and whole [page] shots. Use an empty list if none fit. A site_tour shows only the homepage from the top down, with no clicks or page changes. The hookLine adds context to the caption. Omit it for slideshows."
       : "",
+    extras.singlePass === "short"
+      ? [
+          "For a voiced short, find the awkward moment the buyer in strategy.focus wants to avoid. Say what happens in the first six words, then finish the thought in the same breath. Let us feel the human consequence. Use the words a teammate would actually say. Skip rhetorical questions, slogans and introductions. Give hookLine two to five words that add a specific way out or a stake the voice leaves out.",
+          "For voiceover, tell one story in 40 to 60 spoken words. Give the opening scene in visual one sentence, then one sentence per selected picture in visualFileIds order. Show the person making the choice. Use the exact question or action from the evidence when available. Explain when each option fits, who handles the next step and the practical hassle that disappears.",
+          "Keep the buyer as the subject, even in the brand’s voice. Replace feature pitches with a concrete example. Keep every condition and explicit exclusion that changes who qualifies. Read it aloud without the post. Cut repeated setup and end where the buyer gets the payoff.",
+        ].join("\n")
+      : "",
     extras.gtmGuidance ?? "",
     extras.trendGuidance ?? "",
     extras.productContext ?? "",
@@ -1039,13 +1049,15 @@ const SINGLE_PASS_GROUNDING = [
   'Keep internal research IDs (e.g. i112) out of all posts. Never write "first comment" on X.',
   "The brief and claim suggest a direction. They are not proof. Check each assertion against the supplied sources. Never turn objections, illustrative examples or research into a product promise. Preserve conditions on prices and outcomes. Prefer a demonstration to a statistic. Make hypothetical examples clearly hypothetical.",
 ];
+const BUYER_DECISION_GUIDE = [
+  "Write for the buyer in the strategy. Before drafting, use ideaTension to name a specific decision they face, the detail that changes it and what a wrong call costs. Leave hookCandidates null. Write the post directly.",
+  "Open in the middle of that decision. Give the reader something they can use: work through one plausible example with a concrete object, exact words or a choice they will recognize. Show why it matters. Cut the recap. Use any assigned shape without narrating the template.",
+  "For product-led copy, show how one verified mechanism changes that example. For educational copy, teach the decision without naming or pitching the product. Keep the subject close enough that someone who needs the product would save it.",
+  ...SINGLE_PASS_GROUNDING,
+].join("\n");
 const SINGLE_PASS_GUIDES = {
-  buyer: [
-    "Write for the buyer in the strategy. Before drafting, use ideaTension to name a specific decision they face, the detail that changes it and what a wrong call costs. Leave hookCandidates null. Write the post directly.",
-    "Open in the middle of that decision. Give the reader something they can use: work through one plausible example with a concrete object, exact words or a choice they will recognize. Show why it matters. Cut the recap. Use any assigned shape without narrating the template.",
-    "For product-led copy, show how one verified mechanism changes that example. For educational copy, teach the decision without naming or pitching the product. Keep the subject close enough that someone who needs the product would save it.",
-    ...SINGLE_PASS_GROUNDING,
-  ].join("\n"),
+  buyer: BUYER_DECISION_GUIDE,
+  short: BUYER_DECISION_GUIDE,
   carousel: [
     "Write for the buyer in the strategy. Use ideaTension to choose a consequential decision and the one verified detail that changes the answer. Leave hookCandidates null. Write the post directly.",
     "Give the reader something worth taking away: words they could use, a revealing comparison, a test they could run or a consequence they had missed. Lead with the sharpest part. Let that material determine the shape. Vary openings, sentence rhythm and endings across the month. Avoid a stock setup, recap or motivational closer. Never use em dashes.",
@@ -1861,7 +1873,7 @@ export async function writeCmoMonthPieces(
         if (
           !bp ||
           singlePass === "carousel" ||
-          (singlePass === "buyer" && piece.approach === "product-led")
+          (singlePass && piece.approach === "product-led")
         )
           return direction;
         return [
@@ -2878,6 +2890,7 @@ export async function writeCmoMonthPieces(
             chunkLead,
             saidForChannel(strategy.calendar, channel),
             {
+              singlePass,
               skill: skillOf(channel),
               gtmGuidance: gtmGuidanceOf(channel),
               trendGuidance: trendGuidanceOf(channel),
@@ -2889,13 +2902,15 @@ export async function writeCmoMonthPieces(
           ),
           deadline,
           {
-            reasoningEffort: chunk.some(
-              (piece) =>
-                !piece.videoOf &&
-                (cmoPieceIsVideo(piece) || cmoPieceIsTalking(piece)),
-            )
-              ? "high"
-              : chunkModel.reasoningEffort,
+            reasoningEffort:
+              !singlePassModel &&
+              chunk.some(
+                (piece) =>
+                  !piece.videoOf &&
+                  (cmoPieceIsVideo(piece) || cmoPieceIsTalking(piece)),
+              )
+                ? "high"
+                : chunkModel.reasoningEffort,
             chunkTimeoutMs: chunkModel.chunkTimeoutMs,
           },
         )

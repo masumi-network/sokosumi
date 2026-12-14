@@ -7,7 +7,8 @@ Cuso plans the four weeks together before writing each network’s posts. He giv
 **Cuso does**
 
 - On `cmo-v37`, write educational and product posts for X and LinkedIn in one pass. Use the approved audience and a concrete decision.
-- On that version, write the slides and caption together for educational and product carousels on Instagram. Open with a choice, show evidence on the next slides and give the reader a practical test in the caption. Keep the usual checks and repairs. Offers, news, humor and video keep their own treatment.
+- On that version, write the slides and caption together for educational and product carousels on Instagram. Open with a choice, show evidence on the next slides and give the reader a practical test in the caption.
+- For original educational and product TikToks, Reels and Shorts on `cmo-v37`, write the title, script and picture order in one pass. Write Reels separately from carousels. Keep the usual checks and repairs. Offers, news, humor, presenter videos and copies keep their own treatment.
 - Spread customer stories across the month. When the evidence runs out, show the product doing a specific job. Keep internal verification notes out of captions.
 - Choose a page that delivers the promised action. Core puts its address in the first comment or reply. If the only relevant page lists prices, invite readers to compare plans.
 - Prefer a relevant product photo or captured section when the format can use it. Describe what the finished slides teach. A generated illustration cannot prove what a page shows. For a screenshot card, use the actual capture and keep private file IDs out of the caption.

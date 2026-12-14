@@ -15,6 +15,7 @@
 
 - On `cmo-v35` (the live hire default), ask in Chat for a short edit from the business's own images or website. The finished video plays in Chat. A separate post still needs confirmation.
 - The hook lands in the first two seconds. The words stay clear of the controls on the right and the caption at the bottom.
+- On `cmo-v37`, the opening words and title explain a choice the buyer faces. In a narrated TikTok, Reel or Short, the product picture stays visible while the voice explains that step.
 - Any screen in it is their real website, never a made-up one.
 - They never have to film or edit.
 - Nothing reaches TikTok without their own tap, and nothing is ticked for them.

@@ -173,7 +173,7 @@ vi.mock("@/lib/image-studio/talking-video", async () => ({
   )),
   frameTalkingVideoPresenter: vi.fn(async () => new Uint8Array([9])),
   keepVideoPicture: vi.fn(async () => new Uint8Array([9])),
-  fitVideoPicture: vi.fn(async (bytes: Uint8Array) => bytes),
+  fitVideoPicture: vi.fn(async (bytes: Uint8Array) => ({ bytes })),
 }));
 vi.mock("@/lib/image-studio/studio-brand", async () => ({
   ...(await vi.importActual<typeof import("@/lib/image-studio/studio-brand")>(
@@ -490,7 +490,7 @@ describe("a short's music arriving", () => {
         music: new Uint8Array([4]),
         voice: new Uint8Array([7]),
         page: new Uint8Array([7]),
-        pictures: [new Uint8Array([7])],
+        pictures: [{ bytes: new Uint8Array([7]) }],
         cardColour: "0x123456",
       }),
     );

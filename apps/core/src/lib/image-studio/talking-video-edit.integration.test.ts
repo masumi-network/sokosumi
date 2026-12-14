@@ -6,6 +6,7 @@ import sharp from "sharp";
 import { expect, it, vi } from "vitest";
 
 import { runFfmpeg } from "@/lib/ffmpeg";
+import { fitVideoPicture } from "./talking-video";
 import {
   editShortVideo,
   planShortVideo,
@@ -21,7 +22,9 @@ import { VIDEO_LAYOUTS } from "./video-layout";
 const { fonts, judge } = vi.hoisted(() => ({ fonts: vi.fn(), judge: vi.fn() }));
 vi.mock("ai", () => ({ generateText: judge, Output: { object: vi.fn() } }));
 vi.mock("@/lib/soko-bot/model-policy", () => ({
-  sokoBotModelRequest: vi.fn(),
+  sokoBotModelRequest: vi.fn(() => ({
+    providerOptions: { gateway: { only: ["vertex"] } },
+  })),
 }));
 vi.mock("@/lib/ffmpeg", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ffmpeg")>()),
@@ -107,7 +110,7 @@ it.runIf(process.env.FFMPEG_PATH)(
         seconds,
         voice: await readFile(join(dir, "voice.mp3")),
         music: await readFile(join(dir, "bed.wav")),
-        pictures: [picture],
+        pictures: [{ bytes: picture }],
         page,
         hookLine: "A faster way home",
         format: "voiceover",
@@ -359,4 +362,91 @@ it.runIf(process.env.FFMPEG_PATH).each([
     }
   },
   20000,
+);
+
+it.runIf(process.env.FFMPEG_PATH)(
+  "scrolls tall proof continuously across cuts within the phone-safe window",
+  async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "voiceover-proof-"));
+    try {
+      const raw = await sharp({
+        create: {
+          width: 800,
+          height: 1200,
+          channels: 3,
+          background: "#0044ff",
+        },
+      })
+        .composite([
+          {
+            input: {
+              create: {
+                width: 800,
+                height: 600,
+                channels: 3,
+                background: "#ff2200",
+              },
+            },
+            top: 0,
+            left: 0,
+          },
+        ])
+        .png()
+        .toBuffer();
+      const { bytes, viewport } = await fitVideoPicture(raw, "9:16", {
+        opening: true,
+      });
+      const plan = planShortVideo(
+        [
+          { text: "From", start: 0, end: 1.5 },
+          { text: "here.", start: 1.5, end: 3 },
+          { text: "Next.", start: 3, end: 4 },
+        ],
+        4,
+        { format: "voiceover", pictures: 2, page: false, endCard: false },
+      )!;
+      expect(plan.cuts[1]?.picture).toBe(0);
+      await writeFile(join(cwd, "proof.jpg"), bytes);
+      await writeFile(
+        join(cwd, "titles.ass"),
+        talkingVideoSubtitles(plan, "A better route"),
+      );
+      await runFfmpeg(
+        talkingVideoEditArgs(plan, {
+          pictures: ["proof.jpg", "proof.jpg"],
+          viewports: [viewport, viewport],
+          subtitles: "titles.ass",
+          fontsDir: process.env.VIDEO_REVIEW_FONTS ?? ".",
+          output: "proof.mp4",
+        }),
+        { cwd, timeoutMs: 15000 },
+      );
+      await runFfmpeg(
+        [
+          "-i",
+          "proof.mp4",
+          "-vf",
+          "fps=4,scale=108:192,format=rgb24",
+          "-an",
+          "-f",
+          "rawvideo",
+          "samples.rgb",
+        ],
+        { cwd, timeoutMs: 10000 },
+      );
+      const frames = await readFile(join(cwd, "samples.rgb"));
+      const red = (frame: number, x: number, y: number) =>
+        frames[((frame * 192 + y) * 108 + x) * 3]!;
+      expect(red(0, 51, 72)).toBeGreaterThan(200);
+      expect(red(6, 51, 80)).toBeLessThan(80);
+      expect(red(11, 51, 72)).toBeLessThan(80);
+      for (let t = 0; t < 12; t++) {
+        expect(red(t, 94, 55)).toBeLessThan(100);
+        expect(red(t, 51, 132)).toBeLessThan(100);
+      }
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  },
+  30000,
 );

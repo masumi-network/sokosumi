@@ -664,7 +664,7 @@ describe("a cmo-v20 short video piece", () => {
         piece: short({
           shortFormat,
           script,
-          visual: "A close-up of roasting beans.",
+          visual: "A close-up of roasting beans. Then show the order form.",
         }),
         slot: 0,
         businessName: "Roastery",
@@ -673,6 +673,7 @@ describe("a cmo-v20 short video piece", () => {
       expect(prompt).toContain(opening);
       expect(prompt).not.toContain(next);
       expect(prompt).toContain("roasting beans");
+      expect(prompt).not.toContain("order form");
     },
   );
 });
@@ -1835,7 +1836,9 @@ describe("advanceCmoMedia", () => {
     expect(createImageJob).toHaveBeenCalledTimes(1);
     const args = createImageJob.mock.calls[0]![0];
     expect(args.referenceFileIds ?? []).toEqual([]);
-    expect(args.prompt).toContain("The edit shows the originals");
+    expect(args.prompt).toContain("Coffee on the counter.");
+    expect(args.prompt).not.toContain("Coffee bag");
+    expect(args.prompt).not.toContain("Try the roast of the week.");
     expect(cmoShortPictures(short, photos)).toEqual(["original"]);
   });
 

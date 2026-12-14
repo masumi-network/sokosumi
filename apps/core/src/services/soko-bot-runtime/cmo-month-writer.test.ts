@@ -3684,7 +3684,96 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
 });
 
 describe("single-pass social copy", () => {
-  it("isolates original X, LinkedIn and Instagram carousel copy from other work", () => {
+  it("writes and grounds an original v37 Reel in one low-effort strong model call", async () => {
+    const reel = piece("reel", {
+      channel: "instagram",
+      format: "reel",
+      approach: "product-led",
+      claim: "The shipping screen shows the delivery date before checkout.",
+    });
+    const script =
+      "The party starts before your parcel arrives. Check the delivery date beside each shipping option before you pay.";
+    const hookLine = "Pick the earlier delivery";
+    m.readCmoProduction.mockResolvedValueOnce({
+      strategy: { ...strategy, calendar: [reel] },
+      pending: [reel],
+      failedMedia: new Set(),
+    });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: [
+          written(reel.id, {
+            shortFormat: "voiceover",
+            script,
+            hookLine,
+            visual: "A gift box beside a party invitation.",
+            visualFileIds: ["file-home", "file-section", "unknown"],
+          }),
+        ],
+      },
+      usage: { inputTokens: 1200, outputTokens: 400 },
+    });
+
+    const tools = runtime();
+    await writeCmoMonthPieces(writerRuntime(tools), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v37" },
+    } as never);
+
+    expect(m.generateText).toHaveBeenCalledTimes(1);
+    const call = m.generateText.mock.calls[0]![0];
+    expect(call.system).toContain("Leave hookCandidates null");
+    expect(call.system).not.toContain("Each slide must advance the argument");
+    expect(call.prompt).toContain("one sentence per selected picture");
+    expect(call.providerOptions.openai.reasoningEffort).toBe("low");
+    expect(m.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "step.completed",
+        data: expect.objectContaining({
+          modelId: "openai/gpt-6.2-sol",
+          reasoningEffort: "low",
+        }),
+      }),
+    );
+    const save = tools.executeTool.mock.calls.find(
+      ([call]) => call.capability === "save_strategy",
+    )?.[0];
+    expect(save?.input).toMatchObject({
+      strategy: {
+        calendar: [
+          { id: reel.id, script, hookLine, visualFileIds: ["file-section"] },
+        ],
+      },
+    });
+  });
+
+  it("keeps the opening, script and proof together for original vertical shorts", () => {
+    const originals = [
+      piece("clip", { channel: "tiktok", format: "video" }),
+      piece("reel", { channel: "instagram", format: "reel" }),
+      piece("short", { channel: "youtube", format: "short" }),
+    ];
+    const batch = [
+      ...originals,
+      piece("copy", { channel: "youtube", format: "short", videoOf: "clip" }),
+      piece("host", { channel: "instagram", format: "talking_video" }),
+    ];
+    const strongIds = (id: "cmo-v36" | "cmo-v37") => {
+      const version = getSokoBotVersion(id);
+      return cmoPrimaryWriterChunks(batch, version, new Map()).flatMap(
+        ({ chunk, singlePassModel }) =>
+          singlePassModel === version.strongModel ? chunk.map((p) => p.id) : [],
+      );
+    };
+    expect(strongIds("cmo-v36")).toEqual([]);
+    expect(strongIds("cmo-v37")).toEqual(["clip", "reel", "short"]);
+    const prompt = (singlePass?: "short") =>
+      cmoChunkPrompt(originals, new Set(), new Map(), [], [], { singlePass });
+    expect(prompt("short")).toContain("one sentence per selected picture");
+    expect(prompt("short")).toContain("explicit exclusion");
+    expect(prompt()).not.toContain("one sentence per selected picture");
+  });
+
+  it("separates buyer posts, Instagram carousels and Reels even on the same model", () => {
     const posts = [
       piece("x1"),
       piece("offer"),
@@ -3699,6 +3788,7 @@ describe("single-pass social copy", () => {
       piece("child", { videoOf: "video" }),
       piece("other", { channel: "instagram", format: "image" }),
       piece("slides", { channel: "instagram", format: "carousel" }),
+      piece("reel", { channel: "instagram", format: "reel" }),
       piece("demo", {
         channel: "instagram",
         format: "carousel",
@@ -3754,6 +3844,7 @@ describe("single-pass social copy", () => {
       ["buyer", "openai/gpt-6.2-sol", ["x3"]],
       ["buyer", "openai/gpt-6.2-sol", ["li"]],
       ["carousel", "openai/gpt-6.2-sol", ["slides", "demo"]],
+      ["short", "openai/gpt-6.2-sol", ["reel"]],
     ]);
     expect(
       routes
@@ -3813,6 +3904,7 @@ describe("single-pass social copy", () => {
     expect(call.system).toContain("Each slide must advance the argument");
     expect(call.system).toContain("a practical test that adds to the image");
     expect(call.prompt).toContain("carousel of 3 slides");
+    expect(call.prompt).not.toContain("one sentence per selected picture");
     expect(call.prompt).not.toContain(
       "slides (instagram/educational): format ",
     );
