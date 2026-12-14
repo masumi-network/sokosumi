@@ -1,5 +1,6 @@
-import type { StudioLogoPosition } from "@sokosumi/core-client";
+import { StudioLogoPosition } from "@sokosumi/core-client";
 import {
+  backdropHeadlineBand,
   renderStudioHeadline,
   type StudioHeadlineLook,
 } from "./studio-ad-headline";
@@ -36,6 +37,36 @@ export async function fetchStudioAd(
   return response;
 }
 
+export async function fetchStudioHeadlineSource(
+  asset: Pick<StudioAsset, "id" | "projectId">,
+  options: StudioAdRenderOptions,
+  signal?: AbortSignal,
+) {
+  const { logo, ...rest } = options;
+  const source = await (
+    await fetchStudioAd(
+      asset,
+      { ...rest, download: logo ? false : rest.download },
+      signal,
+    )
+  ).blob();
+  if (!logo) return { source, logo };
+  const band = await backdropHeadlineBand(source);
+  const position = logo.endsWith("right")
+    ? band === "top"
+      ? StudioLogoPosition.BOTTOM_RIGHT
+      : StudioLogoPosition.TOP_RIGHT
+    : band === "top"
+      ? StudioLogoPosition.BOTTOM_LEFT
+      : StudioLogoPosition.TOP_LEFT;
+  const branded = await fetchStudioAd(
+    asset,
+    { ...rest, logo: position },
+    signal,
+  );
+  return { source: await branded.blob(), logo: position };
+}
+
 export function saveStudioDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -63,16 +94,19 @@ export async function createStudioAdArchive(
       !isVideoAsset(asset) && usesExactFontOverlay(asset, jobs)
         ? headlines?.[asset.id]
         : undefined;
-    const response = await fetchStudioAd(asset, { logo, download: true });
-    const source = await response.blob();
-    const image = headline
-      ? await renderStudioHeadline(
-          source,
-          headline,
-          logo,
-          looks?.[asset.projectId],
-        )
-      : source;
+    const options = { logo, download: true };
+    let image: Blob;
+    if (headline) {
+      const frame = await fetchStudioHeadlineSource(asset, options);
+      image = await renderStudioHeadline(
+        frame.source,
+        headline,
+        frame.logo,
+        looks?.[asset.projectId],
+      );
+    } else {
+      image = await (await fetchStudioAd(asset, options)).blob();
+    }
     bytes += image.size;
     if (bytes > MAX_ARCHIVE_BYTES) throw new Error("Studio archive too large");
 

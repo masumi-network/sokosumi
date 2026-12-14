@@ -2,7 +2,7 @@ export const STUDIO_CREATIVE_DIRECTIONS = [
   {
     id: "spotlight",
     guidance:
-      "Make the product the visual focal point. Use a clear silhouette, deliberate lighting, and a simple composition that keeps the product and its packaging recognizable.",
+      "Make the main subject the visual focal point. Use deliberate lighting and a simple composition that keeps its identifying details clear.",
   },
   {
     id: "lifestyle",
