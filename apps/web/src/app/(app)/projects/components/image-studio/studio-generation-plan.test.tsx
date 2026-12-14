@@ -472,7 +472,7 @@ describe("an honest generation plan", () => {
     expect(box).toHaveValue("A campaign image");
     generate();
     expect(onGenerate.mock.calls[0][0][0].prompt).toContain(
-      "A campaign image\n\nCreative direction: Make the main subject the visual focal point.",
+      "A campaign image\n\nCreative direction: Make the product the visual focal point.",
     );
 
     fireEvent.change(box, { target: { value: "" } });
@@ -486,10 +486,7 @@ describe("an honest generation plan", () => {
       }),
     );
     generate();
-    expect(onGenerate.mock.calls[1][0][0]).toMatchObject({
-      prompt: "A campaign image",
-      variationIndex: 0,
-    });
+    expect(onGenerate.mock.calls[1][0][0].prompt).toBe("A campaign image");
   });
 
   it("uploads a product photo to the active workspace and sends it to every placement", async () => {
@@ -595,10 +592,10 @@ describe("an honest generation plan", () => {
     ]);
     expect(requests[0].prompt).toBe(requests[1].prompt);
     expect(requests[2].prompt).toBe(requests[3].prompt);
-    expect(requests[0].prompt).toContain("Center the subject");
-    expect(requests[2].prompt).toContain("asymmetric composition");
+    expect(requests[0].prompt).toContain("Ad variation: Frame the product");
+    expect(requests[2].prompt).toContain("Ad variation: Place the product");
     expect(requests[4].prompt).toBe(requests[5].prompt);
-    expect(requests[4].variationIndex).toBeUndefined();
+    expect(requests[4].prompt).not.toContain("Ad variation:");
     expect(screen.getByText("variedAdCopies")).toBeInTheDocument();
     for (const request of requests) {
       const isVase = request.referenceFileIds?.[0] === "vase-file";
@@ -635,10 +632,10 @@ describe("an honest generation plan", () => {
       new Set([42]),
     );
 
-    const treatment = requests[0].prompt.split("\n\nArt direction:")[1];
+    const treatment = requests[0].prompt.split("\n\nAd variation:")[1];
     fireEvent.change(
       screen.getByRole("textbox", { name: TEST_LABELS.promptPlaceholder }),
-      { target: { value: `A campaign image\n\nArt direction:${treatment}` } },
+      { target: { value: `A campaign image\n\nAd variation:${treatment}` } },
     );
     generate();
     expect(onGenerate.mock.calls[1][0].map(({ prompt }) => prompt)).toEqual(
@@ -661,14 +658,14 @@ describe("an honest generation plan", () => {
       { target: { value: prompt } },
     );
     fireEvent.click(screen.getByRole("button", { name: "2" }));
-    expect(screen.getByText("variedAdCopies")).toBeInTheDocument();
+    expect(screen.queryByText("variedAdCopies")).toBeNull();
     generate();
     expect(
       onGenerate.mock.calls[0][0].map((request) => request.prompt),
     ).toEqual([prompt, prompt]);
     expect(
       onGenerate.mock.calls[0][0].map((request) => request.variationIndex),
-    ).toEqual([0, 1]);
+    ).toEqual([undefined, undefined]);
   });
 
   it("recognizes variation and direction metadata when a prompt is reused for one copy", () => {

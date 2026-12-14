@@ -410,28 +410,17 @@ export function StudioComposer({
             entry.prompt,
             entry.copies,
             MAX_PROMPT_LENGTH,
-          ).flatMap((copyPrompt, variation) => {
+          ).flatMap((copyPrompt) => {
             const exportHeadline = headlineOptions.length
               ? headlineOptions[copyIndex++ % headlineOptions.length]
               : undefined;
             return configured.map((leg) => ({
               ...leg,
-              prompt: entry.copies === 1 ? entry.prompt : copyPrompt,
+              prompt: copyPrompt,
               photo: entry.photo,
               product: entry.product,
               exportHeadline,
-              varied: entry.copies > 1,
-              variationIndex:
-                entry.copies > 1
-                  ? variation
-                  : (studioAdVariationIndex(entry.prompt) ??
-                    (copyPrompt !== entry.prompt &&
-                    !entry.product &&
-                    !creativeDirection &&
-                    !references.length &&
-                    !parentAssetId
-                      ? 0
-                      : undefined)),
+              varied: copyPrompt !== entry.prompt,
             }));
           }),
         );
@@ -467,9 +456,6 @@ export function StudioComposer({
   }, [
     batchProducts,
     batchPrompts,
-    creativeDirection,
-    parentAssetId,
-    references.length,
     copies,
     directedBrief,
     hasProductBatch,
@@ -534,7 +520,7 @@ export function StudioComposer({
           STUDIO_CREATIVE_DIRECTIONS.find(({ guidance }) =>
             leg.prompt.includes(`\n\nCreative direction: ${guidance}`),
           )?.id,
-        variationIndex: leg.variationIndex,
+        variationIndex: studioAdVariationIndex(leg.prompt),
         modelId: leg.model.id,
         modelLabel: leg.model.label,
         settings: leg.settings,

@@ -1,5 +1,5 @@
 import type { CmoOverview } from "@sokosumi/core-client";
-import { channelLabel, connectedNetworks } from "./calendar";
+import { channelLabel, connectedNetworks, isSocialProvider } from "./calendar";
 
 type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
 
@@ -108,8 +108,11 @@ export function dismissedChannelSet(
   overview: CmoOverview,
 ): ReadonlySet<string> {
   const strategy = overview.approvedStrategy ?? overview.strategy;
+  // Older writes could store a non-social channel, which Cuso makes anyway.
   return new Set(
-    (strategy?.dismissedChannels ?? []).map((channel) => channel.toLowerCase()),
+    (strategy?.dismissedChannels ?? [])
+      .map((channel) => channel.toLowerCase())
+      .filter(isSocialProvider),
   );
 }
 

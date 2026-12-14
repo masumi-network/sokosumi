@@ -7,7 +7,7 @@ import type { EnvVariables } from "@/lib/hono";
 
 const mocks = vi.hoisted(() => ({
   openAssetStream: vi.fn(),
-  findAsset: vi.fn(),
+  findProject: vi.fn(),
   downloadLogo: vi.fn(),
   eventCreate: vi.fn(),
 }));
@@ -17,7 +17,7 @@ vi.mock("@/services/image-studio-assets.service", () => ({
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    projectImageAsset: { findUnique: mocks.findAsset },
+    project: { findUnique: mocks.findProject },
     adEvent: { create: mocks.eventCreate },
   },
 }));
@@ -76,10 +76,7 @@ describe("Studio branded asset content", () => {
       mediaType: "IMAGE",
       size: ad.length,
     });
-    mocks.findAsset.mockResolvedValueOnce({
-      project: { logo },
-      job: { settings: { headlineBand: "bottom" } },
-    });
+    mocks.findProject.mockResolvedValueOnce({ logo });
     mocks.downloadLogo.mockResolvedValueOnce({
       bytes: new Uint8Array(artwork).buffer,
     });
@@ -109,15 +106,7 @@ describe("Studio branded asset content", () => {
         meta: undefined,
       },
     });
-    const rendered = sharp(await response.arrayBuffer());
-    const corner = await rendered
-      .clone()
-      .extract({ left: 145, top: 8, width: 1, height: 1 })
-      .removeAlpha()
-      .raw()
-      .toBuffer();
-    expect([...corner]).toEqual([170, 51, 17]);
-    expect(await rendered.metadata()).toMatchObject({
+    expect(await sharp(await response.arrayBuffer()).metadata()).toMatchObject({
       format: "png",
       width: 160,
       height: 120,
@@ -127,7 +116,7 @@ describe("Studio branded asset content", () => {
   it("does not read the project logo when the source image is inaccessible", async () => {
     mocks.openAssetStream.mockRejectedValueOnce(new HTTPException(404));
     expect((await app().request(`${path}?logo=top-left`)).status).toBe(404);
-    expect(mocks.findAsset).not.toHaveBeenCalled();
+    expect(mocks.findProject).not.toHaveBeenCalled();
     expect(mocks.downloadLogo).not.toHaveBeenCalled();
     expect(mocks.eventCreate).not.toHaveBeenCalled();
   });
@@ -148,7 +137,7 @@ describe("Studio branded asset content", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("content-disposition")).toContain("-4x5.png");
-    expect(mocks.findAsset).not.toHaveBeenCalled();
+    expect(mocks.findProject).not.toHaveBeenCalled();
     expect(mocks.eventCreate).not.toHaveBeenCalled();
     await expect(
       sharp(await response.arrayBuffer()).metadata(),
