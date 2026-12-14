@@ -46,10 +46,11 @@ function key(path: string) {
 async function folders(ownerId = userId): Promise<string[]> {
   const rows = await prisma.driveFolder.findMany({
     where: { ownerId },
-    orderBy: { path: "asc" },
     select: { path: true },
   });
-  return rows.map((row) => row.path);
+  // Sorted here: the database's collation decides `orderBy`, and it differs
+  // between servers.
+  return rows.map((row) => row.path).sort();
 }
 
 async function seed(paths: string[], ownerId = userId) {
