@@ -487,6 +487,7 @@ export {
   CMO_ARCHETYPE_STRATEGY_SKILL,
   CMO_V21_STRATEGY_SKILL,
   cmoReadsIndustry,
+  renderCmoStrategySkill,
 } from "./versions/cmo-v21-skills.js";
 export {
   CMO_STRATEGY_EXAMPLES,

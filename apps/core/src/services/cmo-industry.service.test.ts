@@ -56,6 +56,7 @@ import {
   cmoIndustryPillarProblems,
   cmoMergeResults,
   cmoReadsIndustry,
+  compactBrandEvidenceForPillars,
   deduplicateIndustryItems,
   isStaleIndustryItem,
   researchCmoIndustry,
@@ -72,6 +73,39 @@ const result = (id: string, url: string, publishedDate?: string) => ({
   url,
   passages: [],
   ...(publishedDate ? { publishedDate } : {}),
+});
+
+it("makes room for verified team, buyer and site evidence alongside product lists", () => {
+  const many = Array.from({ length: 12 }, (_, i) => String(i));
+  const evidence = compactBrandEvidenceForPillars(
+    {
+      products: many.map((i) => "Product " + i),
+      offers: many.map((name) => ({ name })),
+      voiceOfCustomer: many.map((quote) => ({ quote })),
+      profile: {
+        team: {
+          findings: [
+            { point: "Possible hire", evidence: "inference" },
+            {
+              point: "Founder hosts a weekly open workshop",
+              evidence: "fact",
+              confidence: "high",
+            },
+          ],
+        },
+        buyers: { answer: "Studios ask about waste" },
+        useCases: { answer: "Old claim", fix: { fixed: false } },
+      },
+    } as never,
+    many.map((i) => "Site note " + i),
+  );
+  expect(evidence).toHaveLength(24);
+  const points = evidence.map((item) => item.point);
+  expect(points).toContain("Founder hosts a weekly open workshop");
+  expect(points).toContain("Studios ask about waste");
+  expect(points).toContain("Site note 0");
+  expect(points).not.toContain("Old claim");
+  expect(points).not.toContain("Possible hire");
 });
 
 describe("cmoIndustryDue", () => {
