@@ -1306,7 +1306,12 @@ describe.skipIf(!enabled)("bounded recovery sweeps make progress", () => {
     fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
 
     expect(
-      await reconcileStaleJobs({ scope, olderThanMs: 60_000, limit: 3 }),
+      await reconcileStaleJobs({
+        scope,
+        olderThanMs: 60_000,
+        limit: 3,
+        shouldContinue: () => true,
+      }),
     ).toMatchObject({ reconciled: 1, recovered: 0 });
 
     const row = await prisma.projectImageJob.findUniqueOrThrow({
@@ -1398,6 +1403,7 @@ describe.skipIf(!enabled)(
           scope,
           olderThanMs: 60 * 60 * 1000,
           limit: 10,
+          shouldContinue: () => true,
         });
         expect(await statusOf(other.id)).toBe("SUBMISSION_UNCERTAIN");
       } finally {

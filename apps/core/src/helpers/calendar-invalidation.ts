@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/node";
+import { sharedFunction } from "@sokosumi/database/sql-tables";
 
 import prisma from "@/lib/db/prisma";
 import { calendarInvalidationOutboxService } from "@/services/calendar-invalidation-outbox.service";
@@ -22,6 +23,22 @@ export async function deliverCalendarInvalidationsNow(
       },
     });
   }
+}
+
+/**
+ * Tells every open Calendar of the workspace that its meetings changed, so it
+ * reads them again. Meetings are not stored, so no row change triggers this;
+ * it goes through the same outbox as one.
+ */
+export async function announceMeetingsChanged(
+  workspaceId: string,
+): Promise<void> {
+  await prisma.$executeRaw`
+    SELECT ${sharedFunction("enqueue_calendar_invalidation")}(
+      ${workspaceId}::uuid, NULL, NULL, ${JSON.stringify({ kind: "meetings_changed" })}::jsonb
+    )
+  `;
+  await deliverCalendarInvalidationsNow(workspaceId);
 }
 
 /** Resolve an organization workspace after membership removal, then drain its committed revocation. */

@@ -2697,6 +2697,7 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
       scope,
       olderThanMs: 60_000,
       limit: 10,
+      shouldContinue: () => true,
     });
 
     expect(summary.reconciled).toBe(1);
@@ -2723,6 +2724,117 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
     await vi.waitFor(() =>
       expect(startCmoProductionMock).toHaveBeenCalledWith("project-1"),
     );
+  });
+  it("stops reconciling stale jobs once the sync deadline has passed", async () => {
+    // recoverUnclaimedReservations -> [], finaliseCancellations -> [],
+    // refused -> [], stale -> three jobs
+    jobFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: "job-a" },
+        { id: "job-b" },
+        { id: "job-c" },
+      ]);
+    // Reconciling finds nothing to do, so each job costs one row read.
+    jobFindUniqueMock.mockResolvedValue(null);
+    // Time for one job, then the deadline passes (SOKOSUMI-CORE-5Z).
+    let checks = 0;
+    const summary = await reconcileStaleJobs({
+      scope,
+      olderThanMs: 60_000,
+      limit: 10,
+      shouldContinue: () => checks++ < 1,
+    });
+
+    expect(summary.reconciled).toBe(1);
+    expect(jobFindUniqueMock).toHaveBeenCalledTimes(1);
+  });
+
+  // Three sweeps in a row, five minutes apart, each with time for one job.
+  async function sweepsWithTimeForOneJob(
+    groups: () => void,
+    passes = 3,
+  ): Promise<void> {
+    const start = Date.UTC(2026, 11, 14, 12, 0, 0);
+    for (let pass = 0; pass < passes; pass += 1) {
+      groups();
+      let checks = 0;
+      await reconcileStaleJobs({
+        scope,
+        olderThanMs: 60_000,
+        limit: 2,
+        shouldContinue: () => checks++ < 1,
+        now: new Date(start + pass * 5 * 60 * 1000),
+      });
+    }
+  }
+
+  it("gives every group a turn despite unreachable cancellations and pending recoveries", async () => {
+    fetchQueueStatusMock.mockResolvedValue({ kind: "unreachable" });
+    jobFindUniqueMock.mockResolvedValue(null);
+    jobFindFirstMock.mockResolvedValue({ id: "shape" });
+    await sweepsWithTimeForOneJob(() => {
+      jobFindManyMock
+        .mockResolvedValueOnce([
+          jobRow({ id: "expired", createdAt: new Date(0) }),
+        ])
+        .mockResolvedValueOnce([
+          jobRow({ id: "cancel", falRequestId: "fal-cancel" }),
+        ])
+        .mockResolvedValueOnce([{ id: "refused" }])
+        .mockResolvedValueOnce([{ id: "stale" }]);
+    }, 5);
+
+    expect(fetchQueueStatusMock).toHaveBeenCalledTimes(1);
+    expect(jobUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "expired" }),
+      }),
+    );
+    expect(jobFindUniqueMock).toHaveBeenCalledTimes(3);
+    for (const id of ["refused", "stale", "shape"]) {
+      expect(jobFindUniqueMock).toHaveBeenCalledWith({ where: { id } });
+    }
+  });
+
+  it("reaches the oldest provider job past a delivery that keeps failing", async () => {
+    expectCoreLog("warn", "Could not reconcile a stale image job", 3);
+    jobFindUniqueMock.mockRejectedValue(
+      new Error("persistent settlement dependency failure"),
+    );
+    await sweepsWithTimeForOneJob(() => {
+      // recoveries, cancellations, refused deliveries, stale provider jobs
+      jobFindManyMock
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: "broken-refused-delivery" }])
+        .mockResolvedValueOnce([{ id: "oldest-provider-job" }]);
+    });
+
+    expect(jobFindUniqueMock).toHaveBeenCalledWith({
+      where: { id: "oldest-provider-job" },
+    });
+  });
+
+  it("reaches a video shape past provider jobs still running", async () => {
+    jobFindUniqueMock.mockResolvedValue(
+      jobRow({ status: "RUNNING", falRequestId: "fal-waiting" }),
+    );
+    fetchQueueStatusMock.mockResolvedValue({ kind: "in_progress" });
+    jobFindFirstMock.mockResolvedValue({ id: "waiting-video-shape" });
+    await sweepsWithTimeForOneJob(() => {
+      jobFindManyMock
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: "still-running-provider-job" }]);
+    });
+
+    expect(jobFindUniqueMock).toHaveBeenCalledWith({
+      where: { id: "waiting-video-shape" },
+    });
   });
 });
 
@@ -2805,7 +2917,7 @@ export function _settlementTakesOnlyMainnet(
     svg: "<svg/>",
     aspectRatio: "1:1",
   };
-  const stale = { olderThanMs: 1, limit: 1 };
+  const stale = { olderThanMs: 1, limit: 1, shouldContinue: () => true };
 
   void createDrawnSvgJob({ scope: mainnet, ...draw });
   void settleWithMedia(mainnet, "j", "u");

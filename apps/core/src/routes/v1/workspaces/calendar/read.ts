@@ -402,6 +402,7 @@ export async function readWorkspaceCalendar(
   }
   const total =
     cursor?.total ?? results.reduce((sum, result) => sum + result.total, 0);
+  const { connectedCalendars } = resultsByType.get("meetings") ?? {};
   return {
     items: page,
     pagination: {
@@ -416,6 +417,7 @@ export async function readWorkspaceCalendar(
             positions,
           })
         : null,
+      ...(connectedCalendars && { connectedCalendars }),
     },
   };
 }

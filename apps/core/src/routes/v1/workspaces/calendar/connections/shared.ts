@@ -2,7 +2,10 @@ import { z } from "@hono/zod-openapi";
 import { notFound } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { calendarConnectionSchema } from "@/schemas/workspace-calendar.schema";
-import { CALENDAR_PROVIDERS, isCalendarProvider } from "../read-meetings.js";
+import {
+  CALENDAR_PROVIDERS,
+  isCalendarProvider,
+} from "@/services/connected-calendar-events";
 
 export const connectionParamsSchema = z.object({
   id: z.uuid().openapi({ param: { name: "id", in: "path" } }),

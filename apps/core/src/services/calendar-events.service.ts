@@ -3,7 +3,6 @@ import { badRequest, forbidden, notFound } from "@/helpers/error";
 import { toLocalDateKey } from "@/helpers/task-schedule";
 import { field as pick, text as str } from "@/lib/contacts/capture-provider";
 import prisma from "@/lib/db/prisma";
-import { clearMeetingsCache } from "@/routes/v1/workspaces/calendar/read-meetings";
 import type {
   createCalendarEventRequestSchema,
   updateCalendarEventRequestSchema,
@@ -13,6 +12,7 @@ import {
   executeIntegrationTool,
   SokoBotIntegrationError,
 } from "@/services/composio-integration-tools.service";
+import { connectedCalendarEvents } from "@/services/connected-calendar-events";
 import { resolveProvider } from "@/services/soko-bot-integrations.service";
 
 type CreateInput = z.infer<typeof createCalendarEventRequestSchema>;
@@ -52,7 +52,7 @@ function wallClock(at: Date, timeZone: string): string {
 
 /** Forget what this instance read, and bump the row so every other instance does too. */
 async function forget(row: CalendarConnectionForWrite) {
-  clearMeetingsCache(row.id);
+  connectedCalendarEvents.forget(row.id);
   await prisma.sokoBotIntegration.update({
     where: { id: row.id },
     data: { updatedAt: new Date() },
