@@ -182,6 +182,14 @@ it("surfaces completed, rendering, and failed weekly commercials on Calendar wit
   expect(container.textContent).toContain("Commercial: Launch stories");
   expect(container.textContent).not.toContain("Why we built it");
 
+  // Symmetric cross-filtering: Commercials filter updates pillar counts, and picking a pillar updates Commercials count.
+  const launchPillarFilter = [
+    ...container.querySelectorAll<HTMLButtonElement>(".cal-filter"),
+  ].find((btn) => btn.textContent?.includes("Launch stories"));
+  expect(launchPillarFilter?.textContent).toContain("Launch stories2");
+  await act(async () => launchPillarFilter?.click());
+  expect(commercialsFilter?.textContent).toContain("Commercials2");
+
   // Filter by LinkedIn hides commercials.
   const linkedInFilter = [
     ...container.querySelectorAll<HTMLButtonElement>(".cal-filter"),

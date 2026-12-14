@@ -281,6 +281,34 @@ export function CalendarPage({
     () => overview.commercials ?? [],
     [overview.commercials],
   );
+  const forChannelCounts = useMemo(
+    () =>
+      pillar
+        ? visible.filter((entry) => samePillar(entry.pillar, pillar))
+        : visible,
+    [visible, pillar],
+  );
+  const forPillarCounts = useMemo(
+    () =>
+      channel === COMMERCIAL_FILTER_KEY
+        ? []
+        : channel
+          ? visible.filter((entry) => entry.channel === channel)
+          : visible,
+    [visible, channel],
+  );
+  const commercialsForChannelCount = useMemo(
+    () =>
+      pillar
+        ? commercials.filter((item) => commercialMatchesPillar(item, pillar))
+        : commercials,
+    [commercials, pillar],
+  );
+  const commercialsForPillarCounts = useMemo(
+    () =>
+      channel === null || channel === COMMERCIAL_FILTER_KEY ? commercials : [],
+    [commercials, channel],
+  );
   const shown =
     channel === COMMERCIAL_FILTER_KEY
       ? []
@@ -291,7 +319,7 @@ export function CalendarPage({
         );
   const shownCommercials =
     channel === null || channel === COMMERCIAL_FILTER_KEY
-      ? commercials.filter((item) => commercialMatchesPillar(item, pillar))
+      ? commercialsForChannelCount
       : [];
   const pillars = strategy?.pillars ?? [];
   const weeks = useMemo(
@@ -519,7 +547,10 @@ export function CalendarPage({
               <ChannelIcon channel={key} size={13} />
               {channelLabel(key)}
               <span className="num">
-                {visible.filter((entry) => entry.channel === key).length}
+                {
+                  forChannelCounts.filter((entry) => entry.channel === key)
+                    .length
+                }
               </span>
             </button>
           ))}
@@ -532,7 +563,7 @@ export function CalendarPage({
             >
               <Film size={13} aria-hidden="true" />
               Commercials
-              <span className="num">{commercials.length}</span>
+              <span className="num">{commercialsForChannelCount.length}</span>
             </button>
           ) : null}
         </div>
@@ -556,10 +587,12 @@ export function CalendarPage({
               >
                 {name}
                 <span className="num">
-                  {
-                    visible.filter((entry) => samePillar(entry.pillar, name))
-                      .length
-                  }
+                  {forPillarCounts.filter((entry) =>
+                    samePillar(entry.pillar, name),
+                  ).length +
+                    commercialsForPillarCounts.filter((item) =>
+                      commercialMatchesPillar(item, name),
+                    ).length}
                 </span>
               </button>
             ))}
