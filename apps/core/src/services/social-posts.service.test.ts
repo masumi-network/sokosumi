@@ -1826,6 +1826,63 @@ describe("social posts service", () => {
     expect(sharedCache.get(SOCIAL_CONNECTION_ID)).toBe("Premium");
   });
 
+  it("does not prefetch X subscriptions across workspaces when the project is missing or outside workspaceId", async () => {
+    projectFindFirstMock.mockResolvedValue(null);
+    socialConnectionFindFirstMock.mockResolvedValue({
+      ...activeConnection,
+      subscriptionType: "None",
+    });
+    const service = await loadService();
+
+    await expect(
+      service.createSocialPost({
+        projectId: PROJECT_ID,
+        workspaceId: "other-workspace",
+        userId: USER_ID,
+        organizationId: null,
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+        text: "Hello world",
+      }),
+    ).rejects.toThrow();
+
+    expect(resolveXSubscriptionTypeMock).not.toHaveBeenCalled();
+    expect(socialConnectionFindFirstMock).not.toHaveBeenCalled();
+  });
+
+  it("scopes X subscription prefetch connection lookup by project workspaceId", async () => {
+    const connection = { ...activeConnection, subscriptionType: "None" };
+    const postWithConnection = {
+      ...draftPost,
+      socialConnectionId: SOCIAL_CONNECTION_ID,
+      socialConnection: connection,
+    };
+    socialConnectionFindFirstMock.mockResolvedValue(connection);
+    socialPostFindFirstMock.mockResolvedValue(postWithConnection);
+    socialPostFindUniqueMock.mockResolvedValue(postWithConnection);
+    resolveXSubscriptionTypeMock.mockResolvedValue("Premium");
+    const service = await loadService();
+
+    await service.scheduleSocialPost({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      postId: POST_ID,
+      socialConnectionId: SOCIAL_CONNECTION_ID,
+      scheduledAt: FUTURE,
+      revision: 0,
+    });
+
+    expect(socialConnectionFindFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: SOCIAL_CONNECTION_ID,
+          projectId: PROJECT_ID,
+          project: { workspaceId: WORKSPACE_ID },
+        }),
+      }),
+    );
+  });
+
   it.each([null, "None"])(
     "revalidates text when switching from Premium to tier %s",
     async (subscriptionType) => {

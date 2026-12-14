@@ -5910,6 +5910,7 @@ describe("a cmo-v11 picture", () => {
         ...envMod.getEnv(),
         CMO_CREATIVE_HARNESS_ENABLED: true,
         CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 12,
+        CMO_CREATIVE_RENDER_SNAPSHOT_ID: "snap_creative_v1",
       });
       try {
         const harness1: CmoMediaPiece = {
@@ -5980,6 +5981,101 @@ describe("a cmo-v11 picture", () => {
         // non-harness meme piece STILL started with remaining general capacity!
         expect(createCreativeHarnessJob).toHaveBeenCalledTimes(2);
         expect(createImageJob).toHaveBeenCalledTimes(1);
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
+
+    it("serializes local-Chromium harness starts to 1 per pass and chains up to 2 per invocation without starving non-harness pieces", async () => {
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+        CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 12,
+        CMO_CREATIVE_RENDER_SNAPSHOT_ID: undefined,
+      });
+      try {
+        const harness1: CmoMediaPiece = {
+          id: "h-local-1",
+          channel: "x",
+          format: "image",
+          status: "draft",
+          title: "Local flagship 1",
+          visual: "Diagram 1",
+          socialPostId: "post-hl1",
+          date: "2026-12-14",
+          media: [],
+        };
+        const harness2: CmoMediaPiece = {
+          id: "h-local-2",
+          channel: "linkedin",
+          format: "image",
+          status: "draft",
+          title: "Local flagship 2",
+          visual: "Diagram 2",
+          socialPostId: "post-hl2",
+          date: "2026-12-15",
+          media: [],
+        };
+        const nonHarness: CmoMediaPiece = {
+          id: "meme-local-1",
+          channel: "x",
+          format: "image",
+          angle: "industry_humor",
+          status: "draft",
+          title: "Ops humor",
+          visual: "Busy ops desk",
+          headline: "Friday deploy",
+          socialPostId: "post-ml1",
+          date: "2026-12-16",
+          media: [],
+        };
+        const baseCtx = {
+          cuso: {
+            sokoBotId: "bot-1",
+            projectId: "project-1",
+            workspaceId: "ws-1",
+            businessName: "Acme",
+          },
+          versionId: "v-local-cap",
+          connected: new Set(["x", "linkedin"]),
+          picksPictures: true,
+        };
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([]);
+        createCreativeHarnessJob.mockResolvedValue({ id: "job-hl" });
+        createImageJob.mockResolvedValue({ id: "job-ml" });
+
+        // Pass 1 (fresh invocation): starts only 1 local-Chromium harness job + non-harness media.
+        await advanceCmoMedia(baseCtx, [harness1, harness2, nonHarness]);
+
+        expect(createCreativeHarnessJob).toHaveBeenCalledTimes(1);
+        expect(createCreativeHarnessJob).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            harnessChain: expect.objectContaining({ localJobsStarted: 1 }),
+          }),
+        );
+        expect(createImageJob).toHaveBeenCalledTimes(1);
+
+        // Pass 2 (chained from job 1): starts the 2nd local-Chromium harness job and marks cap=2.
+        jobFindMany.mockResolvedValueOnce([]);
+        await advanceCmoMedia(
+          {
+            ...baseCtx,
+            harnessChain: {
+              startedAtMs: Date.now() - 20_000,
+              localJobsStarted: 1,
+            },
+          },
+          [harness2],
+        );
+
+        expect(createCreativeHarnessJob).toHaveBeenCalledTimes(2);
+        expect(createCreativeHarnessJob).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            harnessChain: expect.objectContaining({ localJobsStarted: 2 }),
+          }),
+        );
       } finally {
         envSpy.mockRestore();
       }

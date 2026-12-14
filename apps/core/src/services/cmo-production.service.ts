@@ -2369,8 +2369,22 @@ export async function kickCmoProduction(
   const equal = waitingKicks.get(key);
   if (equal) {
     equal.entries.push(...entries);
-    // A fresh request/webhook brings a fresh invocation budget; clear any aging harness chain.
-    if (!options?.harnessChain) equal.harnessChain = undefined;
+    if (!options?.harnessChain) {
+      // A fresh request/webhook brings a fresh invocation budget; clear any aging harness chain.
+      equal.harnessChain = undefined;
+    } else if (equal.harnessChain) {
+      // Merge conservatively so concurrent completions never under-count invocation age or local starts.
+      equal.harnessChain = {
+        startedAtMs: Math.min(
+          equal.harnessChain.startedAtMs,
+          options.harnessChain.startedAtMs,
+        ),
+        localJobsStarted: Math.max(
+          equal.harnessChain.localJobsStarted,
+          options.harnessChain.localJobsStarted,
+        ),
+      };
+    }
     waitUntil(equal.done);
     return;
   }

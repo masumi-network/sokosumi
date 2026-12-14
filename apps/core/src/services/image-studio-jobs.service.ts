@@ -4070,7 +4070,14 @@ export async function reconcileJob(
           model: queueModel(job),
           requestId: job.falRequestId,
         });
-        if (await deliverUncaptionedTalkingVideo(scope, job)) return;
+        if (
+          await deliverUncaptionedTalkingVideo(
+            scope,
+            job,
+            "The talking video's second step stayed queued past 15 minutes",
+          )
+        )
+          return;
       }
       // The provider still has it. If we had given up on it, take that back.
       await prisma.projectImageJob.updateMany({
@@ -4087,7 +4094,14 @@ export async function reconcileJob(
           model: queueModel(job),
           requestId: job.falRequestId,
         });
-        if (await deliverUncaptionedTalkingVideo(scope, job)) return;
+        if (
+          await deliverUncaptionedTalkingVideo(
+            scope,
+            job,
+            "The talking video's second step stayed running past 15 minutes",
+          )
+        )
+          return;
       }
       await prisma.projectImageJob.updateMany({
         where: {
@@ -4693,6 +4707,7 @@ async function deliverUncaptionedTalkingVideo(
     kind: ProjectImageJobKind;
     pendingMediaUrl: string | null;
   } | null,
+  why = "fal reported the caption step as failed",
 ): Promise<boolean> {
   // A shape other than vertical is still edited from the clip, without the
   // step that failed; a failure of that edit fails the job for good
@@ -4703,7 +4718,7 @@ async function deliverUncaptionedTalkingVideo(
     { operation: "image_job_settle", imageJobs: [{ id: job.id }] },
     {
       message: "Delivered a talking video without captions",
-      why: "fal reported the caption step as failed",
+      why,
       fix: "The video was kept as its presenter model made it. If this repeats, check the caption endpoint and its input.",
     },
   );

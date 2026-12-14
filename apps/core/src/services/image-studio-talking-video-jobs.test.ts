@@ -1817,6 +1817,9 @@ describe("a talking video second step that stalls in_progress", () => {
       "video/mp4",
     );
     expect(logged).toHaveLength(1);
+    expect(logged[0]?.why).toBe(
+      "The talking video's second step stayed running past 15 minutes",
+    );
   });
 
   it("keeps waiting when the second step has been running less than 15 minutes", async () => {
@@ -1911,14 +1914,14 @@ describe("a talking video second step that stalls in_progress", () => {
       256 * 1024 * 1024,
       "video/mp4",
     );
-    expect(putMock).toHaveBeenCalledWith(
-      expect.stringContaining("projects/project-1/image-studio/job-large-"),
-      largeVideo,
-      expect.objectContaining({
-        contentType: "video/mp4",
-        multipart: true,
-      }),
-    );
+    expect(putMock).toHaveBeenCalledTimes(1);
+    const [pathname, body, options] = putMock.mock.calls[0] ?? [];
+    expect(pathname).toContain("projects/project-1/image-studio/job-large-");
+    expect(body).toBe(largeVideo);
+    expect(options).toMatchObject({
+      contentType: "video/mp4",
+      multipart: true,
+    });
   });
 });
 

@@ -2637,12 +2637,12 @@ export async function advanceCmoMedia(
       (isLocalHarness &&
         context.harnessChain.localJobsStarted >=
           LIMITS.CMO_LOCAL_CREATIVE_HARNESS_MAX_PER_INVOCATION));
+  const maxConcurrentHarness = isLocalHarness
+    ? 1
+    : LIMITS.CMO_CREATIVE_HARNESS_CONCURRENT_JOBS;
   let harnessCapacity = chainExhausted
     ? 0
-    : Math.max(
-        0,
-        LIMITS.CMO_CREATIVE_HARNESS_CONCURRENT_JOBS - inFlightHarness,
-      );
+    : Math.max(0, maxConcurrentHarness - inFlightHarness);
   if (isLocalHarness) {
     harnessCapacity = Math.min(
       harnessCapacity,

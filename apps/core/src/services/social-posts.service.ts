@@ -1474,7 +1474,7 @@ export async function prefetchSocialPostXSubscriptions(input: {
       where: { id: input.projectId, workspaceId: input.workspaceId },
       select: { closingAt: true, closedAt: true },
     });
-    if (project && (project.closingAt != null || project.closedAt != null)) {
+    if (!project || project.closingAt != null || project.closedAt != null) {
       return input.prefetched ?? new Map();
     }
   }
@@ -1483,7 +1483,11 @@ export async function prefetchSocialPostXSubscriptions(input: {
       return input.prefetched;
     }
     const connection = await prisma.projectSocialConnection.findFirst({
-      where: { id: input.socialConnectionId, projectId: input.projectId },
+      where: {
+        id: input.socialConnectionId,
+        projectId: input.projectId,
+        project: { workspaceId: input.workspaceId },
+      },
       select: X_SUBSCRIPTION_CONNECTION_SELECT,
     });
     if (
@@ -3665,6 +3669,7 @@ export async function recycleSocialAccountPost(
         projectId: input.projectId,
         workspaceId: input.workspaceId,
         accountPostId: input.accountPostId,
+        requireOpenProject: Boolean(input.delayDays),
         prefetched: input.prefetchedXSubscriptions,
       }),
     };

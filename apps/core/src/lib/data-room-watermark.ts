@@ -65,9 +65,7 @@ export async function watermarkImage(
   bytes: Uint8Array,
   text: string,
 ): Promise<{ bytes: Uint8Array; contentType: string }> {
-  const { ensureBundledFontconfig } = await import(
-    "@/services/cmo-feed-canvas"
-  );
+  const { ensureBundledFontconfig } = await import("@/lib/fontconfig");
   ensureBundledFontconfig();
   const { default: sharp } = await import("sharp");
   const image = sharp(bytes, { failOn: "none" }).rotate();
