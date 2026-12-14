@@ -45,6 +45,16 @@ vi.mock("next-intl", () => ({
     ),
 }));
 
+// A few zones, not all ~400: rendering each as a Radix item in every test
+// timed this file out on a loaded CI runner.
+vi.mock("@/lib/schedules/timezones", async (load) => ({
+  ...(await load<object>()),
+  getTimezoneOptions: (preferred?: string | null) =>
+    [
+      ...new Set(["UTC", "Europe/Berlin", "Europe/Prague", preferred ?? "UTC"]),
+    ].sort(),
+}));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: refreshMock }),
 }));
