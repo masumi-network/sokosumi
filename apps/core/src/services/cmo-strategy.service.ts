@@ -3299,6 +3299,9 @@ export async function setCmoChannelProductionMode(
     input.mode === "review-week"
   )
     return setChannelReview(input, input.channel, input.mode);
+  // Production parks and dismisses social pieces only: it makes the rest anyway.
+  if (isMarketingFilePiece({ channel: input.channel.trim().toLowerCase() }))
+    throw badRequest("This mode is for social networks only.");
   const cuso = await requireCuso(input);
   await updateChannelMode(cuso.projectId, input.channel, input.mode);
 
