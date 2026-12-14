@@ -9,6 +9,7 @@ import {
 
 import prisma from "@/lib/db/prisma";
 import { driveList, driveOwnerOf } from "@/lib/drive-blob";
+import { recordCoreWarning } from "@/lib/evlog";
 
 /**
  * The folder rows of a Drive store (`DriveFolder`).
@@ -149,15 +150,28 @@ async function restoreFoldersBlobStillShows(input: {
     input.scope === "user"
       ? buildUserDriveFolderPrefix(input.ownerId, input.folderPath)
       : buildOrganizationDriveFolderPrefix(input.ownerId, input.folderPath);
-  let cursor: string | undefined;
-  do {
-    const page = await driveList({ prefix, cursor, limit: 1_000 });
-    await ensureDriveFoldersHolding(
-      input.workspaceId,
-      page.blobs.map((blob) => blob.pathname),
+  // The source is already gone. A retry cannot rebase shares or remove rooms.
+  try {
+    let cursor: string | undefined;
+    do {
+      const page = await driveList({ prefix, cursor, limit: 1_000 });
+      await ensureDriveFoldersHolding(
+        input.workspaceId,
+        page.blobs.map((blob) => blob.pathname),
+      );
+      cursor = page.hasMore ? page.cursor : undefined;
+    } while (cursor);
+  } catch (cause) {
+    recordCoreWarning(
+      { operation: "drive_folder_repair", workspaceId: input.workspaceId },
+      {
+        message: "Could not restore Drive folder rows",
+        why: "Repair failed after the source folder rows were removed.",
+        fix: "Check Blob and database availability and reconcile missing folder rows against Blob.",
+        cause,
+      },
     );
-    cursor = page.hasMore ? page.cursor : undefined;
-  } while (cursor);
+  }
 }
 
 /**
