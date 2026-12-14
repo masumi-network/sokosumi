@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { TaskVisibility } from "@sokosumi/database";
 
 import { requireJobShareCollaboration } from "@/helpers/access-control.job-share.js";
@@ -13,13 +13,7 @@ import {
 } from "@/lib/hono";
 import { putJobShareRequestSchema } from "@/schemas/public-share.schema.js";
 import { jobShareSchema } from "@/schemas/share.schema.js";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "job_123",
-  }),
-});
+import { jobMutationParamsSchema } from "../../params";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -28,7 +22,7 @@ const route = withCoworkerContextHeaderParameters(
     description: "Create or update the public share for a job",
     tags: ["Jobs"],
     request: {
-      params: paramsSchema,
+      params: jobMutationParamsSchema,
       body: {
         content: {
           "application/json": {

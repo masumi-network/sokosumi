@@ -22,13 +22,7 @@ import {
   hydrateResources,
   loadLiveResources,
 } from "@/services/file-search.service";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({ param: { name: "id", in: "path" } }),
-});
+import { driveIdParamsSchema } from "../../../params";
 
 const querySchema = z.object({
   scope: driveFileScopeSchema,
@@ -52,7 +46,7 @@ const route = withCoworkerContextHeaderParameters(
     ].join("\n"),
     tags: ["Drive"],
     request: {
-      params: paramsSchema,
+      params: driveIdParamsSchema,
       query: querySchema,
       body: {
         required: true,

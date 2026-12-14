@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { resolveOrganizationBillingPlan } from "@sokosumi/database/helpers";
 import { getEnterpriseContractBillingSummary } from "@/helpers/enterprise-contract-summary.js";
 import { notFound } from "@/helpers/error";
@@ -10,14 +10,7 @@ import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { enterpriseContractBillingSummarySchema } from "@/schemas/enterprise-contract-summary.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-});
+import { organizationParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "get",
@@ -27,7 +20,7 @@ const route = createRoute({
     "Get the enterprise contract billing summary for an organization the caller is a member of. Returns 404 when the organization is not on an active enterprise contract.",
   tags: ["Organizations"],
   request: {
-    params,
+    params: organizationParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(

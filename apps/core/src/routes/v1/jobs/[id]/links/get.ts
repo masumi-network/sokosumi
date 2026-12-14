@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { requireJobReadForRouteVars } from "@/helpers/access-control";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -9,13 +9,7 @@ import {
 } from "@/lib/hono";
 import { linksSchema } from "@/schemas/link.schema";
 import { flattenLinkJobId, linkWithJobIdInclude } from "@/types/link";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "cmi4gmksz000104l8wps8p7fp",
-  }),
-});
+import { jobParamsSchema } from "../../params";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -24,7 +18,7 @@ const route = withCoworkerContextHeaderParameters(
     description: "Get links associated with a job",
     tags: ["Jobs"],
     request: {
-      params,
+      params: jobParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(linksSchema, "Retrieve links by job ID", {

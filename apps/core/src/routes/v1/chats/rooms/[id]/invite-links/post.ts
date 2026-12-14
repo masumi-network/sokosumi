@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 
 import { LIMITS } from "@/config/constants";
@@ -19,16 +19,7 @@ import {
 } from "@/schemas/chat-room-guest-invite-link.schema";
 
 import { requireRoomMemberCanInviteGuests } from "../../helpers";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomParamsSchema } from "../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -38,7 +29,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Create a shareable, email-agnostic guest invite link for an external channel. Caller must be a host-org room member (`access=member`). Anyone signed in who is not a host-org member may claim the link as `access=guest`.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
       body: {
         content: {
           "application/json": {

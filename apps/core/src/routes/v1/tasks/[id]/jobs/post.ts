@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { requireTaskCollaboration } from "@/helpers/access-control";
 import { forbidden } from "@/helpers/error";
 import { createAgentJobForUser } from "@/helpers/job";
@@ -9,13 +9,7 @@ import { isCoworkerAuthContext, isSokoBotAuthContext } from "@/middleware/auth";
 import { jobSummarySchema } from "@/schemas/job.schema";
 import { createTaskJobRequestSchema } from "@/schemas/task.schema";
 import { flattenJob } from "@/types/job";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "post",
@@ -23,7 +17,7 @@ const route = createRoute({
   description: "Add a job to a task",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
     body: {
       content: {
         "application/json": {

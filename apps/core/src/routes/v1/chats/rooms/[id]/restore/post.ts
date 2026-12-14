@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { afterResponse } from "@/helpers/after-response";
 
@@ -25,16 +25,7 @@ import {
   requireArchivedChatRoomUserAccess,
   requireChatRoomUserAccess,
 } from "../../helpers";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomParamsSchema } from "../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -44,7 +35,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Restore a soft-archived organization chat room. Clears archivedAt so the room reappears for remaining members while keeping its existing slug. Only an organization owner/admin may restore. Direct rooms cannot be restored because they cannot be archived.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(restoredChatRoomSchema, "Room restored"),

@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
 import { notFound } from "@/helpers/error";
@@ -9,13 +9,7 @@ import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { taskLinksSchema } from "@/schemas/task-link.schema";
 import { buildVisibleTaskLinksInclude } from "@/types/task-link";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "get",
@@ -23,7 +17,7 @@ const route = createRoute({
   description: "List links between this task and other tasks",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(taskLinksSchema, "Task links"),

@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { MemberRole } from "@sokosumi/database";
 import { afterResponse } from "@/helpers/after-response";
 
@@ -15,20 +15,7 @@ import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { coworkerWorkspaceAccessSchema } from "@/schemas/coworker-workspace-access.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-  }),
-  accessId: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "accessId", in: "path" },
-      description: "Coworker workspace access ID",
-    }),
-});
+import { organizationCoworkerAccessParamsSchema } from "../../../../params";
 
 const route = createRoute({
   method: "post",
@@ -36,7 +23,7 @@ const route = createRoute({
   description:
     "Revoke a GRANTED coworker workspace access for an organization workspace. Owner/admin only.",
   tags: ["Organizations"],
-  request: { params },
+  request: { params: organizationCoworkerAccessParamsSchema },
   responses: {
     200: jsonSuccessResponse(
       coworkerWorkspaceAccessSchema,

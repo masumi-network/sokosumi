@@ -26,16 +26,7 @@ import {
   requireChatRoomUserMembership,
   withChatRoomReplyCounts,
 } from "../../helpers";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomParamsSchema } from "../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -45,7 +36,7 @@ const route = withOrganizationSlugHeaderParameter(
       "List Pinned messages for a Channel, newest pin first. Directs are rejected. Prefer Ably realtime updates for new messages; use HTTP for history and bounded fallback recovery.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
       query: cursorPaginationQuerySchema,
     },
     responses: {

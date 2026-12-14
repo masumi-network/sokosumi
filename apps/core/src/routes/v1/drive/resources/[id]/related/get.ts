@@ -10,13 +10,7 @@ import {
 import { driveFileScopeSchema } from "@/schemas/drive-file.schema";
 import { fileRelatedResponseSchema } from "@/schemas/file-resource.schema";
 import { findRelatedFiles } from "@/services/file-related.service";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({ param: { name: "id", in: "path" } }),
-});
+import { driveIdParamsSchema } from "../../../params";
 
 const querySchema = z.object({
   scope: driveFileScopeSchema,
@@ -34,7 +28,7 @@ const route = withCoworkerContextHeaderParameters(
       "can already see.",
     ].join("\n"),
     tags: ["Drive"],
-    request: { params: paramsSchema, query: querySchema },
+    request: { params: driveIdParamsSchema, query: querySchema },
     responses: {
       200: jsonSuccessResponse(fileRelatedResponseSchema, "Related files"),
       401: jsonErrorResponse("Unauthorized"),

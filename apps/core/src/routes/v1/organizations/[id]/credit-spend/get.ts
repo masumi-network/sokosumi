@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { MemberRole } from "@sokosumi/database";
 import { convertCentsToCredits } from "@sokosumi/utils";
 import { loadUserPreviewsByIds } from "@/helpers/history";
@@ -11,14 +11,7 @@ import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { organizationCreditSpendSchema } from "@/schemas/organization-credit-spend.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-});
+import { organizationParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "get",
@@ -26,7 +19,7 @@ const route = createRoute({
   description:
     "Credits the organization spent this UTC month and last, per billed user (owner/admin only). Spend is every negative ledger row before refunds, as in History. Charges billed to no person get their own row.",
   tags: ["Organizations"],
-  request: { params },
+  request: { params: organizationParamsSchema },
   responses: {
     200: jsonSuccessResponse(
       organizationCreditSpendSchema,

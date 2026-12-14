@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import {
   doesUserHaveFinishedJobWithAgent,
@@ -17,13 +17,7 @@ import {
   agentMyReviewSchema,
   agentRatingRequestSchema,
 } from "@/schemas/agent.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "cmaeygqwa000e8i0s9s7wif8i",
-  }),
-});
+import { agentParamsSchema } from "../../params";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -33,7 +27,7 @@ const route = withCoworkerContextHeaderParameters(
       "Create or update the authenticated caller's rating for an agent. Requires the caller to have finished at least one job with the agent. Session user or coworker with authorized context headers.",
     tags: ["Agents"],
     request: {
-      params,
+      params: agentParamsSchema,
       body: {
         content: {
           "application/json": {

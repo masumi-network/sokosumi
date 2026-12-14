@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { afterResponse } from "@/helpers/after-response";
 import { badRequest } from "@/helpers/error";
@@ -34,16 +34,7 @@ import {
   type ChannelMembershipChange,
   recordChannelMembershipStatus,
 } from "../../membership-status";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomParamsSchema } from "../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -53,7 +44,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Add organization members, Coworkers and Soko Bots to a Channel. Any host member (`access=member`) may add; Guests may not. Only its owner may add a personal Soko Bot. Any member may add a shared Soko Bot, as with a Coworker. Members already in the Channel are left as they are. Matched channels are managed by Sokosumi.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
       body: {
         content: {
           "application/json": { schema: addChatRoomMembersRequestSchema },

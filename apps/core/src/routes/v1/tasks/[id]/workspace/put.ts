@@ -32,13 +32,7 @@ import { networksThatAreOn } from "@/lib/network";
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { taskSchema } from "@/schemas/task.schema";
 import { buildTaskIncludeForViewer } from "@/types/task";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../../params";
 
 export const putTaskWorkspaceRequestSchema = z.object({
   organizationId: z.string().min(1).nullable().openapi({ example: "org_123" }),
@@ -51,7 +45,7 @@ const route = createRoute({
     "Change task workspace. Only the task's owner may move it. A task without an owner needs an organization owner or admin and cannot move to a personal workspace.",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
     body: {
       content: {
         "application/json": {

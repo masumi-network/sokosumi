@@ -69,13 +69,6 @@ export const LIMITS = {
   ORGANIZATION_INVITATION_LIMIT: 100,
 
   /**
-   * Maximum Soko Bot avatar images one user may cause to be generated per hour.
-   * Each image is a paid image-model call, so this bounds what one account can spend.
-   * Four full top-up pages, which is well past what picking one avatar needs.
-   */
-  SOKO_BOT_AVATAR_GENERATION_PER_HOUR: 24,
-
-  /**
    * Image-studio generations one project may have in flight at once. Each is a
    * paid fal request, and the preview only shows one image at a time, so a
    * deep queue buys nothing and spends real money.

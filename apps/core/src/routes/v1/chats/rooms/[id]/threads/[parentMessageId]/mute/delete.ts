@@ -8,11 +8,8 @@ import {
 } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { chatRoomThreadSchema } from "@/schemas/chat-room.schema";
-
-import {
-  chatRoomThreadMuteParamsSchema,
-  setThreadMuteAndReadBack,
-} from "./handler";
+import { roomThreadParamsSchema } from "../../../../params";
+import { setThreadMuteAndReadBack } from "./handler";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -22,7 +19,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Unmute one thread for the current user. Later replies page them again by the normal Participant rule. Looks the thread when it was muted, so the silenced stretch stays read rather than arriving all at once. Two cases keep the look instead: a thread that was not muted, and a thread that named the user while it was muted, because that reply was never silenced.",
     tags: ["Chat Rooms"],
     request: {
-      params: chatRoomThreadMuteParamsSchema,
+      params: roomThreadParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(chatRoomThreadSchema, "Thread unmuted"),

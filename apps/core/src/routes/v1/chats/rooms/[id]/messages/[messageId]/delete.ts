@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { Prisma } from "@sokosumi/database";
 import { extractFileLikeLinks, extractHttpLinks } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
@@ -34,23 +34,7 @@ import {
   withChatRoomReplyCount,
 } from "../../../helpers";
 import { assertChatRoomContentMessage } from "../../../membership-status";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-  messageId: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "messageId", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
+import { roomMessageParamsSchema } from "../../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -60,7 +44,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Soft-delete a room message the current user authored. Idempotent for already-deleted messages.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomMessageParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(
