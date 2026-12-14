@@ -6669,6 +6669,7 @@ export async function reconcileStaleJobs(options: {
   olderThanMs: number;
   limit: number;
   shouldContinue: () => boolean;
+  now?: Date;
 }): Promise<{
   swept: number;
   reconciled: number;
@@ -6677,6 +6678,7 @@ export async function reconcileStaleJobs(options: {
   cancelled: number;
 }> {
   const { shouldContinue } = options;
+  const now = options.now ?? new Date();
   const swept = await sweepStalledSubmissions();
   // Reservations whose process died before it reached fal. Provably unsent,
   // so finishing them costs nothing that was not already intended.
@@ -6709,7 +6711,7 @@ export async function reconcileStaleJobs(options: {
       id: { notIn: refused.map((job) => job.id) },
       OR: [
         delivered,
-        { updatedAt: { lt: new Date(Date.now() - options.olderThanMs) } },
+        { updatedAt: { lt: new Date(now.getTime() - options.olderThanMs) } },
       ],
     },
     orderBy,
@@ -6719,7 +6721,7 @@ export async function reconcileStaleJobs(options: {
   // A shape is cut on the next sweep, stale or not: no provider will call back.
   const shape = await nextVideoShape({}, { createdAt: "asc" });
   let reconciled = 0;
-  for (const job of [...refused, ...stale, ...shape]) {
+  for (const job of sweepOrder([refused, stale, shape], now)) {
     if (!shouldContinue()) break;
     try {
       await reconcileJob(options.scope, job.id);
@@ -6745,6 +6747,33 @@ export async function reconcileStaleJobs(options: {
     abandoned: recovery.abandoned,
     cancelled,
   };
+}
+
+/** The cadence of `/sync/image-jobs`: one sweep per slot. */
+const SWEEP_CADENCE_MS = 5 * 60 * 1000;
+
+/**
+ * The sweep's jobs, one from each group in turn, led by a different group
+ * each sweep.
+ *
+ * A sweep stops at its deadline, so the first jobs in the order are the ones
+ * that run. A fixed order let a slow group (a delivery that keeps failing,
+ * a backlog of provider polls) spend every sweep's time, and the oldest
+ * provider jobs and the video shapes behind it never ran. The lead group
+ * follows the clock, so it rotates without any stored position.
+ */
+function sweepOrder<T>(groups: T[][], now: Date): T[] {
+  const lead = Math.floor(now.getTime() / SWEEP_CADENCE_MS) % groups.length;
+  const rotated = [...groups.slice(lead), ...groups.slice(0, lead)];
+  const longest = Math.max(0, ...rotated.map((group) => group.length));
+  const order: T[] = [];
+  for (let index = 0; index < longest; index += 1) {
+    for (const group of rotated) {
+      const job = group[index];
+      if (job !== undefined) order.push(job);
+    }
+  }
+  return order;
 }
 
 /**

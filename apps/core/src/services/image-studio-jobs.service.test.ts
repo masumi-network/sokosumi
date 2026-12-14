@@ -2534,6 +2534,60 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
     expect(summary.reconciled).toBe(1);
     expect(jobFindUniqueMock).toHaveBeenCalledTimes(1);
   });
+
+  // Three sweeps in a row, five minutes apart, each with time for one job.
+  async function sweepsWithTimeForOneJob(groups: () => void): Promise<void> {
+    const start = Date.UTC(2026, 11, 14, 12, 0, 0);
+    for (let pass = 0; pass < 3; pass += 1) {
+      groups();
+      let checks = 0;
+      await reconcileStaleJobs({
+        scope,
+        olderThanMs: 60_000,
+        limit: 2,
+        shouldContinue: () => checks++ < 1,
+        now: new Date(start + pass * 5 * 60 * 1000),
+      });
+    }
+  }
+
+  it("reaches the oldest provider job past a delivery that keeps failing", async () => {
+    expectCoreLog("warn", "Could not reconcile a stale image job", 3);
+    jobFindUniqueMock.mockRejectedValue(
+      new Error("persistent settlement dependency failure"),
+    );
+    await sweepsWithTimeForOneJob(() => {
+      // recoveries, cancellations, refused deliveries, stale provider jobs
+      jobFindManyMock
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: "broken-refused-delivery" }])
+        .mockResolvedValueOnce([{ id: "oldest-provider-job" }]);
+    });
+
+    expect(jobFindUniqueMock).toHaveBeenCalledWith({
+      where: { id: "oldest-provider-job" },
+    });
+  });
+
+  it("reaches a video shape past provider jobs still running", async () => {
+    jobFindUniqueMock.mockResolvedValue(
+      jobRow({ status: "RUNNING", falRequestId: "fal-waiting" }),
+    );
+    fetchQueueStatusMock.mockResolvedValue({ kind: "in_progress" });
+    jobFindFirstMock.mockResolvedValue({ id: "waiting-video-shape" });
+    await sweepsWithTimeForOneJob(() => {
+      jobFindManyMock
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: "still-running-provider-job" }]);
+    });
+
+    expect(jobFindUniqueMock).toHaveBeenCalledWith({
+      where: { id: "waiting-video-shape" },
+    });
+  });
 });
 
 describe("readProviderSize", () => {
