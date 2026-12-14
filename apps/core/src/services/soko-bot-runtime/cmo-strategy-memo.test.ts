@@ -460,6 +460,25 @@ describe("cmoStrategyStepPrompt with memo and owner directives", () => {
     expect(prompt).toContain("Cuso launches itself in public.");
   });
 
+  it("keeps separate jobs and limits secondary features from memo through compilation", () => {
+    for (const system of [
+      CMO_STRATEGIST_SYSTEM,
+      CMO_STRATEGY_CRITIC_SYSTEM,
+      cmoStrategyStepSystem(getSokoBotVersion("cmo-v37")),
+    ]) {
+      expect(system).toContain("3 to 5");
+      expect(system).toContain("different primary job");
+      expect(system).toContain("2-4 word");
+      expect(system).toContain("at most one pillar");
+      expect(system).toContain("sole core product");
+      expect(system).toContain("founder lessons");
+      expect(system).toContain("community discussion");
+      expect(system).not.toContain("3 or 4 topics");
+      expect(system).not.toContain("why names the ids");
+    }
+    expect(CMO_STRATEGY_CRITIC_SYSTEM).toContain("swap their example posts");
+  });
+
   it("instructs Stage 1/2/3 to keep durable editorial pillar altitude and keep research IDs strictly in sourceIds", () => {
     expect(CMO_STRATEGIST_SYSTEM).toContain("support/billing QA checklists");
     expect(CMO_STRATEGY_CRITIC_SYSTEM).toContain("Pillar Altitude Test");

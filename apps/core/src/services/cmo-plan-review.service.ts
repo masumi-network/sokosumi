@@ -1709,7 +1709,7 @@ export function funnelStageProblems(
       !brand.some((word) => goal.toLowerCase().includes(word.toLowerCase()))
     )
       problems.push(
-        `the ${stage.stage} stage's goal "${goal}" does not name ${brand.join(" or ")}; name the business or its product and who it is for.`,
+        `the ${stage.stage} stage's goal "${goal}" does not name ${brand.join(" or ")}. Use one of those exact offer words in the goal and say who it is for.`,
       );
   }
   return stageSpread
@@ -3634,12 +3634,16 @@ export const CMO_PILLAR_MIN_FACTS = 3;
 /** How far a pillar's share may run past its share of the facts. */
 const PILLAR_SHARE_SLACK = 2;
 
+const PILLAR_REVIEW = `Count independent evidence for a series, including documented buyer friction, founder decisions, team practices and work samples. A question, joke or opinion can draw on that material without itself being a fact. Never count invented stories, quotes or results.
+Compare the subjects and the primary jobs in the names and reasons. Set overlapWith to an earlier pillar id only if both clearly do the same job for the reader or both revolve around one secondary feature, integration or ad channel. The sole core product can support several different jobs. A shared audience, example, supporting fact or distribution channel alone is fine. Otherwise return null.`;
+
 const pillarFactsSchema = z.object({
   facts: z.array(z.object({ id: z.string(), fact: z.string() })),
   pillars: z.array(
     z.object({
       id: z.string(),
       factIds: z.array(z.string()),
+      overlapWith: z.string().nullable(),
       reassurance: z.boolean(),
     }),
   ),
@@ -3656,6 +3660,16 @@ export interface CmoPillarFacts {
   productStep?: boolean;
   /** The pillar is a narrow support, billing, fee-math, or QA checklist rather than a durable editorial theme. */
   supportChecklist?: boolean;
+  overlapWith?: string;
+}
+
+function pillarOverlap(
+  pillars: MarketingStrategyPlan["pillars"],
+  index: number,
+  earlierId: string | null | undefined,
+): Pick<CmoPillarFacts, "overlapWith"> {
+  const match = pillars.find((_, i) => i < index && earlierId === `p${i + 1}`);
+  return match ? { overlapWith: match.name } : {};
 }
 
 /**
@@ -3698,6 +3712,13 @@ export function cmoPillarFactProblems(
         Math.ceil((PILLAR_SHARE_SLACK * 100 * pillar.facts.length) / all.size),
   );
   return [
+    ...pillars.flatMap((pillar) =>
+      pillar.overlapWith
+        ? [
+            `the pillar "${pillar.name}" overlaps "${pillar.overlapWith}". Give it a different primary job and subject outside the shared feature or channel. Update its examples too.`,
+          ]
+        : [],
+    ),
     ...stepProblems,
     ...checklistProblems,
     ...trust.map(
@@ -3731,8 +3752,10 @@ export async function cmoPillarFacts(
   const answer = await ask({
     label: "cmo-pillar-facts",
     system: [
+      PILLAR_REVIEW,
+      "Mark reassurance only when the promise of control or safety is the entire subject. A concrete buying trade-off or demonstration can mention approval without being about approval.",
       "You check a marketing plan's content pillars against what the business can actually say.",
-      'First list the distinct facts in the Brand Brain a post could rest on: what the product does, a feature by its name, a price or plan, a number, a customer, a dated event, the founder\'s story, an audience it serves. List each once: one thing said in several places, or in other words, is one fact. A reassurance or trust line ("you approve what goes live", "no credit card needed") counts once at most. At most 40 facts, each at most 15 words.',
+      'First list distinct facts from the Brand Brain and site that could support these pillars, including what buyers face, how the team works, the offer and observed results. List one independently checkable claim per fact. Separate distinct capabilities or terms even when the source mentions them in one sentence. Repeated wording, examples of one capability and components of a single price count once. A reassurance or trust line ("you approve what goes live", "no credit card needed") counts once at most. At most 40 facts, each at most 15 words.',
       'Then for each pillar, by its id (p1, p2, …), give the ids of the facts its posts could rest on: only facts about that pillar\'s own topic, not facts that could be squeezed in. And say whether the pillar is a reassurance: a trust line about safety, control, privacy, approval or risk ("you approve what goes live", "your data stays yours") rather than a job the buyer gets done, an audience or a feature that solves a problem for them.',
     ].join("\n"),
     prompt: [
@@ -3765,6 +3788,7 @@ export async function cmoPillarFacts(
       return {
         name: pillar.name,
         share: pillar.share,
+        ...pillarOverlap(strategy.pillars, index, named?.overlapWith),
         ...(named?.reassurance ? { reassurance: true } : {}),
         facts: [
           ...new Set(
@@ -3782,6 +3806,7 @@ const topicFactsSchema = z.object({
     z.object({
       id: z.string(),
       itemIds: z.array(z.string()),
+      overlapWith: z.string().nullable(),
       productStep: z.boolean(),
       supportChecklist: z.boolean(),
     }),
@@ -3805,8 +3830,9 @@ export async function cmoTopicPillarFacts(
   const answer = await ask({
     label: "cmo-topic-pillar-facts",
     system: [
+      PILLAR_REVIEW,
       "You check a marketing plan's content pillars against research into the buyers' industry and (when provided) Brand Brain and site proof.",
-      "For each pillar, by its id (p1, p2, …), give the ids of the evidence items (industry i1, i2, … and brand b1, b2, … when provided) its posts could rest on: only items genuinely about that pillar's own topic, not items that could be squeezed in. Legitimate product-led, customer-proof, or category-POV pillars may draw evidence from Brand Brain & site proof (b1, b2, …) alongside industry research.",
+      "For each pillar, by its id (p1, p2, …), give the ids of the evidence items (industry i1, i2, … and brand b1, b2, … when provided) its posts could rest on: only items genuinely about that pillar's own topic, not items that could be squeezed in. Any pillar can draw on Brand Brain & site proof (b1, b2, …) alongside industry research.",
       'Say whether the pillar is a product step (`productStep`): a step of using the business\'s own product, one of its features or screens ("Prepare token assets", "Choose a minting setup", "Set up your dashboard"), rather than a durable topic in the buyers\' own world.',
       'Say whether the pillar is a support/billing QA checklist (`supportChecklist`): a hyper-narrow troubleshooting, fee-floor math, account/wallet readiness, or verification checklist ("Mint Confirmation Checks", "Fee Floor Math", "Buyer Wallet Readiness", "Website Sale Tradeoffs", "API Error Codes") that belongs in help docs rather than a durable, buyer-level recurring editorial theme people want to follow over months (real-world use cases, category shifts, launch and growth playbooks, builder and customer proof).',
     ].join("\n"),
@@ -3840,6 +3866,7 @@ export async function cmoTopicPillarFacts(
       return {
         name: pillar.name,
         share: pillar.share,
+        ...pillarOverlap(strategy.pillars, index, named?.overlapWith),
         ...(named?.productStep ? { productStep: true } : {}),
         ...(named?.supportChecklist ? { supportChecklist: true } : {}),
         facts: [

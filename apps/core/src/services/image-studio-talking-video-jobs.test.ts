@@ -164,6 +164,7 @@ vi.mock("@/services/image-studio-assets.service", () => ({
 }));
 
 import type { MainnetScope } from "@/lib/db/network-scope";
+import { MediaRefusedError } from "@/lib/image-studio/fal-client";
 import { TALKING_VIDEO_PRESENTERS } from "@/lib/image-studio/talking-video";
 import {
   reviewPresenterFallback,
@@ -1674,6 +1675,48 @@ describe("the caption step failing", () => {
       }),
     );
     expect(logged).toHaveLength(1);
+  });
+});
+
+describe("a captioned video over the size limit", () => {
+  it("delivers the presenter clip instead of failing the job", async () => {
+    const pendingMediaUrl = "https://v3b.fal.media/files/avatar.mp4";
+    const captioned = "https://v3b.fal.media/files/captioned.mp4";
+    jobFindUniqueMock.mockResolvedValue({
+      id: "job-1",
+      kind: "TALKING_VIDEO",
+      status: "RUNNING",
+      projectId: "project-1",
+      requestedByUserId: "user-1",
+      falRequestId: "fal-2",
+      idempotencyKey: "key-abcdefgh",
+      pendingMediaUrl,
+      settings: {},
+      asset: null,
+    });
+    downloadMediaMock
+      .mockRejectedValueOnce(
+        new MediaRefusedError("image is larger than 134217728 bytes"),
+      )
+      // Stop at the clip's download: storing it is the tested image path.
+      .mockRejectedValueOnce(new Error("stop at the download"));
+    jobUpdateMock.mockResolvedValue({
+      statusUnreachableSince: null,
+      resultUnreachableSince: null,
+      authUnreachableSince: null,
+    });
+
+    await settleWithMedia(scope, "job-1", captioned, undefined, "fal-2");
+
+    expect(downloadMediaMock.mock.calls.map(([url]) => url)).toEqual([
+      captioned,
+      pendingMediaUrl,
+    ]);
+    expect(jobUpdateManyMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "FAILED" }),
+      }),
+    );
   });
 });
 

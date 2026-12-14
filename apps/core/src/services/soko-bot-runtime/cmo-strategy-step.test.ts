@@ -439,6 +439,7 @@ describe("Core's strategy step", () => {
     ];
     const brain = {
       profile: {
+        products: { facts: Array.from({ length: 15 }, (_, i) => `Item ${i}`) },
         shipping: { facts, findings: [{ point: "Fastest in town" }] },
       },
     };
@@ -464,11 +465,29 @@ describe("Core's strategy step", () => {
     ]);
     expect(prompt).toContain("three distinct");
     expect(prompt).toContain("Remove a reassurance pillar");
+    expect(prompt).toContain("broaden its subject");
+    expect(prompt).toContain("different primary job");
+    expect(prompt).toContain("at most one pillar");
+    expect(prompt).not.toContain("Make the three facts visible in why");
+    expect(
+      cmoStrategyStepSystem(getSokoBotVersion("cmo-v37"), { patch: true }),
+    ).toContain("If revising pillars");
     expect(prompt).not.toContain("Core saved");
     expect(prompt).toContain("Brand Brain");
     expect(prompt).toContain("merge");
     expect(prompt).toContain("buyer");
     expect(prompt).toContain("calendar");
+  });
+
+  it("changes the premise on the last pillar repair without disturbing other repairs", () => {
+    const problem = ['the pillar "Work diaries" rests on 2 facts'];
+    expect(cmoStrategyRepairPrompt(problem, 1)).not.toContain(
+      "retire the premise",
+    );
+    expect(cmoStrategyRepairPrompt(problem, 2)).toContain("retire the premise");
+    expect(cmoStrategyRepairPrompt(["missing channel"], 2)).not.toContain(
+      "retire the premise",
+    );
   });
 
   it("writes from the version's strategy skill, the same for every Cuso", () => {

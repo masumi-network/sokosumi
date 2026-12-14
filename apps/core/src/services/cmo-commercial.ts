@@ -12,6 +12,104 @@ import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 
 export const CMO_COMMERCIAL_PREFIX = "cmo-commercial:";
 
+const COMMERCIAL_KEY_RE = /^cmo-commercial:(\d{4}-\d{2}-\d{2}):([123])$/;
+const DAY_MS = 86_400_000;
+
+export type CmoCommercialStatus =
+  | "QUEUED"
+  | "RUNNING"
+  | "COMPLETED"
+  | "FAILED"
+  | "CANCELLED";
+
+export interface ParsedCmoCommercialKey {
+  week: string;
+  slotIndex: 0 | 1 | 2;
+  /** YYYY-MM-DD in UTC: Monday (slot 0), Wednesday (slot 1), Friday (slot 2). */
+  scheduledDate: string;
+}
+
+/**
+ * Parses `cmo-commercial:YYYY-MM-DD:1|2|3` into its Monday week key,
+ * zero-based slot index, and Mon/Wed/Fri UTC scheduled date.
+ */
+export function parseCmoCommercialKey(
+  idempotencyKey: string,
+): ParsedCmoCommercialKey | null {
+  const match = COMMERCIAL_KEY_RE.exec(idempotencyKey);
+  if (!match) return null;
+  const week = match[1];
+  const slot = Number(match[2]);
+  const parsedWeek = Date.parse(`${week}T00:00:00Z`);
+  if (!Number.isFinite(parsedWeek)) return null;
+  const slotIndex = (slot - 1) as 0 | 1 | 2;
+  const scheduledDate = new Date(parsedWeek + slotIndex * 2 * DAY_MS)
+    .toISOString()
+    .slice(0, 10);
+  return { week, slotIndex, scheduledDate };
+}
+
+/** Extracts the pillar/focus, angle, duration, and aspect ratio from a commercial job. */
+export function summarizeCmoCommercialJob(job: {
+  prompt: string;
+  settings: unknown;
+  assetDurationSeconds?: number | null;
+}): {
+  title: string;
+  pillar: string | null;
+  angle: string | null;
+  durationSeconds: number | null;
+  aspectRatio: string | null;
+} {
+  const settings =
+    job.settings && typeof job.settings === "object"
+      ? (job.settings as Record<string, unknown>)
+      : null;
+  const brief =
+    settings?.commercialBrief && typeof settings.commercialBrief === "object"
+      ? (settings.commercialBrief as Record<string, unknown>)
+      : null;
+
+  const focusMatch = /(?:^|\n)Focus on ([^\n.]+)\.?/i.exec(job.prompt);
+  const pillar = focusMatch?.[1]?.trim() || null;
+  const angle =
+    typeof brief?.angle === "string" && brief.angle.trim().length > 0
+      ? brief.angle.trim()
+      : null;
+
+  const durationCandidate =
+    typeof job.assetDurationSeconds === "number" && job.assetDurationSeconds > 0
+      ? job.assetDurationSeconds
+      : typeof brief?.durationSeconds === "number" && brief.durationSeconds > 0
+        ? brief.durationSeconds
+        : typeof settings?.durationSeconds === "number" &&
+            settings.durationSeconds > 0
+          ? settings.durationSeconds
+          : null;
+
+  const aspectCandidate =
+    typeof brief?.aspectRatio === "string" &&
+    brief.aspectRatio.trim().length > 0
+      ? brief.aspectRatio.trim()
+      : typeof settings?.aspectRatio === "string" &&
+          settings.aspectRatio.trim().length > 0
+        ? settings.aspectRatio.trim()
+        : typeof settings?.shape === "string" &&
+            settings.shape.trim().length > 0
+          ? settings.shape.trim()
+          : null;
+
+  const title = pillar ? `Commercial: ${pillar}` : "Weekly commercial";
+  return {
+    title,
+    pillar,
+    angle,
+    durationSeconds:
+      durationCandidate !== null ? Math.round(durationCandidate) : null,
+    aspectRatio: aspectCandidate,
+  };
+}
+
 const WEEKLY_ADS: Record<CmoVolumeLevel, number> = {
   steady: 1,
   active: 2,

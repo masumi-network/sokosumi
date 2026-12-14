@@ -18,6 +18,11 @@
       "cli": false,
       "mcp": false,
       "reason": "Publishing a live social comment is a human action in CMO."
+    },
+    "POST /cmo/projects/{projectId}/commercials/{jobId}/schedule": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Scheduling a weekly commercial to social channels is a human action in CMO."
     }
   }
 }

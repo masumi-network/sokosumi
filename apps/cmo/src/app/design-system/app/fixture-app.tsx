@@ -77,6 +77,7 @@ export const fixtureActions: CmoAppActions = {
   updatePieceText: async () => ({ overview, error: null }),
   regenerateVisual: async () => ({ overview, error: null }),
   generateEntry: async () => ({ overview, error: null }),
+  scheduleCommercial: async () => ({ overview, error: null }),
   loadResults: async () => ({
     windowDays: 28,
     social: {

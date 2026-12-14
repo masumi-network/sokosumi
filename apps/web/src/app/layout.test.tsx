@@ -64,8 +64,11 @@ vi.mock("@/contexts/theme-context", () => ({
   ThemeProvider: ({ children }: { children: ReactNode }) => children,
 }));
 
+const rootIntlTreeMock = vi.fn((children: ReactNode) => children);
+
 vi.mock("./components/root-intl-tree", () => ({
-  RootIntlTree: ({ children }: { children: ReactNode }) => children,
+  RootIntlTree: ({ children }: { children: ReactNode }) =>
+    rootIntlTreeMock(children),
 }));
 
 vi.mock("@/config/env.public", () => ({
@@ -121,6 +124,26 @@ describe("RootLayout", () => {
   afterEach(() => {
     unmount?.();
     unmount = undefined;
+  });
+
+  // An empty fallback leaves iOS Safari blank until every script has loaded.
+  it("shows a mark large enough for WebKit to paint while the page streams in", () => {
+    usePathnameMock.mockReturnValue("/chat");
+    rootIntlTreeMock.mockImplementationOnce(() => {
+      throw new Promise(() => {});
+    });
+
+    const doc = new DOMParser().parseFromString(
+      renderToString(
+        <RootLayout>
+          <main>content</main>
+        </RootLayout>,
+      ),
+      "text/html",
+    );
+
+    expect(doc.querySelector("main")).toBeNull();
+    expect(doc.querySelector("svg")?.classList).toContain("size-12");
   });
 
   it("renders ConsentModeInit inside <body> without React script/html hydration errors", () => {
