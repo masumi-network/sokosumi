@@ -730,7 +730,7 @@ export function cmoPieceLine(piece: CmoPiece, failed: boolean): string {
     piece.story ? `story: ${piece.story}` : "",
     piece.claim ? `claim: ${piece.claim}` : "",
     slides > 0
-      ? `carousel of ${slides} slides: one visual and a line per slide in slides, Core makes each slide`
+      ? `carousel of ${slides} slides: give each slide its own supporting sentence in slides and a short title in slideHeadlines`
       : "",
     piece.videoOf
       ? videoOfNote(piece)

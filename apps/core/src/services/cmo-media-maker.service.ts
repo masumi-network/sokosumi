@@ -71,8 +71,9 @@ import {
   brandLookFromDesignMd,
   designMdIsDarkSurface,
 } from "@/services/cmo-brand-visual.service";
-import { feedLogo } from "@/services/cmo-coded-graphics";
+import { feedLogo, feedSupportingCopy } from "@/services/cmo-coded-graphics";
 import type { Cuso } from "@/services/cmo-cuso.service";
+import { groundedFeedCopy, groundedFeedKicker } from "@/services/cmo-feed-copy";
 import {
   composeFeedPhoto,
   saveFeedCard,
@@ -319,6 +320,7 @@ export function cmoPieceTakesStyle(
 type StyledEntry = Pick<
   CmoCalendarEntry,
   | "id"
+  | "imageTreatment"
   | "channel"
   | "format"
   | "title"
@@ -501,7 +503,9 @@ export function cmoSceneVisualProblem(
   // sent without its reference is a styled one too.
   const named = saved.flatMap((entry) => {
     const words =
-      cmoPieceTakesStyle(entry) && entry.visual
+      entry.imageTreatment !== "photo" &&
+      cmoPieceTakesStyle(entry) &&
+      entry.visual
         ? cmoVisualLookWords(entry.visual)
         : [];
     return words.length > 0 ? [`${entry.id} (${words.join(", ")})`] : [];
@@ -707,6 +711,7 @@ export interface CmoMediaPiece
       | "styleReferenceId"
       | "pictureKind"
       | "imageTreatment"
+      | "feedCopy"
       | "headline"
       | "slides"
       | "slideHeadlines"
@@ -809,6 +814,7 @@ export function cmoVisualKey(
     CmoMediaPiece,
     | "visual"
     | "visualFileIds"
+    | "title"
     | "slides"
     | "styleReferenceId"
     | "headline"
@@ -824,8 +830,10 @@ export function cmoVisualKey(
     | "videoSettings"
     | "angle"
     | "imageTreatment"
+    | "feedCopy"
     | "draft"
   >,
+  options: { card?: "fallback" | "legacy" } = {},
 ): string {
   // Non-default video settings and regen counts join the key only when set, so
   // keys of pieces made with defaults do not change or orphan in-flight jobs.
@@ -879,17 +887,41 @@ export function cmoVisualKey(
     : piece.styleReferenceId
       ? `|style:${piece.styleReferenceId}|${piece.headline ?? ""}${piece.slideHeadlines?.length ? `|${piece.slideHeadlines.join("|")}` : ""}`
       : "";
+  const textCard =
+    (treatment === "card" || options.card === "fallback") &&
+    !piece.visualFileIds?.length;
+  const feedCopy = textCard
+    ? groundedFeedCopy(piece.feedCopy, piece.draft)
+    : undefined;
+  const copy = textCard
+    ? feedCopy
+    : groundedFeedKicker(piece.feedCopy, piece.draft);
+  const slideCopy =
+    textCard && piece.slides?.length
+      ? piece.slideHeadlines?.map((headline, index, lines) =>
+          feedSupportingCopy({
+            headline,
+            draft: piece.draft,
+            title: piece.title,
+            feedCopy,
+            slide: { index, total: lines.length, body: piece.slides?.[index] },
+          }),
+        )
+      : undefined;
+  const cardText =
+    options.card === "legacy"
+      ? piece.slides?.length
+        ? null
+        : piece.draft
+      : (slideCopy ?? [piece.draft, piece.title]);
   const composed =
     treatment === "photo" || treatment === "card"
       ? JSON.stringify([
           treatment,
           piece.headline,
           piece.slideHeadlines,
-          treatment === "card" &&
-          !piece.slides?.length &&
-          !piece.visualFileIds?.length
-            ? piece.draft
-            : null,
+          textCard ? cardText : null,
+          ...(copy ? [copy] : []),
         ])
       : "";
   return createHash("sha256")
@@ -1311,6 +1343,7 @@ function aspectRatio(piece: CmoMediaPiece): string {
   if (piece.channel === "linkedin") return "4:5";
   if (piece.channel === "meta_ads")
     return piece.format === "carousel_ad" ? "1:1" : "4:5";
+  if (piece.channel === "x" && feedTreatment(piece)) return "1:1";
   return "16:9";
 }
 
@@ -2228,7 +2261,12 @@ export async function advanceCmoMedia(
   context: MediaContext,
   given: readonly CmoMediaPiece[],
 ): Promise<void> {
-  const pieces = await withoutOutdatedPictures(context, given);
+  // The writer saves the plan before the caption that validates its lettering.
+  const ready = given.filter(
+    (piece) =>
+      !(piece.feedCopy && !piece.draft?.trim() && feedTreatment(piece)),
+  );
+  const pieces = await withoutOutdatedPictures(context, ready);
   const wanted = pieces.filter(
     (piece) =>
       piece.status !== "published" &&
@@ -2371,10 +2409,19 @@ export async function advanceCmoMedia(
             aspectRatio: aspectRatio(piece),
             headline: cmoStyleHeadline(piece, slot)!,
             product,
-            draft: rejectedPhoto ? undefined : piece.draft,
+            draft: piece.draft,
+            title: piece.title,
+            ...(product
+              ? { kicker: groundedFeedKicker(piece.feedCopy, piece.draft) }
+              : { feedCopy: groundedFeedCopy(piece.feedCopy, piece.draft) }),
+            layoutSeed: pieceSeed(piece) + slot,
             slide:
               slotsOf(piece) > 1
-                ? { index: slot, total: slotsOf(piece) }
+                ? {
+                    index: slot,
+                    total: slotsOf(piece),
+                    body: piece.slides?.[slot],
+                  }
                 : undefined,
           });
           if (
@@ -2944,7 +2991,15 @@ export function cmoPictureOutdated(
   if (cards.some(Boolean)) {
     const prefix = cardPrefix(piece);
     if (!cards.every((name) => name?.startsWith(prefix))) return false;
-    return cards.some((name, index) => name !== cardName(piece, index));
+    // Keep pre-lettering attachments in place when a scheduled post hasn't changed.
+    return cards.some((name, index) => {
+      if (name === cardName(piece, index)) return false;
+      if (piece.feedCopy) return true;
+      return (
+        name !==
+        `${prefix}${index}-${cmoVisualKey(piece, { card: "legacy" })}.jpg`
+      );
+    });
   }
   if (!piece.styleReferenceId && !feedTreatment(piece)) return false;
   if (!cmoPieceTakesStyle(piece)) return false;
@@ -3376,10 +3431,12 @@ async function attachFile(
   if (style && feedTreatment(piece) === "photo") {
     onStage?.("photo");
     const brand = feedBrand(context, style);
+    const kicker = groundedFeedKicker(piece.feedCopy, piece.draft);
     finished = await composeFeedPhoto(job.assetId, {
       brand,
       aspectRatio: aspectRatio(piece),
       headline: piece.headline!,
+      kicker,
     });
     onStage?.("brand_check");
     const judged =
@@ -3389,7 +3446,7 @@ async function attachFile(
         reference: null,
         feedPost: feedPost(piece),
         headline: piece.headline!,
-        lines: [brand.name],
+        lines: kicker ? [brand.name, kicker] : [brand.name],
         scene: piece.visual,
         colours: style.colours,
         logo: feedLogo(brand, true),
@@ -3481,7 +3538,11 @@ function cardPrefix(piece: CmoMediaPiece) {
 }
 
 function cardName(piece: CmoMediaPiece, slot: number) {
-  return `${cardPrefix(piece)}${slot}-${cmoVisualKey(piece)}.jpg`;
+  // Caption edits refresh a fallback card without starting another photo job.
+  const key = cmoVisualKey(piece, {
+    card: piece.imageTreatment === "photo" ? "fallback" : undefined,
+  });
+  return `${cardPrefix(piece)}${slot}-${key}.jpg`;
 }
 
 // Older PNG cards may already have been converted to an Instagram JPEG.

@@ -3,6 +3,7 @@
 **Cuso does**
 
 - Keeps a single post within 255 weighted characters, including tags. If a draft runs long, he cuts setup before cutting the fact. He checks the length again after editing.
+- Makes editorial photos and cards square for the X feed. If a photo fails review, the square card keeps the post's supporting detail.
 
 - About two to five posts a day from the month's themes; at least one in two with a picture. From cmo-v14: five a day at the top plan, at least one in two with a picture (Starter makes two a day, Growth three), written and scheduled on a rolling 7-day window refilled daily.
 - Same-day reactions to pre-fetched verified industry news or a competitor's move: mixes self-contained community news-share alerts (`NEWS:`, `BREAKING:`) and news-plus-take posts (added directly on X with the verified source link in the first comment) plus Meme Composer graphics for industry humor.

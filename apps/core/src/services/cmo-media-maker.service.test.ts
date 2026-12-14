@@ -230,6 +230,7 @@ vi.mock("@vercel/blob", () => ({
 
 import { coreEvlogMiddleware } from "@/lib/evlog";
 import { VIDEO_REVIEW_FAILED } from "@/lib/image-studio/talking-video";
+import * as feedImages from "@/services/cmo-feed-images.service";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 import {
   coreLogEvents,
@@ -256,6 +257,7 @@ import {
   cmoPieceIsTalking,
   cmoPieceSlides,
   cmoRetryFeedback,
+  cmoSceneVisualProblem,
   cmoShortPictures,
   cmoShotForPiece,
   cmoSlotAction,
@@ -1098,8 +1100,15 @@ describe("advanceCmoMedia", () => {
   });
 
   describe("monthly feed treatments", () => {
+    const feedCopy: NonNullable<CmoMediaPiece["feedCopy"]> = {
+      kind: "insight",
+      kicker: "Print process",
+      takeaway: "Every edition starts with a custom ink blend.",
+      items: [],
+    };
     const photo = piece({
       imageTreatment: "photo",
+      feedCopy,
       styleReferenceId: "ref",
       headline: "Meet the maker",
       visual: "A printer mixing inks",
@@ -1111,6 +1120,15 @@ describe("advanceCmoMedia", () => {
       headline: "Check the delivery date",
       visualFileIds: ["checkout"],
     });
+    const delivery = {
+      draft: "Allow 12 days for delivery.",
+      feedCopy: {
+        kind: "stat" as const,
+        kicker: "Shipping",
+        takeaway: "Leave time for delivery.",
+        items: [{ label: "12", text: "Days until delivery" }],
+      },
+    };
     const picked = {
       ...context,
       picksPictures: true,
@@ -1132,12 +1150,33 @@ describe("advanceCmoMedia", () => {
       });
       updateSocialPost.mockResolvedValue({ revision: 2, media: [{}] });
     });
+    it("waits for the caption before starting a photo with structured lettering", async () => {
+      await advanceCmoMedia(picked, [{ ...photo, draft: "" }]);
+      expect(createImageJob).not.toHaveBeenCalled();
+      await advanceCmoMedia(picked, [photo]);
+      expect(createImageJob).toHaveBeenCalledTimes(1);
+    });
+    it("leaves attached cards alone until the caption is ready", async () => {
+      const card = piece({
+        ...delivery,
+        imageTreatment: "card",
+        headline: "Check the delivery date",
+      });
+      await advanceCmoMedia(picked, [card]);
+      const { pathname } = updateSocialPost.mock.calls[0]![0].media[0];
+      await advanceCmoMedia(context, [
+        { ...card, draft: undefined, media: [pathname] },
+      ]);
+      expect(postUpdateMany).not.toHaveBeenCalled();
+      expect(scheduleSocialPost).not.toHaveBeenCalled();
+    });
     it("starts one text-free photo job even with a saved reference", async () => {
       await advanceCmoMedia(picked, [photo]);
       expect(createImageJob).toHaveBeenCalledTimes(1);
       expect(createImageJob).toHaveBeenCalledWith(
         expect.objectContaining({
           modelId: "muse-image",
+          settings: expect.objectContaining({ aspectRatio: "1:1" }),
           referenceFileIds: [],
           referenceLibraryIds: [],
           prompt: expect.stringContaining("No text"),
@@ -1151,6 +1190,7 @@ describe("advanceCmoMedia", () => {
       );
     });
     it("checks the actual overlay before attaching and reuses the verdict on retry", async () => {
+      const compose = vi.spyOn(feedImages, "composeFeedPhoto");
       const { saveCusoProjectFile } = await import(
         "@/services/cuso-project-files.service"
       );
@@ -1197,13 +1237,17 @@ describe("advanceCmoMedia", () => {
       });
       await advanceCmoMedia(picked, [photo]);
       expect(createImageJob).not.toHaveBeenCalled();
+      expect(compose.mock.calls[0]?.[1]).toMatchObject({
+        aspectRatio: "1:1",
+        kicker: feedCopy.kicker,
+      });
       expect(checkStyledPicture).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           feedPost: photo.draft,
           reference: null,
           scene: photo.visual,
           headline: photo.headline,
-          lines: [context.cuso.businessName],
+          lines: [context.cuso.businessName, feedCopy.kicker],
           logo: darkLogo,
           picture: vi.mocked(saveCusoProjectFile).mock.calls[0]![2],
         }),
@@ -1221,7 +1265,8 @@ describe("advanceCmoMedia", () => {
         costUsd: 0.001,
       });
     });
-    it("replaces a rejected scene with a headline card within the same two attempts", async () => {
+    it("replaces a rejected scene using the same post's structured copy and draft within two attempts", async () => {
+      const save = vi.spyOn(feedImages, "saveFeedCard");
       const row = {
         id: "photo-1",
         idempotencyKey: `cmo-media:version-1:post-1:0:image:${cmoVisualKey(photo)}:1`,
@@ -1246,6 +1291,14 @@ describe("advanceCmoMedia", () => {
       await advanceCmoMedia(picked, [photo]);
       expect(createImageJob).not.toHaveBeenCalled();
       expect(checkStyledPicture).toHaveBeenCalledTimes(1);
+      expect(save.mock.calls[0]?.[2]).toMatchObject({
+        aspectRatio: "1:1",
+        draft: photo.draft,
+        title: photo.title,
+        headline: photo.headline,
+        feedCopy,
+        layoutSeed: expect.any(Number),
+      });
       const { pathname } = updateSocialPost.mock.calls[0]![0].media[0];
       expect(pathname).toContain("cmo-card-");
       expect(cmoPictureOutdated({ ...photo, media: [pathname] }, [])).toBe(
@@ -1253,10 +1306,29 @@ describe("advanceCmoMedia", () => {
       );
       expect(
         cmoPictureOutdated(
+          { ...photo, imageTreatment: "card", media: [pathname] },
+          [],
+        ),
+      ).toBe(true);
+      expect(
+        cmoPictureOutdated(
           { ...photo, media: [pathname], headline: "Changed" },
           [],
         ),
       ).toBe(true);
+      for (const change of [
+        { draft: "Another blend" },
+        { feedCopy: { ...feedCopy, takeaway: "A different takeaway" } },
+      ]) {
+        const edited = { ...photo, ...change };
+        expect(cmoVisualKey(edited)).toBe(cmoVisualKey(photo));
+        expect(cmoPictureOutdated({ ...edited, media: [pathname] }, [])).toBe(
+          true,
+        );
+      }
+      expect(
+        cmoVisualKey({ ...photo, feedCopy: { ...feedCopy, kicker: "Studio" } }),
+      ).not.toBe(cmoVisualKey(photo));
     });
     it.each([
       ["photo", false],
@@ -1343,7 +1415,62 @@ describe("advanceCmoMedia", () => {
         cmoVisualKey(product),
       );
     });
+    it("only rekeys photos and captures for figures in the visible kicker", () => {
+      for (const base of [photo, product]) {
+        const image = { ...base, ...delivery };
+        const edited = { ...image, draft: "Ask us about delivery times." };
+        expect(cmoVisualKey(edited)).toBe(cmoVisualKey(image));
+        const numbered = { ...delivery.feedCopy, kicker: "12 days" };
+        expect(cmoVisualKey({ ...edited, feedCopy: numbered })).not.toBe(
+          cmoVisualKey({ ...image, feedCopy: numbered }),
+        );
+      }
+    });
+    it("rekeys a legacy poster when its title badge changes", () => {
+      const card = piece({
+        imageTreatment: "card",
+        title: "Delivery",
+        headline: "Check the delivery date",
+        draft: delivery.draft,
+      });
+      expect(cmoVisualKey({ ...card, title: "Shipping" })).not.toBe(
+        cmoVisualKey(card),
+      );
+    });
+    it("rekeys a carousel when the caption supplies a changed support line", () => {
+      const card = piece({
+        imageTreatment: "card",
+        channel: "linkedin",
+        format: "images",
+        slides: ["Mix the ink.", "Print a proof."],
+        slideHeadlines: ["Mix the ink.", "Second"],
+        draft: "Blend the pigments.",
+      });
+      expect(cmoVisualKey({ ...card, draft: "Select the pigments." })).not.toBe(
+        cmoVisualKey(card),
+      );
+    });
+    it("refreshes a stat card after a caption edit removes the number", async () => {
+      const save = vi.spyOn(feedImages, "saveFeedCard");
+      const card = piece({
+        imageTreatment: "card",
+        headline: "Check the delivery date",
+        ...delivery,
+      });
+      const edited = { ...card, draft: "Ask us about delivery times." };
+      await advanceCmoMedia(picked, [card]);
+      await advanceCmoMedia(picked, [edited]);
+      const [, firstPath, first] = save.mock.calls[0]!;
+      const [, nextPath, next] = save.mock.calls[1]!;
+      expect(first.feedCopy).toEqual(card.feedCopy);
+      expect(next.feedCopy).toBeUndefined();
+      expect(next.draft).toBe(edited.draft);
+      expect(next.layoutSeed).toBe(first.layoutSeed);
+      expect(nextPath).not.toBe(firstPath);
+      expect(createImageJob).not.toHaveBeenCalled();
+    });
     it("places the exact project capture in a card without a generation or a substituted section", async () => {
+      const save = vi.spyOn(feedImages, "saveFeedCard");
       const { downloadStudioFileReference } = await import(
         "@/services/image-studio-jobs.service"
       );
@@ -1354,7 +1481,8 @@ describe("advanceCmoMedia", () => {
         { fileId: "checkout", kind: "page", wideFileIds: ["another-section"] },
       ]);
       jobCount.mockResolvedValue(1000);
-      await advanceCmoMedia(picked, [product]);
+      await advanceCmoMedia(picked, [{ ...product, ...delivery }]);
+      expect(save.mock.calls[0]?.[2].kicker).toBe(delivery.feedCopy.kicker);
       expect(brandPictures).toHaveBeenCalledExactlyOnceWith("project-1");
       expect(downloadStudioFileReference).toHaveBeenCalledExactlyOnceWith(
         "ws-1",
@@ -1362,6 +1490,10 @@ describe("advanceCmoMedia", () => {
         { kind: "soko_bot", organizationId: "org-1", userId: "runner-1" },
       );
       const [, , bytes] = vi.mocked(saveCusoProjectFile).mock.calls[0]!;
+      expect(await sharp(bytes).metadata()).toMatchObject({
+        width: 1080,
+        height: 1080,
+      });
       const pixels = await sharp(bytes).resize(64).raw().toBuffer();
       let green = 0;
       for (let i = 0; i < pixels.length; i += 3) {
@@ -1391,6 +1523,27 @@ describe("advanceCmoMedia", () => {
       expect(updateSocialPost).not.toHaveBeenCalled();
       expect(createImageJob).not.toHaveBeenCalled();
     });
+    it.each([
+      ["card", "cmo-card-38ba61681706177105d4-0-9b440987b6.jpg"],
+      ["photo", "cmo-card-38ba61681706177105d4-0-b3807c1e4a.jpg"],
+    ] as const)(
+      "keeps a scheduled %s attachment saved before structured lettering",
+      (imageTreatment, file) => {
+        const scheduled = piece({
+          status: "scheduled",
+          imageTreatment,
+          headline: "Before printing",
+          visual: "A printer mixing inks",
+          draft: "Review the proof.",
+          media: [file],
+        });
+        expect(cmoPictureOutdated(scheduled, [])).toBe(false);
+        expect(
+          cmoPictureOutdated({ ...scheduled, headline: "New proof" }, []),
+        ).toBe(true);
+        expect(cmoPictureOutdated({ ...scheduled, feedCopy }, [])).toBe(true);
+      },
+    );
     it("attaches a publishable Instagram JPEG and recognizes historical PNGs and converted copies", async () => {
       const { saveCusoProjectFile } = await import(
         "@/services/cuso-project-files.service"
@@ -1463,16 +1616,21 @@ describe("advanceCmoMedia", () => {
       },
     );
     it("renders a carousel in order at zero generation capacity and detects changed copy", async () => {
+      const save = vi.spyOn(feedImages, "saveFeedCard");
       jobCount.mockResolvedValue(1000);
       const card = piece({
         imageTreatment: "card",
         styleReferenceId: "ref",
         channel: "linkedin",
         format: "images",
-        slides: ["art direction one", "art direction two"],
+        slides: ["Mix the ink.", "Print a proof."],
         slideHeadlines: ["First", "Second"],
       });
       await advanceCmoMedia(picked, [card]);
+      expect(save.mock.calls.map(([, , image]) => image.slide)).toEqual([
+        { index: 0, total: 2, body: "Mix the ink." },
+        { index: 1, total: 2, body: "Print a proof." },
+      ]);
       const paths = updateSocialPost.mock.calls.map(
         ([request]) => request.media[0].pathname,
       );
@@ -1481,6 +1639,16 @@ describe("advanceCmoMedia", () => {
         expect.stringMatching(/-1-\w+\.jpg$/),
       ]);
       expect(cmoPictureOutdated({ ...card, media: paths }, [])).toBe(false);
+      expect(
+        cmoPictureOutdated(
+          {
+            ...card,
+            media: paths,
+            slides: ["Mix the ink.", "Inspect the colour."],
+          },
+          [],
+        ),
+      ).toBe(true);
       expect(
         cmoPictureOutdated(
           { ...card, draft: "Revised caption", media: paths },
@@ -4644,6 +4812,16 @@ describe("a cmo-v11 picture", () => {
   });
 
   describe("sanitizeCmoSceneVisual", () => {
+    it("applies print look restrictions only to the template, not the editorial photograph", () => {
+      const scene = piece({
+        visual: "An illustrator inspects a proof with no screens visible.",
+        imageTreatment: "photo",
+      });
+      expect(cmoSceneVisualProblem([scene])).toBeNull();
+      expect(
+        cmoSceneVisualProblem([{ ...scene, imageTreatment: "template" }]),
+      ).toContain("illustrator");
+    });
     it("leaves clean scene descriptions untouched", () => {
       const clean =
         "A founder sitting at a wooden workbench holding a brass key";

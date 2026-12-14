@@ -371,7 +371,7 @@ describe("a talking video's post planned again", () => {
   });
 });
 
-describe("a video in other shapes", () => {
+describe("planning feed images and video shapes", () => {
   const entry = {
     id: "v1",
     date: "2026-11-30",
@@ -438,6 +438,52 @@ describe("a video in other shapes", () => {
       updatedData: updated,
     };
   }
+
+  it("keeps lettering on partial saves and clears it when a new visual supplies none", async () => {
+    const image = {
+      id: "launch",
+      date: "2026-12-14",
+      channel: "linkedin",
+      title: "Release day",
+      format: "image",
+      status: "draft",
+    };
+    const feedCopy = {
+      kind: "insight",
+      kicker: "Release planning",
+      takeaway: "Ask the approver to confirm the date.",
+      items: [],
+    };
+    const post = row("post", image.channel, {
+      ...image,
+      script: undefined,
+      imageTreatment: "photo",
+      visual: "The release meeting",
+      feedCopy,
+    });
+    const save = async (patch: Record<string, unknown>) => {
+      const { updated } = await plan(
+        "cmo-v37",
+        [post],
+        [{ ...image, ...patch }],
+      );
+      expect(updated).toHaveLength(1);
+      return updated[0];
+    };
+    expect(await save({ draft: "New wording" })).toMatchObject({ feedCopy });
+    expect(
+      await save({ imageTreatment: "photo", headline: "Who signs off?" }),
+    ).toMatchObject({ feedCopy });
+    expect(await save({ imageTreatment: "card" })).not.toHaveProperty(
+      "feedCopy",
+    );
+    const replacement = { imageTreatment: "photo", visual: "The launch party" };
+    expect(await save(replacement)).not.toHaveProperty("feedCopy");
+    const next = { ...feedCopy, kicker: "After launch" };
+    expect(await save({ ...replacement, feedCopy: next })).toMatchObject({
+      feedCopy: next,
+    });
+  });
 
   it("marks each shape's post with its video's kind: a short's is no talking video", async () => {
     const { talking } = await plan("flagged");
