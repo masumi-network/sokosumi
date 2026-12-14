@@ -142,12 +142,23 @@ describe("sendCusoLowCreditsEmail", () => {
       expect.objectContaining({
         to: "hirer@example.com",
         tag: "cuso-low-credits",
-        subject: "CMO - Cuso for acme.com is running low on credits",
+        subject: "Cuso for acme.com is low on credits",
       }),
     );
     const html: string = sendEmailMock.mock.calls[0]?.[0].html;
     expect(html).toContain("https://app.cmo.xyz/settings?project=p-1");
     expect(html).not.toContain("/billing");
+  });
+
+  it("says why it came, promising no setting and naming no Sokosumi page", async () => {
+    await sendCusoLowCreditsEmail(CUSO_EMAIL);
+
+    const html: string = sendEmailMock.mock.calls[0]?.[0].html;
+    expect(html).toContain(
+      "You get this because you work with Cuso for acme.com.",
+    );
+    expect(html).not.toContain("notification settings");
+    expect(html).not.toContain("/account/notifications");
   });
 
   it("skips the inbox when the reader turned billing alerts off", async () => {

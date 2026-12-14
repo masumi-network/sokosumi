@@ -70,3 +70,70 @@ export const DARK_PALETTE: EmailPalette = {
   textPrimary: "#fafafa", // dark --foreground
   textMuted: "#a3a3a3", // dark --muted-foreground
 };
+
+/**
+ * CMO's own colours (`apps/cmo/design-system.md`). Its emails draw one thin
+ * line, an Iris stage for Cuso and one hard Iris shadow, not Sokosumi's card.
+ */
+export interface CmoPalette {
+  /** Behind Cuso's avatar, and nowhere else. */
+  avatar: string;
+  /** Divider inside a card. Solid in light: Outlook drops an rgba border. */
+  hairline: string;
+  /** Headings, links and the button's label. */
+  ink: string;
+  /** The 1px outline on every box. */
+  line: string;
+  /** The pill's dot: the email is for the reader, or needs them. */
+  dotForYou: string;
+  dotNeedsYou: string;
+  /** Grey panel: reply note, code, address to paste. */
+  panel: string;
+  /** Page behind the card. */
+  pageBackground: string;
+  pillFill: string;
+  pillText: string;
+  /** The action button's hard shadow. Iris in both themes. */
+  shadow: string;
+  /** The Iris band Cuso stands on. */
+  stage: string;
+  surface: string;
+  text: string;
+  textMuted: string;
+}
+
+export const CMO_LIGHT_PALETTE: CmoPalette = {
+  avatar: "#ffc8f0", // --peach
+  hairline: "#dbdbdb", // --border, black at 14% on white
+  ink: "#0c0c0c", // --line
+  line: "#0c0c0c", // --line
+  dotForYou: "#00d43b", // --ok
+  dotNeedsYou: "#ffd300", // --warn
+  panel: "#f5f5f5", // --surface
+  pageBackground: "#f5f5f5", // --surface
+  pillFill: "#0c0c0c", // --strip
+  pillText: "#ffffff", // --strip-foreground
+  shadow: "#ff51ff", // --iris
+  stage: "#ff51ff", // --primary
+  surface: "#ffffff", // --card
+  text: "#171717", // --foreground
+  textMuted: "#525252", // --muted
+};
+
+export const CMO_DARK_PALETTE: CmoPalette = {
+  avatar: "#ffc8f0",
+  hairline: "rgba(255,255,255,0.18)",
+  ink: "#fafafa",
+  line: "rgba(255,255,255,0.45)",
+  dotForYou: "#00d43b",
+  dotNeedsYou: "#ffd300",
+  panel: "#171717",
+  pageBackground: "#171717",
+  pillFill: "#fafafa",
+  pillText: "#0c0c0c",
+  shadow: "#ff51ff",
+  stage: "#d141d1",
+  surface: "#0c0c0c",
+  text: "#fafafa",
+  textMuted: "#a3a3a3",
+};

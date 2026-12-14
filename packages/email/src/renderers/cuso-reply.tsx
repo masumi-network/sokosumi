@@ -1,9 +1,19 @@
 import { render, toPlainText } from "@react-email/render";
-import { Link, Markdown, Section, Text } from "react-email";
+import { Markdown } from "react-email";
 
-import { CMO_PRODUCT_NAME, EmailShell } from "../components/email-shell.js";
+import { CmoLink, CmoReplyPanel, CmoText } from "../components/cmo-blocks.js";
+import {
+  CMO_PRODUCT_NAME,
+  CmoShell,
+  CUSO_AVATAR_URL,
+} from "../components/cmo-shell.js";
 import { createEmailTranslator } from "../i18n/translate.js";
-import { DARK_CLASS, LIGHT_PALETTE, SPACE, TEXT } from "../theme/index.js";
+import {
+  CMO_LIGHT_PALETTE,
+  CMO_RADIUS,
+  CMO_TEXT,
+  DARK_CLASS,
+} from "../theme/index.js";
 import type { CusoReplyEmailProps, RenderedReplyBody } from "../types.js";
 
 const SCOPE = "cusoReply";
@@ -47,48 +57,82 @@ function withoutRawHtml(markdown: string): string {
 export async function renderCusoReplyEmail(
   props: CusoReplyEmailProps,
 ): Promise<RenderedReplyBody> {
-  const { locale: lang, t } = createEmailTranslator(props.locale);
+  const { locale: lang, rich, t } = createEmailTranslator(props.locale);
   const product = CMO_PRODUCT_NAME;
   const answer =
     props.failure === undefined
       ? props.answer
       : t(`${SCOPE}.failure.${props.failure}`);
-  const footer = t(`${SCOPE}.footer`, { product });
   const preview = answer.replace(/\s+/g, " ").trim().slice(0, PREVIEW_LENGTH);
 
   const html = await render(
-    <EmailShell
-      brand="cmo"
-      footer={footer}
-      lang={lang}
-      preview={preview}
-      showTitle={false}
-      title={t(`${SCOPE}.title`)}
-    >
-      {/* The answer inherits its colour, so dark mode recolours all of it. */}
-      <Section
-        className={DARK_CLASS.text}
-        style={{ ...TEXT.body, color: LIGHT_PALETTE.textPrimary }}
+    // Compact: a thread of replies must not repeat the stage on every message.
+    <CmoShell lang={lang} preview={preview} title={t(`${SCOPE}.title`)}>
+      <table
+        border={0}
+        cellPadding="0"
+        cellSpacing="0"
+        role="presentation"
+        width="100%"
       >
-        <Markdown
-          markdownCustomStyles={{
-            link: { color: "inherit", textDecoration: "underline" },
-            p: { margin: `0 0 ${SPACE.sm} 0` },
-          }}
-        >
-          {withoutRawHtml(answer)}
-        </Markdown>
-      </Section>
-      <Text style={{ ...TEXT.small, margin: `${SPACE.md} 0 0 0` }}>
-        <Link
-          className={DARK_CLASS.link}
-          href={props.appUrl}
-          style={{ color: LIGHT_PALETTE.link, textDecoration: "underline" }}
-        >
-          {t(`${SCOPE}.openInApp`, { product })}
-        </Link>
-      </Text>
-    </EmailShell>,
+        <tbody>
+          <tr>
+            <td valign="top" width="48">
+              <img
+                alt="Cuso"
+                className={DARK_CLASS.line}
+                height="36"
+                src={CUSO_AVATAR_URL}
+                style={{
+                  backgroundColor: CMO_LIGHT_PALETTE.avatar,
+                  border: `1px solid ${CMO_LIGHT_PALETTE.line}`,
+                  borderRadius: "50%",
+                  boxSizing: "border-box",
+                  display: "block",
+                  padding: "4px",
+                }}
+                width="36"
+              />
+            </td>
+            <td valign="top">
+              <CmoText
+                margin="0 0 6px"
+                size="small"
+                style={{ fontWeight: 600 }}
+              >
+                Cuso
+              </CmoText>
+              {/* The answer inherits its colour, so dark mode recolours all of it. */}
+              <div
+                className={`${DARK_CLASS.line} ${DARK_CLASS.text}`}
+                style={{
+                  ...CMO_TEXT.body,
+                  border: `1px solid ${CMO_LIGHT_PALETTE.line}`,
+                  borderRadius: CMO_RADIUS,
+                  color: CMO_LIGHT_PALETTE.text,
+                  padding: "14px 16px 6px",
+                  wordBreak: "break-word",
+                }}
+              >
+                <Markdown
+                  markdownCustomStyles={{
+                    link: { color: "inherit", textDecoration: "underline" },
+                    p: { margin: "0 0 8px 0" },
+                  }}
+                >
+                  {withoutRawHtml(answer)}
+                </Markdown>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <CmoReplyPanel rich={rich} />
+      <CmoLink
+        href={props.appUrl}
+        label={t(`${SCOPE}.openInApp`, { product })}
+      />
+    </CmoShell>,
   );
 
   return { html, text: toPlainText(html) };
