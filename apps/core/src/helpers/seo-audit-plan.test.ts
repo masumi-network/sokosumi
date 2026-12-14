@@ -476,3 +476,103 @@ describe("the plan of a focused result", () => {
     expect(evidence.planCandidates?.[0]).toMatchObject({ actionId: "a1" });
   });
 });
+
+describe("seasonal plan decisions", () => {
+  const raw = legacyReport();
+  const idea = {
+    keyword: "canvas storage",
+    audience: "sailboat owners",
+    url: SEO_TEST_PAGE,
+    asOf: "2026-11-01",
+    country: raw.header.market.country,
+    language: raw.header.market.language,
+    pageQuote: "Cover your canvas before storing it.",
+    event: null,
+    action: "investigate_angle",
+    limitations: ["timing_uncertain"],
+    comparison: null,
+    windows: [
+      {
+        targetPeriod: "2026-12",
+        historicalPeriod: "2025-12",
+        historicalVolume: 95,
+        baselineMedian: 10,
+      },
+    ],
+    demand: {
+      status: "observed",
+      keyword: "canvas storage",
+      months: [{ year: 2025, month: 12, search_volume: 95 }],
+    },
+  };
+  const decisions = {
+    version: 1,
+    queries: ["canvas storage", "winter canvas"],
+    pageGap: true,
+    planWindows: [{ month: "2026-12", peaks: ["2025-12"] }],
+    planSignals: [
+      { source: "season", peaks: ["2025-12"], evidence: "seo-bot's season." },
+      { source: "trend", evidence: "seo-bot's trend." },
+    ],
+    planStep: {
+      title: "seo-bot's step",
+      reason: "seo-bot's reason",
+      evidence: ["quote", "first", "second", "third"],
+      nextCheck: "seo-bot's check",
+      through: "2026-12-31",
+      until: "2027-01-01T10:00:00.000Z",
+    },
+    followUpTargets: [],
+  };
+  const evidence = (seasonalDecisions: unknown) =>
+    scopedReportEvidence(
+      parsePublicSeoArtifact({
+        ...raw,
+        seasonalReview: { insights: [{ ...idea, seasonalDecisions }] },
+      }),
+      new Set([SEO_TEST_PAGE]),
+    );
+  const seasonal = (row: ReturnType<typeof evidence>) =>
+    row.planCandidates?.filter((item) => item.season) ?? [];
+
+  it("shows seo-bot's plan step and signals as it decided them", () => {
+    const row = evidence(decisions);
+    expect(seasonal(row)).toEqual([
+      {
+        kind: "content",
+        pageUrl: SEO_TEST_PAGE,
+        title: "seo-bot's step",
+        reason: "seo-bot's reason",
+        evidence: ["quote", "first", "second"],
+        nextCheck: "seo-bot's check",
+        queries: ["canvas storage", "winter canvas"],
+        season: {
+          country: idea.country,
+          through: "2026-12-31",
+          passedAt: "2027-01-01T10:00:00.000Z",
+          windows: [{ month: "2026-12", peaks: ["2025-12"] }],
+          pageGap: true,
+        },
+      },
+    ]);
+    expect(
+      row.planSignals
+        ?.filter((signal) => signal.query === idea.keyword)
+        .map(({ source, evidence }) => [source, evidence]),
+    ).toEqual([
+      ["season", "seo-bot's season."],
+      ["trend", "seo-bot's trend."],
+    ]);
+    // No step from seo-bot is no step, even where Core's own rule would draft one.
+    expect(seasonal(evidence({ ...decisions, planStep: null }))).toEqual([]);
+  });
+
+  it("keeps the idea on Core's own rules when seo-bot's decisions cannot be read", () => {
+    const [step] = seasonal(evidence({ ...decisions, version: 2 }));
+    expect(step).toMatchObject({
+      title: "Draft a brief for “canvas storage” for 2026-12.",
+      season: { through: "2026-12-31", pageGap: false },
+    });
+    expect(step?.season).not.toHaveProperty("passedAt");
+  });
+});
