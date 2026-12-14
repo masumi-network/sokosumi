@@ -11,9 +11,10 @@
 
 **They expect**
 
-- On `cmo-v37`, an educational or product carousel starts with a choice a buyer faces. Each swipe adds evidence, and the caption gives them a way to try the advice.
+- On `cmo-v38` (live hire default), carousels, single images, Facebook photo posts, and modern `top_bar`/`two_panel` memes are written in one pass in the brand's voice, with pillars balanced evenly across formats.
+- On `cmo-v37` and `cmo-v38`, an educational or product carousel starts with a choice a buyer faces. Each numbered text slide pairs a short title with a reason, example or action. The caption gives readers a way to try the advice.
 - Pictures that look like their brand, not stock or obvious AI: no two in the same style, their real product or page shown as it is, no invented prices or screens.
-- At phone size, the headline, address and slide numbers are readable. A card about a specific page can show the top of the saved screenshot. If the photo misses the point, the post can use a headline card instead.
+- At phone size, the headline, address and slide numbers are readable. A product card can frame the top of the saved page. On photos, the headline sits over a dark gradient. If the photo fails review, a card explains the same point with details from the post.
 - The video plays in CMO before it goes anywhere. In a voiceover Reel or Short, the title and first words make the same point. Animated cards show the number, contrast or step as the viewer hears it. A product photo or site detail appears only if it matches that line and is clear on a phone.
 - Captions highlight the current word without covering the product or running under the app controls. The brand and one practical takeaway close the video.
 - One video, every network, each with its own caption; they never upload anything twice.

@@ -49,9 +49,11 @@ vi.mock("@/services/project-social-connections.service", () => ({
 }));
 
 import {
+  buildSocialCommentUrl,
   collectNewSocialComments,
   handleSocialComment,
   SOCIAL_REPLIES_PER_DAY,
+  sanitizeSocialReplyText,
 } from "./social-comments.service";
 
 const comment = (patch: Record<string, unknown> = {}) => ({
@@ -199,6 +201,31 @@ describe("handleSocialComment", () => {
     db.commentFindFirst.mockResolvedValue(comment({ provider: "x" }));
     await expect(reply("x".repeat(281))).rejects.toThrow("1 to 280 characters");
     expect(provider.reply).not.toHaveBeenCalled();
+  });
+
+  it("sanitizes em dashes and en dashes before posting and storing a reply", async () => {
+    await expect(
+      reply(
+        "Exactly\u2014letting someone try it first\u2014is what builds trust in 2\u20133 minutes.",
+      ),
+    ).resolves.toEqual({
+      status: "replied",
+      reply:
+        "Exactly, letting someone try it first, is what builds trust in 2-3 minutes.",
+    });
+    expect(provider.reply).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      "Exactly, letting someone try it first, is what builds trust in 2-3 minutes.",
+    );
+    expect(db.commentUpdateMany).toHaveBeenCalledWith({
+      where: { id: "c-1", status: "NEW" },
+      data: expect.objectContaining({
+        status: "REPLIED",
+        reply:
+          "Exactly, letting someone try it first, is what builds trust in 2-3 minutes.",
+      }),
+    });
   });
 
   it("skips or hands to the owner without posting", async () => {
@@ -355,5 +382,72 @@ describe("collectNewSocialComments", () => {
         },
       }),
     );
+  });
+});
+
+describe("buildSocialCommentUrl", () => {
+  it("builds direct X permalinks from numeric tweet IDs", () => {
+    expect(buildSocialCommentUrl("x", "1900123456789012345")).toBe(
+      "https://x.com/i/web/status/1900123456789012345",
+    );
+    expect(buildSocialCommentUrl("X", "not-a-numeric-id")).toBeNull();
+  });
+
+  it("adds the lc query parameter for YouTube watch URLs and returns null when unparseable", () => {
+    expect(
+      buildSocialCommentUrl(
+        "youtube",
+        "UgzComment123",
+        "https://www.youtube.com/watch?v=abc123",
+      ),
+    ).toBe("https://www.youtube.com/watch?v=abc123&lc=UgzComment123");
+    expect(
+      buildSocialCommentUrl("youtube", "UgzComment123", "not-a-url"),
+    ).toBeNull();
+  });
+
+  it("passes through full URLs and returns null for non-derivable providers", () => {
+    expect(
+      buildSocialCommentUrl(
+        "linkedin",
+        "https://www.linkedin.com/feed/update/urn:li:activity:123",
+      ),
+    ).toBe("https://www.linkedin.com/feed/update/urn:li:activity:123");
+    expect(
+      buildSocialCommentUrl(
+        "instagram",
+        "17890123456",
+        "https://instagram.com/p/abc",
+      ),
+    ).toBeNull();
+    expect(buildSocialCommentUrl("x", null)).toBeNull();
+  });
+});
+
+describe("sanitizeSocialReplyText", () => {
+  it("replaces em dashes and en dashes cleanly while preserving ranges, blank lines, URLs, and punctuation", () => {
+    expect(
+      sanitizeSocialReplyText(
+        "Good call. Checking metadata\u2014and guarding mints\u2014adds safety.",
+      ),
+    ).toBe("Good call. Checking metadata, and guarding mints, adds safety.");
+    expect(
+      sanitizeSocialReplyText("Takes 2\u20133 minutes, Mon\u2013Fri."),
+    ).toBe("Takes 2-3 minutes, Mon-Fri.");
+    expect(sanitizeSocialReplyText("Done.\u2014Check the docs.")).toBe(
+      "Done. Check the docs.",
+    );
+    expect(sanitizeSocialReplyText("That works \u2014.")).toBe("That works.");
+    expect(
+      sanitizeSocialReplyText("Line one.\n\n\u2014 Line two.\n\nLine three."),
+    ).toBe("Line one.\n\nLine two.\n\nLine three.");
+    expect(
+      sanitizeSocialReplyText(
+        "Details at https://example.com/a\u2014b \u2014 takes 2\u20133 minutes.",
+      ),
+    ).toBe("Details at https://example.com/a\u2014b, takes 2-3 minutes.");
+    expect(
+      sanitizeSocialReplyText("Studio validates metadata before minting."),
+    ).toBe("Studio validates metadata before minting.");
   });
 });

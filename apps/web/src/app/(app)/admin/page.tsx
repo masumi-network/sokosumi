@@ -15,6 +15,7 @@ import {
   type AdminSectionGroup,
   getVisibleAdminSections,
 } from "./admin-sections";
+import { CmoReviewSummary } from "./cmo-review/cmo-review-summary";
 import { SeoAlertSummary } from "./seo-alerts/seo-alert-summary";
 
 export const metadata: Metadata = {
@@ -84,6 +85,11 @@ export default async function AdminOverviewPage() {
                         {key === "seoAlerts" && (
                           <Suspense fallback={null}>
                             <SeoAlertSummary />
+                          </Suspense>
+                        )}
+                        {key === "cmoReview" && (
+                          <Suspense fallback={null}>
+                            <CmoReviewSummary />
                           </Suspense>
                         )}
                       </CardHeader>

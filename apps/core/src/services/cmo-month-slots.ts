@@ -65,10 +65,10 @@ export interface CmoVoiceProfileInput {
 
 export type CmoVoiceProfile = "formal" | "bold" | "balanced";
 
-const FORMAL_VOICE_RE =
-  /\b(formal|conservative|institutional|clinical|legal|medical|regulatory|regulated|sober|reserved|academic|enterprise-serious)\b/i;
-const FORMAL_DONT_RE =
-  /\b(memes?|slang|jokes?|sarcas(?:m|tic)|irreveren(?:t|ce)|edgy|snark)\b/i;
+const HARD_FORMAL_VOICE_RE =
+  /\b(formal|conservative|institutional|clinical|legal|medical|regulatory|regulated|sober|academic|enterprise-serious)\b/i;
+const ABSOLUTE_NO_HUMOR_RE =
+  /\b(strictly\s+no\s+humor|zero\s+humor|never\s+(?:use\s+)?(?:humor|memes?|jokes?|sarcasm)|no\s+humor\s+ever|strictly\s+formal)\b/i;
 const BOLD_VOICE_RE =
   /\b(bold|playful|witty|irreverent|opinionated|sharp|punchy|contrarian|founder-led|candid|spicy|humorous|direct|casual|conversational|unfiltered)\b/i;
 
@@ -81,7 +81,7 @@ export function classifyCmoVoiceProfile(
     .filter((part): part is string => Boolean(part?.trim()))
     .join(" ");
   const donts = (voice.dont ?? []).join(" ");
-  if (FORMAL_VOICE_RE.test(positive) || FORMAL_DONT_RE.test(donts)) {
+  if (HARD_FORMAL_VOICE_RE.test(positive) || ABSOLUTE_NO_HUMOR_RE.test(donts)) {
     return "formal";
   }
   if (BOLD_VOICE_RE.test(positive)) {
@@ -1039,22 +1039,170 @@ export function cmoQuietDayShortfall(
   return shortfall;
 }
 
+/** Real calendar weekday of an ISO date (0 = Sun, 1 = Mon, ..., 6 = Sat). */
+function utcWeekday(date: string): number {
+  return new Date(`${date}T00:00:00Z`).getUTCDay();
+}
+
+/** Deterministic FNV-1a 32-bit hash for organic minute jitter. */
+function slotHash(seed: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/** Non-robotic minute offsets (+3..+24) that never land on :00 or :30. */
+const ORGANIC_MINUTE_OFFSETS = [
+  3, 4, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 21, 22, 23, 24,
+] as const;
+
+function parseClockMinutes(time: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(time.trim());
+  if (!match) return null;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  return hh * 60 + mm;
+}
+
+function formatClockMinutes(totalMinutes: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, totalMinutes));
+  const hh = String(Math.floor(clamped / 60)).padStart(2, "0");
+  const mm = String(clamped % 60).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+/**
+ * Applies deterministic organic minute jitter to a base grid time (avoiding
+ * robotic :00 / :30 endings on newly assigned slots while staying within the
+ * same publishing window).
+ */
+export function jitterPublishTime(
+  channel: string,
+  date: string,
+  baseTime: string,
+): string {
+  const baseMinutes = parseClockMinutes(baseTime);
+  if (baseMinutes === null) return baseTime;
+  const offset =
+    ORGANIC_MINUTE_OFFSETS[
+      slotHash(`${channel}:${date}:${baseTime}`) % ORGANIC_MINUTE_OFFSETS.length
+    ]!;
+  let candidate = Math.min(23 * 60 + 59, baseMinutes + offset);
+  if (candidate % 30 === 0) {
+    candidate = candidate < 23 * 60 + 59 ? candidate + 1 : candidate - 1;
+  }
+  return formatClockMinutes(candidate);
+}
+
+/**
+ * LinkedIn / newsletter weekday preference: Tue/Wed/Thu first, then Mon/Fri,
+ * avoiding Sat/Sun unless target exceeds available weekdays.
+ */
+function linkedinWeekdayTier(dow: number): number {
+  if (dow === 2 || dow === 3 || dow === 4) return 0; // Tue, Wed, Thu
+  if (dow === 1 || dow === 5) return 1; // Mon, Fri
+  return 2; // Sat, Sun
+}
+
 /** `count` days of a week, spread evenly across non-quiet days. */
 function weekDays(
   count: number,
   quietDays: ReadonlySet<number> = new Set(),
+  options?: {
+    weekStart?: string;
+    network?: string;
+    heldOnDay?: (day: number) => number;
+    maxPerDay?: number;
+  },
 ): number[] {
   const open = [0, 1, 2, 3, 4, 5, 6].filter((day) => !quietDays.has(day));
   if (open.length === 0 || count <= 0) return [];
-  if (count >= open.length)
-    return Array.from(
-      { length: count },
-      (_, index) => open[index % open.length]!,
-    ).sort((a, b) => a - b);
-  return Array.from(
-    { length: count },
-    (_, index) => open[Math.floor((index * open.length) / count)]!,
+  const maxPerDay = options?.maxPerDay ?? Number.POSITIVE_INFINITY;
+  const heldOnDay = options?.heldOnDay ?? (() => 0);
+  const net = options?.network?.toLowerCase() ?? "";
+  const weekStart = options?.weekStart;
+  const weekdayAware =
+    Boolean(weekStart) && (net === "linkedin" || net === "newsletter");
+
+  const used = new Map<number, number>(
+    open.map((day) => [day, heldOnDay(day)]),
   );
+  const picked: number[] = [];
+
+  for (let step = 0; step < count; step += 1) {
+    const eligible = open.filter((day) => (used.get(day) ?? 0) < maxPerDay);
+    if (eligible.length === 0) break;
+
+    const occupied = open.filter((day) => (used.get(day) ?? 0) > 0);
+    const minOccupancy = Math.min(...eligible.map((day) => used.get(day) ?? 0));
+    const leastBusy = eligible.filter(
+      (day) => (used.get(day) ?? 0) === minOccupancy,
+    );
+
+    let candidates = leastBusy;
+    if (weekdayAware && weekStart) {
+      // Prefer Mon-Fri (tiers 0 and 1) before ever spilling onto Sat/Sun (tier 2),
+      // even if a weekday is already occupied? No: if unoccupied weekdays exist,
+      // prefer them; if all weekdays have 1 post and we need <= 5 posts, we never
+      // hit this unless existing posts crowded weekdays. Only touch Sat/Sun when
+      // NO weekday has capacity at minOccupancy (or target > open weekdays).
+      const weekdays = eligible.filter(
+        (day) => linkedinWeekdayTier(utcWeekday(addDays(weekStart, day))) < 2,
+      );
+      if (weekdays.length > 0) {
+        const minWeekdayOcc = Math.min(
+          ...weekdays.map((day) => used.get(day) ?? 0),
+        );
+        // Only spill onto weekend when weekdays are already at least 1 post each
+        // AND the week needs more than the open weekdays (or weekdays are full).
+        const totalWeekdayCapacityUsed = weekdays.every(
+          (day) => (used.get(day) ?? 0) >= 1,
+        );
+        if (!totalWeekdayCapacityUsed) {
+          candidates = weekdays.filter(
+            (day) => (used.get(day) ?? 0) === minWeekdayOcc,
+          );
+        }
+      }
+    }
+
+    let bestDay = candidates[0]!;
+    let bestScore = -Infinity;
+    for (const day of candidates) {
+      const tierPenalty =
+        weekdayAware && weekStart
+          ? linkedinWeekdayTier(utcWeekday(addDays(weekStart, day))) * -1.2
+          : 0;
+      const spacingScore =
+        occupied.length === 0
+          ? weekdayAware
+            ? 0
+            : // When no days are occupied yet, anchor evenly from start of week.
+              -day * 0.01
+          : Math.min(
+              ...occupied.map((other) => {
+                const diff = Math.abs(day - other);
+                return Math.min(diff, 7 - diff);
+              }),
+            );
+      // Slight preference for chronological order on exact ties.
+      const tieBreak = -day * 0.001;
+      const score = spacingScore * 2.0 + tierPenalty + tieBreak;
+      if (score > bestScore) {
+        bestScore = score;
+        bestDay = day;
+      }
+    }
+
+    picked.push(bestDay);
+    used.set(bestDay, (used.get(bestDay) ?? 0) + 1);
+  }
+
+  return picked.sort((a, b) => a - b);
 }
 
 /** Spreads up to `count` slots across non-quiet days without exceeding `maxPerDay` (including `heldOnDay`). */
@@ -1063,28 +1211,13 @@ function cappedWeekDays(
   quietDays: ReadonlySet<number>,
   maxPerDay: number,
   heldOnDay: (day: number) => number,
+  options?: { weekStart?: string; network?: string },
 ): number[] {
-  if (!Number.isFinite(maxPerDay)) return weekDays(count, quietDays);
-  const open = [0, 1, 2, 3, 4, 5, 6].filter((day) => !quietDays.has(day));
-  if (open.length === 0 || count <= 0) return [];
-  const used = new Map(open.map((day) => [day, heldOnDay(day)]));
-  const picked: number[] = [];
-  let cursor = 0;
-  while (picked.length < count) {
-    let found = false;
-    for (let step = 0; step < open.length; step++) {
-      const day = open[(cursor + step) % open.length]!;
-      if ((used.get(day) ?? 0) < maxPerDay) {
-        used.set(day, (used.get(day) ?? 0) + 1);
-        picked.push(day);
-        cursor = (cursor + step + 1) % open.length;
-        found = true;
-        break;
-      }
-    }
-    if (!found) break;
-  }
-  return picked.sort((a, b) => a - b);
+  return weekDays(count, quietDays, {
+    ...options,
+    heldOnDay,
+    maxPerDay,
+  });
 }
 
 /** Fallback 20-minute publish grid when quiet-day compression exceeds a network's preferred TIMES table. */
@@ -1166,12 +1299,22 @@ export function cmoMonthPositions(input: {
     }).length;
   const positions: UntimedPosition[] = [];
   const usedTimes = new Set<string>();
+  const usedMinutesByChannelDay = new Map<string, number[]>();
   function reserve(
     channels: readonly string[],
     date: string,
     time: string,
   ): string {
-    for (const channel of channels) usedTimes.add(`${channel}:${date}:${time}`);
+    const minutes = parseClockMinutes(time);
+    for (const channel of channels) {
+      usedTimes.add(`${channel}:${date}:${time}`);
+      if (minutes !== null) {
+        const key = `${channel}:${date}`;
+        const list = usedMinutesByChannelDay.get(key) ?? [];
+        list.push(minutes);
+        usedMinutesByChannelDay.set(key, list);
+      }
+    }
     return time;
   }
   for (const entry of live) {
@@ -1186,17 +1329,41 @@ export function cmoMonthPositions(input: {
     date: string,
     preferred: readonly string[],
   ): string => {
-    const isFree = (time: string) =>
+    const leadChannel = channels[0] ?? "social";
+    const isExactFree = (time: string) =>
       channels.every((channel) => !usedTimes.has(`${channel}:${date}:${time}`));
-    for (const time of preferred)
-      if (isFree(time)) return reserve(channels, date, time);
-    for (const time of EXTRA_PUBLISH_TIMES)
-      if (isFree(time)) return reserve(channels, date, time);
+    const isWindowFree = (baseTime: string, candidateTime: string) => {
+      if (!isExactFree(candidateTime)) return false;
+      const baseMin = parseClockMinutes(baseTime);
+      const candMin = parseClockMinutes(candidateTime);
+      if (baseMin === null || candMin === null) return true;
+      return channels.every((channel) => {
+        const existing = usedMinutesByChannelDay.get(`${channel}:${date}`);
+        if (!existing) return true;
+        return existing.every(
+          (taken) =>
+            Math.abs(taken - baseMin) >= 25 && Math.abs(taken - candMin) >= 25,
+        );
+      });
+    };
+    for (const baseTime of preferred) {
+      const candidate = jitterPublishTime(leadChannel, date, baseTime);
+      if (isWindowFree(baseTime, candidate)) {
+        return reserve(channels, date, candidate);
+      }
+    }
+    for (const baseTime of EXTRA_PUBLISH_TIMES) {
+      const candidate = jitterPublishTime(leadChannel, date, baseTime);
+      if (isExactFree(candidate)) return reserve(channels, date, candidate);
+    }
     for (let minute = 0; minute < 24 * 60; minute++) {
-      const hh = String(Math.floor(minute / 60)).padStart(2, "0");
-      const mm = String(minute % 60).padStart(2, "0");
-      const time = `${hh}:${mm}`;
-      if (isFree(time)) return reserve(channels, date, time);
+      if (minute % 30 === 0) continue;
+      const time = formatClockMinutes(minute);
+      if (isExactFree(time)) return reserve(channels, date, time);
+    }
+    for (let minute = 0; minute < 24 * 60; minute++) {
+      const time = formatClockMinutes(minute);
+      if (isExactFree(time)) return reserve(channels, date, time);
     }
     throw new Error(
       `No free publishing time on ${date} for ${channels.join(", ")}`,
@@ -1237,11 +1404,14 @@ export function cmoMonthPositions(input: {
         : Number.POSITIVE_INFINITY;
     for (let week = 0; week < 4; week++) {
       const missing = Math.max(0, target.rate - held(network, week * 7, 7));
-      const days = Number.isFinite(maxPerDay)
-        ? cappedWeekDays(missing, quietInWeek(week), maxPerDay, (day) =>
-            held(network, week * 7 + day, 1),
-          )
-        : weekDays(target.rate, quietInWeek(week)).slice(target.rate - missing);
+      const weekStart = addDays(start, week * 7);
+      const days = cappedWeekDays(
+        missing,
+        quietInWeek(week),
+        maxPerDay,
+        (day) => held(network, week * 7 + day, 1),
+        { weekStart, network },
+      );
       const video = WEEKLY_VIDEO[network];
       days.forEach((day, index) => {
         const date = addDays(start, week * 7 + day);
@@ -1262,10 +1432,12 @@ export function cmoMonthPositions(input: {
         0,
         targets.shortVideosPerWeek - held("short", week * 7, 7),
       );
-      const days = weekDays(
-        targets.shortVideosPerWeek,
-        quietInWeek(week),
-      ).slice(targets.shortVideosPerWeek - missing);
+      const weekStart = addDays(start, week * 7);
+      const days = weekDays(missing, quietInWeek(week), {
+        weekStart,
+        network: "short",
+        heldOnDay: (day) => held("short", week * 7 + day, 1),
+      });
       days.forEach((day) => {
         const network = shortNetworks[lead % shortNetworks.length]!;
         lead += 1;
@@ -1310,7 +1482,12 @@ export function cmoMonthPositions(input: {
           ]
     ).slice(0, missing);
     for (const week of weekIndexes) {
-      const days = weekDays(1, quietInWeek(week));
+      const weekStart = addDays(start, week * 7);
+      const days = weekDays(1, quietInWeek(week), {
+        weekStart,
+        network: "newsletter",
+        heldOnDay: (day) => held("newsletter", week * 7 + day, 1),
+      });
       if (days.length === 0) continue;
       positions.push({
         date: addDays(start, week * 7 + days[0]!),
@@ -1538,6 +1715,125 @@ function slotId(position: Position, taken: Set<string>): string {
   }
 }
 
+/**
+ * Distributes pillar inventory across `ordered` slots so every format bucket
+ * receives the proportional pillar mix without locking into periodic format
+ * phase, while avoiding back-to-back repeats within a format or channel and
+ * spreading every pillar evenly across the month's weeks.
+ */
+export function spreadByFormat(
+  ordered: readonly { format: string }[],
+  inventory: readonly string[],
+  existingByFormat?: ReadonlyMap<string, ReadonlyMap<string, number>>,
+): string[] {
+  if (ordered.length === 0 || inventory.length === 0) return [];
+  const totalQuota = new Map<string, number>();
+  const remaining = new Map<string, number>();
+  const names: string[] = [];
+  for (const name of inventory) {
+    if (!totalQuota.has(name)) names.push(name);
+    totalQuota.set(name, (totalQuota.get(name) ?? 0) + 1);
+    remaining.set(name, (remaining.get(name) ?? 0) + 1);
+  }
+  const existingCountsByName = new Map<string, number>();
+  let existingGrandTotal = 0;
+  if (existingByFormat) {
+    for (const counts of existingByFormat.values()) {
+      for (const [name, count] of counts) {
+        existingCountsByName.set(
+          name,
+          (existingCountsByName.get(name) ?? 0) + count,
+        );
+        existingGrandTotal += count;
+      }
+    }
+  }
+  const grandTotal = inventory.length + existingGrandTotal;
+
+  interface FormatRow {
+    size: number;
+    assigned: number;
+    used: Map<string, number>;
+    last: string | null;
+  }
+  const rows = new Map<string, FormatRow>();
+  for (const slot of ordered) {
+    const key = slot.format.toLowerCase();
+    const row = rows.get(key);
+    if (row) {
+      row.size += 1;
+    } else {
+      const existing = existingByFormat?.get(key);
+      const used = new Map<string, number>();
+      let existingSize = 0;
+      if (existing) {
+        for (const [name, count] of existing) {
+          used.set(name, count);
+          existingSize += count;
+        }
+      }
+      rows.set(key, {
+        size: existingSize + 1,
+        assigned: existingSize,
+        used,
+        last: null,
+      });
+    }
+  }
+
+  const assigned: string[] = [];
+  let prevChannelPillar: string | null = null;
+  const channelUsed = new Map<string, number>();
+
+  for (let index = 0; index < ordered.length; index += 1) {
+    const slot = ordered[index]!;
+    const row = rows.get(slot.format.toLowerCase())!;
+    const formatStep = row.assigned + 1;
+    const channelStep = index + 1;
+    let bestName: string | null = null;
+    let bestScore = -Infinity;
+
+    for (const name of names) {
+      const left = remaining.get(name) ?? 0;
+      if (left <= 0) continue;
+      const count = totalQuota.get(name) ?? 0;
+      const share =
+        (count + (existingCountsByName.get(name) ?? 0)) /
+        Math.max(1, grandTotal);
+      // Format-local deficit at current progress (converges to row.size * share - used at end)
+      // plus channel-wide progress deficit so every pillar spreads evenly across weeks.
+      const formatDeficit =
+        formatStep * share -
+        (row.used.get(name) ?? 0) +
+        (row.size * share - (row.used.get(name) ?? 0)) * 0.15;
+      const channelDeficit =
+        channelStep * (count / inventory.length) - (channelUsed.get(name) ?? 0);
+      const formatRepeatPenalty = row.last === name ? 0.5 : 0;
+      const channelRepeatPenalty = prevChannelPillar === name ? 0.25 : 0;
+      const score =
+        formatDeficit +
+        channelDeficit * 0.65 -
+        formatRepeatPenalty -
+        channelRepeatPenalty;
+      if (score > bestScore) {
+        bestScore = score;
+        bestName = name;
+      }
+    }
+
+    const picked = bestName ?? names[0]!;
+    assigned.push(picked);
+    remaining.set(picked, Math.max(0, (remaining.get(picked) ?? 0) - 1));
+    channelUsed.set(picked, (channelUsed.get(picked) ?? 0) + 1);
+    row.used.set(picked, (row.used.get(picked) ?? 0) + 1);
+    row.assigned += 1;
+    row.last = picked;
+    prevChannelPillar = picked;
+  }
+
+  return assigned;
+}
+
 function counted<T extends string>(
   entries: readonly Pick<CmoCalendarEntry, "pillar" | "approach">[],
   key: (entry: Pick<CmoCalendarEntry, "pillar" | "approach">) => T | undefined,
@@ -1672,13 +1968,23 @@ export function cmoPlanMonthSlots(input: {
           pillar.name.trim().toLowerCase() ===
             entry.pillar.trim().toLowerCase(),
       )?.name;
-    const pillars = cmoSpread(
+    const pillarInventory = cmoSpread(
       cmoQuota(
         pillarWeights,
         ordered.length,
         counted(already, (entry) => pillarOf(entry)),
       ),
     );
+    const existingByFormat = new Map<string, Map<string, number>>();
+    for (const entry of already) {
+      const name = pillarOf(entry);
+      if (!name) continue;
+      const fmtKey = entry.format.toLowerCase();
+      const map = existingByFormat.get(fmtKey) ?? new Map<string, number>();
+      map.set(name, (map.get(name) ?? 0) + 1);
+      existingByFormat.set(fmtKey, map);
+    }
+    const pillars = spreadByFormat(ordered, pillarInventory, existingByFormat);
     const approaches = cmoSpread(
       cmoQuota(
         mixWeights,

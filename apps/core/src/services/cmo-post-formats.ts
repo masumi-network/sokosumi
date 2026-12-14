@@ -1972,6 +1972,27 @@ export function isCmoNewsSlot(item: {
 }
 
 /**
+ * Maps each editorial slot angle to its aligned blueprint categories so
+ * format blueprints reinforce the assigned angle instead of pulling against it.
+ * Falls back to the full exactPool when a narrow channel/approach slice has no
+ * matching category.
+ */
+export const ANGLE_TO_BLUEPRINT_CATEGORIES: Readonly<
+  Record<string, readonly CmoPostFormatBlueprint["category"][]>
+> = {
+  contrarian: ["contrarian", "micro", "comparison"],
+  myth_buster: ["contrarian", "comparison", "teardown", "qa"],
+  teardown: ["teardown", "comparison", "tactical", "list"],
+  walkthrough: ["tactical", "teardown", "list", "scene"],
+  receipt: ["teardown", "comparison", "operator_pov", "scene", "micro"],
+  founder_pov: ["operator_pov", "conversational", "scene", "contrarian"],
+  relatable_hook: ["scene", "conversational", "micro", "qa"],
+  industry_humor: ["humor"],
+  news_share: ["news_share"],
+  breaking_news: ["news_share"],
+};
+
+/**
  * Deterministically assigns varied, non-repeating format blueprints from
  * `CMO_POST_FORMATS` across a month's slots/pieces.
  *
@@ -2086,24 +2107,34 @@ export function assignCmoPostFormats<
             );
     if (exactPool.length === 0) continue;
 
+    const alignedCategories =
+      !wantsHumor && !wantsNews
+        ? ANGLE_TO_BLUEPRINT_CATEGORIES[rawAngle]
+        : undefined;
+    const anglePool =
+      alignedCategories && alignedCategories.length > 0
+        ? exactPool.filter((bp) => alignedCategories.includes(bp.category))
+        : [];
+    const activePool = anglePool.length > 0 ? anglePool : exactPool;
+
     const chUsed = usedByChannel.get(channel) ?? new Set<string>();
     const breakingAlertBp =
       rawAngle === "breaking_news"
-        ? exactPool.find(
+        ? activePool.find(
             (bp) => bp.id === "news-breaking-alert" && !chUsed.has(bp.id),
           )
         : undefined;
-    const unusedBoth = exactPool.filter(
+    const unusedBoth = activePool.filter(
       (bp) => !usedGlobal.has(bp.id) && !chUsed.has(bp.id),
     );
-    const unusedChannel = exactPool.filter((bp) => !chUsed.has(bp.id));
+    const unusedChannel = activePool.filter((bp) => !chUsed.has(bp.id));
     const candidates = breakingAlertBp
       ? [breakingAlertBp]
       : unusedBoth.length > 0
         ? unusedBoth
         : unusedChannel.length > 0
           ? unusedChannel
-          : exactPool;
+          : activePool;
 
     const lastCat = lastCategoryByChannel.get(channel);
     const lastLen = lastLengthByChannel.get(channel);

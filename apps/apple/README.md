@@ -54,13 +54,13 @@ the release App and Sparkle keys by
 
 ## Build and run
 
-Open `Sokosumi.xcworkspace` (not the bare project — the workspace is what makes the package tests reachable from the `Sokosumi` scheme), select the `Sokosumi` scheme and My Mac, then run with the configured Apple Development signing identity. Xcode 27+ is required. Use a stable signing identity for interactive builds so the saved Keychain session remains accessible. See [AGENTS.md](AGENTS.md#interactive-signing) for signing and OAuth setup.
+Open `Sokosumi.xcworkspace` (not the bare project — the workspace is what makes the package tests reachable from the `Sokosumi` scheme), select the `Sokosumi` scheme and My Mac, then run with the configured Apple Development signing identity. Xcode 27+ is required. Use a stable signing identity for interactive builds so the saved Keychain session remains accessible. See [Apple reference](apple-reference.md#interactive-signing) for signing and OAuth setup.
 
 The OAuth client ID resolves the `SOKOSUMI_OAUTH_CLIENT_ID` environment variable before the `SokosumiOAuthClientID` Info.plist key.
 
 A Release build always talks to production (`https://api.sokosumi.com/v1` and `https://app.sokosumi.com`); nothing redirects it. A Debug build ("Sokosumi Dev") shows a **Server** section on the signed-out sign-in screen: type the Core API URL and web origin (a PR preview from `/deploy mainnet`, or local portless) and press Apply. A Core URL without a path gets `/v1`. The choice survives relaunch; Use production clears it. It is editable only while signed out, because tokens belong to the issuer that minted them, and the client ID stays the mainnet one, so only mainnet-backed servers sign in. Sign-in uses system-browser OAuth with PKCE and Keychain token storage. It does not reuse the web app's cookies.
 
-The browser returns to the app at `https://app.sokosumi.com/auth/apple/callback`, a link only this app can claim, so nobody is asked to authorize it. That needs a build signed for the team: an ad-hoc build (`DEVELOPMENT_TEAM=`) runs the tests but cannot sign in. See [AGENTS.md](AGENTS.md#oauth-and-core-setup).
+The browser returns to the app at `https://app.sokosumi.com/auth/apple/callback`, a link only this app can claim, so nobody is asked to authorize it. That needs a build signed for the team: an ad-hoc build (`DEVELOPMENT_TEAM=`) runs the tests but cannot sign in. See [Apple reference](apple-reference.md#oauth-and-core-setup).
 
 ## Architecture and navigation
 

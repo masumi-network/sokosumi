@@ -558,6 +558,21 @@ export const cmoCalendarEntrySchema = z.object({
    */
   pictureKind: z.enum(PICTURE_KINDS).optional(),
   imageTreatment: z.enum(["card", "photo", "template"]).optional(),
+  feedCopy: z
+    .object({
+      kind: z.enum(["insight", "stat", "comparison", "steps"]),
+      kicker: z.string().trim().min(1).max(32),
+      takeaway: z.string().trim().min(1).max(104),
+      items: z
+        .array(
+          z.object({
+            label: z.string().trim().min(1).max(24),
+            text: z.string().trim().min(1).max(76),
+          }),
+        )
+        .max(3),
+    })
+    .optional(),
   /**
    * The few words lettered into a styled picture, spelled exactly; left out,
    * the picture carries no words.
@@ -658,6 +673,16 @@ export const cmoCalendarEntrySchema = z.object({
 });
 export type CmoCalendarEntry = z.infer<typeof cmoCalendarEntrySchema>;
 
+export const socialPostHumanReviewSchema = z.object({
+  status: z.enum(["approved", "regenerating"]),
+  reviewerName: z.string().trim().min(1).max(80),
+  reviewedAt: z.string().max(40),
+  note: z.string().trim().max(400).nullable().optional(),
+  requestedRevision: z.number().int().min(0).optional(),
+  requestedTarget: z.enum(["copy", "visual", "both"]).optional(),
+});
+export type SocialPostHumanReview = z.infer<typeof socialPostHumanReviewSchema>;
+
 /**
  * What the plan intends with a Social post made from its calendar (ADR
  * 0062): the entry's id and its planning fields. The post itself holds the
@@ -674,6 +699,7 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     approach: true,
     angle: true,
     trendFormat: true,
+    sourceIds: true,
     pillar: true,
     stage: true,
     campaignId: true,
@@ -682,6 +708,7 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     styleReferenceId: true,
     pictureKind: true,
     imageTreatment: true,
+    feedCopy: true,
     headline: true,
     slides: true,
     slideHeadlines: true,
@@ -706,6 +733,8 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     applyCreateOpId: z.string().optional(),
     /** True when the post text is an explicit approved/authored caption rather than a placeholder brief/title. */
     textAuthored: z.boolean().optional(),
+    /** Human quality review state (Alexa-In-The-Loop). */
+    humanReview: socialPostHumanReviewSchema.nullable().optional(),
   });
 export type SocialPostPlanning = z.infer<typeof socialPostPlanningSchema>;
 

@@ -228,12 +228,22 @@ it.each(["today", "calendar", "chat"] as const)(
       {},
       view,
     );
-    const status = host.querySelector(".publishing")!;
-    expect(
-      [...status.querySelectorAll("dt")].map((dt) => dt.textContent),
-    ).toEqual(["0 scheduled", "2 written", "6 paused"]);
-    expect(status.textContent).toContain("Nothing will post automatically.");
-    expect(status.textContent).toContain("Copy now or connect X.");
+    if (view === "calendar") {
+      const bar = host.querySelector(".cal-status-bar")!;
+      expect(bar.textContent).toContain("0 scheduled");
+      expect(bar.textContent).toContain("2 written");
+      expect(bar.textContent).toContain("6 paused");
+      expect(bar.textContent).toContain("Connect channels");
+      expect(bar.textContent).not.toContain("View draft");
+    } else {
+      const status = host.querySelector(".publishing")!;
+      expect(
+        [...status.querySelectorAll("dt")].map((dt) => dt.textContent),
+      ).toEqual(["0 scheduled", "2 written", "6 paused"]);
+      expect(status.textContent).toContain("Nothing will post automatically.");
+      expect(status.textContent).toContain("Copy now or connect X.");
+      expect(status.textContent).not.toContain("View draft");
+    }
     expect(host.textContent).not.toMatch(
       /2 of 2 ready|Your month is ready|each one on its day|Each goes out/,
     );

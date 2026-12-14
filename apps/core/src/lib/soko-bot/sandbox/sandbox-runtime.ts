@@ -37,6 +37,7 @@ import {
   RuntimeEventLog,
   runtimeEvent,
 } from "@/lib/soko-bot/turn-loop";
+import { sandboxCredentials } from "@/lib/vercel-sandbox-credentials";
 import { issueTurnToken } from "./turn-token";
 
 /** The runner lives on the VM's own disk, outside the bot's workspace. */
@@ -66,29 +67,6 @@ export function turnSandboxName(turnId: string): string {
 
 function workspaceDriveName(sokoBotId: string): string {
   return `soko-bot-${sokoBotId}`;
-}
-
-interface SandboxCredentials {
-  token: string;
-  teamId: string;
-  projectId: string;
-}
-
-/**
- * On Vercel the function's OIDC token authorizes sandbox calls; outside it
- * (local development) all three must be supplied explicitly.
- */
-function credentials(): SandboxCredentials | Record<never, never> {
-  const env = getEnv();
-  return env.VERCEL_SANDBOX_TOKEN &&
-    env.VERCEL_SANDBOX_TEAM_ID &&
-    env.VERCEL_SANDBOX_PROJECT_ID
-    ? {
-        token: env.VERCEL_SANDBOX_TOKEN,
-        teamId: env.VERCEL_SANDBOX_TEAM_ID,
-        projectId: env.VERCEL_SANDBOX_PROJECT_ID,
-      }
-    : {};
 }
 
 /** The public origin sandboxes call Core on. */
@@ -143,7 +121,7 @@ function networkPolicy(turnId: string, token: string): NetworkPolicy {
 export async function stopTurnSandbox(turnId: string): Promise<void> {
   try {
     const sandbox = await Sandbox.get({
-      ...credentials(),
+      ...sandboxCredentials(),
       name: turnSandboxName(turnId),
     });
     await sandbox.stop();
@@ -169,13 +147,16 @@ export async function stopTurnSandbox(turnId: string): Promise<void> {
  */
 async function workspaceDrive(sokoBotId: string): Promise<Drive> {
   const drive = await Drive.getOrCreate({
-    ...credentials(),
+    ...sandboxCredentials(),
     name: workspaceDriveName(sokoBotId),
     region: SANDBOX_REGION,
   });
   const holder = drive.currentSandboxName;
   if (holder) {
-    const sandbox = await Sandbox.get({ ...credentials(), name: holder });
+    const sandbox = await Sandbox.get({
+      ...sandboxCredentials(),
+      name: holder,
+    });
     await sandbox.stop();
   }
   return drive;
@@ -201,7 +182,7 @@ async function launch(sessionId: string, input: RuntimeTurnInput) {
     const background = Boolean(turn.parentTurnId);
     const drive = background ? null : await workspaceDrive(input.sokoBotId);
     const sandbox = await Sandbox.create({
-      ...credentials(),
+      ...sandboxCredentials(),
       name: turnSandboxName(input.turnId),
       image: SANDBOX_IMAGE,
       region: SANDBOX_REGION,

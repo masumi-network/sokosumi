@@ -25,9 +25,9 @@ describe("cmo-v37", () => {
   const cmoV36 = getSokoBotVersion("cmo-v36");
   const cmoV37 = getSokoBotVersion("cmo-v37");
 
-  it("promotes cmo-v37 as the live CMO hire default with single-pass buyer-decision writing and strong model", () => {
+  it("keeps cmo-v37 immutable with single-pass buyer-decision writing and strong model", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v37");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v38");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v37");
     expect(cmoV37.id).toBe("cmo-v37");
     expect(cmoV37.profile).toBe("cmo");

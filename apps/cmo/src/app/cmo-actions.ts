@@ -1054,6 +1054,12 @@ export async function loadApp(
             ? { commercials: calendar.commercials }
             : {}),
           postRevisions: calendar.postRevisions,
+          ...(calendar.postMetrics !== undefined
+            ? { postMetrics: calendar.postMetrics }
+            : {}),
+          ...(calendar.humanApprovals !== undefined
+            ? { humanApprovals: calendar.humanApprovals }
+            : {}),
           production: calendar.production,
           upNext: calendar.upNext,
         }
@@ -1970,14 +1976,16 @@ export async function updateVideoSettings(
   return { overview: await overviewOf(core, projectId), error: null };
 }
 
-/** The 28-day Results ROI rollup (social stats + cached Search Console). */
+/** The Results ROI rollup and daily before/after trend series (30d or 90d, default 90d). */
 export async function loadResults(
   projectId: string,
+  days?: 30 | 90,
 ): Promise<CmoResults | null> {
   const core = await requireCore();
   const { data } = await getCmoResultsForProject({
     ...core,
     path: { projectId },
+    ...(days ? { query: { days: String(days) as "30" | "90" } } : {}),
   });
   return data?.data ?? null;
 }

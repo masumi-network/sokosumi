@@ -98,7 +98,6 @@ export async function sendCusoLowCreditsEmail(input: {
     locale: "en",
     nextGrantAt: input.nextGrantAt,
     recipientName: reader.name,
-    settingsUrl: notificationSettingsLink(),
   });
 
   await sendEmail({

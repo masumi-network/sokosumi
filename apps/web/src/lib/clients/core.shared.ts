@@ -121,6 +121,7 @@ import type {
   GetWorkspacesCalendarSourcesData,
   GetWorkspacesSocialPostsData,
   ImportNewsletterSubscribersRequest,
+  ListAdminCmoReviewQueueData,
   ListAdminTaskX402PaymentsData,
   ListChatPeopleData,
   NewsletterIssueRevisionRequest,
@@ -205,7 +206,9 @@ import type {
   PutTasksByIdShareError,
   PutUsersByIdDesignMdData,
   RefundAdminTaskX402PaymentData,
+  RegenerateAdminCmoReviewPostData,
   ResolveAdminTaskX402PaymentData,
+  RewriteAdminCmoReviewPostData,
   ScheduleNewsletterIssueRequest,
   SubscribeNewsletterRequest,
   UpdateAdminBadgeCampaignData,
@@ -219,6 +222,7 @@ import {
   addAdminOrganizationMember as coreAddAdminOrganizationMember,
   addProjectCompetitor as coreAddProjectCompetitor,
   aggregateAdminTaskX402PaymentsByAgent as coreAggregateAdminTaskX402PaymentsByAgent,
+  approveAdminCmoReviewPost as coreApproveAdminCmoReviewPost,
   archiveAdminMatchedChannel as coreArchiveAdminMatchedChannel,
   assignAdminOrganizationMemberSeat as coreAssignAdminOrganizationMemberSeat,
   claimCoupon as coreClaimCoupon,
@@ -438,6 +442,7 @@ import {
   getWorkspacesSocialPosts as coreGetWorkspacesSocialPosts,
   listAdminAgents as coreListAdminAgents,
   listAdminBadgeCampaigns as coreListAdminBadgeCampaigns,
+  listAdminCmoReviewQueue as coreListAdminCmoReviewQueue,
   listAdminCmoWaitlist as coreListAdminCmoWaitlist,
   listAdminInvoices as coreListAdminInvoices,
   listAdminMatchedChannels as coreListAdminMatchedChannels,
@@ -615,6 +620,7 @@ import {
   putUsersByIdDesignMd as corePutUsersByIdDesignMd,
   putUsersByIdWorkspacesPreferred as corePutUsersByIdWorkspacesPreferred,
   refundAdminTaskX402Payment as coreRefundAdminTaskX402Payment,
+  regenerateAdminCmoReviewPost as coreRegenerateAdminCmoReviewPost,
   removeAdminMatchedChannelParticipant as coreRemoveAdminMatchedChannelParticipant,
   removeAdminOrganizationMember as coreRemoveAdminOrganizationMember,
   removeProjectCompetitor as coreRemoveProjectCompetitor,
@@ -622,6 +628,7 @@ import {
   restoreAdminMatchedChannel as coreRestoreAdminMatchedChannel,
   restoreProjectCompetitor as coreRestoreProjectCompetitor,
   revokeCoworkerWorkspaceAccessAsPlatformAdmin as coreRevokeCoworkerWorkspaceAccessAsPlatformAdmin,
+  rewriteAdminCmoReviewPost as coreRewriteAdminCmoReviewPost,
   runProjectCompetitorCheck as coreRunProjectCompetitorCheck,
   searchAdminOrganizations as coreSearchAdminOrganizations,
   searchAdminUsers as coreSearchAdminUsers,
@@ -5936,6 +5943,76 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
+  async function listAdminCmoReviewQueue(
+    query?: ListAdminCmoReviewQueueData["query"],
+  ) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreListAdminCmoReviewQueue({
+          client,
+          query,
+          cache: "no-store",
+        }),
+      "Failed to fetch CMO review queue",
+    );
+
+    return response.data;
+  }
+
+  async function approveAdminCmoReviewPost(postId: string) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreApproveAdminCmoReviewPost({
+          client,
+          path: { postId },
+          cache: "no-store",
+        }),
+      "Failed to approve CMO post",
+    );
+
+    return response.data;
+  }
+
+  async function rewriteAdminCmoReviewPost(
+    postId: string,
+    body: NonNullable<RewriteAdminCmoReviewPostData["body"]>,
+  ) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreRewriteAdminCmoReviewPost({
+          client,
+          path: { postId },
+          body,
+          cache: "no-store",
+        }),
+      "Failed to rewrite CMO post",
+    );
+
+    return response.data;
+  }
+
+  async function regenerateAdminCmoReviewPost(
+    postId: string,
+    body: NonNullable<RegenerateAdminCmoReviewPostData["body"]>,
+  ) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreRegenerateAdminCmoReviewPost({
+          client,
+          path: { postId },
+          body,
+          cache: "no-store",
+        }),
+      "Failed to regenerate CMO post",
+    );
+
+    return response.data;
+  }
+
   async function listAdminCmoWaitlist() {
     const response = await executeCoreOperation(
       getClient,
@@ -7661,6 +7738,10 @@ export function createCoreClient(getClient: GetCoreClient) {
     startAdminBadgeCampaign,
     endAdminBadgeCampaign,
     deleteAdminBadgeCampaign,
+    listAdminCmoReviewQueue,
+    approveAdminCmoReviewPost,
+    rewriteAdminCmoReviewPost,
+    regenerateAdminCmoReviewPost,
     listAdminCmoWaitlist,
     createAdminCmoWaitlistEntry,
     updateAdminCmoWaitlistEntry,

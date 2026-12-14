@@ -12,6 +12,7 @@ import type { WritingSkill } from "../writing-skills/types.js";
 import { CMO_PLAIN_WORDS_STRATEGY_SKILL } from "./cmo-v15-skills.js";
 import { CMO_CONTEXT_ON_DEMAND_SKILL } from "./cmo-v23-skills.js";
 import { cmoUsesEditorialCraft } from "./cmo-v32-skills.js";
+import { cmoUsesDailySignals } from "./cmo-v39-skills.js";
 import type { SokoBotSkill } from "./skills.js";
 
 /**
@@ -166,7 +167,7 @@ export function cmoRevisedWritingSkills(
   if (!cmoMarksPoints(skills)) return [];
   // Live cmo-v32+ versions get the editorial-craft writing skills (X, LinkedIn,
   // and Brand Voice updated alongside v23 platform revisions).
-  if (cmoUsesEditorialCraft(skills)) {
+  if (cmoUsesEditorialCraft(skills) || cmoUsesDailySignals(skills)) {
     return cmoV32RevisedWritingSkills(shared, CMO_SPECIFIC_LINKEDIN_SKILL);
   }
   // Frozen cmo-v23..cmo-v31 versions keep their platform-native revised skills.

@@ -44,14 +44,15 @@ The visual system for app.cmo.xyz: **neobrutalism** on the Masumi palette, unifi
 | `--strip`               | the black strip                                    | `#0C0C0C`        | `#FAFAFA`         |
 | `--strip-foreground`    | text and lines on a strip                          | `#FFFFFF`        | `#0C0C0C`         |
 | `--stage`               | Cuso's avatar circle                               | `#F5F5F5`        | `#F5F5F5`         |
-| `--scrim`               | behind a modal sheet only                          | black at 30%     | black at 30%      |
+| `--scrim`               | behind a modal or dialog only                      | dark at 42%      | black at 62%      |
+| `--scrim-blur`          | frosted blur behind a modal or dialog only         | `8px`            | `8px`             |
 
 - **Iris is the one accent.** The button shadow, the current step, today and Cuso's stage. Peach appears only behind Cuso, never next to an Iris surface.
 - **Dark Iris fills rest at `#D141D1`** and go to `#FF51FF` on hover (approved for CMO 2026-11-04). The button shadow is `#FF51FF` in both themes, as the brand guide's buttons board has it.
 - **Green, yellow and Iris are fills only**, under a Neutral 950 glyph. On white they measure 1.4 to 2.7:1, so they never carry text or a thin mark.
 - **Channel marks** keep their networks' colours (`--mark-*`); they are logos, not palette.
 - **Network fills** (`--net-linkedin`, `--net-x`, `--net-facebook`, `--net-instagram`, `--net-youtube`, `--net-tiktok`, `--net-newsletter`, `--net-seo`, `--net-ads`; the `.net-<channel>` classes) are light, solid tints of each network's colour under a Neutral 950 glyph, the same in both themes, so a week of posts tells its networks apart at a glance. Like Iris, green and yellow they are fills only, never text or a line. They mean the network and nothing else.
-- No gradients, no glow, no blur, no transparency washes. The scrim behind a modal sheet is the one see-through colour.
+- No gradients, no glow, no surface blur, no transparency washes. Modal scrims and native dialog backdrops use `--scrim` with `--scrim-blur` (`8px` frosted blur).
 
 ## Type
 
@@ -175,6 +176,18 @@ A page that leads with a lockup (the hero pages) hides the header's, so one logo
 - **Motion:** everywhere Cuso is animated (`CusoStatus`, `CusoScene`, `name-setup`, `onboarding`, `checkout-step`, `share-dialog`), `CusoVideo` loops the transparent clip (`key={clip}`, `onPlaying` and `onTimeUpdate` handoff so SSR pre-hydrated videos transition cleanly with zero `useEffect`). In the sidebar (`useCusoMoment`), page switches never interrupt or swap his looping clip; he shows `correct` for 2.6 seconds when active work finishes, settles smoothly when his real state clip changes (`cuso-pose-settle` 240ms), and hops on pointer entry (`.cuso-figure-hop[data-hop]`). Stage sizing uses percentages only (never container queries). Under `prefers-reduced-motion: reduce`, `<video>` is hidden and `.cuso-video-fallback` renders the static theme-aware SVG cleanly.
 - **Name:** every string with the agent's name comes from the person's chosen name; build it in one string so no double space appears.
 
+## Emails
+
+Every email CMO sends wears one shell (`CmoShell` and its blocks in `packages/email`; canvas https://claude.ai/artifact/G12CA7JFoxrXknHf36fqFQ). Mail clients keep inline styles and little else, so these are the app's rules drawn a second way. Email colours live in `packages/email/src/theme/`.
+
+- **Card.** 1px ink line (white at 45% in dark), 6px corners, no blur shadow, no spine. Page `#F5F5F5` (dark `#171717`), card white (dark `#0C0C0C`).
+- **Logo.** The stacked lockup as a PNG, 121 by 46, black on light and white on dark. Gmail and Outlook drop SVG.
+- **Stage.** An Iris band (dark `#D141D1`) with a line above and below, a pill saying why the email came (green dot: for you; yellow: needs you) and one pose on his light pool, which he keeps in dark mode. A reply in a mail thread is compact: no stage, his words beside his Peach avatar.
+- **Type.** One Dela Gothic One heading at most, 32/38 (26/32 under 600px), Arial Black where the font cannot load. Numbers go in a lined facts panel, one a cell.
+- **Button.** At most one: card fill, ink line, a trailing arrow and the 3px Iris shadow built from table cells, full width on a phone. A reply in a thread, and "which business", have the grey reply panel and a plain link instead; an ask keeps its button and says under it that a reply works too.
+- **Footer.** A hairline, why you got it, then `cmo.xyz · Sumico, Inc.` (Cuso's asks and replies have no approved sentence for the why yet). Nothing names or links Sokosumi.
+- **Pictures.** `public/email/`, drawn by `scripts/build-cmo-email-assets.mjs` from the lockups and poses; never drawn by hand. Run it again when a source changes.
+
 ## Accessibility
 
 - Text meets AA (Neutral 600 on white 7.8:1; Neutral 400 on Neutral 950 7.7:1; Neutral 950 on dark Iris 5:1).
@@ -191,4 +204,4 @@ A page that leads with a lockup (the hero pages) hides the header's, so one logo
 
 Raise these with the guide owner rather than drifting further.
 
-Last updated: 2026-12-10 (landing-page animated Cuso character system, transparent stage, state-driven clips, and dark-mode `-dark.svg` white-halo pairs)
+Last updated: 2026-12-14 (emails: one shell for every CMO email, SOKD-763)

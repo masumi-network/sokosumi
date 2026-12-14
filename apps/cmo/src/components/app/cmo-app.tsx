@@ -156,8 +156,8 @@ export interface CmoAppActions
     jobId: string,
     input: ScheduleCommercialInput,
   ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
-  /** The 28-day Results ROI summary (social stats + cached Search Console). */
-  loadResults?: () => Promise<CmoResults | null>;
+  /** The Results ROI summary and 30/90-day daily trend series (social stats + cached Search Console). */
+  loadResults?: (days?: 30 | 90) => Promise<CmoResults | null>;
   approveStrategy: (versionId?: string) => Promise<CmoOverview>;
   /** A whole new strategy, written as a new hire's first one. */
   requestStrategy: () => Promise<{
@@ -947,6 +947,10 @@ export function CmoApp({
                         firstName={name.trim().split(/\s+/)[0] ?? ""}
                         open={go}
                         openEntry={openOnCalendar}
+                        onAsk={async (text) => {
+                          await actions.sendMessage(text);
+                          await refresh();
+                        }}
                         loadText={actions.loadPieceText}
                         loadComments={actions.loadComments}
                         onConnectChannel={async (channel) => {
@@ -1088,6 +1092,7 @@ export function CmoApp({
                         await actions.sendMessage(text);
                         await refresh();
                       }}
+                      onOpenChat={() => go("chat")}
                     />
                   ) : view === "strategy" ? (
                     <StrategyPage
@@ -1513,7 +1518,6 @@ function ProductionCard({
         <PublishingStatus
           canApprove={canApprove}
           status={publishing}
-          openDraft={openCalendar}
           connect={connect}
         />
       ) : null}

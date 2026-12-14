@@ -75,15 +75,16 @@ it("opens on Today: the greeting, the month, the week, what needs the owner befo
   const sections = [...container.querySelectorAll(".today h2")].map(
     (head) => head.textContent,
   );
-  // Needs you precedes Comments so urgent owner actions appear before scrolling comments.
+  // This week leads above the fold; Needs you merges unconnected channels and precedes Comments.
   expect(sections).toEqual([
-    "This month",
     "This week",
     "Needs you",
+    "This month",
     "Every day on autopilot",
-    "More channels planned",
     "Comments",
   ]);
+  expect(container.textContent).not.toContain("More channels planned");
+  expect(container.querySelectorAll(".today-autopilot-tile")).toHaveLength(4);
   const needs = [...container.querySelectorAll(".needs-row b")].map(
     (row) => row.textContent,
   );
@@ -95,8 +96,14 @@ it("opens on Today: the greeting, the month, the week, what needs the owner befo
       ? "1 post waits for your OK"
       : `${waiting} posts wait for your OK`,
   );
+  expect(
+    container.querySelectorAll(".needs-channel-row").length,
+  ).toBeGreaterThan(0);
+  const needsBadge = container.querySelector(
+    ".today-needs .count",
+  )?.textContent;
   expect(container.querySelector(".nav a.active")?.textContent).toBe(
-    `Today${needs.length}`,
+    `Today${needsBadge}`,
   );
   // One primary action on the page.
   expect(
@@ -208,7 +215,7 @@ it("speaks about each page while nothing needs the owner", async () => {
   );
 });
 
-it("shows what Cuso answered, and what he left for the owner", async () => {
+it("shows what Cuso answered, and what he left for the owner, with a full thread dialog", async () => {
   await act(async () => root.render(<FixtureApp view="today" />));
   const rows = [...container.querySelectorAll(".cmts-row")].map((row) =>
     row.textContent?.replace(/\s+/g, " ").trim(),
@@ -219,10 +226,117 @@ it("shows what Cuso answered, and what he left for the owner", async () => {
   expect(container.querySelector(".today-cmts .note")?.textContent).toBe(
     "2 answered in 3 days",
   );
-  // A post on its own network opens there, never inside Sokosumi.
-  const link = container.querySelector<HTMLAnchorElement>(".cmts-row a");
-  expect(link?.href).toBe("https://x.com/acme/status/1");
-  expect(link?.target).toBe("_blank");
+
+  // Clicking View opens the centered comment-thread dialog with untruncated copy and direct links.
+  const viewButtons =
+    container.querySelectorAll<HTMLButtonElement>(".cmts-row button");
+  expect(viewButtons).toHaveLength(3);
+  await act(async () => viewButtons[0]?.click());
+
+  const dialog =
+    container.querySelector<HTMLDialogElement>("dialog.cmt-dialog");
+  expect(dialog).not.toBeNull();
+  expect(dialog?.textContent).toContain(
+    "Metadata validation runs automatically before every mint.",
+  );
+  expect(dialog?.textContent).toContain(
+    "+1, metadata is where it usually goes wrong for first-time drops.",
+  );
+  expect(dialog?.textContent).toContain(
+    "Agreed. The Studio checks your metadata before the mint, so a typo never reaches the chain.",
+  );
+  const links = [...(dialog?.querySelectorAll<HTMLAnchorElement>("a") ?? [])];
+  expect(
+    links.map((anchor) => [
+      anchor.textContent?.trim(),
+      anchor.href,
+      anchor.target,
+    ]),
+  ).toEqual([
+    ["Open post", "https://x.com/acme/status/1", "_blank"],
+    [
+      "Open comment on X",
+      "https://x.com/i/web/status/1900111222333444555",
+      "_blank",
+    ],
+    [
+      "Open reply on X",
+      "https://x.com/i/web/status/1900111222333444999",
+      "_blank",
+    ],
+  ]);
+
+  // Close dismisses the dialog cleanly.
+  await act(async () =>
+    dialog?.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.click(),
+  );
+  expect(container.querySelector("dialog.cmt-dialog")).toBeNull();
+
+  // Owner-handed comments without a postUrl also open in the dialog showing the Left for you note.
+  await act(async () => viewButtons[1]?.click());
+  const ownerDialog =
+    container.querySelector<HTMLDialogElement>("dialog.cmt-dialog");
+  expect(ownerDialog?.textContent).toContain(
+    "We were charged twice this month. Who can help?",
+  );
+  expect(ownerDialog?.textContent).toContain("Left for you");
+  expect(ownerDialog?.textContent).toContain("Billing question: charged twice");
+  expect(ownerDialog?.querySelectorAll("a")).toHaveLength(0);
+  await act(async () =>
+    ownerDialog
+      ?.querySelector<HTMLButtonElement>('[aria-label="Close"]')
+      ?.click(),
+  );
+
+  // When a replied comment only has postUrl (no replyUrl/commentUrl), never duplicate postUrl as "Open reply".
+  await act(async () => viewButtons[2]?.click());
+  const postOnlyDialog =
+    container.querySelector<HTMLDialogElement>("dialog.cmt-dialog");
+  const postOnlyLinks = [
+    ...(postOnlyDialog?.querySelectorAll<HTMLAnchorElement>("a") ?? []),
+  ];
+  expect(
+    postOnlyLinks.map((anchor) => [anchor.textContent?.trim(), anchor.href]),
+  ).toEqual([["Open post", "https://instagram.com/p/1"]]);
+
+  // When commentUrl exists without replyUrl, label it "Open comment on <channel>" rather than "Open reply".
+  await act(async () =>
+    root.render(
+      <CommentsList
+        comments={[
+          {
+            id: "cmt-no-reply-url",
+            network: "x",
+            status: "replied",
+            author: "@alex",
+            text: "Does it support CSV export?",
+            reply: "Yes, exports are one click from Results.",
+            note: null,
+            handledAt: "2026-11-22T09:00:00.000Z",
+            postUrl: "https://x.com/acme/status/10",
+            commentUrl: "https://x.com/i/web/status/1900999888777666555",
+            replyUrl: null,
+            postText: "Weekly analytics update.",
+          },
+        ]}
+      />,
+    ),
+  );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>(".cmts-row button")?.click(),
+  );
+  const commentOnlyLinks = [
+    ...(container
+      .querySelector<HTMLDialogElement>("dialog.cmt-dialog")
+      ?.querySelectorAll<HTMLAnchorElement>("a") ?? []),
+  ];
+  expect(
+    commentOnlyLinks.map((anchor) => [anchor.textContent?.trim(), anchor.href]),
+  ).toEqual([
+    ["Open post", "https://x.com/acme/status/10"],
+    ["Open comment on X", "https://x.com/i/web/status/1900999888777666555"],
+    ["Open comment on X", "https://x.com/i/web/status/1900999888777666555"],
+  ]);
 });
 
 it("offers Ask Cuso what worked on Results and prefills Chat", async () => {
@@ -291,7 +405,7 @@ it("shows the full live creation card inside This month and updates empty upcomi
       withoutPicture: [],
       retryAt: null,
       writerFailed: false,
-      floor: { promised: 660, made: 0 },
+      floor: { promised: 528, made: 0 },
     },
   });
   await act(async () =>
@@ -311,7 +425,7 @@ it("shows the full live creation card inside This month and updates empty upcomi
   expect(planning?.textContent).toContain(
     "Planning your month, topic by topic",
   );
-  expect(planning?.textContent).toContain("at least 160 posts");
+  expect(planning?.textContent).toContain("at least 128 posts");
   // One line says it: no stage steps and no second bar.
   expect(monthCard?.querySelector(".live-gen-stages")).toBeNull();
   expect(monthCard?.querySelector('[role="progressbar"]')).toBeNull();
@@ -774,14 +888,8 @@ it.each([false, true])(
     expect(summary.textContent).toContain("1 written");
     expect(summary.textContent).toContain("5 paused");
     expect(summary.textContent).toContain("LinkedIn");
-    await act(async () =>
-      [...summary.querySelectorAll("button")]
-        .find((b) => b.textContent === "View draft")!
-        .click(),
-    );
-    expect(container.querySelector(".sheet")?.textContent).toContain(
-      "Copy this sample",
-    );
+    expect(summary.textContent).toContain("Connect channels");
+    expect(summary.textContent).not.toContain("View draft");
   },
 );
 
