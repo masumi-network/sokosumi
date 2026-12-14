@@ -286,6 +286,28 @@ export type CusoAskEmailProps = LocalizedEmailProps & {
   business: string;
 } & ({ kind: "strategy" } | { kind: "drafts"; count: number });
 
+/**
+ * A chat notification from a Cuso's shared room, as CMO sends it: one
+ * message, or several unread with the latest shown.
+ */
+export type CusoChatEmailProps = LocalizedEmailProps & {
+  /** The Cuso's chat in the CMO app. */
+  appUrl: string;
+  /** The business's name, so a member with several Cusos knows which. */
+  business: string;
+  /** The newest message, or null when it was deleted and the room is counted. */
+  latest: {
+    authorName: null | string;
+    byCuso: boolean;
+    preview: null | string;
+  } | null;
+  recipientName?: null | string;
+  /** A reply reaches Cuso: from his address, with the email channel on. */
+  replies: boolean;
+  /** Unread messages the email stands for; absent or one is one message. */
+  unreadCount?: null | number;
+};
+
 /** An email has a text part beside its HTML. */
 export interface RenderedEmailWithText extends RenderedEmail {
   text: string;

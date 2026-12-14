@@ -1,19 +1,15 @@
 import { render, toPlainText } from "@react-email/render";
 import { Markdown } from "react-email";
 
-import { CmoLink, CmoReplyPanel, CmoText } from "../components/cmo-blocks.js";
 import {
-  CMO_PRODUCT_NAME,
-  CmoShell,
-  CUSO_AVATAR_URL,
-} from "../components/cmo-shell.js";
+  CMO_BUBBLE_STYLE,
+  CmoChatMessage,
+  CmoLink,
+  CmoReplyPanel,
+} from "../components/cmo-blocks.js";
+import { CMO_PRODUCT_NAME, CmoShell } from "../components/cmo-shell.js";
 import { createEmailTranslator } from "../i18n/translate.js";
-import {
-  CMO_LIGHT_PALETTE,
-  CMO_RADIUS,
-  CMO_TEXT,
-  DARK_CLASS,
-} from "../theme/index.js";
+import { DARK_CLASS } from "../theme/index.js";
 import type { CusoReplyEmailProps, RenderedReplyBody } from "../types.js";
 
 const SCOPE = "cusoReply";
@@ -68,65 +64,22 @@ export async function renderCusoReplyEmail(
   const html = await render(
     // Compact: a thread of replies must not repeat the stage on every message.
     <CmoShell lang={lang} preview={preview} title={t(`${SCOPE}.title`)}>
-      <table
-        border={0}
-        cellPadding="0"
-        cellSpacing="0"
-        role="presentation"
-        width="100%"
-      >
-        <tbody>
-          <tr>
-            <td valign="top" width="48">
-              <img
-                alt="Cuso"
-                className={DARK_CLASS.line}
-                height="36"
-                src={CUSO_AVATAR_URL}
-                style={{
-                  backgroundColor: CMO_LIGHT_PALETTE.avatar,
-                  border: `1px solid ${CMO_LIGHT_PALETTE.line}`,
-                  borderRadius: "50%",
-                  boxSizing: "border-box",
-                  display: "block",
-                  padding: "4px",
-                }}
-                width="36"
-              />
-            </td>
-            <td valign="top">
-              <CmoText
-                margin="0 0 6px"
-                size="small"
-                style={{ fontWeight: 600 }}
-              >
-                Cuso
-              </CmoText>
-              {/* The answer inherits its colour, so dark mode recolours all of it. */}
-              <div
-                className={`${DARK_CLASS.line} ${DARK_CLASS.text}`}
-                style={{
-                  ...CMO_TEXT.body,
-                  border: `1px solid ${CMO_LIGHT_PALETTE.line}`,
-                  borderRadius: CMO_RADIUS,
-                  color: CMO_LIGHT_PALETTE.text,
-                  padding: "14px 16px 6px",
-                  wordBreak: "break-word",
-                }}
-              >
-                <Markdown
-                  markdownCustomStyles={{
-                    link: { color: "inherit", textDecoration: "underline" },
-                    p: { margin: "0 0 8px 0" },
-                  }}
-                >
-                  {withoutRawHtml(answer)}
-                </Markdown>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <CmoChatMessage author="Cuso" byCuso>
+        {/* The answer inherits its colour, so dark mode recolours all of it. */}
+        <div
+          className={`${DARK_CLASS.line} ${DARK_CLASS.text}`}
+          style={{ ...CMO_BUBBLE_STYLE, padding: "14px 16px 6px" }}
+        >
+          <Markdown
+            markdownCustomStyles={{
+              link: { color: "inherit", textDecoration: "underline" },
+              p: { margin: "0 0 8px 0" },
+            }}
+          >
+            {withoutRawHtml(answer)}
+          </Markdown>
+        </div>
+      </CmoChatMessage>
       <CmoReplyPanel rich={rich} />
       <CmoLink
         href={props.appUrl}

@@ -9,6 +9,10 @@ import {
 } from "@sokosumi/utils";
 
 import type { SendEmailInput } from "@/clients/email.client";
+import {
+  buildCusoRoomChatEmail,
+  type CusoRoom,
+} from "@/helpers/cuso-room-chat-email";
 import { TASK_COMPLETED_MESSAGE_KEY } from "@/helpers/notification-delivery";
 import {
   type NotificationEmailLinkInput,
@@ -145,10 +149,19 @@ export function roomUnreadCountOf(
 
 /** What the notification is about, spelled the way the email needs it. */
 export interface NotificationEmailInput extends NotificationEmailLinkInput {
+  /** The Cuso whose shared room a chat row is from, or null for any other room. */
+  cusoRoom?: CusoRoom | null;
   messageParams: Record<string, unknown>;
   recipientEmail: string;
   recipientName: null | string;
 }
+
+/** The chat rows a Cuso's room sends CMO's email for. */
+const CHAT_EMAIL_KEYS: ReadonlySet<string> = new Set([
+  CHAT_DIRECT_MESSAGE_MESSAGE_KEY,
+  CHAT_MENTION_MESSAGE_KEY,
+  CHAT_ROOM_MESSAGE_MESSAGE_KEY,
+]);
 
 /**
  * The email to send for this notification, or null when it has none.
@@ -161,6 +174,20 @@ export async function buildNotificationEmail(
   input: NotificationEmailInput,
   locale = "en",
 ): Promise<null | SendEmailInput> {
+  if (input.cusoRoom && CHAT_EMAIL_KEYS.has(input.messageKey)) {
+    return buildCusoRoomChatEmail(
+      input.cusoRoom,
+      {
+        messageParams: input.messageParams,
+        recipientEmail: input.recipientEmail,
+        recipientName: input.recipientName,
+        tag: "notification",
+        unreadCount: roomUnreadCountOf(input.messageParams),
+      },
+      locale,
+    );
+  }
+
   // Loaded on first send: React and react-email cost every module that
   // imports this file, and most of those never render an email.
   const {

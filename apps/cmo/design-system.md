@@ -183,8 +183,9 @@ Every email CMO sends wears one shell (`CmoShell` and its blocks in `packages/em
 - **Logo.** The stacked lockup as a PNG, 121 by 46, black on light and white on dark. Gmail and Outlook drop SVG.
 - **Stage.** An Iris band (dark `#D141D1`) with a line above and below, a pill saying why the email came (green dot: for you; yellow: needs you) and one pose on his light pool, which he keeps in dark mode. A reply in a mail thread is compact: no stage, his words beside his Peach avatar.
 - **Type.** One Dela Gothic One heading at most, 32/38 (26/32 under 600px), Arial Black where the font cannot load. Numbers go in a lined facts panel, one a cell.
-- **Button.** At most one: card fill, ink line, a trailing arrow and the 3px Iris shadow built from table cells, full width on a phone. A reply in a thread, and "which business", have the grey reply panel and a plain link instead; an ask keeps its button and says under it that a reply works too.
-- **Footer.** A hairline, why you got it, then `cmo.xyz · Sumico, Inc.` (Cuso's asks and replies have no approved sentence for the why yet). Nothing names or links Sokosumi.
+- **Button.** At most one: card fill, ink line, a trailing arrow and the 3px Iris shadow built from table cells, full width on a phone. A reply in a thread, "which business" and a chat email have the grey reply panel and a plain link instead; an ask keeps its button and says under it that a reply works too. Reply by email, decide in the app: only an approval the app has to take gets a button.
+- **Chat.** A chat email from Cuso's room shows the newest message beside its author: Cuso's words in a lined box by his Peach face, a teammate's muted under their initial. Several unread say how many in the pill ("4 unread") and heading, and quote the latest; a reminder for several quotes none.
+- **Footer.** A hairline, why you got it, then `cmo.xyz · Sumico, Inc.` (Cuso's asks and replies have no approved sentence for the why yet). A chat email says first that a reply posts as you, then "You get this because you work with Cuso for {business}." Nothing names or links Sokosumi.
 - **Pictures.** `public/email/`, drawn by `scripts/build-cmo-email-assets.mjs` from the lockups and poses; never drawn by hand. Run it again when a source changes.
 
 ## Accessibility
@@ -203,4 +204,4 @@ Every email CMO sends wears one shell (`CmoShell` and its blocks in `packages/em
 
 Raise these with the guide owner rather than drifting further.
 
-Last updated: 2026-12-14 (emails: one shell for every CMO email, SOKD-763)
+Last updated: 2026-12-14 (emails: chat emails from Cuso's room)

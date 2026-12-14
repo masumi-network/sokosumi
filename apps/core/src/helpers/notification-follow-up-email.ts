@@ -9,6 +9,10 @@ import {
 } from "@sokosumi/utils";
 
 import type { SendEmailInput } from "@/clients/email.client";
+import {
+  buildCusoRoomChatEmail,
+  type CusoRoom,
+} from "@/helpers/cuso-room-chat-email";
 import { taskAttentionReasonOf } from "@/helpers/notification-email";
 import {
   notificationEmailLink,
@@ -34,6 +38,8 @@ import {
 
 /** What the notification is about, spelled the way the reminder email needs it. */
 export interface FollowUpEmailInput {
+  /** The Cuso whose shared room a chat reminder is about, or null for any other room. */
+  cusoRoom?: CusoRoom | null;
   kind: NotificationKind;
   referenceId: string;
   messageKey: string;
@@ -84,6 +90,26 @@ export async function buildFollowUpEmail(
   input: FollowUpEmailInput,
   locale = "en",
 ): Promise<null | SendEmailInput> {
+  if (
+    input.cusoRoom &&
+    (input.messageKey === CHAT_MENTION_FOLLOW_UP_MESSAGE_KEY ||
+      input.messageKey === CHAT_DIRECT_MESSAGE_FOLLOW_UP_MESSAGE_KEY)
+  ) {
+    const several = (input.unreadCount ?? 1) > 1;
+    return buildCusoRoomChatEmail(
+      input.cusoRoom,
+      {
+        // The reminded row may be the oldest of several: none is quoted.
+        messageParams: several ? {} : input.messageParams,
+        recipientEmail: input.recipientEmail,
+        recipientName: input.recipientName,
+        tag: "notification-follow-up",
+        unreadCount: input.unreadCount ?? null,
+      },
+      locale,
+    );
+  }
+
   // Loaded on first send, as in `notification-email.ts`.
   const {
     renderBillingFollowUpEmail,

@@ -69,6 +69,15 @@ vi.mock("@/lib/ably/channel-occupancy", () => ({
   hasAppInFront: (...args: unknown[]) => hasAppInFrontMock(...args),
 }));
 
+/** No room here is a Cuso's: the Cuso-room email has its own tests. */
+const cusoRoomOfMock = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => null),
+);
+vi.mock("@/helpers/cuso-room-chat-email", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/cuso-room-chat-email")>()),
+  cusoRoomOf: (...args: unknown[]) => cusoRoomOfMock(...args),
+}));
+
 const lanes = vi.hoisted(() => ({
   organizations: new Set<string>(),
   /** Room id → its organization, for chat rows that carry neither. */
@@ -786,6 +795,27 @@ describe("dispatchNotificationEmail", () => {
     expect(sendEmailMock).toHaveBeenCalledWith(
       expect.objectContaining({
         subject: "Sokosumi - Ada wrote in Design",
+      }),
+    );
+  });
+
+  it("mails a Cuso's room as CMO, from Cuso, about the row's message", async () => {
+    cusoRoomOfMock.mockResolvedValueOnce({
+      appUrl: "https://app.cmo.example/chat?project=project_1",
+      business: "acme.com",
+      byCuso: false,
+      replyFrom: "cuso@cmo.example",
+    });
+
+    await dispatch(mention({ messageKey: CHAT_ROOM_MESSAGE_MESSAGE_KEY }));
+
+    expect(cusoRoomOfMock).toHaveBeenCalledWith("room_1", "message_1");
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: "Cuso <cuso@cmo.example>",
+        subject: "Ada wrote in your chat for acme.com",
+        tag: "notification",
       }),
     );
   });

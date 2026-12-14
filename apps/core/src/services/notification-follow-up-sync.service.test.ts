@@ -43,6 +43,15 @@ vi.mock("@sentry/node", () => ({
   captureException: captureExceptionMock,
 }));
 
+/** No room here is a Cuso's: the Cuso-room email has its own tests. */
+const cusoRoomOfMock = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => null),
+);
+vi.mock("@/helpers/cuso-room-chat-email", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/cuso-room-chat-email")>()),
+  cusoRoomOf: (...args: unknown[]) => cusoRoomOfMock(...args),
+}));
+
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     chatRoomMessage: {

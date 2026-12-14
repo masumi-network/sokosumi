@@ -368,6 +368,75 @@ describe("buildNotificationEmail", () => {
     expect(email?.subject).toBe("Sokosumi - Pricing review changed");
   });
 
+  describe("from a Cuso's room", () => {
+    const cusoRoom = {
+      appUrl: "https://app.cmo.example/chat?project=project-1",
+      business: "acme.com",
+      byCuso: true,
+      replyFrom: "cuso@cmo.example",
+    };
+
+    it("is CMO's email: Cuso's look, his chat in CMO, a reply reaches him", async () => {
+      for (const messageKey of [
+        CHAT_MENTION_MESSAGE_KEY,
+        CHAT_DIRECT_MESSAGE_MESSAGE_KEY,
+        CHAT_ROOM_MESSAGE_MESSAGE_KEY,
+      ]) {
+        const email = await buildNotificationEmail(
+          input({
+            messageKey,
+            messageParams: {
+              authorName: "Cuso",
+              messagePreview: "Done. It goes out Thursday.",
+              roomName: "Cuso",
+            },
+            cusoRoom,
+          }),
+        );
+
+        expect(email?.subject).toBe("Cuso answered you");
+        expect(email?.from).toBe("Cuso <cuso@cmo.example>");
+        expect(email?.tag).toBe("notification");
+        expect(email?.html).toContain(`href="${cusoRoom.appUrl}"`);
+        expect(email?.html).not.toMatch(/sokosumi|example\.com/i);
+        expect(textIn(email?.html ?? "")).toContain(
+          "You get this because you work with Cuso for acme.com.",
+        );
+      }
+    });
+
+    it("counts the room's unread messages and shows the latest", async () => {
+      const email = await buildNotificationEmail(
+        input({
+          messageKey: CHAT_ROOM_MESSAGE_MESSAGE_KEY,
+          messageParams: {
+            authorName: "Lena",
+            count: 4,
+            messagePreview: "Can it go out Thursday?",
+            roomName: "Cuso",
+          },
+          cusoRoom: { ...cusoRoom, byCuso: false },
+        }),
+      );
+
+      expect(email?.subject).toBe("4 new messages in your chat for acme.com");
+      expect(textIn(email?.html ?? "")).toContain(
+        "Hi Grace, your chat with Cuso for acme.com has 4 messages you haven't read. The latest:",
+      );
+      expect(textIn(email?.html ?? "")).toContain("Can it go out Thursday?");
+      expect(textIn(email?.html ?? "")).toContain(
+        "Cuso and Lena see it there.",
+      );
+    });
+
+    it("leaves any other room's email as it was", async () => {
+      const email = await buildNotificationEmail(input({ cusoRoom: null }));
+
+      expect(email?.subject).toBe("Sokosumi - Ada mentioned you in Design");
+      expect(email?.from).toBeUndefined();
+    });
+  });
+
   it("has no email for a chat key nobody mapped", async () => {
     await expect(
       buildNotificationEmail(

@@ -378,5 +378,34 @@
       "newFromCuso": "New from Cuso"
     },
     "replyPanel": "<b>Reply to this email</b> to answer Cuso. Your reply shows up in your chat with him."
+  },
+  "cusoChat": {
+    "pill": {
+      "one": "New in chat",
+      "many": "{count} unread"
+    },
+    "greeting": "Hi {name},",
+    "greetingWithoutName": "Hi,",
+    "cuso": {
+      "subject": "Cuso answered you",
+      "title": "Cuso answered you",
+      "body": "Cuso answered you in your chat for {business}."
+    },
+    "member": {
+      "subject": "{author} wrote in your chat for {business}",
+      "title": "{author} wrote in your chat",
+      "body": "{author} wrote in your chat with Cuso for {business}."
+    },
+    "many": {
+      "subject": "{count} new messages in your chat for {business}",
+      "title": "{count} new messages",
+      "body": "your chat with Cuso for {business} has {count} messages you haven't read.",
+      "latest": "The latest:"
+    },
+    "replyWithMember": "<b>Reply to this email</b> to write in your chat. Cuso and {author} see it there.",
+    "orOpenChat": "Or open the chat",
+    "openChat": "Open the chat",
+    "replyNote": "A reply to this email posts in your chat as you, so don't forward it.",
+    "why": "You get this because you work with Cuso for {business}."
   }
 }
