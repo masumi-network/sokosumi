@@ -1,7 +1,7 @@
 # Proving a migration
 
-Linked from Migrations in [`packages/database/AGENTS.md`](../../packages/database/AGENTS.md).
-How to write a migration (naming, timestamps, drift, release timing) is in Migrations in [`packages/database/AGENTS.md`](../../packages/database/AGENTS.md); this page is how to show it works before merge.
+Linked from Migrations in [database rules](../../packages/database/database-reference.md#migrations).
+How to write a migration (naming, timestamps, drift, release timing) is in Migrations in [database rules](../../packages/database/database-reference.md#migrations); this page is how to show it works before merge.
 Commands run from `packages/database` unless stated otherwise.
 
 ## Throwaway PostgreSQL

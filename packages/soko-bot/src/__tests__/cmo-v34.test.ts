@@ -29,8 +29,8 @@ describe("cmo-v34", () => {
   const cmoV33 = getSokoBotVersion("cmo-v33");
   const cmoV34 = getSokoBotVersion("cmo-v34");
 
-  it("stays frozen after cmo-v37 becomes the hire default and only adds the email skill", () => {
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v37");
+  it("stays frozen after cmo-v38 becomes the hire default and only adds the email skill", () => {
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v38");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v34");
     expect(cmoV34.profile).toBe("cmo");
     expect(cmoV34.model).toBe(cmoV33.model);

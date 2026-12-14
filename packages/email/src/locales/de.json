@@ -264,12 +264,14 @@
         "button": "Credits aufladen"
       },
       "cusoLowCredits": {
-        "subject": "CMO - {cusoName} für {businessName} gehen die Credits aus",
+        "subject": "{cusoName} für {businessName} hat nur noch wenige Credits",
         "preview": "{cusoName} hat noch {credits} Credits.",
         "title": "Credits werden knapp",
         "body": "{cusoName} für {businessName} hat noch {credits} Credits. Er pausiert, wenn sie aufgebraucht sind.",
-        "nextGrant": "Seine nächsten Plan-Credits kommen am {date}.",
-        "button": "Aufladen oder Plan ändern"
+        "button": "Aufladen oder Plan ändern",
+        "creditsLeft": "Verbleibende Credits",
+        "nextPlanCredits": "Nächste Plan-Credits",
+        "footer": "Du bekommst diese E-Mail, weil du mit Cuso für {businessName} arbeitest."
       },
       "cmoMonthReady": {
         "subject": "CMO - {cusoName} hat deinen Beitragsmonat für {businessName} fertiggestellt",
@@ -326,7 +328,6 @@
   "cusoReply": {
     "title": "Deine Nachricht an Cuso",
     "openInApp": "In {product} öffnen",
-    "footer": "Antworte auf diese E-Mail, um mit Cuso weiterzuschreiben. {product} von Sumico, Inc.",
     "failure": {
       "cancelled": "Die Antwort wurde abgebrochen, bevor sie fertig war.",
       "usageLimit": "Dein Assistent hat sein Nutzungslimit erreicht. Er kann wieder antworten, sobald das Limit erhöht oder zurückgesetzt wird.",
@@ -334,7 +335,6 @@
     }
   },
   "cusoFixedReply": {
-    "footer": "{product} von Sumico, Inc.",
     "chooseBusiness": {
       "body": "Du arbeitest mit mir für mehr als ein Unternehmen. Um welches Unternehmen geht es?",
       "after": "Antworte mit der Nummer oder dem Namen, dann beantworte ich deine Nachricht.",
@@ -360,13 +360,23 @@
   "cusoAsk": {
     "strategy": {
       "subject": "Deine Strategie für {business} ist fertig",
-      "body": "Ich habe deine Strategie für {business} geschrieben. Gib sie frei, dann mache ich den Monat. Nichts geht raus, bevor du freigibst. Antworte auf diese E-Mail, wenn ich etwas ändern soll.",
+      "body": "Ich habe deine Strategie für {business} geschrieben. Gib sie frei, dann mache ich den Monat. Nichts geht raus, bevor du freigibst.",
       "link": "Strategie ansehen"
     },
     "drafts": {
       "subject": "{count, plural, one {# Beitrag für {business} wartet} other {# Beiträge für {business} warten}} auf dein OK",
-      "body": "{count, plural, one {# Beitrag, den ich für {business} gemacht habe, wartet} other {# Beiträge, die ich für {business} gemacht habe, warten}} auf dein OK. Nichts geht raus, bevor du freigibst. Antworte auf diese E-Mail, wenn ich etwas ändern soll.",
+      "body": "{count, plural, one {# Beitrag, den ich für {business} gemacht habe, wartet} other {# Beiträge, die ich für {business} gemacht habe, warten}} auf dein OK. Nichts geht raus, bevor du freigibst.",
       "link": "Beiträge ansehen"
-    }
+    },
+    "changes": "Soll vorher etwas geändert werden? Antworte auf diese E-Mail, und Cuso antwortet in deinem Chat."
+  },
+  "cmo": {
+    "pill": {
+      "yourCode": "Dein Code",
+      "needsYou": "Du bist dran",
+      "monthReady": "Monat fertig",
+      "newFromCuso": "Neu von Cuso"
+    },
+    "replyPanel": "<b>Antworte auf diese E-Mail</b>, um Cuso zu antworten. Deine Antwort erscheint in deinem Chat mit ihm."
   }
 }

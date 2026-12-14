@@ -240,9 +240,28 @@ describe("parked channels and active month counts", () => {
     expect(
       isDailyReactiveEntry({
         ...calendar[0]!,
-        angle: "trend_adapted",
+        angle: "news_share",
       }),
     ).toBe(true);
+    expect(
+      isDailyReactiveEntry({
+        ...calendar[0]!,
+        angle: "breaking_news",
+      }),
+    ).toBe(true);
+    expect(
+      isDailyReactiveEntry({
+        ...calendar[0]!,
+        why: "Reacting to today's news release",
+      }),
+    ).toBe(true);
+    // Evergreen monthly slots using a trend format are not daily news adds.
+    expect(
+      isDailyReactiveEntry({
+        ...calendar[0]!,
+        angle: "trend_adapted",
+      }),
+    ).toBe(false);
     expect(isDailyReactiveEntry(calendar[0]!)).toBe(false);
   });
 });

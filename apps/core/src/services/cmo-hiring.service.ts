@@ -52,6 +52,7 @@ import {
 import { findUnpaidCusoHiredBy } from "@/services/cmo-billing.service";
 import { captureCmoHomepage } from "@/services/cmo-brand-media.service";
 import { learnCmoBrandVisual } from "@/services/cmo-brand-visual.service";
+import { CMO_COMMERCIAL_PREFIX } from "@/services/cmo-commercial";
 import {
   CmoConflictError,
   CmoForbiddenError,
@@ -766,6 +767,36 @@ export async function restartCmoInPlace(input: {
           await tx.marketingStrategy.deleteMany({
             where: { projectId: cuso.projectId },
           });
+          // Retire pre-restart weekly commercial jobs in place so a freshly
+          // restarted calendar hides old/failed commercials and frees weekly
+          // idempotency slots while preserving ProjectImageAsset rows, History,
+          // in-flight jobs, and paid media spend (chargedCents).
+          if (
+            typeof tx.projectImageJob?.findMany === "function" &&
+            typeof tx.projectImageJob?.update === "function"
+          ) {
+            const commercialJobs = await tx.projectImageJob.findMany({
+              where: {
+                projectId: cuso.projectId,
+                idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX },
+              },
+              select: { id: true, idempotencyKey: true },
+            });
+            for (const row of commercialJobs) {
+              if (!row.idempotencyKey) continue;
+              await tx.projectImageJob.update({
+                where: { id: row.id },
+                data: {
+                  idempotencyKey: `retired:${row.id}:${row.idempotencyKey}`,
+                },
+              });
+            }
+          }
+          if (typeof tx.cmoPicturePick?.deleteMany === "function") {
+            await tx.cmoPicturePick.deleteMany({
+              where: { projectId: cuso.projectId },
+            });
+          }
           await tx.project.update({
             where: { id: cuso.projectId },
             data: {
@@ -774,6 +805,7 @@ export async function restartCmoInPlace(input: {
               designMdExtractionId: null,
               cmoPictureStyle: null,
               cmoPictureStyleSource: null,
+              logo: null,
             },
           });
           return canceled;

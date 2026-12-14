@@ -36,7 +36,7 @@ describe("renderCusoFixedReplyEmail", () => {
     expect(rendered.text).toContain("Reply with its number or its name");
   });
 
-  it("says what to do next for each refusal, linking only to the app", async () => {
+  it("says what to do next for each refusal, linking only to the app and cmo.xyz", async () => {
     const unknown = await renderCusoFixedReplyEmail({
       kind: "unknownSender",
       appUrl: APP_URL,
@@ -59,10 +59,10 @@ describe("renderCusoFixedReplyEmail", () => {
     expect(noCuso.text).toContain("Hire Cuso");
     expect(inviteOnly.text).toContain("invite-only");
     for (const rendered of [unknown, unverified, noCuso, inviteOnly]) {
-      const links = [...rendered.html.matchAll(/href="([^"]+)"/g)].map(
+      const links = [...rendered.html.matchAll(/<a [^>]*href="([^"]+)"/g)].map(
         (match) => match[1],
       );
-      expect(links).toEqual([APP_URL]);
+      expect(links).toEqual([APP_URL, "https://cmo.xyz"]);
       expect(rendered.text).toContain("Sumico, Inc.");
     }
   });

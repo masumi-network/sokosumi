@@ -143,6 +143,8 @@ describe("version integrity", () => {
       "cmo-v35",
       "cmo-v36",
       "cmo-v37",
+      "cmo-v38",
+      "cmo-v39",
     ]);
 
     const v33 = getSokoBotVersion("v33");
@@ -193,6 +195,8 @@ describe("version integrity", () => {
       "cmo-v35",
       "cmo-v36",
       "cmo-v37",
+      "cmo-v38",
+      "cmo-v39",
     ]);
 
     const v36 = getSokoBotVersion("v36");
@@ -220,12 +224,12 @@ describe("version integrity", () => {
     ).toEqual([]);
   });
 
-  it("reserves singlePassSocialPosts for cmo-v37 and requires a CMO strong model", () => {
+  it("reserves singlePassSocialPosts for cmo-v37 through cmo-v39 and requires a CMO strong model", () => {
     expect(
       VERSIONS.filter((version) => version.singlePassSocialPosts === true).map(
         (version) => version.id,
       ),
-    ).toEqual(["cmo-v37"]);
+    ).toEqual(["cmo-v37", "cmo-v38", "cmo-v39"]);
 
     const personal = getSokoBotVersion("v36");
     expect(
@@ -256,6 +260,8 @@ describe("version integrity", () => {
       ["cmo-v35", "deepseek/deepseek-v4.1-flash"],
       ["cmo-v36", "deepseek/deepseek-v4.1-flash"],
       ["cmo-v37", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v38", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v39", "deepseek/deepseek-v4.1-flash"],
     ]);
 
     const v36 = getSokoBotVersion("v36");
@@ -298,6 +304,8 @@ describe("version integrity", () => {
         "cmo-v35",
         "cmo-v36",
         "cmo-v37",
+        "cmo-v38",
+        "cmo-v39",
       ]);
     });
 
@@ -531,7 +539,9 @@ describe("version integrity", () => {
           version.id === "cmo-v34" ||
           version.id === "cmo-v35" ||
           version.id === "cmo-v36" ||
-          version.id === "cmo-v37"
+          version.id === "cmo-v37" ||
+          version.id === "cmo-v38" ||
+          version.id === "cmo-v39"
         )
           continue;
         expect(version.skills, version.id).not.toContain(CMO_APPLY_CHANGES.id);

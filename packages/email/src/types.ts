@@ -204,8 +204,12 @@ export interface BillingLowBalanceEmailProps extends NotificationEmailProps {
   credits: number;
 }
 
-/** A Cuso's Project credits ran low (SOKD-246); the action opens CMO. */
-export interface CusoLowCreditsEmailProps extends NotificationEmailProps {
+/**
+ * A Cuso's Project credits ran low (SOKD-246); the action opens CMO. No
+ * settings link: CMO has no switch for this email.
+ */
+export interface CusoLowCreditsEmailProps
+  extends Omit<NotificationEmailProps, "settingsUrl"> {
   businessName: string;
   credits: number;
   cusoName: string;

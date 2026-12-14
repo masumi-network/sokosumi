@@ -489,6 +489,107 @@ describe("cmoStrategyStepPrompt with memo and owner directives", () => {
     expect(system).toContain("pillars[].sourceIds");
     expect(system).toContain("calendar[].sourceIds");
   });
+
+  it("keeps the Core Thesis and positioning brand-led rather than anchored in a single customer case study", () => {
+    const stepSystem = cmoStrategyStepSystem(getSokoBotVersion("cmo-v38"));
+    const patchSystem = cmoStrategyStepSystem(getSokoBotVersion("cmo-v38"), {
+      patch: true,
+    });
+    const promptWithMemo = cmoStrategyStepPrompt(
+      "Write a new strategy.",
+      { businessName: "Acme" },
+      { strategyMemo: "## 1. Unfair Wedge\nBrand-led thesis." },
+    );
+
+    for (const system of [
+      CMO_STRATEGIST_SYSTEM,
+      CMO_STRATEGY_CRITIC_SYSTEM,
+      stepSystem,
+      patchSystem,
+    ]) {
+      expect(system).toMatch(/single customer/i);
+      expect(system).toMatch(/case study/i);
+      expect(system).toMatch(/product mechanic, market wedge, pricing truth/i);
+      expect(system).not.toContain("—");
+    }
+
+    expect(CMO_STRATEGIST_SYSTEM).toContain("Customer Proof");
+    expect(CMO_STRATEGY_CRITIC_SYSTEM).toContain("Customer Proof");
+    expect(stepSystem).toContain("Brand-Led Thesis & Positioning:");
+    expect(promptWithMemo).toContain(
+      "sharp brand-led thesis (anchored in the business itself, never a single customer or case study)",
+    );
+  });
+
+  it("preserves full voice examples/dont up to 1500 chars, profile soWhat insights, and passes brief + trendPacket to Critic", async () => {
+    const longVoice = {
+      tone: "Direct and calm",
+      examples: [
+        "We fixed checkout latency by removing three redundant round trips before payment capture.",
+        "Every team gets one shared queue with clear ownership and zero hidden handoffs.",
+        "Show the exact invoice line item before asking anyone to enter a card.",
+      ],
+      dont: [
+        "Never use hollow urgency countdowns or fabricated scarcity banners.",
+        "Never open posts with generic corporate hype or filler cliches.",
+        "Never hide pricing behind a discovery call when self-serve plans are public.",
+      ],
+      notes: "X".repeat(350),
+    };
+    expect(JSON.stringify(longVoice).length).toBeGreaterThan(750);
+    expect(JSON.stringify(longVoice).length).toBeLessThan(1450);
+
+    const dossier = distillCmoStrategyDossier({
+      businessName: "Acme",
+      brandBrain: {
+        summary: "Automated scheduling tool",
+        voice: longVoice,
+        profile: {
+          offer: {
+            headline: "Flat monthly pricing",
+            answer: "Starts at $49/month",
+            facts: ["No per-seat fee"],
+            soWhat: ["Buyers switch to avoid seat-tax renewals"],
+          },
+        },
+      },
+    });
+    expect(dossier).toContain("Never hide pricing behind a discovery call");
+    expect(dossier).toContain("No per-seat fee");
+    expect(dossier).toContain("Buyers switch to avoid seat-tax renewals");
+
+    const prompts: string[] = [];
+    const runGenerate = vi.fn(
+      async (opts: { messages: Array<{ content: string }> }) => {
+        prompts.push(String(opts.messages[0]?.content ?? ""));
+        return {
+          text: "## 1. Unfair Wedge\nSharpened memo",
+          usage: { inputTokens: 100, outputTokens: 50 },
+        };
+      },
+    );
+
+    const result = await generateCmoStrategyMemo({
+      brief: "Focus on Q4 self-serve conversion lift.",
+      context: {
+        businessName: "Acme",
+        brandBrain: { summary: "Automated scheduling tool" },
+      },
+      ownerDirectives: { bullets: [], ownerLeftOut: [] },
+      trendPacket: "## Trend Radar\n- Split-screen teardown format",
+      startedAt: Date.now(),
+      stepBudgetMs: 300_000,
+      turnId: "turn-1",
+      sessionId: "sess-1",
+      runGenerate: runGenerate as never,
+    });
+
+    expect(result?.usedCritic).toBe(true);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("Focus on Q4 self-serve conversion lift.");
+    expect(prompts[1]).toContain("## Trend Radar");
+    expect(prompts[1]).toContain("Split-screen teardown format");
+  });
 });
 
 describe("human-first lean cmoWriterSystem and cmoSaidLines", () => {

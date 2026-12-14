@@ -38,7 +38,9 @@ describe("weeklyMetricsAdaptation opt-in flag and playbook", () => {
           version.id === "cmo-v34" ||
           version.id === "cmo-v35" ||
           version.id === "cmo-v36" ||
-          version.id === "cmo-v37"
+          version.id === "cmo-v37" ||
+          version.id === "cmo-v38" ||
+          version.id === "cmo-v39"
           ? true
           : undefined,
       );

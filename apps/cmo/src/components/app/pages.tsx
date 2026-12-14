@@ -87,7 +87,7 @@ export function ResultsPage({
 }: PageProps & {
   openView: (view: View) => void;
   openUpdate: (id: string) => void;
-  loadResults?: () => Promise<CmoResults | null>;
+  loadResults?: (days?: 30 | 90) => Promise<CmoResults | null>;
   connectMeasurement: ConnectMeasurement;
   measureError?: string | null;
   ads: Pick<

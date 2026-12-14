@@ -6,6 +6,7 @@ import {
   BrainCircuit,
   Building,
   Building2,
+  CheckCheck,
   Coins,
   FlaskConical,
   LifeBuoy,
@@ -152,6 +153,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     key: "adEvals",
     href: "/admin/ad-evals",
     Icon: FlaskConical,
+    group: "operations",
+  },
+  {
+    key: "cmoReview",
+    href: "/admin/cmo-review",
+    Icon: CheckCheck,
     group: "operations",
   },
   {
