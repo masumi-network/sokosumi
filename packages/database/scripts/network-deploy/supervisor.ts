@@ -410,21 +410,13 @@ export function printDeploySummary(
 }
 
 export async function runDeploySupervisor(options: Options = {}) {
-  const {
-    artifact = releaseArtifact,
-    env = process.env,
-    log = console.info,
-  } = options;
+  const { artifact = releaseArtifact, log = console.info } = options;
   const summary = new Map<Role, string>();
   let reason = "no release artifact";
   try {
     options.signal?.throwIfAborted();
     if (!artifact) return 2;
-    reason = roles.every(
-      (role) => env[`DATABASE_SCHEMA_${role.toUpperCase()}`] === "public",
-    )
-      ? "use prisma:migrate:deploy"
-      : "deployment destination refused";
+    reason = "deployment destination refused";
     const {
       destination,
       runId,

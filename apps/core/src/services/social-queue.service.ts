@@ -7,6 +7,7 @@ import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
   getSocialPost,
+  prefetchSocialPostXSubscriptions,
   prepareSocialPostMutationMedia,
   type ScheduleSocialPostInput,
   type SocialPostSummary,
@@ -161,6 +162,13 @@ export async function queueSocialPost(
   input: QueueSocialPostInput,
 ): Promise<SocialPostSummary> {
   input = await prepareSocialPostMutationMedia(input);
+  const prefetchedXSubscriptions = await prefetchSocialPostXSubscriptions({
+    projectId: input.projectId,
+    workspaceId: input.workspaceId,
+    socialConnectionId: input.socialConnectionId,
+    postId: input.postId,
+    requireOpenProject: true,
+  });
   const result = await serializableTransaction(async (tx) => {
     const post = await getSocialPost(input, tx);
     const socialConnectionId =
@@ -177,6 +185,7 @@ export async function queueSocialPost(
         ...input,
         scheduledAt: next.scheduledAt,
         timezone: next.timezone,
+        prefetchedXSubscriptions,
       },
       tx,
     );

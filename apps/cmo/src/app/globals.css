@@ -3113,6 +3113,12 @@ video.draft-media {
   background: var(--card);
 }
 
+/* Both columns scroll: a child that may shrink is drawn over the next one. */
+.entry-modal-preview-col > *,
+.entry-modal-rail > * {
+  flex: none;
+}
+
 .entry-modal-single {
   flex: 1 1 auto;
   min-height: 0;
@@ -3174,9 +3180,23 @@ video.draft-media {
   background: var(--surface);
 }
 
+.entry-modal-caption .post-text {
+  font-size: 0.875rem;
+}
+
+.entry-modal-caption .draft-text > :last-child {
+  margin-bottom: 0;
+}
+
+/* Left-aligned like the actions above: a lone button never floats mid-rail. */
 .entry-modal-extra {
   display: grid;
+  justify-items: start;
   gap: 10px;
+}
+
+.entry-modal-extra > .button-ghost {
+  padding-left: 0;
 }
 
 /* Corner mini Cuso quick-chat launcher & inline popover inside the modal */
@@ -3268,8 +3288,9 @@ video.draft-media {
     max-height: calc(100dvh - 24px);
   }
 
+  /* One column that scrolls as a whole: plain blocks keep their height. */
   .entry-modal-body {
-    grid-template-columns: 1fr;
+    display: block;
     overflow-y: auto;
   }
 
@@ -3965,7 +3986,8 @@ video.draft-media {
   display: block;
 }
 
-.bm-pictures img {
+.bm-pictures img,
+.bm-pictures video {
   display: block;
   width: auto;
   max-width: 420px;
@@ -3977,10 +3999,17 @@ video.draft-media {
 }
 
 @media (max-width: 600px) {
-  .bm-pictures img {
+  .bm-pictures img,
+  .bm-pictures video {
     max-width: 280px;
     height: 160px;
   }
+}
+
+/* A video from the site: it plays in place, its heading under it. */
+.bm-videos li {
+  display: grid;
+  gap: 6px;
 }
 
 /* A page's sections: the same row, each named under its picture. */

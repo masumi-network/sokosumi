@@ -1,3 +1,4 @@
+import { CMO_NATURAL_WRITING } from "@sokosumi/soko-bot";
 import { head } from "@vercel/blob";
 import { generateText, type LanguageModel, Output } from "ai";
 import { getEnv } from "@/config/env";
@@ -28,6 +29,7 @@ import {
 export interface NewsletterDraftScope extends NewsletterScope {
   userId: string;
   organizationId: string | null;
+  isCmo?: boolean;
 }
 
 /** A project bot sees its own newsletter; workspace bots see configured projects. */
@@ -141,7 +143,7 @@ export async function generateNewsletterDraft(
       const result = await generateText({
         telemetry: { functionId: "newsletter-draft" },
         model,
-        system,
+        system: scope.isCmo ? `${system}\n${CMO_NATURAL_WRITING}` : system,
         prompt: attempt
           ? `${prompt}\nThe previous output failed validation. Repair the response to match the schema and use only supplied image URLs.`
           : prompt,

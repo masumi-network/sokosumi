@@ -103,6 +103,6 @@ pnpm test
 
 ### Database setup
 
-The web app does not connect to Postgres directly. Bootstrap the database from the repo root (`pnpm prisma:migrate:dev`, `pnpm prisma:generate`) and configure `apps/core/.env` — see the root `AGENTS.md` setup section.
+The web app does not connect to Postgres directly. Bootstrap the database from the repo root (`pnpm db:up` with a Neon key, or "A local database without Neon" in [`packages/database/AGENTS.md`](../../packages/database/AGENTS.md#migrations); then `pnpm prisma:generate`) and configure `apps/core/.env` — see the root `AGENTS.md` setup section.
 
 Domain types come from the generated Core client (`@sokosumi/core-client`); see `src/lib/types/core-dto.ts` and `apps/web/AGENTS.md` (Database Access). After changing Core API schemas, regenerate the client with `pnpm --filter @sokosumi/core-client generate:snapshot`.

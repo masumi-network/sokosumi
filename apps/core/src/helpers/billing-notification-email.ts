@@ -6,9 +6,10 @@ import {
 
 import type { SendEmailInput } from "@/clients/email.client";
 import { sendEmail } from "@/clients/email.client";
-import { getWebAppBaseUrl } from "@/config/env";
+import { getEnv, getWebAppBaseUrl } from "@/config/env";
 import { notificationSettingsLink } from "@/helpers/notification-email-link";
 import { resolveDelivery } from "@/helpers/notifications";
+import { cmoEmailFrom } from "@/lib/cuso-email/config";
 import prisma from "@/lib/db/prisma";
 
 interface BillingNotificationEmailInput {
@@ -101,6 +102,7 @@ export async function sendCusoLowCreditsEmail(input: {
   });
 
   await sendEmail({
+    from: cmoEmailFrom(getEnv()),
     to: reader.email,
     tag: "cuso-low-credits",
     subject: rendered.subject,

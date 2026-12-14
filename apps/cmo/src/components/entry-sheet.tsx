@@ -46,7 +46,10 @@ import {
   safeExternalHttpUrl,
 } from "../lib/metrics-format";
 import { AlexaApprovedBadge } from "./alexa-approved-badge";
-import { NativePostPreview } from "./app/native-post-preview";
+import {
+  isVerticalVideoPreview,
+  NativePostPreview,
+} from "./app/native-post-preview";
 import { ChannelIcon } from "./channel-icon";
 import { CopyButton } from "./copy-button";
 import { CusoFace } from "./cuso";
@@ -507,6 +510,8 @@ function NativeModalWorkspace({
   const [regenNote, setRegenNote] = useState("");
   const supportsRegenNote = !entry.script || Boolean(entry.shortFormat);
   const downloadUrl = downloadUrlFor(media);
+  // A 9:16 player shows two lines of the caption; the rail holds all of it.
+  const vertical = isVerticalVideoPreview(entry, media);
 
   // Stepping to another post, or a save, syncs the editor words cleanly.
   if (prevText !== text) {
@@ -785,6 +790,15 @@ function NativeModalWorkspace({
           <p className="note" role="alert">
             {refusal}
           </p>
+        ) : null}
+
+        {vertical && !editing && text.trim() ? (
+          <section className="entry-modal-block entry-modal-caption">
+            <b>Caption</b>
+            <div className="post-text">
+              <DraftText text={text} title={entry.title} />
+            </div>
+          </section>
         ) : null}
 
         {entry.firstComment ? (
