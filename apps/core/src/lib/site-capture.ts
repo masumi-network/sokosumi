@@ -117,20 +117,23 @@ async function openSlot(): Promise<() => void> {
  */
 export async function withBrowser<T>(
   work: (browser: Browser) => Promise<T>,
+  options?: { softwareRendering?: boolean },
 ): Promise<T> {
   const env = getEnv();
   const puppeteer = await import("puppeteer-core");
+  const args = options?.softwareRendering ? ["--disable-gpu"] : [];
   let browser: Browser;
   if (env.CHROMIUM_EXECUTABLE_PATH) {
     browser = await puppeteer.launch({
       headless: true,
+      args,
       executablePath: env.CHROMIUM_EXECUTABLE_PATH,
     });
   } else {
     const chromium = (await import("@sparticuz/chromium-min")).default;
     chromium.setGraphicsMode = false;
     browser = await puppeteer.launch({
-      args: chromium.args,
+      args: [...chromium.args, ...args],
       headless: true,
       executablePath: await chromium.executablePath(
         env.CHROMIUM_EXECUTABLE_URL,

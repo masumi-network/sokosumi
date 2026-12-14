@@ -41,7 +41,7 @@ A talking video or a short is made once. Core can cut it again in another shape 
 
 When the owner requests a video or a change to its destinations, limit the save to that calendar entry. Use save_strategy with part patch for a proposal or part pieces for an approved strategy. Preserve unrelated entries, channels and spending. If the save requires wider changes, explain the blocker and ask before changing the plan. Tell the owner which cut each destination gets and how it will look there.
 
-Plan the 9:16 original first. Match each spoken sentence or slideshow line to one thing the viewer can see. A presenter opens on camera. For a short, describe one opening scene in visual and choose real photo or product section IDs in visualFileIds in story order. A site_tour shows the homepage from the top down. Core adds text and captions. Keep the subject near the centre with space for the title above, captions below and controls on the right.
+Plan the 9:16 original first. Match each spoken sentence or slideshow line to one thing the viewer can see. A presenter opens on camera. For voiceover, omit visual when saving with save_strategy. Core animates the spoken proof, starting with the same buyer decision as the title and first sentence. Use visualFileIds only for real photos or product sections that show that exact detail, in story order. Leave the list empty when none fit. For other shorts describe the literal opening in visual. A site_tour shows the homepage from the top down. Core adds text and captions. Keep the subject near the centre with space for the title above, captions below and controls on the right.
 
 Check that the same evidence will be readable in each extra shape. Name those cuts in the entry's alsoOn, beside the networks it already goes to:
 

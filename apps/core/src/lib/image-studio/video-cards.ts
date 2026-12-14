@@ -155,7 +155,7 @@ const MIN_CARD_SCALE = 0.4;
  */
 export const CARD_PAGE_NAME_SHIM = "globalThis.__name = (fn) => fn";
 
-function fitCard(minScale: number): boolean {
+export function fitCard(minScale: number, measureInsets = false): boolean {
   const safe = document.querySelector(".safe")!.getBoundingClientRect();
   const card = document.querySelector<HTMLElement>(".card")!;
   const fits = () => {
@@ -165,9 +165,19 @@ function fitCard(minScale: number): boolean {
       box.bottom <= safe.bottom &&
       box.left >= safe.left &&
       box.right <= safe.right &&
-      [...card.querySelectorAll<HTMLElement>("p")].every(
-        (line) => line.scrollWidth <= line.clientWidth + 1,
-      )
+      [...card.querySelectorAll<HTMLElement>("p")].every((line) => {
+        if (line.scrollWidth > line.clientWidth + 1) return false;
+        if (!measureInsets || !line.textContent) return true;
+        // Grid text can fill the padding without overflowing the border box.
+        const style = getComputedStyle(line);
+        const inset =
+          parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+        const range = document.createRange();
+        range.selectNodeContents(line);
+        return (
+          range.getBoundingClientRect().width <= line.clientWidth - inset + 1
+        );
+      })
     );
   };
   // In whole percent: 0.45 - 0.05 is just under 0.4 in floating point.
@@ -179,7 +189,7 @@ function fitCard(minScale: number): boolean {
 }
 
 /** The caption font as a stylesheet rule, so a card reads without the network. */
-async function fallbackFontRule(): Promise<string> {
+export async function fallbackFontRule(): Promise<string> {
   const font = await readFile(
     path.join(await captionFontsDir(), "Montserrat-Black.ttf"),
   );

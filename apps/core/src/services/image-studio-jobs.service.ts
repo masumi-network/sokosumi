@@ -166,6 +166,7 @@ import {
 import {
   captureTalkingVideoSitePage,
   loadTalkingVideoEndCard,
+  siteAddress,
 } from "@/lib/image-studio/talking-video-brand";
 import {
   editShortVideo,
@@ -191,6 +192,7 @@ import {
   type VideoSettings,
   validateVideoSettings,
 } from "@/lib/image-studio/video-model";
+import { directVoiceover } from "@/lib/image-studio/voiceover-story";
 import { layoutBlockMap } from "@/lib/reference-library/layout";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { speakVoiceover } from "@/lib/soko-bot/voiceover";
@@ -2051,7 +2053,9 @@ async function prepareCommercial(
   const settings = readTalkingVideoSettings(job.settings);
   const [pages, picturePathnames, brand] = await Promise.all([
     storeTalkingVideoSitePages(job, settings),
-    storeShortVideoPictures(job, organizationId),
+    storeShortVideoPictures(job, organizationId).then((pictures) =>
+      pictures.map((picture) => picture.pathname),
+    ),
     loadStudioBrand(job.projectId),
   ]);
   if (!picturePathnames.length && !pages.siteShots)
@@ -2309,6 +2313,8 @@ export interface CreateShortVideoJobInput {
   script: string;
   /** The words over the first seconds; omitted, they are written from the script. */
   hookLine?: string | null;
+  /** Owner feedback on a visual remake, never spoken. */
+  direction?: string;
   /** A launch's real date, as its card shows it. */
   launchDate?: string;
   voice: string;
@@ -2345,8 +2351,15 @@ export async function createShortVideoJob(input: CreateShortVideoJobInput) {
       `A short shows at most ${SHORT_VIDEO_MAX_PICTURES} pictures.`,
       { kind: "invalid_video_settings" },
     );
-  const showsSite = await talkingVideoShowsSite(input.projectId);
-  if (pictureCount === 0 && !showsSite)
+  const shapes = wantedShapes(input.format, input.shapes);
+  const storyboardPending =
+    input.forCmoMonth === true &&
+    input.format === "voiceover" &&
+    shapes.shape === "9:16";
+  const needsSource = !storyboardPending || shapes.shapes.length > 0;
+  const showsSite =
+    needsSource && (await talkingVideoShowsSite(input.projectId));
+  if (needsSource && pictureCount === 0 && !showsSite)
     throw unprocessableEntity(
       "Add a picture, or a website to the Project, for the short to show.",
       { kind: "invalid_video_settings" },
@@ -2392,9 +2405,13 @@ export async function createShortVideoJob(input: CreateShortVideoJobInput) {
     music: true,
     musicRequestId: null,
     format: input.format,
+    ...(storyboardPending ? { storyboardPending: true } : {}),
+    ...(storyboardPending && input.direction?.trim()
+      ? { direction: input.direction.trim() }
+      : {}),
     ...(launchDate ? { launchDate } : {}),
     picturePathnames: [],
-    ...wantedShapes(input.format, input.shapes),
+    ...shapes,
   };
   return await reserveAndSend({
     projectId: input.projectId,
@@ -2634,11 +2651,13 @@ async function speakScript(
       script: job.prompt,
       languageCode: settings.languageCode,
     }),
-    settings.hookLine ??
-      writeTalkingVideoHookLine({
-        script: job.prompt,
-        languageCode: settings.languageCode,
-      }),
+    settings.storyboardPending
+      ? null
+      : (settings.hookLine ??
+        writeTalkingVideoHookLine({
+          script: job.prompt,
+          languageCode: settings.languageCode,
+        })),
   ]);
   return {
     voiceBlobPathname: stored.pathname,
@@ -2661,7 +2680,8 @@ async function storeShortVideoPictures(
     referenceFileIds: string[];
   },
   organizationId: string | null,
-): Promise<string[]> {
+): Promise<{ pathname: string; bytes: Uint8Array }[]> {
+  if (!job.referenceAssetIds.length && !job.referenceFileIds.length) return [];
   const assets = await prisma.projectImageAsset.findMany({
     where: { id: { in: job.referenceAssetIds }, projectId: job.projectId },
     select: { id: true, blobPathname: true },
@@ -2699,7 +2719,7 @@ async function storeShortVideoPictures(
           abortSignal: AbortSignal.timeout(60_000),
         },
       );
-      return stored.pathname;
+      return { pathname: stored.pathname, bytes: framed };
     }),
   );
 }
@@ -2728,7 +2748,7 @@ async function prepareShortVideo(
   const format = settings.format!;
   const sitePage = storeTalkingVideoSitePages(job, settings);
   step("reference_not_sendable");
-  const picturePathnames = await storeShortVideoPictures(job, organizationId);
+  const pictures = await storeShortVideoPictures(job, organizationId);
   let words: SpokenWord[];
   let seconds: number;
   let hookLine: string | null = null;
@@ -2748,22 +2768,37 @@ async function prepareShortVideo(
       : readingTimings(job.prompt, seconds);
   }
   const pages = await sitePage;
-  if (picturePathnames.length === 0 && !pages.siteShots)
+  const { storyboardPending, ...prepared } = settings;
+  if (
+    (!storyboardPending || settings.shapes.length > 0) &&
+    !pictures.length &&
+    !pages.siteShots
+  )
     throw new Error("The short has neither pictures nor a site to show.");
+  step("request_not_supported");
+  const storyboard = storyboardPending
+    ? await directVoiceover({
+        words,
+        seconds,
+        pictures: pictures.map((picture) => picture.bytes),
+        proposedHook: settings.hookLine,
+        direction: settings.direction,
+      })
+    : undefined;
   const made: TalkingVideoSettings = {
-    ...settings,
+    ...prepared,
     durationSeconds: seconds,
     words,
-    hookLine,
+    hookLine: storyboard?.beats[0]?.title ?? hookLine,
+    ...(storyboard ? { storyboard } : {}),
     ...pages,
-    picturePathnames,
+    picturePathnames: pictures.map((picture) => picture.pathname),
   };
   await prisma.projectImageJob.update({
     where: { id: job.id },
     data: { voiceBlobPathname, settings: jsonInput(made) },
     select: { id: true },
   });
-  step("request_not_supported");
   return buildTalkingVideoMusicInput();
 }
 
@@ -2832,7 +2867,9 @@ async function storeTalkingVideoSitePages(
     "siteShots" | "sitePagePathname" | "siteDesktopPagePathname"
   >
 > {
-  const shapes = [settings.shape, ...settings.shapes];
+  const shapes = settings.storyboardPending
+    ? settings.shapes
+    : [settings.shape, ...settings.shapes];
   const sitePagePathname =
     settings.siteShots && shapes.some((shape) => shape !== "16:9")
       ? await storeTalkingVideoSitePage(job)
@@ -4239,29 +4276,39 @@ async function makeShortVideo(
   music: Uint8Array,
   withReview: ReviewMaster,
 ): Promise<{ bytes: Uint8Array; durationSeconds: number } | null> {
-  const pagePathname = shapePagePathname(settings);
-  const [voice, pictures, page, endCard, brand] = await Promise.all([
-    job.voiceBlobPathname ? readAssetBytes(job.voiceBlobPathname) : null,
-    Promise.all(
-      settings.picturePathnames.map(async (pathname, index) =>
-        fitVideoPicture(
-          await readAssetBytes(pathname),
-          settings.shape,
-          settings.format === "voiceover"
-            ? { opening: index === 0 }
-            : undefined,
-        ),
+  const { storyboard } = settings;
+  const pagePathname = storyboard ? null : shapePagePathname(settings);
+  const [voice, pictures, page, { endCard, brandName }, brand] =
+    await Promise.all([
+      job.voiceBlobPathname ? readAssetBytes(job.voiceBlobPathname) : null,
+      Promise.all(
+        settings.picturePathnames.map(async (pathname, index) => {
+          const bytes = await readAssetBytes(pathname);
+          if (storyboard) return { bytes };
+          return await fitVideoPicture(
+            bytes,
+            settings.shape,
+            settings.format === "voiceover"
+              ? { opening: index === 0 }
+              : undefined,
+          );
+        }),
       ),
-    ),
-    pagePathname ? readAssetBytes(pagePathname).catch(() => null) : null,
-    prisma.project
-      .findUnique({
-        where: { id: job.projectId },
-        select: { id: true, name: true, logo: true, websiteUrl: true },
-      })
-      .then((project) => (project ? loadTalkingVideoEndCard(project) : null)),
-    loadStudioBrand(job.projectId),
-  ]);
+      pagePathname ? readAssetBytes(pagePathname).catch(() => null) : null,
+      prisma.project
+        .findUnique({
+          where: { id: job.projectId },
+          select: { id: true, name: true, logo: true, websiteUrl: true },
+        })
+        .then(async (project) => ({
+          endCard: project ? await loadTalkingVideoEndCard(project) : null,
+          brandName:
+            storyboard && project
+              ? (siteAddress(project.websiteUrl) ?? project.name)
+              : "",
+        })),
+      loadStudioBrand(job.projectId),
+    ]);
   const colors = brand.look?.colors.length
     ? brand.look.colors
     : (brand.designColors ?? []);
@@ -4270,6 +4317,9 @@ async function makeShortVideo(
   const edited = await editShortVideo({
     script: job.prompt,
     withReview,
+    ...(storyboard
+      ? { storyboard: { story: storyboard, colors, brandName } }
+      : {}),
     ...(settings.format === "launch" && settings.launchDate
       ? {
           launch: {
@@ -5574,6 +5624,8 @@ function videoShapeJobRows(
     prompt: job.prompt,
     settings: jsonInput({
       ...talking,
+      storyboard: undefined,
+      direction: undefined,
       // A shape's edit keeps its own clock, never its source's.
       editStartedAt: undefined,
       editFailedAt: undefined,
@@ -5646,10 +5698,14 @@ export async function requestVideoShape(
   });
   if (existing > 0) return true;
   let nextTalking = talking;
+  const needsPage = Boolean(
+    talking.storyboard && !talking.picturePathnames.length,
+  );
+  const showsSite = talking.siteShots || needsPage;
   const neededDevice =
-    talking.siteShots && shape === "16:9" && !talking.siteDesktopPagePathname
+    showsSite && shape === "16:9" && !talking.siteDesktopPagePathname
       ? ("desktop" as const)
-      : talking.siteShots && shape !== "16:9" && !talking.sitePagePathname
+      : showsSite && shape !== "16:9" && !talking.sitePagePathname
         ? ("phone" as const)
         : null;
   if (neededDevice) {
@@ -5660,6 +5716,7 @@ export async function requestVideoShape(
       where: { id: job.projectId },
       select: { websiteUrl: true },
     });
+    if (needsPage && !project?.websiteUrl) return false;
     if (project?.websiteUrl) {
       const captured = await storeTalkingVideoSitePage(
         job,
@@ -5684,8 +5741,12 @@ export async function requestVideoShape(
       const { siteCaptureAttempts: _cleared, ...cleanTalking } = talking;
       nextTalking =
         neededDevice === "desktop"
-          ? { ...cleanTalking, siteDesktopPagePathname: captured }
-          : { ...cleanTalking, sitePagePathname: captured };
+          ? {
+              ...cleanTalking,
+              siteShots: true,
+              siteDesktopPagePathname: captured,
+            }
+          : { ...cleanTalking, siteShots: true, sitePagePathname: captured };
       await prisma.projectImageJob.update({
         where: { id: job.id },
         data: { settings: jsonInput(nextTalking) },
