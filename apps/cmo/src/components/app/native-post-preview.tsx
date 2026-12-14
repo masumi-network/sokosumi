@@ -6,9 +6,11 @@ import type { CmoOverview } from "@sokosumi/core-client";
 import {
   BarChart2,
   Bookmark,
+  Camera,
   ChevronLeft,
   ChevronRight,
   Film,
+  Forward,
   Globe,
   Heart,
   ImageIcon,
@@ -16,21 +18,28 @@ import {
   Loader2,
   Mail,
   MessageCircle,
+  MessageSquareText,
   MoreHorizontal,
+  MoreVertical,
   Music2,
+  Play,
+  Plus,
   RefreshCw,
   Repeat2,
+  Search,
   Send,
   Share2,
   ThumbsDown,
   ThumbsUp,
+  Upload,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { channelLabel, formatDay } from "../../lib/calendar";
 import { formatHasImage, formatHasVideo } from "../../lib/channels";
 import { hostOf } from "../brand-profile";
 import { BusinessMark, businessDisplayName, handleOf } from "../business-mark";
-import { ChannelIcon } from "../channel-icon";
 import { DraftText, plainText } from "../draft-text";
 
 type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
@@ -353,6 +362,309 @@ export function isVerticalVideoPreview(entry: Entry, media?: Media): boolean {
   return false;
 }
 
+/** A caption this long gets the two-line clamp and its "more" toggle. */
+const VERTICAL_CAPTION_CLAMP = 90;
+
+function VerticalTopBar({ channel }: { channel: string }) {
+  if (channel === "tiktok") {
+    return (
+      <div className="np-vertical-top tabs" aria-hidden="true">
+        <span className="np-vertical-tab">Following</span>
+        <span className="np-vertical-tab active">For You</span>
+        <Search size={20} className="np-vertical-top-end" />
+      </div>
+    );
+  }
+  if (channel === "youtube") {
+    return (
+      <div className="np-vertical-top" aria-hidden="true">
+        <span className="np-vertical-wordmark">Shorts</span>
+        <span className="np-vertical-top-icons">
+          <Search size={20} />
+          <MoreVertical size={20} />
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="np-vertical-top" aria-hidden="true">
+      <span className="np-vertical-wordmark">Reels</span>
+      <span className="np-vertical-top-icons">
+        <Camera size={22} />
+      </span>
+    </div>
+  );
+}
+
+function RailItem({
+  label,
+  children,
+}: {
+  label?: string;
+  children: ReactNode;
+}) {
+  return (
+    <span className="np-vertical-rail-item">
+      {children}
+      {label ? <span className="np-vertical-rail-label">{label}</span> : null}
+    </span>
+  );
+}
+
+function VerticalRail({
+  channel,
+  overview,
+}: {
+  channel: string;
+  overview: CmoOverview;
+}) {
+  if (channel === "tiktok") {
+    return (
+      <div className="np-vertical-rail filled" aria-hidden="true">
+        <span className="np-vertical-rail-avatar">
+          <span className="np-avatar">
+            <BusinessMark overview={overview} size={40} />
+          </span>
+          <span className="np-vertical-rail-plus">
+            <Plus size={12} strokeWidth={3} />
+          </span>
+        </span>
+        <RailItem>
+          <Heart size={30} />
+        </RailItem>
+        <RailItem>
+          <MessageCircle size={30} />
+        </RailItem>
+        <RailItem>
+          <Bookmark size={30} />
+        </RailItem>
+        <RailItem>
+          <Forward size={30} />
+        </RailItem>
+        <span className="np-vertical-disc">
+          <BusinessMark overview={overview} size={20} />
+        </span>
+      </div>
+    );
+  }
+  if (channel === "youtube") {
+    return (
+      <div className="np-vertical-rail filled" aria-hidden="true">
+        <RailItem label="Like">
+          <ThumbsUp size={26} />
+        </RailItem>
+        <RailItem label="Dislike">
+          <ThumbsDown size={26} />
+        </RailItem>
+        <RailItem label="Comment">
+          <MessageSquareText size={26} />
+        </RailItem>
+        <RailItem label="Share">
+          <Forward size={26} />
+        </RailItem>
+        <RailItem label="Remix">
+          <Repeat2 size={26} />
+        </RailItem>
+        <span className="np-vertical-audio-art">
+          <BusinessMark overview={overview} size={30} />
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="np-vertical-rail" aria-hidden="true">
+      <RailItem>
+        <Heart size={26} />
+      </RailItem>
+      <RailItem>
+        <MessageCircle size={26} />
+      </RailItem>
+      <RailItem>
+        <Send size={25} />
+      </RailItem>
+      <RailItem>
+        <MoreHorizontal size={24} />
+      </RailItem>
+      <span className="np-vertical-audio-art">
+        <BusinessMark overview={overview} size={24} />
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The 9:16 player of Reels, TikTok and Shorts. Everything sits inside the
+ * frame: the video fills it, its own play and mute buttons replace the native
+ * controls (which would push past the frame), and the caption opens in place.
+ */
+function VerticalPreview({
+  entry,
+  media,
+  text,
+  overview,
+  regenerating,
+}: {
+  entry: Entry;
+  media?: Media;
+  text: string;
+  overview: CmoOverview;
+  regenerating: boolean;
+}) {
+  const channel = entry.channel.toLowerCase();
+  const displayName = businessDisplayName(overview);
+  const handle = handleOf(overview, channel);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const caption = plainText(text).trim();
+  const long =
+    caption.length > VERTICAL_CAPTION_CLAMP || caption.includes("\n");
+  const hasVideo = media?.kind === "video";
+
+  const togglePlay = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) void video.play()?.catch(() => {});
+    else video.pause();
+  };
+
+  return (
+    <article
+      className="post np-card np-vertical"
+      data-platform={channel}
+      aria-label={`Post for ${channelLabel(channel)}`}
+    >
+      <div
+        className="np-vertical-phone"
+        data-playing={playing ? "true" : undefined}
+        data-expanded={expanded ? "true" : undefined}
+      >
+        {hasVideo ? (
+          <video
+            ref={videoRef}
+            className="np-vertical-media"
+            src={media.url}
+            loop
+            muted={muted}
+            playsInline
+            preload="metadata"
+            aria-label={`Video for ${entry.title}`}
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            onTimeUpdate={(event) => {
+              const video = event.currentTarget;
+              setProgress(
+                video.duration > 0 ? video.currentTime / video.duration : 0,
+              );
+            }}
+          />
+        ) : media?.kind === "image" ? (
+          <MediaImage
+            src={media.url}
+            alt={entry.title}
+            className="np-vertical-media"
+          />
+        ) : (
+          <div className="np-media-fallback">
+            <Film size={24} aria-hidden="true" />
+            <span>Video preview will appear here once ready.</span>
+          </div>
+        )}
+        <span className="np-vertical-scrim" aria-hidden="true" />
+        {hasVideo ? (
+          <button
+            type="button"
+            className="np-vertical-play"
+            aria-label={playing ? "Pause video" : "Play video"}
+            onClick={togglePlay}
+          >
+            {playing ? null : (
+              <span className="np-vertical-play-glyph">
+                <Play size={26} aria-hidden="true" />
+              </span>
+            )}
+          </button>
+        ) : null}
+        <VerticalTopBar channel={channel} />
+        {regenerating ? (
+          <span className="np-media-regen" aria-hidden="true">
+            <Loader2 size={12} className="spin" aria-hidden="true" />
+            Remaking visual…
+          </span>
+        ) : null}
+        {hasVideo ? (
+          <button
+            type="button"
+            className="np-vertical-mute"
+            aria-label={muted ? "Unmute video" : "Mute video"}
+            aria-pressed={muted}
+            onClick={() => setMuted((value) => !value)}
+          >
+            {muted ? (
+              <VolumeX size={15} aria-hidden="true" />
+            ) : (
+              <Volume2 size={15} aria-hidden="true" />
+            )}
+          </button>
+        ) : null}
+        <VerticalRail channel={channel} overview={overview} />
+        <div className="np-vertical-overlay">
+          <span className="np-vertical-author" aria-hidden="true">
+            {channel === "tiktok" ? null : (
+              <span className="np-avatar">
+                <BusinessMark overview={overview} size={32} />
+              </span>
+            )}
+            <span className="np-vertical-handle">
+              {channel === "instagram" ? handle : `@${handle}`}
+            </span>
+            {channel === "instagram" ? (
+              <span className="np-vertical-follow">Follow</span>
+            ) : channel === "youtube" ? (
+              <span className="np-vertical-follow solid">Subscribe</span>
+            ) : null}
+          </span>
+          {caption ? (
+            <span className="np-vertical-caption">
+              <span className="np-vertical-caption-text">
+                {renderInlineTokens(caption)}
+              </span>
+              {long ? (
+                <button
+                  type="button"
+                  className="np-vertical-more"
+                  aria-expanded={expanded}
+                  aria-label={
+                    expanded ? "Show less of the caption" : "Show the caption"
+                  }
+                  onClick={() => setExpanded((value) => !value)}
+                >
+                  {expanded ? "less" : "more"}
+                </button>
+              ) : null}
+            </span>
+          ) : null}
+          {channel === "youtube" ? null : (
+            <span className="np-vertical-audio" aria-hidden="true">
+              <Music2 size={12} aria-hidden="true" />
+              {channel === "tiktok"
+                ? `Original sound - ${displayName}`
+                : `Original audio · ${displayName}`}
+            </span>
+          )}
+        </div>
+        {hasVideo ? (
+          <span className="np-vertical-progress" aria-hidden="true">
+            <span style={{ width: `${Math.round(progress * 1000) / 10}%` }} />
+          </span>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
 /**
  * Renders a post the way it genuinely appears on its destination platform:
  * X, LinkedIn, Instagram Feed/Carousel, Vertical 9:16 Reels/TikTok/Shorts,
@@ -375,7 +687,8 @@ export function NativePostPreview({
   const displayName = businessDisplayName(overview);
   const handle = handleOf(overview, channel);
   const domain = hostOf(overview.websiteUrl) ?? overview.businessName;
-  const when = `${formatDay(entry.date, { day: "numeric", month: "short" })}${entry.time ? `, ${entry.time}` : ""}`;
+  const day = formatDay(entry.date, { day: "numeric", month: "short" });
+  const when = `${day}${entry.time ? `, ${entry.time}` : ""}`;
 
   // 1. Newsletter inbox preview
   if (channel === "newsletter") {
@@ -421,113 +734,15 @@ export function NativePostPreview({
 
   // 2. Vertical 9:16 Reels / TikTok / YouTube Shorts
   if (isVerticalVideoPreview(entry, media)) {
-    const badge =
-      channel === "tiktok"
-        ? "TikTok"
-        : channel === "youtube"
-          ? "Shorts"
-          : "Reels";
-    const snippet = plainText(text).replace(/\s+/g, " ").trim();
     return (
-      <article
-        className="post np-card np-vertical"
-        data-platform={channel}
-        aria-label={`Post for ${channelLabel(channel)}`}
-      >
-        <div className="np-vertical-phone">
-          <span className="np-vertical-top">
-            <ChannelIcon channel={channel} size={13} />
-            {badge}
-          </span>
-          {regenerating ? (
-            <span className="np-media-regen" aria-hidden="true">
-              <Loader2 size={12} className="spin" aria-hidden="true" />
-              Remaking visual…
-            </span>
-          ) : null}
-          {media?.kind === "video" ? (
-            <video
-              className="post-media"
-              src={media.url}
-              controls
-              playsInline
-              preload="metadata"
-              aria-label={`Video for ${entry.title}`}
-            />
-          ) : media?.kind === "image" ? (
-            <MediaImage src={media.url} alt={entry.title} />
-          ) : (
-            <div className="np-media-fallback">
-              <Film size={24} aria-hidden="true" />
-              <span>Video preview will appear here once ready.</span>
-            </div>
-          )}
-          <div className="np-vertical-overlay" aria-hidden="true">
-            <span className="np-vertical-author">
-              <span className="np-avatar">
-                <BusinessMark overview={overview} size={22} />
-              </span>
-              @{handle}
-            </span>
-            {snippet ? (
-              <span className="np-vertical-caption">{snippet}</span>
-            ) : null}
-            <span className="np-vertical-audio">
-              <Music2 size={11} aria-hidden="true" />
-              Original audio · {displayName}
-            </span>
-          </div>
-          <div className="np-vertical-rail" aria-hidden="true">
-            {channel === "youtube" ? (
-              <>
-                <span className="np-vertical-rail-item">
-                  <ThumbsUp size={16} />
-                </span>
-                <span className="np-vertical-rail-item">
-                  <ThumbsDown size={16} />
-                </span>
-                <span className="np-vertical-rail-item">
-                  <MessageCircle size={16} />
-                </span>
-                <span className="np-vertical-rail-item">
-                  <Share2 size={16} />
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="np-vertical-rail-item">
-                  <Heart size={16} />
-                </span>
-                <span className="np-vertical-rail-item">
-                  <MessageCircle size={16} />
-                </span>
-                <span className="np-vertical-rail-item">
-                  <Bookmark size={16} />
-                </span>
-                <span className="np-vertical-rail-item">
-                  <Share2 size={16} />
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-        <div className="np-vertical-caption-full">
-          <div className="np-head">
-            <span className="np-avatar">
-              <BusinessMark overview={overview} size={26} />
-            </span>
-            <span className="np-head-meta">
-              <span className="np-name-row">
-                <b>{displayName}</b>
-              </span>
-              <span className="np-sub">
-                @{handle} · {when}
-              </span>
-            </span>
-          </div>
-          <NativeCopyText text={text} title={entry.title} />
-        </div>
-      </article>
+      <VerticalPreview
+        key={media?.url ?? entry.id}
+        entry={entry}
+        media={media}
+        text={text}
+        overview={overview}
+        regenerating={regenerating}
+      />
     );
   }
 
@@ -551,12 +766,14 @@ export function NativePostPreview({
               <span className="np-name-row">
                 <b>{displayName}</b>
                 <span className="np-sub">
-                  @{handle} · {when}
+                  @{handle} · {day}
                 </span>
               </span>
-              <span className="np-chrome-icon">
-                <ChannelIcon channel="x" size={16} />
-              </span>
+              <MoreHorizontal
+                size={18}
+                className="np-chrome-icon"
+                aria-hidden="true"
+              />
             </header>
             <NativeCopyText text={text} title={entry.title} />
             {media?.slides && media.slides.length > 1 ? (
@@ -579,23 +796,13 @@ export function NativePostPreview({
               />
             )}
             <div className="np-x-actions" aria-hidden="true">
-              <span className="np-x-action">
-                <MessageCircle size={15} />
-              </span>
-              <span className="np-x-action">
-                <Repeat2 size={15} />
-              </span>
-              <span className="np-x-action">
-                <Heart size={15} />
-              </span>
-              <span className="np-x-action">
-                <BarChart2 size={15} />
-              </span>
-              <span className="np-x-action">
-                <Bookmark size={15} />
-              </span>
-              <span className="np-x-action">
-                <Share2 size={15} />
+              <MessageCircle size={17} />
+              <Repeat2 size={17} />
+              <Heart size={17} />
+              <BarChart2 size={17} />
+              <span className="np-x-action-end">
+                <Bookmark size={17} />
+                <Upload size={17} />
               </span>
             </div>
           </div>
@@ -604,14 +811,16 @@ export function NativePostPreview({
           <div className="np-x-row np-x-reply">
             <div className="np-x-gutter">
               <span className="np-avatar">
-                <BusinessMark overview={overview} size={34} />
+                <BusinessMark overview={overview} size={40} />
               </span>
             </div>
             <div className="np-x-main">
               <header className="np-x-head">
                 <span className="np-name-row">
                   <b>{displayName}</b>
-                  <span className="np-sub">@{handle}</span>
+                  <span className="np-sub">
+                    @{handle} · {day}
+                  </span>
                 </span>
               </header>
               <span className="np-x-reply-label">Replying to @{handle}</span>
@@ -632,14 +841,15 @@ export function NativePostPreview({
         aria-label="Post for Instagram"
       >
         <header className="np-head">
-          <span className="np-avatar">
-            <BusinessMark overview={overview} size={32} />
+          <span className="np-ig-ring">
+            <span className="np-avatar">
+              <BusinessMark overview={overview} size={32} />
+            </span>
           </span>
           <span className="np-head-meta">
             <span className="np-name-row">
               <b>{handle}</b>
             </span>
-            <span className="np-sub">{when}</span>
           </span>
           <MoreHorizontal
             size={18}
@@ -653,15 +863,18 @@ export function NativePostPreview({
           regenerating={regenerating}
         />
         <div className="np-ig-actions" aria-hidden="true">
-          <Heart size={20} />
-          <MessageCircle size={20} />
-          <Send size={19} />
-          <Bookmark size={20} className="np-ig-bookmark" />
+          <Heart size={24} />
+          <MessageCircle size={24} />
+          <Send size={23} />
+          <Bookmark size={24} className="np-ig-bookmark" />
         </div>
         <div className="np-ig-caption">
           <span className="np-ig-handle">{handle}</span>
           <span>{renderInlineTokens(plainText(text))}</span>
         </div>
+        <span className="np-ig-time" aria-hidden="true">
+          Just now
+        </span>
         {entry.firstComment ? (
           <div className="np-comment-preview">
             <span className="np-avatar">
@@ -694,7 +907,7 @@ export function NativePostPreview({
               <b>{displayName}</b>
             </span>
             <span className="np-sub">
-              @{handle} · {when} · <Globe size={11} aria-hidden="true" />
+              {when} · <Globe size={11} aria-hidden="true" />
             </span>
           </span>
           <MoreHorizontal
@@ -746,22 +959,22 @@ export function NativePostPreview({
     >
       <header className="np-head">
         <span className="np-avatar">
-          <BusinessMark overview={overview} size={44} />
+          <BusinessMark overview={overview} size={48} />
         </span>
         <span className="np-head-meta">
           <span className="np-name-row">
             <b>{displayName}</b>
           </span>
+          <span className="np-sub">{domain}</span>
           <span className="np-sub">
-            @{handle} · {domain}
-          </span>
-          <span className="np-sub">
-            {when} · <Globe size={11} aria-hidden="true" />
+            {day} · <Globe size={11} aria-hidden="true" />
           </span>
         </span>
-        <span className="np-chrome-icon">
-          <ChannelIcon channel={channel} size={18} />
-        </span>
+        <MoreHorizontal
+          size={20}
+          className="np-chrome-icon"
+          aria-hidden="true"
+        />
       </header>
       <div className="np-linkedin-copy">
         <NativeCopyText text={text} title={entry.title} />

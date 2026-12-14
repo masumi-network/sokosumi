@@ -1,9 +1,14 @@
 /* Authentic native platform previews inside the centered post detail modal. */
 
-.np-card {
+.post.np-card {
   width: 100%;
   max-width: 520px;
+  /* The preview column is a flex column: a card that may shrink clips its own
+     content and lets a tall child spill over the next one. */
+  flex: none;
   margin: 0 auto;
+  padding: 0;
+  gap: 0;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -110,13 +115,15 @@
 .np-media-frame .post-media {
   display: block;
   width: 100%;
-  max-height: 460px;
+  height: auto;
+  max-height: none;
   border-radius: 0;
   background: var(--surface);
-  object-fit: cover;
 }
 
+/* A feed video keeps its native controls inside its own bounded frame. */
 .np-media-frame video.post-media {
+  max-height: min(520px, 60dvh);
   background: var(--mark-black);
   object-fit: contain;
 }
@@ -179,7 +186,7 @@
   top: 10px;
   right: 10px;
   z-index: 2;
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: 999px;
   background: rgb(10 10 10 / 0.72);
   color: var(--mark-white);
@@ -221,8 +228,8 @@
 .np-carousel-dots {
   display: flex;
   justify-content: center;
-  gap: 6px;
-  padding: 10px 0 4px;
+  gap: 4px;
+  padding: 10px 0 2px;
 }
 
 .np-carousel-dot {
@@ -245,7 +252,7 @@
 }
 
 /* ── X native card ── */
-.np-x {
+.post.np-x {
   display: grid;
   gap: 0;
   padding: 16px;
@@ -275,6 +282,32 @@
   display: grid;
   gap: 10px;
   min-width: 0;
+}
+
+.np-x .np-name-row {
+  flex: 1;
+  font-size: 0.9375rem;
+}
+
+.np-x .np-sub {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.9375rem;
+}
+
+.np-x .np-copy {
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.np-x .np-tag {
+  color: var(--mark-bluesky);
+  font-weight: 400;
+}
+
+.np-x .np-media-frame.rounded,
+.np-x .np-x-grid {
+  border-radius: 16px;
 }
 
 .np-x-head {
@@ -314,15 +347,18 @@
   color: var(--muted);
 }
 
-.np-x-action {
+.np-x-action-end {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 0.75rem;
+  gap: 14px;
+}
+
+.np-x-thread-line {
+  margin-bottom: -10px;
 }
 
 .np-x-reply {
-  margin-top: 10px;
+  margin-top: 14px;
 }
 
 .np-x-reply-label {
@@ -331,13 +367,22 @@
 }
 
 /* ── LinkedIn native card ── */
-.np-linkedin {
+.post.np-linkedin {
   display: grid;
   gap: 0;
 }
 
 .np-linkedin .np-head {
+  align-items: flex-start;
   padding: 14px 16px 10px;
+}
+
+.np-linkedin .np-avatar {
+  border-radius: 4px;
+}
+
+.np-linkedin .np-avatar .business-mark {
+  border-radius: 4px;
 }
 
 .np-linkedin-copy {
@@ -381,28 +426,71 @@
 }
 
 /* ── Instagram feed / carousel native card ── */
-.np-instagram {
+.post.np-instagram {
   display: grid;
   gap: 0;
   max-width: 440px;
 }
 
 .np-instagram .np-head {
-  padding: 12px 14px;
+  padding: 10px 12px;
 }
 
+.np-instagram .np-name-row {
+  font-size: 0.875rem;
+}
+
+.np-instagram .np-chrome-icon {
+  color: var(--foreground);
+}
+
+/* The story ring: Instagram's own gradient, a gap, then the picture. */
+.np-ig-ring {
+  display: grid;
+  flex: none;
+  padding: 2px;
+  border-radius: 50%;
+  background: linear-gradient(
+    45deg,
+    var(--mark-instagram-1),
+    var(--mark-instagram-2),
+    var(--mark-instagram-3),
+    var(--mark-instagram-4)
+  );
+}
+
+.np-ig-ring .np-avatar {
+  padding: 2px;
+  background: var(--card);
+}
+
+/* Instagram shows a picture whole between 1.91:1 and 4:5; only a taller one
+   is cropped, so a headline in the picture is never cut. */
 .np-instagram .np-media-frame .post-media {
-  aspect-ratio: 4 / 5;
-  max-height: 480px;
+  max-height: 550px;
   object-fit: cover;
+}
+
+.np-instagram .np-carousel-dots {
+  padding-top: 12px;
 }
 
 .np-ig-actions {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 10px 14px 6px;
+  gap: 16px;
+  padding: 12px 14px 8px;
   color: var(--foreground);
+}
+
+.np-instagram .np-tag {
+  font-weight: 400;
+}
+
+.np-ig-time {
+  padding: 0 14px 14px;
+  color: var(--muted);
+  font-size: 0.75rem;
 }
 
 .np-ig-bookmark {
@@ -410,8 +498,9 @@
 }
 
 .np-ig-caption {
-  padding: 0 14px 14px;
-  font-size: 0.8125rem;
+  padding: 0 14px 6px;
+  font-size: 0.875rem;
+  white-space: pre-wrap;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -421,138 +510,432 @@
   font-weight: 700;
 }
 
-/* ── Vertical 9:16 Reels / TikTok / YouTube Shorts phone frame ── */
-.np-vertical {
-  display: grid;
-  gap: 12px;
-  max-width: 340px;
-  padding: 12px;
-  background: var(--card);
+/* ── Vertical 9:16 Reels / TikTok / YouTube Shorts phone frame ──
+   The frame's width is the only size: it is bounded by the column and by the
+   modal's height, and the height follows from 9:16. Everything else is
+   positioned inside it, so nothing can push past the frame. */
+.post.np-vertical {
+  display: block;
+  width: min(100%, 360px, calc((100dvh - 150px) * 9 / 16));
+  min-width: 200px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  overflow: visible;
 }
 
 .np-vertical-phone {
   position: relative;
   width: 100%;
   aspect-ratio: 9 / 16;
-  max-height: 520px;
-  margin: 0 auto;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 20px;
+  border-radius: 18px;
   background: var(--mark-black);
   color: var(--mark-white);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  isolation: isolate;
+  container-type: size;
 }
 
-.np-vertical-phone .post-media {
+.np-vertical-media {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
-  max-height: none;
-  border-radius: 0;
   background: var(--mark-black);
   object-fit: cover;
 }
 
-.np-vertical-phone .np-media-regen {
-  top: 12px;
-  right: 12px;
-  left: auto;
+.np-vertical-phone .np-media-fallback {
+  position: absolute;
+  inset: 0;
+  align-content: center;
+  color: rgb(255 255 255 / 0.72);
+}
+
+/* Legibility washes behind the top bar and the caption. */
+.np-vertical-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    linear-gradient(rgb(0 0 0 / 0.42), rgb(0 0 0 / 0) 18%),
+    linear-gradient(rgb(0 0 0 / 0) 52%, rgb(0 0 0 / 0.72));
   pointer-events: none;
+  transition: background-color 0.18s ease;
+}
+
+.np-vertical-phone[data-expanded] .np-vertical-scrim {
+  background-color: rgb(0 0 0 / 0.58);
+}
+
+.np-vertical-play {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mark-white);
+  cursor: pointer;
+}
+
+.np-vertical-play:focus-visible {
+  outline: 2px solid var(--mark-white);
+  outline-offset: -4px;
+}
+
+.np-vertical-mute:focus-visible,
+.np-vertical-more:focus-visible {
+  outline: 2px solid var(--mark-white);
+  outline-offset: 2px;
+}
+
+.np-vertical-play-glyph {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.42);
+}
+
+.np-vertical-play-glyph svg {
+  margin-left: 3px;
+  fill: currentColor;
 }
 
 .np-vertical-top {
   position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 2;
-  display: inline-flex;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgb(10 10 10 / 0.62);
-  color: var(--mark-white);
-  font-size: 0.75rem;
-  font-weight: 600;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 14px 0;
   pointer-events: none;
 }
 
-/* Keep bottom overlay well above native <video controls> so play/seek stay 100% clickable. */
+.np-vertical-top.tabs {
+  justify-content: center;
+  gap: 18px;
+}
+
+.np-vertical-wordmark {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.np-vertical-top-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.np-vertical-top-end {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+
+.np-vertical-tab {
+  position: relative;
+  padding-bottom: 6px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+.np-vertical-tab.active {
+  font-weight: 700;
+  opacity: 1;
+}
+
+.np-vertical-tab.active::after {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 26px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--mark-white);
+  transform: translateX(-50%);
+  content: "";
+}
+
+.np-vertical-phone .np-media-regen {
+  top: 52px;
+  left: 12px;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.np-vertical-mute {
+  position: absolute;
+  top: 52px;
+  right: 12px;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.48);
+  color: var(--mark-white);
+  cursor: pointer;
+}
+
+.np-vertical-rail {
+  position: absolute;
+  right: 6px;
+  bottom: 16px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: 52px;
+  color: var(--mark-white);
+  pointer-events: none;
+}
+
+.np-vertical-rail svg {
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.45));
+}
+
+.np-vertical-rail.filled .np-vertical-rail-item svg {
+  fill: currentColor;
+}
+
+.np-vertical-rail-item {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+}
+
+.np-vertical-rail-label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+}
+
+.np-vertical-rail-avatar {
+  position: relative;
+  display: grid;
+  margin-bottom: 6px;
+  border: 1px solid var(--mark-white);
+  border-radius: 50%;
+}
+
+.np-vertical-rail-plus {
+  position: absolute;
+  bottom: -9px;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--mark-tiktok-red);
+  transform: translateX(-50%);
+}
+
+.np-vertical-rail-plus svg {
+  filter: none;
+}
+
+.np-vertical-audio-art {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--mark-white);
+  border-radius: 6px;
+}
+
+.np-vertical-audio-art .business-mark,
+.np-vertical-disc .business-mark {
+  border-radius: 0;
+  filter: none;
+}
+
+.np-vertical-disc {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: radial-gradient(rgb(60 60 60), rgb(12 12 12) 70%);
+}
+
+.np-vertical-disc .business-mark {
+  border-radius: 50%;
+}
+
+.np-vertical-phone[data-playing] .np-vertical-disc {
+  animation: np-disc 5s linear infinite;
+}
+
+@keyframes np-disc {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .np-vertical-phone[data-playing] .np-vertical-disc {
+    animation: none;
+  }
+
+  .np-vertical-scrim {
+    transition: none;
+  }
+}
+
 .np-vertical-overlay {
   position: absolute;
-  right: 54px;
-  bottom: 62px;
-  left: 12px;
-  z-index: 2;
+  right: 70px;
+  bottom: 16px;
+  left: 14px;
+  z-index: 3;
   display: grid;
-  gap: 5px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: rgb(10 10 10 / 0.56);
+  gap: 8px;
+  justify-items: start;
   color: var(--mark-white);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
   pointer-events: none;
 }
 
 .np-vertical-author {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.75rem;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.np-vertical-author .np-avatar {
+  border: 1px solid rgb(255 255 255 / 0.85);
+}
+
+.np-vertical-handle {
+  overflow: hidden;
+  font-size: 0.875rem;
   font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-vertical-follow {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid rgb(255 255 255 / 0.9);
+  border-radius: 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-shadow: none;
+}
+
+.np-vertical-follow.solid {
+  border-radius: 999px;
+  background: var(--mark-white);
+  color: var(--mark-black);
 }
 
 .np-vertical-caption {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  pointer-events: auto;
+}
+
+.np-vertical-caption-text {
   display: -webkit-box;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
-  font-size: 0.75rem;
-  line-height: 1.35;
+  overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.np-vertical-more {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-shadow: inherit;
+  opacity: 0.78;
+  cursor: pointer;
+}
+
+/* Opened, the whole caption reads in place: the words scroll inside the
+   frame and the toggle stays put under them. */
+.np-vertical-phone[data-expanded] .np-vertical-caption {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+.np-vertical-phone[data-expanded] .np-vertical-caption-text {
+  display: block;
+  width: 100%;
+  max-height: 50cqh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+}
+
+.np-vertical-phone .np-tag {
+  color: inherit;
+  font-weight: 600;
 }
 
 .np-vertical-audio {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 0.6875rem;
-  opacity: 0.88;
+  gap: 6px;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.75rem;
+  white-space: nowrap;
 }
 
-.np-vertical-rail {
+.np-vertical-progress {
   position: absolute;
-  right: 10px;
-  bottom: 72px;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  color: var(--mark-white);
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 4;
+  height: 2px;
+  background: rgb(255 255 255 / 0.28);
   pointer-events: none;
 }
 
-.np-vertical-rail-item {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border-radius: 50%;
-  background: rgb(10 10 10 / 0.56);
-}
-
-.np-vertical-caption-full {
-  display: grid;
-  gap: 8px;
-  padding: 0 4px 4px;
-  font-size: 0.8125rem;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
+.np-vertical-progress span {
+  display: block;
+  height: 100%;
+  background: var(--mark-white);
 }
 
 /* ── Facebook native card ── */
-.np-facebook {
+.post.np-facebook {
   display: grid;
   gap: 0;
 }
@@ -576,7 +959,7 @@
 }
 
 /* ── Newsletter email inbox preview ── */
-.np-newsletter {
+.post.np-newsletter {
   display: grid;
   gap: 0;
   max-width: 560px;

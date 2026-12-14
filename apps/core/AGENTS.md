@@ -35,7 +35,7 @@ Email rendering lives in `@sokosumi/email`, not under Core `lib/email` or `local
 
 ## Where to look
 
-Read the linked doc before the work its line names:
+Use the sections relevant to the change:
 
 - **Routes**: adding, changing, or removing a `/v1` or `/sync` cron route; writing a response, an error, a datetime field, or a `GET` a Web page renders → [Core route patterns](../../docs/agents/core-route-patterns.md)
 - **Data access**: opening a transaction, touching a Network model, or writing raw SQL → [Core data access](../../docs/agents/core-data-access.md)
