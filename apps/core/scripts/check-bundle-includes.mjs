@@ -46,7 +46,7 @@
  * wrote `dist/soko-bot-runner.mjs` at 01:35:55.060 and this guard ran at
  * 01:35:55.437.
  */
-import { globSync, readFileSync, statSync } from "node:fs";
+import { existsSync, globSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
@@ -224,16 +224,19 @@ for (const { file, why } of BUILD_OUTPUTS) {
   );
 }
 
-// OCR ships by tracing, not by the glob: see `OCR_RUNTIME_FILES`.
+// OCR ships by tracing, not by the glob: see `OCR_RUNTIME_FILES`. Read from
+// the bundle, so only a built tree can be checked; `vercel-build` builds first.
 const outDir = sync ? "dist-sync" : "dist";
-failures.push(
-  ...ocrBundleFailures(
-    globSync(`${outDir}/*.js`)
-      .map((file) => readFileSync(file, "utf8"))
-      .join("\n"),
-    outDir,
-  ),
-);
+if (existsSync(`${outDir}/${sync ? "sync" : "index"}.js`)) {
+  failures.push(
+    ...ocrBundleFailures(
+      globSync(`${outDir}/*.js`)
+        .map((file) => readFileSync(file, "utf8"))
+        .join("\n"),
+      outDir,
+    ),
+  );
+}
 
 if (failures.length > 0) {
   console.error("\nThe deployed function would be missing files it needs.\n");
