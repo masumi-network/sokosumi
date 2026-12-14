@@ -186,6 +186,7 @@ Every email CMO sends wears one shell (`CmoShell` and its blocks in `packages/em
 - **Type.** One Dela Gothic One heading at most, 32/38 (26/32 under 600px), Arial Black where the font cannot load. Numbers go in a lined facts panel, one a cell.
 - **Button.** At most one: card fill, ink line, a trailing arrow and the 3px Iris shadow built from table cells, full width on a phone. A reply in a thread, "which business" and a chat email have the grey reply panel and a plain link instead; an ask keeps its button and says under it that a reply works too. Reply by email, decide in the app: only an approval the app has to take gets a button.
 - **Chat.** A chat email from Cuso's room shows the newest message beside its author: Cuso's words in a lined box by his Peach face, a teammate's muted under their initial. Several unread say how many in the pill ("4 unread") and heading, and quote the latest; a reminder for several quotes none.
+- **Sender.** Cuso's own mail comes from `Cuso <cuso@cmo.xyz>`, so a reply reaches him. Every other CMO email (the sign-in code, low credits, the month's posts are ready) comes from `CMO.XYZ <noreply@cmo.xyz>`, and so does a chat email while Cuso's own address is off: `noreply@` on Cuso's domain (`cmoEmailFrom` in Core). Until `CUSO_EMAIL_FROM` is set (unset in production today) it keeps the name CMO.XYZ on Core's own address, `noreply@sokosumi.com`. Never Sokosumi's name.
 - **Footer.** A hairline, why you got it, then `cmo.xyz · Sumico, Inc.` (Cuso's asks and replies have no approved sentence for the why yet). A chat email says first that a reply posts as you, then "You get this because you work with Cuso for {business}." Nothing names or links Sokosumi.
 - **Pictures.** `public/email/`, drawn by `scripts/build-cmo-email-assets.mjs` from the lockups and poses; never drawn by hand. Run it again when a source changes.
 
@@ -205,4 +206,4 @@ Every email CMO sends wears one shell (`CmoShell` and its blocks in `packages/em
 
 Raise these with the guide owner rather than drifting further.
 
-Last updated: 2026-12-14 (emails: chat emails from Cuso's room)
+Last updated: 2026-12-14 (emails: chat emails from Cuso's room; one sender for CMO's own emails)

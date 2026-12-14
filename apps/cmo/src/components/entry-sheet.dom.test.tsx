@@ -492,9 +492,21 @@ describe("EntrySheet native platform previews and corner Cuso quick-chat", () =>
         />,
       );
     });
-    expect(host.querySelector(".np-vertical-phone video")).not.toBeNull();
+    const phone = host.querySelector(".np-vertical-phone");
+    const video = phone?.querySelector("video");
+    expect(video).not.toBeNull();
+    // Native controls draw past a 9:16 frame; the player has its own.
+    expect(video?.hasAttribute("controls")).toBe(false);
+    expect(phone?.querySelector('[aria-label="Play video"]')).not.toBeNull();
+    expect(phone?.querySelector('[aria-label="Mute video"]')).not.toBeNull();
     expect(host.querySelector(".np-vertical-top")?.textContent).toContain(
-      "TikTok",
+      "For You",
+    );
+    // Everything of the post sits inside the frame; the whole caption is in
+    // the rail, never in a second card under the video.
+    expect(host.querySelector(".np-vertical")?.children).toHaveLength(1);
+    expect(host.querySelector(".entry-modal-caption")?.textContent).toContain(
+      "Watch this 60s walkthrough.",
     );
 
     // Facebook native post

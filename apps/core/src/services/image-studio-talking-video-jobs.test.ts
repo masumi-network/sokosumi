@@ -18,6 +18,7 @@ const {
   getEnvMock,
   submitToQueueMock,
   fetchQueueStatusMock,
+  cancelQueuedMock,
   uploadReferenceMock,
   downloadMediaMock,
   requireProjectAccessMock,
@@ -46,6 +47,7 @@ const {
   getEnvMock: vi.fn(),
   submitToQueueMock: vi.fn(),
   fetchQueueStatusMock: vi.fn(),
+  cancelQueuedMock: vi.fn(async () => "accepted"),
   uploadReferenceMock: vi.fn(),
   downloadMediaMock: vi.fn(),
   requireProjectAccessMock: vi.fn(),
@@ -129,6 +131,7 @@ vi.mock("@/lib/image-studio/fal-client", async () => ({
   )),
   submitToQueue: submitToQueueMock,
   fetchQueueStatus: fetchQueueStatusMock,
+  cancelQueued: cancelQueuedMock,
   uploadReference: uploadReferenceMock,
   downloadMedia: downloadMediaMock,
   fetchQueueResult: fetchQueueResultMock,
@@ -1763,6 +1766,162 @@ describe("the caption step being cancelled", () => {
       }),
     );
     expect(logged).toHaveLength(1);
+  });
+});
+
+describe("a talking video second step that stalls in_progress", () => {
+  it("cancels the stalled second step and delivers pendingMediaUrl after 15 minutes", async () => {
+    const pendingMediaUrl = "https://v3b.fal.media/files/avatar.mp4";
+    jobFindUniqueMock.mockResolvedValue({
+      id: "job-1",
+      kind: "TALKING_VIDEO",
+      status: "RUNNING",
+      model: "heygen/avatar-6/turbo/image-to-video",
+      projectId: "project-1",
+      requestedByUserId: "user-1",
+      falRequestId: "fal-second-step",
+      idempotencyKey: "key-abcdefgh",
+      createdAt: new Date(Date.now() - 20 * 60 * 1000),
+      pendingMediaUrl,
+      settings: {
+        secondStepAttempted: true,
+        secondStepStartedAt: new Date(
+          Date.now() - 16 * 60 * 1000,
+        ).toISOString(),
+        words: WORDS,
+        sitePagePathname: "projects/project-1/site.png",
+      },
+      asset: null,
+    });
+    fetchQueueStatusMock.mockResolvedValue({ kind: "in_progress" });
+    downloadMediaMock.mockRejectedValue(new Error("stop at the download"));
+    jobUpdateMock.mockResolvedValue({
+      statusUnreachableSince: null,
+      resultUnreachableSince: null,
+      authUnreachableSince: null,
+    });
+    const logged = expectCoreLog(
+      "warn",
+      "Delivered a talking video without captions",
+    );
+
+    await reconcileJob(scope, "job-1");
+
+    expect(cancelQueuedMock).toHaveBeenCalledWith({
+      model: "veed/video-background-removal/fast",
+      requestId: "fal-second-step",
+    });
+    expect(downloadMediaMock).toHaveBeenCalledWith(
+      pendingMediaUrl,
+      256 * 1024 * 1024,
+      "video/mp4",
+    );
+    expect(logged).toHaveLength(1);
+    expect(logged[0]?.why).toBe(
+      "The talking video's second step stayed running past 15 minutes",
+    );
+  });
+
+  it("keeps waiting when the second step has been running less than 15 minutes", async () => {
+    const pendingMediaUrl = "https://v3b.fal.media/files/avatar.mp4";
+    jobFindUniqueMock.mockResolvedValue({
+      id: "job-1",
+      kind: "TALKING_VIDEO",
+      status: "RUNNING",
+      model: "heygen/avatar-6/turbo/image-to-video",
+      projectId: "project-1",
+      requestedByUserId: "user-1",
+      falRequestId: "fal-second-step",
+      idempotencyKey: "key-abcdefgh",
+      createdAt: new Date(Date.now() - 20 * 60 * 1000),
+      pendingMediaUrl,
+      settings: {
+        secondStepAttempted: true,
+        secondStepStartedAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+        words: WORDS,
+        sitePagePathname: "projects/project-1/site.png",
+      },
+      asset: null,
+    });
+    fetchQueueStatusMock.mockResolvedValue({ kind: "in_progress" });
+
+    await reconcileJob(scope, "job-1");
+
+    expect(cancelQueuedMock).not.toHaveBeenCalled();
+    expect(downloadMediaMock).not.toHaveBeenCalled();
+  });
+
+  it("uploads large settled talking videos (>= 5 MB) with Vercel Blob multipart enabled", async () => {
+    const largeVideo = new Uint8Array(5 * 1024 * 1024 + 16);
+    jobFindUniqueMock.mockResolvedValue({
+      id: "job-large",
+      kind: "TALKING_VIDEO",
+      status: "RUNNING",
+      model: "heygen/avatar-6/turbo/image-to-video",
+      projectId: "project-1",
+      workspaceId: "workspace-1",
+      requestedByUserId: "user-1",
+      falRequestId: "fal-large",
+      idempotencyKey: "key-large-video",
+      prompt: SCRIPT,
+      chargedCents: convertCreditsToCents(52),
+      pendingMediaUrl: null,
+      voiceBlobPathname: null,
+      presenterConsentAt: null,
+      sessionId: null,
+      productId: null,
+      productName: null,
+      settings: {
+        aspectRatio: "9:16",
+        durationSeconds: 9,
+        resolution: "1080p",
+        voice: "Sarah",
+        presenterId: PRESENTER.id,
+        languageCode: "en",
+        words: [],
+        hookLine: null,
+        siteShots: false,
+        sitePagePathname: null,
+        broll: false,
+        brollRequestId: null,
+        music: false,
+        musicRequestId: null,
+        format: null,
+        picturePathnames: [],
+        shape: "9:16",
+        shapes: [],
+        sourceJobId: null,
+        siteDesktopPagePathname: null,
+        secondStepAttempted: true,
+      },
+      asset: null,
+    });
+    downloadMediaMock.mockResolvedValue({
+      bytes: largeVideo,
+      contentType: "video/mp4",
+    });
+
+    await settleWithMedia(
+      scope,
+      "job-large",
+      "https://v3b.fal.media/files/large.mp4",
+      undefined,
+      "fal-large",
+    );
+
+    expect(downloadMediaMock).toHaveBeenCalledWith(
+      "https://v3b.fal.media/files/large.mp4",
+      256 * 1024 * 1024,
+      "video/mp4",
+    );
+    expect(putMock).toHaveBeenCalledTimes(1);
+    const [pathname, body, options] = putMock.mock.calls[0] ?? [];
+    expect(pathname).toContain("projects/project-1/image-studio/job-large-");
+    expect(body).toBe(largeVideo);
+    expect(options).toMatchObject({
+      contentType: "video/mp4",
+      multipart: true,
+    });
   });
 });
 

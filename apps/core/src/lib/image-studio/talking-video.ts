@@ -414,6 +414,8 @@ export interface TalkingVideoSettings extends VideoSettings {
   editStartedAt?: string;
   /** The cut-out or caption request was attempted, so it is never sent again. */
   secondStepAttempted?: true;
+  /** When the optional second step (cut-out or captions) was submitted, to bound stalls. */
+  secondStepStartedAt?: string;
 }
 
 function readShape(value: unknown): VideoShape | null {
@@ -514,6 +516,9 @@ export function readTalkingVideoSettings(value: unknown): TalkingVideoSettings {
       : {}),
     ...(raw.secondStepAttempted === true || raw.secondStepRefused === true
       ? { secondStepAttempted: true }
+      : {}),
+    ...(typeof raw.secondStepStartedAt === "string"
+      ? { secondStepStartedAt: raw.secondStepStartedAt }
       : {}),
   };
 }

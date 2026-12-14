@@ -81,9 +81,11 @@ describe("cusoRoomOf", () => {
   });
 
   it("says a teammate wrote, and that no reply reaches Cuso with email off", async () => {
+    // Cuso's address is set but his inbox is not: CMO's own sender, on his domain.
     m.env = {
-      CMO_APP_BASE_URL: "https://app.cmo.example",
-      RESEND_FROM_EMAIL: "noreply@cmo.example",
+      ...EMAIL_ON,
+      CUSO_EMAIL_INBOX_ID: undefined,
+      RESEND_FROM_EMAIL: "no-reply@sokosumi.example",
     };
     m.botFind.mockResolvedValue({
       id: "bot-1",

@@ -100,6 +100,8 @@ export async function runFfmpeg(
   args: string[],
   options: { cwd: string; timeoutMs: number },
 ): Promise<void> {
+  const { ensureBundledFontconfig } = await import("@/lib/fontconfig");
+  ensureBundledFontconfig();
   const binary = await ffmpegBinary();
   await new Promise<void>((resolve, reject) => {
     const child = spawn(binary, ["-v", "error", "-nostdin", "-y", ...args], {

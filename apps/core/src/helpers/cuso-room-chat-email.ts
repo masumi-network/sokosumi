@@ -1,7 +1,7 @@
 import type { SendEmailInput } from "@/clients/email.client";
 import { getEnv } from "@/config/env";
 import { readString } from "@/helpers/notification-email-link";
-import { cusoEmailConfig } from "@/lib/cuso-email/config";
+import { cmoEmailFrom, cusoEmailConfig } from "@/lib/cuso-email/config";
 import prisma from "@/lib/db/prisma";
 import {
   CUSO_BOT_WHERE,
@@ -28,7 +28,7 @@ export interface CusoRoom {
   byCuso: boolean;
   /**
    * The sender: Cuso's own address while his email channel is on, else
-   * CMO.XYZ's name on Core's sending address. Never Sokosumi's name.
+   * CMO's own sender (`cmoEmailFrom`). Never Sokosumi's name.
    */
   from: string;
   /** A reply reaches Cuso: the email comes from his address. */
@@ -43,9 +43,6 @@ export interface CusoRoomEmailInput {
   tag: string;
   unreadCount: null | number;
 }
-
-/** The sender's name while Cuso's own address is off. */
-const CMO_SENDER_NAME = "CMO.XYZ";
 
 /** The Cuso whose shared room this is, or null for any other room. */
 export async function cusoRoomOf(
@@ -71,9 +68,7 @@ export async function cusoRoomOf(
     appUrl: appUrl.toString(),
     business: cmoBusinessNameFromUrl(bot.project.websiteUrl ?? ""),
     byCuso: message?.senderSokoBotId === bot.id,
-    from: cusoAddress
-      ? `Cuso <${cusoAddress}>`
-      : `${CMO_SENDER_NAME} <${env.RESEND_FROM_EMAIL}>`,
+    from: cusoAddress ? `Cuso <${cusoAddress}>` : cmoEmailFrom(env),
     replies: cusoAddress !== undefined,
   };
 }

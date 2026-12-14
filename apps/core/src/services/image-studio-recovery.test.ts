@@ -740,4 +740,58 @@ describe("several failing jobs in one request", () => {
       },
     ]);
   });
+
+  it("notes result unreachable when fal reports status completed but result returns pending", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      id: "job-completed-pending",
+      kind: "TALKING_VIDEO",
+      status: "RUNNING",
+      model: "heygen/avatar-6/turbo/image-to-video",
+      projectId: "project-1",
+      workspaceId: "workspace-1",
+      requestedByUserId: "user-1",
+      falRequestId: "fal-missing-result",
+      idempotencyKey: "key-missing-result",
+      pendingMediaUrl: null,
+      settings: {},
+      createdAt: new Date("2026-12-14T10:00:00Z"),
+    });
+    fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+    fetchQueueResultMock.mockResolvedValue({ kind: "pending" });
+    jobUpdateMock.mockResolvedValue({
+      statusUnreachableSince: null,
+      resultUnreachableSince: null,
+      authUnreachableSince: null,
+    });
+
+    await reconcileJob(scope, "job-completed-pending");
+
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "job-completed-pending" },
+        data: expect.objectContaining({
+          unreachableSource: "result",
+          lastPollError: "fal reported completed before result was available",
+        }),
+      }),
+    );
+  });
+
+  it("orders reconcileProjectJobs least-recently polled first so slow jobs do not starve newer ones", async () => {
+    const prisma = (await import("@/lib/db/prisma")).default;
+    prisma.projectImageJob.findFirst = vi.fn().mockResolvedValue(null);
+    jobFindManyMock.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+    await inRequest(() => reconcileProjectJobs(scope, "project-1"));
+
+    expect(jobFindManyMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        orderBy: [
+          { polledAt: { sort: "asc", nulls: "first" } },
+          { createdAt: "asc" },
+        ],
+      }),
+    );
+  });
 });
