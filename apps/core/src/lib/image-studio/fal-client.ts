@@ -655,9 +655,9 @@ export function isAllowedMediaUrl(candidate: string): boolean {
 }
 
 /**
- * The host answered and Core refused what it sent: a file over the limit, no
- * body, or an address the allow-list forbids. Asking again returns the same
- * answer, so a settler treats this as a verdict, not an outage.
+ * The host served a file over the size limit. Asking again returns the same
+ * file, so a settler treats this as a verdict, not an outage. Everything else
+ * (a redirect fault, an empty answer, a 5xx) can heal and stays a plain error.
  */
 export class MediaRefusedError extends Error {
   constructor(
@@ -691,7 +691,7 @@ export async function downloadMedia<T = never>(
   let current = url;
   for (let hop = 0; ; hop += 1) {
     if (!isAllowedMediaUrl(current)) {
-      throw new MediaRefusedError("image URL is not an allowed provider host");
+      throw new Error("image URL is not an allowed provider host");
     }
     const response = await fetch(current, {
       redirect: "manual",
@@ -700,10 +700,9 @@ export async function downloadMedia<T = never>(
 
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel().catch(() => {});
-      if (hop >= MAX_REDIRECTS)
-        throw new MediaRefusedError("too many redirects");
+      if (hop >= MAX_REDIRECTS) throw new Error("too many redirects");
       const location = response.headers.get("location");
-      if (!location) throw new MediaRefusedError("redirect without a location");
+      if (!location) throw new Error("redirect without a location");
       // Resolve relative redirects against the hop we are on, then re-check.
       current = new URL(location, current).toString();
       continue;
@@ -722,8 +721,7 @@ export async function downloadMedia<T = never>(
         declared,
       );
     }
-    if (!response.body)
-      throw new MediaRefusedError("image response had no body");
+    if (!response.body) throw new Error("image response had no body");
 
     const contentType =
       response.headers.get("content-type") ?? fallbackContentType;

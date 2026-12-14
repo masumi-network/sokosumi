@@ -1400,6 +1400,80 @@ describe.skipIf(!enabled)("a delivery that cannot settle", () => {
     expect(await debits()).toBe(before);
   });
 
+  it("puts a make_realistic render's paid layout back when its file is refused", async () => {
+    expectCoreLog("warn", "Failed an image job whose media Core refuses");
+    const first = await makeJob({
+      status: "SUCCEEDED",
+      model: RECRAFT_VECTOR_ENDPOINT,
+    });
+    const layout = await prisma.projectImageAsset.create({
+      data: {
+        projectId,
+        workspaceId,
+        jobId: first.id,
+        rootId: randomUUID(),
+        version: 1,
+        model: first.model,
+        prompt: first.prompt,
+        settings: {},
+        hiddenAt: new Date(),
+        blobPathname: `projects/${projectId}/${first.id}.png`,
+        contentType: "image/png",
+        width: 32,
+        height: 32,
+        bytes: 42,
+        checksum: first.id,
+      },
+    });
+    const render = await makeJob({
+      kind: "EDIT",
+      parentAssetId: layout.id,
+      settings: { route: "make_realistic" },
+      idempotencyKey: `studio-realistic:${first.id}`,
+    });
+    downloadMediaMock.mockRejectedValue(
+      new MediaRefusedError("image is larger than 25165824 bytes", 30_000_000),
+    );
+
+    await reconcileJob(scope, render.id);
+
+    expect(
+      (
+        await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: render.id },
+        })
+      ).status,
+    ).toBe("FAILED");
+    expect(
+      (
+        await prisma.projectImageAsset.findUniqueOrThrow({
+          where: { id: layout.id },
+        })
+      ).hiddenAt,
+    ).toBeNull();
+  });
+
+  it("does not fail a job another settler took over meanwhile", async () => {
+    expectCoreLog("warn", "Failed an image job whose media Core refuses");
+    const job = await makeJob();
+    downloadMediaMock.mockImplementation(async () => {
+      // This settler's lease ran out and a webhook took the job over.
+      await prisma.projectImageJob.update({
+        where: { id: job.id },
+        data: { settleLeaseOwner: "webhook", settleLeaseAt: new Date() },
+      });
+      throw new MediaRefusedError("image is larger than 25165824 bytes");
+    });
+
+    await reconcileJob(scope, job.id);
+
+    const row = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: job.id },
+    });
+    expect(row.status).toBe("QUEUED");
+    expect(row.settleLeaseOwner).toBe("webhook");
+  });
+
   it("keeps a job live when its download did not get through", async () => {
     expectCoreLog("warn", "Deferred settling an image job");
     downloadMediaMock.mockRejectedValue(

@@ -578,6 +578,27 @@ describe("downloadMedia", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each([
+    ["an empty answer", () => new Response(null, { status: 204 })],
+    [
+      "a redirect without a location",
+      () => new Response(null, { status: 302 }),
+    ],
+  ])("keeps %s retryable", async (_name, answer) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => answer()),
+    );
+
+    const failed = await downloadMedia(
+      "https://v3b.fal.media/files/a.png",
+      128,
+    ).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(Error);
+    expect(failed).not.toBeInstanceOf(MediaRefusedError);
+    vi.unstubAllGlobals();
+  });
+
   it("keeps a failed HTTP status retryable", async () => {
     vi.stubGlobal(
       "fetch",
