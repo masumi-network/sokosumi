@@ -9,6 +9,8 @@ Ask what will publish automatically. Check the same scheduled, written and pause
 
 After Cuso reads an X post, ask him to turn it into a LinkedIn post in the owner's voice. The reply should contain the full first-person draft, ready to copy. The calendar stays unchanged unless the owner asks to save or schedule it.
 
+When the owner asks Cuso in chat for a custom visual (such as a launch graphic, comparison diagram, photo poster, or quote card), Cuso starts it in Creative Studio (`generate_image` with `design`). The chat shows the picture card moving from making to ready once the two-option design review finishes, and Cuso returns the finished image without leaving CMO or naming Sokosumi.
+
 If the message does not send, it leaves the thread, goes back to the box and "Your message didn't send. Try again." shows. The working row gives up after a minute when Cuso neither starts nor answers.
 
 **Expected:** the owner never wonders whether the message went: something changes the moment they press Enter. Any member of the business may ask, and Cuso answers them as the person he works for (`cmo-v33` and later, including `cmo-v37` live default): he does what they ask in this chat and never tells them to ask their owner or to use another chat.

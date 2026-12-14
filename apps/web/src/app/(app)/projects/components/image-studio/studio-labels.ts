@@ -145,6 +145,7 @@ function failureBodies(t: Translator): Record<StudioFailureReason, string> {
     submission_uncertain: t("FailureReasons.submission_uncertain"),
     reference_not_sendable: t("FailureReasons.reference_not_sendable"),
     invalid_vector_image: t("FailureReasons.invalid_vector_image"),
+    creative_harness_failed: t("FailureReasons.creative_harness_failed"),
     product_cutout_unavailable: t("FailureReasons.product_cutout_unavailable"),
     voice_unavailable: t("FailureReasons.voice_unavailable"),
     request_not_supported: t("FailureReasons.request_not_supported"),
