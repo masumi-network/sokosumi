@@ -13,7 +13,6 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { ProjectScopeMarker } from "@/app/components/project-scope/project-scope-marker";
 import { seoMonitorPlanText } from "@/app/seo/components/seo-monitor-text";
-import TaskDetailLoading from "@/app/tasks/[taskId]/loading";
 import { TaskDescription } from "@/app/tasks/components/task-description";
 import { TaskScheduleActions } from "@/app/tasks/components/task-schedule-actions";
 import { TaskScheduleStateBadge } from "@/app/tasks/components/task-schedule-state-badge";
@@ -48,6 +47,7 @@ import { taskService } from "@/lib/services/task.service";
 import { taskScheduleService } from "@/lib/services/task-schedule.service";
 import { userService } from "@/lib/services/user.service";
 import { cn } from "@/lib/utils";
+import TaskScheduleDetailLoading from "./loading";
 
 const UPCOMING_RUNS_LIMIT = 10;
 // ponytail: one max page, then drop CANCELED. Page further if a schedule can cancel more than 100 future runs.
@@ -81,7 +81,7 @@ export default function TaskScheduleDetailPage({
   params,
 }: TaskScheduleDetailPageProps) {
   return (
-    <Suspense fallback={<TaskDetailLoading />}>
+    <Suspense fallback={<TaskScheduleDetailLoading />}>
       <TaskScheduleDetailContent params={params} />
     </Suspense>
   );
@@ -229,7 +229,7 @@ async function TaskScheduleDetailContent({
 
             <UpcomingRuns
               runs={upcomingRuns}
-              isActive={schedule.state === TaskScheduleState.ACTIVE}
+              state={schedule.state}
               isDue={isDue}
               timeZone={timeZone}
               formatter={formatter}
@@ -242,7 +242,14 @@ async function TaskScheduleDetailContent({
               </h2>
               {createdTasks.tasks.length === 0 ? (
                 <p className="text-muted-foreground text-sm">
-                  {t("Detail.noCreatedTasks")}
+                  {schedule.state === TaskScheduleState.ACTIVE &&
+                  nextRun &&
+                  !dueAt
+                    ? t("Detail.firstTaskArrives", {
+                        // The viewer's clock: the sentence has no zone label.
+                        datetime: nextRun.local ?? nextRun.schedule,
+                      })
+                    : t("Detail.noCreatedTasks")}
                 </p>
               ) : (
                 <ul className={cn(HOLDER_CLASS, "flex flex-col gap-1")}>
@@ -375,14 +382,14 @@ async function TaskScheduleDetailContent({
 
 function UpcomingRuns({
   runs,
-  isActive,
+  state,
   isDue,
   timeZone,
   formatter,
   t,
 }: {
   runs: TaskScheduleRun[];
-  isActive: boolean;
+  state: TaskScheduleState;
   isDue: (run: TaskScheduleRun) => boolean;
   timeZone: string;
   formatter: Awaited<ReturnType<typeof getFormatter>>;
@@ -395,9 +402,11 @@ function UpcomingRuns({
       </h2>
       {runs.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          {isActive
-            ? t("Detail.noUpcomingRuns")
-            : t("Detail.noUpcomingRunsInactive")}
+          {state === TaskScheduleState.PAUSED
+            ? t("Detail.noUpcomingRunsPaused")
+            : state === TaskScheduleState.ENDED
+              ? t("Detail.noUpcomingRunsEnded")
+              : t("Detail.noUpcomingRuns")}
         </p>
       ) : (
         <ul className={cn(HOLDER_CLASS, "flex flex-col gap-1")}>

@@ -34,7 +34,8 @@ vi.mock("next/server", () => ({
 }));
 
 vi.mock("next-intl/server", () => ({
-  getTranslations: async () => (key: string) => key,
+  getTranslations: async () => (key: string, values?: object) =>
+    values ? `${key} ${JSON.stringify(values)}` : key,
   getFormatter: async () => ({
     dateTime: (date: Date) => date.toISOString(),
     number: (value: number) => String(value),
@@ -221,6 +222,49 @@ describe("TaskScheduleDetailPage", () => {
     expect(ends).not.toHaveTextContent("Detail.endsAfter");
   });
 
+  it.each([
+    { state: "PAUSED", copy: "Detail.noUpcomingRunsPaused" },
+    { state: "ENDED", copy: "Detail.noUpcomingRunsEnded" },
+  ])("says why a $state schedule plans no runs", async ({ state, copy }) => {
+    getScheduleMock.mockResolvedValue({ ...SCHEDULE, state });
+
+    await renderPage();
+
+    expect(screen.getByText(copy)).toBeInTheDocument();
+  });
+
+  it("says when an active schedule's first Task arrives", async () => {
+    const nextRunAt = new Date(Date.now() + 86_400_000);
+    getScheduleMock.mockResolvedValue({ ...SCHEDULE, nextRunAt });
+
+    await renderPage();
+
+    expect(
+      screen.getByText(
+        `Detail.firstTaskArrives {"datetime":"${nextRunAt.toISOString()}"}`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Detail.noCreatedTasks")).not.toBeInTheDocument();
+  });
+
+  it.each(["PAUSED", "ENDED"])(
+    "keeps the plain no-Tasks line for a $0 schedule",
+    async (state) => {
+      getScheduleMock.mockResolvedValue({
+        ...SCHEDULE,
+        state,
+        nextRunAt: new Date(Date.now() + 86_400_000),
+      });
+
+      await renderPage();
+
+      expect(screen.getByText("Detail.noCreatedTasks")).toBeInTheDocument();
+      expect(
+        screen.queryByText(/Detail\.firstTaskArrives/),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   describe("when the next run's time has passed before its Task exists", () => {
     const dueAt = new Date(Date.now() - 60_000);
     const dueRun = {
@@ -255,6 +299,10 @@ describe("TaskScheduleDetailPage", () => {
       expect(
         screen.getByText("Detail.thenRun").nextElementSibling,
       ).toHaveTextContent(laterRun.effectiveScheduledAt.toISOString());
+      expect(screen.getByText("Detail.noCreatedTasks")).toBeInTheDocument();
+      expect(
+        screen.queryByText(/Detail\.firstTaskArrives/),
+      ).not.toBeInTheDocument();
     });
 
     it("keeps a paused schedule's next run as it is", async () => {
