@@ -499,6 +499,7 @@ describe.skipIf(!enabled)("fal's callback on PostgreSQL", () => {
         scope: createNetworkScope("mainnet"),
         olderThanMs: 0,
         limit: 50,
+        shouldContinue: () => true,
       });
       await sweep;
       expect(deferred).toHaveLength(slots);
@@ -519,6 +520,7 @@ describe.skipIf(!enabled)("fal's callback on PostgreSQL", () => {
       scope: createNetworkScope("mainnet"),
       olderThanMs: 0,
       limit: 50,
+      shouldContinue: () => true,
     });
     for (const job of delivered) {
       expect((await deliver(bodyFor(job))).status).toBe(200);
@@ -604,6 +606,7 @@ describe.skipIf(!enabled)("fal's callback on PostgreSQL", () => {
       scope: createNetworkScope("mainnet"),
       olderThanMs: 60_000,
       limit: 1,
+      shouldContinue: () => true,
     });
 
     expect(fetchQueueStatusMock).not.toHaveBeenCalled();
@@ -653,6 +656,7 @@ describe.skipIf(!enabled)("fal's callback on PostgreSQL", () => {
         scope: createNetworkScope("mainnet"),
         olderThanMs: 60_000,
         limit: 50,
+        shouldContinue: () => true,
       });
       expect(fetchQueueStatusMock).toHaveBeenCalledTimes(
         when === "before" ? 0 : 1,
@@ -694,6 +698,7 @@ describe.skipIf(!enabled)("fal's callback on PostgreSQL", () => {
         scope: createNetworkScope("mainnet"),
         olderThanMs: 60_000,
         limit: 1,
+        shouldContinue: () => true,
       });
     expect(fetchQueueStatusMock).toHaveBeenCalledWith({
       model: waiting.model,
