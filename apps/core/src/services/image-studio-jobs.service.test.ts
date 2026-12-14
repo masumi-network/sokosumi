@@ -1854,6 +1854,27 @@ describe("image studio job submission", () => {
     });
   });
 
+  it("keeps the original Composer brief for recovery and sends CTA guidance to the provider", async () => {
+    const prompt = "Launch the new coffee collection";
+    const settings = { ...BASE_INPUT.settings, composerAd: true };
+    const stored = jobRow({ prompt, settings });
+    jobCreateMock.mockResolvedValue(stored);
+    jobFindUniqueOrThrowMock.mockResolvedValue(stored);
+    submitToQueueMock.mockResolvedValue({ kind: "queued", requestId: "fal-1" });
+
+    await createImageJob({ ...BASE_INPUT, prompt, composerAd: true });
+
+    expect(jobCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        prompt,
+        settings: expect.objectContaining({ composerAd: true }),
+      }),
+    });
+    expect(submitToQueueMock.mock.calls[0]![0].input.prompt).toContain(
+      "one clear call to action",
+    );
+  });
+
   it("persists the generation context and brand look with the exact headline guidance", async () => {
     const context = {
       templateId: "social-post",

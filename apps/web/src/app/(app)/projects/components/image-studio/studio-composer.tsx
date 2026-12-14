@@ -9,7 +9,6 @@ import {
   productBrief,
   studioAdCopyPrompts,
   studioAdVariationIndex,
-  withStudioAdCta,
 } from "@sokosumi/utils";
 import { ChevronDown, Undo2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -417,10 +416,7 @@ export function StudioComposer({
               : undefined;
             return configured.map((leg) => ({
               ...leg,
-              prompt:
-                entry.copies === 1
-                  ? withStudioAdCta(entry.prompt, MAX_PROMPT_LENGTH)
-                  : copyPrompt,
+              prompt: entry.copies === 1 ? entry.prompt : copyPrompt,
               photo: entry.photo,
               product: entry.product,
               exportHeadline,

@@ -5,6 +5,7 @@ import {
   studioAdBrief,
   studioAdCopyPrompts,
   studioAdVariationIndex,
+  withStudioAdCta,
 } from "./studio-ad-prompts.js";
 
 describe("Studio ad briefs", () => {
@@ -48,7 +49,7 @@ it("enriches a single vague brief by subject and varies full-length briefs witho
 it("adds a legible CTA to campaign variations and preserves copy exclusions", () => {
   const ad = "Promote our new coffee collection";
   const [first] = studioAdCopyPrompts(ad, 1, 4000);
-  expect(first).toContain("one clear call to action");
+  expect(withStudioAdCta(first!)).toContain("one clear call to action");
   expect(studioAdBrief(first!)).toBe(ad);
   expect(studioAdCopyPrompts(first!, 2, 4000).map(studioAdBrief)).toEqual([
     ad,
@@ -62,7 +63,7 @@ it("adds a legible CTA to campaign variations and preserves copy exclusions", ()
     "A visual-only scene",
     "An ad without a CTA",
   ]) {
-    expect(enrichStudioAdBrief(brief, 0)).not.toContain(
+    expect(withStudioAdCta(enrichStudioAdBrief(brief, 0))).not.toContain(
       "one clear call to action",
     );
   }

@@ -51,16 +51,9 @@ const suffixes = Object.values(SUBJECTS).flatMap((subject) =>
 const ctaDirection =
   "\n\nFor the finished ad, include one clear call to action. Preserve supplied action wording or choose a short action relevant to the offer. Use a crisp brand-styled pill or action line with contrasting type and generous padding. An existing action headline counts. Respect any copy exclusions and preserve unchanged lettering on edits.";
 
-function withoutStudioAdCta(brief: string) {
-  return brief.endsWith(ctaDirection)
-    ? brief.slice(0, -ctaDirection.length)
-    : brief;
-}
-
-export function withStudioAdCta(brief: string, maxLength: number): string {
+export function withStudioAdCta(brief: string): string {
   if (
     brief.endsWith(ctaDirection) ||
-    brief.length + ctaDirection.length > maxLength ||
     studioBriefExcludesText(brief) ||
     /\b(?:no[- ](?:added |extra |other |additional )?(?:text|copy|words|letters)|or other copy|exact[- ]copy[- ]only|headline[- ]only)\b/i.test(
       brief,
@@ -98,16 +91,11 @@ export function enrichStudioAdBrief(brief: string, index: number): string {
             )
           ? SUBJECTS.product
           : SUBJECTS.scene;
-  const original = withoutStudioAdCta(brief);
-  return withStudioAdCta(
-    original + variationSuffix(subject, index % FRAMINGS.length),
-    Number.POSITIVE_INFINITY,
-  );
+  return brief + variationSuffix(subject, index % FRAMINGS.length);
 }
 
 export function studioAdVariationIndex(prompt: string): number | undefined {
-  const source = withoutStudioAdCta(prompt);
-  const index = knownSuffixes.findIndex((suffix) => source.endsWith(suffix));
+  const index = knownSuffixes.findIndex((suffix) => prompt.endsWith(suffix));
   return index < 0 ? undefined : index % FRAMINGS.length;
 }
 
@@ -116,13 +104,11 @@ export function studioAdCopyPrompts(
   copies: number,
   maxLength: number,
 ): string[] {
-  const source = withoutStudioAdCta(prompt);
-  const previous = knownSuffixes.find((suffix) => source.includes(suffix));
-  const brief = previous ? source.replace(previous, "") : source;
-  if (copies === 1 && previous) return [prompt];
+  const previous = knownSuffixes.find((suffix) => prompt.includes(suffix));
+  const brief = previous ? prompt.replace(previous, "") : prompt;
+  if (copies === 1 && brief !== prompt) return [prompt];
   return Array.from({ length: copies }, (_, index) => {
-    if (copies === 1 && brief.length > 240)
-      return withStudioAdCta(prompt, maxLength);
+    if (copies === 1 && brief.length > 240) return prompt;
     const enriched = enrichStudioAdBrief(brief, index);
     return enriched.length <= maxLength ? enriched : brief;
   });
@@ -130,7 +116,6 @@ export function studioAdCopyPrompts(
 
 /** Recover the brief only when Studio appended a known variation suffix. */
 export function studioAdBrief(prompt: string): string {
-  const source = withoutStudioAdCta(prompt);
-  const suffix = knownSuffixes.find((candidate) => source.endsWith(candidate));
-  return suffix ? source.slice(0, -suffix.length) : source;
+  const suffix = knownSuffixes.find((candidate) => prompt.endsWith(candidate));
+  return suffix ? prompt.slice(0, -suffix.length) : prompt;
 }

@@ -28,6 +28,7 @@ import {
   type VideoShape,
   videoRecipeFor,
   videoShapesFor,
+  withStudioAdCta,
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { HTTPException } from "hono/http-exception";
@@ -387,6 +388,7 @@ export const DEFAULT_SETTINGS: ImageJobSettings = {
 };
 
 export interface CreateImageJobInput {
+  composerAd?: boolean;
   studioQaBrief?: string;
   studioImageIntent?: StudioImageIntent;
   studioPlacementId?: string;
@@ -916,6 +918,7 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
           : {}),
         settings: jsonInput({
           ...input.settings,
+          ...(input.composerAd && { composerAd: true }),
           ...(input.studioPlacementId
             ? { placementId: input.studioPlacementId }
             : {}),
@@ -3205,10 +3208,16 @@ async function sendClaimedJob(
       : job.exportHeadline
         ? { ...brand, approvedLines: undefined }
         : brand;
-    const brief =
+    const composedBrief =
       job.variationIndex != null && studioAdVariationIndex(job.prompt) == null
         ? enrichStudioAdBrief(job.prompt, job.variationIndex)
         : job.prompt;
+    const brief =
+      readSettingsRecord(job.settings).composerAd === true &&
+      !job.exportHeadline &&
+      !job.useProductCutout
+        ? withStudioAdCta(composedBrief)
+        : composedBrief;
     const prompt =
       letteringEdit && job.exportHeadline
         ? ""
