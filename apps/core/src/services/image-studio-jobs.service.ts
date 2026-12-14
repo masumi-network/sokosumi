@@ -93,6 +93,7 @@ import {
   filmSchema,
   nextTake,
 } from "@/lib/image-studio/commercial-board";
+import { CREATIVE_SAFE_ASSET_NAME } from "@/lib/image-studio/creative-harness-renderer";
 import {
   type ImageJobFailureReason,
   imageJobFailureMessage,
@@ -1560,6 +1561,12 @@ export async function createDrawnSvgJob(
   });
 }
 
+export interface NamedHarnessReferenceFile {
+  name: string;
+  fileId: string;
+  description: string;
+}
+
 export interface CreateCreativeHarnessJobInput
   extends Pick<
     CreateImageJobInput,
@@ -1582,6 +1589,8 @@ export interface CreateCreativeHarnessJobInput
   allowPhoto?: boolean;
   brand?: CreativeHarnessBrandContext | null;
   assets?: Readonly<Record<string, Buffer>>;
+  assetDescriptions?: Readonly<Record<string, string>>;
+  namedReferenceFiles?: readonly NamedHarnessReferenceFile[];
   maxUsd?: number;
   sokoBotId?: string | null;
 }
@@ -1591,27 +1600,97 @@ async function loadHarnessReferenceAssets(input: {
   userId: string;
   organizationId: string | null;
   referenceFileIds: readonly string[];
+  namedReferenceFiles?: readonly NamedHarnessReferenceFile[];
   initialAssets?: Readonly<Record<string, Buffer>>;
-}): Promise<Record<string, Buffer>> {
+  initialAssetDescriptions?: Readonly<Record<string, string>>;
+}): Promise<{
+  assets: Record<string, Buffer>;
+  assetDescriptions: Record<string, string>;
+}> {
   const assets: Record<string, Buffer> = { ...(input.initialAssets ?? {}) };
-  if (input.referenceFileIds.length === 0) return assets;
+  const assetDescriptions: Record<string, string> = {
+    ...(input.initialAssetDescriptions ?? {}),
+  };
+  const named = input.namedReferenceFiles ?? [];
+  if (named.length === 0 && input.referenceFileIds.length === 0) {
+    return { assets, assetDescriptions };
+  }
   const { default: sharp } = await import("sharp");
   const actor: FileActor = {
     userId: input.userId,
     organizationId: input.organizationId,
     kind: "soko_bot",
   };
-  for (let index = 0; index < input.referenceFileIds.length; index += 1) {
-    const fileId = input.referenceFileIds[index]!;
-    const downloaded = await downloadStudioFileReference(
-      input.workspaceId,
-      fileId,
-      actor,
-    );
-    const png = await sharp(downloaded.bytes).png().toBuffer();
-    assets[`ref-${index + 1}.png`] = png;
+  const seenFileIds = new Set<string>();
+  for (const item of named) {
+    if (!CREATIVE_SAFE_ASSET_NAME.test(item.name)) continue;
+    if (seenFileIds.has(item.fileId) || Object.hasOwn(assets, item.name)) {
+      continue;
+    }
+    try {
+      const downloaded = await downloadStudioFileReference(
+        input.workspaceId,
+        item.fileId,
+        actor,
+      );
+      assets[item.name] = await sharp(downloaded.bytes).png().toBuffer();
+      if (item.description.trim()) {
+        assetDescriptions[item.name] = item.description.trim();
+      }
+      seenFileIds.add(item.fileId);
+    } catch (error) {
+      emitCoreWarning(
+        {
+          operation: "image_studio.creative_harness_asset",
+          workspaceId: input.workspaceId,
+          assetName: item.name,
+          fileId: item.fileId,
+        },
+        {
+          message:
+            "Skipped optional creative harness reference asset that failed to load",
+          why: "Reference file download or PNG conversion threw",
+          fix: "Harness continues with remaining assets.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+    }
   }
-  return assets;
+  let refIndex = 1;
+  for (const fileId of input.referenceFileIds) {
+    if (seenFileIds.has(fileId)) continue;
+    while (Object.hasOwn(assets, `ref-${refIndex}.png`)) {
+      refIndex += 1;
+    }
+    const name = `ref-${refIndex}.png`;
+    refIndex += 1;
+    try {
+      const downloaded = await downloadStudioFileReference(
+        input.workspaceId,
+        fileId,
+        actor,
+      );
+      assets[name] = await sharp(downloaded.bytes).png().toBuffer();
+      seenFileIds.add(fileId);
+    } catch (error) {
+      emitCoreWarning(
+        {
+          operation: "image_studio.creative_harness_asset",
+          workspaceId: input.workspaceId,
+          assetName: name,
+          fileId,
+        },
+        {
+          message:
+            "Skipped creative harness reference file that failed to load",
+          why: "Reference file download or PNG conversion threw",
+          fix: "Harness continues with remaining assets.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+    }
+  }
+  return { assets, assetDescriptions };
 }
 
 /**
@@ -1719,12 +1798,14 @@ export async function createCreativeHarnessJob(
     runAsBackgroundWork(async () => {
       let harnessSettledUsd = 0;
       try {
-        const assets = await loadHarnessReferenceAssets({
+        const { assets, assetDescriptions } = await loadHarnessReferenceAssets({
           workspaceId: input.workspaceId,
           userId: input.userId,
           organizationId: access.organizationId,
           referenceFileIds: input.referenceFileIds ?? [],
+          namedReferenceFiles: input.namedReferenceFiles,
           initialAssets: input.assets,
+          initialAssetDescriptions: input.assetDescriptions,
         });
         const result = await runCreativeHarness({
           jobId: job.id,
@@ -1738,6 +1819,9 @@ export async function createCreativeHarnessJob(
           allowPhoto: input.allowPhoto ?? true,
           brand: input.brand,
           assets,
+          ...(Object.keys(assetDescriptions).length > 0
+            ? { assetDescriptions }
+            : {}),
           maxUsd,
         });
         harnessSettledUsd = result.settledUsd;

@@ -10,6 +10,7 @@ import { CAPTION_FONT_FAMILY, captionFontsDir } from "@/lib/ffmpeg";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { withBrowser } from "@/lib/site-capture";
 import { sandboxCredentials } from "@/lib/vercel-sandbox-credentials";
+import { interFont } from "@/services/cmo-feed-canvas";
 
 export const CREATIVE_SAFE_ASSET_NAME = /^[a-zA-Z0-9_-]{1,45}\.png$/;
 export const CREATIVE_MAX_HTML_LENGTH = 60_000;
@@ -78,14 +79,43 @@ export interface WithCreativeRendererOptions {
   timeoutMs?: number;
 }
 
+let cachedInterFontRule: Promise<string> | null = null;
 let cachedFallbackFontRule: Promise<string> | null = null;
 
+/** Embeds bundled Inter Regular (400) and Bold (700) as offline data-URI font-face rules. */
+export async function embeddedInterFontRules(): Promise<string> {
+  cachedInterFontRule ??= (async () => {
+    const [regular, bold] = await Promise.all([
+      readFile(interFont(true)),
+      readFile(interFont(false)),
+    ]);
+    return [
+      `@font-face{font-family:"Inter";src:url(data:font/ttf;base64,${regular.toString("base64")}) format("truetype");font-weight:400;font-style:normal}`,
+      `@font-face{font-family:"Inter";src:url(data:font/ttf;base64,${bold.toString("base64")}) format("truetype");font-weight:700;font-style:normal}`,
+    ].join("");
+  })().catch((error: unknown) => {
+    cachedInterFontRule = null;
+    recordCoreWarning(
+      { operation: "cmo_creative_renderer" },
+      {
+        message: "Could not load bundled Inter fonts for creative renderer",
+        why: "Reading Inter-Regular.ttf or Inter-Bold.ttf from assets/fonts failed",
+        fix: "Rendering continues with installed system fonts.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+    return "";
+  });
+  return cachedInterFontRule;
+}
+
 async function loadFallbackFontRule(): Promise<string> {
+  const interRule = await embeddedInterFontRules();
   cachedFallbackFontRule ??= (async () => {
     const font = await readFile(
       path.join(await captionFontsDir(), "Montserrat-Black.ttf"),
     );
-    return `@font-face{font-family:"${CAPTION_FONT_FAMILY}";src:url(data:font/ttf;base64,${font.toString("base64")}) format("truetype");font-weight:100 900}`;
+    return `@font-face{font-family:"${CAPTION_FONT_FAMILY}";src:url(data:font/ttf;base64,${font.toString("base64")}) format("truetype");font-weight:900;font-style:normal}`;
   })().catch((error: unknown) => {
     cachedFallbackFontRule = null;
     recordCoreWarning(
@@ -93,13 +123,14 @@ async function loadFallbackFontRule(): Promise<string> {
       {
         message: "Could not load fallback font for creative harness renderer",
         why: "Reading Montserrat-Black.ttf from captionFontsDir failed",
-        fix: "Rendering continues with installed system fonts.",
+        fix: "Rendering continues with bundled Inter and installed system fonts.",
       },
       { failure: messageSafeErrorFields(error) },
     );
     return "";
   });
-  return cachedFallbackFontRule;
+  const montserratRule = await cachedFallbackFontRule;
+  return `${interRule}${montserratRule}`;
 }
 
 function sha256(data: Uint8Array): string {

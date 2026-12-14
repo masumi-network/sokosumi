@@ -52,6 +52,7 @@ import {
 import { findUnpaidCusoHiredBy } from "@/services/cmo-billing.service";
 import { captureCmoHomepage } from "@/services/cmo-brand-media.service";
 import { learnCmoBrandVisual } from "@/services/cmo-brand-visual.service";
+import { CMO_COMMERCIAL_PREFIX } from "@/services/cmo-commercial";
 import {
   CmoConflictError,
   CmoForbiddenError,
@@ -766,6 +767,26 @@ export async function restartCmoInPlace(input: {
           await tx.marketingStrategy.deleteMany({
             where: { projectId: cuso.projectId },
           });
+          // Clear stale pre-restart CMO media and weekly commercial jobs so a
+          // freshly restarted calendar never displays old or failed commercials
+          // and fresh commercials do not collide with prior idempotency keys.
+          // Published posts keep their exported Drive files untouched.
+          if (typeof tx.projectImageJob?.deleteMany === "function") {
+            await tx.projectImageJob.deleteMany({
+              where: {
+                projectId: cuso.projectId,
+                OR: [
+                  { idempotencyKey: { startsWith: "cmo-media:" } },
+                  { idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX } },
+                ],
+              },
+            });
+          }
+          if (typeof tx.cmoPicturePick?.deleteMany === "function") {
+            await tx.cmoPicturePick.deleteMany({
+              where: { projectId: cuso.projectId },
+            });
+          }
           await tx.project.update({
             where: { id: cuso.projectId },
             data: {
@@ -774,6 +795,7 @@ export async function restartCmoInPlace(input: {
               designMdExtractionId: null,
               cmoPictureStyle: null,
               cmoPictureStyleSource: null,
+              logo: null,
             },
           });
           return canceled;

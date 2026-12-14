@@ -1,6 +1,7 @@
 import { isNeutral, normalizeHex } from "@sokosumi/utils";
 import { CAPTION_FONT_FAMILY } from "@/lib/ffmpeg";
 import { withBrowser } from "@/lib/site-capture";
+import { embeddedInterFontRules } from "./creative-harness-renderer";
 import { relativeLuminance, studioRgbColors } from "./palette";
 import { CARD_PAGE_NAME_SHIM, fallbackFontRule, fitCard } from "./video-cards";
 import { MIN_VIDEO_TYPE_SIZE, VIDEO_LAYOUTS } from "./video-layout";
@@ -75,9 +76,9 @@ body:has(.point,.step,.compare,.hook,.end) svg{display:none}
 p{margin:0;max-width:100%;letter-spacing:-.012em;text-wrap:balance;line-height:1.06;overflow-wrap:normal;padding:.045em .04em}
 p:empty,.frame:not(:has(img[src])){display:none}
 .card.break-words p{overflow-wrap:anywhere;white-space:normal}
-.kicker{color:var(--accent);font:700 40px/1.1 Arial,sans-serif;text-transform:uppercase;letter-spacing:.06em;padding:12px 24px;border:2px solid ${accent}55;border-radius:30px;background:${accent}0e}
+.kicker{color:var(--accent);font:700 40px/1.1 "Inter","${CAPTION_FONT_FAMILY}",sans-serif;text-transform:uppercase;letter-spacing:.06em;padding:12px 24px;border:2px solid ${accent}55;border-radius:30px;background:${accent}0e}
 .title{font-size:${size(126)}}
-.detail{font:700 ${size(58)}/1.1 Arial,sans-serif;color:#d6dae5;letter-spacing:-.025em}
+.detail{font:700 ${size(58)}/1.1 "Inter","${CAPTION_FONT_FAMILY}",sans-serif;color:#d6dae5;letter-spacing:-.025em}
 body:has(.hook)::before{background:radial-gradient(circle at 104% -6%,#0b0d12 0 290px,${accent}aa 292px,${accent}17 493px,#10121a 495px 534px,${accent}65 536px,transparent 603px),radial-gradient(ellipse 82% 44% at 15% 40%,${accent}1f,transparent)}
 body:has(.hook)::after{top:69%;background:repeating-linear-gradient(-26deg,transparent 0 40px,${accent}22 41px,${accent}aa 147px,transparent 149px);mask-image:linear-gradient(transparent,black)}
 .hook .kicker{background:var(--accent);color:#0b0d12}
@@ -147,7 +148,11 @@ export async function renderVoiceoverCards(
   colors: readonly string[],
 ): Promise<Uint8Array[]> {
   if (!cards.length) return [];
-  const html = layout(voiceoverAccent(colors), await fallbackFontRule());
+  const [interFonts, captionFont] = await Promise.all([
+    embeddedInterFontRules(),
+    fallbackFontRule(),
+  ]);
+  const html = layout(voiceoverAccent(colors), `${interFonts}${captionFont}`);
   // GPU gradient rounding can vary by one channel value across repaints,
   // invalidating the SHA-256 of a previously reviewed master on retry.
   return withBrowser(

@@ -111,8 +111,8 @@ function examples(): CmoCalendarEntry[] {
 }
 
 const TEST_CHANNELS = [
-  { channel: "x", cadence: "5 a day" },
-  { channel: "linkedin", cadence: "5 a week" },
+  { channel: "x", cadence: "4 a day" },
+  { channel: "linkedin", cadence: "4 a week" },
 ];
 
 function plan(byCore: boolean) {
@@ -280,9 +280,9 @@ const production = (
     now: new Date(),
   });
 
-/** Starter on X and LinkedIn: derived from cmoMonthFloor (56 X + 16 LinkedIn = 72). */
+/** Starter on X and LinkedIn: derived from cmoMonthFloor (56 X + 12 LinkedIn = 68). */
 const STARTER_POSTS = cmoMonthFloor(TEST_CHANNELS, "steady").total;
-/** Scale on X and LinkedIn: derived from cmoMonthFloor (140 X + 20 LinkedIn = 160). */
+/** Scale on X and LinkedIn: derived from cmoMonthFloor (112 X + 16 LinkedIn = 128). */
 const SCALE_POSTS = cmoMonthFloor(TEST_CHANNELS, "all_in").total;
 
 beforeEach(() => {

@@ -62,6 +62,7 @@ import {
 import { checkStyledPicture } from "@/lib/reference-library/style-check";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import type { StudioLogoPosition } from "@/schemas/project-image-studio.schema";
+import { parseBrandBrain } from "@/services/brand-brain.service";
 import {
   type CmoBrandPicture,
   isCmoPeopleOrAvatarPicture,
@@ -73,6 +74,7 @@ import {
   designMdIsDarkSurface,
 } from "@/services/cmo-brand-visual.service";
 import { feedLogo, feedSupportingCopy } from "@/services/cmo-coded-graphics";
+import type { CreativeHarnessBrandContext } from "@/services/cmo-creative-harness.service";
 import type { Cuso } from "@/services/cmo-cuso.service";
 import { groundedFeedCopy, groundedFeedKicker } from "@/services/cmo-feed-copy";
 import {
@@ -114,6 +116,7 @@ import {
   createVideoJob,
   DEFAULT_SETTINGS,
   downloadStudioFileReference,
+  type NamedHarnessReferenceFile,
   NOT_A_VIDEO_SHAPE_JOB,
   requestVideoShape,
   videoShapeJobKey,
@@ -2251,7 +2254,8 @@ function styleBrandMedia(
 }
 
 interface MediaContext {
-  cuso: Pick<Cuso, "projectId" | "workspaceId" | "sokoBotId" | "businessName">;
+  cuso: Pick<Cuso, "projectId" | "workspaceId" | "sokoBotId" | "businessName"> &
+    Partial<Pick<Cuso, "websiteUrl" | "brandBrain">>;
   versionId: string;
   connected: ReadonlySet<string>;
   /**
@@ -2336,6 +2340,134 @@ interface StyleBrand {
   logoFileIsDark?: boolean;
   /** True when DESIGN.md declares a dark surface or only a light-on-dark logo exists. */
   darkSurface?: boolean;
+}
+
+const MAX_HARNESS_SITE_CAPTURES = 2;
+const MAX_HARNESS_BRAND_PHOTOS = 1;
+
+/**
+ * Builds semantic named reference files (`logo.png`, `site-1.png`, `site-2.png`,
+ * `photo-1.png`) for the Creative Sandbox Harness from the brand's saved logo,
+ * indexed site captures/photos, and any explicit piece/chat references.
+ */
+export function buildCmoHarnessNamedReferences(input: {
+  logoFileId?: string | null;
+  brandPictures?: readonly CmoBrandPicture[];
+  explicitReferenceIds?: readonly string[];
+}): {
+  namedReferenceFiles: NamedHarnessReferenceFile[];
+  extraReferenceFileIds: string[];
+} {
+  const namedReferenceFiles: NamedHarnessReferenceFile[] = [];
+  const seen = new Set<string>();
+
+  if (input.logoFileId) {
+    namedReferenceFiles.push({
+      name: "logo.png",
+      fileId: input.logoFileId,
+      description: "Official brand logo mark",
+    });
+    seen.add(input.logoFileId);
+  }
+
+  const pictures = input.brandPictures ?? [];
+  const explicit = input.explicitReferenceIds ?? [];
+  const explicitSet = new Set(explicit);
+
+  // Prioritize explicitly requested pictures before general brand captures.
+  const orderedPictures = [
+    ...pictures.filter((pic) => explicitSet.has(pic.fileId)),
+    ...pictures.filter((pic) => !explicitSet.has(pic.fileId)),
+  ];
+
+  let siteCount = 0;
+  let photoCount = 0;
+  for (const pic of orderedPictures) {
+    if (!pic.fileId || seen.has(pic.fileId)) continue;
+    const isPhoto = pic.kind === "photo";
+    const isSite = pic.kind === "page" || pic.kind === "section" || !pic.kind;
+    if (isSite && siteCount < MAX_HARNESS_SITE_CAPTURES) {
+      siteCount += 1;
+      const label = pic.alt?.trim() || "Website screenshot";
+      namedReferenceFiles.push({
+        name: `site-${siteCount}.png`,
+        fileId: pic.fileId,
+        description: `Real product/website capture: ${label}`,
+      });
+      seen.add(pic.fileId);
+    } else if (isPhoto && photoCount < MAX_HARNESS_BRAND_PHOTOS) {
+      photoCount += 1;
+      const label = pic.alt?.trim() || "Brand photograph";
+      namedReferenceFiles.push({
+        name: `photo-${photoCount}.png`,
+        fileId: pic.fileId,
+        description: `Real brand photo: ${label}`,
+      });
+      seen.add(pic.fileId);
+    }
+    if (
+      siteCount >= MAX_HARNESS_SITE_CAPTURES &&
+      photoCount >= MAX_HARNESS_BRAND_PHOTOS
+    ) {
+      break;
+    }
+  }
+
+  const extraReferenceFileIds: string[] = [];
+  for (const fileId of explicit) {
+    if (!fileId || seen.has(fileId)) continue;
+    seen.add(fileId);
+    extraReferenceFileIds.push(fileId);
+  }
+
+  return { namedReferenceFiles, extraReferenceFileIds };
+}
+
+/**
+ * Enriches the Creative Sandbox Harness brand context with website, Brand Brain
+ * voice tone, and summary alongside DESIGN.md colours and fonts.
+ */
+export function buildCmoHarnessBrand(input: {
+  cuso: Pick<Cuso, "businessName"> &
+    Partial<Pick<Cuso, "websiteUrl" | "brandBrain">>;
+  colours: readonly string[];
+  fonts?: readonly string[];
+  darkSurface?: boolean;
+}): CreativeHarnessBrandContext {
+  const parsed = parseBrandBrain(input.cuso.brandBrain);
+  const raw =
+    !parsed &&
+    input.cuso.brandBrain &&
+    typeof input.cuso.brandBrain === "object" &&
+    !Array.isArray(input.cuso.brandBrain)
+      ? (input.cuso.brandBrain as {
+          summary?: unknown;
+          voice?: { tone?: unknown; style?: unknown };
+        })
+      : null;
+  const rawTone =
+    parsed?.voice?.tone ??
+    (typeof raw?.voice?.tone === "string" ? raw.voice.tone : undefined);
+  const rawStyle =
+    typeof raw?.voice?.style === "string" ? raw.voice.style : undefined;
+  const voiceTone = [rawTone, rawStyle]
+    .map((part) => part?.trim())
+    .filter((part): part is string => Boolean(part))
+    .join(", ");
+  const rawSummary =
+    parsed?.summary ??
+    (typeof raw?.summary === "string" ? raw.summary : undefined);
+  const brandSummary = rawSummary?.trim().slice(0, 320);
+  const website = input.cuso.websiteUrl?.trim();
+  return {
+    businessName: input.cuso.businessName,
+    ...(website ? { website } : {}),
+    colours: input.colours,
+    fonts: input.fonts ?? [],
+    darkSurface: input.darkSurface === true,
+    ...(voiceTone ? { voiceTone } : {}),
+    ...(brandSummary ? { brandSummary } : {}),
+  };
 }
 
 /** The brand's colours (DESIGN.md) and logo bytes, read once per run. */
@@ -2765,6 +2897,7 @@ export async function advanceCmoMedia(
             fonts: styleMeta?.fonts ?? [],
             darkSurface: styleMeta?.darkSurface === true,
             logoFileId: styleMeta?.logoFileId ?? null,
+            brandPictures: availablePictures,
             previousFailure,
           });
           // Account/service refusals (credits, rate limit, 5xx) stop starting
@@ -3382,6 +3515,8 @@ async function start(
     darkSurface?: boolean;
     /** The brand's logo file, a styled picture's second image. */
     logoFileId?: string | null;
+    /** Indexed brand screenshots and photos for Creative Sandbox Harness grounding. */
+    brandPictures?: readonly CmoBrandPicture[];
     /** A cmo-v11 picture: the reference's composition and the brand's look. */
     layout?: { composition: string | null; pictureStyle: string } | null;
     /** A styled picture leaves a panel for the brand's real screen. */
@@ -3466,6 +3601,12 @@ async function start(
       return "started";
     }
     if (action.step === "image" && action.attempt === "h1") {
+      const { namedReferenceFiles, extraReferenceFileIds } =
+        buildCmoHarnessNamedReferences({
+          logoFileId: input.logoFileId,
+          brandPictures: input.brandPictures,
+          explicitReferenceIds: input.references,
+        });
       await createCreativeHarnessJob({
         projectId: scope.projectId,
         workspaceId: scope.workspaceId,
@@ -3488,13 +3629,14 @@ async function start(
         captionContext: piece.draft ?? null,
         channel: piece.channel,
         aspectRatio: aspectRatio(piece),
-        referenceFileIds: input.references,
-        brand: {
-          businessName: context.cuso.businessName,
+        referenceFileIds: extraReferenceFileIds,
+        ...(namedReferenceFiles.length > 0 ? { namedReferenceFiles } : {}),
+        brand: buildCmoHarnessBrand({
+          cuso: context.cuso,
           colours: input.colours,
           fonts: input.fonts ?? [],
           darkSurface: input.darkSurface === true,
-        },
+        }),
       });
       return "started";
     }
@@ -3530,7 +3672,12 @@ async function start(
         : {}),
       prompt: meme
         ? buildMemeScenePrompt({
-            scene: piece.visual?.trim() || piece.title,
+            scene:
+              visualWithRegenNote(
+                piece.visual?.trim() || piece.title,
+                piece.mediaRegenNote,
+              ) ??
+              (piece.visual?.trim() || piece.title),
             layout: memeLayout!,
           })
         : picked

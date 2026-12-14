@@ -48,13 +48,13 @@ function weekly(channel: string, format: string, perWeek: number) {
 /** A month at the top rates, the way cmo-v14 writes it. */
 const calendar = [
   ...daily("x", "post", 2),
-  ...daily("x", "image", 3),
-  ...weekly("linkedin", "image", 5),
-  ...weekly("instagram", "carousel", 10),
-  ...weekly("facebook", "image", 10),
-  // Five short videos a day, each one file on TikTok, Reels and Shorts.
+  ...daily("x", "image", 2),
+  ...weekly("linkedin", "image", 4),
+  ...weekly("instagram", "carousel", 8),
+  ...weekly("facebook", "image", 8),
+  // Four short videos a day, each one file on TikTok, Reels and Shorts.
   ...daily("tiktok", "video", 2, ["instagram", "youtube"]),
-  ...daily("instagram", "reel", 2, ["tiktok", "youtube"]),
+  ...daily("instagram", "reel", 1, ["tiktok", "youtube"]),
   ...daily("youtube", "short", 1, ["tiktok", "instagram"]),
   { id: "ad-1", date: day(1), channel: "google_ads", format: "search_ad" },
   { id: "issue-1", date: day(3), channel: "newsletter", format: "issue" },
@@ -70,10 +70,10 @@ const atLevels = (prefix: string) =>
 
 describe("cmoMonthAtLevel", () => {
   it("makes each network at its plan's rate: Starter, Growth, Scale", () => {
-    expect(atLevels("x-")).toEqual([56, 84, 140]);
-    expect(atLevels("linkedin-")).toEqual([16, 20, 20]);
-    expect(atLevels("instagram-carousel-")).toEqual([20, 20, 40]);
-    expect(atLevels("facebook-")).toEqual([16, 20, 40]);
+    expect(atLevels("x-")).toEqual([56, 84, 112]);
+    expect(atLevels("linkedin-")).toEqual([12, 16, 16]);
+    expect(atLevels("instagram-carousel-")).toEqual([16, 16, 32]);
+    expect(atLevels("facebook-")).toEqual([12, 16, 32]);
   });
 
   it("makes each plan's short videos once, across TikTok, Reels and Shorts", () => {
@@ -81,16 +81,16 @@ describe("cmoMonthAtLevel", () => {
       made(level, "tiktok-") +
       made(level, "instagram-reel-") +
       made(level, "youtube-");
-    expect(CMO_VOLUME_LEVELS.map(shortVideos)).toEqual([52, 84, 140]);
+    expect(CMO_VOLUME_LEVELS.map(shortVideos)).toEqual([40, 64, 112]);
     expect(
       CMO_VOLUME_LEVELS.map((level) => CMO_SHORT_VIDEOS_PER_WEEK[level] * 4),
-    ).toEqual([52, 84, 140]);
+    ).toEqual([40, 64, 112]);
   });
 
-  it("gives each short-video network every short video at the top: 140", () => {
+  it("gives each short-video network every short video at the top: 112", () => {
     for (const network of ["tiktok", "instagram", "youtube"] as const)
       expect(cmoNetworkMonth(CMO_NETWORK_VOLUME.all_in[network])).toBe(
-        network === "instagram" ? 40 + 140 : 140,
+        network === "instagram" ? 32 + 112 : 112,
       );
   });
 
@@ -103,11 +103,11 @@ describe("cmoMonthAtLevel", () => {
 
   it("counts posts, pictures and videos, without the ad and the issue", () => {
     const top = cmoMonthAtLevel(calendar, "all_in");
-    // 140 X + 20 LinkedIn + 40 Instagram + 40 Facebook + 140 short videos
+    // 112 X + 16 LinkedIn + 32 Instagram + 32 Facebook + 112 short videos
     // (their copies on the other two networks are posts once split).
-    expect(top.posts).toBe(380);
-    expect(top.videos).toBe(140);
-    expect(top.pictures).toBe(84 + 20 + 40 + 40);
+    expect(top.posts).toBe(304);
+    expect(top.videos).toBe(112);
+    expect(top.pictures).toBe(56 + 16 + 32 + 32);
   });
 
   it("keeps previously saved larger all_in months intact on Scale", () => {
@@ -194,11 +194,11 @@ describe("cmoMonthFloor", () => {
     cmoMonthFloor(channels, level);
 
   it("promises each plan its networks' rates before any calendar exists", () => {
-    // Starter: X 56, LinkedIn 16, Facebook 16, Instagram 20 pictures, and
-    // 52 short videos on each of TikTok, Reels and Shorts (264 total).
-    expect(floor("steady").total).toBe(56 + 16 + 16 + 20 + 52 * 3);
-    expect(floor("active").total).toBe(84 + 20 + 20 + 20 + 84 * 3);
-    expect(floor("all_in").total).toBe(140 + 20 + 40 + 40 + 140 * 3);
+    // Starter: X 56, LinkedIn 12, Facebook 12, Instagram 16 pictures, and
+    // 40 short videos on each of TikTok, Reels and Shorts (216 total).
+    expect(floor("steady").total).toBe(56 + 12 + 12 + 16 + 40 * 3);
+    expect(floor("active").total).toBe(84 + 16 + 16 + 16 + 64 * 3);
+    expect(floor("all_in").total).toBe(112 + 16 + 32 + 32 + 112 * 3);
   });
 
   it("grows with every plan", () => {
@@ -216,22 +216,22 @@ describe("cmoMonthFloor", () => {
 
   it("counts only the networks the strategy plans", () => {
     const two = [
-      { channel: "x", cadence: "5 a day" },
-      { channel: "linkedin", cadence: "5 a week" },
+      { channel: "x", cadence: "4 a day" },
+      { channel: "linkedin", cadence: "4 a week" },
       { channel: "newsletter", cadence: "1 a week" },
     ];
     expect(floor("steady", two)).toEqual({
-      total: 72,
+      total: 68,
       byNetwork: [
         { network: "x", posts: 56 },
-        { network: "linkedin", posts: 16 },
+        { network: "linkedin", posts: 12 },
       ],
     });
   });
 
   it("puts a short video on each short-video network the strategy plans", () => {
     const reels = floor("steady", [{ channel: "instagram", cadence: "" }]);
-    expect(reels.byNetwork).toEqual([{ network: "instagram", posts: 20 + 52 }]);
+    expect(reels.byNetwork).toEqual([{ network: "instagram", posts: 16 + 40 }]);
     expect(cmoMonthTargets([{ channel: "youtube" }], "active")).toEqual({
       networks: [],
       shortVideosPerWeek: CMO_SHORT_VIDEOS_PER_WEEK.active,
@@ -248,7 +248,7 @@ describe("cmoMonthFloor", () => {
     ]);
     expect(lowered.byNetwork).toEqual([
       { network: "x", posts: 56 },
-      { network: "facebook", posts: 40 },
+      { network: "facebook", posts: 32 },
       { network: "linkedin", posts: 12 },
     ]);
   });
@@ -268,9 +268,9 @@ describe("cmoCadencePerWeek", () => {
     expect(cmoCadencePerWeek("2 images, 7 Reels daily")).toBe(63);
     expect(
       cmoCadencePerWeek(
-        "10 picture posts or carousels a week and 5 Reels a day",
+        "8 picture posts or carousels a week and 4 Reels a day",
       ),
-    ).toBe(45);
+    ).toBe(36);
     expect(cmoCadencePerWeek("often")).toBeNull();
     expect(cmoCadencePerWeek("5")).toBeNull();
   });

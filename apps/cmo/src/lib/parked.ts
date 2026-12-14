@@ -96,7 +96,9 @@ export function upcomingHorizonNote(overview: CmoOverview): string | null {
  * rather than being part of the static evergreen calendar.
  */
 export function isDailyReactiveEntry(entry: Entry): boolean {
-  if (entry.angle === "trend_adapted") return true;
+  if (entry.angle === "news_share" || entry.angle === "breaking_news") {
+    return true;
+  }
   if (!entry.why) return false;
   return /\b(today'?s news|breaking|reactive|daily news|trend reaction)\b/i.test(
     entry.why,

@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   txExecuteRaw: vi.fn(),
   txBrandBrainDeleteMany: vi.fn(),
   txMarketingStrategyDeleteMany: vi.fn(),
+  txProjectImageJobDeleteMany: vi.fn(),
+  txCmoPicturePickDeleteMany: vi.fn(),
   txProjectUpdate: vi.fn(),
   audit: vi.fn(),
   loggerSet: vi.fn(),
@@ -142,6 +144,12 @@ describe("restartCmoInPlace", () => {
           marketingStrategy: {
             deleteMany: mocks.txMarketingStrategyDeleteMany,
           },
+          projectImageJob: {
+            deleteMany: mocks.txProjectImageJobDeleteMany,
+          },
+          cmoPicturePick: {
+            deleteMany: mocks.txCmoPicturePickDeleteMany,
+          },
           project: { update: mocks.txProjectUpdate },
         });
         return { canceledTurns: 1, resetResult };
@@ -190,6 +198,18 @@ describe("restartCmoInPlace", () => {
     expect(mocks.txMarketingStrategyDeleteMany).toHaveBeenCalledExactlyOnceWith(
       { where: { projectId: PROJECT_ID } },
     );
+    expect(mocks.txProjectImageJobDeleteMany).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        projectId: PROJECT_ID,
+        OR: [
+          { idempotencyKey: { startsWith: "cmo-media:" } },
+          { idempotencyKey: { startsWith: "cmo-commercial:" } },
+        ],
+      },
+    });
+    expect(mocks.txCmoPicturePickDeleteMany).toHaveBeenCalledExactlyOnceWith({
+      where: { projectId: PROJECT_ID },
+    });
     expect(mocks.txProjectUpdate).toHaveBeenCalledExactlyOnceWith({
       where: { id: PROJECT_ID },
       data: {
@@ -198,6 +218,7 @@ describe("restartCmoInPlace", () => {
         designMdExtractionId: null,
         cmoPictureStyle: null,
         cmoPictureStyleSource: null,
+        logo: null,
       },
     });
 

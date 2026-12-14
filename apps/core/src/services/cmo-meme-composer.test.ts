@@ -1,5 +1,7 @@
+import { existsSync } from "node:fs";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import { interFont } from "./cmo-feed-canvas";
 import { isCmoMemePiece } from "./cmo-media-maker.service";
 import {
   buildMemeScenePrompt,
@@ -120,6 +122,40 @@ describe("cmo-meme-composer", () => {
     expect(overlay.width).toBe(800);
     expect(overlay.height).toBe(600);
     expect(overlay.buffer.length).toBeGreaterThan(5_000);
+  });
+
+  it("renders real foreground glyphs using the bundled Inter fontfile with zero SVG text reliance", async () => {
+    expect(existsSync(interFont(false))).toBe(true);
+    expect(existsSync(interFont(true))).toBe(true);
+
+    const scene = await makeBlankScene(800, 600);
+    const composed = await composeMemeImage({
+      sceneBuffer: scene,
+      layout: "top_bar",
+      topText: "Two minutes to review.\nThen zero drafts lost.",
+      brandTag: "acme.io",
+      theme: "light",
+      format: "png",
+    });
+
+    // Extract the top caption bar region above the 600px scene and verify dark
+    // foreground glyph pixels were rendered onto the white caption bar.
+    const barHeight = composed.height - 600;
+    expect(barHeight).toBeGreaterThan(40);
+    const { data } = await sharp(composed.buffer)
+      .extract({ left: 0, top: 0, width: 800, height: barHeight - 4 })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    let darkPixels = 0;
+    let brightPixels = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const lum = (data[i]! + data[i + 1]! + data[i + 2]!) / 3;
+      if (lum < 80) darkPixels += 1;
+      else if (lum > 240) brightPixels += 1;
+    }
+    expect(darkPixels).toBeGreaterThan(500);
+    expect(brightPixels).toBeGreaterThan(5_000);
   });
 
   it("picks meme layout from visual cues and detects single-image meme pieces", () => {

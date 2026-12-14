@@ -50,6 +50,7 @@ import {
   CREATIVE_MAX_HTML_LENGTH,
   CREATIVE_PAGE_NAME_SHIM,
   CreativeRenderValidationError,
+  embeddedInterFontRules,
   validateCreativeHtml,
   withCreativeRenderer,
 } from "./creative-harness-renderer";
@@ -210,6 +211,14 @@ describe("creative-harness-renderer", () => {
       );
       expect(doc).toContain('src="asset:unregistered.png"');
       expect(doc).toContain('font-family:"Montserrat"');
+    });
+
+    it("embeds bundled Inter 400 and 700 as offline data-URI font-face rules", async () => {
+      const css = await embeddedInterFontRules();
+      expect(css).toContain('font-family:"Inter"');
+      expect(css).toContain("font-weight:400");
+      expect(css).toContain("font-weight:700");
+      expect(css).toContain("data:font/ttf;base64,");
     });
   });
 

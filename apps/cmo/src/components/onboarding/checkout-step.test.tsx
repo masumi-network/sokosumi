@@ -136,9 +136,9 @@ describe("CheckoutStep", () => {
 
   it("says what each plan posts as the landing page does, without unbuilt team review claims", async () => {
     await render();
-    expect(cards()[0]).toContain("About 260 posts a month on six networks");
-    expect(cards()[1]).toContain("About 400 posts a month on six networks");
-    expect(cards()[2]).toContain("About 660 posts a month on six networks");
+    expect(cards()[0]).toContain("About 220 posts a month on six networks");
+    expect(cards()[1]).toContain("About 320 posts a month on six networks");
+    expect(cards()[2]).toContain("About 530 posts a month on six networks");
     expect(text()).not.toContain("Our team checks every post");
   });
 
@@ -204,16 +204,16 @@ describe("CheckoutStep", () => {
       plan: {
         ...strategy,
         channels: [
-          { channel: "x", cadence: "5 a day", role: "main" },
-          { channel: "linkedin", cadence: "5 a week", role: "main" },
+          { channel: "x", cadence: "4 a day", role: "main" },
+          { channel: "linkedin", cadence: "4 a week", role: "main" },
         ],
         calendar: strategy.calendar.slice(0, 3),
         monthWriter: { state: "examples", attempts: 0 },
       },
     });
-    expect(cards()[0]).toContain("At least 72 posts a month");
-    expect(cards()[1]).toContain("At least 104 posts a month");
-    expect(cards()[2]).toContain("At least 160 posts a month");
+    expect(cards()[0]).toContain("At least 68 posts a month");
+    expect(cards()[1]).toContain("At least 100 posts a month");
+    expect(cards()[2]).toContain("At least 128 posts a month");
     expect(text()).not.toContain("About ");
     // The plan's networks, not the examples' networks.
     expect(
