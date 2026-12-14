@@ -47,14 +47,14 @@ describe("renderCusoAskEmail", () => {
     expect(three.text).toContain("Nothing goes out until you approve.");
   });
 
-  it("links only to the app and names nothing of Sokosumi", async () => {
+  it("links only to the app and cmo.xyz, and names nothing of Sokosumi", async () => {
     for (const ask of EVERY_ASK) {
       for (const locale of ["en", "de", "es"]) {
         const rendered = await renderCusoAskEmail({ ...ask, locale });
-        const links = [...rendered.html.matchAll(/href="([^"]+)"/g)].map(
-          (match) => match[1]?.replaceAll("&amp;", "&"),
-        );
-        expect(links).toEqual([APP_URL]);
+        const links = [
+          ...rendered.html.matchAll(/<a [^>]*href="([^"]+)"/g),
+        ].map((match) => match[1]?.replaceAll("&amp;", "&"));
+        expect(links).toEqual([APP_URL, "https://cmo.xyz"]);
         expect(rendered.subject).not.toMatch(NAMES_SOKOSUMI);
         expect(rendered.html).not.toMatch(NAMES_SOKOSUMI);
         expect(rendered.text).not.toMatch(NAMES_SOKOSUMI);

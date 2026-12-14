@@ -27,6 +27,10 @@ const mocks = vi.hoisted(() => ({
   txExecuteRaw: vi.fn(),
   txBrandBrainDeleteMany: vi.fn(),
   txMarketingStrategyDeleteMany: vi.fn(),
+  txProjectImageJobFindMany: vi.fn(),
+  txProjectImageJobUpdate: vi.fn(),
+  txProjectImageJobDeleteMany: vi.fn(),
+  txCmoPicturePickDeleteMany: vi.fn(),
   txProjectUpdate: vi.fn(),
   audit: vi.fn(),
   loggerSet: vi.fn(),
@@ -130,6 +134,12 @@ describe("restartCmoInPlace", () => {
     });
     mocks.memberFindFirst.mockResolvedValue({ userId: "admin-1" });
     mocks.cmoRunnerUserId.mockResolvedValue("owner-1");
+    mocks.txProjectImageJobFindMany.mockResolvedValue([
+      {
+        id: "job-comm-1",
+        idempotencyKey: "cmo-commercial:2026-W40:1",
+      },
+    ]);
     mocks.resetForInPlaceRestart.mockImplementation(
       async (
         _sokoBotId: string,
@@ -141,6 +151,14 @@ describe("restartCmoInPlace", () => {
           brandBrain: { deleteMany: mocks.txBrandBrainDeleteMany },
           marketingStrategy: {
             deleteMany: mocks.txMarketingStrategyDeleteMany,
+          },
+          projectImageJob: {
+            findMany: mocks.txProjectImageJobFindMany,
+            update: mocks.txProjectImageJobUpdate,
+            deleteMany: mocks.txProjectImageJobDeleteMany,
+          },
+          cmoPicturePick: {
+            deleteMany: mocks.txCmoPicturePickDeleteMany,
           },
           project: { update: mocks.txProjectUpdate },
         });
@@ -190,6 +208,23 @@ describe("restartCmoInPlace", () => {
     expect(mocks.txMarketingStrategyDeleteMany).toHaveBeenCalledExactlyOnceWith(
       { where: { projectId: PROJECT_ID } },
     );
+    expect(mocks.txProjectImageJobDeleteMany).not.toHaveBeenCalled();
+    expect(mocks.txProjectImageJobFindMany).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        projectId: PROJECT_ID,
+        idempotencyKey: { startsWith: "cmo-commercial:" },
+      },
+      select: { id: true, idempotencyKey: true },
+    });
+    expect(mocks.txProjectImageJobUpdate).toHaveBeenCalledExactlyOnceWith({
+      where: { id: "job-comm-1" },
+      data: {
+        idempotencyKey: "retired:job-comm-1:cmo-commercial:2026-W40:1",
+      },
+    });
+    expect(mocks.txCmoPicturePickDeleteMany).toHaveBeenCalledExactlyOnceWith({
+      where: { projectId: PROJECT_ID },
+    });
     expect(mocks.txProjectUpdate).toHaveBeenCalledExactlyOnceWith({
       where: { id: PROJECT_ID },
       data: {
@@ -198,6 +233,7 @@ describe("restartCmoInPlace", () => {
         designMdExtractionId: null,
         cmoPictureStyle: null,
         cmoPictureStyleSource: null,
+        logo: null,
       },
     });
 

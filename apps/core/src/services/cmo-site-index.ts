@@ -24,6 +24,8 @@ export const cmoSitePageSchema = z.object({
   summary: z.string(),
   /** Prices, features, proof and audience the page states, word for word where it can. */
   facts: z.array(z.string()),
+  /** Up to 3 verbatim short headlines or brand voice lines from this page. */
+  signatureLines: z.array(z.string().trim().min(1).max(160)).max(3).optional(),
   /** The files' name under Site: `<name>.jpg`, `<name>-mobile.jpg`, `<name>.md`. */
   name: z.string(),
   readAt: z.string(),

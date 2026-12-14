@@ -119,3 +119,31 @@ export function cmoStrategyCadence(
     }),
   };
 }
+
+export const PILLAR_MIX = `Choose 3 to 5 recurring themes. Give each a different primary job and a different buyer question. Pick jobs that fit the voice, buyer barrier and available evidence:
+- Teach a useful skill, entertain through a relatable frustration, or inspire with a real transformation.
+- Demonstrate a product or offer, earn trust with customer results, or show the work behind the scenes.
+- Challenge a common belief with a strong point of view, invite community discussion, explain a timely shift, or tell a story through founder lessons.
+Start with three complementary reasons to follow: something buyers can use even without buying, proof or a demonstration that helps them decide, and a human perspective that makes them care or disagree. Add a fourth or fifth only for a fresh job.
+Name each like a recurring column readers would open. Give it a concrete, brand-specific 2-4 word name built around a tension, recognizable scene or outcome. Vary the openings. A menu of features, plan terms, setup steps or repeated brand prefixes fails this test. A price, screen or customer is evidence for a series, rarely the whole series. Never use job labels like "Educational" or "Promotional" as names. The job guides the series. Individual posts can still use different formats and approaches.
+A secondary feature, add-on, integration or single ad channel can anchor at most one pillar, even under different names or jobs. Only the business's sole core product may anchor several. Weigh shares by what buyers need this month, not how many facts one feature has.`;
+
+// Give each source a turn before a long product list fills the evidence budget.
+export function cmoPillarEvidence(
+  sources: readonly (readonly unknown[])[],
+  limit: number,
+): string[] {
+  const facts = new Map<string, string>();
+  for (let i = 0; sources.some((source) => i < source.length); i++) {
+    for (const source of sources) {
+      const value = source[i];
+      if (typeof value !== "string") continue;
+      const point = value.replace(/\s+/g, " ").trim().slice(0, 220);
+      const key = point.toLowerCase();
+      if (!point || facts.has(key)) continue;
+      facts.set(key, point);
+      if (facts.size === limit) return [...facts.values()];
+    }
+  }
+  return [...facts.values()];
+}

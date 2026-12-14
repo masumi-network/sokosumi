@@ -11,16 +11,20 @@ import { conflict, notFound } from "@/helpers/error";
 import {
   type AdCampaign,
   type AdCampaignCreate,
+  type AdCampaignDailyMetrics,
+  type AdCampaignDailySeries,
   type AdCampaignStatus,
   type AdCampaignUpdate,
   type AdRange,
   AGENT_PAUSED_ONLY_MESSAGE,
   buildAdCampaign,
   completeDaysRange,
+  completeRecentDaysRange,
   currencyFractionDigits,
   fromMinorUnits,
   type MetaCampaignObjective,
   noAdMetrics,
+  round,
   sumAdMetrics,
 } from "@/lib/ads/campaigns";
 import {
@@ -114,6 +118,11 @@ const metaInsightSchema = z.object({
   impressions: z.coerce.number().nullish(),
   clicks: z.coerce.number().nullish(),
   conversions: metaConversionsSchema,
+});
+
+const metaDailyInsightSchema = metaInsightSchema.extend({
+  campaign_name: z.string().nullish(),
+  date_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
 
 /** The `after` cursor of the next page. */
@@ -245,6 +254,115 @@ export async function listMetaCampaigns(
       totals.get(campaign.id) ?? noAdMetrics(0),
     ),
   );
+}
+
+/**
+ * Daily-segmented campaign metrics over the last N complete UTC days (default
+ * 8: yesterday + prior 7 days) using `time_increment: 1`.
+ */
+export async function listMetaCampaignDailyMetrics(
+  input: AdsConnectedAccount & {
+    adAccountId: string;
+    currency: string;
+    days?: number;
+    now?: Date;
+  },
+): Promise<AdCampaignDailySeries[]> {
+  const { adAccountId, currency, days = 8, now, ...connected } = input;
+  const timeRange = completeRecentDaysRange(days, now);
+  const [campaignRows, insightRows] = await withAdsToolSession(
+    {
+      ...connected,
+      toolkit: PROJECT_AD_PROVIDERS.meta_ads,
+      toolSlugs: [LIST_CAMPAIGNS, GET_INSIGHTS],
+    },
+    (execute) =>
+      Promise.all([
+        listAllRows(
+          execute,
+          LIST_CAMPAIGNS,
+          {
+            ad_account_id: adAccountId,
+            fields: [
+              "id",
+              "name",
+              "status",
+              "effective_status",
+              "daily_budget",
+            ],
+          },
+          "list Meta campaigns",
+        ),
+        listAllRows(
+          execute,
+          GET_INSIGHTS,
+          {
+            object_id: adAccountId,
+            level: "campaign",
+            time_increment: 1,
+            fields: [
+              "campaign_id",
+              "campaign_name",
+              "date_start",
+              "spend",
+              "impressions",
+              "clicks",
+              "conversions",
+            ],
+            time_range: timeRange,
+          },
+          "list Meta daily campaign insights",
+        ),
+      ]),
+  );
+  const campaigns = parseToolRows(
+    campaignRows,
+    metaCampaignSchema,
+    "list Meta campaigns",
+  );
+  const insights = parseToolRows(
+    insightRows,
+    metaDailyInsightSchema,
+    "list Meta daily campaign insights",
+  );
+  const daysByCampaign = new Map<string, Map<string, AdCampaignDailyMetrics>>();
+  for (const row of insights) {
+    let byDate = daysByCampaign.get(row.campaign_id);
+    if (!byDate) {
+      byDate = new Map();
+      daysByCampaign.set(row.campaign_id, byDate);
+    }
+    const existing = byDate.get(row.date_start) ?? {
+      date: row.date_start,
+      spend: 0,
+      impressions: 0,
+      clicks: 0,
+      conversions: 0,
+    };
+    byDate.set(row.date_start, {
+      date: row.date_start,
+      spend: round(existing.spend + (row.spend ?? 0), 4),
+      impressions: existing.impressions + (row.impressions ?? 0),
+      clicks: existing.clicks + (row.clicks ?? 0),
+      conversions: round(existing.conversions + row.conversions, 4),
+    });
+  }
+  return campaigns
+    .map((campaign) => ({
+      campaignId: campaign.id,
+      campaignName: campaign.name,
+      status:
+        META_STATUSES[campaign.effective_status ?? campaign.status ?? ""] ??
+        "OTHER",
+      dailyBudget:
+        campaign.daily_budget == null
+          ? null
+          : round(fromMinorUnits(campaign.daily_budget, currency), 2),
+      days: [...(daysByCampaign.get(campaign.id)?.values() ?? [])].sort(
+        (a, b) => a.date.localeCompare(b.date),
+      ),
+    }))
+    .sort((a, b) => a.campaignId.localeCompare(b.campaignId));
 }
 
 // Only campaigns have an objective; an ad set or ad does not.

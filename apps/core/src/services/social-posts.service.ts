@@ -1213,15 +1213,18 @@ export async function requireMonthPostPicture(
     where: { id: input.postId, workspaceId: input.workspaceId },
     select: { marketingStrategyId: true, planning: true, media: true },
   });
-  const visual = (post?.planning as { visual?: unknown } | null)?.visual;
+  if (!post?.marketingStrategyId) return;
+  const plan = post.planning;
+  if (!plan || typeof plan !== "object" || Array.isArray(plan)) return;
+  const voiceover = plan.shortFormat === "voiceover";
   if (
-    post?.marketingStrategyId &&
-    typeof visual === "string" &&
-    visual.trim() &&
+    (voiceover || (typeof plan.visual === "string" && plan.visual.trim())) &&
     parseSocialPostMedia(post.media, input.postId).length === 0
   )
     throw badRequest(
-      "Leave this post as a draft: Core is making its picture and schedules it once the picture is on it.",
+      voiceover
+        ? "Leave this post as a draft. Core schedules it once the video is attached."
+        : "Leave this post as a draft: Core is making its picture and schedules it once the picture is on it.",
     );
 }
 

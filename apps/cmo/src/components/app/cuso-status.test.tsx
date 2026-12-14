@@ -86,7 +86,7 @@ const cases = [
     pose: "reading",
     art: "writing",
     clip: "write",
-    line: "1 of 1 made",
+    line: "0 of 11 made",
   },
   {
     name: "making visuals shows his painting pose",
@@ -104,7 +104,7 @@ const cases = [
     pose: "reading",
     art: "creating",
     clip: "create",
-    line: "1 of 1 made",
+    line: "4 of 11 made",
   },
   {
     name: "scheduling posts finishes with his checkmark pose",
@@ -116,9 +116,8 @@ const cases = [
     pose: "reading",
     art: "correct",
     clip: "correct",
-    // The month's posts, as Today and the Calendar count them, not the
-    // pieces Core's run still makes (8 of 11).
-    line: "1 of 1 made",
+    // Matches Core's live production counts so the sidebar chip agrees with the banner.
+    line: "8 of 11 made",
   },
   {
     name: "chatting / thinking uses his thinking pose",
@@ -277,7 +276,7 @@ it("keeps saying what he makes while he works, whatever the page", () => {
   expect(cusoBubble(making, "chat", NOW)).toMatchObject({
     art: "writing",
     clip: "write",
-    line: "1 of 1 made",
+    line: "0 of 11 made",
   });
 });
 

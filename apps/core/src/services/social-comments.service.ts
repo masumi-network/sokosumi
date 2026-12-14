@@ -29,6 +29,81 @@ const LIST_LIMIT = 25;
 /** Replies one Project posts per day, across its networks. */
 export const SOCIAL_REPLIES_PER_DAY = 20;
 
+const X_NUMERIC_ID_RE = /^\d{1,30}$/;
+
+/**
+ * Builds a direct link to a social comment or reply when the provider exposes
+ * a reliable permalink from its external ID; returns null otherwise so callers
+ * can fall back to the parent post URL without fabricating broken links.
+ */
+export function buildSocialCommentUrl(
+  provider: string,
+  externalId: string | null | undefined,
+  fallbackPostUrl?: string | null,
+): string | null {
+  const id = externalId?.trim();
+  if (!id) return null;
+  if (/^https?:\/\//i.test(id)) return id;
+  const normalized = provider.trim().toLowerCase();
+  if (normalized === "x" && X_NUMERIC_ID_RE.test(id)) {
+    return `https://x.com/i/web/status/${id}`;
+  }
+  if (normalized === "youtube" && fallbackPostUrl) {
+    try {
+      const url = new URL(fallbackPostUrl);
+      const host = url.hostname.toLowerCase();
+      if (
+        (host === "www.youtube.com" ||
+          host === "youtube.com" ||
+          host === "m.youtube.com") &&
+        url.pathname === "/watch" &&
+        url.searchParams.has("v")
+      ) {
+        url.searchParams.set("lc", id);
+        return url.toString();
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+const REPLY_URL_RE = /https?:\/\/\S+/gi;
+
+/**
+ * Replaces em dashes and en dashes in outgoing social replies before posting
+ * or storing so robotic dash punctuation never lands on a real social account,
+ * while preserving URLs, paragraph breaks, and compact ranges ("Mon-Fri", "2-3").
+ */
+export function sanitizeSocialReplyText(raw: string): string {
+  const urls: string[] = [];
+  const masked = raw.replace(REPLY_URL_RE, (match) => {
+    const token = `\u0000URL${urls.length}\u0000`;
+    urls.push(match);
+    return token;
+  });
+
+  const cleaned = masked
+    .replace(/([A-Za-z0-9])\u2013([A-Za-z0-9])/g, "$1-$2")
+    .replace(/(\d)[ \t]*\u2013[ \t]*(\d)/g, "$1-$2")
+    .replace(/[ \t]*[\u2014\u2013]+[ \t]*([.!?:;])/g, "$1")
+    .replace(/([.!?:;])[ \t]*[\u2014\u2013]+[ \t]*/g, "$1 ")
+    .replace(/,[ \t]*[\u2014\u2013]+[ \t]*/g, ", ")
+    .replace(/^[ \t]*[\u2014\u2013]+[ \t]*/gm, "")
+    .replace(/[ \t]*[\u2014\u2013]+[ \t]*$/gm, "")
+    .replace(/[ \t]*[\u2014\u2013]+[ \t]*/g, ", ")
+    .replace(/,[ \t]*([.!?:;])/g, "$1")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/,[ \t]*,+/g, ",")
+    .trim();
+
+  return cleaned.replace(
+    /\u0000URL(\d+)\u0000/g,
+    (_, idx) => urls[Number(idx)] ?? "",
+  );
+}
+
 export class SocialCommentRefusedError extends Error {
   constructor(message: string) {
     super(message);
@@ -265,7 +340,7 @@ export async function handleSocialComment(input: {
     if (count === 0) throw handled();
     return { status: input.action === "skip" ? "skipped" : "owner" };
   }
-  const reply = input.reply?.trim() ?? "";
+  const reply = sanitizeSocialReplyText(input.reply ?? "");
   if (!isSocialCommentProvider(comment.provider))
     throw new SocialCommentRefusedError("No such comment.");
   const fit = socialCommentReplyFits(comment.provider, reply);

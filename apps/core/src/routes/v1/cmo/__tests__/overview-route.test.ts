@@ -580,6 +580,17 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(mockPrisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it.each(["manual", "dismissed", "parked"])(
+    "refuses %s for a channel production never parks",
+    async (mode) => {
+      state.memberRole = "owner";
+      for (const channel of ["newsletter", "meta_ads", "seo"]) {
+        expect((await posting(mode, channel)).status).toBe(400);
+      }
+      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(["admin", "owner"])(
     "lets an %s hold only matching scheduled posts and never bulk approves",
     async (role) => {

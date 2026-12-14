@@ -976,4 +976,51 @@ describe("records in the chat work list", () => {
       readCmoChatWorkTable({ ...target, id: "call-1" }),
     ).rejects.toThrow("This table is no longer there");
   });
+
+  it("shows a Creative Studio generate_image({ design }) job moving from making to ready", async () => {
+    const designCall = call("design-1", "generate_image", {
+      input: {
+        prompt: "Launch graphic for automated bookkeeping",
+        maxCredits: 25,
+        design: { kind: "launch_graphic", channel: "x", allowPhoto: true },
+      },
+      result: {
+        jobId: "job-design-1",
+        status: "RUNNING",
+        model: "studio-creative-harness",
+      },
+    });
+    db.sokoBotToolCall.findMany.mockResolvedValue([designCall]);
+    db.projectImageJob.findMany.mockResolvedValueOnce([
+      job("job-design-1", "design-1", "RUNNING", { referenceLibraryIds: [] }),
+    ]);
+
+    const makingItems = await listCmoChatWork(target);
+    expect(makingItems).toHaveLength(1);
+    expect(makingItems[0]).toMatchObject({
+      id: "design-1",
+      kind: "image",
+      state: "making",
+      url: null,
+    });
+
+    db.projectImageJob.findMany.mockResolvedValueOnce([
+      job("job-design-1", "design-1", "SUCCEEDED", { referenceLibraryIds: [] }),
+    ]);
+    ensureFile.mockResolvedValueOnce({
+      id: "file-design-1",
+      pathname: "drive/launch.png",
+      name: "launch.png",
+    });
+    publicUrl.mockResolvedValueOnce("https://blob.test/launch.png");
+
+    const readyItems = await listCmoChatWork(target);
+    expect(readyItems).toHaveLength(1);
+    expect(readyItems[0]).toMatchObject({
+      id: "design-1",
+      kind: "image",
+      state: "ready",
+      url: "https://blob.test/launch.png",
+    });
+  });
 });

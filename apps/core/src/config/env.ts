@@ -509,6 +509,33 @@ const baseEnvSchema = z.object({
   VERCEL_SANDBOX_TOKEN: z.string().min(1).optional(),
   VERCEL_SANDBOX_TEAM_ID: z.string().min(1).optional(),
   VERCEL_SANDBOX_PROJECT_ID: z.string().min(1).optional(),
+  /**
+   * CMO Creative Sandbox Harness v1: generates flagship calendar visuals and
+   * on-demand chat graphics via a 2-option coding-agent loop + offline renderer.
+   * Disabled by default for safe gated rollout.
+   */
+  CMO_CREATIVE_HARNESS_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+  /**
+   * Pre-built Vercel Sandbox snapshot with Chromium for credential-free HTML/SVG
+   * rendering. Unset falls back to Core's local/serverless headless Chromium.
+   */
+  CMO_CREATIVE_RENDER_SNAPSHOT_ID: optionalTrimmedSecretSchema,
+  /** Hard per-job AI Gateway spend ceiling in USD for one creative harness run. */
+  CMO_CREATIVE_HARNESS_MAX_USD: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .max(2)
+    .default(0.25),
+  /** Maximum flagship calendar pieces routed to the creative harness per month. */
+  CMO_CREATIVE_HARNESS_MAX_PER_MONTH: z.coerce
+    .number()
+    .int()
+    .nonnegative()
+    .default(12),
   SOKO_BOT_CREDITS_PER_USD: z.coerce.number().positive().default(100),
   SOKO_BOT_MIN_TURN_CREDITS: z.coerce.number().positive().default(0.1),
   /**

@@ -28,7 +28,7 @@ import { waitUntil } from "@vercel/functions";
 import { HTTPException } from "hono/http-exception";
 import type { z } from "zod";
 import { LIMITS } from "@/config/constants";
-import { getBetterAuthPublicBaseUrl } from "@/config/env";
+import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
 import { DriveFileDownloadError } from "@/helpers/drive-file-download";
 import {
   badRequest,
@@ -93,6 +93,7 @@ import {
   filmSchema,
   nextTake,
 } from "@/lib/image-studio/commercial-board";
+import { CREATIVE_SAFE_ASSET_NAME } from "@/lib/image-studio/creative-harness-renderer";
 import {
   type ImageJobFailureReason,
   imageJobFailureMessage,
@@ -167,6 +168,7 @@ import {
 import {
   captureTalkingVideoSitePage,
   loadTalkingVideoEndCard,
+  siteAddress,
 } from "@/lib/image-studio/talking-video-brand";
 import {
   editShortVideo,
@@ -192,6 +194,7 @@ import {
   type VideoSettings,
   validateVideoSettings,
 } from "@/lib/image-studio/video-model";
+import { directVoiceover } from "@/lib/image-studio/voiceover-story";
 import { layoutBlockMap } from "@/lib/reference-library/layout";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { speakVoiceover } from "@/lib/soko-bot/voiceover";
@@ -207,6 +210,14 @@ import {
   CMO_COMMERCIAL_PREFIX,
   requireCmoCommercialSlot,
 } from "@/services/cmo-commercial";
+import {
+  type CreativeDesignKind,
+  type CreativeHarnessBrandContext,
+  CreativeHarnessBudgetError,
+  CreativeHarnessRunError,
+  creativeHarnessDimensions,
+  runCreativeHarness,
+} from "@/services/cmo-creative-harness.service";
 import { readAssetBytes } from "@/services/image-studio-assets.service";
 import {
   ensureStudioAssetDriveFile,
@@ -214,6 +225,7 @@ import {
 } from "@/services/image-studio-drive.service";
 import { recordStudioAdEvent } from "@/services/image-studio-events.service";
 import { readReferenceImage } from "@/services/reference-library.service";
+import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 import {
   writeTalkingVideoBrollPrompt,
   writeTalkingVideoHookLine,
@@ -239,6 +251,15 @@ import { unsafeSvgReason } from "./soko-bot-svg";
  */
 
 const DRAW_SVG_MODEL = "studio-draw-svg";
+export const CREATIVE_HARNESS_MODEL = "studio-creative-harness";
+const CREATIVE_HARNESS_STALL_MS = 300_000;
+
+/** Worst-case credit quote for one Creative Sandbox Harness job. */
+export function creativeHarnessQuoteCredits(maxUsd?: number): number {
+  const env = getEnv();
+  const usd = maxUsd ?? env.CMO_CREATIVE_HARNESS_MAX_USD;
+  return Math.max(1, Math.ceil(usd * env.SOKO_BOT_CREDITS_PER_USD));
+}
 
 function studioObjectPath(job: { projectId: string; id: string }) {
   return `projects/${job.projectId}/image-studio/${job.id}`;
@@ -780,6 +801,22 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
       }
     }
 
+    if (input.model === CREATIVE_HARNESS_MODEL) {
+      const inFlightHarness = await tx.projectImageJob.count({
+        where: {
+          projectId: input.projectId,
+          model: CREATIVE_HARNESS_MODEL,
+          status: { in: ACTIVE_STATUSES },
+        },
+      });
+      if (inFlightHarness >= LIMITS.CMO_CREATIVE_HARNESS_CONCURRENT_JOBS) {
+        throw tooManyRequests(
+          `This project already has ${LIMITS.CMO_CREATIVE_HARNESS_CONCURRENT_JOBS} creative designs running. Wait for one to finish.`,
+          { kind: "image_studio_project_busy" },
+        );
+      }
+    }
+
     // Another shape of a delivered video costs nothing and asks no provider,
     // so it holds none of the project's slots and none of the hourly ones.
     const inFlight = await tx.projectImageJob.count({
@@ -920,13 +957,17 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
         styleLayoutOnly: input.styleLayoutOnly ?? false,
         parentAssetId: input.parentAssetId,
         idempotencyKey: input.idempotencyKey,
-        ...(input.model === DRAW_SVG_MODEL
+        ...(input.model === DRAW_SVG_MODEL ||
+        input.model === CREATIVE_HARNESS_MODEL
           ? {
               status: ProjectImageJobStatus.RUNNING,
               promptSnapshot: {
                 create: {
                   finalPrompt: input.prompt,
-                  route: "svg_diagram",
+                  route:
+                    input.model === CREATIVE_HARNESS_MODEL
+                      ? "creative_harness"
+                      : "svg_diagram",
                   experimentArm: input.experimentArm ?? null,
                   // Core adds no brand prompt block to agent-authored artwork.
                   brandContextHash: crypto
@@ -1520,6 +1561,388 @@ export async function createDrawnSvgJob(
   });
 }
 
+export interface NamedHarnessReferenceFile {
+  name: string;
+  fileId: string;
+  description: string;
+}
+
+export interface CreateCreativeHarnessJobInput
+  extends Pick<
+    CreateImageJobInput,
+    | "projectId"
+    | "workspaceId"
+    | "userId"
+    | "prompt"
+    | "experimentArm"
+    | "idempotencyKey"
+    | "forCmoMonth"
+    | "monthConcurrency"
+    | "referenceFileIds"
+  > {
+  scope?: MainnetScope;
+  aspectRatio?: string;
+  channel?: string | null;
+  designKind?: CreativeDesignKind;
+  headline?: string | null;
+  captionContext?: string | null;
+  allowPhoto?: boolean;
+  brand?: CreativeHarnessBrandContext | null;
+  assets?: Readonly<Record<string, Buffer>>;
+  assetDescriptions?: Readonly<Record<string, string>>;
+  namedReferenceFiles?: readonly NamedHarnessReferenceFile[];
+  maxUsd?: number;
+  sokoBotId?: string | null;
+}
+
+async function loadHarnessReferenceAssets(input: {
+  workspaceId: string;
+  userId: string;
+  organizationId: string | null;
+  referenceFileIds: readonly string[];
+  namedReferenceFiles?: readonly NamedHarnessReferenceFile[];
+  initialAssets?: Readonly<Record<string, Buffer>>;
+  initialAssetDescriptions?: Readonly<Record<string, string>>;
+}): Promise<{
+  assets: Record<string, Buffer>;
+  assetDescriptions: Record<string, string>;
+}> {
+  const assets: Record<string, Buffer> = { ...(input.initialAssets ?? {}) };
+  const assetDescriptions: Record<string, string> = {
+    ...(input.initialAssetDescriptions ?? {}),
+  };
+  const named = input.namedReferenceFiles ?? [];
+  if (named.length === 0 && input.referenceFileIds.length === 0) {
+    return { assets, assetDescriptions };
+  }
+  const { default: sharp } = await import("sharp");
+  const actor: FileActor = {
+    userId: input.userId,
+    organizationId: input.organizationId,
+    kind: "soko_bot",
+  };
+  const seenFileIds = new Set<string>();
+  for (const item of named) {
+    const fileId = item.fileId.trim();
+    if (!fileId || !CREATIVE_SAFE_ASSET_NAME.test(item.name)) continue;
+    if (seenFileIds.has(fileId) || Object.hasOwn(assets, item.name)) {
+      continue;
+    }
+    try {
+      const downloaded = await downloadStudioFileReference(
+        input.workspaceId,
+        fileId,
+        actor,
+      );
+      assets[item.name] = await sharp(downloaded.bytes).png().toBuffer();
+      const desc = item.description.replace(/\s+/g, " ").trim().slice(0, 160);
+      if (desc) {
+        assetDescriptions[item.name] = desc;
+      }
+      seenFileIds.add(fileId);
+    } catch (error) {
+      emitCoreWarning(
+        {
+          operation: "image_studio.creative_harness_asset",
+          workspaceId: input.workspaceId,
+          assetName: item.name,
+          fileId,
+        },
+        {
+          message:
+            "Skipped optional creative harness reference asset that failed to load",
+          why: "Reference file download or PNG conversion threw",
+          fix: "Harness continues with remaining assets.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+    }
+  }
+  let refIndex = 1;
+  for (const rawFileId of input.referenceFileIds) {
+    const fileId = rawFileId.trim();
+    if (!fileId || seenFileIds.has(fileId)) continue;
+    while (Object.hasOwn(assets, `ref-${refIndex}.png`)) {
+      refIndex += 1;
+    }
+    const name = `ref-${refIndex}.png`;
+    refIndex += 1;
+    try {
+      const downloaded = await downloadStudioFileReference(
+        input.workspaceId,
+        fileId,
+        actor,
+      );
+      assets[name] = await sharp(downloaded.bytes).png().toBuffer();
+      seenFileIds.add(fileId);
+    } catch (error) {
+      emitCoreWarning(
+        {
+          operation: "image_studio.creative_harness_asset",
+          workspaceId: input.workspaceId,
+          assetName: name,
+          fileId,
+        },
+        {
+          message:
+            "Skipped creative harness reference file that failed to load",
+          why: "Reference file download or PNG conversion threw",
+          fix: "Harness continues with remaining assets.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+    }
+  }
+  return { assets, assetDescriptions };
+}
+
+/**
+ * Reserves a durable Studio job for the Creative Sandbox Harness, settles
+ * immediately with a 0-credit stub in eval workspaces, and otherwise runs the
+ * 2-option coding-agent loop asynchronously in `waitUntil`, storing private
+ * artifacts (PNG, source HTML, manifest JSON) and settling actual metered
+ * credits clamped to `[1, maxCreditsQuote]`.
+ */
+export async function createCreativeHarnessJob(
+  input: CreateCreativeHarnessJobInput,
+) {
+  const access = await requireProjectAccess(input);
+  const token = requireStudioBlobToken();
+  const scope = input.scope ?? createNetworkScope("mainnet");
+  const env = getEnv();
+  const maxUsd = input.maxUsd ?? env.CMO_CREATIVE_HARNESS_MAX_USD;
+  const maxCreditsQuote = creativeHarnessQuoteCredits(maxUsd);
+  const isEval = await isEvalWorkspaceNow(prisma, input.workspaceId);
+  const dimensions = creativeHarnessDimensions(
+    input.aspectRatio,
+    input.channel,
+  );
+  const settings: ImageJobSettings = {
+    ...DEFAULT_SETTINGS,
+    outputFormat: "png",
+    ...(input.aspectRatio ? { aspectRatio: input.aspectRatio } : {}),
+  };
+
+  const { job, created } = await reserveJob({
+    ...input,
+    settings,
+    model: CREATIVE_HARNESS_MODEL,
+    kind: ProjectImageJobKind.GENERATE,
+    sessionId: null,
+    parentAssetId: null,
+    referenceAssetIds: [],
+    referenceFileIds: input.referenceFileIds ?? [],
+    organizationId: access.organizationId,
+    chargedCredits: isEval ? 0 : maxCreditsQuote,
+  });
+  if (!created) return job;
+
+  if (isEval) {
+    try {
+      const stub = await stubImage(job.id);
+      const png = Buffer.from(stub.bytes);
+      const checksum = crypto.createHash("sha256").update(png).digest("hex");
+      const objectPath = studioObjectPath(job);
+      const blob = await putStudioBlob(
+        `${objectPath}-${checksum.slice(0, 16)}`,
+        png,
+        "image/png",
+        token,
+      );
+      const imageDimensions = readImageDimensionsFromBytes(png) ?? dimensions;
+      const delivered = await insertAsset({
+        isRender: false,
+        startsRender: false,
+        scope,
+        job: {
+          ...job,
+          chargedCents: 0n,
+          organizationId: access.organizationId,
+        },
+        blobPathname: blob.pathname,
+        contentType: "image/png",
+        mediaType: ProjectImageMediaType.IMAGE,
+        aiGenerated: true,
+        durationSeconds: null,
+        width: imageDimensions.width,
+        height: imageDimensions.height,
+        bytes: png.byteLength,
+        checksum,
+      });
+      if (delivered) {
+        waitUntil(
+          runAsBackgroundWork(() =>
+            publishStudioAssetToFiles({
+              assetId: delivered.assetId,
+              jobId: job.id,
+              workspaceId: job.workspaceId,
+              organizationId: access.organizationId,
+              userId: input.userId,
+              prompt: job.prompt,
+              bytes: png,
+              contentType: "image/png",
+            }),
+          ),
+        );
+        nudgeCmoMonth(job.id);
+      }
+      return await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+      });
+    } catch {
+      await failImageJob(scope, job.id, "creative_harness_failed");
+      return await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+      });
+    }
+  }
+
+  waitUntil(
+    runAsBackgroundWork(async () => {
+      let harnessSettledUsd = 0;
+      try {
+        const { assets, assetDescriptions } = await loadHarnessReferenceAssets({
+          workspaceId: input.workspaceId,
+          userId: input.userId,
+          organizationId: access.organizationId,
+          referenceFileIds: input.referenceFileIds ?? [],
+          namedReferenceFiles: input.namedReferenceFiles,
+          initialAssets: input.assets,
+          initialAssetDescriptions: input.assetDescriptions,
+        });
+        const result = await runCreativeHarness({
+          jobId: job.id,
+          brief: input.prompt,
+          headline: input.headline,
+          captionContext: input.captionContext,
+          channel: input.channel,
+          designKind: input.designKind,
+          width: dimensions.width,
+          height: dimensions.height,
+          allowPhoto: input.allowPhoto ?? true,
+          brand: input.brand,
+          assets,
+          ...(Object.keys(assetDescriptions).length > 0
+            ? { assetDescriptions }
+            : {}),
+          maxUsd,
+        });
+        harnessSettledUsd = result.settledUsd;
+        const checksum = result.hash;
+        const objectPath = studioObjectPath(job);
+        await putStudioBlob(
+          `${objectPath}-source.html`,
+          Buffer.from(result.html, "utf8"),
+          "text/html; charset=utf-8",
+          token,
+        );
+        await putStudioBlob(
+          `${objectPath}-manifest.json`,
+          Buffer.from(JSON.stringify(result.manifest, null, 2), "utf8"),
+          "application/json",
+          token,
+        );
+        const blob = await putStudioBlob(
+          `${objectPath}-${checksum.slice(0, 16)}`,
+          result.png,
+          "image/png",
+          token,
+        );
+        const meteredCredits = Math.ceil(
+          result.totalUsd * getEnv().SOKO_BOT_CREDITS_PER_USD,
+        );
+        const settledCredits = Math.min(
+          maxCreditsQuote,
+          Math.max(1, meteredCredits),
+        );
+        const delivered = await insertAsset({
+          isRender: false,
+          startsRender: false,
+          scope,
+          job: {
+            ...job,
+            chargedCents: convertCreditsToCents(settledCredits),
+            organizationId: access.organizationId,
+          },
+          blobPathname: blob.pathname,
+          contentType: "image/png",
+          mediaType: ProjectImageMediaType.IMAGE,
+          aiGenerated: true,
+          durationSeconds: null,
+          width: result.width,
+          height: result.height,
+          bytes: result.png.byteLength,
+          checksum,
+        });
+        if (!delivered) throw new Error("The creative harness job is closed");
+        await publishStudioAssetToFiles({
+          assetId: delivered.assetId,
+          jobId: job.id,
+          workspaceId: job.workspaceId,
+          organizationId: access.organizationId,
+          userId: input.userId,
+          prompt: job.prompt,
+          bytes: result.png,
+          contentType: "image/png",
+        }).catch((publishError: unknown) => {
+          emitCoreWarning(
+            {
+              operation: "creative_harness_publish",
+              imageJobs: [{ id: job.id }],
+            },
+            {
+              message: "Could not publish creative harness PNG to Files",
+              why: "publishStudioAssetToFiles threw after settlement",
+              fix: "The asset stays in Studio and is copied lazily when read.",
+            },
+            { failure: messageSafeErrorFields(publishError) },
+          );
+        });
+        nudgeCmoMonth(job.id);
+      } catch (error) {
+        emitCoreWarning(
+          {
+            operation: "creative_harness_job",
+            imageJobs: [{ id: job.id }],
+          },
+          {
+            message: "Creative harness job failed",
+            why: "The creative harness did not produce an accepted PNG",
+            fix: "Marked failed with 0 Studio credits charged; calendar slots fall back to the standard media pipeline.",
+          },
+          { failure: messageSafeErrorFields(error) },
+        );
+        await failImageJob(scope, job.id, "creative_harness_failed");
+        const partialUsd =
+          error instanceof CreativeHarnessBudgetError ||
+          error instanceof CreativeHarnessRunError
+            ? error.settledUsd
+            : harnessSettledUsd;
+        if (partialUsd > 0) {
+          const sokoBotId =
+            input.sokoBotId ??
+            (
+              await prisma.sokoBot.findFirst({
+                where: { projectId: input.projectId },
+                select: { id: true },
+              })
+            )?.id ??
+            null;
+          if (sokoBotId) {
+            await recordSokoBotCheckUsage({
+              sokoBotId,
+              key: `cmo-creative-harness-partial:${job.id}`,
+              costUsd: partialUsd,
+            }).catch(() => undefined);
+          }
+        }
+      }
+    }),
+  );
+
+  return job;
+}
+
 /**
  * Create (or replay) a job and, when this caller owns the lease, send it.
  */
@@ -2052,7 +2475,9 @@ async function prepareCommercial(
   const settings = readTalkingVideoSettings(job.settings);
   const [pages, picturePathnames, brand] = await Promise.all([
     storeTalkingVideoSitePages(job, settings),
-    storeShortVideoPictures(job, organizationId),
+    storeShortVideoPictures(job, organizationId).then((pictures) =>
+      pictures.map((picture) => picture.pathname),
+    ),
     loadStudioBrand(job.projectId),
   ]);
   if (!picturePathnames.length && !pages.siteShots)
@@ -2062,7 +2487,7 @@ async function prepareCommercial(
   const colors = brand.look?.colors.length
     ? brand.look.colors
     : (brand.designColors ?? []);
-  step("request_not_supported");
+  step("provider_error");
   const { story, planningTokens } = await directCommercial(
     brief,
     sources.brand + "\n" + studioBrandPromptBlock(brand),
@@ -2310,6 +2735,8 @@ export interface CreateShortVideoJobInput {
   script: string;
   /** The words over the first seconds; omitted, they are written from the script. */
   hookLine?: string | null;
+  /** Owner feedback on a visual remake, never spoken. */
+  direction?: string;
   /** A launch's real date, as its card shows it. */
   launchDate?: string;
   voice: string;
@@ -2346,8 +2773,15 @@ export async function createShortVideoJob(input: CreateShortVideoJobInput) {
       `A short shows at most ${SHORT_VIDEO_MAX_PICTURES} pictures.`,
       { kind: "invalid_video_settings" },
     );
-  const showsSite = await talkingVideoShowsSite(input.projectId);
-  if (pictureCount === 0 && !showsSite)
+  const shapes = wantedShapes(input.format, input.shapes);
+  const storyboardPending =
+    input.forCmoMonth === true &&
+    input.format === "voiceover" &&
+    shapes.shape === "9:16";
+  const needsSource = !storyboardPending || shapes.shapes.length > 0;
+  const showsSite =
+    needsSource && (await talkingVideoShowsSite(input.projectId));
+  if (needsSource && pictureCount === 0 && !showsSite)
     throw unprocessableEntity(
       "Add a picture, or a website to the Project, for the short to show.",
       { kind: "invalid_video_settings" },
@@ -2393,9 +2827,13 @@ export async function createShortVideoJob(input: CreateShortVideoJobInput) {
     music: true,
     musicRequestId: null,
     format: input.format,
+    ...(storyboardPending ? { storyboardPending: true } : {}),
+    ...(storyboardPending && input.direction?.trim()
+      ? { direction: input.direction.trim() }
+      : {}),
     ...(launchDate ? { launchDate } : {}),
     picturePathnames: [],
-    ...wantedShapes(input.format, input.shapes),
+    ...shapes,
   };
   return await reserveAndSend({
     projectId: input.projectId,
@@ -2635,11 +3073,13 @@ async function speakScript(
       script: job.prompt,
       languageCode: settings.languageCode,
     }),
-    settings.hookLine ??
-      writeTalkingVideoHookLine({
-        script: job.prompt,
-        languageCode: settings.languageCode,
-      }),
+    settings.storyboardPending
+      ? null
+      : (settings.hookLine ??
+        writeTalkingVideoHookLine({
+          script: job.prompt,
+          languageCode: settings.languageCode,
+        })),
   ]);
   return {
     voiceBlobPathname: stored.pathname,
@@ -2662,7 +3102,8 @@ async function storeShortVideoPictures(
     referenceFileIds: string[];
   },
   organizationId: string | null,
-): Promise<string[]> {
+): Promise<{ pathname: string; bytes: Uint8Array }[]> {
+  if (!job.referenceAssetIds.length && !job.referenceFileIds.length) return [];
   const assets = await prisma.projectImageAsset.findMany({
     where: { id: { in: job.referenceAssetIds }, projectId: job.projectId },
     select: { id: true, blobPathname: true },
@@ -2700,7 +3141,7 @@ async function storeShortVideoPictures(
           abortSignal: AbortSignal.timeout(60_000),
         },
       );
-      return stored.pathname;
+      return { pathname: stored.pathname, bytes: framed };
     }),
   );
 }
@@ -2729,7 +3170,7 @@ async function prepareShortVideo(
   const format = settings.format!;
   const sitePage = storeTalkingVideoSitePages(job, settings);
   step("reference_not_sendable");
-  const picturePathnames = await storeShortVideoPictures(job, organizationId);
+  const pictures = await storeShortVideoPictures(job, organizationId);
   let words: SpokenWord[];
   let seconds: number;
   let hookLine: string | null = null;
@@ -2749,22 +3190,37 @@ async function prepareShortVideo(
       : readingTimings(job.prompt, seconds);
   }
   const pages = await sitePage;
-  if (picturePathnames.length === 0 && !pages.siteShots)
+  const { storyboardPending, ...prepared } = settings;
+  if (
+    (!storyboardPending || settings.shapes.length > 0) &&
+    !pictures.length &&
+    !pages.siteShots
+  )
     throw new Error("The short has neither pictures nor a site to show.");
+  step("request_not_supported");
+  const storyboard = storyboardPending
+    ? await directVoiceover({
+        words,
+        seconds,
+        pictures: pictures.map((picture) => picture.bytes),
+        proposedHook: settings.hookLine,
+        direction: settings.direction,
+      })
+    : undefined;
   const made: TalkingVideoSettings = {
-    ...settings,
+    ...prepared,
     durationSeconds: seconds,
     words,
-    hookLine,
+    hookLine: storyboard?.beats[0]?.title ?? hookLine,
+    ...(storyboard ? { storyboard } : {}),
     ...pages,
-    picturePathnames,
+    picturePathnames: pictures.map((picture) => picture.pathname),
   };
   await prisma.projectImageJob.update({
     where: { id: job.id },
     data: { voiceBlobPathname, settings: jsonInput(made) },
     select: { id: true },
   });
-  step("request_not_supported");
   return buildTalkingVideoMusicInput();
 }
 
@@ -2833,7 +3289,9 @@ async function storeTalkingVideoSitePages(
     "siteShots" | "sitePagePathname" | "siteDesktopPagePathname"
   >
 > {
-  const shapes = [settings.shape, ...settings.shapes];
+  const shapes = settings.storyboardPending
+    ? settings.shapes
+    : [settings.shape, ...settings.shapes];
   const sitePagePathname =
     settings.siteShots && shapes.some((shape) => shape !== "16:9")
       ? await storeTalkingVideoSitePage(job)
@@ -3480,7 +3938,21 @@ export async function sweepStalledSubmissions(
       settledAt: now,
     },
   });
-  return result.count + drawings.count;
+  const creativeHarnesses = await prisma.projectImageJob.updateMany({
+    where: {
+      ...(scope ? { projectId: scope.projectId } : {}),
+      model: CREATIVE_HARNESS_MODEL,
+      status: ProjectImageJobStatus.RUNNING,
+      createdAt: { lt: new Date(now.getTime() - CREATIVE_HARNESS_STALL_MS) },
+    },
+    data: {
+      status: ProjectImageJobStatus.FAILED,
+      failureReason: "creative_harness_failed",
+      error: imageJobFailureMessage("creative_harness_failed"),
+      settledAt: now,
+    },
+  });
+  return result.count + drawings.count + creativeHarnesses.count;
 }
 
 /**
@@ -4240,29 +4712,39 @@ async function makeShortVideo(
   music: Uint8Array,
   withReview: ReviewMaster,
 ): Promise<{ bytes: Uint8Array; durationSeconds: number } | null> {
-  const pagePathname = shapePagePathname(settings);
-  const [voice, pictures, page, endCard, brand] = await Promise.all([
-    job.voiceBlobPathname ? readAssetBytes(job.voiceBlobPathname) : null,
-    Promise.all(
-      settings.picturePathnames.map(async (pathname, index) =>
-        fitVideoPicture(
-          await readAssetBytes(pathname),
-          settings.shape,
-          settings.format === "voiceover"
-            ? { opening: index === 0 }
-            : undefined,
-        ),
+  const { storyboard } = settings;
+  const pagePathname = storyboard ? null : shapePagePathname(settings);
+  const [voice, pictures, page, { endCard, brandName }, brand] =
+    await Promise.all([
+      job.voiceBlobPathname ? readAssetBytes(job.voiceBlobPathname) : null,
+      Promise.all(
+        settings.picturePathnames.map(async (pathname, index) => {
+          const bytes = await readAssetBytes(pathname);
+          if (storyboard) return { bytes };
+          return await fitVideoPicture(
+            bytes,
+            settings.shape,
+            settings.format === "voiceover"
+              ? { opening: index === 0 }
+              : undefined,
+          );
+        }),
       ),
-    ),
-    pagePathname ? readAssetBytes(pagePathname).catch(() => null) : null,
-    prisma.project
-      .findUnique({
-        where: { id: job.projectId },
-        select: { id: true, name: true, logo: true, websiteUrl: true },
-      })
-      .then((project) => (project ? loadTalkingVideoEndCard(project) : null)),
-    loadStudioBrand(job.projectId),
-  ]);
+      pagePathname ? readAssetBytes(pagePathname).catch(() => null) : null,
+      prisma.project
+        .findUnique({
+          where: { id: job.projectId },
+          select: { id: true, name: true, logo: true, websiteUrl: true },
+        })
+        .then(async (project) => ({
+          endCard: project ? await loadTalkingVideoEndCard(project) : null,
+          brandName:
+            storyboard && project
+              ? (siteAddress(project.websiteUrl) ?? project.name)
+              : "",
+        })),
+      loadStudioBrand(job.projectId),
+    ]);
   const colors = brand.look?.colors.length
     ? brand.look.colors
     : (brand.designColors ?? []);
@@ -4271,6 +4753,9 @@ async function makeShortVideo(
   const edited = await editShortVideo({
     script: job.prompt,
     withReview,
+    ...(storyboard
+      ? { storyboard: { story: storyboard, colors, brandName } }
+      : {}),
     ...(settings.format === "launch" && settings.launchDate
       ? {
           launch: {
@@ -5595,6 +6080,34 @@ async function storeLiveMedia(
       : { studioBlobPathname: blob.pathname, sizeBytes }),
     contentType: downloaded.contentType,
   });
+  if (
+    delivered.version !== null &&
+    job.idempotencyKey?.startsWith(CMO_COMMERCIAL_PREFIX)
+  ) {
+    waitUntil(
+      runAsBackgroundWork(async () => {
+        const { autoScheduleCmoCommercial } = await import(
+          "@/services/cmo-commercials.service"
+        );
+        await autoScheduleCmoCommercial({
+          jobId: job.id,
+          projectId: job.projectId,
+        });
+      }).catch((error: unknown) => {
+        emitCoreWarning(
+          {
+            operation: "cmo_commercial_auto_schedule",
+            imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
+          },
+          {
+            message: "Could not auto-schedule a completed weekly commercial",
+            why: "autoScheduleCmoCommercial threw after settlement",
+            fix: "The commercial stays completed and manually schedulable on Calendar.",
+          },
+        );
+      }),
+    );
+  }
   // The outage this dependency was in ends here, not earlier: publishing the
   // asset clears every clock in the same transaction that records the success.
   return delivered.version !== null;
@@ -5640,6 +6153,8 @@ function videoShapeJobRows(
     prompt: job.prompt,
     settings: jsonInput({
       ...talking,
+      storyboard: undefined,
+      direction: undefined,
       // A shape's edit keeps its own clock, never its source's.
       editStartedAt: undefined,
       editFailedAt: undefined,
@@ -5712,10 +6227,14 @@ export async function requestVideoShape(
   });
   if (existing > 0) return true;
   let nextTalking = talking;
+  const needsPage = Boolean(
+    talking.storyboard && !talking.picturePathnames.length,
+  );
+  const showsSite = talking.siteShots || needsPage;
   const neededDevice =
-    talking.siteShots && shape === "16:9" && !talking.siteDesktopPagePathname
+    showsSite && shape === "16:9" && !talking.siteDesktopPagePathname
       ? ("desktop" as const)
-      : talking.siteShots && shape !== "16:9" && !talking.sitePagePathname
+      : showsSite && shape !== "16:9" && !talking.sitePagePathname
         ? ("phone" as const)
         : null;
   if (neededDevice) {
@@ -5726,6 +6245,7 @@ export async function requestVideoShape(
       where: { id: job.projectId },
       select: { websiteUrl: true },
     });
+    if (needsPage && !project?.websiteUrl) return false;
     if (project?.websiteUrl) {
       const captured = await storeTalkingVideoSitePage(
         job,
@@ -5750,8 +6270,12 @@ export async function requestVideoShape(
       const { siteCaptureAttempts: _cleared, ...cleanTalking } = talking;
       nextTalking =
         neededDevice === "desktop"
-          ? { ...cleanTalking, siteDesktopPagePathname: captured }
-          : { ...cleanTalking, sitePagePathname: captured };
+          ? {
+              ...cleanTalking,
+              siteShots: true,
+              siteDesktopPagePathname: captured,
+            }
+          : { ...cleanTalking, siteShots: true, sitePagePathname: captured };
       await prisma.projectImageJob.update({
         where: { id: job.id },
         data: { settings: jsonInput(nextTalking) },
@@ -6088,7 +6612,8 @@ async function insertAsset(input: {
     const completion = await tx.projectImageJob.updateMany({
       where: {
         id: input.job.id,
-        ...(input.job.model === DRAW_SVG_MODEL && {
+        ...((input.job.model === DRAW_SVG_MODEL ||
+          input.job.model === CREATIVE_HARNESS_MODEL) && {
           status: ProjectImageJobStatus.RUNNING,
         }),
       },
@@ -6109,8 +6634,12 @@ async function insertAsset(input: {
         unreachableSource: null,
       },
     });
-    // Roll back the debit and asset if the sweeper already closed this drawing.
-    if (input.job.model === DRAW_SVG_MODEL && completion.count !== 1)
+    // Roll back the debit and asset if the sweeper already closed this drawing or creative harness job.
+    if (
+      (input.job.model === DRAW_SVG_MODEL ||
+        input.job.model === CREATIVE_HARNESS_MODEL) &&
+      completion.count !== 1
+    )
       throw new Error("The drawing job is closed");
     return { assetId: id, version, followUpJobId };
   }, "Another image finished in this lineage at the same moment. Try again.");
