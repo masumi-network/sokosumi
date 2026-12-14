@@ -177,6 +177,7 @@ export function ProjectScopeMenu({
         placeholder={t("searchPlaceholder")}
         value={search}
         onValueChange={setSearch}
+        loading={projects.isSearchPending}
       />
       {/* Outside the listbox, which may hold only options, and always
           mounted, so a screen reader hears each change. */}

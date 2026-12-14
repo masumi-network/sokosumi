@@ -49640,6 +49640,14 @@ export const SocialPostMetricsSchema = {
             ],
             minimum: 0,
             maximum: 9007199254740991
+        },
+        clicks: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0,
+            maximum: 9007199254740991
         }
     },
     required: [
@@ -56001,12 +56009,12 @@ export const ProjectSeoWorkspaceSchema = {
                             readerTask: {
                                 type: 'string',
                                 minLength: 8,
-                                maxLength: 180
+                                maxLength: 500
                             },
                             passage: {
                                 type: 'string',
                                 minLength: 8,
-                                maxLength: 180
+                                maxLength: 400
                             },
                             experiment: {
                                 type: [
@@ -56017,7 +56025,7 @@ export const ProjectSeoWorkspaceSchema = {
                                     hypothesis: {
                                         type: 'string',
                                         minLength: 8,
-                                        maxLength: 180
+                                        maxLength: 500
                                     },
                                     targetQueries: {
                                         type: 'array',
@@ -56032,7 +56040,7 @@ export const ProjectSeoWorkspaceSchema = {
                                     successCheck: {
                                         type: 'string',
                                         minLength: 8,
-                                        maxLength: 180
+                                        maxLength: 500
                                     }
                                 },
                                 required: [
@@ -56044,7 +56052,7 @@ export const ProjectSeoWorkspaceSchema = {
                             nextStep: {
                                 type: 'string',
                                 minLength: 8,
-                                maxLength: 180
+                                maxLength: 500
                             }
                         },
                         required: [
@@ -57723,6 +57731,10 @@ export const ProjectSeoObservationSchema = {
                             through: {
                                 type: 'string',
                                 format: 'date'
+                            },
+                            passedAt: {
+                                type: 'string',
+                                format: 'date-time'
                             },
                             windows: {
                                 type: 'array',
@@ -64464,7 +64476,7 @@ export const ProjectSeoSiteSearchConsoleSchema = {
                                     'string',
                                     'null'
                                 ],
-                                maxLength: 500
+                                format: 'date-time'
                             },
                             googleCanonical: {
                                 type: [
@@ -64610,7 +64622,7 @@ export const ProjectSeoSiteSearchConsoleSchema = {
                                             'string',
                                             'null'
                                         ],
-                                        maxLength: 500
+                                        format: 'date-time'
                                     }
                                 },
                                 required: [
@@ -74939,6 +74951,28 @@ export const CmoPlanSchema = {
                         minLength: 1,
                         maxLength: 400
                     },
+                    trackedLinks: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                url: {
+                                    type: 'string'
+                                },
+                                utmContent: {
+                                    type: 'string'
+                                },
+                                placement: {
+                                    type: 'string'
+                                }
+                            },
+                            required: [
+                                'url',
+                                'utmContent',
+                                'placement'
+                            ]
+                        }
+                    },
                     delivery: {
                         type: 'object',
                         properties: {
@@ -76840,6 +76874,10 @@ export const CmoOverviewSchema = {
         viewerCanApprove: {
             type: 'boolean',
             description: 'Whether this member may approve the strategy: the organization\'s owners and admins only. Every other member works with Cuso but cannot.'
+        },
+        canAdminRestart: {
+            type: 'boolean',
+            description: 'Whether the caller is a Sokosumi platform admin who may restart this Cuso\'s onboarding from scratch in place.'
         },
         work: {
             anyOf: [
@@ -79673,6 +79711,13 @@ export const CmoOverviewSchema = {
             },
             description: 'The image or video Cuso attached to each calendar piece, by entry id.'
         },
+        commercials: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoCommercial'
+            },
+            description: 'Weekly commercial video drafts surfaced directly on their Mon/Wed/Fri UTC Calendar days.'
+        },
         postRevisions: {
             type: 'object',
             additionalProperties: {
@@ -80671,6 +80716,193 @@ export const CmoBrandMediaSchema = {
         'competitors',
         'pictures',
         'logos'
+    ]
+} as const;
+
+export const CmoCommercialSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        week: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            description: 'Monday UTC of the commercial\'s week (YYYY-MM-DD).'
+        },
+        slotIndex: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 2,
+            description: 'Weekly slot index: 0=Monday, 1=Wednesday, 2=Friday UTC.'
+        },
+        scheduledDate: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            description: 'Calendar day (YYYY-MM-DD UTC) for this weekly commercial.'
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'QUEUED',
+                'RUNNING',
+                'COMPLETED',
+                'FAILED',
+                'CANCELLED'
+            ]
+        },
+        title: {
+            type: 'string'
+        },
+        angle: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        pillar: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        videoUrl: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        posterUrl: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        durationSeconds: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    exclusiveMinimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        aspectRatio: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        error: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        linkedPosts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoCommercialLinkedPost'
+            },
+            description: 'Social posts already created from this commercial.'
+        }
+    },
+    required: [
+        'id',
+        'week',
+        'slotIndex',
+        'scheduledDate',
+        'status',
+        'title',
+        'angle',
+        'pillar',
+        'videoUrl',
+        'posterUrl',
+        'durationSeconds',
+        'aspectRatio',
+        'error',
+        'createdAt',
+        'linkedPosts'
+    ]
+} as const;
+
+export const CmoCommercialLinkedPostSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        provider: {
+            type: 'string'
+        },
+        status: {
+            type: 'string'
+        },
+        scheduledAt: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        publishedUrl: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        needsConfirmation: {
+            type: 'boolean',
+            description: 'True when the linked post is on TikTok and waits for owner confirmation before posting.'
+        }
+    },
+    required: [
+        'id',
+        'provider',
+        'status',
+        'scheduledAt',
+        'publishedUrl',
+        'needsConfirmation'
     ]
 } as const;
 
@@ -82304,6 +82536,10 @@ export const CmoOverviewShellSchema = {
             type: 'boolean',
             description: 'Whether this member may approve the strategy: the organization\'s owners and admins only. Every other member works with Cuso but cannot.'
         },
+        canAdminRestart: {
+            type: 'boolean',
+            description: 'Whether the caller is a Sokosumi platform admin who may restart this Cuso\'s onboarding from scratch in place.'
+        },
         work: {
             anyOf: [
                 {
@@ -82844,6 +83080,13 @@ export const CmoCalendarSchema = {
             },
             description: 'The image or video Cuso attached to each calendar piece, by entry id.'
         },
+        commercials: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoCommercial'
+            },
+            description: 'Weekly commercial video drafts surfaced directly on their Mon/Wed/Fri UTC Calendar days.'
+        },
         postRevisions: {
             type: 'object',
             additionalProperties: {
@@ -82875,6 +83118,42 @@ export const CmoCalendarSchema = {
         'production',
         'upNext',
         'calendarRevision'
+    ]
+} as const;
+
+export const CmoScheduleCommercialRequestSchema = {
+    type: 'object',
+    properties: {
+        channels: {
+            type: 'array',
+            items: {
+                type: 'string',
+                enum: [
+                    'instagram',
+                    'tiktok',
+                    'youtube',
+                    'x'
+                ]
+            },
+            minItems: 1,
+            maxItems: 4,
+            description: 'Connected video-capable channels to schedule this commercial onto. TikTok posts always stay NEEDS_APPROVAL for owner confirmation.'
+        },
+        scheduledAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'When to publish on auto-schedulable channels (Instagram, YouTube, X). Required when scheduling non-TikTok channels; ignored for TikTok.'
+        },
+        caption: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2200,
+            description: 'Caption for the created social posts. Defaults to a concise brand caption when omitted.'
+        }
+    },
+    required: [
+        'channels'
     ]
 } as const;
 
@@ -83202,6 +83481,10 @@ export const CmoChatWorkItemSchema = {
                 $ref: '#/components/schemas/CmoChatSeoSuggestion'
             },
             description: 'seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.'
+        },
+        commercialId: {
+            type: 'string',
+            description: 'Weekly commercial job id when this work item is a weekly commercial shown on the Calendar.'
         }
     },
     required: [
@@ -84349,6 +84632,32 @@ export const CmoCustomerPortalSchema = {
     ]
 } as const;
 
+export const CmoAdminRestartResponseSchema = {
+    type: 'object',
+    properties: {
+        restarted: {
+            type: 'boolean',
+            enum: [
+                true
+            ]
+        },
+        turnId: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'restarted',
+        'turnId'
+    ]
+} as const;
+
 export const CmoTestCopyCheckSchema = {
     type: 'object',
     properties: {
@@ -84511,11 +84820,17 @@ export const CmoResultsSchema = {
                     minimum: 0
                 },
                 totalViews: {
-                    type: 'integer',
+                    type: [
+                        'integer',
+                        'null'
+                    ],
                     minimum: 0
                 },
                 totalReactions: {
-                    type: 'integer',
+                    type: [
+                        'integer',
+                        'null'
+                    ],
                     minimum: 0
                 },
                 totalClicks: {
@@ -84536,6 +84851,12 @@ export const CmoResultsSchema = {
                     }
                 },
                 topPosts: {
+                    type: 'array',
+                    items: {
+                        $ref: '#/components/schemas/CmoResultsTopPost'
+                    }
+                },
+                posts: {
                     type: 'array',
                     items: {
                         $ref: '#/components/schemas/CmoResultsTopPost'
@@ -84637,11 +84958,17 @@ export const CmoResultsNetworkSchema = {
             minimum: 0
         },
         views: {
-            type: 'integer',
+            type: [
+                'integer',
+                'null'
+            ],
             minimum: 0
         },
         reactions: {
-            type: 'integer',
+            type: [
+                'integer',
+                'null'
+            ],
             minimum: 0
         },
         clicks: {
@@ -84684,11 +85011,17 @@ export const CmoResultsTopPostSchema = {
             example: '2021-01-01T00:00:00.000Z'
         },
         views: {
-            type: 'integer',
+            type: [
+                'integer',
+                'null'
+            ],
             minimum: 0
         },
         reactions: {
-            type: 'integer',
+            type: [
+                'integer',
+                'null'
+            ],
             minimum: 0
         },
         clicks: {
@@ -84701,6 +85034,90 @@ export const CmoResultsTopPostSchema = {
                     type: 'null'
                 }
             ]
+        },
+        trackedLinks: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    url: {
+                        type: 'string'
+                    },
+                    utmContent: {
+                        type: 'string'
+                    },
+                    placement: {
+                        type: 'string'
+                    },
+                    sessions: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    keyEvents: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    signups: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    leads: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    qualifiedLeads: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    orders: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    revenue: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    currency: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'url',
+                    'utmContent',
+                    'placement'
+                ]
+            }
+        },
+        sessions: {
+            type: 'number',
+            minimum: 0
+        },
+        keyEvents: {
+            type: 'number',
+            minimum: 0
+        },
+        signups: {
+            type: 'integer',
+            minimum: 0
+        },
+        leads: {
+            type: 'integer',
+            minimum: 0
+        },
+        qualifiedLeads: {
+            type: 'integer',
+            minimum: 0
+        },
+        orders: {
+            type: 'integer',
+            minimum: 0
+        },
+        revenue: {
+            type: 'number',
+            minimum: 0
+        },
+        currency: {
+            type: 'string'
         }
     },
     required: [

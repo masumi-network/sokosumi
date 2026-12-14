@@ -1,25 +1,20 @@
-import { z } from "zod";
 import prisma from "@/lib/db/prisma";
 import type { CmoResults } from "@/schemas/cmo.schema";
 import { socialPostStatisticsSchema } from "@/schemas/social-post-statistics.schema";
 import { type CusoTarget, requireCuso } from "@/services/cmo-cuso.service";
 import { storedSearchConsole } from "@/services/cmo-seo-research.service";
 import { parseSocialPostPlanning } from "@/services/marketing-strategy.service";
+import {
+  compareDemand,
+  hasConversion,
+  loadPostOutcomes,
+  type PostOutcomes,
+} from "./cmo-outcomes";
 
 const RESULTS_WINDOW_DAYS = 28;
 const DAY_MS = 86_400_000;
 const PUBLISHED_TAKE = 500;
 const TOP_POSTS_LIMIT = 3;
-
-const optionalClicksSchema = z
-  .object({
-    metrics: z
-      .object({
-        clicks: z.number().int().min(0).nullable().optional(),
-      })
-      .optional(),
-  })
-  .passthrough();
 
 export interface ResultsPostRow {
   id: string;
@@ -69,13 +64,13 @@ function postTitle(row: ResultsPostRow): string {
 
 function extractStats(raw: unknown): {
   measured: boolean;
-  views: number;
-  reactions: number;
+  views: number | null;
+  reactions: number | null;
   clicks: number | null;
 } {
   const parsed = socialPostStatisticsSchema.safeParse(raw);
   if (!parsed.success || parsed.data.error !== null) {
-    return { measured: false, views: 0, reactions: 0, clicks: null };
+    return { measured: false, views: null, reactions: null, clicks: null };
   }
   const { metrics } = parsed.data;
   const impressions = nonNegativeInt(metrics.impressions);
@@ -84,10 +79,7 @@ function extractStats(raw: unknown): {
   const comments = nonNegativeInt(metrics.comments);
   const shares = nonNegativeInt(metrics.shares);
   const saves = nonNegativeInt(metrics.saves);
-  const clicksParsed = optionalClicksSchema.safeParse(raw);
-  const clicks = clicksParsed.success
-    ? nonNegativeInt(clicksParsed.data.metrics?.clicks)
-    : null;
+  const clicks = metrics.clicks ?? null;
 
   const hasAny =
     impressions !== null ||
@@ -99,13 +91,16 @@ function extractStats(raw: unknown): {
     clicks !== null;
 
   if (!hasAny) {
-    return { measured: false, views: 0, reactions: 0, clicks: null };
+    return { measured: false, views: null, reactions: null, clicks: null };
   }
 
   // Prefer impressions when present, else views (avoid double counting on video posts).
-  const views = impressions ?? videoViews ?? 0;
-  const reactions =
-    (likes ?? 0) + (comments ?? 0) + (shares ?? 0) + (saves ?? 0);
+  const views = impressions ?? videoViews;
+  const reactions = [likes, comments, shares, saves].every(
+    (value) => value === null,
+  )
+    ? null
+    : (likes ?? 0) + (comments ?? 0) + (shares ?? 0) + (saves ?? 0);
   return { measured: true, views, reactions, clicks };
 }
 
@@ -113,10 +108,11 @@ function extractStats(raw: unknown): {
 export function computeCmoResults(input: {
   posts: readonly ResultsPostRow[];
   searchConsole: ResultsSearchConsoleSnapshot | null;
+  outcomes?: ReadonlyMap<string, PostOutcomes>;
 }): CmoResults {
   let measuredPosts = 0;
-  let totalViews = 0;
-  let totalReactions = 0;
+  let totalViews: number | null = null;
+  let totalReactions: number | null = null;
   let totalClicks: number | null = null;
 
   const networkMap = new Map<
@@ -125,21 +121,23 @@ export function computeCmoResults(input: {
       provider: string;
       publishedPosts: number;
       measuredPosts: number;
-      views: number;
-      reactions: number;
+      views: number | null;
+      reactions: number | null;
       clicks: number | null;
     }
   >();
 
-  const candidates: Array<{
-    id: string;
-    provider: string;
-    title: string;
-    publishedAt: Date;
-    views: number;
-    reactions: number;
-    clicks: number | null;
-  }> = [];
+  const candidates: Array<
+    PostOutcomes & {
+      id: string;
+      provider: string;
+      title: string;
+      publishedAt: Date;
+      views: number | null;
+      reactions: number | null;
+      clicks: number | null;
+    }
+  > = [];
 
   for (const row of input.posts) {
     const provider = row.provider.toLowerCase();
@@ -147,30 +145,46 @@ export function computeCmoResults(input: {
       provider,
       publishedPosts: 0,
       measuredPosts: 0,
-      views: 0,
-      reactions: 0,
+      views: null,
+      reactions: null,
       clicks: null,
     };
     bucket.publishedPosts += 1;
 
     const stats = extractStats(row.statistics);
-    if (stats.measured) {
+    const outcomes = input.outcomes?.get(row.id) ?? {};
+    if (
+      stats.measured ||
+      hasConversion(outcomes) ||
+      outcomes.sessions !== undefined
+    ) {
       measuredPosts += 1;
-      totalViews += stats.views;
-      totalReactions += stats.reactions;
+      if (stats.views !== null) totalViews = (totalViews ?? 0) + stats.views;
+      if (stats.reactions !== null)
+        totalReactions = (totalReactions ?? 0) + stats.reactions;
       if (stats.clicks !== null) {
         totalClicks = (totalClicks ?? 0) + stats.clicks;
       }
 
       bucket.measuredPosts += 1;
-      bucket.views += stats.views;
-      bucket.reactions += stats.reactions;
+      if (stats.views !== null)
+        bucket.views = (bucket.views ?? 0) + stats.views;
+      if (stats.reactions !== null)
+        bucket.reactions = (bucket.reactions ?? 0) + stats.reactions;
       if (stats.clicks !== null) {
         bucket.clicks = (bucket.clicks ?? 0) + stats.clicks;
       }
 
-      if (row.publishedAt && (stats.views > 0 || stats.reactions > 0)) {
+      if (
+        row.publishedAt &&
+        ((stats.views ?? 0) > 0 ||
+          (stats.reactions ?? 0) > 0 ||
+          stats.clicks !== null ||
+          hasConversion(outcomes) ||
+          outcomes.sessions)
+      ) {
         candidates.push({
+          ...outcomes,
           id: row.id,
           provider,
           title: postTitle(row),
@@ -186,20 +200,20 @@ export function computeCmoResults(input: {
 
   const byNetwork = [...networkMap.values()].sort(
     (a, b) =>
-      b.views - a.views ||
-      b.reactions - a.reactions ||
+      (b.views ?? 0) - (a.views ?? 0) ||
+      (b.reactions ?? 0) - (a.reactions ?? 0) ||
       b.publishedPosts - a.publishedPosts ||
       a.provider.localeCompare(b.provider),
   );
 
-  const topPosts = candidates
+  const posts = candidates
     .sort(
       (a, b) =>
-        b.views - a.views ||
-        b.reactions - a.reactions ||
+        compareDemand(a, b) ||
+        (b.reactions ?? 0) - (a.reactions ?? 0) ||
+        (b.views ?? 0) - (a.views ?? 0) ||
         b.publishedAt.getTime() - a.publishedAt.getTime(),
     )
-    .slice(0, TOP_POSTS_LIMIT)
     .map((post) => ({
       ...post,
       publishedAt: post.publishedAt.toISOString(),
@@ -233,7 +247,8 @@ export function computeCmoResults(input: {
       totalReactions,
       totalClicks,
       byNetwork,
-      topPosts,
+      topPosts: posts.slice(0, TOP_POSTS_LIMIT),
+      ...(posts.length > TOP_POSTS_LIMIT ? { posts } : {}),
     },
     search,
   };
@@ -263,6 +278,10 @@ export async function getCmoResults(
         id: true,
         provider: true,
         text: true,
+        firstComment: true,
+        createdAt: true,
+        project: { select: { websiteUrl: true } },
+        threadParts: { orderBy: { position: "asc" }, select: { text: true } },
         publishedAt: true,
         statistics: true,
         planning: true,
@@ -271,5 +290,11 @@ export async function getCmoResults(
     storedSearchConsole(cuso.projectId),
   ]);
 
-  return computeCmoResults({ posts, searchConsole });
+  const outcomes = await loadPostOutcomes(
+    cuso.sokoBotId,
+    posts,
+    windowStart,
+    now,
+  );
+  return computeCmoResults({ posts, searchConsole, outcomes });
 }

@@ -487,6 +487,7 @@ export {
   CMO_ARCHETYPE_STRATEGY_SKILL,
   CMO_V21_STRATEGY_SKILL,
   cmoReadsIndustry,
+  renderCmoStrategySkill,
 } from "./versions/cmo-v21-skills.js";
 export {
   CMO_STRATEGY_EXAMPLES,
@@ -575,11 +576,6 @@ export {
   sokoBotToolDescription,
   versionShowsResultCards,
 } from "./versions/index.js";
-export {
-  TURN_TOOL_PROFILES,
-  type TurnToolProfile,
-  versionIntegrityProblems,
-} from "./versions/integrity.js";
 export {
   SKILL_INDEX,
   type SkillOccasion,

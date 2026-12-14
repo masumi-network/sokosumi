@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { MemberRole } from "@sokosumi/database";
 
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -14,14 +14,7 @@ import {
   createOrganizationInviteLinkRequestSchema,
   organizationInviteLinkSchema,
 } from "@/schemas/organization-invite-link.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-});
+import { organizationParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "post",
@@ -30,7 +23,7 @@ const route = createRoute({
     "Create a shareable, email-agnostic invite link for an organization. Anyone signed in who opens the link may join as a member (subject to the org's billing seat gate). Owners and admins only.",
   tags: ["Organizations"],
   request: {
-    params,
+    params: organizationParamsSchema,
     body: {
       content: {
         "application/json": {

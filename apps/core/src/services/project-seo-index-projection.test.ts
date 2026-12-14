@@ -689,6 +689,19 @@ describe("private SEO indexing projection", () => {
       const forged = later(OTHER);
       forged.sourceTaskId = "task_3";
       expect(laterIndexingInspected([forged], OTHER)).toBe(false);
+      // An unavailable assessment, such as a teammate's failed read, holds no Google answer.
+      const unavailable = later(OTHER);
+      const payload = unavailable.payload as {
+        assessments: { status: string; report: boolean; issue?: object }[];
+      };
+      payload.assessments = payload.assessments.map(
+        ({ issue: _issue, ...assessment }) => ({
+          ...assessment,
+          status: "unavailable",
+          report: false,
+        }),
+      );
+      expect(laterIndexingInspected([unavailable], OTHER)).toBe(false);
     });
 
     it("gives another fault on the same URL its own Action, without the first fault's Task", () => {

@@ -36,68 +36,102 @@ export function isCalendarProvider(value: string): value is CalendarProvider {
   return (CALENDAR_PROVIDERS as readonly string[]).includes(value);
 }
 
+/** A provider read is fresh for five minutes. */
 const CACHE_TTL_MS = 5 * 60 * 1000;
+/**
+ * After that the Calendar shows the last known events while it reads them
+ * again in the background, for at most a day; an older copy is not shown,
+ * and the read waits for the provider as when nothing is known.
+ */
+export const STALE_MAX_MS = 24 * 60 * 60 * 1000;
+/** A read in a fresh entry's last two minutes already refreshes it. */
+const REFRESH_AHEAD_MS = 2 * 60 * 1000;
+/** After a failed background refresh, the next attempt waits this long. */
+const REFRESH_RETRY_MS = 60 * 1000;
 /** Google and Outlook both page; one page of this size covers a 90-day range for most calendars. */
 const EVENTS_PER_READ = 250;
-// v2 stores `{ expiresAt, events }`; v1 held a bare array.
-const REDIS_KEY_PREFIX = "calendar:meetings:v2:";
+// v3 stores `{ events }` for a day; the copy's age comes from Redis's TTL.
+const REDIS_KEY_PREFIX = "calendar:meetings:v3:";
 /** Cap shared Redis cache ops so a hung connection cannot stall a calendar read slot. */
 const REDIS_CACHE_TIMEOUT_MS = 150;
 
-/**
- * Each copy carries the expiry of the provider fetch it came from, local and
- * shared alike: a hit never extends it, so what anyone sees is at most five
- * minutes older than the provider.
- */
+/** One provider read, local or shared: when it was made, and what it said. */
 interface CachedEvents {
-  expiresAt: number;
+  fetchedAt: number;
   events: SokoBotCalendarEvent[];
 }
 
 interface CacheEntry {
-  expiresAt: number;
+  fetchedAt: number;
   events: Promise<SokoBotCalendarEvent[]>;
-  /** Set once a background refresh of this entry has started. */
+  /** Events held once the read resolved; counts against the budget. */
+  size: number;
+  /** Set while a background refresh of this entry runs. */
   refreshing?: boolean;
+  /** No background refresh before this time, after one failed. */
+  retryAt?: number;
 }
 
 const eventCache = new Map<string, CacheEntry>();
 /** Ranges kept per instance: about a month of navigation across ten calendars. */
 export const EVENT_CACHE_SIZE = 500;
+/**
+ * Events kept per instance, whatever the ranges: about 30 MB. A range holds
+ * at most 1,000 events per calendar, so the entry count alone would not bound
+ * memory once copies live for a day.
+ */
+export const EVENT_CACHE_EVENTS = 50_000;
+let cachedEventCount = 0;
 
-/** Keeps `entry`, dropping expired ones, then the oldest past the bound. */
+function forgetEntry(key: string) {
+  const entry = eventCache.get(key);
+  if (!entry) return;
+  cachedEventCount -= entry.size;
+  eventCache.delete(key);
+}
+
+/** Keeps `entry`, dropping copies too old to show, then the oldest past the bounds. */
 function rememberEvents(key: string, entry: CacheEntry) {
   const now = Date.now();
   for (const [cachedKey, cached] of eventCache) {
-    if (cached.expiresAt <= now) eventCache.delete(cachedKey);
+    if (now - cached.fetchedAt >= STALE_MAX_MS) forgetEntry(cachedKey);
   }
-  eventCache.delete(key);
-  while (eventCache.size >= EVENT_CACHE_SIZE) {
-    eventCache.delete(eventCache.keys().next().value as string);
+  forgetEntry(key);
+  while (
+    eventCache.size > 0 &&
+    (eventCache.size >= EVENT_CACHE_SIZE ||
+      cachedEventCount + entry.size > EVENT_CACHE_EVENTS)
+  ) {
+    forgetEntry(eventCache.keys().next().value as string);
   }
   eventCache.set(key, entry);
+  cachedEventCount += entry.size;
 }
 
-/** How many ranges this instance holds (tests). */
+/** Counts a pending entry's events once they arrive, if it is still kept. */
+function sizeEntry(key: string, entry: CacheEntry, events: unknown[]) {
+  if (eventCache.get(key) !== entry) return;
+  cachedEventCount += events.length - entry.size;
+  entry.size = events.length;
+  // Oldest first, keeping this entry wherever it sits in insertion order.
+  for (const cachedKey of [...eventCache.keys()]) {
+    if (cachedEventCount <= EVENT_CACHE_EVENTS) break;
+    if (cachedKey !== key) forgetEntry(cachedKey);
+  }
+}
+
+/** How many ranges and events this instance holds (tests). */
 export function meetingsCacheSize() {
   return eventCache.size;
 }
-
-/**
- * A read in an entry's last two minutes refreshes it in the background, so a
- * Calendar kept open (it re-reads on focus and on every invalidation) never
- * waits for the provider; a miss waits for the slowest connected calendar.
- */
-const REFRESH_AHEAD_MS = 2 * 60 * 1000;
+export function meetingsCacheEvents() {
+  return cachedEventCount;
+}
 
 /** Forget what was read, for one connection after a write or for all. */
 export function clearMeetingsCache(connectionId?: string) {
-  if (!connectionId) {
-    eventCache.clear();
-    return;
-  }
-  for (const key of eventCache.keys()) {
-    if (key.startsWith(`${connectionId}:`)) eventCache.delete(key);
+  for (const key of [...eventCache.keys()]) {
+    if (!connectionId || key.startsWith(`${connectionId}:`)) forgetEntry(key);
   }
 }
 
@@ -126,8 +160,8 @@ async function readCachedEventsFromRedis(
   const redis = getRedisClient();
   if (!redis || redis.status !== "ready") return null;
   try {
-    // The deadline comes from Redis's own TTL, not the writer's clock: a
-    // reader whose clock lags the writer's would otherwise outlive the key.
+    // The age comes from Redis's own TTL, not the writer's clock: a reader
+    // whose clock lags the writer's would otherwise show the copy longer.
     const [raw, ttl] = await Promise.all([
       withRedisTimeout(redis.get(redisKey), null),
       withRedisTimeout(redis.pttl(redisKey), -2),
@@ -135,7 +169,10 @@ async function readCachedEventsFromRedis(
     if (!raw || ttl <= 0) return null;
     const parsed = JSON.parse(raw) as Partial<CachedEvents> | null;
     if (!Array.isArray(parsed?.events)) return null;
-    return { expiresAt: Date.now() + ttl, events: parsed.events };
+    return {
+      fetchedAt: Date.now() - (STALE_MAX_MS - Math.min(ttl, STALE_MAX_MS)),
+      events: parsed.events,
+    };
   } catch {
     return null;
   }
@@ -147,11 +184,11 @@ async function writeCachedEventsToRedis(
 ): Promise<void> {
   const redis = getRedisClient();
   if (!redis || redis.status !== "ready") return;
-  const ttl = cached.expiresAt - Date.now();
+  const ttl = cached.fetchedAt + STALE_MAX_MS - Date.now();
   if (ttl <= 0) return;
   try {
     await withRedisTimeout(
-      redis.set(redisKey, JSON.stringify(cached), "PX", ttl),
+      redis.set(redisKey, JSON.stringify({ events: cached.events }), "PX", ttl),
       null,
     );
   } catch {
@@ -183,22 +220,22 @@ interface CalendarConnectionSqlRow extends CalendarConnectionRow {
   ownerImage: string | null;
 }
 
-/** The provider's events, stamped before the request so the window never outlasts its answer. */
+/** The provider's events, stamped before the request so their age never understates. */
 async function fetchIntoRedis(
   integration: ActiveIntegration,
   from: Date,
   to: Date,
   redisKey: string,
 ): Promise<CachedEvents> {
-  const expiresAt = Date.now() + CACHE_TTL_MS;
+  const fetchedAt = Date.now();
   const events = await fetchCalendarEvents(integration, {
     from,
     to,
     limit: EVENTS_PER_READ,
     pages: PROVIDER_PAGES,
   });
-  await writeCachedEventsToRedis(redisKey, { expiresAt, events });
-  return { expiresAt, events };
+  await writeCachedEventsToRedis(redisKey, { fetchedAt, events });
+  return { fetchedAt, events };
 }
 
 function warnCalendarUnread(connectionId: string, error: unknown) {
@@ -213,14 +250,19 @@ function warnCalendarUnread(connectionId: string, error: unknown) {
   );
 }
 
-/** One connection's events in the range, read at most once per five minutes. */
+/**
+ * One connection's events in the range. A copy under five minutes old is
+ * served as it is; an older one, up to a day, is served while it is read
+ * again in the background. Only a read with no copy waits for the provider.
+ */
 function cachedEvents(
   row: CalendarConnectionRow,
   from: Date,
   to: Date,
 ): Promise<SokoBotCalendarEvent[]> {
-  // The row's updatedAt is in the key: a write touches the row, so every
-  // Core instance reads fresh, not only the one whose cache was cleared.
+  // The row's updatedAt is in the key: every write to the connection
+  // (disconnect, reconnect, visibility, an event written from Sokosumi)
+  // touches the row, so no instance shows a copy from before it.
   const key = `${row.id}:${row.updatedAt.getTime()}:${from.toISOString()}:${to.toISOString()}`;
   const redisKey = `${REDIS_KEY_PREFIX}${key}`;
   const integration: ActiveIntegration = {
@@ -231,8 +273,13 @@ function cachedEvents(
     connectorUserId: row.connectorUserId,
     cursor: row.cursor,
   };
-  const refreshAhead = (entry: CacheEntry) => {
-    if (entry.refreshing || entry.expiresAt - Date.now() >= REFRESH_AHEAD_MS)
+  const refreshInBackground = (entry: CacheEntry) => {
+    const now = Date.now();
+    if (
+      entry.refreshing ||
+      (entry.retryAt !== undefined && now < entry.retryAt) ||
+      now - entry.fetchedAt < CACHE_TTL_MS - REFRESH_AHEAD_MS
+    )
       return;
     entry.refreshing = true;
     const refresh = runAsBackgroundWork(async () => {
@@ -240,45 +287,48 @@ function cachedEvents(
         // Another instance may have refreshed the shared copy already.
         const shared = await readCachedEventsFromRedis(redisKey);
         const fresh =
-          shared && shared.expiresAt - Date.now() >= REFRESH_AHEAD_MS
+          shared &&
+          Date.now() - shared.fetchedAt < CACHE_TTL_MS - REFRESH_AHEAD_MS
             ? shared
             : await fetchIntoRedis(integration, from, to, redisKey);
         if (eventCache.get(key) === entry) {
           rememberEvents(key, {
-            expiresAt: fresh.expiresAt,
+            fetchedAt: fresh.fetchedAt,
             events: Promise.resolve(fresh.events),
+            size: fresh.events.length,
           });
         }
       } catch (error) {
-        // The entry keeps serving until it expires; then a read fetches.
+        // The copy keeps serving until it is a day old.
+        entry.refreshing = false;
+        entry.retryAt = Date.now() + REFRESH_RETRY_MS;
         warnCalendarUnread(row.id, error);
       }
     });
     if (process.env.VERCEL) waitUntil(refresh);
   };
   const hit = eventCache.get(key);
-  if (hit && Date.now() < hit.expiresAt) {
-    refreshAhead(hit);
+  if (hit && Date.now() - hit.fetchedAt < STALE_MAX_MS) {
+    refreshInBackground(hit);
     return hit.events;
   }
-  // Provisional until we know which fetch the events come from.
+  // Provisional until we know which read the events come from.
   const entry: CacheEntry = {
-    expiresAt: Date.now() + CACHE_TTL_MS,
+    fetchedAt: Date.now(),
     events: Promise.resolve([]),
+    size: 0,
   };
   entry.events = readCachedEventsFromRedis(redisKey)
     .then(async (shared) => {
-      if (shared) {
-        entry.expiresAt = shared.expiresAt;
-        refreshAhead(entry);
-        return shared.events;
-      }
-      const fetched = await fetchIntoRedis(integration, from, to, redisKey);
-      entry.expiresAt = fetched.expiresAt;
-      return fetched.events;
+      const read =
+        shared ?? (await fetchIntoRedis(integration, from, to, redisKey));
+      entry.fetchedAt = read.fetchedAt;
+      sizeEntry(key, entry, read.events);
+      if (shared) refreshInBackground(entry);
+      return read.events;
     })
     .catch((error: unknown) => {
-      if (eventCache.get(key) === entry) eventCache.delete(key);
+      if (eventCache.get(key) === entry) forgetEntry(key);
       warnCalendarUnread(row.id, error);
       return [] as SokoBotCalendarEvent[];
     });

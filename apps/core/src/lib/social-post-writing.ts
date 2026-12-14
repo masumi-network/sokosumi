@@ -375,7 +375,14 @@ function trailingLength(raw: string): number {
  */
 export function tagOwnLinks(
   text: string,
-  input: { siteUrl: string; source: string; campaign: string },
+  input: {
+    siteUrl: string;
+    source: string;
+    campaign: string;
+    postId: string;
+    placement?: string;
+    offers?: readonly string[];
+  },
 ): string {
   let site: string;
   try {
@@ -383,6 +390,7 @@ export function tagOwnLinks(
   } catch {
     return text;
   }
+  let ordinal = 0;
   return text.replace(LINK, (raw) => {
     const link = raw.slice(0, raw.length - trailingLength(raw));
     const trailing = raw.slice(link.length);
@@ -393,12 +401,103 @@ export function tagOwnLinks(
       return raw;
     }
     const host = url.hostname.replace(/^www\./, "");
-    if (host !== site && !host.endsWith(`.${site}`)) return raw;
-    if ([...url.searchParams.keys()].some((key) => key.startsWith("utm_")))
+    if (
+      host !== site &&
+      !host.endsWith(`.${site}`) &&
+      !input.offers?.some((offer) => {
+        const destination = globalThis.URL.parse(offer);
+        return (
+          destination?.origin === url.origin &&
+          destination.pathname === url.pathname
+        );
+      })
+    )
       return raw;
-    url.searchParams.set("utm_source", input.source);
-    url.searchParams.set("utm_medium", "social");
-    url.searchParams.set("utm_campaign", input.campaign);
-    return `${url.toString()}${trailing}`;
+    const params = url.searchParams;
+    const managed =
+      params.get("utm_campaign")?.startsWith("cmo-") &&
+      params.get("utm_medium") === "social";
+    if (managed || !params.get("utm_source"))
+      params.set("utm_source", input.source);
+    if (!params.get("utm_medium")) params.set("utm_medium", "social");
+    if (!params.get("utm_campaign")) params.set("utm_campaign", input.campaign);
+    params.set(
+      "utm_content",
+      `post_${input.postId}_${input.placement ?? "body"}_${++ordinal}`,
+    );
+    return url.toString() + trailing;
   });
+}
+
+export interface TrackedLink {
+  url: string;
+  utmContent: string;
+  placement: string;
+}
+
+export function trackedPostLinks(
+  post: {
+    id: string;
+    provider?: string;
+    createdAt?: Date;
+    text: string;
+    firstComment?: string | null;
+    threadParts?: readonly { text: string }[];
+  },
+  website?: string | null,
+): TrackedLink[] {
+  const links: TrackedLink[] = [];
+  function read(text: string, placement: string) {
+    let ordinal = 0;
+    for (const [raw] of text.matchAll(LINK)) {
+      const url = raw.slice(0, raw.length - trailingLength(raw));
+      const utmContent =
+        globalThis.URL.parse(url)?.searchParams.get("utm_content");
+      if (utmContent === `post_${post.id}_${placement}_${ordinal + 1}`) {
+        links.push({ url, utmContent, placement });
+        ordinal++;
+      }
+    }
+  }
+  read(post.text, "body");
+  if (post.firstComment) read(post.firstComment, "comment");
+  post.threadParts?.forEach((part, i) => read(part.text, `thread${i + 1}`));
+  if (
+    website &&
+    post.createdAt &&
+    (post.provider === "instagram" || post.provider === "tiktok") &&
+    /\blink in (?:my |our |the )?bio\b/i.test(post.text)
+  ) {
+    read(
+      postLinkTagger(
+        website,
+        post.id,
+        post.provider,
+        post.createdAt,
+      )(website, "bio"),
+      "bio",
+    );
+  }
+  return links;
+}
+
+export function postLinkTagger(
+  siteUrl: string | null | undefined,
+  postId: string,
+  source: string,
+  date: Date,
+  offers?: readonly string[],
+) {
+  const campaign = `cmo-${date.toISOString().slice(0, 7)}`;
+  return (text: string, placement = "body") =>
+    siteUrl
+      ? tagOwnLinks(text, {
+          siteUrl,
+          postId,
+          source,
+          campaign,
+          placement,
+          offers,
+        })
+      : text;
 }

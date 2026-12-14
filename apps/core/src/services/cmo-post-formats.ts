@@ -5,6 +5,9 @@ import {
   seedTokens,
 } from "@/services/cmo-month-slots";
 
+export const X_SINGLE_POST_TARGET = 255;
+export const X_SINGLE_POST_GUIDE = `X single post: at most ${X_SINGLE_POST_TARGET} weighted characters including tags. Leave room for a link. Keep the concrete fact and cut the setup first.`;
+
 export type CmoPostFormatChannel =
   | "x"
   | "linkedin"

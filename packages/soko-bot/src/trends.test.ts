@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { versionIntegrityProblems } from "./__tests__/support/integrity.js";
+import {
+  allContractSources,
+  checkCardAndFieldReferences,
+  checkUniversalRuleContracts,
+  checkUnknownToolNames,
+  checkVersionToolReferences,
+  evaluateContractFindings,
+} from "./__tests__/support/skill-contracts.js";
 import {
   applyVersionCapabilities,
   CMO_PLAYBOOKS_SKILL,
@@ -25,16 +34,7 @@ import {
   trendPatternExtractionSchema,
   trendPlatformSchema,
   trendWatchlistInputSchema,
-  versionIntegrityProblems,
 } from "./index.js";
-import {
-  allContractSources,
-  checkCardAndFieldReferences,
-  checkUniversalRuleContracts,
-  checkUnknownToolNames,
-  checkVersionToolReferences,
-  evaluateContractFindings,
-} from "./versions/skill-contracts.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 
@@ -201,7 +201,9 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
         version.id === "cmo-v32" ||
         version.id === "cmo-v33" ||
         version.id === "cmo-v34" ||
-        version.id === "cmo-v35";
+        version.id === "cmo-v35" ||
+        version.id === "cmo-v36" ||
+        version.id === "cmo-v37";
       expect(version.trendRadar, version.id).toBe(enabled ? true : undefined);
       expect(cmoUsesTrendRadar(version), version.id).toBe(enabled);
     }

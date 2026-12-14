@@ -90,13 +90,7 @@ import {
 } from "@/schemas/task.schema";
 import { requireNoHumanAssigneeOnPrivateTask } from "@/services/task-domain.service";
 import { buildTaskIncludeForViewer, taskEventApiInclude } from "@/types/task";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../params";
 
 export const patchTaskRequestSchema = z
   .object({
@@ -202,7 +196,7 @@ const route = createRoute({
   description: "Update task metadata",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
     body: {
       content: {
         "application/json": {

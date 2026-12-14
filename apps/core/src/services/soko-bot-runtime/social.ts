@@ -1123,6 +1123,9 @@ export async function executeSocialTool(
                     ...scope,
                     media,
                     threadParts,
+                    cmo:
+                      getSokoBotVersion(authorized.turn.versionId).profile ===
+                      "cmo",
                     sokoBotId: authorized.turn.sokoBotId,
                     ...(requireActiveConnection
                       ? { requireActiveConnection: true }
@@ -1190,6 +1193,9 @@ export async function executeSocialTool(
                       ...scope,
                       media,
                       threadParts,
+                      cmo:
+                        getSokoBotVersion(authorized.turn.versionId).profile ===
+                        "cmo",
                       sokoBotId: authorized.turn.sokoBotId,
                       ...approvalGuard,
                       ...(scheduledAt !== undefined

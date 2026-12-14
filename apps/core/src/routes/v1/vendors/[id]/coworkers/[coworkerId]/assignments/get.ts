@@ -10,19 +10,7 @@ import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { coworkerAssignmentSchema } from "@/schemas/vendor.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Vendor ID",
-    example: "01960001-0001-7001-8001-000000000001",
-  }),
-  coworkerId: z.string().openapi({
-    param: { name: "coworkerId", in: "path" },
-    description: "Coworker ID",
-    example: "cow_123",
-  }),
-});
+import { vendorCoworkerParamsSchema } from "../../../../params";
 
 const assignmentListSchema = z
   .array(coworkerAssignmentSchema)
@@ -36,7 +24,7 @@ const route = createRoute({
     "List developer assignments for a vendor coworker (vendor admin only).",
   tags: ["Vendors"],
   request: {
-    params,
+    params: vendorCoworkerParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(

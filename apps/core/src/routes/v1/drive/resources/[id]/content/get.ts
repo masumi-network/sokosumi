@@ -12,13 +12,7 @@ import {
   contentSecurityPolicyFor,
   openFileContentStream,
 } from "@/services/file-content.service";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({ param: { name: "id", in: "path" } }),
-});
+import { driveIdParamsSchema } from "../../../params";
 
 const querySchema = z.object({
   scope: driveFileScopeSchema,
@@ -39,7 +33,7 @@ const route = withCoworkerContextHeaderParameters(
       "A missing file and a denied one answer the same way.",
     ].join("\n"),
     tags: ["Drive"],
-    request: { params: paramsSchema, query: querySchema },
+    request: { params: driveIdParamsSchema, query: querySchema },
     responses: {
       200: {
         description: "File bytes",

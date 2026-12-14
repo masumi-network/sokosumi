@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { waitUntil } from "@vercel/functions";
 
 import { markLookedThreadReplyRowsRead } from "@/helpers/chat-thread-reply-notifications";
@@ -16,17 +16,8 @@ import { requireUserAuthContext } from "@/middleware/auth";
 import { chatRoomThreadsMarkAllSchema } from "@/schemas/chat-room.schema";
 
 import { requireChatRoomUserAccess } from "../../../helpers";
+import { roomParamsSchema } from "../../../params";
 import { markAllChatRoomThreadsRead } from "../../../room-unread";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "550e8400-e29b-41d4-a716-446655440000",
-    }),
-});
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -36,7 +27,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Mark every unread Thread the current user Participates in for this room (Look). Upserts ChatRoomThreadReadState and clears the mention and direct-message notifications for replies in Threads the user Participates in that those looks cover. Does not change room read state. Does not Look lurker Threads.",
     tags: ["Chat Rooms"],
     request: {
-      params: paramsSchema,
+      params: roomParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(

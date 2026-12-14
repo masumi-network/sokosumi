@@ -2,7 +2,7 @@
 
 ## What Cuso does
 
-New hires use `cmo-v35` by default. It inherits Meta ad planning from `cmo-v31`.
+New hires use `cmo-v37` by default. It inherits Meta ad planning from `cmo-v31`.
 
 1. When asked for Facebook or Instagram ads, Cuso reads the Brand Brain and strategy, then uses `cmo-meta-ads` and `meta-ads` to prepare distinct Calendar drafts (`channel: "meta_ads"`). Each needs labelled copy, a button, a destination and a visual brief.
 2. Tell the owner where to review the draft. Saving a brief creates no Meta objects. An approved strategy, ad budget, accessible image or video, connected account and eligible Facebook Page are required.

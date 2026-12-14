@@ -59,6 +59,8 @@ interface Props {
   onOrganizationChange: (organization: string | null) => void;
   /** What the Companies menu's search box says; Core searches every company. */
   onCompanySearch: (search: string) => void;
+  /** True from the first keystroke until Core's answer for that text lands. */
+  companySearchLoading: boolean;
 }
 
 /**
@@ -102,6 +104,7 @@ export function ContactsViewMenus({
   organizations,
   onOrganizationChange,
   onCompanySearch,
+  companySearchLoading,
 }: Props) {
   return (
     <>
@@ -118,6 +121,7 @@ export function ContactsViewMenus({
         organizations={organizations}
         onChange={onOrganizationChange}
         onSearch={onCompanySearch}
+        searchLoading={companySearchLoading}
       />
     </>
   );
@@ -219,11 +223,13 @@ function CompaniesMenu({
   organizations,
   onChange,
   onSearch,
+  searchLoading,
 }: {
   organization: string | null;
   organizations: Props["organizations"];
   onChange: (organization: string | null) => void;
   onSearch: (search: string) => void;
+  searchLoading: boolean;
 }) {
   const t = useTranslations("App.Contacts");
   const [open, setOpen] = useState(false);
@@ -265,6 +271,7 @@ function CompaniesMenu({
               placeholder={t("views.findCompany")}
               value={search}
               onValueChange={changeSearch}
+              loading={searchLoading}
             />
             <CommandList>
               <CommandEmpty>{t("views.noCompanies")}</CommandEmpty>

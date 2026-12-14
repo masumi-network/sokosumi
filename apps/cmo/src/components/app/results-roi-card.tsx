@@ -3,7 +3,7 @@
 import type { CmoResults } from "@sokosumi/core-client";
 import type { ReactNode } from "react";
 import { useLoaded } from "../../hooks/effects/use-loaded";
-import { channelLabel } from "../../lib/calendar";
+import { channelLabel, placementLabel } from "../../lib/calendar";
 import { ChannelIcon } from "../channel-icon";
 
 const INT = new Intl.NumberFormat("en-GB");
@@ -38,6 +38,7 @@ function hasMeasuredResults(results: CmoResults | null): results is CmoResults {
 
 interface ResultsRoiCardProps {
   projectId: string;
+  trackingConnected?: boolean;
   loadResults?: () => Promise<CmoResults | null>;
   /** Rendered when no 28-day social or search numbers exist yet. */
   fallback: ReactNode;
@@ -50,6 +51,7 @@ interface ResultsRoiCardProps {
  */
 export function ResultsRoiCard({
   projectId,
+  trackingConnected,
   loadResults,
   fallback,
 }: ResultsRoiCardProps) {
@@ -82,8 +84,20 @@ export function ResultsRoiCard({
     );
   }
 
+  const trackingNote =
+    trackingConnected === false ? (
+      <p className="note">
+        Signup and sales tracking is not connected. Connect Google Analytics
+        under Your numbers.
+      </p>
+    ) : null;
   if (!hasMeasuredResults(results)) {
-    return <>{fallback}</>;
+    return (
+      <>
+        {fallback}
+        {trackingNote}
+      </>
+    );
   }
 
   const { social, search } = results;
@@ -98,25 +112,28 @@ export function ResultsRoiCard({
         Real numbers from your published posts and Google Search over the last{" "}
         {results.windowDays} days.
       </p>
+      {trackingNote}
       <div className="grid4">
-        {social.measuredPosts > 0 ? (
-          <>
-            <div className="kpi">
-              <span className="label">Post views</span>
-              <span className="v num">{formatCount(social.totalViews)}</span>
-              <span className="note num">
-                Across {social.measuredPosts}{" "}
-                {social.measuredPosts === 1 ? "post" : "posts"}
-              </span>
-            </div>
-            <div className="kpi">
-              <span className="label">Reactions</span>
-              <span className="v num">
-                {formatCount(social.totalReactions)}
-              </span>
-              <span className="note">Likes, comments, shares and saves</span>
-            </div>
-          </>
+        {social.totalClicks !== null ? (
+          <div className="kpi">
+            <span className="label">Post clicks</span>
+            <span className="v num">{formatCount(social.totalClicks)}</span>
+            <span className="note">From networks that report clicks</span>
+          </div>
+        ) : null}
+        {social.totalViews !== null ? (
+          <div className="kpi">
+            <span className="label">Post views</span>
+            <span className="v num">{formatCount(social.totalViews)}</span>
+            <span className="note num">From networks that report views</span>
+          </div>
+        ) : null}
+        {social.totalReactions !== null ? (
+          <div className="kpi">
+            <span className="label">Reactions</span>
+            <span className="v num">{formatCount(social.totalReactions)}</span>
+            <span className="note">Likes, comments, shares and saves</span>
+          </div>
         ) : null}
         {search ? (
           <>
@@ -137,7 +154,7 @@ export function ResultsRoiCard({
 
       {social.byNetwork.length > 0 ? (
         <div className="stack-sm">
-          <span className="label">Views by network</span>
+          <span className="label">Posts by network</span>
           <ul className="list">
             {social.byNetwork.map((network) => (
               <li key={network.provider} className="li">
@@ -151,9 +168,14 @@ export function ResultsRoiCard({
                   </span>
                 </span>
                 <span className="note num">
-                  {network.measuredPosts > 0
-                    ? `${formatCount(network.views)} views · ${formatCount(network.reactions)} reactions`
-                    : "Waiting for numbers"}
+                  {[
+                    network.clicks === null
+                      ? null
+                      : `${formatCount(network.clicks)} clicks`,
+                    socialCounts(network),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || "Waiting for numbers"}
                 </span>
               </li>
             ))}
@@ -164,31 +186,106 @@ export function ResultsRoiCard({
       {social.topPosts.length > 0 ? (
         <div className="stack-sm">
           <span className="label">Top posts</span>
-          <ul className="list">
-            {social.topPosts.map((post) => (
-              <li key={post.id} className="li">
-                <ChannelIcon channel={post.provider} size={16} />
-                <span className="grow">
-                  <b>{post.title}</b>
-                  <br />
-                  <span className="note num">
-                    {new Date(post.publishedAt).toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                    })}
-                  </span>
-                </span>
-                <span className="note num">
-                  {formatCount(post.views)} views
-                  {post.reactions > 0
-                    ? ` · ${formatCount(post.reactions)} reactions`
-                    : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <span className="note">
+            Sales, signups and enquiries come first, then clicks, reactions and
+            views. Only reported numbers appear.
+          </span>
+          <PostList posts={social.topPosts} />
+          {social.posts && social.posts.length > social.topPosts.length ? (
+            <details>
+              <summary>
+                See the other {social.posts.length - social.topPosts.length}{" "}
+                posts
+              </summary>
+              <PostList posts={social.posts.slice(social.topPosts.length)} />
+            </details>
+          ) : null}
         </div>
       ) : null}
     </section>
+  );
+}
+
+type ResultPost = CmoResults["social"]["topPosts"][number];
+
+function outcomes(
+  post: Pick<
+    ResultPost,
+    | "revenue"
+    | "currency"
+    | "orders"
+    | "qualifiedLeads"
+    | "signups"
+    | "leads"
+    | "sessions"
+  >,
+) {
+  return [
+    post.revenue !== undefined && post.currency
+      ? `${post.currency} ${INT.format(post.revenue)} in revenue`
+      : null,
+    post.orders !== undefined ? `${formatCount(post.orders)} orders` : null,
+    post.qualifiedLeads !== undefined
+      ? `${formatCount(post.qualifiedLeads)} qualified leads`
+      : null,
+    post.signups !== undefined ? `${formatCount(post.signups)} signups` : null,
+    post.leads !== undefined ? `${formatCount(post.leads)} enquiries` : null,
+    post.sessions !== undefined ? `${formatCount(post.sessions)} visits` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function socialCounts(post: Pick<ResultPost, "views" | "reactions">) {
+  return [
+    post.views === null ? null : `${formatCount(post.views)} views`,
+    post.reactions === null ? null : `${formatCount(post.reactions)} reactions`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function PostList({ posts }: { posts: ResultPost[] }) {
+  return (
+    <ul className="list">
+      {posts.map((post) => (
+        <li key={post.id} className="li">
+          <ChannelIcon channel={post.provider} size={16} />
+          <div className="grow">
+            <b>{post.title}</b>
+            <div className="num">
+              {[
+                outcomes(post),
+                post.clicks === null
+                  ? "Clicks unavailable"
+                  : `${formatCount(post.clicks)} clicks`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </div>
+            <div className="note num">
+              {new Date(post.publishedAt).toLocaleDateString("en-GB", {
+                day: "numeric",
+                month: "short",
+              })}{" "}
+              {socialCounts(post) && ` · ${socialCounts(post)}`}
+            </div>
+            {post.trackedLinks?.length ? (
+              <details>
+                <summary>Tracked links</summary>
+                {post.trackedLinks.map((link) => (
+                  <div className="post-text txt" key={link.utmContent}>
+                    <b>{placementLabel(link.placement, post.provider)}</b>{" "}
+                    {outcomes(link)}
+                    <br />
+                    {link.url}
+                  </div>
+                ))}
+              </details>
+            ) : null}
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

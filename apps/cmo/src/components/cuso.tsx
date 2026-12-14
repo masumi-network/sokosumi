@@ -41,22 +41,6 @@ const POSE_ART: Record<Pose, CusoArt> = {
   done: "correct",
 };
 
-/** Default still fallback matched to each transparent video clip. */
-export const CLIP_ART: Record<CusoClip, CusoArt> = {
-  idle: "friendly",
-  walk: "walking",
-  backflip: "correct",
-  research: "researching",
-  idea: "idea",
-  watch: "watching",
-  point: "pointing",
-  think: "thinking",
-  write: "writing",
-  create: "creating",
-  correct: "correct",
-  confused: "confused",
-};
-
 /** Default transparent clip matched to each Cuso drawing. */
 export const ART_CLIP: Record<CusoArt, CusoClip> = {
   walking: "walk",

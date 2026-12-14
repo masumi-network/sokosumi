@@ -900,6 +900,7 @@ describe("cmoBrandFacts", () => {
           {
             url: "https://acme.io/pricing",
             title: "Pricing",
+            purpose: "pricing",
             facts: ["Starter is $29/mo"],
           },
         ],
@@ -928,6 +929,7 @@ describe("cmoBrandFacts", () => {
         {
           url: "https://acme.io/pricing",
           title: "Pricing",
+          purpose: "pricing",
           facts: ["Starter is $29/mo"],
         },
       ],
@@ -2348,6 +2350,13 @@ describe("advanceCmoMonthReview", () => {
     );
     expect(call.questions.rule0_1?.instructions).toContain(
       CMO_GUARDRAIL_CLEAN_COPY_RULE,
+    );
+    expect(call.questions.rule0_1?.instructions).toContain(
+      "private fact-check notes",
+    );
+    expect(call.questions.rule0_1?.instructions).toContain("visualMode");
+    expect(call.questions.facts0?.instructions).toContain(
+      "linked page purpose",
     );
     expect(call.questions.rule0_2).toBeUndefined();
     expect(call.questions.voice0?.instructions).toContain("don't rules");

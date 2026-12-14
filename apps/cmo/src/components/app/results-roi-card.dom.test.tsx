@@ -58,6 +58,9 @@ const populated: CmoResults = {
         views: 5200,
         reactions: 140,
         clicks: 44,
+        signups: 3,
+        revenue: 39.95,
+        currency: "EUR",
       },
     ],
   },
@@ -78,6 +81,7 @@ describe("ResultsRoiCard", () => {
       root.render(
         <ResultsRoiCard
           projectId="project-1"
+          trackingConnected
           loadResults={async () => populated}
           fallback={<p>Waiting fallback</p>}
         />,
@@ -86,6 +90,10 @@ describe("ResultsRoiCard", () => {
 
     const text = host.textContent ?? "";
     expect(text).toContain("Your last 28 days");
+    expect(text).toContain("Post clicks");
+    expect(text).toContain("44 clicks");
+    expect(text).toContain("3 signups");
+    expect(text).toContain("EUR 39.95 in revenue");
     expect(text).toContain("12,400");
     expect(text).toContain("315");
     expect(text).toContain("412");
@@ -97,6 +105,38 @@ describe("ResultsRoiCard", () => {
     expect(text.toLowerCase()).not.toContain("engagements");
   });
 
+  it("keeps missing views and reactions distinct from zero clicks", async () => {
+    const social = {
+      ...populated.social,
+      totalViews: null,
+      totalReactions: null,
+      totalClicks: 0,
+      byNetwork: [],
+      topPosts: [
+        {
+          ...populated.social.topPosts[0]!,
+          views: null,
+          reactions: null,
+          clicks: 0,
+          signups: undefined,
+          revenue: undefined,
+        },
+      ],
+    };
+    await act(async () => {
+      root.render(
+        <ResultsRoiCard
+          projectId="one"
+          trackingConnected={false}
+          loadResults={async () => ({ windowDays: 28, social, search: null })}
+          fallback={null}
+        />,
+      );
+    });
+    expect(host.textContent).toContain("0 clicks");
+    expect(host.textContent).toContain("tracking is not connected");
+    expect(host.textContent).not.toMatch(/0 views|0 reactions|Post views/);
+  });
   it("renders the fallback card when no real numbers exist yet", async () => {
     await act(async () => {
       root.render(

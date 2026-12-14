@@ -50,7 +50,12 @@ const reasons = ["lostClicks", "gainingImpressions", "lowCtr"] as const;
 const counts = gscNumberSchema.pipe(z.number().int().safe());
 // A full discovery list of long URLs can pass the 2 MB a page-scoped read is allowed.
 // 5,000 rows of URLs up to 4,096 characters fit; the claim input trims what it sends.
-const DISCOVERY_PAYLOAD_LIMIT = 12 * SEO_STATS_PAYLOAD_LIMIT;
+// A row holds a query of up to 2,048 and a URL of up to 4,096 characters, each up to
+// 3 UTF-8 bytes, with its figures and JSON besides: any list the row schemas accept
+// reaches that trim instead of being refused at the read.
+const DISCOVERY_ROW_BYTES = 3 * (2048 + 4096) + 512;
+const DISCOVERY_PAYLOAD_LIMIT =
+  SEO_DERIVED_MAX_DISCOVERY_ROWS * DISCOVERY_ROW_BYTES;
 const report = z.object({
   rows: z
     .array(

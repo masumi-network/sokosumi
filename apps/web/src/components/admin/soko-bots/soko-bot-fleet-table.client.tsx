@@ -10,10 +10,14 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useId, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useDebouncedCallback } from "use-debounce";
+import { PageSearchField } from "@/components/page-search-field";
+import {
+  SearchResultsLoadingBar,
+  searchResultsClass,
+} from "@/components/search-results-loading";
 import { SokoBotStatusBadge } from "@/components/soko-bot/soko-bot-badges";
 import { StatusBadge } from "@/components/soko-bot/status-badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -27,7 +31,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { listAdminSokoBotsAction } from "@/lib/actions/admin-soko-bots/action";
 import { ADMIN_SOKO_BOTS_ROUTE } from "@/lib/soko-bot/constants";
-import { cn } from "@/lib/utils";
+import { previewSearchHits } from "@/lib/utils/page-search";
 
 import { AdminDeleteAllCusos } from "./admin-delete-all-cusos.client";
 import { attentionReasons } from "./fleet-health-summary";
@@ -66,6 +70,9 @@ export function SokoBotFleetTable({
   const format = useFormatter();
   const [list, setList] = useState(initialList);
   const [search, setSearch] = useState("");
+  // Query of the last request sent, and of the list that last landed.
+  const [requestedQuery, setRequestedQuery] = useState("");
+  const [listQuery, setListQuery] = useState("");
   const [kind, setKind] = useState<FleetKind>("all");
   const [showDormant, setShowDormant] = useState(false);
   const [showEvals, setShowEvals] = useState(false);
@@ -80,6 +87,7 @@ export function SokoBotFleetTable({
     withEvals: boolean = showEvals,
   ) => {
     const requestId = ++latestRequestId.current;
+    setRequestedQuery(query);
     startTransition(async () => {
       const result = await listAdminSokoBotsAction({
         query: query.trim() || undefined,
@@ -89,10 +97,13 @@ export function SokoBotFleetTable({
       });
       if (requestId !== latestRequestId.current) return;
       if (!result.ok) {
+        // A failed search ends the preview: the last rows show unfiltered.
+        setListQuery(query);
         toast.error(result.error.message ?? t("loadError"));
         return;
       }
       setList(result.value);
+      setListQuery(query);
     });
   };
   const runSearch = useDebouncedCallback(
@@ -100,30 +111,43 @@ export function SokoBotFleetTable({
     300,
   );
 
+  const loadedItems = useMemo(
+    () =>
+      previewSearchHits(
+        list.items,
+        search,
+        search.trim() !== listQuery.trim(),
+        (item) => ({
+          primary: [item.name],
+          secondary: [item.owner?.name, item.owner?.email],
+        }),
+      ),
+    [list.items, search, listQuery],
+  );
+  const searching = isPending || search.trim() !== requestedQuery.trim();
+
   const dormantCount = list.items.filter(isDormant).length;
   // A search is a question about specific bots; answer it in full.
   const includeDormant = showDormant || search.trim().length > 0;
   const rows = useMemo(
     () =>
-      list.items
+      loadedItems
         .filter((item) => includeDormant || !isDormant(item))
         .sort((a, b) => lastActivityTime(b) - lastActivityTime(a)),
-    [list.items, includeDormant],
+    [loadedItems, includeDormant],
   );
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Input
-          type="search"
+        <PageSearchField
           value={search}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            runSearch(event.target.value);
+          onValueChange={(value) => {
+            setSearch(value);
+            runSearch(value);
           }}
           placeholder={t("searchPlaceholder")}
-          aria-label={t("searchPlaceholder")}
-          className="max-w-sm"
+          loading={searching}
         />
         <ToggleGroup
           type="single"
@@ -181,10 +205,11 @@ export function SokoBotFleetTable({
       </div>
 
       <div
-        className={cn("rounded-md border", isPending && "opacity-70")}
+        className="relative overflow-hidden rounded-md border"
         aria-busy={isPending}
       >
-        <Table>
+        <SearchResultsLoadingBar loading={searching} />
+        <Table className={searchResultsClass(searching)}>
           <TableHeader>
             <TableRow>
               <TableHead>{t("bot")}</TableHead>

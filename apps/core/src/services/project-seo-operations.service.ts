@@ -435,8 +435,9 @@ async function canReadSeoMetricsSource(
 /**
  * A Task source is a public report action, or an opportunity recomputed from a
  * stored Search Console observation the actor may read, or a Google indexing fix
- * from the actor's own private result of the audit, or the site index Action from
- * the actor's own private Search Console sections of the audit. Client text is never used.
+ * from the private result of the audit the actor reads, or the site index Action from
+ * the private Search Console sections of the audit the actor reads. In an organization
+ * Workspace those are any member's rows of the report (ADR 0095). Client text is never used.
  */
 export async function resolveSeoActionSource(
   tx: Prisma.TransactionClient,

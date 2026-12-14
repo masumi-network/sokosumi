@@ -12473,6 +12473,7 @@ export type SocialPostMetrics = {
     comments: number | null;
     shares: number | null;
     saves: number | null;
+    clicks?: number | null;
 };
 
 export type SocialPerformanceHeadline = {
@@ -14418,6 +14419,7 @@ export type ProjectSeoObservation = {
         season?: {
             country: string;
             through: Date;
+            passedAt?: Date;
             windows?: Array<{
                 month: string;
                 peaks: Array<string>;
@@ -15529,7 +15531,7 @@ export type ProjectSeoSiteSearchConsole = {
             url: string;
             verdict: string | null;
             coverageState: string | null;
-            lastCrawlTime: string | null;
+            lastCrawlTime: Date | null;
             googleCanonical: string | null;
             userCanonical: string | null;
             indexingState?: string | null;
@@ -15552,7 +15554,7 @@ export type ProjectSeoSiteSearchConsole = {
             urls: Array<{
                 url: string;
                 coverageState: string | null;
-                lastCrawlTime: string | null;
+                lastCrawlTime: Date | null;
             }>;
             taskId: string | null;
             status: 'recommended' | 'task_created' | 'implemented';
@@ -17616,6 +17618,11 @@ export type CmoPlan = {
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         mediaRegenVersion?: number;
         mediaRegenNote?: string;
+        trackedLinks?: Array<{
+            url: string;
+            utmContent: string;
+            placement: string;
+        }>;
         delivery?: {
             status: 'SCHEDULED' | 'NEEDS_APPROVAL';
             scheduledAt: Date;
@@ -17992,6 +17999,10 @@ export type CmoOverview = {
      * Whether this member may approve the strategy: the organization's owners and admins only. Every other member works with Cuso but cannot.
      */
     viewerCanApprove: boolean;
+    /**
+     * Whether the caller is a Sokosumi platform admin who may restart this Cuso's onboarding from scratch in place.
+     */
+    canAdminRestart?: boolean;
     work: CmoWork | null;
     /**
      * What Cuso is doing in the turn he runs now, whatever started it (a chat message, hiring, a rhythm, the month's production); null while he rests.
@@ -18518,6 +18529,10 @@ export type CmoOverview = {
         slides?: Array<string>;
     }>;
     /**
+     * Weekly commercial video drafts surfaced directly on their Mon/Wed/Fri UTC Calendar days.
+     */
+    commercials?: Array<CmoCommercial>;
+    /**
      * The revision of each Social post of the month, by post id: what an owner's edit of its words names (PATCH drafts/{postId}).
      */
     postRevisions: {
@@ -18778,6 +18793,48 @@ export type CmoBrandMedia = {
         }>;
         complete: boolean;
     };
+};
+
+export type CmoCommercial = {
+    id: string;
+    /**
+     * Monday UTC of the commercial's week (YYYY-MM-DD).
+     */
+    week: string;
+    /**
+     * Weekly slot index: 0=Monday, 1=Wednesday, 2=Friday UTC.
+     */
+    slotIndex: number;
+    /**
+     * Calendar day (YYYY-MM-DD UTC) for this weekly commercial.
+     */
+    scheduledDate: string;
+    status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+    title: string;
+    angle: string | null;
+    pillar: string | null;
+    videoUrl: string | null;
+    posterUrl: string | null;
+    durationSeconds: number | null;
+    aspectRatio: string | null;
+    error: string | null;
+    createdAt: Date;
+    /**
+     * Social posts already created from this commercial.
+     */
+    linkedPosts: Array<CmoCommercialLinkedPost>;
+};
+
+export type CmoCommercialLinkedPost = {
+    id: string;
+    provider: string;
+    status: string;
+    scheduledAt: Date | null;
+    publishedUrl: string | null;
+    /**
+     * True when the linked post is on TikTok and waits for owner confirmation before posting.
+     */
+    needsConfirmation: boolean;
 };
 
 export type CmoUpdate = {
@@ -19264,6 +19321,10 @@ export type CmoOverviewShell = {
      * Whether this member may approve the strategy: the organization's owners and admins only. Every other member works with Cuso but cannot.
      */
     viewerCanApprove: boolean;
+    /**
+     * Whether the caller is a Sokosumi platform admin who may restart this Cuso's onboarding from scratch in place.
+     */
+    canAdminRestart?: boolean;
     work: CmoWork | null;
     /**
      * What Cuso is doing in the turn he runs now, whatever started it (a chat message, hiring, a rhythm, the month's production); null while he rests.
@@ -19443,6 +19504,10 @@ export type CmoCalendar = {
         slides?: Array<string>;
     }>;
     /**
+     * Weekly commercial video drafts surfaced directly on their Mon/Wed/Fri UTC Calendar days.
+     */
+    commercials?: Array<CmoCommercial>;
+    /**
      * The revision of each Social post of the month, by post id: what an owner's edit of its words names (PATCH drafts/{postId}).
      */
     postRevisions: {
@@ -19451,6 +19516,21 @@ export type CmoCalendar = {
     production: CmoProduction;
     upNext: Array<CmoUpNextItem>;
     calendarRevision: string;
+};
+
+export type CmoScheduleCommercialRequest = {
+    /**
+     * Connected video-capable channels to schedule this commercial onto. TikTok posts always stay NEEDS_APPROVAL for owner confirmation.
+     */
+    channels: Array<'instagram' | 'tiktok' | 'youtube' | 'x'>;
+    /**
+     * When to publish on auto-schedulable channels (Instagram, YouTube, X). Required when scheduling non-TikTok channels; ignored for TikTok.
+     */
+    scheduledAt?: Date;
+    /**
+     * Caption for the created social posts. Defaults to a concise brand caption when omitted.
+     */
+    caption?: string;
 };
 
 export type CmoComments = {
@@ -19560,6 +19640,10 @@ export type CmoChatWorkItem = {
      * seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.
      */
     suggestions?: Array<CmoChatSeoSuggestion>;
+    /**
+     * Weekly commercial job id when this work item is a weekly commercial shown on the Calendar.
+     */
+    commercialId?: string;
 };
 
 export type CmoChatTable = {
@@ -19867,6 +19951,11 @@ export type CmoCustomerPortal = {
     url: string;
 };
 
+export type CmoAdminRestartResponse = {
+    restarted: true;
+    turnId: string | null;
+};
+
 export type CmoTestCopyCheck = {
     projectId: string;
     /**
@@ -19924,11 +20013,12 @@ export type CmoResults = {
     social: {
         publishedPosts: number;
         measuredPosts: number;
-        totalViews: number;
-        totalReactions: number;
+        totalViews: number | null;
+        totalReactions: number | null;
         totalClicks: number | null;
         byNetwork: Array<CmoResultsNetwork>;
         topPosts: Array<CmoResultsTopPost>;
+        posts?: Array<CmoResultsTopPost>;
     };
     search: {
         from: string;
@@ -19945,8 +20035,8 @@ export type CmoResultsNetwork = {
     provider: string;
     publishedPosts: number;
     measuredPosts: number;
-    views: number;
-    reactions: number;
+    views: number | null;
+    reactions: number | null;
     clicks: number | null;
 };
 
@@ -19955,9 +20045,30 @@ export type CmoResultsTopPost = {
     provider: string;
     title: string;
     publishedAt: Date;
-    views: number;
-    reactions: number;
+    views: number | null;
+    reactions: number | null;
     clicks: number | null;
+    trackedLinks?: Array<{
+        url: string;
+        utmContent: string;
+        placement: string;
+        sessions?: number;
+        keyEvents?: number;
+        signups?: number;
+        leads?: number;
+        qualifiedLeads?: number;
+        orders?: number;
+        revenue?: number;
+        currency?: string;
+    }>;
+    sessions?: number;
+    keyEvents?: number;
+    signups?: number;
+    leads?: number;
+    qualifiedLeads?: number;
+    orders?: number;
+    revenue?: number;
+    currency?: string;
 };
 
 export type CmoSeo = {
@@ -105548,6 +105659,112 @@ export type GetCmoCalendarForProjectResponses = {
 
 export type GetCmoCalendarForProjectResponse = GetCmoCalendarForProjectResponses[keyof GetCmoCalendarForProjectResponses];
 
+export type ScheduleCmoCommercialForProjectData = {
+    body: CmoScheduleCommercialRequest;
+    path: {
+        projectId: string;
+        jobId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/commercials/{jobId}/schedule';
+};
+
+export type ScheduleCmoCommercialForProjectErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet, or no such commercial
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Commercial is not ready, a selected channel is not connected, or it is already scheduled there
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ScheduleCmoCommercialForProjectError = ScheduleCmoCommercialForProjectErrors[keyof ScheduleCmoCommercialForProjectErrors];
+
+export type ScheduleCmoCommercialForProjectResponses = {
+    /**
+     * Commercial scheduled onto the selected channels
+     */
+    200: {
+        data: CmoOverview;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ScheduleCmoCommercialForProjectResponse = ScheduleCmoCommercialForProjectResponses[keyof ScheduleCmoCommercialForProjectResponses];
+
 export type GetCmoCommentsForProjectData = {
     body?: never;
     path: {
@@ -108994,6 +109211,96 @@ export type OpenCmoCustomerPortalForProjectResponses = {
 };
 
 export type OpenCmoCustomerPortalForProjectResponse = OpenCmoCustomerPortalForProjectResponses[keyof OpenCmoCustomerPortalForProjectResponses];
+
+export type RestartCmoForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/restart';
+};
+
+export type RestartCmoForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Admin access required
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unable to restart Cuso
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RestartCmoForProjectError = RestartCmoForProjectErrors[keyof RestartCmoForProjectErrors];
+
+export type RestartCmoForProjectResponses = {
+    /**
+     * Cuso onboarding restarted in place
+     */
+    201: {
+        data: CmoAdminRestartResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RestartCmoForProjectResponse = RestartCmoForProjectResponses[keyof RestartCmoForProjectResponses];
 
 export type StartCmoOverForProjectData = {
     body?: never;

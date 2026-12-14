@@ -13,7 +13,6 @@ vi.mock("next-intl", () => ({
     ({
       show: "Show sidebar",
       hide: "Hide sidebar",
-      unreadChats: "Unread chats",
     })[key] ?? key,
 }));
 

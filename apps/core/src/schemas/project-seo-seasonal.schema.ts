@@ -9,6 +9,10 @@ const chronological = (periods: string[]) =>
   periods.every((value, index) => index === 0 || periods[index - 1] < value);
 /** DataForSEO keeps up to three years of monthly history for a query. */
 export const MAX_SEASONAL_HISTORY_MONTHS = 36;
+/** The SEO bot's ceiling for a reviewer's own sentence. The Action title and expected effect take two of them and stop at 500. */
+const MAX_PLAN_SENTENCE = 500;
+/** The SEO bot's ceiling for a passage copied from the page. */
+const MAX_PLAN_PASSAGE = 400;
 
 const historicalCycle = z.object({
   historicalPeriod: period,
@@ -23,6 +27,48 @@ const historicalCycle = z.object({
       "Reference months must be distinct and chronological",
     )
     .optional(),
+});
+
+const decisionText = z.string().min(1).max(2000);
+/**
+ * The plan decisions seo-bot made for a seasonal idea (masumi-network/seo-bot seasonal-plan.ts). Core reads them
+ * instead of deciding itself. Reports from before them have none, and a group Core cannot read is dropped, not the idea.
+ */
+export const seoSeasonalDecisionsSchema = z.object({
+  version: z.literal(1),
+  queries: z.array(z.string().min(1).max(200)).max(50),
+  pageGap: z.boolean(),
+  planWindows: z
+    .array(z.object({ month: period, peaks: z.array(period).min(1).max(2) }))
+    .max(4),
+  planSignals: z
+    .array(
+      z.object({
+        source: z.enum(["covered", "season", "trend_flat", "trend"]),
+        peaks: z.array(period).min(1).max(8).optional(),
+        evidence: decisionText,
+      }),
+    )
+    .max(4),
+  planStep: z
+    .object({
+      title: decisionText,
+      reason: decisionText,
+      evidence: z.array(decisionText).max(5),
+      nextCheck: decisionText.nullable(),
+      through: day,
+      until: z.iso.datetime(),
+    })
+    .nullable(),
+  followUpTargets: z
+    .array(
+      z.object({
+        period,
+        baseline: z.number().nonnegative(),
+        threshold: z.number().nonnegative(),
+      }),
+    )
+    .max(4),
 });
 
 export const seoSeasonalIdeaSchema = z.object({
@@ -47,15 +93,15 @@ export const seoSeasonalIdeaSchema = z.object({
   contentPlan: z
     .object({
       disposition: z.enum(["clarify", "keep", "inspect"]),
-      readerTask: z.string().trim().min(8).max(180),
-      passage: z.string().trim().min(8).max(180),
+      readerTask: z.string().trim().min(8).max(MAX_PLAN_SENTENCE),
+      passage: z.string().trim().min(8).max(MAX_PLAN_PASSAGE),
       experiment: z
         .object({
           hypothesis: z
             .string()
             .trim()
             .min(8)
-            .max(180)
+            .max(MAX_PLAN_SENTENCE)
             .refine(publicExplorationText),
           targetQueries: z
             .array(
@@ -67,12 +113,12 @@ export const seoSeasonalIdeaSchema = z.object({
             .string()
             .trim()
             .min(8)
-            .max(180)
+            .max(MAX_PLAN_SENTENCE)
             .refine(publicExplorationText),
         })
         .nullable()
         .optional(),
-      nextStep: z.string().trim().min(8).max(180),
+      nextStep: z.string().trim().min(8).max(MAX_PLAN_SENTENCE),
     })
     .optional(),
   limitations: z
@@ -156,8 +202,11 @@ export const seoSeasonalIdeaSchema = z.object({
       "Observed months must be distinct and chronological",
     )
     .optional(),
+  seasonalDecisions: seoSeasonalDecisionsSchema.optional().catch(undefined),
 });
-/** Core sets the action ID. An imported report cannot. */
-export const seoWorkspaceSeasonalIdeaSchema = seoSeasonalIdeaSchema.extend({
-  actionId: z.string().optional(),
-});
+/** Core sets the action ID. An imported report cannot. seo-bot's plan decisions stay in Core's plan. */
+export const seoWorkspaceSeasonalIdeaSchema = seoSeasonalIdeaSchema
+  .omit({ seasonalDecisions: true })
+  .extend({
+    actionId: z.string().optional(),
+  });

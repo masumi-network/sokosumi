@@ -67,11 +67,13 @@ import {
   cmoRunnerUserId,
   findCusoForBot,
   findCusoOverviewForMember,
+  lastCmoAdminRestartAt,
   ONBOARDING_TURN_PREFIX,
   requireCuso,
   startCmoProduction,
   startCmoTurn,
 } from "@/services/cmo-cuso.service";
+import { PILLAR_MIX } from "@/services/cmo-editorial-context";
 import {
   cmoIndustryBeforePlan,
   cmoIndustryPillarProblems,
@@ -90,6 +92,7 @@ import {
   cmoCalendarWeeks,
   cmoFitMonthToCalendar,
   cmoFollowCadenceChange,
+  cmoLanguageProblem,
   cmoMonthShortfall,
   cmoPillarFactProblems,
   cmoPillarFacts,
@@ -454,12 +457,14 @@ export function withoutUnaskedAds<T extends MarketingStrategyPlan>(
   };
 }
 
-/** Cuso's newest strategy turn, whatever its state. */
-function newestStrategyTurn(sokoBotId: string) {
+/** Cuso's newest strategy turn since any admin in-place restart, whatever its state. */
+async function newestStrategyTurn(sokoBotId: string) {
+  const restartAt = await lastCmoAdminRestartAt(sokoBotId);
   return prisma.sokoBotTurn.findFirst({
     where: {
       sokoBotId,
       clientTurnId: { startsWith: STRATEGY_TURN_PREFIX },
+      ...(restartAt ? { createdAt: { gte: restartAt } } : {}),
     },
     orderBy: { createdAt: "desc" },
     select: TURN_ROW_SELECT,
@@ -1094,7 +1099,8 @@ async function startCmoMonthFinish(
       ? [
           `Fix the pillars of ${cuso.businessName}'s marketing strategy:`,
           ...pillars.map((problem) => `- ${problem}`),
-          "A pillar is something the buyer gets or does, never a reassurance line. Save the pillars whole with save_strategy part patch (their shares add up to 100), then move each calendar entry of a merged or reframed pillar to the pillar it now belongs to, also with part patch, at most 8 entries a call (each entry whole under its id). Change nothing else.",
+          PILLAR_MIX,
+          "Each pillar needs three independent facts. Keep reassurance as a supporting detail. Save the pillars whole with save_strategy part patch (their shares add up to 100), then move each calendar entry of a merged or reframed pillar to the pillar it now belongs to, also with part patch, at most 8 entries a call (each entry whole under its id). Change nothing else.",
         ]
       : weeks < 4
         ? [
@@ -1914,6 +1920,7 @@ async function pictureStyleProblem(
       ...entry,
       // The post's own id names the same piece as its plan entry's.
       id: before?.id ?? entry.id,
+      videoOf: entry.videoOf ?? before?.videoOf,
       styleReferenceId: entry.styleReferenceId ?? before?.styleReferenceId,
       slides: entry.slides ?? before?.slides,
       slideHeadlines: entry.slideHeadlines ?? before?.slideHeadlines,
@@ -1929,6 +1936,7 @@ async function pictureStyleProblem(
                 entry.id,
                 {
                   id: entry.id,
+                  videoOf: entry.videoOf,
                   styleReferenceId: entry.styleReferenceId,
                   channel: entry.channel,
                   date: entry.date,
@@ -1984,6 +1992,7 @@ export async function saveCmoStrategy(
   where: CusoTarget | { sokoBotId: string },
   save: CmoStrategySave,
   options: {
+    requestedLanguage?: string;
     turnId?: string;
     now?: Date;
     /**
@@ -2379,6 +2388,14 @@ export async function saveCmoStrategy(
     throw unprocessableEntity(
       `The talking video ${unscripted.id} has no script. Give it script (the spoken words: a hook first, one point, one next step, 150 to 400 characters, never as a customer), presenter and voice, then save again.`,
     );
+  if (options.requestedLanguage) {
+    const problem = cmoLanguageProblem(
+      stored.contentLanguage,
+      options.requestedLanguage,
+    );
+    if (problem)
+      throw unprocessableEntity(`save_strategy saved nothing: ${problem}`);
+  }
   if (options.rules) {
     // A plan part saved before its calendar is checked with the calendar.
     const sendsCalendar =

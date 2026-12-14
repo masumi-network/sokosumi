@@ -14,12 +14,10 @@ export function SeoQueryFilter({
   model,
   rows,
   mode = "keywords",
-  inToolbar = false,
 }: {
   model: SeoWorkspaceModel;
   rows: number;
   mode?: SeoRankingsSection;
-  inToolbar?: boolean;
 }) {
   const t = useTranslations("App.Seo");
   if (mode === "competitors") return null;
@@ -44,11 +42,9 @@ export function SeoQueryFilter({
       value={value}
       onValueChange={setValue}
       placeholder={placeholder}
-      inHeader={inToolbar}
-      className={cn(
-        inToolbar ? "w-full sm:w-64 sm:max-w-none" : "w-full sm:max-w-sm",
-      )}
-      inputClassName={cn(SEO_SEARCH_INPUT_CLASS, inToolbar && "h-8")}
+      inHeader
+      className="w-full sm:w-64 sm:max-w-none"
+      inputClassName={cn(SEO_SEARCH_INPUT_CLASS, "h-8")}
     />
   );
 }

@@ -12,15 +12,15 @@ import {
   getSokoBotSkillForVersion,
   getSokoBotVersion,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("cmo-v31", () => {
   const cmoV30 = getSokoBotVersion("cmo-v30");
   const cmoV31 = getSokoBotVersion("cmo-v31");
 
-  it("keeps cmo-v31 intact and frozen after cmo-v35 becomes the live CMO hire default", () => {
+  it("keeps cmo-v31 intact and frozen after cmo-v37 becomes the live CMO hire default", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v35");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v37");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v31");
     expect(cmoV31.id).toBe("cmo-v31");
     expect(cmoV31.profile).toBe("cmo");

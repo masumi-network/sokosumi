@@ -18,7 +18,6 @@ import {
   pageDetailReferences,
   plainNote,
   seoActionBucket,
-  seoActionWorklist,
   seoOverviewModel,
   toolRangeFit,
   withoutRuleCodes,
@@ -754,33 +753,5 @@ describe("seoActionBucket", () => {
     expect(
       seoActionBucket({ kind: "opportunity", priority: "high" }, null),
     ).toBe("suggestions");
-  });
-});
-
-describe("seoActionWorklist", () => {
-  it("offers only the filters that split the list, and counts each group", () => {
-    const actions = [
-      { kind: "fix", id: "a" },
-      { kind: "fix", id: "b" },
-      { kind: "opportunity", id: "c" },
-    ];
-    const worklist = seoActionWorklist(actions, (action) =>
-      action.kind === "opportunity" ? "suggestions" : "high",
-    );
-    expect(worklist.counts).toEqual({
-      all: 3,
-      high: 2,
-      low: 0,
-      suggestions: 1,
-      reviews: 0,
-    });
-    expect(worklist.filters).toEqual(["all", "high", "suggestions"]);
-    expect(worklist.rows("suggestions").map((action) => action.id)).toEqual([
-      "c",
-    ]);
-    // One group alone splits nothing.
-    expect(
-      seoActionWorklist(actions.slice(0, 2), () => "high").filters,
-    ).toEqual(["all"]);
   });
 });

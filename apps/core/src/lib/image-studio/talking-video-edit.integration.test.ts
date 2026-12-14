@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,24 +6,33 @@ import sharp from "sharp";
 import { expect, it, vi } from "vitest";
 
 import { runFfmpeg } from "@/lib/ffmpeg";
+import { fitVideoPicture } from "./talking-video";
 import {
   editShortVideo,
   planShortVideo,
   readingTimings,
+  reviewPresenterFallback,
+  type ShortVideoEditInput,
   talkingVideoEditArgs,
   talkingVideoSubtitles,
   videoMusicMix,
 } from "./talking-video-edit";
 import { VIDEO_LAYOUTS } from "./video-layout";
 
-const { fonts } = vi.hoisted(() => ({ fonts: vi.fn() }));
+const { fonts, judge } = vi.hoisted(() => ({ fonts: vi.fn(), judge: vi.fn() }));
+vi.mock("ai", () => ({ generateText: judge, Output: { object: vi.fn() } }));
+vi.mock("@/lib/soko-bot/model-policy", () => ({
+  sokoBotModelRequest: vi.fn(() => ({
+    providerOptions: { gateway: { only: ["vertex"] } },
+  })),
+}));
 vi.mock("@/lib/ffmpeg", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ffmpeg")>()),
   captionFontsDir: fonts,
 }));
 
 it.runIf(process.env.FFMPEG_PATH)(
-  "cuts real frames to the narration clock, with timed titles, a site and a ducked score",
+  "reproduces the reviewed and repaired masters on retry with timed titles, a site and a ducked score",
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "short-smoke-"));
     try {
@@ -66,16 +76,65 @@ it.runIf(process.env.FFMPEG_PATH)(
       )
         .jpeg()
         .toBuffer();
-      const result = await editShortVideo({
+      const sheets: Buffer[] = [];
+      const hashes: string[] = [];
+      judge.mockImplementation(async ({ messages }) => {
+        const content = messages[0].content;
+        const { beats } = JSON.parse(content[0].text);
+        sheets.push(Buffer.from(content[1].image));
+        if (process.env.VIDEO_REVIEW_DIR)
+          await writeFile(
+            join(process.env.VIDEO_REVIEW_DIR, `sheet-${sheets.length}.jpg`),
+            content[1].image,
+          );
+        expect(beats.map((beat: { shot: string }) => beat.shot)).toEqual([
+          "picture",
+          "page",
+          "picture",
+        ]);
+        return {
+          output: {
+            frames: beats.flatMap((beat: { frames: string[] }) =>
+              beat.frames.map((id) => ({
+                id,
+                issue:
+                  sheets.length % 2 === 1 && id === "B2.1" ? "overlay" : "ok",
+                reuse: 0,
+              })),
+            ),
+          },
+        };
+      });
+      const input: ShortVideoEditInput = {
         words,
         seconds,
         voice: await readFile(join(dir, "voice.mp3")),
         music: await readFile(join(dir, "bed.wav")),
-        pictures: [picture],
+        pictures: [{ bytes: picture }],
         page,
         hookLine: "A faster way home",
         format: "voiceover",
-      });
+        withReview: async (master, review) => {
+          const bytes =
+            typeof master === "string" ? await readFile(master) : master;
+          hashes.push(createHash("sha256").update(bytes).digest("hex"));
+          return review();
+        },
+      };
+      const result = await editShortVideo(input);
+      expect(sheets).toHaveLength(2);
+      const tiles = await Promise.all(
+        sheets.map(async (sheet) => sharp(sheet).raw().toBuffer()),
+      );
+      expect(tiles[0]!.equals(tiles[1]!)).toBe(false);
+      const retry = await editShortVideo(input);
+      expect(hashes).toHaveLength(4);
+      expect(hashes[0]).not.toBe(hashes[1]);
+      expect(hashes.slice(2)).toEqual(hashes.slice(0, 2));
+      expect(createHash("sha256").update(retry!.bytes).digest("hex")).toBe(
+        hashes[1],
+      );
+      expect(Buffer.from(retry!.bytes).includes("x264 - core")).toBe(false);
       expect(result!.durationSeconds).toBeCloseTo(seconds);
       expect(Buffer.from(result!.bytes.subarray(4, 8)).toString("ascii")).toBe(
         "ftyp",
@@ -104,13 +163,14 @@ it.runIf(process.env.FFMPEG_PATH)(
         frames[sample * 108 * 192 + y * 108 + x]!;
       // The circle travels up before the cut to the white page. On return, its radius grows.
       expect(pixel(0, 54, 63)).toBeLessThan(pixel(2, 54, 63));
-      expect(pixel(4, 5, 50)).toBeGreaterThan(230);
+      expect(pixel(4, 20, 50)).toBeGreaterThan(230);
+      expect(pixel(4, 95, 50)).toBeLessThan(200);
       expect(pixel(6, 32, 86)).toBeLessThan(pixel(9, 32, 86));
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
   },
-  30_000,
+  60_000,
 );
 
 it.runIf(process.env.FFMPEG_PATH)(
@@ -236,4 +296,157 @@ it.runIf(process.env.FFMPEG_PATH)(
     }
   },
   15000,
+);
+
+it.runIf(process.env.FFMPEG_PATH).each([
+  { size: "180x320", vertical: true },
+  { size: "768x1344", vertical: true },
+  { size: "832x1472", vertical: true },
+  { size: "320x180", vertical: false },
+])(
+  "checks the source shape and reviews a $size 24 fps presenter on the original timeline",
+  async ({ size, vertical }) => {
+    const cwd = await mkdtemp(join(tmpdir(), "presenter-fallback-"));
+    try {
+      fonts.mockResolvedValue(process.env.VIDEO_REVIEW_FONTS ?? cwd);
+      await runFfmpeg(
+        [
+          "-f",
+          "lavfi",
+          "-i",
+          `testsrc2=size=${size}:rate=24:duration=3`,
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=frequency=620:duration=3",
+          "-c:v",
+          "libx264",
+          "clip.mp4",
+        ],
+        { cwd, timeoutMs: 10000 },
+      );
+      const reserve = vi.fn(async (_clip, judge) => judge());
+      const clip = await readFile(join(cwd, "clip.mp4"));
+      const review = () =>
+        reviewPresenterFallback(
+          clip,
+          { durationSeconds: 3, words: [] },
+          "Ready. Go!",
+          reserve,
+          true,
+        );
+      if (!vertical) {
+        await expect(review()).rejects.toThrow("wrong aspect ratio");
+        expect(reserve).not.toHaveBeenCalled();
+        return;
+      }
+      judge.mockImplementationOnce(async ({ messages }) => {
+        const { beats } = JSON.parse(messages[0].content[0].text);
+        expect(beats[0].start).toBe(0);
+        expect(beats[0].captions).toBe("provider");
+        expect(beats.at(-1).end).toBe(3);
+        expect(beats.at(-1).line).toContain("Go!");
+        return {
+          output: {
+            frames: beats.flatMap((beat: { frames: string[] }) =>
+              beat.frames.map((id) => ({ id, issue: "ok", reuse: 0 })),
+            ),
+          },
+        };
+      });
+      await review();
+      expect(reserve).toHaveBeenCalledOnce();
+      expect(reserve.mock.calls[0]![0]).toBe(clip);
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  },
+  20000,
+);
+
+it.runIf(process.env.FFMPEG_PATH)(
+  "scrolls tall proof continuously across cuts within the phone-safe window",
+  async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "voiceover-proof-"));
+    try {
+      const raw = await sharp({
+        create: {
+          width: 800,
+          height: 1200,
+          channels: 3,
+          background: "#0044ff",
+        },
+      })
+        .composite([
+          {
+            input: {
+              create: {
+                width: 800,
+                height: 600,
+                channels: 3,
+                background: "#ff2200",
+              },
+            },
+            top: 0,
+            left: 0,
+          },
+        ])
+        .png()
+        .toBuffer();
+      const { bytes, viewport } = await fitVideoPicture(raw, "9:16", {
+        opening: true,
+      });
+      const plan = planShortVideo(
+        [
+          { text: "From", start: 0, end: 1.5 },
+          { text: "here.", start: 1.5, end: 3 },
+          { text: "Next.", start: 3, end: 4 },
+        ],
+        4,
+        { format: "voiceover", pictures: 2, page: false, endCard: false },
+      )!;
+      expect(plan.cuts[1]?.picture).toBe(0);
+      await writeFile(join(cwd, "proof.jpg"), bytes);
+      await writeFile(
+        join(cwd, "titles.ass"),
+        talkingVideoSubtitles(plan, "A better route"),
+      );
+      await runFfmpeg(
+        talkingVideoEditArgs(plan, {
+          pictures: ["proof.jpg", "proof.jpg"],
+          viewports: [viewport, viewport],
+          subtitles: "titles.ass",
+          fontsDir: process.env.VIDEO_REVIEW_FONTS ?? ".",
+          output: "proof.mp4",
+        }),
+        { cwd, timeoutMs: 15000 },
+      );
+      await runFfmpeg(
+        [
+          "-i",
+          "proof.mp4",
+          "-vf",
+          "fps=4,scale=108:192,format=rgb24",
+          "-an",
+          "-f",
+          "rawvideo",
+          "samples.rgb",
+        ],
+        { cwd, timeoutMs: 10000 },
+      );
+      const frames = await readFile(join(cwd, "samples.rgb"));
+      const red = (frame: number, x: number, y: number) =>
+        frames[((frame * 192 + y) * 108 + x) * 3]!;
+      expect(red(0, 51, 72)).toBeGreaterThan(200);
+      expect(red(6, 51, 80)).toBeLessThan(80);
+      expect(red(11, 51, 72)).toBeLessThan(80);
+      for (let t = 0; t < 12; t++) {
+        expect(red(t, 94, 55)).toBeLessThan(100);
+        expect(red(t, 51, 132)).toBeLessThan(100);
+      }
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  },
+  30000,
 );

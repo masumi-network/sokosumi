@@ -10,6 +10,7 @@ import {
   cmoWritingSkills,
   composeSystemPrompt,
   composeTurnPreamble,
+  getSokoBotSkillForVersion,
   getSokoBotVersion,
   isWritingSkillEnabled,
   renderWritingSkill,
@@ -18,11 +19,11 @@ import {
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   SOKO_BOT_VERSIONS,
   sokoBotToolInputSchema,
-  versionIntegrityProblems,
   WEEKLY_ADAPTATION_SKILL_ID,
   WEEKLY_ADAPTATION_WRITING_SKILL,
   WRITING_SKILLS,
 } from "../index.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 
@@ -35,7 +36,9 @@ describe("weeklyMetricsAdaptation opt-in flag and playbook", () => {
           version.id === "cmo-v32" ||
           version.id === "cmo-v33" ||
           version.id === "cmo-v34" ||
-          version.id === "cmo-v35"
+          version.id === "cmo-v35" ||
+          version.id === "cmo-v36" ||
+          version.id === "cmo-v37"
           ? true
           : undefined,
       );
@@ -260,4 +263,14 @@ describe("weeklyMetricsAdaptation opt-in flag and playbook", () => {
       }).success,
     ).toBe(false);
   });
+});
+
+it("joins exact placement tags in v36 without changing v35", () => {
+  const skill = (id: string) =>
+    getSokoBotSkillForVersion("cmo-measurement", getSokoBotVersion(id)).content;
+  expect(skill("cmo-v36")).toContain("sessionManualAdContent");
+  expect(skill("cmo-v37")).toContain("sessionManualAdContent");
+  expect(skill("cmo-v36")).toContain("positive measured clicks");
+  expect(skill("cmo-v37")).toContain("positive measured clicks");
+  expect(skill("cmo-v35")).not.toContain("sessionManualAdContent");
 });

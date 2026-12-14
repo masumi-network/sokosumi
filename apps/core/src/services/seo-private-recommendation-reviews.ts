@@ -3,10 +3,9 @@ import type { SeoActor, SeoWorkspaceQuery } from "@/schemas/project-seo.schema";
 import type { PublicSeoDecision } from "@/schemas/project-seo-action.schema";
 import { seoBriefContent } from "@/schemas/seo-audit-brief.schema";
 import type { SeoDerivedGa4FollowupResult } from "@/schemas/seo-derived.schema";
-import { matchesSeoPeriod, seoOwnerWhere } from "./project-seo-store";
+import { matchesSeoPeriod } from "./project-seo-store";
 import { currentBrief } from "./seo-audit-brief.service";
 import {
-  ga4FollowupAccount,
   loadGa4FollowupDerivations,
   loadGa4PageSeries,
   type Ga4Sample as Sample,
@@ -156,30 +155,16 @@ export async function loadPrivateRecommendationReviews(
   const cutoff = query.to
     ? new Date(Math.min(Date.now(), Date.parse(query.to + "T23:59:59.999Z")))
     : new Date();
-  const series = await loadGa4PageSeries(prisma, actor, pages, cutoff, () =>
-    ga4FollowupAccount(actor),
-  );
+  const series = await loadGa4PageSeries(prisma, actor, pages, cutoff);
   if (!series) return;
-  // A past view keeps Core's own reviews when a later sync exists: seo-bot's
-  // ranges read every synced period, and a later one can end an episode the
+  // A past view reads the derivation of its own newest sync, also when later
+  // syncs exist: seo-bot's result counts only where its input holds exactly
+  // the periods up to the view, so a later period cannot end an episode the
   // view showed.
-  const [brief, later] = await Promise.all([
+  const [brief, derived] = await Promise.all([
     currentBrief(actor, prisma),
-    query.to
-      ? prisma.projectSeoObservation.findFirst({
-          where: {
-            ...seoOwnerWhere(actor),
-            ownerId: actor.userId,
-            source: "ga4",
-            kind: "metrics",
-            pageIds: { hasSome: pages.map((p) => p.id) },
-            observedAt: { gt: cutoff },
-          },
-          select: { id: true },
-        })
-      : null,
+    loadGa4FollowupDerivations(series),
   ]);
-  const derived = later ? new Map() : await loadGa4FollowupDerivations(series);
   const goals = seoBriefContent.safeParse(brief?.payload).data?.pages;
   const available = new Map<
     string,

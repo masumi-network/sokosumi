@@ -2,8 +2,8 @@
 
 import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"
-import { SearchIcon } from "lucide-react"
 
+import { SearchFieldIcon } from "@/components/search-field-icon"
 import { cn } from "@/lib/utils"
 import { withEditableTextSize } from "@/lib/utils/editable-text-size"
 import {
@@ -80,18 +80,27 @@ function CommandDialog({
 function CommandInput({
   className,
   hideIcon = false,
+  loading = false,
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input> & {
   /** Omit the leading search glyph so the input text lines up with row icons. */
   hideIcon?: boolean
+  /** The search behind the list is still running: a spinner takes the glyph's place. */
+  loading?: boolean
 }) {
   return (
     <div
       data-slot="command-input-wrapper"
       className="flex h-10 items-center gap-2 border-b px-3"
     >
-      {hideIcon ? null : <SearchIcon className="size-4 shrink-0 opacity-50" />}
+      {hideIcon ? null : (
+        <SearchFieldIcon
+          className="size-4 shrink-0 opacity-50"
+          loading={loading}
+        />
+      )}
       <CommandPrimitive.Input
+        aria-busy={loading || undefined}
         data-slot="command-input"
         className={withEditableTextSize(
           "placeholder:text-muted-foreground flex h-10 w-full rounded-md bg-transparent py-3 outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
@@ -99,6 +108,12 @@ function CommandInput({
         )}
         {...props}
       />
+      {hideIcon && loading ? (
+        <SearchFieldIcon
+          className="size-4 shrink-0 opacity-50"
+          loading
+        />
+      ) : null}
     </div>
   )
 }

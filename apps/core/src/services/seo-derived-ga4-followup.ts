@@ -3,6 +3,7 @@ import type { Prisma } from "@sokosumi/database";
 
 import { getEnv } from "@/config/env";
 import prisma from "@/lib/db/prisma";
+import { seoGoogleDataOwnerId } from "@/lib/seo/data-visibility";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
   type NativeSeoMetrics,
@@ -19,13 +20,9 @@ import {
 import { privateLandingOutcomeSchema } from "@/schemas/seo-landing-outcomes.schema";
 import { SEO_RESULT_LIMIT, seoOwnerWhere } from "./project-seo-store";
 import { SEO_LANDING_OUTCOMES_KIND } from "./seo-brief-landing-outcomes";
-import {
-  connectionVersion,
-  resolveSeoStatisticsIntegration,
-} from "./seo-connections.service";
+import { resolveSeoStatisticsIntegration } from "./seo-connections.service";
 import { queueSeoDerivation, seoDerivationFeedKey } from "./seo-derived-claims";
 import { completeLandingWindow } from "./seo-landing-engagement";
-import { landingOutcomeAccountKey } from "./seo-statistics-landing";
 
 /** One GA4 landing period of one page. */
 export type Ga4Sample = {
@@ -66,33 +63,55 @@ export async function ga4FollowupAccount(actor: SeoActor) {
 
 /**
  * Each page's GA4 landing periods from the syncs stored up to `before`, as the
- * follow-up reviews compare them. A page whose newest sync is not of the
- * selected connection, or has no verified host, has none. Null with no sync
- * or no selected account.
+ * follow-up reviews compare them. In an organization Workspace any member's
+ * syncs of the report count (ADR 0095). A page whose newest sync has no
+ * connection version or no verified host has none. Null with no sync.
  */
 export async function loadGa4PageSeries(
   client: Pick<Prisma.TransactionClient, "projectSeoObservation">,
   actor: SeoActor,
   pages: ReadonlyArray<{ id: string; url: string }>,
   before: Date,
-  account: () => Promise<Ga4Account | null>,
 ) {
   const where = {
     ...seoOwnerWhere(actor),
-    ownerId: actor.userId,
+    ownerId: seoGoogleDataOwnerId(actor),
     source: "ga4",
     pageIds: { hasSome: pages.map((p) => p.id) },
     observedAt: { lte: before },
   };
+  const order = [
+    { observedAt: "desc" },
+    { createdAt: "desc" },
+    { id: "desc" },
+  ] satisfies Prisma.ProjectSeoObservationOrderByWithRelationInput[];
+  // Each page's own newest syncs: a page's periods, and so its derivation's
+  // input, must not depend on the other pages read with it. Sequential: an
+  // interactive transaction client runs one query at a time.
+  const pageSyncs = new Map<string, Set<string>>();
+  for (const page of pages) {
+    const ids = await client.projectSeoObservation.findMany({
+      where: { ...where, pageIds: { has: page.id }, kind: "metrics" },
+      orderBy: order,
+      take: SEO_RESULT_LIMIT,
+      select: { id: true },
+    });
+    pageSyncs.set(page.id, new Set(ids.map((row) => row.id)));
+  }
+  const ids = [...new Set([...pageSyncs.values()].flatMap((set) => [...set]))];
+  if (!ids.length) return null;
   const metrics = await client.projectSeoObservation.findMany({
-    where: { ...where, kind: "metrics" },
-    orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
-    take: SEO_RESULT_LIMIT,
-    select: { id: true, observedAt: true, pageIds: true, payload: true },
+    where: { ...where, id: { in: ids }, kind: "metrics" },
+    orderBy: order,
+    select: {
+      id: true,
+      ownerId: true,
+      observedAt: true,
+      pageIds: true,
+      payload: true,
+    },
   });
   if (!metrics.length) return null;
-  const selectedAccount = await account();
-  if (!selectedAccount) return null;
   const outcomeRows = await client.projectSeoObservation.findMany({
     where: {
       ...where,
@@ -102,9 +121,9 @@ export async function loadGa4PageSeries(
         payload: { path: ["metricObservationId"], equals: m.id },
       })),
     },
-    select: { payload: true },
+    select: { ownerId: true, payload: true },
   });
-  const accountKey = landingOutcomeAccountKey(selectedAccount);
+  const syncOwner = new Map(metrics.map((m) => [m.id, m.ownerId]));
   const outcomes = new Map<
     string,
     NonNullable<
@@ -113,7 +132,12 @@ export async function loadGa4PageSeries(
   >();
   for (const row of outcomeRows) {
     const data = privateLandingOutcomeSchema.safeParse(row.payload).data;
-    if (!data?.metricObservationId || data.accountKey !== accountKey) continue;
+    // A sync's receipts are written by the member who ran it, with the account that read its counts.
+    if (
+      !data?.metricObservationId ||
+      syncOwner.get(data.metricObservationId) !== row.ownerId
+    )
+      continue;
     const prior = outcomes.get(data.metricObservationId);
     // Ambiguous named events must never be attributed to a recommendation.
     outcomes.set(
@@ -123,35 +147,50 @@ export async function loadGa4PageSeries(
         : data,
     );
   }
-  const version = connectionVersion(selectedAccount);
   const out = new Map<string, Ga4PageSeries>();
   const parsed = metrics.map((row) => ({
     row,
     data: nativeSeoMetricsSchema.safeParse(row.payload).data,
   }));
   for (const page of pages) {
-    const rows = parsed.filter(({ row }) => row.pageIds.includes(page.id));
+    const rows = parsed.filter(({ row }) =>
+      pageSyncs.get(page.id)?.has(row.id),
+    );
     const selected = rows[0]?.data;
     if (
       !rows[0] ||
       !selected ||
-      selected.landingEngagementEvidence?.connectionVersion !== version ||
+      !selected.landingEngagementEvidence?.connectionVersion ||
       !selected.landingPages?.verifiedHost
     )
       continue;
+    // Each member's newest read of the page names their current GA4 connection for it.
+    const memberVersion = new Map<string, string | undefined>();
+    for (const { row, data } of rows)
+      if (!memberVersion.has(row.ownerId ?? ""))
+        memberVersion.set(
+          row.ownerId ?? "",
+          data?.landingEngagementEvidence?.connectionVersion,
+        );
     const series = new Map<string, Ga4Sample>();
     const revised = new Set<string>();
     for (const { row, data } of rows) {
+      if (!data) break;
+      // A member's own account switch retires only their older reads. A retired read says nothing about the
+      // current property, so it is skipped before it could end the history below.
+      const version = data.landingEngagementEvidence?.connectionVersion;
+      if (!version || memberVersion.get(row.ownerId ?? "") !== version)
+        continue;
+      // A GA4 property id is global, so members who read one property read the same counts: another member's
+      // account does not end the page's history. Another property or time zone does.
       if (
-        !data ||
         data.propertyId !== selected.propertyId ||
-        data.timeZone !== selected.timeZone ||
-        data.landingEngagementEvidence?.connectionVersion !== version
+        data.timeZone !== selected.timeZone
       )
         break;
       const window = completeLandingWindow({
         id: row.id,
-        ownerId: actor.userId,
+        ownerId: row.ownerId ?? actor.userId,
         data,
       });
       const landing = window?.rows.get(page.url);
@@ -176,7 +215,7 @@ export async function loadGa4PageSeries(
         from: data.from,
         to: data.to,
         zone: data.timeZone,
-        dataset: JSON.stringify([version, data.propertyId, data.timeZone]),
+        dataset: JSON.stringify([data.propertyId, data.timeZone]),
         sessions: landing.sessions,
         engagement: landing.engagementSeconds,
         purchases: counts.find((r) => r.event === "purchase")?.count,
@@ -270,13 +309,7 @@ export async function queueGa4FollowupDerivations(
   data: NativeSeoMetrics,
 ) {
   if (!account || !getEnv().SEO_DERIVED_DISPATCH_ENABLED) return;
-  const series = await loadGa4PageSeries(
-    client,
-    actor,
-    pages,
-    new Date(),
-    async () => account,
-  );
+  const series = await loadGa4PageSeries(client, actor, pages, new Date());
   for (const page of pages) {
     const entry = series?.get(page.url);
     if (!entry || entry.samples.length < 2) continue;

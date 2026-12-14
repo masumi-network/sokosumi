@@ -140,6 +140,9 @@ function mergePostMetrics(
   previous: SocialPostMetrics | null,
 ): Prisma.InputJsonObject {
   return {
+    ...(incoming.clicks != null || previous?.clicks != null
+      ? { clicks: incoming.clicks ?? previous?.clicks }
+      : {}),
     views: incoming.views ?? previous?.views ?? null,
     impressions: incoming.impressions ?? previous?.impressions ?? null,
     likes: incoming.likes ?? previous?.likes ?? null,

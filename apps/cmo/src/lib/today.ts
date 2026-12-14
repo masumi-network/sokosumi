@@ -12,7 +12,12 @@ import {
   parkedEntryIds,
   upcomingEntryIds,
 } from "./parked";
-import { monthGivenUp, monthStatus, retryWhen } from "./production";
+import {
+  type MonthStatus,
+  monthGivenUp,
+  monthStatus,
+  retryWhen,
+} from "./production";
 import { isAd, strategyApproved } from "./strategy";
 import type { View } from "./views";
 
@@ -86,6 +91,111 @@ export function monthMade(
       .length,
     total: posts.length,
   };
+}
+
+/** At least this share made, a stopped month is a detail, not a stop. */
+const MOSTLY_MADE = 0.9;
+
+/** A stopped month's gap: what is ready, what is missing and why. */
+export interface MonthGap {
+  ready: number;
+  total: number;
+  missing: number;
+  /** Most of the month is made: say what is missing, not that it stopped. */
+  mostly: boolean;
+  /** Core gave up on it: nothing tries again on its own. */
+  givenUp: boolean;
+  /** The words are all written; only pictures or videos are missing. */
+  picturesOnly: boolean;
+  /** Something on our side stopped it. */
+  ourSide: boolean;
+  /** "at 15:00": when the next try starts. */
+  when: string;
+}
+
+/** The gap of a stopped month, or null while it is not stopped. */
+export function monthGap(
+  overview: CmoOverview,
+  now: Date = new Date(),
+): MonthGap | null {
+  const { production } = overview;
+  if (production.state !== "stuck") return null;
+  const { ready, total } = monthMade(overview, now);
+  const missing = Math.max(0, total - ready);
+  return {
+    ready,
+    total,
+    missing,
+    mostly: missing > 0 && ready / total >= MOSTLY_MADE,
+    givenUp: monthGivenUp(production),
+    picturesOnly:
+      !production.writerFailed && production.written >= production.total,
+    ourSide: production.writerFailed,
+    when: retryWhen(production.retryAt, overview.timeZone, now),
+  };
+}
+
+/** "4 posts" or "1 post". */
+export function postCount(count: number): string {
+  return count === 1 ? "1 post" : `${count} posts`;
+}
+
+/**
+ * Today's month line for a stopped month that is mostly made: what is
+ * missing and that the rest goes out, not "Month delayed".
+ */
+export function withMonthGap(
+  status: MonthStatus | null,
+  gap: MonthGap | null,
+  /** Nothing on Today waits on the owner. */
+  quiet: boolean,
+): MonthStatus | null {
+  if (status?.stage !== "paused" || !gap?.mostly) return status;
+  return {
+    ...status,
+    title: "Month almost made",
+    detail: `${gap.ready} of ${gap.total} posts are created. ${gapReason(gap, "he")}${quiet ? " Nothing for you to do." : ""}`,
+  };
+}
+
+const VOICE = {
+  i: { who: "I", tries: "I try", my: "My", own: "my own", wont: "I won't" },
+  he: {
+    who: "He",
+    tries: "he tries",
+    my: "His",
+    own: "his own",
+    wont: "He won't",
+  },
+} as const;
+
+/**
+ * Why the last posts are missing and what happens next, in Cuso's words
+ * ("i") or Today's ("he"): "The last 4 still need their picture. My last try
+ * made nothing new, so I try again at 15:00."
+ */
+export function gapReason(
+  gap: MonthGap,
+  voice: keyof typeof VOICE = "i",
+): string {
+  const v = VOICE[voice];
+  // Every post this month made, Core is stuck on the rest of the plan.
+  const last =
+    gap.missing === 0
+      ? "the rest"
+      : gap.missing === 1
+        ? "the last post"
+        : `the last ${gap.missing}`;
+  if (gap.givenUp) {
+    return `${v.who} couldn't create ${last}, and our team has been told. ${v.wont} try again on ${v.own}.`;
+  }
+  if (gap.ourSide) {
+    return `Something on our side stopped ${last}. We're fixing it, and ${v.tries} again ${gap.when}.`;
+  }
+  const what = gap.picturesOnly
+    ? `${gap.missing === 1 ? "still needs its" : "still need their"} picture or video`
+    : `${gap.missing === 1 ? "isn't" : "aren't"} created yet`;
+  return `T${last.slice(1)} ${what}. ${v.my} last try made nothing new, so ${v.tries} again ${gap.when}.`;
 }
 
 export function missingComment(entry: Entry): boolean {
@@ -355,21 +465,25 @@ export function greeting(timeZone: string, now: Date = new Date()): string {
  * What Cuso says on top of the day, in one line. "Nothing needs you" only
  * once the month is made: a month that stopped half made says so.
  */
-export function todayLine(overview: CmoOverview, needs: number): string {
+export function todayLine(
+  overview: CmoOverview,
+  needs: number,
+  now: Date = new Date(),
+): string {
   const publishingReady =
     overview.production.publishing && overview.production.state === "ready";
   if (needs > 0) {
     const asks =
       needs === 1 ? "One thing needs you." : `${needs} things need you.`;
     if (publishingReady) return asks;
-    return `${asks} ${monthNote(overview) ?? "The rest is on me."}`;
+    return `${asks} ${monthNote(overview, now) ?? "The rest is on me."}`;
   }
   if (overview.botStatus === "RUNNING") {
     return `I'm on it: ${overview.activity?.step ?? "working"}.`;
   }
   if (publishingReady) return "Here's your publishing schedule.";
   const { state } = overview.production;
-  const { ready, total } = monthMade(overview);
+  const { ready, total } = monthMade(overview, now);
   if (state === "planning") {
     return "I'm planning your month, topic by topic. It takes a few minutes, then I make every post.";
   }
@@ -377,9 +491,12 @@ export function todayLine(overview: CmoOverview, needs: number): string {
     return `I'm making your month: ${ready} of ${total} ready.`;
   }
   if (state === "stuck") {
+    const gap = monthGap(overview, now);
+    if (gap?.mostly)
+      return `${gap.ready} of ${gap.total} posts are created. ${gapReason(gap)}`;
     if (monthGivenUp(overview.production))
       return "I couldn't finish this month's posts. Our team has been told, and I won't try again on my own.";
-    const when = retryWhen(overview.production.retryAt, overview.timeZone);
+    const when = retryWhen(overview.production.retryAt, overview.timeZone, now);
     if (overview.production.writerFailed)
       return `Your month is delayed at ${ready} of ${total}. Something on our side stopped it; I try again ${when}.`;
     return `I stopped making your month at ${ready} of ${total}. My last try made nothing new, so I try the rest again ${when}.`;
@@ -394,20 +511,27 @@ export function todayLine(overview: CmoOverview, needs: number): string {
 }
 
 /** The month while it is not made, said beside what needs the owner. */
-function monthNote(overview: CmoOverview): string | null {
+function monthNote(overview: CmoOverview, now: Date): string | null {
   // Only a month Today's card shows (the strip only while it is made): never past the paused banners.
   if (!monthStatus(overview)) return null;
   const { state } = overview.production;
-  const { ready, total } = monthMade(overview);
+  const { ready, total } = monthMade(overview, now);
   if (state === "planning") return "I'm still planning your month.";
   if (state === "running" || state === "starting") {
     return `I'm still making your month: ${ready} of ${total} ready.`;
   }
   if (state === "stuck") {
+    const gap = monthGap(overview, now);
+    if (gap?.mostly && !gap.givenUp)
+      return `I try ${gap.missing === 1 ? "the last post" : `the last ${gap.missing} posts`} again ${gap.when}.`;
     return monthGivenUp(overview.production)
       ? "I couldn't finish this month's posts."
-      : `Your month continues ${retryWhen(overview.production.retryAt, overview.timeZone)}.`;
+      : `Your month continues ${retryWhen(overview.production.retryAt, overview.timeZone, now)}.`;
   }
-  if (state === "blocked") return "Your month hasn't started yet.";
+  if (state === "blocked") {
+    return ready > 0 || overview.production.written > 0
+      ? "I couldn't resume your month yet."
+      : "Your month hasn't started yet.";
+  }
   return null;
 }

@@ -281,3 +281,138 @@ describe.skipIf(!enabled)("private Search Console export history", () => {
     );
   });
 });
+
+describe.skipIf(!enabled)(
+  "Search Console export samples in an organization report",
+  () => {
+    const requesterId = randomUUID(),
+      memberId = randomUUID(),
+      outsiderId = randomUUID(),
+      organizationId = randomUUID(),
+      orgWorkspaceId = randomUUID(),
+      orgProjectId = randomUUID();
+    const requester = {
+      userId: requesterId,
+      workspaceId: orgWorkspaceId,
+      organizationId,
+    };
+    beforeAll(async () => {
+      for (const id of [requesterId, memberId, outsiderId])
+        await prisma.user.create({
+          data: {
+            id,
+            email: id + "@example.test",
+            name: "CSV reader",
+            emailVerified: true,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        });
+      // No seat contract: on a free plan every member counts as seated.
+      await prisma.organization.create({
+        data: {
+          id: organizationId,
+          name: "CSV readers",
+          slug: organizationId,
+          workspace: { create: { id: orgWorkspaceId } },
+          members: {
+            create: [{ userId: requesterId }, { userId: memberId }],
+          },
+        },
+      });
+      await prisma.project.create({
+        data: { id: orgProjectId, workspaceId: orgWorkspaceId, name: "CSV" },
+      });
+      const account = await prisma.seoConnection.create({
+        data: {
+          workspaceId: orgWorkspaceId,
+          userId: requesterId,
+          provider: "search_console",
+          status: "ACTIVE",
+          composioAccountId: randomUUID(),
+          entityId: randomUUID(),
+        },
+      });
+      version = connectionVersion({
+        composioAccountId: account.composioAccountId!,
+        entityId: account.entityId!,
+        connectionRevision: `native:${account.id}:${account.revision}`,
+      });
+    });
+    beforeEach(() => {
+      vi.spyOn(composio, "listIntegrationTools").mockResolvedValue(
+        searchConsoleToolDescriptors(),
+      );
+      vi.spyOn(composio, "readIntegrationTool").mockResolvedValue({
+        siteEntry: [{ siteUrl: propertyId, permissionLevel: "siteOwner" }],
+      });
+    });
+    afterAll(async () => {
+      vi.restoreAllMocks();
+      await prisma.task.deleteMany({ where: { workspaceId: orgWorkspaceId } });
+      await prisma.workspace.deleteMany({ where: { id: orgWorkspaceId } });
+      await prisma.organization.deleteMany({ where: { id: organizationId } });
+      await prisma.user.deleteMany({
+        where: { id: { in: [requesterId, memberId, outsiderId] } },
+      });
+    });
+
+    it("shows the requester's samples to a member, but only the requester uploads", async () => {
+      const saved = await createSeoAudit(requester, {
+        name: "Organization exports",
+        firstPage: { url: pageUrl, label: "Article", relationship: "primary" },
+        projectId: orgProjectId,
+      });
+      const actor: SeoActor = {
+        ...requester,
+        owner: { kind: "audit", id: saved.auditId! },
+      };
+      const task = await prisma.task.create({
+        data: {
+          name: "Completed organization audit",
+          workspaceId: orgWorkspaceId,
+          organizationId,
+          projectId: orgProjectId,
+          ownerId: requesterId,
+          creatorUserId: requesterId,
+          status: "COMPLETED",
+        },
+      });
+      await prisma.projectSeoAnalysis.create({
+        data: {
+          auditId: saved.auditId!,
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          requestHash: randomUUID(),
+          kind: "audit_full",
+          status: "completed",
+          requestedBy: requesterId,
+          pageIds: saved.pages.map(({ id }) => id),
+          request: {
+            pageUrls: [pageUrl],
+            searchConsoleAccess: { propertyId, connectionVersion: version },
+          },
+        },
+      });
+      const uploaded = await consoleExports(
+        actor,
+        task.id,
+        csv("2026-02-01", 3),
+      );
+      expect(uploaded).toHaveLength(1);
+      // ADR 0095: every seated member of the report reads the samples; the upload stays with the requester's connection.
+      const member = { ...actor, userId: memberId };
+      expect(await consoleExports(member, task.id)).toEqual(uploaded);
+      await expect(
+        consoleExports(member, task.id, csv("2026-02-02", 5)),
+      ).rejects.toMatchObject({ status: 404 });
+      for (const refused of [
+        { ...actor, userId: outsiderId },
+        { ...actor, sokoBotId: randomUUID(), privateMetricsAllowed: true },
+      ])
+        await expect(consoleExports(refused, task.id)).rejects.toMatchObject({
+          status: 404,
+        });
+    });
+  },
+);

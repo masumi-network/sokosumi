@@ -139,7 +139,6 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
           key="ideas"
           model={model}
           groups={{ checked: [], ideas: filtered.ideas }}
-          hideTable
         />
       )}
 

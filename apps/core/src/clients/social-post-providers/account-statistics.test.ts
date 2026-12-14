@@ -589,7 +589,7 @@ describe("connected account statistics", () => {
               data: [
                 {
                   id: "789",
-                  organic_metrics: { repost_count: 5 },
+                  organic_metrics: { repost_count: 5, url_link_clicks: 0 },
                 },
               ],
             },
@@ -618,7 +618,7 @@ describe("connected account statistics", () => {
     expect(result.posts).toHaveLength(1);
     expect(result.posts[0]).toMatchObject({
       externalId: "789",
-      metrics: { shares: 5 },
+      metrics: { shares: 5, clicks: 0 },
     });
     expect(
       requests.some((request) => request.endpoint?.endsWith("/2/tweets")),

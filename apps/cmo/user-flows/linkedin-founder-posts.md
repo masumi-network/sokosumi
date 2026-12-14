@@ -13,6 +13,7 @@
 
 **They expect**
 
+- On `cmo-v37`, a worked example shows what a buyer could do differently. Product posts show the feature that makes the difference.
 - To choose who the posts are from. A company's Cuso never posts as the founder by accident: the connected account's name shows in Channels.
 - Posts that sound like them, not like an AI: no hashtag walls, no emojis in every line, the link in the first comment.
 - Posts that make people tap "see more": the first two lines carry a result, a number, a customer's name or a decision, never a tip (cmo-v8).

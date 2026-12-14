@@ -446,6 +446,25 @@ describe("cmoPlanMonthSlots", () => {
     expect(slots.filter((slot) => slot.channel === "x")).toHaveLength(56);
   });
 
+  it("spreads scarce customer proof across weeks and fills the remaining slots with demos", () => {
+    const sparse = plan({
+      mix: [{ approach: "social-proof", share: 100, why: "Customer outcomes" }],
+    });
+    const slots = cmoPlanMonthSlots({
+      plan: sparse,
+      level: "steady",
+      start: START,
+      proof: ["One bakery doubled capacity."],
+    });
+    const stories = slots.filter((slot) => slot.approach === "social-proof");
+    expect(stories).toHaveLength(2);
+    expect(new Set(stories.map((slot) => slot.date)).size).toBe(2);
+    expect(
+      slots.filter((slot) => slot.approach === "product-led"),
+    ).toHaveLength(slots.length - 2);
+    expect(slots).toHaveLength(slotsAt("steady", sparse).length);
+  });
+
   it("hands each pillar's research items out in turn", () => {
     const slots = cmoPlanMonthSlots({
       plan: plan(),

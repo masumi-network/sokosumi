@@ -69,13 +69,6 @@ export const LIMITS = {
   ORGANIZATION_INVITATION_LIMIT: 100,
 
   /**
-   * Maximum Soko Bot avatar images one user may cause to be generated per hour.
-   * Each image is a paid image-model call, so this bounds what one account can spend.
-   * Four full top-up pages, which is well past what picking one avatar needs.
-   */
-  SOKO_BOT_AVATAR_GENERATION_PER_HOUR: 24,
-
-  /**
    * Image-studio generations one project may have in flight at once. Each is a
    * paid fal request, and the preview only shows one image at a time, so a
    * deep queue buys nothing and spends real money.
@@ -118,6 +111,15 @@ export const LIMITS = {
   IMAGE_STUDIO_MAX_VIDEO_BYTES: 64 * 1024 * 1024,
   /** A talking video is 1080p at about 1.5 MB a second, up to some 45 seconds. */
   IMAGE_STUDIO_MAX_TALKING_VIDEO_BYTES: 128 * 1024 * 1024,
+
+  /**
+   * Image and video settlements one Core instance runs at once, webhook and
+   * sync together. Each buffers its media and may decode it; a burst of
+   * image-edit callbacks ran Core out of its 4 GB on Dec 12, 2026. A talking
+   * video's FFmpeg edit takes about 1.2 GB, so it has one slot of its own
+   * while running. Images and other videos use the same slot when it is free.
+   */
+  IMAGE_STUDIO_SETTLEMENTS_PER_INSTANCE: 1,
 
   /**
    * Maximum pending guest invitations per external channel. Bounds email blast

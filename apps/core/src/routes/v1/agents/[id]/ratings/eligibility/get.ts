@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { doesUserHaveFinishedJobWithAgent } from "@/helpers/agent-rating";
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
@@ -10,13 +10,7 @@ import {
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
 import { agentRatingEligibilitySchema } from "@/schemas/agent.schema";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "cmaeygqwa000e8i0s9s7wif8i",
-  }),
-});
+import { agentParamsSchema } from "../../../params";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -26,7 +20,7 @@ const route = withCoworkerContextHeaderParameters(
       "Check whether the authenticated caller is eligible to rate an agent (has finished at least one job with it). Session user or coworker with authorized context headers.",
     tags: ["Agents"],
     request: {
-      params,
+      params: agentParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(

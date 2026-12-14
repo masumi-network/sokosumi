@@ -302,11 +302,9 @@ export function SeoSpeedDetail({
 export function SeoPageSpeed({
   rows,
   at,
-  embedded = false,
 }: {
   rows: Row[] | undefined;
   at: Date | string;
-  embedded?: boolean;
 }) {
   const t = useSeoResultTranslations("App.Seo");
   if (!rows?.length) return null;
@@ -317,7 +315,6 @@ export function SeoPageSpeed({
       className="min-w-0 space-y-4 text-sm"
     >
       <div className="flex flex-wrap items-baseline gap-2">
-        {!embedded && <h3 className="font-semibold">{t("pageSpeed.title")}</h3>}
         <span className="text-xs text-muted-foreground">
           {t("pageSpeed.date")} <SeoDate report day value={at} />
         </span>

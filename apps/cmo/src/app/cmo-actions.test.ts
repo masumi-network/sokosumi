@@ -15,6 +15,9 @@ const cookieJar = new Map<string, string>();
 const setCookie = vi.fn((name: string, value: string) => {
   cookieJar.set(name, value);
 });
+const deleteCookie = vi.fn((name: string) => {
+  cookieJar.delete(name);
+});
 
 /** The …ForProject operations a Cuso action calls, by name. */
 const forProject = Object.fromEntries(
@@ -52,6 +55,7 @@ const forProject = Object.fromEntries(
     "refreshCmoTrendsForProject",
     "removeCmoTrendSourceForProject",
     "requestCmoStrategyForProject",
+    "restartCmoForProject",
     "retryCmoOnboardingForProject",
     "revertCmoUpdateForProject",
     "setCmoAdBudgetForProject",
@@ -82,6 +86,7 @@ vi.mock("next/headers", () => ({
     get: (name: string) =>
       cookieJar.has(name) ? { name, value: cookieJar.get(name) } : undefined,
     set: setCookie,
+    delete: deleteCookie,
   }),
 }));
 
@@ -104,6 +109,7 @@ vi.mock("@sokosumi/core-client", () => ({
 
 const {
   addTrendSource,
+  adminRestartCmo,
   answerBrandQuestion,
   answerPlanQuestion,
   applyPlanAnswers,
@@ -628,6 +634,36 @@ describe("start over", () => {
     expect(await startOver("project-2")).toBe(
       "Only an organization owner or admin can archive",
     );
+    expect(redirect).not.toHaveBeenCalled();
+  });
+});
+
+describe("adminRestartCmo", () => {
+  it("calls restartCmoForProject, clears skipped-steps cookie, revalidates, and redirects to the same project", async () => {
+    cookieJar.set("cmo-skipped-project-2", "questions,accounts");
+    forProject.restartCmoForProject.mockResolvedValue({
+      data: { data: { restarted: true, turnId: "turn-fresh-1" } },
+    });
+
+    await expect(adminRestartCmo("project-2")).rejects.toThrow(
+      "redirect /?project=project-2",
+    );
+
+    expect(forProject.restartCmoForProject).toHaveBeenCalledWith(
+      expect.objectContaining({ path: { projectId: "project-2" } }),
+    );
+    expect(deleteCookie).toHaveBeenCalledWith("cmo-skipped-project-2");
+    expect(revalidatePath).toHaveBeenCalledWith("/");
+    expect(redirect).toHaveBeenCalledWith("/?project=project-2");
+  });
+
+  it("returns the error message and does not redirect when Core refuses", async () => {
+    forProject.restartCmoForProject.mockResolvedValue({
+      error: { message: "Admin access required" },
+    });
+
+    expect(await adminRestartCmo("project-2")).toBe("Admin access required");
+    expect(deleteCookie).not.toHaveBeenCalled();
     expect(redirect).not.toHaveBeenCalled();
   });
 });

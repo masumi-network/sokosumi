@@ -80,7 +80,7 @@ vi.mock("@/lib/db/prisma", () => ({
     project: {
       findFirst: projectFindFirstMock,
       findUniqueOrThrow: projectReviewMock,
-      findUnique: vi.fn().mockResolvedValue({ websiteUrl: null }),
+      findUnique: vi.fn(async () => ({ websiteUrl: "https://example.org" })),
     },
     projectSocialConnection: { findFirst: socialConnectionFindFirstMock },
     socialAccountPost: { findFirst: socialAccountPostFindFirstMock },
@@ -241,6 +241,7 @@ describe("social posts service", () => {
     );
     queryRawMock.mockResolvedValue([{ id: PROJECT_ID }]);
     projectFindFirstMock.mockResolvedValue({ id: PROJECT_ID });
+    projectReviewMock.mockResolvedValue({ cmoChannelReviews: null });
     workspaceFindUniqueOrThrowMock.mockResolvedValue({ organizationId: null });
     socialConnectionFindFirstMock.mockResolvedValue(activeConnection);
     socialPostFindManyMock.mockImplementation(async ({ where }) =>
@@ -1145,6 +1146,47 @@ describe("social posts service", () => {
         }),
       ).rejects.toMatchObject({ status: 400 });
     });
+
+    it.each(["edit", "schedule"])(
+      "updates only untagged stored reply text during %s when parts are omitted",
+      async (operation) => {
+        const post = {
+          ...scheduledPost,
+          status: "DRAFT",
+          marketingStrategyId: "version-1",
+          threadParts: [
+            parts[0],
+            {
+              ...parts[1],
+              text: "https://example.org/book?utm_source=linkedin&utm_medium=social&utm_campaign=cmo-2026-11",
+            },
+          ],
+        };
+        socialPostFindFirstMock.mockResolvedValue(post);
+        socialPostUpdateMock.mockResolvedValue(post);
+        const { updateSocialPost, scheduleSocialPost } = await loadService();
+        const target = { ...input, postId: POST_ID, revision: 1 };
+        if (operation === "edit") await updateSocialPost(target);
+        else await scheduleSocialPost({ ...target, scheduledAt: FUTURE });
+        expect(socialPostUpdateMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({ id: POST_ID }),
+            data: {
+              threadParts: {
+                update: [
+                  {
+                    where: { id: parts[1]!.id },
+                    data: {
+                      text: `https://example.org/book?utm_source=x&utm_medium=social&utm_campaign=cmo-2026-11&utm_content=post_${POST_ID}_thread2_1`,
+                    },
+                  },
+                ],
+              },
+            },
+          }),
+        );
+      },
+    );
 
     it("replaces a scheduled thread's parts under the existing revision transaction", async () => {
       socialPostFindFirstMock.mockResolvedValue({
@@ -3780,6 +3822,23 @@ describe("social posts service", () => {
     expect(socialPostCreateMock).toHaveBeenCalled();
   });
 
+  it("saves the allocated post ID on each CMO offer placement before publishing", async () => {
+    const { createSocialPost } = await loadService();
+    await createSocialPost({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      organizationId: null,
+      userId: USER_ID,
+      text: "Visit https://example.org",
+      firstComment: "https://example.org/go",
+      cmo: true,
+    });
+    const { id, text, firstComment } =
+      socialPostCreateMock.mock.calls[0]![0].data;
+    expect(id).toBeTruthy();
+    expect(text).toContain(`utm_content=post_${id}_body_1`);
+    expect(firstComment).toContain(`utm_content=post_${id}_comment_1`);
+  });
   it("stores a first comment on create", async () => {
     socialPostCreateMock.mockResolvedValue({
       ...draftPost,

@@ -734,7 +734,10 @@ describe.skipIf(!enabled)(
           where: { id: connection.id },
           data: { status: "DISCONNECTED" },
         });
-        expect((await lookup(actor)).followUpReview).toBeUndefined();
+        // The stored syncs are the report's evidence (ADR 0095): a disconnect does not withdraw them.
+        expect((await lookup(actor)).followUpReview.observationId).toBe(
+          later.id,
+        );
         expect(
           await prisma.projectSeoActionTask.count({
             where: { auditId: actor.owner.id },
@@ -828,9 +831,20 @@ describe.skipIf(!enabled)(
       expect(results.privateTopicQueries).toMatchObject([
         { topic, query, pages: pages.map((p) => p.url).sort() },
       ]);
+      // ADR 0095: another seated member of the report reads the same Search Console query evidence.
       expect(
         (await getProjectSeoWorkspace(other, {}, opts)).privateTopicQueries,
-      ).toBeUndefined();
+      ).toEqual(results.privateTopicQueries);
+      // A teammate's later read of one group page cannot assess the query, so it keeps the earlier corroboration.
+      await recordNativeSeoMetrics(other, {
+        ...base,
+        pageUrls: [pages[0].url],
+        observedAt: "2026-11-04T18:00:00Z",
+        queries: { rowLimit: 250, truncated: false, rows: rows.slice(0, 1) },
+      });
+      expect(
+        (await getProjectSeoWorkspace(actor, {}, opts)).privateTopicQueries,
+      ).toEqual(results.privateTopicQueries);
       expect(
         (await getProjectSeoWorkspace(actor)).privateTopicQueries,
       ).toBeUndefined();

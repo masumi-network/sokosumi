@@ -224,6 +224,7 @@ export function AsyncSearchCombobox<T>({
             placeholder={labels.searchPlaceholder}
             value={query}
             onValueChange={setQuery}
+            loading={showLoading}
           />
           <CommandList>
             {showLoading ? (

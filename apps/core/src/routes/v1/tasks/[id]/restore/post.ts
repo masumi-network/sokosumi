@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { requireTaskWriteAccess } from "@/helpers/access-control";
 import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation";
@@ -16,13 +16,7 @@ import { requireOwnerUserContext } from "@/middleware/auth";
 import { taskSchema } from "@/schemas/task.schema";
 import { restoreTaskRecord } from "@/services/task-domain-archive";
 import { buildTaskIncludeForViewer } from "@/types/task";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../../params";
 
 const route = createRoute({
   method: "post",
@@ -31,7 +25,7 @@ const route = createRoute({
     "Restore an archived task. Same access as archive. A task that was Queued, Ready or waiting for a vendor grant comes back as a Draft without its Run at, so nothing runs until someone starts it again. Draft, Completed, Failed and Canceled tasks keep their status.",
   tags: ["Tasks"],
   request: {
-    params: paramsSchema,
+    params: taskParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(taskSchema, "Restore task"),

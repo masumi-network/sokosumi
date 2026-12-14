@@ -8,6 +8,7 @@ import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { internalServerError } from "@/helpers/error";
 import { storedSeoAnalysisBatch } from "@/lib/seo/analysis-batch";
+import { seoGoogleDataOwnerId } from "@/lib/seo/data-visibility";
 import type {
   ProjectSeoWorkspace,
   SeoActor,
@@ -193,7 +194,7 @@ export async function loadSeoAnalysisBatches(
           where: {
             ...seoOwnerWhere(actor),
             kind: "index_triage",
-            ownerId: actor.userId,
+            ownerId: seoGoogleDataOwnerId(actor),
             visibility: "PRIVATE",
             sourceTaskId: { in: auditTaskIds },
           },

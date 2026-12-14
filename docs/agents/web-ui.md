@@ -128,7 +128,7 @@ Shared effect hooks in `apps/web/src/hooks/effects/`. CMO keeps its own under `a
 - `use-page-search-shortcut` (`usePageSearchShortcut`) — Cmd/Ctrl+F search input focus shortcut
 - `use-prevent-enter-submit` (`usePreventEnterSubmit`) — form Enter submission guard
 - `use-self-presence` (`useSelfPresence`) — local online/AFK/offline presence tracking
-- `use-org-presence-map` (`useOrgPresenceMap`, `useOrgPresenceMapSync`, `createOrgPresenceStore`) — Ably organization presence subscription backed by an external store
+- `use-org-presence-map` (`useOrgPresenceMapSync`, `createOrgPresenceStore`) — Ably organization presence subscription backed by an external store
 - `use-room-typing` (`useRoomTypingSync`, `createRoomTypingStore`) — Ably room typing subscription and publisher backed by an external store
 - `use-notification-realtime` (`useNotificationRealtime`) — Ably notifications channel subscription and attachment reconciliation
 - `use-location-replace` (`useLocationReplace`) — `window.location.replace` redirect when a target URL is set

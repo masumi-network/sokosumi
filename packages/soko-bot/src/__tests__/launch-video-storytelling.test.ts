@@ -23,9 +23,9 @@ import {
   sokoBotToolInputSchema,
   VIRAL_STORYTELLING_SKILL_ID,
   VIRAL_STORYTELLING_WRITING_SKILL,
-  versionIntegrityProblems,
   WRITING_SKILLS,
 } from "../index.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 import {
   allContractSources,
   checkCardAndFieldReferences,
@@ -33,7 +33,7 @@ import {
   checkUnknownToolNames,
   checkVersionToolReferences,
   evaluateContractFindings,
-} from "../versions/skill-contracts.js";
+} from "./support/skill-contracts.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 
@@ -46,7 +46,9 @@ describe("launchVideoStorytelling opt-in flag, upgraded launch video skill, and 
         version.id === "cmo-v32" ||
         version.id === "cmo-v33" ||
         version.id === "cmo-v34" ||
-        version.id === "cmo-v35";
+        version.id === "cmo-v35" ||
+        version.id === "cmo-v36" ||
+        version.id === "cmo-v37";
       expect(version.launchVideoStorytelling, version.id).toBe(
         enabled ? true : undefined,
       );

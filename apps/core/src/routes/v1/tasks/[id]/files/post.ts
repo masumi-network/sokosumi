@@ -42,13 +42,7 @@ import {
   type TaskFileWorkerBinding,
   taskWorkerContextSchema,
 } from "@/schemas/task-worker-context.schema";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "tsk_123",
-  }),
-});
+import { taskParamsSchema } from "../../params";
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   mountTaskFileRoute(app, false);
@@ -85,7 +79,7 @@ function mountTaskFileRoute(app: OpenAPIHonoWithAuth, contextBound: boolean) {
     ].join("\n"),
     tags: ["Tasks"],
     request: {
-      params: paramsSchema,
+      params: taskParamsSchema,
       body: {
         required: true,
         content: {

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   type MarketingStrategy,
@@ -63,6 +63,7 @@ import {
   sharedTxAsNetworkDb,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { postLinkTagger, trackedPostLinks } from "@/lib/social-post-writing";
 import { hasOpenCmoApply } from "@/services/cmo-change-apply.service";
 import { CmoConflictError, LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 import { madeTestCopy } from "@/services/project-test-copy";
@@ -70,6 +71,7 @@ import {
   settledTurnStatus,
   TURN_ROW_SELECT,
 } from "@/services/soko-bot-turn-progress.service";
+import { cmoLinkSite } from "./cmo-link-site";
 
 /**
  * A Project's Marketing strategy (ADR 0062): one row per version. A write
@@ -509,6 +511,18 @@ function planConnections(db: Prisma.TransactionClient, projectId: string) {
   });
 }
 
+async function draftLinkTagger(
+  db: Prisma.TransactionClient,
+  projectId: string,
+  entries: readonly CmoCalendarEntry[],
+) {
+  const site = entries.some((entry) => entry.draft?.includes("://"))
+    ? await cmoLinkSite(db, projectId)
+    : null;
+  return (text: string, id: string, provider: string, at: Date) =>
+    postLinkTagger(site?.siteUrl, id, provider, at, site?.offers)(text);
+}
+
 const pieceIntent = socialPostPlanningSchema.omit({
   id: true,
   title: true,
@@ -602,6 +616,9 @@ export async function carryOverMadePieces(
   const shapes = input.entries.some((entry) => entry.alsoOn?.length)
     ? await cusoPostsVideoShapes(input.projectId, tx)
     : false;
+  const tagDraft = await draftLinkTagger(tx, input.projectId, [
+    ...unchanged.values(),
+  ]);
   const moved = posts.filter((post) => {
     const planning = parseSocialPostPlanning(post.planning);
     if (!planning) return false;
@@ -662,16 +679,19 @@ export async function carryOverMadePieces(
       !sameTitle(entry.title, planning.title) ||
       !instant ||
       post.scheduledAt?.getTime() !== instant.getTime() ||
-      (!draft && entry.brief !== undefined && entry.brief !== planning.brief) ||
-      (!draft &&
-        entryDraft &&
-        clipText(
-          entryDraft,
-          post.provider,
-          boundConnection?.subscriptionType,
-        ) !== post.text)
+      (!draft && entry.brief !== undefined && entry.brief !== planning.brief)
     )
       return false;
+    if (!draft && entryDraft) {
+      const clip = (text: string) =>
+        clipText(text, post.provider, boundConnection?.subscriptionType);
+      if (
+        clip(entryDraft) !== post.text &&
+        clip(tagDraft(entryDraft, post.id, post.provider, instant)) !==
+          post.text
+      )
+        return false;
+    }
     // Production writes finished briefs to the post. Omitted fields on both
     // plans keep that work, while explicit instructions must still match it.
     const intended = withoutUndefined(pieceIntent.parse(entry));
@@ -1219,6 +1239,25 @@ export async function planMarketingStrategyPosts(
   }
   const now = new Date();
   const drafts: Prisma.SocialPostCreateManyInput[] = [];
+  const tagDraft = await draftLinkTagger(db, version.projectId, input.entries);
+  function trackedDraft(
+    id: string,
+    text: string,
+    provider: string,
+    entry: CmoCalendarEntry,
+    subscription?: string | null,
+  ) {
+    const tagged = tagDraft(
+      text,
+      id,
+      provider,
+      plannedAt(entry, timeZone) ?? now,
+    );
+    const clipped = clipText(tagged, provider, subscription);
+    if (tagged !== text && clipped !== tagged)
+      throw unprocessableEntity("Shorten the post to fit its tracked link.");
+    return clipped;
+  }
   const unpublished = (status: SocialPostStatus) =>
     (UNPUBLISHED_POST_STATUSES as readonly SocialPostStatus[]).includes(status);
 
@@ -1957,15 +1996,24 @@ export async function planMarketingStrategyPosts(
       ) {
         continue;
       }
+      const id = entryDraft ? randomUUID() : undefined;
       drafts.push({
+        ...(id ? { id } : {}),
         projectId: version.projectId,
         workspaceId: input.workspaceId,
         marketingStrategyId: version.id,
         provider,
         socialConnectionId: connection?.id ?? null,
-        text: entryDraft
-          ? clipText(entryDraft, provider, connection?.subscriptionType)
-          : placeholderText(entry, provider),
+        text:
+          entryDraft && id
+            ? trackedDraft(
+                id,
+                entryDraft,
+                provider,
+                entry,
+                connection?.subscriptionType,
+              )
+            : placeholderText(entry, provider),
         status: "DRAFT",
         scheduledAt: plannedAt(entry, timeZone),
         timezone: timeZone,
@@ -2072,9 +2120,11 @@ export async function planMarketingStrategyPosts(
                       scheduledAt: plannedAt(entry, timeZone),
                       ...(applyEntryDraft
                         ? {
-                            text: clipText(
+                            text: trackedDraft(
+                              current.id,
                               entryDraft!,
                               current.provider,
+                              entry,
                               postSubscriptionType,
                             ),
                           }
@@ -2274,27 +2324,63 @@ export async function listMarketingStrategyPosts(
   db: Prisma.TransactionClient = prisma,
   calendarTimeZone?: Promise<string>,
 ): Promise<MarketingStrategyPost[]> {
-  const posts = await db.socialPost.findMany({
-    where: { marketingStrategyId: version.id },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      provider: true,
-      text: true,
-      firstComment: true,
-      socialConnectionId: true,
-      firstCommentStatus: true,
-      publishedUrl: true,
-      media: true,
-      status: true,
-      lastError: true,
-      revision: true,
-      scheduledAt: true,
-      createdAt: true,
-      planning: true,
-    },
-  });
-  if (posts.length === 0) return [];
+  // Thread parts and the Project are read beside the posts, not as relations
+  // of them: Prisma loads a relation in a second round trip after the posts
+  // arrive, naming every post id (`docs/agents/coding-conventions.md`).
+  const [rows, threadParts, project] = await Promise.all([
+    db.socialPost.findMany({
+      where: { marketingStrategyId: version.id },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        projectId: true,
+        provider: true,
+        text: true,
+        firstComment: true,
+        socialConnectionId: true,
+        firstCommentStatus: true,
+        publishedUrl: true,
+        media: true,
+        status: true,
+        lastError: true,
+        revision: true,
+        scheduledAt: true,
+        createdAt: true,
+        planning: true,
+      },
+    }),
+    db.socialPostThreadPart.findMany({
+      where: { post: { marketingStrategyId: version.id } },
+      orderBy: [{ postId: "asc" }, { position: "asc" }],
+      select: { postId: true, text: true },
+    }),
+    db.project.findUnique({
+      where: { id: version.projectId },
+      select: { websiteUrl: true },
+    }),
+  ]);
+  if (rows.length === 0) return [];
+  const websites = new Map([[version.projectId, project?.websiteUrl ?? null]]);
+  // A post is always in its version's Project; read any other one, to be exact.
+  const otherProjectIds = [
+    ...new Set(
+      rows.map((row) => row.projectId).filter((id) => !websites.has(id)),
+    ),
+  ];
+  if (otherProjectIds.length > 0) {
+    for (const other of await db.project.findMany({
+      where: { id: { in: otherProjectIds } },
+      select: { id: true, websiteUrl: true },
+    })) {
+      websites.set(other.id, other.websiteUrl);
+    }
+  }
+  const partsByPost = Map.groupBy(threadParts, (part) => part.postId);
+  const posts = rows.map((row) => ({
+    ...row,
+    project: { websiteUrl: websites.get(row.projectId) ?? null },
+    threadParts: partsByPost.get(row.id) ?? [],
+  }));
   const timeZone = await (calendarTimeZone ??
     planTimeZone(version.projectId, db));
   // Entries read under their post's id, so a talking video's copies name
@@ -2325,11 +2411,13 @@ export async function listMarketingStrategyPosts(
     const status = CALENDAR_STATUS[post.status];
     const notSent = socialPostNotSent(post);
     const firstComment = post.firstComment?.trim() || undefined;
+    const trackedLinks = trackedPostLinks(post, post.project?.websiteUrl);
     return {
       entry: {
         ...planning,
         id: post.id,
         socialPostId: post.id,
+        ...(trackedLinks.length ? { trackedLinks } : {}),
         ...(post.scheduledAt &&
         post.socialConnectionId &&
         (post.status === "NEEDS_APPROVAL" || post.status === "SCHEDULED")

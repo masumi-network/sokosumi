@@ -16,8 +16,8 @@ import {
   SOKO_BOT_VERSIONS,
   sokoBotToolDescription,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
 import { SOCIAL_POSTING_ACCOUNT_SKILL } from "../versions/v39-skills.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("v42", () => {
   const v40 = getSokoBotVersion("v40");
@@ -26,7 +26,7 @@ describe("v42", () => {
 
   it("promotes v42 cleanly as DEFAULT_SOKO_BOT_VERSION_ID without mutating frozen versions", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v35");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v37");
     expect(SOKO_BOT_VERSIONS.map((version) => version.id)).toContain("v42");
     expect(v42.id).toBe("v42");
     expect(v42.createdAt).toBe("2026-12-01");

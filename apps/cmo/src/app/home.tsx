@@ -15,6 +15,7 @@ import { LazyOnboardingFlow } from "../components/onboarding/flow-entry";
 import { SignedIn } from "../components/signed-in";
 import { getAuth } from "../lib/auth";
 import { cusoRoom } from "../lib/chat-messages";
+import { commercialCalendarId } from "../lib/commercials";
 import {
   adsReturnErrorFromCode,
   connectReturnError,
@@ -32,6 +33,7 @@ import {
   addCompetitorMoveToStrategy,
   addNewsletterSubscriber,
   addTrendSource,
+  adminRestartCmo,
   answerBrandQuestion,
   answerPlanQuestion,
   applyPlanAnswers,
@@ -99,6 +101,7 @@ import {
   revertUpdate,
   saveBrandBrain,
   saveNewsletterSettings,
+  scheduleCommercial,
   searchKeywords,
   sendMessage,
   sendNewsletterIssue,
@@ -238,6 +241,8 @@ export interface HomeSearchParams {
   measure?: string | string[];
   from?: string | string[];
   signed_in?: string | string[];
+  /** Optional weekly commercial job id to open directly on the Calendar. */
+  commercial?: string | string[];
 }
 
 interface HomeProps {
@@ -439,6 +444,11 @@ export async function Home({ searchParams, view }: HomeProps) {
       email={session.user.email}
       image={session.user.image ?? null}
       initialView={initialView}
+      initialFocusEntry={
+        initialView === "calendar" && first(params.commercial)
+          ? commercialCalendarId(first(params.commercial)!)
+          : null
+      }
       connectError={
         step === "connect"
           ? connectReturnError(first(params.connect) ?? null)
@@ -456,6 +466,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         updatePieceText: updatePieceText.bind(null, projectId),
         regenerateVisual: regenerateVisual.bind(null, projectId),
         generateEntry: generateEntry.bind(null, projectId),
+        scheduleCommercial: scheduleCommercial.bind(null, projectId),
         loadResults: loadResults.bind(null, projectId),
         loadSeo: loadSeo.bind(null, projectId),
         searchKeywords: searchKeywords.bind(null, projectId),
@@ -526,6 +537,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         clearPresenter: clearPresenter.bind(null, projectId),
         updateVideoSettings: updateVideoSettings.bind(null, projectId),
         markUpgradeSeen: markUpgradeSeen.bind(null, projectId),
+        adminRestart: adminRestartCmo.bind(null, projectId),
         startOver: startOver.bind(null, projectId),
         startTopUp: startTopUp.bind(null, projectId),
         skipSubscription: skipSubscription.bind(null, projectId),

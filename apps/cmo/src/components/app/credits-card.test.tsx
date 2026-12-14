@@ -93,6 +93,8 @@ describe("CreditsCard", () => {
     const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
     expect(text).toContain("23,400 credits available");
+    expect(text).toContain("Each Muse image costs 1 credit.");
+    expect(text).toContain("Each counts separately. Other models cost more.");
     expect(text).toContain("1,600 of 25,000 monthly credits used");
     expect(text).toContain("Renews 13 Jan");
     expect(text).toContain("Where your credits went");

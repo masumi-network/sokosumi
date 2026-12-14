@@ -7,12 +7,12 @@ import {
   getSokoBotVersion,
   SOKO_BOT_VERSIONS,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
 import {
   SLACK_INBOX_SKILL_ID,
   sokoBotReadsSlack,
 } from "../versions/slack-skills.js";
 import { sokoBotReadsXDms } from "../versions/x-dms-skills.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 describe("v43", () => {
   const v42 = getSokoBotVersion("v42");

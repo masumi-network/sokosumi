@@ -14,7 +14,6 @@ import {
   type CmoAdCampaigns,
   type CmoAdsFinalized,
   type CmoBrandMedia,
-  type CmoCalendar,
   type CmoChannelModeRequest,
   type CmoComments,
   type CmoCompetitors,
@@ -28,7 +27,6 @@ import {
   type CmoSeo,
   type CmoSubscriptionPlan,
   type CmoTikTokCreator,
-  type CmoUpdates,
   type CreateCmoMetaCampaignForProjectData,
   type CreateCmoNewsletterIssueRequest,
   cancelCmoNewsletterIssueForProject,
@@ -102,11 +100,13 @@ import {
   requestCmoArticleDraftForProject,
   requestCmoArticleIdeasForProject,
   requestCmoStrategyForProject,
+  restartCmoForProject,
   retryCmoFirstCommentForProject,
   retryCmoOnboardingForProject,
   revertCmoUpdateForProject,
   type SendCmoNewsletterIssueRequest,
   type SocialAccountChoice,
+  scheduleCmoCommercialForProject,
   searchCmoKeywordsForProject,
   sendCmoNewsletterIssueForProject,
   sendCmoNewsletterIssueTestForProject,
@@ -155,6 +155,7 @@ import {
   toCusoMessages,
 } from "../lib/chat-messages";
 import type { ChatTable, ChatWork } from "../lib/chat-work";
+import type { ScheduleCommercialInput } from "../lib/commercials";
 import {
   CONNECT_SIGN_IN_COOKIE,
   type ConnectFailure,
@@ -789,6 +790,36 @@ export async function generateEntry(
 }
 
 /**
+ * Schedules a completed weekly commercial video onto connected social channels.
+ * TikTok posts are created as NEEDS_APPROVAL drafts for owner confirmation.
+ */
+export async function scheduleCommercial(
+  projectId: string,
+  jobId: string,
+  input: ScheduleCommercialInput,
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await scheduleCmoCommercialForProject({
+    ...core,
+    path: { projectId, jobId },
+    body: {
+      channels: input.channels,
+      ...(input.scheduledAt
+        ? { scheduledAt: new Date(input.scheduledAt) }
+        : {}),
+      ...(input.caption ? { caption: input.caption } : {}),
+    },
+  });
+  if (error || !data) {
+    return {
+      overview: null,
+      error: errorText(error, "Could not schedule this commercial"),
+    };
+  }
+  return { overview: await withSkipped(data.data), error: null };
+}
+
+/**
  * The pictures, videos and voice-overs Cuso started in chat, each as it
  * stands now. Empty when Core cannot say, so the chat still shows.
  */
@@ -839,51 +870,6 @@ export async function loadState(projectId: string): Promise<{
   const overview = await loadOverview(projectId);
   if (!overview) return { overview: null, messages: [] };
   return { overview, messages: await messagesFor(core, overview) };
-}
-
-/** Windowed calendar, strategy, media, post revisions and production state. */
-export async function loadCalendar(
-  projectId: string,
-  range?: { from?: string; to?: string },
-): Promise<CmoCalendar | null> {
-  const core = await requireCore();
-  const { data, response } = await getCmoCalendarForProject({
-    ...core,
-    path: { projectId },
-    query: range,
-  });
-  if (response?.status === 404) return null;
-  return data?.data ?? null;
-}
-
-/** Paginated report cards for chat and results views. */
-export async function loadUpdates(
-  projectId: string,
-  options?: { limit?: number; before?: Date | string; beforeId?: string },
-): Promise<CmoUpdates | null> {
-  const core = await requireCore();
-  const { data, response } = await getCmoUpdatesForProject({
-    ...core,
-    path: { projectId },
-    query: options
-      ? {
-          ...(options.limit !== undefined ? { limit: options.limit } : {}),
-          ...(options.before !== undefined
-            ? {
-                before:
-                  options.before instanceof Date
-                    ? options.before
-                    : new Date(options.before),
-              }
-            : {}),
-          ...(options.beforeId !== undefined
-            ? { beforeId: options.beforeId }
-            : {}),
-        }
-      : undefined,
-  });
-  if (response?.status === 404) return null;
-  return data?.data ?? null;
 }
 
 /** On-demand onboarding brand research media. */
@@ -1064,6 +1050,9 @@ export async function loadApp(
           strategyVersion: calendar.strategyVersion,
           strategyVersions: calendar.strategyVersions,
           media: calendar.media,
+          ...(calendar.commercials !== undefined
+            ? { commercials: calendar.commercials }
+            : {}),
           postRevisions: calendar.postRevisions,
           production: calendar.production,
           upNext: calendar.upNext,
@@ -1203,6 +1192,27 @@ export async function startOver(projectId: string): Promise<string | null> {
   // A person who may not hire goes to the Cusos left, or the invite-only page.
   const list = await loadCusos().catch(() => undefined);
   redirect(list?.mayHire === false ? "/?cusos=1" : "/?hire=1");
+}
+
+/**
+ * Platform admin in-place restart: resets Brand Brain, strategy, and unsent
+ * posts while preserving billing, credits, connected accounts, and published
+ * posts, then opens onboarding from scratch on the same Project.
+ */
+export async function adminRestartCmo(
+  projectId: string,
+): Promise<string | null> {
+  const core = await requireCore();
+  const { error } = await restartCmoForProject({
+    ...core,
+    path: { projectId },
+  });
+  if (error) {
+    return errorText(error, "Could not restart from scratch");
+  }
+  (await cookies()).delete(skippedStepsCookie(projectId));
+  revalidatePath("/");
+  redirect(`/?project=${encodeURIComponent(projectId)}`);
 }
 
 /** Moves this Cuso's routines to the owner's time zone; a refusal comes back as text. */

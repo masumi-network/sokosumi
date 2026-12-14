@@ -1336,6 +1336,41 @@ describe("the funnel strategy", () => {
     ).toBe(false);
   });
 
+  it("rejects a self-consistent wrong language even without titles or a judge", async () => {
+    for (const contentLanguage of ["German", undefined]) {
+      const result = await cmoCalendarLanguage(
+        plan({ contentLanguage, calendar: [] }),
+        null,
+        "English",
+      );
+      expect(result.costUsd).toBe(0);
+      expect(result.problems.join(" ")).toContain(
+        "set contentLanguage to English",
+      );
+    }
+  });
+
+  it("checks the actual titles and pillars when the model only fixes the language label", async () => {
+    const strategy = plan({
+      contentLanguage: "English",
+      pillars: [{ name: "Leichtere Buchhaltung", share: 100 }],
+      calendar: [{ ...entry("one", "x", "post"), title: "So sparen Sie Zeit" }],
+    });
+    jev.answer = async () => ({
+      answers: new Map([
+        ["inContentLanguage", { type: "boolean", probability: 0.01 }],
+      ]),
+      costUsd: 0.0001,
+    });
+    const result = await cmoCalendarLanguage(strategy, strategy, "English");
+    expect(result.problems).toHaveLength(1);
+    expect(jev.input?.state).toMatchObject({
+      contentLanguage: "English",
+      titles: ["So sparen Sie Zeit"],
+      pillars: ["Leichtere Buchhaltung"],
+    });
+  });
+
   it("reviews edited existing-id titles and contentLanguage switches in cmoCalendarLanguage", async () => {
     const before = plan({
       contentLanguage: "English",

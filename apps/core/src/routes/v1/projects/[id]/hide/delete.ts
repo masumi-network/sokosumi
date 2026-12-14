@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -11,16 +11,7 @@ import {
 import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { projectHideSchema } from "@/schemas/project.schema";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
-    }),
-});
+import { projectParamsSchema } from "../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -30,7 +21,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Show a Hidden project again for the current user (ADR 0036). Does not restore a Pin the Hide removed. Idempotent: showing a project that was not Hidden succeeds.",
     tags: ["Projects"],
     request: {
-      params: paramsSchema,
+      params: projectParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(projectHideSchema, "Project shown"),

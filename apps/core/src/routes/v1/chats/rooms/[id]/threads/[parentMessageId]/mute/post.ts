@@ -8,11 +8,8 @@ import {
 } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { chatRoomThreadSchema } from "@/schemas/chat-room.schema";
-
-import {
-  chatRoomThreadMuteParamsSchema,
-  setThreadMuteAndReadBack,
-} from "./handler";
+import { roomThreadParamsSchema } from "../../../../params";
+import { setThreadMuteAndReadBack } from "./handler";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -22,7 +19,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Mute one thread for the current user. Its replies stop counting toward room unread, stop making it an unread thread, and stop writing CHAT notifications; replies that name the user still do. Also looks the thread, so replies already waiting go quiet. Does not change whether the user Participates.",
     tags: ["Chat Rooms"],
     request: {
-      params: chatRoomThreadMuteParamsSchema,
+      params: roomThreadParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(chatRoomThreadSchema, "Thread muted"),

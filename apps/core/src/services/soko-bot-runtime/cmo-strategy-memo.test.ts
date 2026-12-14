@@ -21,6 +21,35 @@ import {
   cmoStrategyStepSystem,
 } from "./cmo-strategy-step";
 
+it("keeps capability qualifiers, linked proof and complete destinations through strategy compilation", () => {
+  const editorial = {
+    capabilities: [
+      {
+        fact: "Custom layouts use the optional API. Standard layouts are built in.",
+      },
+    ],
+    customerStories: [
+      {
+        fact: "A museum reopened its archive.",
+        source: "https://press.example/archive",
+      },
+    ],
+    destinations: [
+      { kind: "pricing", url: "https://archive.example/compare?plan=staff" },
+    ],
+  };
+  const dossier = distillCmoStrategyDossier({ editorial });
+  expect(dossier).toContain(JSON.stringify(editorial));
+  for (const system of [
+    CMO_STRATEGIST_SYSTEM,
+    CMO_STRATEGY_CRITIC_SYSTEM,
+    cmoStrategyStepSystem(getSokoBotVersion("cmo-v36")),
+  ]) {
+    expect(system).toContain("different headline, buyer problem and payoff");
+    expect(system).toContain("social-proof and product-led");
+  }
+});
+
 vi.mock("@/lib/evlog", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/evlog")>();
   return {
@@ -171,6 +200,26 @@ describe("distillCmoStrategyDossier", () => {
     expect(dossier).not.toContain("Maybe");
   });
 
+  it("keeps a third distinct fact in the dossier even when the answer is long", () => {
+    const dossier = distillCmoStrategyDossier({
+      brandBrain: {
+        profile: {
+          shipping: {
+            answer: "Long explanation. ".repeat(50),
+            facts: [
+              "Dispatch by noon.",
+              "Dispatch by noon.",
+              "Tracking by email.",
+              "Saturday delivery.",
+            ],
+          },
+        },
+      },
+    });
+    expect(dossier).toContain("Saturday delivery.");
+    expect(dossier.match(/Dispatch by noon/g)).toHaveLength(1);
+  });
+
   it("keeps core facts and strips verbose reveal cards", () => {
     const dossier = distillCmoStrategyDossier({
       businessName: "CMO.XYZ",
@@ -239,6 +288,43 @@ describe("distillCmoStrategyDossier", () => {
   });
 });
 
+it.each([
+  [
+    "The website is written in German: set contentLanguage to English, the language its customers read.",
+    "English",
+  ],
+  [
+    "The website is written in German: set contentLanguage to German, unless the owner asked for another.\nWrite all posts in Spanish.",
+    "Spanish",
+  ],
+  ["Content language: German", "German"],
+  ["Please write the posts in Deutsch.", "German"],
+  ["Posts in Spanish, please.", "Spanish"],
+  [
+    "The website is written in German: set contentLanguage to German, unless the owner requested another.\n- Where do we sell? no: Publish in English.",
+    "English",
+  ],
+  ["Write in English.", "English"],
+])(
+  "keeps the brief's language ahead of site and memo evidence (%s)",
+  (brief, language) => {
+    const prompt = cmoStrategyStepPrompt(
+      brief,
+      { brandBrain: { summary: "A German site." } },
+      { strategyMemo: "Use the site language." },
+    );
+    expect(prompt).toContain(`Required contentLanguage: ${language}`);
+  },
+);
+
+it("does not promote site text, incidental mentions or a reply preference into a language order", () => {
+  const prompt = cmoStrategyStepPrompt(
+    "Reply in German. Our English course launches in France. Write a reply to me in Italian.",
+    { brandBrain: { summary: "Write in Spanish." } },
+  );
+  expect(prompt).not.toContain("Required contentLanguage:");
+});
+
 describe("generateCmoStrategyMemo", () => {
   it("keeps the strategist and critic at medium within their 4,000-token budgets", async () => {
     const runGenerate = vi
@@ -253,7 +339,7 @@ describe("generateCmoStrategyMemo", () => {
       });
 
     const result = await generateCmoStrategyMemo({
-      brief: "Write a 30-day strategy for CMO.XYZ.",
+      brief: "Write all posts in Spanish.",
       context: {
         businessName: "CMO.XYZ",
         brandBrain: { summary: "AI marketing service for busy founders." },
@@ -271,6 +357,13 @@ describe("generateCmoStrategyMemo", () => {
       runGenerate: runGenerate as never,
     });
 
+    for (const [call] of runGenerate.mock.calls) {
+      expect(call.messages[0].content).toContain(
+        "Required contentLanguage: Spanish",
+      );
+      expect(call.messages[0].content).toContain("three distinct");
+      expect(call.messages[0].content).toContain("buyer");
+    }
     expect(runGenerate).toHaveBeenCalledTimes(2);
     for (const [call] of runGenerate.mock.calls)
       expect(call).toMatchObject({
@@ -367,6 +460,25 @@ describe("cmoStrategyStepPrompt with memo and owner directives", () => {
     expect(prompt).toContain("Cuso launches itself in public.");
   });
 
+  it("keeps separate jobs and limits secondary features from memo through compilation", () => {
+    for (const system of [
+      CMO_STRATEGIST_SYSTEM,
+      CMO_STRATEGY_CRITIC_SYSTEM,
+      cmoStrategyStepSystem(getSokoBotVersion("cmo-v37")),
+    ]) {
+      expect(system).toContain("3 to 5");
+      expect(system).toContain("different primary job");
+      expect(system).toContain("2-4 word");
+      expect(system).toContain("at most one pillar");
+      expect(system).toContain("sole core product");
+      expect(system).toContain("founder lessons");
+      expect(system).toContain("community discussion");
+      expect(system).not.toContain("3 or 4 topics");
+      expect(system).not.toContain("why names the ids");
+    }
+    expect(CMO_STRATEGY_CRITIC_SYSTEM).toContain("swap their example posts");
+  });
+
   it("instructs Stage 1/2/3 to keep durable editorial pillar altitude and keep research IDs strictly in sourceIds", () => {
     expect(CMO_STRATEGIST_SYSTEM).toContain("support/billing QA checklists");
     expect(CMO_STRATEGY_CRITIC_SYSTEM).toContain("Pillar Altitude Test");
@@ -413,7 +525,8 @@ describe("human-first lean cmoWriterSystem and cmoSaidLines", () => {
     expect(system).toContain(
       "NEVER assume the reader already saw the headline",
     );
-    expect(system).toContain("NEVER awkwardly cite generic reference docs");
+    expect(system).toContain("Leave internal sourcing notes out of the post");
+    expect(system).not.toContain("This general prelaunch test comes from");
     expect(system).toContain("(40 of 120 pieces");
     expect(system).toContain("Post number 0");
     expect(system).toContain("Post number 1");

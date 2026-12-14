@@ -158,13 +158,3 @@ export function workNow(
     live?.label ?? items.find((item) => item.state === "working")?.label ?? null
   );
 }
-
-/** A section Cuso has not saved yet: a dashed outline, never a shimmer. */
-export function SkeletonTile() {
-  return (
-    <div className="ob-skeleton" aria-hidden="true">
-      <span />
-      <span />
-    </div>
-  );
-}

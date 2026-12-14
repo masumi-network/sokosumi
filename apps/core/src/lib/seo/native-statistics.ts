@@ -79,6 +79,7 @@ export const ga4ReportSchema = z.object({
   metadata: z
     .object({
       timeZone: z.string().optional(),
+      currencyCode: z.string().optional(),
       subjectToThresholding: z.boolean().optional(),
       dataLossFromOtherRow: z.boolean().optional(),
       samplingMetadatas: z.array(z.unknown()).optional(),

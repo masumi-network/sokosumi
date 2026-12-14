@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
 import { notFound } from "@/helpers/error";
 import { requestJobScope } from "@/helpers/job-projection";
@@ -12,16 +12,7 @@ import {
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { projectNeedsAttentionSchema } from "@/schemas/project.schema";
 import { resolveProjectReaderAccess } from "@/types/project";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
-    }),
-});
+import { projectParamsSchema } from "../../params";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -31,7 +22,7 @@ const route = withCoworkerContextHeaderParameters(
       "Index-matching task/job counts plus the ranked needs-attention list (max 5) for a project",
     tags: ["Projects"],
     request: {
-      params: paramsSchema,
+      params: projectParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(

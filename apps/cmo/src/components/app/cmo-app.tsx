@@ -28,6 +28,7 @@ import { isSocialProvider } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
 import type { CusoMessage } from "../../lib/chat-messages";
 import type { ChatTable, ChatWork } from "../../lib/chat-work";
+import type { ScheduleCommercialInput } from "../../lib/commercials";
 import { type PolledOverview, withHeldMonth } from "../../lib/month";
 import type { NewsletterActions } from "../../lib/newsletter";
 import { pageLead } from "../../lib/page-lead";
@@ -150,6 +151,11 @@ export interface CmoAppActions
   generateEntry?: (
     entryId: string,
   ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
+  /** Schedules a completed weekly commercial video onto connected channels. */
+  scheduleCommercial?: (
+    jobId: string,
+    input: ScheduleCommercialInput,
+  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   /** The 28-day Results ROI summary (social stats + cached Search Console). */
   loadResults?: () => Promise<CmoResults | null>;
   approveStrategy: (versionId?: string) => Promise<CmoOverview>;
@@ -208,6 +214,8 @@ export interface CmoAppActions
   ) => Promise<{ url: string | null; error: string | null }>;
   /** Archives this Cuso and opens the hiring form; a refusal comes back as text. */
   startOver: () => Promise<string | null>;
+  /** Platform admin in-place restart; a refusal comes back as text. */
+  adminRestart?: () => Promise<string | null>;
   /** Moves Cuso's routines to this time zone; a refusal comes back as text. */
   setTimeZone: (timeZone: string) => Promise<string | null>;
   /** Turns this member's asks by email on or off; a refusal comes back as text. */
@@ -248,6 +256,8 @@ interface CmoAppProps {
   image?: string | null;
   /** Where a redirect (a channel connection) returns to. */
   initialView?: View;
+  /** Optional Calendar entry or commercial focus id from URL query. */
+  initialFocusEntry?: string | null;
   /** Why the channel connection that sent the founder back did not finish. */
   connectError?: string | null;
   /** Why the ad-account connection that sent the founder back did not finish. */
@@ -358,6 +368,7 @@ export function CmoApp({
   email,
   image = null,
   initialView = "today",
+  initialFocusEntry = null,
   connectError = null,
   adsError = null,
   measureError = null,
@@ -397,7 +408,9 @@ export function CmoApp({
           },
     );
   }, []);
-  const [focusEntry, setFocusEntry] = useState<string | null>(null);
+  const [focusEntry, setFocusEntry] = useState<string | null>(
+    initialFocusEntry,
+  );
   // Each page has its own address, so reload, Back and new tabs land on it.
   // The page the owner asked for last: a slower page asked for earlier never
   // opens over it.
@@ -1035,6 +1048,19 @@ export function CmoApp({
                             }
                           : undefined
                       }
+                      onScheduleCommercial={
+                        actions.scheduleCommercial
+                          ? async (jobId, input) => {
+                              const result = await actions.scheduleCommercial?.(
+                                jobId,
+                                input,
+                              );
+                              if (result?.overview)
+                                setOverview(result.overview);
+                              return result?.error ?? null;
+                            }
+                          : undefined
+                      }
                       pieceExtra={(entry) => (
                         <>
                           <SearchAdControl
@@ -1179,6 +1205,7 @@ export function CmoApp({
                       name={name}
                       email={email}
                       startOver={actions.startOver}
+                      adminRestart={actions.adminRestart}
                       mayHire={mayHire}
                       setTimeZone={actions.setTimeZone}
                       setEmailAsks={actions.setEmailAsks}
@@ -1316,6 +1343,7 @@ function ThreadEntry({
             loadText={loadText}
             loadTable={loadTable}
             openSeo={openSeo}
+            openCalendar={openCalendar}
           />
         </CusoSays>
       );

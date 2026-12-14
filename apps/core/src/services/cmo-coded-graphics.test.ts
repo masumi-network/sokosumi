@@ -65,6 +65,193 @@ describe("copy to layout", () => {
   });
 });
 describe("feed raster", () => {
+  it("keeps a single headline on one panel despite trailing blank lines", async () => {
+    const render = (headline: string) =>
+      renderFeedImage({ brand, aspectRatio: "4:5", headline });
+    expect(
+      (await render("Draft ready.\n\n")).equals(await render("Draft ready.")),
+    ).toBe(true);
+  });
+  it.each([
+    "Draft ready. Deadline missed.",
+    "完成しました。間に合いませんでした。",
+  ])(
+    "separates both sentences of %s without drawing over the footer",
+    async (headline) => {
+      const png = await renderFeedImage({
+        brand,
+        aspectRatio: "4:5",
+        headline,
+      });
+      const feed = await sharp(png).resize(320).removeAlpha().raw().toBuffer();
+      expect([...feed.subarray(0, 3)]).toEqual([174, 54, 30]);
+      expect([...feed.subarray(-3)]).toEqual([255, 254, 250]);
+      const upper = feed.subarray(30 * 960, 150 * 960);
+      const lower = feed.subarray(200 * 960, 320 * 960);
+      expect(upper.some((channel) => channel > 230)).toBe(true);
+      expect(lower.some((channel) => channel < 80)).toBe(true);
+    },
+  );
+  it.each([
+    [brand, "#000000"],
+    [dark, "#ffffff"],
+  ] as const)("repairs unreadable body ink on $paper", async (palette, ink) => {
+    const render = (color: string) =>
+      renderFeedImage({
+        brand: { ...palette, ink: color },
+        headline: "The handoff",
+        aspectRatio: "4:5",
+      });
+    expect((await render(palette.paper)).equals(await render(ink))).toBe(true);
+  });
+  it("preserves chart scale and thick bars at feed width when the accent disappears on paper", async () => {
+    const png = await renderFeedImage({
+      brand: { ...brand, accent: "#ffedcc" },
+      aspectRatio: "16:9",
+      headline: "On time",
+      draft: "Before: 25%\nAfter: 75%",
+    });
+    const feed = await sharp(png).resize(320).greyscale().raw().toBuffer();
+    const length = (row: number) =>
+      feed.subarray(320 * row, 320 * (row + 1)).filter((v) => v < 100).length;
+    for (const row of [88, 90, 91]) {
+      expect(length(row)).toBeCloseTo(73, -1);
+      expect(length(row + 43)).toBeCloseTo(220, -1);
+    }
+  });
+  it("selects the mark for the footer and reserves a backing plate for a missing variant", async () => {
+    const mark = (background: string) =>
+      sharp({ create: { width: 200, height: 50, channels: 3, background } })
+        .png()
+        .toBuffer();
+    const logo = await mark("black");
+    const darkLogo = await mark("white");
+    const footer = async (
+      palette: typeof brand,
+      layout: { photo: Buffer } | { slide: { index: number; total: number } },
+      alternate: Buffer | null = darkLogo,
+    ) => {
+      const png = await renderFeedImage({
+        brand: { ...palette, logo, darkLogo: alternate },
+        aspectRatio: "4:5",
+        headline: "Meet the maker",
+        ...layout,
+      });
+      const strip = await sharp(png)
+        .extract({ left: 75, top: 1230, width: 16, height: 1 })
+        .removeAlpha()
+        .raw()
+        .toBuffer();
+      return [[...strip.subarray(0, 3)], [...strip.subarray(-3)]];
+    };
+    const black = [0, 0, 0];
+    const white = [255, 255, 255];
+    const cover = { slide: { index: 0, total: 2 } };
+    expect(await footer(brand, { photo: logo })).toEqual([black, white]);
+    expect(await footer(brand, cover)).toEqual([[174, 54, 30], white]);
+    expect(await footer(dark, cover)).toEqual([[255, 148, 84], black]);
+    expect(await footer(brand, { slide: { index: 1, total: 2 } })).toEqual([
+      [255, 254, 250],
+      black,
+    ]);
+    expect(await footer(brand, cover, null)).toEqual([white, black]);
+  });
+  it("keeps a white photo bright above the type and shades both headline and address", async () => {
+    const photo = await sharp({
+      create: { width: 120, height: 150, channels: 3, background: "white" },
+    })
+      .png()
+      .toBuffer();
+    const png = await renderFeedImage({
+      brand: { ...brand, name: "field.co" },
+      aspectRatio: "4:5",
+      photo,
+      headline: "One day left",
+    });
+    const feed = await sharp(png).resize(320).greyscale().raw().toBuffer();
+    expect(feed[320 * 80]).toBe(255);
+    expect(feed[320 * 245]).toBeLessThanOrEqual(90);
+    for (const [start, end, height] of [
+      [250, 340, 18],
+      [350, 380, 9],
+    ] as const) {
+      let rows = 0;
+      for (let y = start; y < end; y++) {
+        if (feed.subarray(y * 320, (y + 1) * 320).some((v) => v > 200)) rows++;
+      }
+      expect(rows).toBeGreaterThanOrEqual(height);
+    }
+  });
+  it.each(["4:5", "16:9"])(
+    "uses the top of a tall capture at full column width on %s",
+    async (aspectRatio) => {
+      const product = await sharp({
+        create: { width: 400, height: 2000, channels: 3, background: "red" },
+      })
+        .composite([
+          {
+            input: {
+              create: {
+                width: 400,
+                height: 400,
+                channels: 3,
+                background: "blue",
+              },
+            },
+            top: 0,
+            left: 0,
+          },
+        ])
+        .png()
+        .toBuffer();
+      const png = await renderFeedImage({
+        brand,
+        aspectRatio,
+        headline: "The real page",
+        product,
+      });
+      const feed = await sharp(png).resize(320).removeAlpha().raw().toBuffer();
+      const y = aspectRatio === "4:5" ? 160 : 80;
+      const row = feed.subarray(y * 960, (y + 1) * 960);
+      const blue = row.filter(
+        (v, i) => i % 3 === 0 && v < 10 && row[i + 2] === 255,
+      );
+      expect(blue.length).toBeGreaterThan(aspectRatio === "4:5" ? 265 : 150);
+      expect(row[0]).toBe(255);
+      expect(row[957]).toBe(255);
+    },
+  );
+  it("fades to paper at the cropped image edge when rounding leaves space in the box", async () => {
+    const product = await sharp({
+      create: { width: 11, height: 40, channels: 3, background: "blue" },
+    })
+      .png()
+      .toBuffer();
+    const png = await renderFeedImage({
+      brand,
+      aspectRatio: "4:5",
+      headline: "The real page",
+      product,
+    });
+    const strip = await sharp(png)
+      .extract({ left: 540, top: 540, width: 1, height: 600 })
+      .removeAlpha()
+      .raw()
+      .toBuffer();
+    const reds = strip.filter((value, i) => i % 3 === 0 && value < 255);
+    expect(reds[0]).toBe(0);
+    expect(reds.at(-1)).toBeGreaterThan(248);
+  });
+  it("never substitutes a headline for a broken product capture", async () => {
+    await expect(
+      renderFeedImage({
+        brand,
+        aspectRatio: "4:5",
+        headline: "The real page",
+        product: Buffer.from("bad capture"),
+      }),
+    ).rejects.toThrow();
+  });
   it.each([
     ["regular", "“WWWW”", "“iiii”"],
     ["bold", "WWWW", "iiii"],
@@ -88,7 +275,7 @@ describe("feed raster", () => {
             process.chdir(process.argv[1]);
             for(const headline of process.argv.slice(2)){
               const png=await renderFeedImage({brand:${JSON.stringify({ ...brand, fonts: [] })},aspectRatio:"1:1",headline});
-              const band=await sharp(png).extract({left:0,top:190,width:1080,height:640}).png().toBuffer();
+              const band=await sharp(png).extract({left:0,top:190,width:1080,height:520}).png().toBuffer();
               const {info}=await sharp(band).trim().png().toBuffer({resolveWithObject:true});
               console.log(info.width,info.height);
             }

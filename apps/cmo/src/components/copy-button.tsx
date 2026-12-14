@@ -5,7 +5,15 @@ import { useState } from "react";
 import { useTimeout } from "../hooks/effects/use-timeout";
 import { writeClipboard } from "../lib/clipboard";
 
-export function CopyButton({ text, label }: { text: string; label: string }) {
+export function CopyButton({
+  text,
+  label,
+  detail,
+}: {
+  text: string;
+  label: string;
+  detail?: string;
+}) {
   const [copied, setCopied] = useState<boolean | null>(null);
   useTimeout(() => setCopied(null), copied ? 2000 : null);
 
@@ -16,6 +24,9 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
         className="button button-secondary button-small"
         onClick={async () => setCopied(await writeClipboard(text))}
         aria-live="polite"
+        aria-label={
+          detail ? `${copied ? "Copied" : label} ${detail}` : undefined
+        }
       >
         {copied ? (
           <Check size={14} aria-hidden="true" />

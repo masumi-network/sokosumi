@@ -77,6 +77,8 @@ export interface SokoBotVersion {
    * `strongPostWriter` inside `write_month_pieces` when set.
    */
   postWriterModel?: string;
+  /** Use strongModel once for eligible X and LinkedIn drafts, Instagram carousels and original vertical shorts. */
+  singlePassSocialPosts?: true;
   systemPrompt: string;
   skills: readonly string[];
   /**
@@ -211,6 +213,7 @@ export interface SokoBotVersion {
    * playbook.
    */
   weeklyMetricsAdaptation?: true;
+  outcomeMeasurement?: true;
   /**
    * CMO only: enables CMO Trend Radar breakout pattern adaptation and exposes
    * the `trend-adaptation` playbook.

@@ -122,11 +122,16 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 const productionLock = vi.hoisted(() => ({ free: true }));
 
+const lastCmoAdminRestartAt = vi.hoisted(() =>
+  vi.fn(async () => null as Date | null),
+);
+
 vi.mock("@/services/cmo-cuso.service", () => ({
   findCusoForBot: vi.fn(),
   listCusosWithApprovedStrategy: listCusos,
   cmoRunnerUserId,
   listCmoChannels,
+  lastCmoAdminRestartAt,
 }));
 vi.mock("@/services/cmo-billing.service", async () => {
   const { cmoVolumeLevelForTier } = await import("@sokosumi/utils");
@@ -400,6 +405,22 @@ describe("cmoHiredAt", () => {
     );
     turnFindFirst.mockResolvedValueOnce(null);
     expect(await cmoHiredAt("bot-1", null)).toBeNull();
+  });
+
+  it("ignores pre-restart production turns after an admin in-place restart", async () => {
+    const restartedAt = new Date("2026-11-10T09:00:00Z");
+    lastCmoAdminRestartAt.mockResolvedValueOnce(restartedAt);
+    turnFindFirst.mockResolvedValueOnce(null);
+
+    expect(await cmoHiredAt("bot-1", null)).toBeNull();
+    expect(turnFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sokoBotId: "bot-1",
+          createdAt: { gte: restartedAt },
+        }),
+      }),
+    );
   });
 });
 
@@ -907,6 +928,73 @@ function stubProduction() {
 
 describe("advanceCmoProduction", () => {
   beforeEach(stubProduction);
+
+  it.each(["talking", "short"] as const)(
+    "keeps a rejected %s master and its copies out of automatic rewrites until an owner requests a remake",
+    async (step) => {
+      const talking = step === "talking";
+      const video = post({
+        id: "source",
+        channel: "instagram",
+        format: talking ? "talking_video" : "reel",
+        shortFormat: talking ? undefined : "voiceover",
+        script: "Follow your order from pickup to delivery.",
+        draft: "Track your package.",
+        visual: talking ? undefined : "A package on a doorstep",
+      });
+      const copy = post({
+        ...video.entry,
+        id: "copy",
+        channel: "youtube",
+        format: talking ? "talking_video" : "short",
+        videoOf: "source",
+      });
+      const failed = {
+        pieceId: talking ? "video" : "source",
+        slot: 0,
+        step,
+        visualKey: cmoVisualKey(video.entry),
+        status: "FAILED",
+        rejected: true,
+        attempt: "1",
+      };
+      listMediaJobs.mockResolvedValue([
+        ...(talking
+          ? []
+          : [
+              {
+                ...failed,
+                step: "still",
+                status: "SUCCEEDED",
+                rejected: false,
+                assetId: "opening",
+              },
+            ]),
+        failed,
+      ]);
+      const setup = cuso([video, copy, post({ id: "words", draft: "Done." })]);
+      const context = {
+        connected: new Set<string>(),
+        subscribed: true,
+        now: NOW,
+      };
+      const read = await readCmoProduction(setup, context);
+      expect(read.pending).toEqual([]);
+      expect(read.missing).toEqual([]);
+      expect(read.failedMedia.size).toBe(0);
+      expect(read.status.withoutPicture).toEqual(["source", "copy"]);
+      await advanceCmoProduction(setup, NOW);
+      expect(startTurn).not.toHaveBeenCalled();
+      expect(
+        advanceCmoMonthReview.mock.calls[0]?.[0].strategy.calendar,
+      ).toMatchObject([{ id: "words" }]);
+
+      const remake = post({ ...video.entry, mediaRegenVersion: 1 });
+      const next = await readCmoProduction(cuso([remake]), context);
+      expect(next.status.withoutPicture).toEqual([]);
+      expect(next.missing.map(({ id }) => id)).toEqual(["source"]);
+    },
+  );
 
   it("does not promote a customer complaint in the production brief after a negative cmoPraiseOnly verdict", async () => {
     const point = "The handoff was delayed by three full weeks.";

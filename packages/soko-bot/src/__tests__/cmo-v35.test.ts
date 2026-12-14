@@ -16,7 +16,7 @@ import {
   getSokoBotVersion,
   sokoBotToolDescription,
 } from "../versions/index.js";
-import { versionIntegrityProblems } from "../versions/integrity.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 const shared = { name: "Cuso", ownerName: null, shared: true };
 const CUSO_FORBIDDEN_WORDS =
@@ -26,9 +26,9 @@ describe("cmo-v35", () => {
   const cmoV34 = getSokoBotVersion("cmo-v34");
   const cmoV35 = getSokoBotVersion("cmo-v35");
 
-  it("promotes cmo-v35 as the live CMO hire default with shared-room, email, and edited-video capabilities", () => {
+  it("stays frozen after cmo-v37 becomes the live CMO hire default with shared-room, email, and edited-video capabilities", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v35");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v37");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v35");
     expect(cmoV35.id).toBe("cmo-v35");
     expect(cmoV35.profile).toBe("cmo");

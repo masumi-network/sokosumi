@@ -1,11 +1,8 @@
-import { Search } from "lucide-react";
-import Form from "next/form";
 import type { useTranslations } from "next-intl";
 import { BackToTasksButton } from "@/app/tasks/components/back-to-tasks-button";
 import { TaskTitleHeading } from "@/app/tasks/components/task-title-heading";
-import { Input } from "@/components/ui/input";
 
-import { ARCHIVED_SEARCH_MAX_LENGTH } from "./archived-search";
+import { ArchivedSearchForm } from "./archived-search-form.client";
 
 /**
  * Back link, heading and search of Archived. The page and its loading shell
@@ -37,26 +34,12 @@ export function ArchivedTasksHeader({
         )}
         <p className="text-muted-foreground text-sm">{t("description")}</p>
       </div>
-      <Form
-        action="/tasks/archived"
-        role="search"
-        className="relative"
+      <ArchivedSearchForm
+        query={query}
+        placeholder={t("searchPlaceholder")}
+        label={t("searchLabel")}
         inert={searchInert}
-      >
-        <Search
-          className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
-          aria-hidden
-        />
-        <Input
-          type="search"
-          name="q"
-          defaultValue={query}
-          maxLength={ARCHIVED_SEARCH_MAX_LENGTH}
-          placeholder={t("searchPlaceholder")}
-          aria-label={t("searchLabel")}
-          className="pl-9"
-        />
-      </Form>
+      />
     </>
   );
 }

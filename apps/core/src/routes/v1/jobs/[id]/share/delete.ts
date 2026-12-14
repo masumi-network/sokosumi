@@ -8,13 +8,7 @@ import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
-
-const paramsSchema = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "job_123",
-  }),
-});
+import { jobMutationParamsSchema } from "../../params";
 
 const deleteJobShareResponseSchema = z.object({});
 
@@ -25,7 +19,7 @@ const route = withCoworkerContextHeaderParameters(
     description: "Delete the public share for a job",
     tags: ["Jobs"],
     request: {
-      params: paramsSchema,
+      params: jobMutationParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(

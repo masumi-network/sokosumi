@@ -655,6 +655,21 @@ export function isAllowedMediaUrl(candidate: string): boolean {
 }
 
 /**
+ * The host served a file over the size limit. Asking again returns the same
+ * file, so a settler treats this as a verdict, not an outage. Everything else
+ * (a redirect fault, an empty answer, a 5xx) can heal and stays a plain error.
+ */
+export class MediaRefusedError extends Error {
+  constructor(
+    message: string,
+    /** The size the host declared, when that was the refusal. */
+    readonly declaredBytes?: number,
+  ) {
+    super(message);
+  }
+}
+
+/**
  * Download a generated image or video.
  *
  * Redirects are followed by hand so every hop is re-checked against the
@@ -701,7 +716,10 @@ export async function downloadMedia<T = never>(
     const declared = Number(response.headers.get("content-length") ?? "0");
     if (Number.isFinite(declared) && declared > maxBytes) {
       await response.body?.cancel().catch(() => {});
-      throw new Error(`image is larger than ${maxBytes} bytes`);
+      throw new MediaRefusedError(
+        `image is larger than ${maxBytes} bytes`,
+        declared,
+      );
     }
     if (!response.body) throw new Error("image response had no body");
 
@@ -716,7 +734,7 @@ export async function downloadMedia<T = never>(
       // Enforced per chunk: `content-length` is a claim, the body is the
       // fact, and waiting for the end to find out is the whole problem.
       if (total > maxBytes) {
-        throw new Error(`image is larger than ${maxBytes} bytes`);
+        throw new MediaRefusedError(`image is larger than ${maxBytes} bytes`);
       }
       return value;
     }

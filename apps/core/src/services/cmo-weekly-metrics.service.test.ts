@@ -469,22 +469,84 @@ describe("cmo-weekly-metrics.service", () => {
     ).toBe(false);
   });
 
+  it("ignores stale clicks when ranking conversions with failed statistics", () => {
+    const rollup = computeWeeklyPerformanceRollup({
+      now: NOW,
+      posts: [
+        makePost({
+          id: "stale",
+          statsError: "Refresh failed",
+          clicks: 100,
+          signups: 1,
+          likes: 1,
+          impressions: 100,
+        }),
+        makePost({
+          id: "other",
+          clicks: 0,
+          signups: 1,
+          likes: 10,
+          impressions: 100,
+        }),
+      ],
+    });
+    expect(rollup.conversionsWithoutClicks.map((item) => item.postId)).toEqual([
+      "other",
+      "stale",
+    ]);
+  });
+
+  it("keeps conversions without clicks separate and never crowns a zero-click or missing-click post", () => {
+    const rollup = computeWeeklyPerformanceRollup({
+      now: NOW,
+      posts: [
+        makePost({ id: "reach", impressions: 50000, likes: 23000, clicks: 0 }),
+        makePost({ id: "click", impressions: null, likes: null, clicks: 12 }),
+        makePost({ id: "sale", clicks: 1, revenue: 19, currency: "EUR" }),
+        makePost({ id: "no-click", clicks: 0, signups: 2 }),
+        makePost({ id: "unknown", clicks: null }),
+      ],
+    });
+    expect(rollup.topWinners.map((p) => p.postId)).toEqual(["sale", "click"]);
+    expect(
+      rollup.signals.some(
+        (signal) =>
+          signal.code === "publishing_failures" &&
+          signal.postIds.includes("click"),
+      ),
+    ).toBe(false);
+    expect(rollup.conversionsWithoutClicks.map((p) => p.postId)).toEqual([
+      "no-click",
+    ]);
+    expect(rollup.reachStandouts.map((p) => p.postId)).toEqual([
+      "reach",
+      "unknown",
+    ]);
+    const packet = formatWeeklyPerformancePacket(rollup);
+    expect(packet).toContain("reach without clicks yet");
+    expect(packet).toContain("clicks=unknown");
+    expect(packet).toContain("signups=2");
+  });
+
   it("extracts Top 3 winners and Bottom 3 underperformers with real IDs, first-line hooks, and no overlap", () => {
     const weekly = [
       makePost({
         id: "p-1",
+        clicks: 3,
         impressions: 200,
         likes: 20,
         text: "First hook line 1\nBody text ignored",
       }), // 10%
       makePost({
         id: "p-2",
+        clicks: 2,
         impressions: 200,
         likes: 16,
         text: "First hook line 2\nBody text",
       }), // 8%
       makePost({
         id: "p-3",
+        clicks: 1,
         impressions: 200,
         likes: 12,
         text: "First hook line 3\nBody text",
@@ -526,8 +588,6 @@ describe("cmo-weekly-metrics.service", () => {
     expect(rollup.topWinners[0]?.hook).toBe("First hook line 1");
     expect(rollup.bottomUnderperformers.map((item) => item.postId)).toEqual([
       "p-7",
-      "p-6",
-      "p-5",
     ]);
 
     // When only 4 posts exist, Top 3 and Bottom 1 stay disjoint.
@@ -540,9 +600,8 @@ describe("cmo-weekly-metrics.service", () => {
       "p-2",
       "p-3",
     ]);
-    expect(small.bottomUnderperformers.map((item) => item.postId)).toEqual([
-      "p-4",
-    ]);
+    expect(small.bottomUnderperformers).toEqual([]);
+    expect(small.reachStandouts[0]?.postId).toBe("p-4");
   });
 
   it("carries forward the latest prior weekly experiment and formats monthly ledger", async () => {
@@ -648,7 +707,8 @@ describe("cmo-weekly-metrics.service", () => {
       reports: [],
     });
 
-    expect(result.rollup.topWinners[0]).toMatchObject({
+    expect(result.rollup.topWinners).toEqual([]);
+    expect(result.rollup.reachStandouts[0]).toMatchObject({
       postId: "post-cal-join",
       impressions: 620,
       engagements: 30,
@@ -1218,12 +1278,12 @@ describe("cmo-weekly-metrics.service", () => {
     });
     expect(videoRollup.sampleStatus).toBe("sufficient");
     expect(videoRollup.totalWeekImpressions).toBe(1_200);
-    expect(videoRollup.topWinners[0]).toMatchObject({
+    expect(videoRollup.reachStandouts[0]).toMatchObject({
       postId: "yt-week-1",
       impressions: 1_200,
       engagements: 60,
     });
-    expect(videoRollup.topWinners[0]?.engagementRate).toBeCloseTo(0.05, 6);
+    expect(videoRollup.reachStandouts[0]?.engagementRate).toBeCloseTo(0.05, 6);
   });
 
   it("P2 #3: requires >= 1 current-week post for segment and high_er_zero_clicks signals", () => {

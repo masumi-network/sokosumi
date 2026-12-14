@@ -146,13 +146,6 @@ function readScopeList(value: unknown): string[] {
   return typeof value === "string" ? value.split(/\s+/).filter(Boolean) : [];
 }
 
-/**
- * Well-known default client ID for the first-party `@cmo-xyz/cli` public PKCE
- * native client. Auto-provisioned lazily on first `/oauth2/authorize` request
- * with loopback redirect matching (RFC 8252 §7.3) and CMO MCP resource binding.
- */
-export const DEFAULT_CMO_CLI_OAUTH_CLIENT_ID = "cmo-cli-first-party";
-
 const provisionedCmoCliClients = new Set<string>();
 
 /** Reset helper for unit tests. */

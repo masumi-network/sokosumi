@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
 import { readOrganizationDesignMd } from "@/helpers/design-md";
@@ -18,16 +18,7 @@ import {
 import { requireOwnerUserContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { mapProjectForApi, projectSchema } from "@/schemas/project.schema";
-
-const paramsSchema = z.object({
-  id: z
-    .string()
-    .uuid()
-    .openapi({
-      param: { name: "id", in: "path" },
-      example: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
-    }),
-});
+import { projectParamsSchema } from "../../../params";
 
 const route = withOrganizationSlugHeaderParameter(
   createRoute({
@@ -36,7 +27,7 @@ const route = withOrganizationSlugHeaderParameter(
     description:
       "Copy the workspace organization's DESIGN.md into a Project that has none, as the Project's own file. Never replaces a Project DESIGN.md: 409 `project_design_md_exists` when the Project has one, including one saved while copying.",
     tags: ["Projects"],
-    request: { params: paramsSchema },
+    request: { params: projectParamsSchema },
     responses: {
       200: jsonSuccessResponse(projectSchema, "Project DESIGN.md copied"),
       401: jsonErrorResponse("Unauthorized"),

@@ -318,12 +318,7 @@ export function SeoActionDetail({
         )}
         {findings.length ? (
           <DetailPart title={report("overview.findings")}>
-            {/* The dialog's head names the action's page: the rows need not repeat its link. */}
-            <SeoFindingList
-              model={model}
-              findings={findings}
-              showPage={false}
-            />
+            <SeoFindingList model={model} findings={findings} />
           </DetailPart>
         ) : null}
         {/* The change and the draft come first after the finding: they are what the owner acts on. The goal, the

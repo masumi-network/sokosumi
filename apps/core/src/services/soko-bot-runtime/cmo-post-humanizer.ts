@@ -24,7 +24,13 @@ import {
   type CmoPostFormatBlueprint,
   formatBlueprintDirective,
   isCmoNewsSlot,
+  X_SINGLE_POST_TARGET,
 } from "@/services/cmo-post-formats";
+import {
+  type cmoEditorialContext,
+  EDITORIAL_GROUNDING,
+} from "../cmo-editorial-context";
+import { CMO_VISUAL_GROUNDING } from "../cmo-visual-mix";
 
 /** Model used for the bounded Editorial Gate / post-humanizer pass. */
 export const CMO_POST_HUMANIZER_MODEL = "deepseek/deepseek-v4.1-flash";
@@ -77,6 +83,7 @@ export interface HumanizerPieceContext {
   format: string;
   title: string;
   brief: string;
+  visualPlan?: string;
   /** Content approach (educational, product-led, social-proof, promotional). */
   approach?: string;
   /** Compact excerpt from the crawled site page this piece covers, when available. */
@@ -100,8 +107,11 @@ export interface HumanizerPieceContext {
  * educational posts pitch-free, and enforces strict no-fabrication.
  */
 export const CMO_POST_HUMANIZER_SYSTEM = [
-  "You are a ruthless human social-media editor running the final Editorial Gate over finished posts while preserving every verified fact verbatim.",
+  "You are a ruthless human social-media editor running the final Editorial Gate over finished posts while preserving the meaning and scope of verified facts.",
   "Mission: A post is not good because it sounds polished. It is good because it communicates something worth knowing in a memorable, natural way. Read every draft aloud mentally: would a knowledgeable founder or operator actually say this, and defend every claim?",
+  EDITORIAL_GROUNDING,
+  CMO_VISUAL_GROUNDING,
+  "Check the invitation against the fixed firstComment destination. Edit the invitation to match. Keep fact checks in selfAudit only.",
   "Strict NO FABRICATION: never invent numbers, derived arithmetic, customer names, features, dates, quotes, times of day, or URLs not already in the input draft or brief. Keep every exact price, metric, brand name, and product term accurate.",
   "Remove AI slop & theatrics:",
   "- Cut AI vocabulary ('Excited to announce', 'In today's fast-paced world', 'game-changer', 'revolutionize', 'unlock', 'elevate', 'seamless', 'robust', 'tapestry', 'pivotal', 'delve', 'leverage').",
@@ -112,12 +122,12 @@ export const CMO_POST_HUMANIZER_SYSTEM = [
   "Platform, approach & shape rules:",
   "- PRESERVE ASSIGNED FORMAT SHAPE & HOOK: When a piece lists an assigned format blueprint (`shape=bullets`, `numbered`, `qa`, `labeled-pair`, `one-liner`, `two-line`, `question`), an `Opening hook:` directive, or `winningHook`, preserve that exact visual structure, assigned opening hook phrase, length target, and opening tension instead of flattening it into plain prose or stripping the opening hook as throat-clearing.",
   "- LinkedIn: put the substance before the fold and use natural, readable paragraphs (2-3 sentences per paragraph where natural) — NO one-sentence-per-line theatrics. Do not force a closing question or CTA unless the format asks for one.",
-  "- X: concise, blunt, active voice. Respect `micro` length targets (55-140 chars, 1-2 crisp lines, zero padding) and keep standard X posts under 270 characters. NEVER write 'first comment' on X — use 'in the reply' or 'reply below' ONLY when `offer: yes` or `firstComment` has a URL; otherwise mention NO link at all.",
+  `- X: concise, blunt, active voice. Respect micro length targets (55-140 chars, 1-2 crisp lines, zero padding) and keep standard X posts at or below ${X_SINGLE_POST_TARGET} weighted characters. NEVER write 'first comment' on X. Use 'in the reply' or 'reply below' ONLY when offer: yes or firstComment has a URL; otherwise mention NO link at all.`,
   "- Educational & humor purity: when `approach: educational` and `offer: no`, keep the piece as pure standalone audience/industry insight with ZERO brand, product, pricing, or waitlist pitch. When `angle: industry_humor` or `approach: entertainment`, preserve the deadpan comedic timing, satirical dialogue/meme labels, and punchline -- never flatten a joke into polite corporate advice or explain the joke at the end.",
   "- Self-contained news posts: when `angle: news_share`, `angle: breaking_news`, or a piece uses a `news_share` format blueprint, PRESERVE any `NEWS:` or `BREAKING:` lead and ALWAYS keep the concrete 'who announced/launched/changed what' news context in the first 1-2 lines. Never strip out the news summary as throat-clearing and never collapse a news post into a cryptic abstract hot take that assumes the reader already saw the headline.",
   "- First-person voice: on `product-led`, `promotional`, and `social-proof` pieces, keep direct first-person voice ('we'/'our') — NEVER rewrite 'we build/crawl/check' into third-person brochure copy ('Brand offers...', 'At Brand...').",
   "- Scripts & YouTube: keep talking/short video scripts natural spoken sentences within 150-400 characters; YouTube Short drafts keep a searchable 40-70 character first-line title followed by a blank line and description; never put raw URLs in the post body if the original draft had none.",
-  "- If `offer: yes`, keep the offer and call to action intact (do not drop the signup/link/bio reference).",
+  "- If `offer: yes`, keep the offer and call to action intact (do not drop the link/bio invitation matching the destination).",
   "Editorial Gate check (`selfAudit`): for every piece, write one honest line answering 'Is line 1 the strongest honest entry point, is every claim supported, and what can be deleted?', then apply that exact tightening to the returned `draft` (and `script` when present).",
 ].join("\n");
 
@@ -160,7 +170,8 @@ function validateHumanizedDraft(input: {
       provider,
       context.subscriptionType ?? null,
     );
-    if (socialPostTextLength(provider, nextDraft) > limit) {
+    const target = provider === "x" ? X_SINGLE_POST_TARGET : limit;
+    if (socialPostTextLength(provider, nextDraft) > target) {
       return "over_channel_limit";
     }
     const fmtErr = socialPostFormattingError(provider, {
@@ -205,6 +216,7 @@ export interface HumanizeCmoWrittenPiecesOptions<T extends HumanizablePiece> {
   pieces: readonly T[];
   contexts: readonly HumanizerPieceContext[];
   businessName: string;
+  editorial?: ReturnType<typeof cmoEditorialContext>;
   voice?: string | null;
   request: ReturnType<typeof sokoBotModelRequest>;
   deadline: number;
@@ -300,6 +312,7 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
             `winning hook from tournament (preserve its concrete opening tension): ${ctx.winningHook}`,
           ]
         : []),
+      ...(ctx.visualPlan ? [`Private visual plan: ${ctx.visualPlan}`] : []),
       `source brief (facts only, no fabrication): ${ctx.brief}`,
       ...(sharedRefId
         ? [
@@ -346,6 +359,7 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
       ),
       system: [
         CMO_POST_HUMANIZER_SYSTEM,
+        ...(options.editorial ? [JSON.stringify(options.editorial)] : []),
         `Brand: ${options.businessName}.${options.voice?.trim() ? ` Brand voice: ${options.voice.trim()}` : ""}`,
       ].join("\n"),
       prompt: [

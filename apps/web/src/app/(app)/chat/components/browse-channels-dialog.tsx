@@ -1,13 +1,14 @@
 "use client";
 
 import type { DiscoverableChatRoom } from "@sokosumi/core-client";
-import { List, Loader2, Search } from "lucide-react";
+import { List, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { joinRoomAction } from "@/app/chat/actions";
 import { ChannelDiscoverabilityIcon } from "@/components/chat/channel-discoverability-icon";
 import { notifyOrganizationChatRoomsChanged } from "@/components/chat/organization-chat-events";
+import { SearchFieldIcon } from "@/components/search-field-icon";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -29,7 +30,7 @@ export function BrowseChannelsDialog({
   const t = useTranslations("App.Channels.Browse");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const { rooms, isLoading, clearRooms } = useBrowseChannelsSearch(
+  const { rooms, isLoading, isSearching, clearRooms } = useBrowseChannelsSearch(
     open,
     query,
     t,
@@ -93,9 +94,13 @@ export function BrowseChannelsDialog({
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
         <div className="relative">
-          <Search className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+          <SearchFieldIcon
+            loading={isSearching}
+            className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2"
+          />
           <Input
             value={query}
+            aria-busy={isSearching}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t("searchPlaceholder")}
             className="h-10 pl-9"

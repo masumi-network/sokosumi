@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import {
   type Job,
   JobType,
@@ -25,13 +25,7 @@ import {
 } from "@/lib/hono";
 import { jobSchema } from "@/schemas/job.schema.js";
 import { serializeJobDetails } from "@/types/job";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "cmi4gmksz000104l8wps8p7fp",
-  }),
-});
+import { jobParamsSchema } from "../../params";
 
 const route = withCoworkerContextHeaderParameters(
   createRoute({
@@ -41,7 +35,7 @@ const route = withCoworkerContextHeaderParameters(
       "Request a refund for a paid job via Masumi. Updates local purchase state so job sync can reconcile. Only the job's owner may request it; for a job without an owner, an organization owner or admin.",
     tags: ["Jobs"],
     request: {
-      params,
+      params: jobParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(jobSchema, "Refund requested", {

@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { createRoute } from "@hono/zod-openapi";
 import { MemberRole } from "@sokosumi/database";
 import { resolveOrganizationBillingPlan } from "@sokosumi/database/helpers";
 import { memberRepository } from "@sokosumi/database/repositories";
@@ -15,19 +15,7 @@ import {
   mapSeatRepositoryError,
   SEAT_ASSIGNMENT_CONFLICT_MESSAGE,
 } from "@/services/organization-seat.service";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    description: "Organization ID",
-    example: "org_123",
-  }),
-  memberId: z.string().openapi({
-    param: { name: "memberId", in: "path" },
-    description: "Member ID",
-    example: "member_123",
-  }),
-});
+import { organizationMemberParamsSchema } from "../../../../params";
 
 const route = createRoute({
   method: "put",
@@ -36,7 +24,7 @@ const route = createRoute({
     "Assign a seat to an organization member. Only organization owners and admins may do this. Assignment is access to the organization credit pool; it does not mint credits.",
   tags: ["Organizations"],
   request: {
-    params,
+    params: organizationMemberParamsSchema,
   },
   responses: {
     200: jsonSuccessResponse(

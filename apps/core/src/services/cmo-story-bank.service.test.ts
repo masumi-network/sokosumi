@@ -39,6 +39,7 @@ import {
   CMO_STORY_BANK_MIN_REMAINING_MS,
   CMO_STORY_BANK_SYSTEM,
   type CmoStoryIdea,
+  cmoEducationBudget,
   cmoStoryBankOutputSchema,
   cmoStoryIdeaSchema,
   filterRejectedCmoIndustryItems,
@@ -132,6 +133,37 @@ function makeSlot(
     ...overrides,
   };
 }
+
+it("budgets distinct buyer decisions across four weeks before network chunks split", () => {
+  const angles = [
+    "Check material fit",
+    "Compare lifetime cost",
+    "Try the export",
+    "Evaluate team handoff",
+  ];
+  const slots = ["01", "08", "15", "22"].map((day) =>
+    makeSlot(day, { date: "2026-12-" + day }),
+  );
+  const bank = assignStoryBankToSlots(
+    [...slots, makeSlot("another", { channel: "x" })],
+    [makeIdea({ subAngles: angles })],
+    START,
+  );
+  expect(slots.map((slot) => bank.get(slot.id)?.subAngle)).toEqual(angles);
+  expect(bank.size).toBe(4);
+});
+it("scales the education track with the approved mix, reserving proof separately", () => {
+  expect(
+    cmoEducationBudget(
+      [
+        { approach: "educational", share: 20, why: "Explain" },
+        { approach: "product-led", share: 60, why: "Show" },
+        { approach: "social-proof", share: 20, why: "Document" },
+      ],
+      12,
+    ),
+  ).toBe(3);
+});
 
 function makeSitePage(
   url: string,

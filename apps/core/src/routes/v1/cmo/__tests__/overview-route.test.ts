@@ -258,6 +258,9 @@ const mockPrisma = vi.hoisted(() => ({
   projectAdAccount: {
     findMany: vi.fn(async () => trackDb(async () => [])),
   },
+  socialPostThreadPart: {
+    findMany: vi.fn(async () => trackDb(async () => [])),
+  },
   socialPost: {
     groupBy: vi.fn(async () =>
       trackDb(async () => [{ status: "DRAFT", _count: { _all: 1 } }]),
@@ -279,6 +282,7 @@ const mockPrisma = vi.hoisted(() => ({
         return [
           {
             id: POST_ID,
+            projectId: PROJECT_ID,
             provider: "linkedin",
             text: "Launch note body",
             firstComment: "  Get started: https://example.com/start  " as
@@ -465,7 +469,7 @@ import {
 
 import cmoRouter from "../index";
 
-function createApp() {
+function createApp(role = "user") {
   const app = new OpenAPIHonoWithAuth();
   app.use("*", async (c, next) => {
     c.set("isAuthenticated", true);
@@ -473,7 +477,7 @@ function createApp() {
       actor: "user",
       userId: "user-1",
       organizationId: null,
-      role: "user",
+      role,
       authenticationMethod: "oauth",
       oauthClientId: "cmo-oauth-client",
     });
@@ -929,6 +933,7 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
       return [
         {
           id: POST_ID,
+          projectId: PROJECT_ID,
           provider: "linkedin",
           text: "Launch note",
           firstComment: null,
@@ -1006,5 +1011,31 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(state.maxInFlight).toBeLessThanOrEqual(
       CMO_OVERVIEW_READ_CONCURRENCY + 4,
     );
+  });
+
+  it("exposes canAdminRestart strictly from platform admin role on overview and shell", async () => {
+    const userOverview = await createApp("user").request(
+      `/projects/${PROJECT_ID}`,
+    );
+    expect(userOverview.status).toBe(200);
+    expect((await userOverview.json()).data.canAdminRestart).toBe(false);
+
+    const adminOverview = await createApp("admin").request(
+      `/projects/${PROJECT_ID}`,
+    );
+    expect(adminOverview.status).toBe(200);
+    expect((await adminOverview.json()).data.canAdminRestart).toBe(true);
+
+    const userShell = await createApp("user").request(
+      `/projects/${PROJECT_ID}/shell`,
+    );
+    expect(userShell.status).toBe(200);
+    expect((await userShell.json()).data.canAdminRestart).toBe(false);
+
+    const adminShell = await createApp("user,admin").request(
+      `/projects/${PROJECT_ID}/shell`,
+    );
+    expect(adminShell.status).toBe(200);
+    expect((await adminShell.json()).data.canAdminRestart).toBe(true);
   });
 });

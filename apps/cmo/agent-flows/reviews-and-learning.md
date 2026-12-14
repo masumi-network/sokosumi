@@ -3,6 +3,9 @@
 **Cuso does**
 
 1. Weekly: reads the week's numbers per post and channel, gives a verdict (hold, fix, test, investigate) and adjusts the coming week (`weeklyMetricsAdaptation` on `cmo-v30` shifts upcoming creative mix around measured winners while keeping channel commitments covered).
+   - Check the last seven completed days. Rank by revenue, qualified leads, signups and clicks. Demand winners need a recorded click. Show sales without recorded clicks separately.
+   - Keep reach and conversation separate. High reactions with zero clicks call for a clearer offer. Unknown clicks call for a tracking check.
+   - Save the angle, evidence and next test in weekly learnings. Hold strategy on small samples.
 2. Nightly: tidies his memory; every no, edit or decline from the owner becomes a rule for next time. The review window uses database time for recent work.
 3. Month end: writes the month review (with a compact 3-lens Marketing Council stress-test on `cmo-v30` covering positioning, distribution, and conversion/retention before major shifts), proposes next month (more of what worked), and makes it once the owner approves. From cmo-v21 Core researches the buyers' industry again from the 25th, so the 27th's strategy starts from this month's news, trends and competitors. After a month is made, Jev grades every piece (including cross-posted `videoOf` captions, video scripts, `hookLine`, visible carousel slide headlines and strategy-scoped `firstComment`, holding live LinkedIn to its specific skill and checking every piece against a human-and-non-slop bar at `0.55` pass probability with bounded concurrency, retry and incomplete-round resumption) against the full Brand Brain (including pending owner corrections), documented site pages and industry research before triggering one rewrite run on anything that misses.
 

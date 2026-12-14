@@ -16,12 +16,22 @@ import {
   cusoState,
   cusoStatus,
 } from "../../lib/thread";
-import { monthMade, todayAttention } from "../../lib/today";
+import {
+  gapReason,
+  monthGap,
+  monthMade,
+  type NeedsYou,
+  postCount,
+  todayAttention,
+} from "../../lib/today";
 import type { View } from "../../lib/views";
 import { ART_CLIP, type CusoArt, type CusoClip } from "../cuso";
 import { CusoVideo } from "../cuso-video";
+import { useHoverNote } from "./hover-note";
 import { cmoPause } from "./paused";
 import { ViewLink } from "./view-link";
+
+type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
 
 /** Fallback drawing per fallback pose when a more specific mood does not apply. */
 const POSE_ART: Record<CusoPose, CusoArt> = {
@@ -31,6 +41,14 @@ const POSE_ART: Record<CusoPose, CusoArt> = {
   done: "correct",
   "needs-you": "pointing",
 };
+
+/** What his pill means, shown when the owner hovers or focuses it. */
+export interface MoodNote {
+  title: string;
+  body?: string;
+  /** Each thing waiting on the owner, by its Today title. */
+  items?: string[];
+}
 
 interface Mood {
   pose: CusoPose;
@@ -42,6 +60,8 @@ interface Mood {
   busy: boolean;
   /** The month or setup stopped, paused, or could not start: no page line hides it. */
   alarm: boolean;
+  /** Why the pill says what it says; null while nothing is wrong. */
+  note: MoodNote | null;
 }
 
 /** "148 of 169 made": the month's posts, as Today and the Calendar count them. */
@@ -50,10 +70,76 @@ function madeLine(overview: CmoOverview): string {
   return `${ready} of ${total} made`;
 }
 
-/** "Stopped at 67 of 171": the month stopped with posts missing. */
-function stoppedLine(overview: CmoOverview): string {
-  const { ready, total } = monthMade(overview);
-  return `Stopped at ${ready} of ${total}`;
+/** A Today row as his note: its title and what it says. */
+function itemNote(item: NeedsYou | undefined): MoodNote | null {
+  return item ? { title: item.title, body: item.detail } : null;
+}
+
+/** "One thing needs you" or "3 things need you". */
+function needsLine(count: number): string {
+  return count === 1 ? "One thing needs you" : `${count} things need you`;
+}
+
+/** Everything waiting on the owner, the same rows Today shows. */
+function needsNote(needs: NeedsYou[], missing: Entry[]): MoodNote {
+  return {
+    title: needsLine(needs.length + missing.length),
+    items: [
+      ...needs.map((item) => item.title),
+      ...missing.map(
+        (entry) =>
+          `First ${entry.channel.toLowerCase() === "x" ? "reply" : "comment"} ${
+            entry.firstCommentStatus === "failed"
+              ? "not sent"
+              : entry.firstCommentStatus === "manual"
+                ? "missing"
+                : "unconfirmed"
+          }: ${entry.title}`,
+      ),
+    ],
+    body: "Today lists each one.",
+  };
+}
+
+/**
+ * A stopped month, said by how much of it is made. Most of it made, he names
+ * what is missing ("4 posts not created yet"); otherwise that it stopped.
+ */
+function stoppedMood(
+  overview: CmoOverview,
+  now: Date,
+  needs: number,
+): Omit<Mood, "needs"> {
+  const gap = monthGap(overview, now);
+  if (gap?.mostly) {
+    return {
+      pose: "reporting",
+      art: "friendly",
+      clip: ART_CLIP.friendly,
+      line: `${postCount(gap.missing)} ${gap.givenUp ? "couldn't be created" : "not created yet"}`,
+      busy: false,
+      alarm: true,
+      note: {
+        title: `${gap.ready} of ${gap.total} posts are created`,
+        body: `${gapReason(gap)} ${needs === 0 ? "Nothing for you to do." : `${needsLine(needs)} on Today.`}`,
+      },
+    };
+  }
+  const { ready, total } = gap ?? monthMade(overview, now);
+  return {
+    pose: "thinking",
+    art: "confused",
+    clip: "confused",
+    line: gap?.givenUp
+      ? "Month unfinished"
+      : `Month stopped at ${ready} of ${total}`,
+    busy: false,
+    alarm: true,
+    note: {
+      title: `Your month stopped at ${ready} of ${total} posts`,
+      body: gap ? gapReason(gap) : undefined,
+    },
+  };
 }
 
 /** Pick Cuso's stage art and clip for active month production. */
@@ -77,7 +163,7 @@ function productionVisual(overview: CmoOverview): {
 
 /** Cuso's state: his pose, animation clip, and the one line he says about it. */
 export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
-  const { needs: needItems, count: needs } = todayAttention(overview);
+  const { needs: needItems, missing, count: needs } = todayAttention(overview);
   const state = cusoState(overview);
   const { production } = overview;
   const approved = strategyApproved(overview);
@@ -93,6 +179,7 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
       needs,
       busy: false,
       alarm: true,
+      note: itemNote(needItems.find((item) => item.id === "learning")),
     };
   }
 
@@ -105,6 +192,16 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
       needs,
       busy: false,
       alarm: true,
+      note:
+        pause === "fixPayment"
+          ? {
+              title: "I'm paused: the last payment failed",
+              body: "I start again once it goes through.",
+            }
+          : {
+              title: "I'm paused: there's no CMO plan yet",
+              body: "I start again once a plan is paid.",
+            },
     };
   }
 
@@ -117,30 +214,33 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
       needs,
       busy: false,
       alarm: true,
+      note:
+        needs > 1
+          ? needsNote(needItems, missing)
+          : itemNote(needItems.find((item) => item.id === "credits")),
     };
   }
 
   if (production.state === "stuck") {
-    return {
-      pose: "thinking",
-      art: "confused",
-      clip: "confused",
-      line: stoppedLine(overview),
-      needs,
-      busy: false,
-      alarm: true,
-    };
+    return { ...stoppedMood(overview, now, needs), needs };
   }
 
   if (production.state === "blocked") {
+    const started = production.ready > 0 || production.written > 0;
     return {
       pose: "thinking",
       art: "confused",
       clip: "confused",
-      line: cusoStatus(overview),
+      line: started ? "Couldn't resume" : cusoStatus(overview),
       needs,
       busy: false,
       alarm: true,
+      note: {
+        title: started
+          ? "I couldn't resume this month's posts yet"
+          : "I couldn't start this month's posts yet",
+        body: `I keep trying every ten minutes. ${needs === 0 ? "Nothing for you to do." : `${needsLine(needs)} on Today.`}`,
+      },
     };
   }
 
@@ -156,6 +256,10 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
       needs,
       busy: false,
       alarm: false,
+      note: itemNote(needItems.find((item) => item.id === "connect")) ?? {
+        title: "No social account connected yet",
+        body: "Connect one in Channels and I start posting your month.",
+      },
     };
   }
 
@@ -164,10 +268,14 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
       pose: "needs-you",
       art: "pointing",
       clip: "point",
-      line: needs === 1 ? "One thing needs you" : `${needs} things need you`,
+      line: needsLine(needs),
       needs,
       busy: false,
       alarm: false,
+      note:
+        needs === 1 && needItems[0]
+          ? itemNote(needItems[0])
+          : needsNote(needItems, missing),
     };
   }
 
@@ -180,6 +288,7 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
       needs: 0,
       busy: true,
       alarm: false,
+      note: null,
     };
   }
 
@@ -197,6 +306,7 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
       needs: 0,
       busy: true,
       alarm: false,
+      note: null,
     };
   }
 
@@ -209,6 +319,7 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
       needs: 0,
       busy: true,
       alarm: false,
+      note: null,
     };
   }
 
@@ -221,6 +332,7 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
       needs: 0,
       busy: true,
       alarm: false,
+      note: null,
     };
   }
 
@@ -233,6 +345,7 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
       needs: 0,
       busy: true,
       alarm: false,
+      note: null,
     };
   }
 
@@ -246,6 +359,7 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
     needs: 0,
     busy: false,
     alarm: false,
+    note: null,
   };
 }
 
@@ -335,6 +449,24 @@ export function useCusoMoment(
   };
 }
 
+/** His note: what the pill means, what waits, what happens next. */
+function NoteBody({ note }: { note: MoodNote }) {
+  return (
+    <>
+      <b>{note.title}</b>
+      {note.items && note.items.length > 0 ? (
+        <ul className="hover-note-items">
+          {note.items.map((item, index) => (
+            // Two rows can share a title: a video's copies per network.
+            <li key={index}>{item}</li>
+          ))}
+        </ul>
+      ) : null}
+      {note.body ? <span>{note.body}</span> : null}
+    </>
+  );
+}
+
 interface CusoStatusProps {
   overview: CmoOverview;
   /** The page the owner is on: his pill speaks about it. */
@@ -362,6 +494,8 @@ export function CusoStatus({
   const [hopping, setHopping] = useState(false);
   const still = useMediaQuery("(prefers-reduced-motion: reduce)", true);
   const working = pose === "reading" || pose === "thinking";
+  const hover = useHoverNote();
+  const noteProps = mood.note ? hover.triggerProps : {};
   const words = (
     <>
       <span
@@ -389,12 +523,13 @@ export function CusoStatus({
           type="button"
           className="cuso-says"
           aria-label={`${AGENT_NAME}: ${line}. Show it`}
+          {...noteProps}
           onClick={() => pointAtNeeds()}
         >
           {words}
         </button>
       ) : view === "today" ? (
-        <p className="cuso-says" role="status">
+        <p className="cuso-says" role="status" {...noteProps}>
           <span className="sr-only">{AGENT_NAME}: </span>
           {words}
         </p>
@@ -407,10 +542,12 @@ export function CusoStatus({
           }}
           className="cuso-says"
           aria-label={`${AGENT_NAME}: ${line}. Open Today`}
+          {...noteProps}
         >
           {words}
         </ViewLink>
       )}
+      {mood.note ? hover.note(<NoteBody note={mood.note} />) : null}
       <span className="cuso-figure" aria-hidden="true">
         <span
           className="cuso-figure-hop"

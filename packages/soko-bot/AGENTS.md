@@ -10,7 +10,7 @@ The loop runs in each bot's Vercel Sandbox (`apps/core/src/soko-bot-runner`), wh
 - Keep Prisma, HTTP, and the agent loop in Core. This package stays Zod/types/constants.
 - `SokoBotRuntime` is the seam. Swap adapters in Core; do not add a second contract package.
 - A change to a prompt, skill, tool, version or model is measured with the evals before it merges, and a new tool gets an eval case (`scenarios.ts`); see [evals](../../docs/agents/evals.md).
-- Cross-module contract tests live in `src/__tests__/`.
+- Cross-module contract tests live in `src/__tests__/`. A checker only tests call goes in `src/__tests__/support/`, not in `src/index.ts`; `tsconfig.build.json` keeps `src/__tests__/` out of `dist` while `typecheck` still covers it.
 
 ## Don't
 

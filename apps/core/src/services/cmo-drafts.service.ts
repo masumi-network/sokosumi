@@ -509,6 +509,7 @@ export async function editCmoDraft(
     select: { organizationId: true },
   });
   await updateSocialPost({
+    cmo: true,
     projectId: cuso.projectId,
     workspaceId: cuso.workspaceId,
     organizationId: workspace.organizationId,

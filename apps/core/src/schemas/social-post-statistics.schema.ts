@@ -17,6 +17,7 @@ export const socialPostMetricsSchema = z
     comments: metricSchema,
     shares: metricSchema,
     saves: metricSchema,
+    clicks: metricSchema.optional(),
   })
   .openapi("SocialPostMetrics");
 

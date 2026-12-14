@@ -9,23 +9,14 @@ import { SeoFoldSummary, SeoPageLink } from "./seo-shared";
 
 type Report = NonNullable<ProjectSeoWorkspace["auditSearchConsole"]>[number];
 
-export function SeoPropertyPageDiscovery({
-  report,
-  actionsOnly = false,
-}: {
-  report: Report;
-  actionsOnly?: boolean;
-}) {
+export function SeoPropertyPageDiscovery({ report }: { report: Report }) {
   const t = useSeoResultTranslations("App.Seo.pageDiscovery");
   const discovery = report.pageDiscovery;
   if (!discovery) return null;
-  const pages = actionsOnly
-    ? discovery.pages.filter((page) => page.suggestion)
-    : discovery.pages;
-  if (actionsOnly && !pages.length) return null;
+  const { pages } = discovery;
   return (
     <section lang="en" className="min-w-0 space-y-2">
-      <h4 className="font-semibold">{t(actionsOnly ? "reviews" : "title")}</h4>
+      <h4 className="font-semibold">{t("title")}</h4>
       {discovery.comparisonIncomplete && (
         <p className="text-sm text-muted-foreground">{t("partial")}</p>
       )}

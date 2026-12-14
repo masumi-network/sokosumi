@@ -11,13 +11,7 @@ import {
   type OpenAPIHonoWithAuth,
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
-
-const params = z.object({
-  id: z.string().openapi({
-    param: { name: "id", in: "path" },
-    example: "cmaeygqwa000e8i0s9s7wif8i",
-  }),
-});
+import { agentParamsSchema } from "../../params";
 
 const inferableInputsSchema = z
   .object({
@@ -36,7 +30,7 @@ const route = withOrganizationSlugHeaderParameter(
       "Get the agent inputs a Coworker can infer from the Task. Empty when unknown.",
     tags: ["Agents"],
     request: {
-      params,
+      params: agentParamsSchema,
     },
     responses: {
       200: jsonSuccessResponse(

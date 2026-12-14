@@ -14,6 +14,7 @@ import { HTTPException } from "hono/http-exception";
 import { ZodError } from "zod";
 import { ComposioToolError } from "@/clients/social-post-providers/tools";
 import { jsonInput } from "@/helpers/prisma-json";
+import { cmoRequestedLanguage } from "@/lib/cmo-strategy-language";
 import { COMPETITOR_CHECK_MODEL } from "@/lib/competitors/model";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -105,6 +106,7 @@ import {
 import {
   approvedMarketingStrategy,
   cmoChangeKind,
+  cmoStrategyBrief,
   isMarketingFilePiece,
   parseMarketingPlan,
   parseSocialPostPlanning,
@@ -260,6 +262,7 @@ export async function reviewCmoPlan(
     planSent: boolean;
     /** This save is part calendar. */
     calendarSent: boolean;
+    requestedLanguage?: string;
     /** The version this save landed in. */
     versionId?: string;
   },
@@ -455,8 +458,17 @@ export async function reviewCmoPlan(
       problems,
     };
   }
-  if (plan.calendarSent) {
-    const language = await cmoCalendarLanguage(strategy, earlier);
+  if (
+    !input.cmoLanguageChecked &&
+    (plan.calendarSent ||
+      (plan.requestedLanguage &&
+        (strategy.calendar.length > 0 || strategy.pillars.length > 0)))
+  ) {
+    const language = await cmoCalendarLanguage(
+      strategy,
+      earlier,
+      plan.requestedLanguage,
+    );
     problems.push(...language.problems);
     await chargeCheck(input, SOKO_BOT_JEV_MODEL, language.costUsd);
   }
@@ -1205,8 +1217,23 @@ export async function saveCmoRecord(
         // A rhythm or production run builds on the approved version.
         const turn = await prisma.sokoBotTurn.findUnique({
           where: { id: authorized.turn.id },
-          select: { source: true, clientTurnId: true, createdAt: true },
+          select: {
+            source: true,
+            clientTurnId: true,
+            createdAt: true,
+            userMessage: !pieces,
+          },
         });
+        const brief =
+          !pieces &&
+          turn?.userMessage &&
+          (turn.source === "CHAT" ||
+            turn.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX))
+            ? (cmoStrategyBrief(turn.userMessage) ?? turn.userMessage)
+            : null;
+        const requestedLanguage = brief
+          ? cmoRequestedLanguage(brief)
+          : undefined;
         const executing = turn ? cmoTurnExecutesPlan(turn) : false;
         if (pieces) {
           await assertItemsInCmoProductionScope({
@@ -1256,6 +1283,7 @@ export async function saveCmoRecord(
             sent,
             {
               turnId: authorized.turn.id,
+              ...(requestedLanguage ? { requestedLanguage } : {}),
               part,
               executing,
               ...(effectiveBaseVersionId
@@ -1379,6 +1407,7 @@ export async function saveCmoRecord(
           strategy: stored,
           planSent: sent.summary !== undefined,
           calendarSent: part === "calendar",
+          requestedLanguage,
           versionId: saved.id,
         });
         // Once the plan runs, the drafts are checked against the copy rules,

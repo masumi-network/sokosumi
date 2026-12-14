@@ -31,9 +31,9 @@ import {
   SOKO_BOT_VERSIONS,
   type SokoBotVersion,
   sokoBotToolInputSchema,
-  versionIntegrityProblems,
   WRITING_SKILLS,
 } from "../index.js";
+import { versionIntegrityProblems } from "./support/integrity.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 const LIVE_SOCIAL_NETWORKS = Object.entries(CMO_CHANNELS)
@@ -204,7 +204,9 @@ describe("GTM-model channel weighting (opt-in)", () => {
           version.id === "cmo-v32" ||
           version.id === "cmo-v33" ||
           version.id === "cmo-v34" ||
-          version.id === "cmo-v35"
+          version.id === "cmo-v35" ||
+          version.id === "cmo-v36" ||
+          version.id === "cmo-v37"
           ? true
           : undefined,
       );
