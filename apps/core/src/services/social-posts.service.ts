@@ -300,6 +300,15 @@ interface SocialPostThreadPartSummary {
   error: string | null;
 }
 
+/**
+ * X subscription tiers resolved outside database transactions, keyed by
+ * connection id. Passing a mutable `Map` lets batch callers (such as a CMO
+ * production pass) resolve each X connection at most once across many posts.
+ */
+export type PrefetchedXSubscriptions =
+  | Map<string, string | null>
+  | ReadonlyMap<string, string | null>;
+
 export interface CreateSocialPostInput
   extends ProjectScope,
     WorkspaceOwnerScope {
@@ -321,6 +330,8 @@ export interface CreateSocialPostInput
   linkInPost?: boolean;
   /** Reject non-active connections (such as reauthorization_required) inside the save transaction. */
   requireActiveConnection?: boolean;
+  /** Pre-resolved X subscription tiers keyed by connection id (resolved outside any DB transaction). */
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions;
 }
 
 export interface UpdateSocialPostInput
@@ -363,6 +374,8 @@ export interface UpdateSocialPostInput
   expectedApprovedAtMs?: number;
   /** When true (direct owner CHAT edits), allow reusing a month picture across paired variants. */
   allowMonthMediaReuse?: boolean;
+  /** Pre-resolved X subscription tiers keyed by connection id (resolved outside any DB transaction). */
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions;
 }
 
 export interface ScheduleSocialPostInput extends ProjectScope {
@@ -390,6 +403,8 @@ export interface ScheduleSocialPostInput extends ProjectScope {
   expectedApprovedStrategy?: boolean;
   /** Optional approval timestamp (ms) guard for CMO production turns. */
   expectedApprovedAtMs?: number;
+  /** Pre-resolved X subscription tiers keyed by connection id (resolved outside any DB transaction). */
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions;
 }
 
 export interface CancelSocialPostInput extends ProjectScope {
@@ -438,6 +453,8 @@ export interface DuplicateSocialPostInput
   /** ADR 0077: no person at the keyboard (API key, OAuth or MCP token, Coworker); the write waits for a person's approval. */
   agent?: boolean;
   postId: string;
+  /** Pre-resolved X subscription tiers keyed by connection id (resolved outside any DB transaction). */
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions;
 }
 
 export interface RecycleSocialAccountPostInput
@@ -450,6 +467,8 @@ export interface RecycleSocialAccountPostInput
   accountPostId: string;
   delayDays?: 7 | 14 | 30;
   timezone?: string;
+  /** Pre-resolved X subscription tiers keyed by connection id (resolved outside any DB transaction). */
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions;
 }
 
 function mapCreator(record: SocialPostRecord): SocialPostCreator {
@@ -1408,11 +1427,128 @@ type ConnectionCandidate = Pick<
   | "executorProjectId"
 >;
 
+const X_SUBSCRIPTION_CONNECTION_SELECT = {
+  id: true,
+  projectId: true,
+  provider: true,
+  status: true,
+  subscriptionType: true,
+  composioConnectedAccountId: true,
+  executorProjectId: true,
+} as const;
+
+function recordPrefetchedXSubscription(
+  prefetched: PrefetchedXSubscriptions | undefined,
+  connectionId: string,
+  tier: string | null,
+): PrefetchedXSubscriptions {
+  if (prefetched instanceof Map) {
+    prefetched.set(connectionId, tier);
+    return prefetched;
+  }
+  const next = new Map(prefetched);
+  next.set(connectionId, tier);
+  return next;
+}
+
+/**
+ * Refreshes an X account's subscription tier BEFORE opening a database
+ * transaction, so Composio timeouts never hold a Serializable transaction open
+ * and trigger Prisma P2028. Callers that already resolved the tier for this
+ * connection pass it in `prefetched` to avoid redundant lookups.
+ */
+export async function prefetchSocialPostXSubscriptions(input: {
+  projectId: string;
+  workspaceId: string;
+  socialConnectionId?: string | null;
+  postId?: string;
+  accountPostId?: string;
+  requireOpenProject?: boolean;
+  prefetched?: PrefetchedXSubscriptions;
+}): Promise<PrefetchedXSubscriptions> {
+  if (input.socialConnectionId === null) {
+    return input.prefetched ?? new Map();
+  }
+  if (input.requireOpenProject) {
+    const project = await prisma.project.findFirst({
+      where: { id: input.projectId, workspaceId: input.workspaceId },
+      select: { closingAt: true, closedAt: true },
+    });
+    if (!project || project.closingAt != null || project.closedAt != null) {
+      return input.prefetched ?? new Map();
+    }
+  }
+  if (input.socialConnectionId) {
+    if (input.prefetched?.has(input.socialConnectionId)) {
+      return input.prefetched;
+    }
+    const connection = await prisma.projectSocialConnection.findFirst({
+      where: {
+        id: input.socialConnectionId,
+        projectId: input.projectId,
+        project: { workspaceId: input.workspaceId },
+      },
+      select: X_SUBSCRIPTION_CONNECTION_SELECT,
+    });
+    if (
+      !connection ||
+      connection.provider !== "x" ||
+      connection.status === "disconnected"
+    ) {
+      return input.prefetched ?? new Map();
+    }
+    const tier = await resolveXSubscriptionType(connection);
+    return recordPrefetchedXSubscription(input.prefetched, connection.id, tier);
+  }
+  const connection = input.postId
+    ? (
+        await prisma.socialPost.findUnique({
+          where: {
+            id: input.postId,
+            projectId: input.projectId,
+            workspaceId: input.workspaceId,
+          },
+          select: {
+            socialConnection: { select: X_SUBSCRIPTION_CONNECTION_SELECT },
+          },
+        })
+      )?.socialConnection
+    : input.accountPostId
+      ? (
+          await prisma.socialAccountPost.findFirst({
+            where: {
+              id: input.accountPostId,
+              connection: {
+                projectId: input.projectId,
+                project: { workspaceId: input.workspaceId },
+              },
+            },
+            select: {
+              connection: { select: X_SUBSCRIPTION_CONNECTION_SELECT },
+            },
+          })
+        )?.connection
+      : null;
+  if (
+    !connection ||
+    connection.provider !== "x" ||
+    connection.status === "disconnected"
+  ) {
+    return input.prefetched ?? new Map();
+  }
+  if (input.prefetched?.has(connection.id)) {
+    return input.prefetched;
+  }
+  const tier = await resolveXSubscriptionType(connection);
+  return recordPrefetchedXSubscription(input.prefetched, connection.id, tier);
+}
+
 /** Loads a connection that belongs to the Project. Disconnected rows never qualify. */
 async function requireProjectConnection(
   projectId: string,
   socialConnectionId: string,
   tx: Prisma.TransactionClient,
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions,
 ): Promise<ConnectionCandidate> {
   const connection = await tx.projectSocialConnection.findFirst({
     where: { id: socialConnectionId, projectId },
@@ -1437,8 +1573,9 @@ async function requireProjectConnection(
   }
   return {
     ...connection,
-    // Keep the refreshed tier even when post validation rolls back this transaction.
-    subscriptionType: await resolveXSubscriptionType(connection),
+    subscriptionType: prefetchedXSubscriptions?.has(connection.id)
+      ? (prefetchedXSubscriptions.get(connection.id) ?? null)
+      : connection.subscriptionType,
   };
 }
 
@@ -1446,6 +1583,7 @@ async function requireActiveProjectConnection(
   projectId: string,
   socialConnectionId: string | null | undefined,
   tx: Prisma.TransactionClient,
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions,
 ): Promise<ConnectionCandidate> {
   if (!socialConnectionId) {
     throw badRequest(CONNECTION_REQUIRED_MESSAGE);
@@ -1454,6 +1592,7 @@ async function requireActiveProjectConnection(
     projectId,
     socialConnectionId,
     tx,
+    prefetchedXSubscriptions,
   );
   if (connection.status !== "active") {
     throw conflict("Social connection is not active");
@@ -1865,7 +2004,21 @@ export async function createSocialPost(
   input: CreateSocialPostInput,
   tx: Prisma.TransactionClient = prisma,
 ): Promise<SocialPostSummary> {
-  if (tx === prisma) input = await prepareSocialPostMutationMedia(input);
+  if (tx === prisma) {
+    input = await prepareSocialPostMutationMedia(input);
+    if (input.socialConnectionId) {
+      input = {
+        ...input,
+        prefetchedXSubscriptions: await prefetchSocialPostXSubscriptions({
+          projectId: input.projectId,
+          workspaceId: input.workspaceId,
+          socialConnectionId: input.socialConnectionId,
+          requireOpenProject: Boolean(input.scheduledAt),
+          prefetched: input.prefetchedXSubscriptions,
+        }),
+      };
+    }
+  }
   if ((input.scheduledAt || input.quotedPostId) && tx === prisma) {
     const post = await serializableTransaction(
       (tx) => createSocialPost(input, tx),
@@ -1907,6 +2060,7 @@ export async function createSocialPost(
       input.projectId,
       input.socialConnectionId,
       tx,
+      input.prefetchedXSubscriptions,
     );
   } else if (input.socialConnectionId) {
     connection = input.requireActiveConnection
@@ -1914,11 +2068,13 @@ export async function createSocialPost(
           input.projectId,
           input.socialConnectionId,
           tx,
+          input.prefetchedXSubscriptions,
         )
       : await requireProjectConnection(
           input.projectId,
           input.socialConnectionId,
           tx,
+          input.prefetchedXSubscriptions,
         );
   }
 
@@ -2019,6 +2175,18 @@ export async function updateSocialPost(
 ): Promise<SocialPostSummary> {
   if (tx === prisma) {
     input = await prepareSocialPostMutationMedia(input);
+    if (input.socialConnectionId !== null) {
+      input = {
+        ...input,
+        prefetchedXSubscriptions: await prefetchSocialPostXSubscriptions({
+          projectId: input.projectId,
+          workspaceId: input.workspaceId,
+          socialConnectionId: input.socialConnectionId,
+          postId: input.postId,
+          prefetched: input.prefetchedXSubscriptions,
+        }),
+      };
+    }
     const previous =
       input.media !== undefined || input.threadParts !== undefined
         ? await getSocialPost(input).catch(() => undefined)
@@ -2146,11 +2314,13 @@ export async function updateSocialPost(
             input.projectId,
             input.socialConnectionId,
             tx,
+            input.prefetchedXSubscriptions,
           )
         : await requireProjectConnection(
             input.projectId,
             input.socialConnectionId,
             tx,
+            input.prefetchedXSubscriptions,
           );
     data.socialConnectionId = connection.id;
     provider = requireProvider(connection.provider);
@@ -2165,11 +2335,13 @@ export async function updateSocialPost(
             input.projectId,
             post.socialConnectionId,
             tx,
+            input.prefetchedXSubscriptions,
           )
         : await requireProjectConnection(
             input.projectId,
             post.socialConnectionId,
             tx,
+            input.prefetchedXSubscriptions,
           );
     subscriptionType = connection.subscriptionType;
   } else if (post.socialConnection) {
@@ -2377,6 +2549,17 @@ export async function scheduleSocialPost(
 ): Promise<SocialPostSummary> {
   if (tx === prisma) {
     input = await prepareSocialPostMutationMedia(input);
+    input = {
+      ...input,
+      prefetchedXSubscriptions: await prefetchSocialPostXSubscriptions({
+        projectId: input.projectId,
+        workspaceId: input.workspaceId,
+        socialConnectionId: input.socialConnectionId,
+        postId: input.postId,
+        requireOpenProject: true,
+        prefetched: input.prefetchedXSubscriptions,
+      }),
+    };
     const previous =
       input.media !== undefined
         ? await getSocialPost(input).catch(() => undefined)
@@ -2447,6 +2630,7 @@ export async function scheduleSocialPost(
     input.projectId,
     input.socialConnectionId ?? post.socialConnectionId,
     tx,
+    input.prefetchedXSubscriptions,
   );
   const provider = requireProvider(connection.provider);
   requirePreparedSocialPostProvider(media, provider);
@@ -2698,6 +2882,8 @@ export interface RestoreCanceledSocialPostInput extends CancelSocialPostInput {
    * logged revisions stay exact and owner-edited drafts are never overwritten.
    */
   skipDependentQuoteReset?: boolean;
+  /** Pre-resolved X subscription tiers keyed by connection id (resolved outside any DB transaction). */
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions;
 }
 
 /**
@@ -2716,6 +2902,18 @@ export async function restoreCanceledSocialPost(
   if (input.status === "SCHEDULED" && !input.scheduledAt)
     throw conflict("A scheduled post is restored at its time");
   if (tx === prisma) {
+    if (input.status === "SCHEDULED") {
+      input = {
+        ...input,
+        prefetchedXSubscriptions: await prefetchSocialPostXSubscriptions({
+          projectId: input.projectId,
+          workspaceId: input.workspaceId,
+          postId: input.postId,
+          requireOpenProject: true,
+          prefetched: input.prefetchedXSubscriptions,
+        }),
+      };
+    }
     const post = await serializableTransaction(
       (innerTx) => restoreCanceledSocialPost(input, innerTx),
       "Post changed while restoring a Social post",
@@ -2820,6 +3018,9 @@ export async function restoreCanceledSocialPost(
       revision: restored.revision,
       scheduledAt: input.scheduledAt,
       ...(input.timezone ? { timezone: input.timezone } : {}),
+      ...(input.prefetchedXSubscriptions
+        ? { prefetchedXSubscriptions: input.prefetchedXSubscriptions }
+        : {}),
     },
     tx,
   );
@@ -2853,6 +3054,8 @@ export interface CreatePlannedSocialPostInput
   baseStrategySameMonth?: boolean;
   /** Target month (`YYYY-MM`) of `marketingStrategyId`, for cross-month delivery checks. */
   targetMonth?: string;
+  /** Pre-resolved X subscription tiers keyed by connection id (resolved outside any DB transaction). */
+  prefetchedXSubscriptions?: PrefetchedXSubscriptions;
 }
 
 /**
@@ -2878,6 +3081,15 @@ export class PlannedSocialPostEntryExistsError extends Error {
 export async function createPlannedSocialPost(
   input: CreatePlannedSocialPostInput,
 ): Promise<SocialPostSummary> {
+  const prefetchedXSubscriptions =
+    input.socialConnectionId && input.text
+      ? await prefetchSocialPostXSubscriptions({
+          projectId: input.projectId,
+          workspaceId: input.workspaceId,
+          socialConnectionId: input.socialConnectionId,
+          prefetched: input.prefetchedXSubscriptions,
+        })
+      : input.prefetchedXSubscriptions;
   return serializableTransaction(async (tx) => {
     await requireScopedProject(input, { client: tx });
     if (input.baseMarketingStrategyId) {
@@ -2943,6 +3155,7 @@ export async function createPlannedSocialPost(
           input.projectId,
           input.socialConnectionId,
           tx,
+          prefetchedXSubscriptions,
         )
       : null;
     if (connection && connection.provider !== input.provider)
@@ -3347,6 +3560,15 @@ export async function duplicateSocialPost(
   input: DuplicateSocialPostInput,
   tx: Prisma.TransactionClient = prisma,
 ): Promise<SocialPostSummary> {
+  const prefetchedXSubscriptions =
+    tx === prisma
+      ? await prefetchSocialPostXSubscriptions({
+          projectId: input.projectId,
+          workspaceId: input.workspaceId,
+          postId: input.postId,
+          prefetched: input.prefetchedXSubscriptions,
+        })
+      : input.prefetchedXSubscriptions;
   await requireScopedProject(input, { client: tx });
   const source = await requireScopedPost(input, tx);
   if (!DUPLICATABLE_STATUSES.includes(source.status)) {
@@ -3375,6 +3597,7 @@ export async function duplicateSocialPost(
           input.projectId,
           source.socialConnection.id,
           tx,
+          prefetchedXSubscriptions,
         )
       : null;
   const id = randomUUID();
@@ -3439,6 +3662,18 @@ export async function recycleSocialAccountPost(
   input: RecycleSocialAccountPostInput,
   tx: Prisma.TransactionClient = prisma,
 ): Promise<SocialPostSummary> {
+  if (tx === prisma) {
+    input = {
+      ...input,
+      prefetchedXSubscriptions: await prefetchSocialPostXSubscriptions({
+        projectId: input.projectId,
+        workspaceId: input.workspaceId,
+        accountPostId: input.accountPostId,
+        requireOpenProject: Boolean(input.delayDays),
+        prefetched: input.prefetchedXSubscriptions,
+      }),
+    };
+  }
   if (input.delayDays && tx === prisma) {
     return serializableTransaction(
       (tx) => recycleSocialAccountPost(input, tx),
@@ -3522,6 +3757,9 @@ export async function recycleSocialAccountPost(
       socialConnectionId:
         post.socialConnection?.id ?? accountPost.connection.id,
       revision: post.revision,
+      ...(input.prefetchedXSubscriptions
+        ? { prefetchedXSubscriptions: input.prefetchedXSubscriptions }
+        : {}),
     },
     tx,
   );

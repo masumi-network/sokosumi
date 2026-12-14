@@ -22,19 +22,19 @@ export const CREATIVE_HARNESS_MODEL_ID = "openai/gpt-6.2-sol";
 export const CREATIVE_HARNESS_PHOTO_MODEL_ID = "meta/muse-image-1.0";
 
 const DEFAULT_TIMEOUT_MS = 180_000;
-const PHOTO_TIMEOUT_MS = 90_000;
+export const PHOTO_TIMEOUT_MS = 90_000;
 const MAX_AGENT_STEPS = 10;
 const MAX_RENDERS = 3;
 const MIN_RENDERS_BEFORE_FINALIZE = 2;
 
-const MUSE_HOLD_USD = 0.03;
+export const MUSE_HOLD_USD = 0.03;
 const INPUT_HOLD_USD_PER_TOKEN = 0.000_002_5;
 const OUTPUT_HOLD_USD_PER_TOKEN = 0.000_012;
 const SCHEMA_OVERHEAD_TOKENS = 4_000;
 const VISION_IMAGE_HOLD_TOKENS = 4_000;
 const VISION_MAX_DIM = 1200;
 
-const PHOTO_ASPECT_RATIOS = [
+export const PHOTO_ASPECT_RATIOS = [
   "4:5",
   "16:9",
   "1:1",
@@ -51,14 +51,50 @@ export type CreativeDesignKind =
   | "quote_card"
   | "custom";
 
+/** A video file the brand's own site plays, saved in the Project's files. */
+export interface CreativeHarnessBrandVideo {
+  /** How the harness names it: "video-1.mp4". */
+  name: string;
+  title: string;
+  fileId: string;
+  durationSec: number | null;
+  width: number | null;
+  height: number | null;
+  pageUrl: string;
+}
+
 export interface CreativeHarnessBrandContext {
   businessName: string;
+  /** The videos on the brand's site; a still of one may be a registered asset. */
+  brandVideos?: readonly CreativeHarnessBrandVideo[];
   website?: string | null;
   colours?: readonly string[];
   fonts?: readonly string[];
   darkSurface?: boolean;
   voiceTone?: string | null;
   brandSummary?: string | null;
+}
+
+/**
+ * The site's videos as lines of the harness's task: what each shows, so a
+ * design can name a real demo. A video is not an asset; only its still
+ * (`video-poster-N.png`, when registered) can be placed.
+ */
+export function creativeHarnessVideoLines(
+  videos: readonly CreativeHarnessBrandVideo[],
+): string[] {
+  if (videos.length === 0) return [];
+  return [
+    "Videos on the brand's website (real product footage; only a registered video-poster still can be placed):",
+    ...videos.map((video) => {
+      const facts = [
+        video.durationSec ? `${Math.round(video.durationSec)}s` : null,
+        video.width && video.height ? `${video.width}x${video.height}` : null,
+      ].filter(Boolean);
+      const title = video.title.replace(/\s+/g, " ").trim().slice(0, 120);
+      return `- ${video.name}${facts.length > 0 ? ` (${facts.join(", ")})` : ""}: ${title || "untitled"}`;
+    }),
+  ];
 }
 
 export interface CreativeHarnessInput {
@@ -159,7 +195,7 @@ export class CreativeHarnessRunError extends Error {
   }
 }
 
-interface BudgetHold {
+export interface BudgetHold {
   id: string;
   step: number;
   kind: string;
@@ -167,7 +203,7 @@ interface BudgetHold {
   holdNanos: number;
 }
 
-class CreativeBudgetLedger {
+export class CreativeBudgetLedger {
   private readonly maxNanos: number;
   private readonly maxUsd: number;
   private readonly holds = new Map<string, number>();
@@ -186,6 +222,11 @@ class CreativeBudgetLedger {
 
   spentOrHeldUsd(): number {
     return this.spentOrHeldNanos() / 1e9;
+  }
+
+  /** What the cap still leaves to hold. */
+  remainingUsd(): number {
+    return (this.maxNanos - this.spentOrHeldNanos()) / 1e9;
   }
 
   settledUsd(): number {
@@ -339,7 +380,7 @@ interface RenderedFrame {
   metrics: CreativeRenderMetrics;
 }
 
-async function makeVisionPreview(png: Buffer): Promise<Buffer> {
+export async function makeVisionPreview(png: Buffer): Promise<Buffer> {
   return await sharp(png)
     .resize({
       width: VISION_MAX_DIM,
@@ -355,7 +396,7 @@ function sha256(data: Uint8Array): string {
   return createHash("sha256").update(data).digest("hex");
 }
 
-function composeSignal(
+export function composeSignal(
   timeoutMs: number,
   callerSignal?: AbortSignal,
 ): AbortSignal {
@@ -363,7 +404,7 @@ function composeSignal(
   return callerSignal ? AbortSignal.any([timeout, callerSignal]) : timeout;
 }
 
-function estimateStepHoldUsd(
+export function estimateStepHoldUsd(
   promptBytes: number,
   attachedImageCount: number,
   maxOutputTokens: number,
@@ -774,6 +815,7 @@ async function runWithRenderer(
             ...(cleanBrandSummary
               ? [`Brand summary: ${cleanBrandSummary}`]
               : []),
+            ...creativeHarnessVideoLines(input.brand.brandVideos ?? []),
           ]
         : [];
       const text = [
