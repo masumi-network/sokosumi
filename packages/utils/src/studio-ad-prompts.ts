@@ -1,3 +1,5 @@
+import { studioBriefExcludesText } from "./studio-image-intent.js";
+
 const AD_VARIATION_SUFFIXES = [
   "Frame the product from the front. If the brief calls for copy, lead with its main benefit.",
   "Place the product off-center with open space. If the brief calls for copy, lead with the customer's need.",
@@ -46,6 +48,37 @@ function variationSuffix(subject: string, index: number) {
 const suffixes = Object.values(SUBJECTS).flatMap((subject) =>
   FRAMINGS.map((_, i) => variationSuffix(subject, i)),
 );
+const ctaDirection =
+  "\n\nFor the finished ad, include one clear call to action. Preserve supplied action wording or choose a short action relevant to the offer. Use a crisp brand-styled pill or action line with contrasting type and generous padding. An existing action headline counts. Respect any copy exclusions and preserve unchanged lettering on edits.";
+
+function withoutStudioAdCta(brief: string) {
+  return brief.endsWith(ctaDirection)
+    ? brief.slice(0, -ctaDirection.length)
+    : brief;
+}
+
+export function withStudioAdCta(brief: string, maxLength: number): string {
+  if (
+    brief.endsWith(ctaDirection) ||
+    brief.length + ctaDirection.length > maxLength ||
+    studioBriefExcludesText(brief) ||
+    /\b(?:no[- ](?:added |extra |other |additional )?(?:text|copy|words|letters)|or other copy|exact[- ]copy[- ]only|headline[- ]only)\b/i.test(
+      brief,
+    ) ||
+    /\b(?:no|without|omit) (?:a |the )?(?:cta|call[- ]to[- ]action)\b/i.test(
+      brief,
+    ) ||
+    /\b(?:pure (?:product|visual)(?: shot| scene)?|(?:product|visual)[- ]only)\b/i.test(
+      brief,
+    ) ||
+    /\b(?:only (?:the |this )?(?:supplied |approved |exact )?(?:copy|headline)|(?:keep|preserve) (?:the )?existing (?:copy|lettering))\b/i.test(
+      brief,
+    )
+  )
+    return brief;
+  return brief + ctaDirection;
+}
+
 const knownSuffixes = [...AD_VARIATION_SUFFIXES, ...suffixes];
 
 export function enrichStudioAdBrief(brief: string, index: number): string {
@@ -65,11 +98,16 @@ export function enrichStudioAdBrief(brief: string, index: number): string {
             )
           ? SUBJECTS.product
           : SUBJECTS.scene;
-  return brief + variationSuffix(subject, index % FRAMINGS.length);
+  const original = withoutStudioAdCta(brief);
+  return withStudioAdCta(
+    original + variationSuffix(subject, index % FRAMINGS.length),
+    Number.POSITIVE_INFINITY,
+  );
 }
 
 export function studioAdVariationIndex(prompt: string): number | undefined {
-  const index = knownSuffixes.findIndex((suffix) => prompt.endsWith(suffix));
+  const source = withoutStudioAdCta(prompt);
+  const index = knownSuffixes.findIndex((suffix) => source.endsWith(suffix));
   return index < 0 ? undefined : index % FRAMINGS.length;
 }
 
@@ -78,11 +116,13 @@ export function studioAdCopyPrompts(
   copies: number,
   maxLength: number,
 ): string[] {
-  const previous = knownSuffixes.find((suffix) => prompt.includes(suffix));
-  const brief = previous ? prompt.replace(previous, "") : prompt;
-  if (copies === 1 && brief !== prompt) return [prompt];
+  const source = withoutStudioAdCta(prompt);
+  const previous = knownSuffixes.find((suffix) => source.includes(suffix));
+  const brief = previous ? source.replace(previous, "") : source;
+  if (copies === 1 && previous) return [prompt];
   return Array.from({ length: copies }, (_, index) => {
-    if (copies === 1 && brief.length > 240) return prompt;
+    if (copies === 1 && brief.length > 240)
+      return withStudioAdCta(prompt, maxLength);
     const enriched = enrichStudioAdBrief(brief, index);
     return enriched.length <= maxLength ? enriched : brief;
   });
@@ -90,6 +130,7 @@ export function studioAdCopyPrompts(
 
 /** Recover the brief only when Studio appended a known variation suffix. */
 export function studioAdBrief(prompt: string): string {
-  const suffix = knownSuffixes.find((candidate) => prompt.endsWith(candidate));
-  return suffix ? prompt.slice(0, -suffix.length) : prompt;
+  const source = withoutStudioAdCta(prompt);
+  const suffix = knownSuffixes.find((candidate) => source.endsWith(candidate));
+  return suffix ? source.slice(0, -suffix.length) : source;
 }

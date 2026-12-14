@@ -590,6 +590,7 @@ export {
   studioAdBrief,
   studioAdCopyPrompts,
   studioAdVariationIndex,
+  withStudioAdCta,
 } from "./studio-ad-prompts.js";
 export {
   chooseStudioHeadlineBand,

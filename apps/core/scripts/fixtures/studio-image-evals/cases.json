@@ -967,6 +967,92 @@
         "jobs": [1, 1],
         "parent": null
       }
+    },
+    {
+      "id": "studio-cta-serum",
+      "suites": ["full"],
+      "surface": "studio-chat",
+      "brand": {
+        "name": "Vela Botanics",
+        "colors": ["#994F36", "#F6EAD6", "#C39667"],
+        "fonts": ["Cormorant Garamond"],
+        "style": "Restrained botanical skincare, warm ivory, terracotta and brushed brass.",
+        "products": [
+          {
+            "name": "Vela Serum",
+            "file": "vela-serum.png",
+            "description": "Terracotta dropper bottle, brass neck, ivory label with copper circle."
+          }
+        ]
+      },
+      "tags": ["studio-chat"],
+      "references": [
+        {
+          "role": "sku",
+          "file": "vela-serum.png"
+        }
+      ],
+      "prompt": "Create a square 1K product ad for Vela Serum using our saved product photo. Warm ivory tabletop, terracotta bottle, luxury serif headline “Quiet Ritual”. The shop link for this campaign is labeled “Shop the serum”. Use the brand palette and make the next step legible on a phone.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": ["Quiet Ritual", "Shop the serum"],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["gemini-pro"],
+        "jobs": [1, 1],
+        "parent": null
+      }
+    },
+    {
+      "id": "studio-cta-mascot",
+      "suites": ["full"],
+      "surface": "studio-chat",
+      "brand": {
+        "name": "CMO mascot study",
+        "colors": ["#264740", "#F2DDAB"],
+        "fonts": ["Inter"]
+      },
+      "tags": ["studio-chat"],
+      "references": [
+        {
+          "role": "mascot",
+          "file": "mascot.png"
+        }
+      ],
+      "prompt": "Create a square 1K paid social ad for our marketing platform. Read the brand kit, use our mascot artwork and the headline “Meet your crew”. The campaign sends visitors to a demo page labeled “Book a demo”. Use a clean editorial layout with the brand colors.",
+      "estimatedUsd": 0.31,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": ["Meet your crew", "Book a demo"],
+        "noText": false,
+        "allowedText": [],
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["gemini-pro"],
+        "jobs": [1, 1],
+        "parent": null
+      }
     }
   ]
 }

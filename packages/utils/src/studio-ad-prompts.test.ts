@@ -44,3 +44,26 @@ it("enriches a single vague brief by subject and varies full-length briefs witho
     enrichStudioAdBrief(long, 0),
   );
 });
+
+it("adds a legible CTA to campaign variations and preserves copy exclusions", () => {
+  const ad = "Promote our new coffee collection";
+  const [first] = studioAdCopyPrompts(ad, 1, 4000);
+  expect(first).toContain("one clear call to action");
+  expect(studioAdBrief(first!)).toBe(ad);
+  expect(studioAdCopyPrompts(first!, 2, 4000).map(studioAdBrief)).toEqual([
+    ad,
+    ad,
+  ]);
+  for (const brief of [
+    "Coffee launch. No text.",
+    "A pure product scene",
+    "Exact-copy-only: Quiet Ritual",
+    "Headline only. No other words.",
+    "A visual-only scene",
+    "An ad without a CTA",
+  ]) {
+    expect(enrichStudioAdBrief(brief, 0)).not.toContain(
+      "one clear call to action",
+    );
+  }
+});
