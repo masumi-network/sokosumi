@@ -26,6 +26,7 @@ import {
   saveCmoResearchFile,
 } from "@/services/cmo-brand-media.service";
 import type { Cuso } from "@/services/cmo-cuso.service";
+import { cmoPillarEvidence } from "@/services/cmo-editorial-context";
 import {
   cmoPillarFactProblems,
   cmoTopicPillarFacts,
@@ -1500,6 +1501,9 @@ export async function scheduleCmoIndustry(
 
 const PILLAR_BRAND_SECTIONS = [
   "proof",
+  "team",
+  "buyers",
+  "useCases",
   "customers",
   "value",
   "positioning",
@@ -1510,45 +1514,35 @@ const PILLAR_BRAND_SECTIONS = [
 ] as const;
 const MAX_PILLAR_BRAND_FACTS = 24;
 
-function compactBrandEvidenceForPillars(
+export function compactBrandEvidenceForPillars(
   brain: BrandBrain | null,
   siteFacts: readonly string[],
 ): { id: string; point: string }[] {
-  const seen = new Set<string>();
-  const lines: string[] = [];
-  const push = (raw: string | null | undefined) => {
-    const clean = raw?.replace(/\s+/g, " ").trim().slice(0, 220);
-    if (!clean) return;
-    const key = clean.toLowerCase();
-    if (seen.has(key) || lines.length >= MAX_PILLAR_BRAND_FACTS) return;
-    seen.add(key);
-    lines.push(clean);
-  };
-  if (brain) {
-    push(brain.reveal?.positioning);
-    push(brain.summary);
-    for (const offer of (brain.offers ?? []).slice(0, 5)) {
-      push(`${offer.name}: ${offer.what} (${offer.price})`);
-    }
-    for (const product of (brain.products ?? []).slice(0, 5)) {
-      push(product);
-    }
-    for (const quote of (brain.voiceOfCustomer ?? []).slice(0, 5)) {
-      push(`Customer ${quote.kind}: ${quote.quote}`);
-    }
-    const profile = brain.profile ?? {};
-    for (const key of PILLAR_BRAND_SECTIONS) {
-      const section = profile[key];
-      if (!section) continue;
-      push(section.answer);
-      for (const finding of (section.findings ?? []).slice(0, 2)) {
-        push(finding.point);
-      }
-    }
-  }
-  for (const fact of siteFacts.slice(0, 10)) {
-    push(fact);
-  }
+  const sources = [
+    [brain?.reveal?.positioning],
+    [brain?.summary],
+    (brain?.offers ?? [])
+      .slice(0, 5)
+      .map((offer) => `${offer.name}: ${offer.what} (${offer.price})`),
+    (brain?.products ?? []).slice(0, 5),
+    (brain?.voiceOfCustomer ?? [])
+      .slice(0, 5)
+      .map((quote) => `Customer ${quote.kind}: ${quote.quote}`),
+    siteFacts.slice(0, 10),
+    ...PILLAR_BRAND_SECTIONS.map((key) => {
+      const section = brain?.profile?.[key];
+      if (!section || (section.fix && !section.fix.fixed)) return [];
+      const facts = (section.findings ?? [])
+        .filter(
+          (finding) =>
+            finding.evidence === "fact" && finding.confidence !== "low",
+        )
+        .slice(0, 2)
+        .map((finding) => finding.point);
+      return [...facts, section.answer];
+    }),
+  ];
+  const lines = cmoPillarEvidence(sources, MAX_PILLAR_BRAND_FACTS);
   return lines.map((point, index) => ({ id: `b${index + 1}`, point }));
 }
 
