@@ -158,7 +158,7 @@ async function seed(
     },
   ];
   for (const name of [
-    ...new Set([...products.map((p) => p.file), "mascot.png", logo]),
+    ...new Set([...products.map((p) => p.file), "cuso-wave.png", logo]),
   ]) {
     const file = await saveCusoProjectFile(
       drive,
@@ -186,7 +186,9 @@ async function seed(
     where: { id: project.id },
     data: {
       ...(design && { designMdUrl: design.url }),
-      studioBrandAssets: [{ id: ids.get("mascot.png")!, name: "mascot.png" }],
+      studioBrandAssets: [
+        { id: ids.get("cuso-wave.png")!, name: "cuso-wave.png" },
+      ],
     },
   });
   await prisma.projectStudioProductCatalog.create({

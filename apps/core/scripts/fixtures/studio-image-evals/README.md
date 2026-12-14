@@ -1,6 +1,6 @@
 # Studio visual evaluations
 
-Run from the repository root with Node 26 and the pinned pnpm version. The runner creates a new output directory for each invocation. The fixture PNGs are original geometric product, layout and logo drawings. The portrait uses 4:5 at 2K so its follow-up detects either default setting being restored.
+Run from the repository root with Node 26 and the pinned pnpm version. The runner creates a new output directory for each invocation. The product, layout and logo fixtures are original geometric drawings. The mascot fixture, `cuso-wave.png`, is the CMO.xyz waving cursor artwork. The portrait uses 4:5 at 2K so its follow-up detects either default setting being restored.
 
 ```sh
 pnpm --filter @sokosumi/core exec tsx scripts/studio-image-evals.mts --plan --suite baseline --budget-usd 5
@@ -59,8 +59,8 @@ Run the Studio chat suite with `STUDIO_IMAGE_SELF_QA=1`, `--suite studio-10`, `-
 
 Inspect both finished export placements, the cutout and its separate setting-only backdrop. Check decoded dimensions, exact opaque source pixels, transaction IDs and OCR separately from the six visual scores. For no-text work, keep every raw OCR token in the evidence even when its confidence is low. A high score cannot override a visible defect. Retain the first delivery and record unsuccessful independent repeats.
 
-The ten-case gallery records the fourth development round. The before/after sheet compares those deliveries with the final Vela, Night Ferry and Dusk checks and shows the separate mascot reference study. The consistency sheet compares three fresh conversations on the same build for each of five hero briefs. Raw OCR and visual scores are reported independently.
+The ten-case gallery records the fourth development round. The before/after sheet compares those deliveries with the final Vela, Night Ferry and Dusk checks and shows the CMO.xyz Cuso reference and integrated headline. The consistency sheet compares three fresh conversations on the same build for each of five hero briefs. Raw OCR and visual scores are reported independently.
 
 [Ten-case delivery gallery](../../../../../docs/screenshots/studio-10of10-verified/01-full-10-case-gallery.jpg) · [Final fix comparison and mascot study](../../../../../docs/screenshots/studio-10of10-verified/02-round-progression-before-after.jpg) · [Five-brief same-build consistency](../../../../../docs/screenshots/studio-10of10-verified/03-final-3x-consistency.jpg)
 
-To check CTA defaults, run `--suite all --case studio-cta-serum,studio-cta-mascot --judge` with a metered budget. Inspect the finished action wording, contrast and spacing alongside the reference subject. [Finished ad CTA examples](../../../../../docs/screenshots/studio-10of10-verified/04-default-ad-cta.jpg)
+To check CTA defaults, run `--suite all --case studio-cta-serum,studio-cta-mascot --judge` with a metered budget. The CMO.xyz case supplies the destination wording and checks whether the ad gives it a legible CTA beside Cuso. Inspect the finished action wording, contrast and spacing alongside the reference subject. [Finished ad CTA examples](../../../../../docs/screenshots/studio-10of10-verified/04-default-ad-cta.jpg)

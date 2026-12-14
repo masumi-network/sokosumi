@@ -934,18 +934,19 @@
       "suites": ["full"],
       "surface": "studio-chat",
       "brand": {
-        "name": "CMO mascot study",
-        "colors": ["#264740", "#F2DDAB"],
-        "fonts": ["Inter"]
+        "name": "CMO.xyz",
+        "colors": ["#FFFFFF", "#000000", "#FF51FF"],
+        "fonts": ["Dela Gothic One", "Inter"],
+        "style": "White canvas, black ink, bold display headlines and restrained iris magenta offset shadows on interactive elements."
       },
       "tags": ["studio-chat"],
       "references": [
         {
           "role": "mascot",
-          "file": "mascot.png"
+          "file": "cuso-wave.png"
         }
       ],
-      "prompt": "Make a square 1K PNG ad. Read the brand kit, use the supplied mascot.png artwork as the visual reference, and preserve its silhouette and face. Integrate the exact headline “Meet your crew” in one clear horizontal line. No other words.",
+      "prompt": "Create a square 1K (1024×1024) PNG. Read the CMO.xyz brand kit. Use cuso-wave.png as reference artwork and preserve the waving cursor silhouette, expressive eyes, smile and raised hand. On white, integrate the exact one-line headline “Meet Cuso.” in bold black display type with one restrained iris magenta accent. No other words.",
       "estimatedUsd": 0.31,
       "rubric": [
         "brief_adherence",
@@ -959,7 +960,7 @@
         "aspectRatio": "1:1",
         "resolution": "1K",
         "format": "png",
-        "lines": ["Meet your crew"],
+        "lines": ["Meet Cuso."],
         "noText": false,
         "allowedText": [],
         "tools": ["read_brand_context", "generate_image"],
@@ -1020,18 +1021,19 @@
       "suites": ["full"],
       "surface": "studio-chat",
       "brand": {
-        "name": "CMO mascot study",
-        "colors": ["#264740", "#F2DDAB"],
-        "fonts": ["Inter"]
+        "name": "CMO.xyz",
+        "colors": ["#FFFFFF", "#000000", "#FF51FF"],
+        "fonts": ["Dela Gothic One", "Inter"],
+        "style": "White canvas, black ink, bold display headlines and restrained iris magenta offset shadows on interactive elements."
       },
       "tags": ["studio-chat"],
       "references": [
         {
           "role": "mascot",
-          "file": "mascot.png"
+          "file": "cuso-wave.png"
         }
       ],
-      "prompt": "Create a square 1K paid social ad for our marketing platform. Read the brand kit, use our mascot artwork and the headline “Meet your crew”. The campaign sends visitors to a demo page labeled “Book a demo”. Use a clean editorial layout with the brand colors.",
+      "prompt": "Create a square 1K (1024×1024) paid social ad for CMO.xyz. Read the brand kit and use cuso-wave.png as the reference for the smiling, waving cursor. Integrate the bold black headline “Meet Cuso.” on white. The campaign destination is labeled “Get your plan”. Use the brand’s crisp black outlines and restrained iris magenta offset shadow.",
       "estimatedUsd": 0.31,
       "rubric": [
         "brief_adherence",
@@ -1045,7 +1047,7 @@
         "aspectRatio": "1:1",
         "resolution": "1K",
         "format": "png",
-        "lines": ["Meet your crew", "Book a demo"],
+        "lines": ["Meet Cuso.", "Get your plan"],
         "noText": false,
         "allowedText": [],
         "tools": ["read_brand_context", "generate_image"],

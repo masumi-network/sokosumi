@@ -144,7 +144,7 @@ const manifest = {
         "cases.json",
         "sku-fern.png",
         "sku-ember.png",
-        "mascot.png",
+        "cuso-wave.png",
         "layout.png",
         "logo.png",
       ].map(async (f) => [f, hash(await readFile(join(fixtures, f)))]),
