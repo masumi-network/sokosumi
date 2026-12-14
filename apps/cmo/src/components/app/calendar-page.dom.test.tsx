@@ -806,3 +806,158 @@ it("keeps a written piece still waiting for its picture as being made in a stopp
   expect(states.length).toBeGreaterThan(0);
   expect(new Set(states)).toEqual(new Set(["Being made"]));
 });
+
+it("cross-filters network and pillar pill counts symmetrically without hiding zero-count channels", async () => {
+  const baseStrategy = overview.approvedStrategy ?? overview.strategy;
+  if (!baseStrategy) throw new Error("Expected fixture strategy");
+
+  const makeEntry = (
+    id: string,
+    day: number,
+    channel: string,
+    pillar: string,
+  ) => ({
+    id,
+    socialPostId: id,
+    date: `2026-11-${String(day).padStart(2, "0")}`,
+    time: "09:00",
+    channel,
+    format: "post",
+    title: `${channel} ${pillar} ${id}`,
+    pillar,
+    draft: `Draft for ${id}.`,
+    status: "scheduled" as const,
+  });
+
+  const calendar = [
+    makeEntry("x-ls-1", 2, "x", "Launch stories"),
+    makeEntry("x-ls-2", 3, "x", "Launch stories"),
+    makeEntry("x-hb-1", 4, "x", "How we build"),
+    makeEntry("li-ls-1", 5, "linkedin", "Launch stories"),
+    makeEntry("li-hb-1", 6, "linkedin", "How we build"),
+    makeEntry("li-hb-2", 7, "linkedin", "How we build"),
+    makeEntry("li-bp-1", 8, "linkedin", "Buyer proof"),
+    makeEntry("ig-hb-1", 9, "instagram", "How we build"),
+    makeEntry("ig-bp-1", 10, "instagram", "Buyer proof"),
+    makeEntry("ig-bp-2", 11, "instagram", "Buyer proof"),
+  ];
+
+  const pillars = [
+    { name: "Launch stories", share: 30, why: "Real launch notes" },
+    { name: "How we build", share: 40, why: "Engineering proof" },
+    { name: "Buyer proof", share: 30, why: "Customer outcomes" },
+  ];
+
+  const nextStrategy = {
+    ...baseStrategy,
+    pillars,
+    calendar,
+  };
+
+  const facetedOverview = {
+    ...overview,
+    strategy: nextStrategy,
+    approvedStrategy: nextStrategy,
+    channels: [
+      ...overview.channels,
+      {
+        id: "c3",
+        provider: "instagram",
+        handle: "acme.rockets",
+        displayName: "Acme Rockets",
+        status: "ACTIVE" as const,
+        personalProfile: false,
+      },
+    ],
+    production: {
+      ...overview.production,
+      beyondPlan: [],
+      parkedForChannel: [],
+    },
+  };
+
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={facetedOverview}
+        drafts={drafts()}
+        onAsk={async () => {}}
+      />,
+    ),
+  );
+
+  const readCounts = (groupLabel: "Network" | "Pillar") => {
+    const group = container.querySelector(`[aria-label="${groupLabel}"]`);
+    if (!group) throw new Error(`Missing filter group "${groupLabel}"`);
+    return Object.fromEntries(
+      [...group.querySelectorAll("button.cal-filter")]
+        .filter((btn) => btn.querySelector(".num") !== null)
+        .map((btn) => {
+          const count = Number(btn.querySelector(".num")?.textContent?.trim());
+          const label = (btn.textContent ?? "")
+            .replace(btn.querySelector(".num")?.textContent ?? "", "")
+            .trim();
+          return [label, count];
+        }),
+    );
+  };
+
+  const renderedCards = () =>
+    container.querySelectorAll(".cal-grid > li").length;
+
+  const networkGroup = container.querySelector('[aria-label="Network"]')!;
+  const pillarGroup = container.querySelector('[aria-label="Pillar"]')!;
+
+  // 1. Unfiltered counts match visible totals.
+  expect(readCounts("Network")).toEqual({ X: 3, LinkedIn: 4, Instagram: 3 });
+  expect(readCounts("Pillar")).toEqual({
+    "Launch stories": 3,
+    "How we build": 4,
+    "Buyer proof": 3,
+  });
+  expect(renderedCards()).toBe(10);
+
+  // 2. Selecting a channel scopes pillar pill counts to that channel.
+  await press("X", networkGroup);
+  expect(readCounts("Network")).toEqual({ X: 3, LinkedIn: 4, Instagram: 3 });
+  expect(readCounts("Pillar")).toEqual({
+    "Launch stories": 2,
+    "How we build": 1,
+    "Buyer proof": 0,
+  });
+  expect(renderedCards()).toBe(3);
+
+  // 3. Selecting a pillar (with All networks) scopes channel pill counts to that pillar
+  //    and keeps zero-count channels visible in place.
+  await press("All", networkGroup);
+  await press("Launch stories", pillarGroup);
+  expect(readCounts("Network")).toEqual({ X: 2, LinkedIn: 1, Instagram: 0 });
+  expect(readCounts("Pillar")).toEqual({
+    "Launch stories": 3,
+    "How we build": 4,
+    "Buyer proof": 3,
+  });
+  expect(renderedCards()).toBe(3);
+
+  // 4. Selecting both shows the exact intersection count on both active pills
+  //    and matches the rendered cards.
+  await press("X", networkGroup);
+  expect(readCounts("Network")).toEqual({ X: 2, LinkedIn: 1, Instagram: 0 });
+  expect(readCounts("Pillar")).toEqual({
+    "Launch stories": 2,
+    "How we build": 1,
+    "Buyer proof": 0,
+  });
+  expect(renderedCards()).toBe(2);
+
+  // 5. Resetting both restores unfiltered totals.
+  await press("All", networkGroup);
+  await press("Every pillar", pillarGroup);
+  expect(readCounts("Network")).toEqual({ X: 3, LinkedIn: 4, Instagram: 3 });
+  expect(readCounts("Pillar")).toEqual({
+    "Launch stories": 3,
+    "How we build": 4,
+    "Buyer proof": 3,
+  });
+  expect(renderedCards()).toBe(10);
+});
