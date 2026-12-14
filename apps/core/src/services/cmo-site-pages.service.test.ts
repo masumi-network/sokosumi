@@ -175,6 +175,21 @@ describe("cmoSitePagesContext", () => {
     noteFileId,
   });
 
+  it("keeps hosted user listings out of strategy context and pillar evidence", () => {
+    const pages = [
+      {
+        ...page("/profile", "A user's page: sample listing", null),
+        facts: ["User price"],
+      },
+      { ...page("/plans", "Team plans", null), facts: ["Team price"] },
+    ];
+    expect(cmoSitePagesContext(pages, true)).toEqual({
+      complete: true,
+      pages: ["/plans: Team plans"],
+    });
+    expect(cmoSiteFacts(pages)).toEqual(["Team price"]);
+  });
+
   it("lists each page in one short line with its note, at most 30", () => {
     const pages = [
       page("/pricing", "Three plans for small teams.", "note-1"),

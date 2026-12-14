@@ -4,6 +4,10 @@
 
 Cuso plans the four weeks together before writing each network’s posts. He gives each week a different buyer question and draws on confirmed product features and customer outcomes. He leaves uncertain claims out of customer proof. If the final edit introduces a new link in a post or script, Core keeps the original wording for that piece.
 
+Before drafting, Cuso chooses three to five recurring series with distinct buyer questions and purposes. He gives each a two to four word name specific to the brand and sets shares totaling 100%. A secondary feature or ad channel can lead only one series. A business with a single product can explore it through different questions.
+
+Cuso checks three independent facts for each series. Verified team decisions, work samples and buyer problems count. He leaves out hosted user listings and never invents a founder story or customer result. If two series cover the same ground, he revises the weaker one and its examples.
+
 **Cuso does**
 
 - On `cmo-v38` (live hire default), put the brand's voice examples, verified product mechanics, buyer tension, and hard grounding boundaries at the top of the writer prompt. Route X and LinkedIn posts (educational, product-led, social-proof, and promotional offers), Instagram carousels and single images, Facebook single images, modern memes (`top_bar` and `two_panel`), and original vertical shorts through one-pass writing on `openai/gpt-6.2-sol`. Preserve that model and prompt contract on repair rounds at `medium` effort, and drop canned opener labels.

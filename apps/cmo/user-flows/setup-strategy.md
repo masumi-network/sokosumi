@@ -16,6 +16,8 @@ The examples should give the owner different reasons a buyer might care, each wi
 **They expect**
 
 - If I ask for English posts on a German site, the pillar names and example titles should be in English. Cuso can explain the plan to me in a different language.
+- I see three to five named series and the share of the month each gets. Each gives buyers a different reason to follow, such as learning a technique, seeing a result or hearing the founder’s take.
+- A secondary feature or ad channel gets at most one series. If a product is the entire business, several series can explore it from different angles.
 - Each pillar should show a decision a buyer makes and have three distinct facts behind it. A promise about trust or approval belongs under the job it helps the buyer do.
 
 - The plan uses facts from the Brand Brain to support each pillar. A fresh plan carries forward the owner's instructions from the approved strategy.

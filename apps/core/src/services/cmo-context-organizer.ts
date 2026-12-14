@@ -691,7 +691,8 @@ export function cmoContextItems(
   if (site && site.pages.length > 0)
     items.push({
       id: "sitePages",
-      title: `the site's ${site.pages.length} pages with a line each and their note file ids`,
+      title:
+        "the business’s site pages with a line each and their note file ids",
       read: "read_file on a page's note",
       content: () => cmoSitePagesContext(site.pages, site.complete),
       short: () => {
@@ -699,7 +700,7 @@ export function cmoContextItems(
         return {
           ...context,
           pages: context.pages.slice(0, 10),
-          more: site.pages.length - Math.min(10, context.pages.length),
+          more: (context.more ?? 0) + Math.max(0, context.pages.length - 10),
         };
       },
     });

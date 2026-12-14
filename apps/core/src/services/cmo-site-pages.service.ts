@@ -95,7 +95,8 @@ export function cmoSitePagesContext(
   pages: readonly CmoSitePage[],
   complete: boolean,
 ): { complete: boolean; pages: string[]; more?: number } {
-  const lines = pages.slice(0, CONTEXT_PAGES).map((page) => {
+  const brandPages = pages.filter((page) => !isCmoUserSitePage(page));
+  const lines = brandPages.slice(0, CONTEXT_PAGES).map((page) => {
     const summary = page.summary || page.title;
     const short =
       summary.length > CONTEXT_SUMMARY
@@ -106,8 +107,8 @@ export function cmoSitePagesContext(
   return {
     complete,
     pages: lines,
-    ...(pages.length > CONTEXT_PAGES
-      ? { more: pages.length - CONTEXT_PAGES }
+    ...(brandPages.length > CONTEXT_PAGES
+      ? { more: brandPages.length - CONTEXT_PAGES }
       : {}),
   };
 }
@@ -120,7 +121,9 @@ const PILLAR_FACTS_MAX = 80;
 export function cmoSiteFacts(pages: readonly CmoSitePage[]): string[] {
   return [
     ...new Set(
-      pages.flatMap((page) => page.facts.slice(0, PILLAR_FACTS_PER_PAGE)),
+      pages
+        .filter((page) => !isCmoUserSitePage(page))
+        .flatMap((page) => page.facts.slice(0, PILLAR_FACTS_PER_PAGE)),
     ),
   ].slice(0, PILLAR_FACTS_MAX);
 }
