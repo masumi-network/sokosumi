@@ -29,6 +29,10 @@ const reviewNote = (
   assessment: IndexAssessment,
 ): assessment is ReviewAssessment => REVIEW_STATES.has(assessment.status);
 
+/** The UTC calendar day of an instant: a sync seconds after a review comes from another writer, not a newer result. */
+export const seoUtcDay = (value: string | Date) =>
+  new Date(value).toISOString().slice(0, 10);
+
 /** Private related evidence stays with its selected audited parent, without adding a saved page. */
 export function seoIndexAssessments(workspace: IndexTriageWorkspace) {
   const triage = workspace.indexTriage;
@@ -95,7 +99,7 @@ export function seoIndexStatusView(
   for (const page of assessments)
     if (seoIndexReviewState(page) !== "unavailable") answered.add(page.pageUrl);
   const unanswered = [...inView].filter((url) => !answered.has(url)).length;
-  return { inView, pages, notes, alone, unanswered };
+  return { inView, pages, notes, assessments, alone, unanswered };
 }
 
 /**
