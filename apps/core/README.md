@@ -450,7 +450,7 @@ pnpm approve-builds @sentry/profiling-node
 
 Core’s [`vercel.json`](./vercel.json) sets:
 
-- `installCommand` to `pnpm install --frozen-lockfile --filter @sokosumi/core...` so only Core and its workspace deps (including `@sokosumi/database`) are installed — not the web app or unrelated packages
+- `installCommand` to `node ../../scripts/ci/vercel-install.mjs @sokosumi/core`, which runs `pnpm install --frozen-lockfile --filter @sokosumi/core...` from the workspace root, so only Core and its workspace deps (including `@sokosumi/database`) are installed — not the web app or unrelated packages
 - `buildCommand` to `pnpm vercel-build`, which:
 
 1. Runs `@sokosumi/database` `prisma:generate`

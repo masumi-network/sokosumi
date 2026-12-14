@@ -24,6 +24,7 @@ import {
   type VideoPicture,
 } from "./video-layout";
 import type { VideoSettings } from "./video-model";
+import { readVoiceoverStory, type VoiceoverStory } from "./voiceover-story";
 
 /**
  * A talking video: a presenter photo speaking a script, edited and captioned.
@@ -383,6 +384,10 @@ export interface TalkingVideoSettings extends VideoSettings {
   musicRequestId: string | null;
   /** A short's format, or null for a video with a presenter. */
   format: ShortVideoFormat | null;
+  /** Only new reservations ask for a storyboard, before the music is ordered. */
+  storyboardPending?: true;
+  storyboard?: VoiceoverStory;
+  direction?: string;
   /** A launch's real date, shown on its card. */
   launchDate?: string;
   /** A short's pictures in the studio's store, once copied in. */
@@ -436,6 +441,11 @@ export function readTalkingVideoSettings(value: unknown): TalkingVideoSettings {
       ? (value as Record<string, unknown>)
       : {};
   const shape = readShape(raw.shape) ?? "9:16";
+  const verticalVoiceover = raw.format === "voiceover" && shape === "9:16";
+  const storyboard =
+    verticalVoiceover && raw.storyboard
+      ? readVoiceoverStory(raw.storyboard)
+      : undefined;
   return {
     aspectRatio: shape,
     durationSeconds:
@@ -462,6 +472,15 @@ export function readTalkingVideoSettings(value: unknown): TalkingVideoSettings {
     format: (SHORT_VIDEO_FORMATS as readonly unknown[]).includes(raw.format)
       ? (raw.format as ShortVideoFormat)
       : null,
+    ...(verticalVoiceover && raw.storyboardPending === true && !storyboard
+      ? { storyboardPending: true }
+      : {}),
+    ...(storyboard ? { storyboard } : {}),
+    ...(verticalVoiceover &&
+    typeof raw.direction === "string" &&
+    raw.direction.trim()
+      ? { direction: raw.direction.trim() }
+      : {}),
     ...(typeof raw.launchDate === "string" && raw.launchDate.trim()
       ? { launchDate: raw.launchDate.trim() }
       : {}),

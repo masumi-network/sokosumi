@@ -77,6 +77,12 @@ const SAVED: SocialQueueSlots = {
 describe("ProjectSocialQueueSlots", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The runtime lists about 420 zones, and finding one option by role walks all of them.
+    // `getTimezoneOptions` still adds UTC and the saved zone to this short list.
+    const native = Intl.supportedValuesOf.bind(Intl);
+    vi.spyOn(Intl, "supportedValuesOf").mockImplementation((key) =>
+      key === "timeZone" ? ["Europe/Berlin", "Europe/Prague"] : native(key),
+    );
     replaceProjectSocialQueueSlots.mockResolvedValue({
       ok: true,
       value: {

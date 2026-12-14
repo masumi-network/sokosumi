@@ -232,6 +232,7 @@ import {
   cmoPublishingStatus,
   cmoReadyPieceIds,
   cmoSyncOrder,
+  cmoWriterPieces,
   kickCmoProduction,
   readCmoProduction,
   retryOwedCmoScopes,
@@ -241,6 +242,47 @@ import {
 const NOW = new Date("2026-11-02T08:00:00Z");
 
 describe("cmoMissingPieceBreakdown", () => {
+  it("hands a voiceover with a script straight to media and requests only missing scripts", () => {
+    const video = piece({
+      id: "source",
+      channel: "instagram",
+      format: "reel",
+      shortFormat: "voiceover",
+      draft: "Track your order.",
+      script: "See where your parcel is before you call support.",
+    });
+    const copy = piece({
+      ...video,
+      id: "copy",
+      channel: "youtube",
+      format: "short",
+      videoOf: video.id,
+    });
+    const missing = piece({
+      ...video,
+      id: "missing",
+      visual: "An older generated scene",
+      script: undefined,
+    });
+    const pieces = [video, copy, missing];
+    const context = {
+      connected: new Set<string>(),
+      failedMedia: new Set<string>(),
+      schedulesEveryPost: true,
+    };
+    expect(cmoWriterPieces(pieces)).toEqual([missing]);
+    expect(
+      pieces.filter((p) => cmoPieceNeedsProductionRun(p, context)),
+    ).toEqual([missing]);
+    expect(cmoPieceLine(video, false)).not.toContain("write its visual");
+    expect(cmoPieceLine(copy, false)).toContain("its script stays on source");
+    expect(cmoPieceLine(missing, false)).toContain("write its script");
+    expect(cmoPieceLine(video, true)).toContain("write a different script");
+    expect(
+      cmoMissingPieceBreakdown(pieces, context.failedMedia, context.connected),
+    ).toMatchObject({ making: 2, noVisual: 1 });
+  });
+
   it("classifies missing pieces by unwritten, noVisual, failedMedia, making, unscheduled, and channel", () => {
     const breakdown = cmoMissingPieceBreakdown(
       [
@@ -763,6 +805,25 @@ describe("cmoProductionMessage", () => {
     expect(message).toContain(
       "(the talking video of tv on youtube: the same file, so write only this post's own caption, in youtube's own format, about what the video says: \"Book a demo in one click.\"; its script stays on tv)",
     );
+    expect(message).not.toContain("(write its visual)");
+  });
+
+  it("asks Cuso to omit the optional visual when saving a voiceover script", () => {
+    const message = cmoProductionMessage({
+      businessName: "Roastery",
+      strategy: strategy([]),
+      pending: [
+        piece({
+          channel: "instagram",
+          format: "reel",
+          shortFormat: "voiceover",
+        }),
+      ],
+      connected: new Set(),
+      attempt: 1,
+      topUp: true,
+    });
+    expect(message).toContain("omit visual");
     expect(message).not.toContain("(write its visual)");
   });
 
@@ -2908,6 +2969,17 @@ describe("cmoPraiseOnly", () => {
 });
 
 describe("cmoPieceLine", () => {
+  it("asks the short writer to choose a script and format before any scene", () => {
+    const short = piece({ channel: "instagram", format: "reel" });
+    expect(cmoPieceLine(short, false, true)).toContain(
+      "write its script and choose a shortFormat",
+    );
+    expect(cmoPieceLine(short, false)).toContain("write its visual");
+    expect(
+      cmoPieceLine({ ...short, shortFormat: "top_three" }, false, true),
+    ).toContain("write its visual");
+  });
+
   it("passes stage and why to the writer alongside title and claim", () => {
     const line = cmoPieceLine(
       piece({

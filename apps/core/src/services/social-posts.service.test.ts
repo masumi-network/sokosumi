@@ -2244,6 +2244,27 @@ describe("social posts service", () => {
     await expect(requireMonthPostPicture(tx, scope)).resolves.toBeUndefined();
   });
 
+  it("holds a script-only voiceover copy on X until Core attaches its video", async () => {
+    const { requireMonthPostPicture } = await loadService();
+    const scope = { postId: POST_ID, workspaceId: WORKSPACE_ID };
+    const post = {
+      marketingStrategyId: "version-1",
+      planning: {
+        videoOf: "original",
+        shortFormat: "voiceover",
+        script: "Check the order before you confirm.",
+      },
+    };
+    socialPostFindFirstMock.mockResolvedValue({ ...post, media: [] });
+    await expect(requireMonthPostPicture(prisma, scope)).rejects.toMatchObject({
+      status: 400,
+    });
+    socialPostFindFirstMock.mockResolvedValue({ ...post, media: [VIDEO_REF] });
+    await expect(
+      requireMonthPostPicture(prisma, scope),
+    ).resolves.toBeUndefined();
+  });
+
   it("names the one post whose id ends the same when an id is miscopied", async () => {
     socialPostFindFirstMock.mockResolvedValue(null);
     queryRawMock.mockResolvedValue([

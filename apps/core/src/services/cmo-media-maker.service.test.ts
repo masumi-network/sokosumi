@@ -450,8 +450,35 @@ describe("a cmo-v20 short video piece", () => {
     });
   });
 
-  it("cuts the short from a still of its scene, not an animation", () => {
-    const story = short({ shortFormat: "voiceover" });
+  it("cuts a voiceover from its script and preserves earlier short attempts", () => {
+    const story = short({ shortFormat: "voiceover", visual: undefined });
+    expect(cmoMediaState(story, [])).toBe("making");
+    expect(cmoMediaState({ ...story, script: undefined }, [])).toBe(
+      "no_visual",
+    );
+    const old = job({ step: "still", status: "RUNNING", assetId: null });
+    const start = {
+      kind: "start",
+      step: "short",
+      attempt: 1,
+      sourceAssetId: null,
+    };
+    expect(cmoSlotAction(story, [])).toEqual(start);
+    expect(cmoSlotAction(story, [old])).toEqual(start);
+    const live = job({ step: "short", status: "RUNNING", assetId: null });
+    expect(cmoSlotAction(story, [old, live])).toEqual({ kind: "wait" });
+    const failed = job({ step: "short", status: "FAILED", assetId: null });
+    expect(cmoSlotAction(story, [failed])).toEqual({ ...start, attempt: 2 });
+    expect(cmoSlotAction(story, [failed, failed])).toEqual({ kind: "failed" });
+    const made = job({ step: "short", assetId: "video-asset" });
+    expect(cmoSlotAction(story, [old, made])).toEqual({
+      kind: "attach",
+      job: made,
+    });
+  });
+
+  it("cuts a slideshow from a still of its scene, not an animation", () => {
+    const story = short({ shortFormat: "slideshow" });
     expect(cmoSlotAction(story, [])).toMatchObject({ step: "still" });
     const still = job({ step: "still", assetId: "still-asset" });
     expect(cmoSlotAction(story, [still])).toEqual({
@@ -1814,10 +1841,13 @@ describe("advanceCmoMedia", () => {
     );
   });
 
-  it("keeps selected product photos out of the generated opening and in the edit", async () => {
+  it("sends a voiceover to the editor once across all networks, with only selected photos and sections", async () => {
     jobFindMany.mockResolvedValue([]);
     const photos = [
       { fileId: "original", alt: "Coffee bag", kind: "photo" as const },
+      { fileId: "home", alt: "Home", kind: "page" as const },
+      { fileId: "pricing", alt: "Roast prices", kind: "section" as const },
+      { fileId: "legacy", alt: "Unclassified" },
     ];
     brandPictures.mockResolvedValue(photos);
     const short = piece({
@@ -1828,21 +1858,43 @@ describe("advanceCmoMedia", () => {
       styleReferenceId: "poster",
       script: "The beans are stale. Try the roast of the week.",
       hookLine: "Taste the difference",
-      visualFileIds: ["original"],
+      visualFileIds: [
+        "original",
+        "home",
+        "missing",
+        "legacy",
+        "pricing",
+        "original",
+      ],
     });
     await advanceCmoMedia({ ...context, connected: new Set(["tiktok"]) }, [
       short,
+      piece({
+        ...short,
+        id: "reel",
+        channel: "instagram",
+        format: "reel",
+        videoOf: short.id,
+      }),
+      piece({
+        ...short,
+        id: "copy",
+        channel: "youtube",
+        format: "short",
+        videoOf: short.id,
+      }),
     ]);
-    expect(createImageJob).toHaveBeenCalledTimes(1);
-    const args = createImageJob.mock.calls[0]![0];
-    expect(args.referenceFileIds ?? []).toEqual([]);
-    expect(args.prompt).toContain("Coffee on the counter.");
-    expect(args.prompt).not.toContain("Coffee bag");
-    expect(args.prompt).not.toContain("Try the roast of the week.");
-    expect(cmoShortPictures(short, photos)).toEqual(["original"]);
+    expect(createImageJob).not.toHaveBeenCalled();
+    expect(createShortVideoJob).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        format: "voiceover",
+        script: short.script,
+        pictures: { assetIds: [], fileIds: ["original", "pricing"] },
+      }),
+    );
   });
 
-  it("does not feed unrequested random scraped photos into a software brand's short opening scene", async () => {
+  it("makes a voiceover without an image brief, references or a brand media lookup", async () => {
     jobFindMany.mockResolvedValue([]);
     brandPictures.mockResolvedValue([
       { fileId: "home", alt: "Home page screenshot", kind: "page" },
@@ -1853,15 +1905,48 @@ describe("advanceCmoMedia", () => {
         channel: "tiktok",
         format: "video",
         shortFormat: "voiceover",
-        visual: "A developer desk at night, warm lamp light.",
+        visual: undefined,
         script: "A blank screen? Start with one example.",
         hookLine: "Pick your first example",
       }),
     ]);
-    expect(createImageJob).toHaveBeenCalledTimes(1);
-    expect(createImageJob.mock.calls[0]?.[0].referenceFileIds ?? []).toEqual(
-      [],
+    expect(brandPictures).not.toHaveBeenCalled();
+    expect(createImageJob).not.toHaveBeenCalled();
+    expect(createShortVideoJob).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        format: "voiceover",
+        pictures: { assetIds: [], fileIds: [] },
+      }),
     );
+    expect(createShortVideoJob.mock.calls[0]?.[0]).not.toHaveProperty(
+      "direction",
+    );
+  });
+
+  it("passes owner remake direction only to voiceovers and keeps it out of the script", async () => {
+    jobFindMany.mockResolvedValue([]);
+    const video = piece({
+      channel: "instagram",
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "See each fee before you pay.",
+      visual: undefined,
+      mediaRegenVersion: 1,
+      mediaRegenNote: "  Emphasize the total.  ",
+    });
+    await advanceCmoMedia(context, [
+      video,
+      { ...video, id: "tour", shortFormat: "site_tour" },
+      { ...video, id: "blank", mediaRegenNote: " " },
+    ]);
+    expect(createShortVideoJob).toHaveBeenCalledTimes(3);
+    expect(createShortVideoJob.mock.calls[0]?.[0]).toMatchObject({
+      format: "voiceover",
+      script: video.script,
+      direction: "Emphasize the total.",
+    });
+    for (const [job] of createShortVideoJob.mock.calls.slice(1))
+      expect(job).not.toHaveProperty("direction");
   });
 
   it("gets a site tour directly from the page with the real hero as backup", async () => {
@@ -1893,7 +1978,7 @@ describe("advanceCmoMedia", () => {
     );
   });
 
-  it("hands the short editor the finished opening and the matching brand picture in order", async () => {
+  it("ignores a legacy opening and avoids pulling unselected pictures into a voiceover", async () => {
     const short = piece({
       channel: "tiktok",
       format: "video",
@@ -1919,7 +2004,7 @@ describe("advanceCmoMedia", () => {
     expect(createShortVideoJob).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         script: short.script,
-        pictures: { assetIds: ["opening"], fileIds: ["receipt"] },
+        pictures: { assetIds: [], fileIds: [] },
       }),
     );
   });

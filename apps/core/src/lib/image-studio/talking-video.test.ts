@@ -3,10 +3,49 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_TALKING_VIDEO_VOICE,
   posesAsCustomerTestimonial,
+  readTalkingVideoSettings,
   resolveTalkingVideoVoice,
   TALKING_VIDEO_PRESENTERS,
   TALKING_VIDEO_VOICE_GENDERS,
 } from "./talking-video";
+
+describe("readTalkingVideoSettings", () => {
+  it("reads a saved story only for its vertical voiceover", () => {
+    const storyboard = {
+      beats: [
+        {
+          kind: "hook",
+          title: "Check your fees.",
+          kicker: "",
+          detail: "",
+          source: 0,
+          focus: 50,
+        },
+      ],
+      cta: "",
+    };
+    const settings = {
+      format: "voiceover",
+      shape: "9:16",
+      direction: "  Emphasize fees.  ",
+      storyboard,
+    };
+    expect(readTalkingVideoSettings(settings)).toMatchObject({
+      direction: "Emphasize fees.",
+      storyboard,
+    });
+    for (const patch of [
+      { format: "launch" },
+      { shape: "4:5" },
+      { storyboard: { beats: [{ title: "Missing fields" }] } },
+      { storyboard: undefined },
+    ]) {
+      expect(
+        readTalkingVideoSettings({ ...settings, ...patch }),
+      ).not.toHaveProperty("storyboard");
+    }
+  });
+});
 
 describe("posesAsCustomerTestimonial", () => {
   it.each([

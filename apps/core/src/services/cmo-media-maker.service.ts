@@ -679,6 +679,10 @@ export function cmoPictureStyleProblem(
   return kinds ? pictureKindProblem(pictures, others, kinds) : null;
 }
 
+function shortWithoutStill(format: CmoMediaPiece["shortFormat"]): boolean {
+  return format === "site_tour" || format === "voiceover";
+}
+
 /** What Core makes a piece's media from: its visual, or a talking video's script. */
 function hasBrief(
   piece: Pick<
@@ -687,7 +691,7 @@ function hasBrief(
   >,
 ): boolean {
   return Boolean(
-    cmoPieceIsTalking(piece) || piece.shortFormat === "site_tour"
+    cmoPieceIsTalking(piece) || shortWithoutStill(piece.shortFormat)
       ? piece.script?.trim()
       : piece.visual?.trim(),
   );
@@ -1010,8 +1014,9 @@ export function cmoSlotAction(
   if (cmoPieceIsTalking(piece)) return next("talking", null);
   if (!cmoPieceIsVideo(piece)) return next("image", null);
   // The tour opens on the actual page. A generated still would never appear.
-  if (piece.shortFormat === "site_tour" && piece.script?.trim())
-    return next("short", null);
+  // A voiceover opens on its spoken hook. Ignore any earlier scene jobs.
+  if (shortWithoutStill(piece.shortFormat))
+    return piece.script?.trim() ? next("short", null) : { kind: "wait" };
   // A video starts from a still of its scene, made from the brand's own
   // pictures: a cmo-v20 short is then cut from it and the site to its
   // script, an older video animates it. Each is retried on its own.
@@ -1920,13 +1925,17 @@ function pictureTokens(text: string): Set<string> {
  * The brand's own pictures a short shows as they are, beside its scene:
  * 1. Honor explicit non-page `visualFileIds` chosen by Cuso first, without
  *    padding with unrelated random pictures.
+ *    Voiceovers stop here, using only selected product photos and sections.
  * 2. Otherwise fall back to relevant non-page captures, excluding team
  *    headshots/avatars. For software brands (where screenshots/sections lead),
  *    stay on UI/product section crops when enough exist instead of pulling
  *    arbitrary scraped website photos.
  */
 export function cmoShortPictures(
-  piece: Pick<CmoMediaPiece, "id" | "visualFileIds" | "script" | "visual">,
+  piece: Pick<
+    CmoMediaPiece,
+    "id" | "visualFileIds" | "script" | "visual" | "shortFormat"
+  >,
   brandPictures: readonly CmoBrandPicture[],
 ): string[] {
   const byId = new Map(
@@ -1936,10 +1945,17 @@ export function cmoShortPictures(
   for (const fileId of piece.visualFileIds ?? []) {
     const picture = byId.get(fileId);
     if (!picture || picture.kind === "page") continue;
+    if (
+      piece.shortFormat === "voiceover" &&
+      picture.kind !== "section" &&
+      picture.kind !== "photo"
+    )
+      continue;
     if (!named.includes(fileId)) named.push(fileId);
     if (named.length >= SHORT_BRAND_PICTURES) break;
   }
-  if (piece.visualFileIds !== undefined) return named;
+  if (piece.shortFormat === "voiceover" || piece.visualFileIds !== undefined)
+    return named;
 
   const usable = brandPictures.filter(
     (picture) =>
@@ -2462,7 +2478,10 @@ export async function advanceCmoMedia(
         if (started.has(startKey)) continue;
         started.add(startKey);
         stage = "layout";
-        brandPictures ??= await listCmoBrandPictures(projectId);
+        const availablePictures =
+          piece.shortFormat === "voiceover" && !piece.visualFileIds?.length
+            ? []
+            : (brandPictures ??= await listCmoBrandPictures(projectId));
         // A cmo-v11 picture starts its alternatives together.
         const attempts =
           typeof action.attempt === "string" && action.attempt.startsWith("p")
@@ -2484,7 +2503,7 @@ export async function advanceCmoMedia(
             : null;
         const styledMedia =
           styled(piece) && action.step === "image"
-            ? styleBrandMedia(piece, brandPictures)
+            ? styleBrandMedia(piece, availablePictures)
             : null;
         const previousFailure = styled(piece)
           ? cmoRetryFeedback(rejectionReasons)
@@ -2508,7 +2527,7 @@ export async function advanceCmoMedia(
             // and tables on both NMKR and CMO.xyz, 2026-12-10).
             references:
               action.step === "short"
-                ? cmoShortPictures(piece, brandPictures)
+                ? cmoShortPictures(piece, availablePictures)
                 : action.step === "video" ||
                     action.step === "talking" ||
                     isCmoMemePiece(piece) ||
@@ -2516,7 +2535,7 @@ export async function advanceCmoMedia(
                   ? []
                   : styled(piece)
                     ? (styledMedia?.photos ?? [])
-                    : references(piece, brandPictures),
+                    : references(piece, availablePictures),
             screen: false,
             noScreens: Boolean(styledMedia && styledMedia.screens.length > 0),
             colours: styleMeta?.colours ?? [],
@@ -3149,14 +3168,19 @@ async function start(
     if (action.step === "short") {
       if (
         !piece.shortFormat ||
-        (!action.sourceAssetId && piece.shortFormat !== "site_tour")
+        (!action.sourceAssetId && !shortWithoutStill(piece.shortFormat))
       )
         return "skip";
+      const direction =
+        piece.shortFormat === "voiceover" && (piece.mediaRegenVersion ?? 0) > 0
+          ? piece.mediaRegenNote?.trim()
+          : undefined;
       await createShortVideoJob({
         ...scope,
         format: piece.shortFormat,
         script: piece.script?.trim() ?? "",
         hookLine: piece.hookLine ?? null,
+        ...(direction ? { direction } : {}),
         voice: pieceVoice(piece),
         languageCode: piece.languageCode ?? "en",
         // Its own scene first, then the brand's pictures; the site is

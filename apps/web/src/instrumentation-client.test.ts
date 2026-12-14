@@ -7,8 +7,12 @@ vi.mock("@sentry/nextjs", () => ({
 }));
 
 import * as Sentry from "@sentry/nextjs";
+import { SENTRY_TUNNEL_PATH } from "@/config/sentry-tunnel";
 import { listenForNavigationStart } from "@/lib/navigation/navigation-start";
 import { onRouterTransitionStart } from "./instrumentation-client";
+
+// Read at import: the test config clears mock calls before each test.
+const initOptions = vi.mocked(Sentry.init).mock.calls[0]?.[0];
 
 describe("onRouterTransitionStart", () => {
   afterEach(() => {
@@ -28,5 +32,11 @@ describe("onRouterTransitionStart", () => {
       "push",
     );
     expect(listener).toHaveBeenCalledWith("/tasks", false);
+  });
+});
+
+describe("Sentry init", () => {
+  it("posts envelopes to the same-origin tunnel route", () => {
+    expect(initOptions).toMatchObject({ tunnel: SENTRY_TUNNEL_PATH });
   });
 });

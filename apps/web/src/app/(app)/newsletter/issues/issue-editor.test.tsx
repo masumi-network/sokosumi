@@ -607,10 +607,14 @@ describe("newsletter issue editor", () => {
     expect(screen.getByRole("button", { name: "Add column" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Remove column 3" }));
     const [left, right] = screen.getAllByRole("group", { name: /Column/ });
-    await user.type(within(left).getByLabelText("Text"), "Left");
-    await user.type(within(right).getByLabelText("Text"), "Right");
-    await user.type(screen.getByLabelText("Link 1 URL"), "https://example.com");
-    await user.type(screen.getByLabelText("Closing text"), "Bye");
+    // Set each value at once: every typed key re-renders the whole editor, and
+    // about 30 of them pushed this test past its timeout on CI.
+    const fill = (field: HTMLElement, value: string) =>
+      fireEvent.change(field, { target: { value } });
+    fill(within(left).getByLabelText("Text"), "Left");
+    fill(within(right).getByLabelText("Text"), "Right");
+    fill(screen.getByLabelText("Link 1 URL"), "https://example.com");
+    fill(screen.getByLabelText("Closing text"), "Bye");
     await user.type(screen.getByLabelText("Subject"), "!");
     await user.click(screen.getByRole("button", { name: "Save issue" }));
     await waitFor(() =>
