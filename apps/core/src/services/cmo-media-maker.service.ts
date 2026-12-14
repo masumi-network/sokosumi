@@ -2570,10 +2570,10 @@ export async function advanceCmoMedia(
           treatment === "photo" &&
           action.kind === "start" &&
           rejectionReasons.some(Boolean);
-        if (
-          !(action.kind === "start" && action.attempt === "h1") &&
-          (treatment === "card" || rejectedPhoto)
-        ) {
+        const isHarnessAction =
+          (action.kind === "start" && action.attempt === "h1") ||
+          (action.kind === "attach" && action.job.attempt === "h1");
+        if (!isHarnessAction && (treatment === "card" || rejectedPhoto)) {
           if (action.kind !== "start") break;
           stage = "card";
           let product: Uint8Array | undefined;

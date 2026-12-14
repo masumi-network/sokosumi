@@ -5950,5 +5950,96 @@ describe("a cmo-v11 picture", () => {
         envSpy.mockRestore();
       }
     });
+
+    it("attaches a succeeded h1 Creative Sandbox Harness job on an imageTreatment card piece instead of breaking early", async () => {
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+        CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 12,
+      });
+      try {
+        const cardPiece: CmoMediaPiece = {
+          id: "x-card-flagship-1",
+          channel: "x",
+          format: "image",
+          imageTreatment: "card",
+          status: "draft",
+          title: "Benchmark card",
+          visual: "Clean comparison visual",
+          headline: "Half the review time",
+          socialPostId: "post-x-card-1",
+          date: "2026-12-14",
+          media: [],
+        };
+        const ctx = {
+          cuso: {
+            sokoBotId: "bot-1",
+            projectId: "project-1",
+            workspaceId: "ws-1",
+            businessName: "Acme",
+          },
+          versionId: "v-h1-card",
+          connected: new Set(["x"]),
+          picksPictures: true,
+        };
+        const vKey = cmoVisualKey(cardPiece);
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([
+          {
+            id: "job-h1-card",
+            idempotencyKey: `cmo-media:v-h1-card:x-card-flagship-1:0:image:${vKey}:h1`,
+            status: "SUCCEEDED",
+            prompt: cardPiece.visual,
+            error: null,
+            styleLayoutOnly: false,
+            createdAt: new Date("2026-12-14T10:00:00Z"),
+            asset: { id: "asset-h1-card" },
+          },
+        ]);
+        ensureDriveFile.mockResolvedValueOnce({
+          id: "drive-card-png-1",
+          pathname: "drive/cmo-h1-card.png",
+          name: "cmo-h1-card.png",
+          size: 1200,
+          mimeType: "image/png",
+        });
+        postFindUnique.mockResolvedValueOnce({
+          id: "post-x-card-1",
+          provider: "x",
+          socialConnectionId: "conn-x-1",
+          text: "Benchmark comparison",
+          media: [],
+          revision: 1,
+          status: "DRAFT",
+          scheduledAt: new Date("2026-12-20T12:00:00Z"),
+          planning: null,
+        });
+        updateSocialPost.mockResolvedValueOnce({
+          id: "post-x-card-1",
+          revision: 2,
+          status: "DRAFT",
+          media: [{ pathname: "drive/cmo-h1-card.png" }],
+        });
+
+        await advanceCmoMedia(ctx, [cardPiece]);
+
+        expect(ensureDriveFile).toHaveBeenCalledWith(
+          expect.objectContaining({ jobId: "job-h1-card" }),
+        );
+        expect(updateSocialPost).toHaveBeenCalledWith(
+          expect.objectContaining({
+            postId: "post-x-card-1",
+            media: [
+              expect.objectContaining({
+                pathname: "drive/cmo-h1-card.png",
+              }),
+            ],
+          }),
+        );
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
   });
 });
