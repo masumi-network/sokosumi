@@ -734,7 +734,10 @@ describe.skipIf(!enabled)(
           where: { id: connection.id },
           data: { status: "DISCONNECTED" },
         });
-        expect((await lookup(actor)).followUpReview).toBeUndefined();
+        // The stored syncs are the report's evidence (ADR 0095): a disconnect does not withdraw them.
+        expect((await lookup(actor)).followUpReview.observationId).toBe(
+          later.id,
+        );
         expect(
           await prisma.projectSeoActionTask.count({
             where: { auditId: actor.owner.id },

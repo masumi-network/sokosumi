@@ -685,4 +685,68 @@ describe("seo-bot's index note on a synced verdict", () => {
     expect(screen.getByText("The audit expects this exclusion.")).toBeVisible();
     expect(screen.queryByText(derived.reason)).toBeNull();
   });
+
+  it("shows seo-bot's reason over an audit note from before Google's read, and the note keeps its own day", () => {
+    const workspace = seoTestWorkspace();
+    workspace.indexStatus = { pages: [{ ...synced(workspace), derived }] };
+    const reviewed = new Date("2026-11-14T08:00:00Z");
+    workspace.indexTriage = {
+      assessments: [
+        {
+          pageUrl: workspace.pages[0].url,
+          taskId: "task",
+          checkedAt: reviewed,
+          status: "expected_exclusion",
+          report: false,
+          reason: "The audit expects this exclusion.",
+          suggestedFix: null,
+          evidence: [],
+        },
+      ],
+    };
+    const { container } = renderNotes(workspace);
+    expect(screen.getByText(derived.reason)).toBeVisible();
+    expect(screen.getByText("The audit expects this exclusion.")).toBeVisible();
+    expect(screen.getByText("Reviewed")).toBeVisible();
+    expect(
+      container.querySelector(`time[datetime="${reviewed.toISOString()}"]`),
+    ).toHaveTextContent("Nov 14, 2026");
+    // seo-bot says the page is not fine: the older note's expected exclusion does not mark it fine.
+    expect(container.querySelector('[data-icon="notIndexed"]')).not.toBeNull();
+  });
+
+  it("leaves seo-bot's answer out when an audit issue reviewed the page on the day of Google's read", () => {
+    const workspace = seoTestWorkspace();
+    workspace.indexStatus = {
+      pages: [{ ...synced(workspace), derived: { ...derived, fine: true } }],
+    };
+    const note = {
+      pageUrl: workspace.pages[0].url,
+      taskId: "task",
+      report: false,
+      suggestedFix: null,
+      evidence: [],
+    };
+    workspace.indexTriage = {
+      assessments: [
+        {
+          ...note,
+          checkedAt: new Date("2026-11-14T08:00:00Z"),
+          status: "expected_exclusion",
+          reason: "The audit expects this exclusion.",
+        },
+        {
+          ...note,
+          checkedAt: new Date("2026-11-15T07:00:00Z"),
+          status: "issue",
+          reason: "The page should be indexed.",
+        },
+      ],
+    };
+    const { container } = renderNotes(workspace);
+    // The issue is not a note under the verdict, yet seo-bot never saw it: its "fine" does not decide.
+    expect(screen.queryByText(derived.reason)).toBeNull();
+    expect(container.querySelector('[data-icon="fine"]')).toBeNull();
+    expect(container.querySelector('[data-icon="notIndexed"]')).not.toBeNull();
+  });
 });
