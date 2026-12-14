@@ -20,7 +20,6 @@
       "!**/dist/**",
       "!**/coverage/**",
       "!**/node_modules/**",
-      "!packages/database/prisma/migrations",
       "!**/prisma/generated/**",
       "!**/src/generated/**",
       "!**/src/clients/openapi/generated/**",

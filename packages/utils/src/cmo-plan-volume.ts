@@ -33,14 +33,14 @@ export interface CmoNetworkRate {
 
 /**
  * Short videos a week each plan makes, each one file posted to TikTok,
- * Instagram Reels and YouTube Shorts together (52, 84 and 140 a month),
- * trimmed ~25% across all plans so monthly credit budget is preserved for
- * daily posts, news, trends, replies, and commercials.
+ * Instagram Reels and YouTube Shorts together (40, 64 and 112 a month),
+ * sized to preserve monthly credit budget for daily posts, reactive news,
+ * trends, replies, commercials, and creative harness runs.
  */
 export const CMO_SHORT_VIDEOS_PER_WEEK: Record<CmoVolumeLevel, number> = {
-  steady: 13,
-  active: 21,
-  all_in: 35,
+  steady: 10,
+  active: 16,
+  all_in: 28,
 };
 
 /**
@@ -54,13 +54,13 @@ export const CMO_NETWORK_VOLUME: Record<
 > = {
   steady: {
     x: { posts: 2, per: "day" },
-    linkedin: { posts: 4, per: "week" },
+    linkedin: { posts: 3, per: "week" },
     instagram: {
-      posts: 5,
+      posts: 4,
       per: "week",
       videos: CMO_SHORT_VIDEOS_PER_WEEK.steady,
     },
-    facebook: { posts: 4, per: "week" },
+    facebook: { posts: 3, per: "week" },
     tiktok: { posts: 0, per: "week", videos: CMO_SHORT_VIDEOS_PER_WEEK.steady },
     youtube: {
       posts: 0,
@@ -70,13 +70,13 @@ export const CMO_NETWORK_VOLUME: Record<
   },
   active: {
     x: { posts: 3, per: "day" },
-    linkedin: { posts: 5, per: "week" },
+    linkedin: { posts: 4, per: "week" },
     instagram: {
-      posts: 5,
+      posts: 4,
       per: "week",
       videos: CMO_SHORT_VIDEOS_PER_WEEK.active,
     },
-    facebook: { posts: 5, per: "week" },
+    facebook: { posts: 4, per: "week" },
     tiktok: { posts: 0, per: "week", videos: CMO_SHORT_VIDEOS_PER_WEEK.active },
     youtube: {
       posts: 0,
@@ -85,14 +85,14 @@ export const CMO_NETWORK_VOLUME: Record<
     },
   },
   all_in: {
-    x: { posts: 5, per: "day" },
-    linkedin: { posts: 5, per: "week" },
+    x: { posts: 4, per: "day" },
+    linkedin: { posts: 4, per: "week" },
     instagram: {
-      posts: 10,
+      posts: 8,
       per: "week",
       videos: CMO_SHORT_VIDEOS_PER_WEEK.all_in,
     },
-    facebook: { posts: 10, per: "week" },
+    facebook: { posts: 8, per: "week" },
     tiktok: { posts: 0, per: "week", videos: CMO_SHORT_VIDEOS_PER_WEEK.all_in },
     youtube: {
       posts: 0,
@@ -233,7 +233,7 @@ const SHORT_NETWORKS: readonly CmoVolumeNetwork[] = [
 
 /**
  * Pieces a week an owner's cadence asks for ("1 a day", "3 a week, Tue Thu
- * Sat", "10 picture posts a week and 5 Reels a day"); null when it names no
+ * Sat", "8 picture posts a week and 4 Reels a day"); null when it names no
  * number or no day or week.
  */
 export function cmoCadencePerWeek(cadence: string): number | null {

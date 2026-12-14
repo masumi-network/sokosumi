@@ -29,6 +29,30 @@ describe("cmo-video-shapes", () => {
     expect(SKILL_INDEX[CMO_VIDEO_SHAPES_SKILL]?.useWhen).toMatch(/video/);
   });
 
+  it("tells Cuso how to save a voiceover without a visual", () => {
+    const entry = {
+      id: "video",
+      date: "2026-10-05",
+      channel: "instagram",
+      title: "Check your fees",
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Check the total before you pay.",
+      status: "draft",
+    };
+    const save = (piece: typeof entry & { visual?: string | null }) =>
+      cmoSaveStrategyInputSchema.safeParse({
+        part: "pieces",
+        strategy: { calendar: [piece] },
+      });
+    expect(save(entry).success).toBe(true);
+    expect(save({ ...entry, visual: null }).success).toBe(false);
+    expect(save({ ...entry, visual: "" }).success).toBe(false);
+    expect(getSokoBotSkill(CMO_VIDEO_SHAPES_SKILL).content).toContain(
+      "omit visual",
+    );
+  });
+
   it("keeps the shape of a video's other posts when the month writes them", () => {
     const pieces = (channel: string, format: string, id = `v1@${channel}`) =>
       cmoSaveStrategyInputSchema.safeParse({

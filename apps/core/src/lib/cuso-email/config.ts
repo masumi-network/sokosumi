@@ -1,4 +1,5 @@
 import type { EnvConfig } from "@/config/env";
+import { sendingDomainOf } from "@/lib/newsletter/sending-domain";
 
 export interface CusoEmailConfig {
   webhookSecret: string;
@@ -25,4 +26,20 @@ export function cusoEmailConfig(
   } = env;
   if (!webhookSecret || !fromAddress || !inboxId) return null;
   return { webhookSecret, fromAddress: fromAddress.toLowerCase(), inboxId };
+}
+
+/**
+ * Who CMO's own emails come from: sign-in codes, low credits, the month's
+ * posts. Never Sokosumi (apps/cmo/AGENTS.md). Once `CUSO_EMAIL_FROM` is
+ * set, `noreply@` on its domain, which Resend must verify for sending anyway;
+ * until then, CMO.XYZ's name on Core's own address. Never Cuso's address itself: a reply to it reaches
+ * his inbox as a message to him.
+ */
+export function cmoEmailFrom(
+  env: Pick<EnvConfig, "CUSO_EMAIL_FROM" | "RESEND_FROM_EMAIL">,
+): string {
+  const address = env.CUSO_EMAIL_FROM
+    ? `noreply@${sendingDomainOf(env.CUSO_EMAIL_FROM)}`
+    : env.RESEND_FROM_EMAIL;
+  return `CMO.XYZ <${address}>`;
 }

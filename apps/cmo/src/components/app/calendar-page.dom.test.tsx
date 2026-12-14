@@ -145,7 +145,7 @@ it("opens a post as it looks on its network and saves the owner's own words thro
   await press("Inside the test stand");
   const post = container.querySelector(".sheet .post");
   expect(post?.textContent).toContain("Acme");
-  expect(post?.textContent).toContain("@acme");
+  expect(post?.textContent).toContain("acme.io");
   expect(post?.querySelector("img.post-media")).not.toBeNull();
   expect(container.querySelector(".sheet")?.textContent).toContain("Scheduled");
 
@@ -341,7 +341,7 @@ it("shows the live creation banner at the top during planning and active product
   expect(container.querySelector(".cal .live-gen-inline")).toBeNull();
 });
 
-it("shows skeleton lines instead of raw brief prose on unconnected calendar cards, and reveals the stripped brief when clicked", async () => {
+it("renders unconnected placeholders in a compact strip below each week and reveals the stripped brief when clicked", async () => {
   const patchCalendar = (
     calendar: NonNullable<typeof overview.strategy>["calendar"],
   ) =>
@@ -378,11 +378,15 @@ it("shows skeleton lines instead of raw brief prose on unconnected calendar card
       />,
     ),
   );
+  const strip = container.querySelector(".cal-parked-strip");
+  expect(strip).not.toBeNull();
   const card = [...container.querySelectorAll("button.cal-placeholder")].find(
     (button) => button.textContent?.includes("Why launches slip"),
   );
   expect(card).toBeTruthy();
-  expect(card?.querySelectorAll(".cal-placeholder-lines span")).toHaveLength(3);
+  expect(card?.classList.contains("cal-placeholder-compact")).toBe(true);
+  expect(card?.querySelector(".cal-thumb")).toBeNull();
+  expect(card?.textContent).toContain("Connect Instagram to generate");
   expect(card?.textContent).not.toContain("i112");
   expect(card?.textContent).not.toContain("fragile off-chain storage");
 
@@ -390,6 +394,60 @@ it("shows skeleton lines instead of raw brief prose on unconnected calendar card
   const sheet = container.querySelector(".sheet")?.textContent ?? "";
   expect(sheet).not.toContain("i112");
   expect(sheet).toContain("recent research found fragile off-chain storage");
+});
+
+it("shows compact per-post metrics on published cards and PostPerformanceStrip inside EntrySheet", async () => {
+  await render(drafts());
+
+  const xCard = [...container.querySelectorAll("button.cal-card")].find(
+    (button) => button.textContent?.includes("Launch day countdown"),
+  );
+  expect(xCard?.querySelector(".cal-metrics")?.textContent).toBe(
+    "1.4K views · 64 likes · 28 clicks",
+  );
+
+  await press("Launch day countdown");
+  const perf = container.querySelector(".sheet .post-perf");
+  expect(perf).not.toBeNull();
+  expect(perf?.textContent).toContain("1,420");
+  expect(perf?.textContent).toContain("64");
+  expect(perf?.textContent).toContain("28");
+  expect(perf?.textContent).toContain("Synced");
+  const liveLink = perf?.querySelector<HTMLAnchorElement>("a.post-perf-link");
+  expect(liveLink?.href).toBe("https://x.com/acme_rockets/status/1004");
+  expect(liveLink?.textContent).toContain("View live post");
+});
+
+it("shows quiet pending copy in EntrySheet when a published post has no synced metrics yet", async () => {
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={{ ...overview, postMetrics: {} }}
+        drafts={drafts()}
+        onAsk={async () => {}}
+      />,
+    ),
+  );
+  const xCard = [...container.querySelectorAll("button.cal-card")].find(
+    (button) => button.textContent?.includes("Launch day countdown"),
+  );
+  expect(xCard?.querySelector(".cal-metrics")).toBeNull();
+
+  await press("Launch day countdown");
+  const perf = container.querySelector(".sheet .post-perf");
+  expect(perf?.textContent).toContain("Numbers arrive after the daily sync");
+});
+
+it("renders generating cards compactly with a spinner and hides raw unfinished titles", async () => {
+  await render(drafts());
+  const makingCards = [...container.querySelectorAll(".cal-making")];
+  expect(makingCards.length).toBeGreaterThan(0);
+  for (const card of makingCards) {
+    expect(card.querySelector(".cal-thumb")).toBeNull();
+    expect(card.querySelector(".cal-spinner")).not.toBeNull();
+    expect(card.textContent).not.toContain("Customer story: Moonshot");
+    expect(card.textContent).not.toContain("Ask us anything");
+  }
 });
 
 it("renders planned rolling-horizon cards with their generation date and supports Generate now", async () => {
@@ -412,7 +470,7 @@ it("renders planned rolling-horizon cards with their generation date and support
     format: "post",
     title: "Breaking industry shift",
     draft: "Quick reaction to today's launch.",
-    angle: "trend_adapted" as const,
+    angle: "breaking_news" as const,
     status: "scheduled" as const,
   };
   const baseStrategy = overview.approvedStrategy ?? overview.strategy!;
@@ -805,4 +863,178 @@ it("keeps a written piece still waiting for its picture as being made in a stopp
   );
   expect(states.length).toBeGreaterThan(0);
   expect(new Set(states)).toEqual(new Set(["Being made"]));
+});
+
+it("cross-filters network and pillar pill counts symmetrically without hiding zero-count channels", async () => {
+  const baseStrategy = overview.approvedStrategy ?? overview.strategy;
+  if (!baseStrategy) throw new Error("Expected fixture strategy");
+
+  const makeEntry = (
+    id: string,
+    day: number,
+    channel: string,
+    pillar: string,
+  ) => ({
+    id,
+    socialPostId: id,
+    date: `2026-11-${String(day).padStart(2, "0")}`,
+    time: "09:00",
+    channel,
+    format: "post",
+    title: `${channel} ${pillar} ${id}`,
+    pillar,
+    draft: `Draft for ${id}.`,
+    status: "scheduled" as const,
+  });
+
+  const calendar = [
+    makeEntry("x-ls-1", 2, "x", "Launch stories"),
+    makeEntry("x-ls-2", 3, "x", "Launch stories"),
+    makeEntry("x-hb-1", 4, "x", "How we build"),
+    makeEntry("li-ls-1", 5, "linkedin", "Launch stories"),
+    makeEntry("li-hb-1", 6, "linkedin", "How we build"),
+    makeEntry("li-hb-2", 7, "linkedin", "How we build"),
+    makeEntry("li-bp-1", 8, "linkedin", "Buyer proof"),
+    makeEntry("ig-hb-1", 9, "instagram", "How we build"),
+    makeEntry("ig-bp-1", 10, "instagram", "Buyer proof"),
+    makeEntry("ig-bp-2", 11, "instagram", "Buyer proof"),
+  ];
+
+  const pillars = [
+    { name: "Launch stories", share: 30, why: "Real launch notes" },
+    { name: "How we build", share: 40, why: "Engineering proof" },
+    { name: "Buyer proof", share: 30, why: "Customer outcomes" },
+  ];
+
+  const nextStrategy = {
+    ...baseStrategy,
+    pillars,
+    calendar,
+  };
+
+  const facetedOverview = {
+    ...overview,
+    strategy: nextStrategy,
+    approvedStrategy: nextStrategy,
+    channels: [
+      ...overview.channels,
+      {
+        id: "c3",
+        provider: "instagram",
+        handle: "acme.rockets",
+        displayName: "Acme Rockets",
+        status: "ACTIVE" as const,
+        personalProfile: false,
+      },
+    ],
+    production: {
+      ...overview.production,
+      beyondPlan: [],
+      parkedForChannel: [],
+    },
+  };
+
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={facetedOverview}
+        drafts={drafts()}
+        onAsk={async () => {}}
+      />,
+    ),
+  );
+
+  const readCounts = (groupLabel: "Network" | "Pillar") => {
+    const group = container.querySelector(`[aria-label="${groupLabel}"]`);
+    if (!group) throw new Error(`Missing filter group "${groupLabel}"`);
+    return Object.fromEntries(
+      [...group.querySelectorAll("button.cal-filter")]
+        .filter((btn) => btn.querySelector(".num") !== null)
+        .map((btn) => {
+          if (groupLabel === "Pillar") {
+            const countText =
+              btn.querySelector(".cal-pillar-count")?.textContent?.trim() ?? "";
+            const count = Number(countText.replace(/[()]/g, ""));
+            const label =
+              btn.querySelectorAll("span")[1]?.textContent?.trim() ?? "";
+            return [label, count];
+          }
+          const count = Number(btn.querySelector(".num")?.textContent?.trim());
+          const label = (btn.textContent ?? "")
+            .replace(btn.querySelector(".num")?.textContent ?? "", "")
+            .trim();
+          return [label, count];
+        }),
+    );
+  };
+
+  const renderedCards = () =>
+    container.querySelectorAll(".cal-grid > li").length;
+
+  const networkGroup = container.querySelector('[aria-label="Network"]')!;
+  const pillarGroup = container.querySelector('[aria-label="Pillar"]')!;
+
+  // 1. Unfiltered counts match visible totals.
+  expect(readCounts("Network")).toEqual({ X: 3, LinkedIn: 4, Instagram: 3 });
+  expect(readCounts("Pillar")).toEqual({
+    "Launch stories": 3,
+    "How we build": 4,
+    "Buyer proof": 3,
+  });
+  expect(renderedCards()).toBe(10);
+
+  // 2. Selecting a channel scopes pillar pill counts to that channel.
+  await press("X", networkGroup);
+  expect(readCounts("Network")).toEqual({ X: 3, LinkedIn: 4, Instagram: 3 });
+  expect(readCounts("Pillar")).toEqual({
+    "Launch stories": 2,
+    "How we build": 1,
+    "Buyer proof": 0,
+  });
+  expect(renderedCards()).toBe(3);
+
+  // 3. Selecting a pillar (with All networks) scopes channel pill counts to that pillar
+  //    and keeps zero-count channels visible in place.
+  await press("All", networkGroup);
+  await press("Launch stories", pillarGroup);
+  expect(readCounts("Network")).toEqual({ X: 2, LinkedIn: 1, Instagram: 0 });
+  expect(readCounts("Pillar")).toEqual({
+    "Launch stories": 3,
+    "How we build": 4,
+    "Buyer proof": 3,
+  });
+  expect(renderedCards()).toBe(3);
+
+  // 4. Selecting both shows the exact intersection count on both active pills
+  //    and matches the rendered cards.
+  await press("X", networkGroup);
+  expect(readCounts("Network")).toEqual({ X: 2, LinkedIn: 1, Instagram: 0 });
+  expect(readCounts("Pillar")).toEqual({
+    "Launch stories": 2,
+    "How we build": 1,
+    "Buyer proof": 0,
+  });
+  expect(renderedCards()).toBe(2);
+
+  // 5. Clicking a bar segment directly filters by that pillar too.
+  await press("All", networkGroup);
+  const barSegment = container.querySelector<HTMLButtonElement>(
+    '.cal-pillar-seg[aria-label^="Filter by Buyer proof"]',
+  );
+  expect(barSegment).not.toBeNull();
+  await act(async () => {
+    barSegment?.click();
+  });
+  expect(renderedCards()).toBe(3);
+
+  // 6. Resetting both restores unfiltered totals.
+  await press("All", networkGroup);
+  await press("All pillars", pillarGroup);
+  expect(readCounts("Network")).toEqual({ X: 3, LinkedIn: 4, Instagram: 3 });
+  expect(readCounts("Pillar")).toEqual({
+    "Launch stories": 3,
+    "How we build": 4,
+    "Buyer proof": 3,
+  });
+  expect(renderedCards()).toBe(10);
 });

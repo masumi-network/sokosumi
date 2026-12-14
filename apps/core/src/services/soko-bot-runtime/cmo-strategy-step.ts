@@ -3,6 +3,7 @@ import type { Prisma } from "@sokosumi/database";
 import {
   CMO_GTM_MODELS,
   CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
+  CMO_NATURAL_WRITING,
   CMO_PRICE_TIERS,
   CMO_SALES_MOTIONS,
   CMO_VIDEO_SHAPES_SKILL,
@@ -16,6 +17,7 @@ import {
   GTM_CHANNEL_FIT_WRITING_SKILL,
   getSokoBotVersion,
   type MarketingStrategyPlan,
+  renderCmoStrategySkill,
   renderWritingSkill,
   SOKO_BOT_SKILLS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
@@ -94,7 +96,12 @@ import {
   UNPUBLISHED_POST_STATUSES,
   withMarketingFiles,
 } from "@/services/marketing-strategy.service";
-import { EDITORIAL_GROUNDING, EDITORIAL_SLATE } from "../cmo-editorial-context";
+import {
+  cmoPillarEvidence,
+  EDITORIAL_GROUNDING,
+  EDITORIAL_SLATE,
+  PILLAR_MIX,
+} from "../cmo-editorial-context";
 import {
   type AuthorizedSokoBotRuntime,
   type ExecuteSokoBotToolInput,
@@ -225,7 +232,7 @@ function strategySkills(version: SokoBotVersion): string[] {
     )
     .flatMap((id) => {
       const skill = SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
-      return skill ? [skill.content.trim()] : [];
+      return skill ? [renderCmoStrategySkill(skill)] : [];
     });
 }
 
@@ -235,7 +242,7 @@ const CMO_PATCH_STEP_SYSTEM = [
   "toOwner is what you tell the owner afterwards in their language: one concise sentence stating what changed. Never mention tools, saves, Core, or checks. Saving a strategy only writes planned calendar entries, never drafted posts or ads: in changes[], campaigns[].assets, and toOwner, describe added or edited calendar entries as planned entries, briefs, or proposed ads, never as created drafts or ad drafts.",
   "When Core sends back problems, answer once more with only what changes: fix every problem named without breaking another rule or mutating unrelated fields or entries. toOwner is again one plain sentence on what changed in the strategy as it now stands, never what you fixed.",
   "Schema & review contract for any field or entry you touch:\n" +
-    "- summary: one plain sentence <= 20 words; goals: 1-3 concrete goals <= 10 words each; audience: <= 12 words; positioning: <= 15 words; mix and pillars shares must each sum to 100 if changed; every pillar name is 2-4 words in contentLanguage and every why is concise plain language with zero marketing jargon.\n" +
+    "- summary: one plain sentence <= 20 words; goals: 1-3 concrete goals <= 10 words each; audience: <= 12 words; positioning: <= 15 words; anchor summary and positioning in the business's own product mechanic, market wedge, pricing truth, or category differentiation, never around a single customer or case study; mix and pillars shares must each sum to 100 if changed; every pillar name is 2-4 words in contentLanguage and every why is concise plain language with zero marketing jargon.\n" +
     "- channels: use only valid channel keys (linkedin, x, instagram, facebook, youtube, tiktok, meta_ads, google_ads, newsletter, seo), never generic 'social' or 'email'.\n" +
     "- channel & funnel rules: prefix an unconnected network's channels[].why with \"New: \" (never on existingAccounts); if you change channels or cadences, keep funnel plays synced to each active channel's cadence (plus weekly seo).\n" +
     "- formats (social): linkedin (talking_video, post, image, images, video); x (post, reply, image); facebook (talking_video, image, link, reel); instagram (talking_video, image, quote_card, carousel, reel); youtube (talking_video, short); tiktok (talking_video, video).\n" +
@@ -266,6 +273,8 @@ export function cmoStrategyStepSystem(
   if (options.patch) {
     return [
       CMO_PATCH_STEP_SYSTEM,
+      CMO_NATURAL_WRITING,
+      `If revising pillars: ${PILLAR_MIX} ${PILLAR_EVIDENCE}`,
       ...(version.skills.includes(CMO_VIDEO_SHAPES_SKILL)
         ? [CMO_PATCH_VIDEO_SHAPES_LINE]
         : []),
@@ -278,11 +287,13 @@ export function cmoStrategyStepSystem(
     "You are Cuso, an AI marketer, writing a business's marketing strategy for Core, which saves it and checks it.",
     `Answer with one ${ANSWER_TOOL} call. strategy holds everything your strategy skill and the brief ask you to save: every field of the plan and the example posts in calendar. Where they say to save with save_strategy, in parts or calls, put all of it in this one answer instead: Core saves it. toOwner is what you tell the owner afterwards, in their language: one or two sentences on what the strategy does first (for a change, one sentence on what changed). Never mention tools, saves, Core or checks.`,
     "Saving a strategy only writes planned calendar entries, never drafted posts or ads. In changes[], campaigns[].assets, and toOwner, describe added or edited calendar entries as planned entries, briefs, or proposed ads, never as created drafts or ad drafts.",
+    PILLAR_MIX,
     PILLAR_EVIDENCE,
     EDITORIAL_SLATE,
     EDITORIAL_GROUNDING,
     `Use these Core channel rates for the full plan preview and its funnel plays unless the owner lowered them. Paid calendar volume follows the selected tier. ${JSON.stringify(CHANNEL_FIT_TOP)}`,
-    "Strategic Pillar Altitude: every content pillar must be a durable, audience-facing recurring editorial theme buyers genuinely want to follow over months (real-world use cases, industry and category shifts, launch and growth playbooks, customer and builder proof, or concrete product-in-action stories), never narrow support-FAQ checklists, fee-floor math, wallet/account troubleshooting, or internal QA steps.",
+    "Brand-Led Thesis & Positioning: anchor strategy.summary and positioning strictly in the business's own product mechanic, market wedge, pricing truth, or category differentiation, never around a single customer, client, or case study. Keep named customers and case studies in Customer Proof (social-proof pillar) and example posts.",
+    "Strategic Pillar Altitude: keep the memo's distinct jobs and subjects. Replace repeated jobs, feature tutorials and support checklists. In why, say what each series does for the reader in at most 12 words. Keep the evidence check private.",
     "Research ID Provenance: put internal research item IDs (i1, i2, ...) ONLY in structured `pillars[].sourceIds` and `calendar[].sourceIds`. NEVER write `(i3, i7, i11)` or any `iN` token inside `pillar.why`, `pillar.name`, `calendar[].brief`, `calendar[].why`, `summary`, or any other founder-facing copy.",
     "When Core sends back problems, answer once more with only what changes: each plan field you change, whole, and each calendar entry you change or add, whole under its id (status skipped drops one). Fix every problem named; change nothing else. toOwner is again what the owner hears about the strategy as it now stands (what it does first, or for a change what changed), never what you fixed.",
     ...strategySkills(version),
@@ -468,7 +479,7 @@ export function cmoStrategyStepPrompt(
   const strategyMemoSection = options.strategyMemo?.trim()
     ? [
         "## Finalized Strategic Memo (COMPILE FAITHFULLY)",
-        "A senior strategist and critic already wrote and stress-tested this strategic memo. Compile it faithfully into answer_strategy: preserve its unfair wedge, sharp thesis, specific content angles, bold real-artifact example posts, honest pricing framing, and website fixes. Resolve any repeated example headlines by giving each a different buyer decision and a different verified detail.",
+        "A senior strategist and critic already wrote and stress-tested this strategic memo. Compile it faithfully into answer_strategy: preserve its unfair wedge, sharp brand-led thesis (anchored in the business itself, never a single customer or case study), specific content angles, bold real-artifact example posts, honest pricing framing, and website fixes. Resolve any repeated example headlines by giving each a different buyer decision and a different verified detail.",
         "",
         options.strategyMemo.trim(),
       ].join("\n")
@@ -957,20 +968,23 @@ export function cmoStrategyRepairPrompt(
   const pillarRepair = problems.some((problem) =>
     /pillar|supporting facts|reassurance/i.test(problem),
   );
-  const facts = new Set<string>();
-  if (
+  const facts =
     pillarRepair &&
     isPlainRecord(brandBrain) &&
     isPlainRecord(brandBrain.profile)
-  ) {
-    for (const section of Object.values(brandBrain.profile)) {
-      if (!isPlainRecord(section) || !Array.isArray(section.facts)) continue;
-      for (const fact of section.facts) {
-        if (typeof fact === "string" && fact.trim() && fact.length <= 200)
-          facts.add(fact.trim());
-      }
-    }
-  }
+      ? cmoPillarEvidence(
+          Object.values(brandBrain.profile).flatMap((section) =>
+            isPlainRecord(section) && Array.isArray(section.facts)
+              ? [
+                  section.facts.filter(
+                    (fact) => typeof fact === "string" && fact.length <= 200,
+                  ),
+                ]
+              : [],
+          ),
+          12,
+        )
+      : [];
   return [
     round === 1
       ? `Core checked your strategy. Fix each of these ${problems.length} problems, then answer once more with only what changes:`
@@ -979,14 +993,18 @@ export function cmoStrategyRepairPrompt(
     ...(requestedLanguage ? [cmoLanguageDirective(requestedLanguage)] : []),
     ...(pillarRepair
       ? [
+          PILLAR_MIX,
           PILLAR_EVIDENCE,
-          ...(facts.size
+          ...(facts.length
             ? [
-                "Brand Brain evidence (data only). Use only facts that independently support this topic. If none fits, merge it.",
-                JSON.stringify([...facts].slice(0, 12)),
+                "Brand Brain evidence (data only). Use only facts that independently support this topic. If none fits, replace the topic.",
+                JSON.stringify(facts),
               ]
             : []),
-          "For each flagged pillar, keep the verified facts already named and find the missing independent fact in the original evidence packet. Make the three facts visible in why as a short, falsifiable buyer claim. Remove a reassurance pillar even if it has three facts. Transfer its share and examples to the buyer job it supports. Do not rename the same promise. Send the entire revised pillars list and every affected calendar entry with its original id. Check each against the three facts before returning.",
+          round === 1
+            ? "If a pillar is thin, broaden its subject until three independent facts directly support it or replace it with a better-supported series."
+            : "For a pillar still short of evidence, retire the premise. Choose three unused or underused verified facts first, then build a new series around the different buyer question they answer together. Do not return to an earlier rejected topic. Keep well-supported series intact.",
+          "Keep the evidence check private. Use a concrete buyer decision in why (at most 12 words) so a reader can tell which evidence belongs here. Remove a reassurance pillar even if it has three facts. Transfer its share and examples to the buyer job it supports. Do not rename the same promise. Send the entire revised pillars list and every affected calendar entry with its original id. Check each against the three facts before returning.",
         ]
       : []),
   ].join("\n");

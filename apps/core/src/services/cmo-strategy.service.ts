@@ -73,6 +73,7 @@ import {
   startCmoProduction,
   startCmoTurn,
 } from "@/services/cmo-cuso.service";
+import { PILLAR_MIX } from "@/services/cmo-editorial-context";
 import {
   cmoIndustryBeforePlan,
   cmoIndustryPillarProblems,
@@ -1098,7 +1099,8 @@ async function startCmoMonthFinish(
       ? [
           `Fix the pillars of ${cuso.businessName}'s marketing strategy:`,
           ...pillars.map((problem) => `- ${problem}`),
-          "A pillar is something the buyer gets or does, never a reassurance line. Save the pillars whole with save_strategy part patch (their shares add up to 100), then move each calendar entry of a merged or reframed pillar to the pillar it now belongs to, also with part patch, at most 8 entries a call (each entry whole under its id). Change nothing else.",
+          PILLAR_MIX,
+          "Each pillar needs three independent facts. Keep reassurance as a supporting detail. Save the pillars whole with save_strategy part patch (their shares add up to 100), then move each calendar entry of a merged or reframed pillar to the pillar it now belongs to, also with part patch, at most 8 entries a call (each entry whole under its id). Change nothing else.",
         ]
       : weeks < 4
         ? [
@@ -3297,6 +3299,9 @@ export async function setCmoChannelProductionMode(
     input.mode === "review-week"
   )
     return setChannelReview(input, input.channel, input.mode);
+  // Production parks and dismisses social pieces only: it makes the rest anyway.
+  if (isMarketingFilePiece({ channel: input.channel.trim().toLowerCase() }))
+    throw badRequest("This mode is for social networks only.");
   const cuso = await requireCuso(input);
   await updateChannelMode(cuso.projectId, input.channel, input.mode);
 

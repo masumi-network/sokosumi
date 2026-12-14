@@ -1,4 +1,8 @@
-import type { BrandBrain, MarketingStrategyPlan } from "@sokosumi/soko-bot";
+import {
+  type BrandBrain,
+  CMO_NATURAL_WRITING,
+  type MarketingStrategyPlan,
+} from "@sokosumi/soko-bot";
 import { type CmoVolumeLevel, cmoMonthFloor } from "@sokosumi/utils";
 import type { CmoSitePage } from "./cmo-site-index";
 import { isCmoUserSitePage } from "./cmo-story-bank-schema";
@@ -95,8 +99,10 @@ export function cmoEditorialContext(
 export const EDITORIAL_SLATE =
   "Plan the four weeks together. Give each week a different buyer decision and reserve a distinct claim and supporting example for each post. When verified customer outcomes and product capabilities are plentiful, give social-proof and product-led stories more of the mix than generic education. Show the workflow or result that matters to that buyer. Never stretch one lesson across weeks with new hooks. Give every strategy example a different headline, buyer problem and payoff.";
 
-export const EDITORIAL_GROUNDING =
-  "Use the editorial evidence privately. Distinguish built-in features from optional integrations and custom work. Choose a destination by what the visitor can do there, then write the call to action. Only signup supports a registration promise. If the destination is missing, change the invitation. Source citations are not offer links. Never invent numbers, quotes or screenshots. Write naturally about what is true. Omit unsupported details silently. Keep verification notes and explanations of missing evidence out of public copy. Retain required disclosures.";
+export const EDITORIAL_GROUNDING = [
+  CMO_NATURAL_WRITING,
+  "Use the editorial evidence privately. Distinguish built-in features from optional integrations and custom work. Choose a destination by what the visitor can do there, then write the call to action. Only signup supports a registration promise. If the destination is missing, change the invitation. Source citations are not offer links. Never invent numbers, quotes or screenshots. Write naturally about what is true. Omit unsupported details silently. Keep verification notes and explanations of missing evidence out of public copy. Retain required disclosures.",
+].join("\n");
 
 export function cmoStrategyCadence(
   plan: MarketingStrategyPlan | null,
@@ -118,4 +124,32 @@ export function cmoStrategyCadence(
       };
     }),
   };
+}
+
+export const PILLAR_MIX = `Choose 3 to 5 recurring themes. Give each a different primary job and a different buyer question. Pick jobs that fit the voice, buyer barrier and available evidence:
+- Teach a useful skill, entertain through a relatable frustration, or inspire with a real transformation.
+- Demonstrate a product or offer, earn trust with customer results, or show the work behind the scenes.
+- Challenge a common belief with a strong point of view, invite community discussion, explain a timely shift, or tell a story through founder lessons.
+Start with three complementary reasons to follow: something buyers can use even without buying, proof or a demonstration that helps them decide, and a human perspective that makes them care or disagree. Add a fourth or fifth only for a fresh job.
+Name each like a recurring column readers would open. Give it a concrete, brand-specific 2-4 word name built around a tension, recognizable scene or outcome. Vary the openings. A menu of features, plan terms, setup steps or repeated brand prefixes fails this test. A price, screen or customer is evidence for a series, rarely the whole series. Never use job labels like "Educational" or "Promotional" as names. The job guides the series. Individual posts can still use different formats and approaches.
+A secondary feature, add-on, integration or single ad channel can anchor at most one pillar, even under different names or jobs. Only the business's sole core product may anchor several. Weigh shares by what buyers need this month, not how many facts one feature has.`;
+
+// Give each source a turn before a long product list fills the evidence budget.
+export function cmoPillarEvidence(
+  sources: readonly (readonly unknown[])[],
+  limit: number,
+): string[] {
+  const facts = new Map<string, string>();
+  for (let i = 0; sources.some((source) => i < source.length); i++) {
+    for (const source of sources) {
+      const value = source[i];
+      if (typeof value !== "string") continue;
+      const point = value.replace(/\s+/g, " ").trim().slice(0, 220);
+      const key = point.toLowerCase();
+      if (!point || facts.has(key)) continue;
+      facts.set(key, point);
+      if (facts.size === limit) return [...facts.values()];
+    }
+  }
+  return [...facts.values()];
 }

@@ -11,6 +11,27 @@ test("prices individual Muse generations, including versions and slides", () => 
   assert.match(pricingPage, /Each counts separately\. Other models cost more\./);
 });
 
+test("shows identical channel icons across all 3 tiers and updated volume counts without misleading feature gates", () => {
+  const networkBlocks = [
+    ...pricingPage.matchAll(/<div class="pr-card__networks"[^>]*>([\s\S]*?)<\/div>/g),
+  ].map((match) =>
+    [...match[1].matchAll(/title="([^"]+)"/g)].map((icon) => icon[1]),
+  );
+  assert.equal(networkBlocks.length, 3);
+  assert.deepEqual(networkBlocks[0], networkBlocks[1]);
+  assert.deepEqual(networkBlocks[1], networkBlocks[2]);
+  assert.equal(networkBlocks[0].length, 9);
+  assert.match(pricingPage, /~210 posts\/mo on 6 networks/);
+  assert.match(pricingPage, /~320 posts\/mo on 6 networks/);
+  assert.match(pricingPage, /All 528 posts\/mo on 6 networks/);
+  assert.match(pricingPage, /1 commercial video \/ week/);
+  assert.match(pricingPage, /10 short videos \/ week/);
+  assert.match(pricingPage, /2 commercial videos \/ week/);
+  assert.match(pricingPage, /16 short videos \/ week/);
+  assert.match(pricingPage, /3 commercial videos \/ week/);
+  assert.match(pricingPage, /28 short videos \/ week/);
+});
+
 function makeEl(tag, initial = {}) {
   const attrs = new Map();
   const classes = new Set();

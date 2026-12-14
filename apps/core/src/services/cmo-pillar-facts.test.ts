@@ -111,6 +111,39 @@ describe("cmoPillarFacts", () => {
     ]);
   });
 
+  it("accepts real workshop evidence and flags a repeated job despite enough facts", async () => {
+    const facts = [
+      "Teams cut offcuts",
+      "Buyers ask about waste",
+      "The founder publishes patterns",
+    ];
+    const pillars = [
+      "Cutting Room Diaries",
+      "Offcut Diaries",
+      "Pattern Debate",
+    ].map((name) => ({ name, share: 33 }));
+    const ask = vi.fn().mockResolvedValue({
+      output: {
+        facts: facts.map((fact, i) => ({ id: String(i), fact })),
+        pillars: ["p1", "p1", "p99"].map((overlapWith, i) => ({
+          id: `p${i + 1}`,
+          overlapWith,
+          factIds: ["0", "1", "2"],
+          reassurance: false,
+        })),
+      },
+      costUsd: 0,
+    });
+    const result = await cmoPillarFacts({ pillars }, {} as never, ask, facts);
+    expect(ask.mock.calls[0]![0].system).toContain("team practices");
+    expect(result.pillars[0]?.facts).toEqual(facts);
+    expect(cmoPillarFactProblems(result.pillars)).toEqual([
+      expect.stringContaining(
+        '"Offcut Diaries" overlaps "Cutting Room Diaries"',
+      ),
+    ]);
+  });
+
   it("reads the site's page facts beside the Brand Brain", async () => {
     const ask = vi.fn().mockResolvedValue({
       output: { facts: [], pillars: [] },
@@ -160,6 +193,35 @@ describe("cmoTopicPillarFacts and supportChecklist rejection", () => {
     expect(problems[1]).toMatch(
       /"Fee Floor Math" is a narrow support, billing, or QA checklist/,
     );
+  });
+
+  it("checks secondary feature overlap across different jobs in industry plans", async () => {
+    const pillars = [
+      "Coupon Lessons",
+      "Coupon Demos",
+      "Shop Floor Stories",
+    ].map((name) => ({ name, share: 33 }));
+    const ask = vi.fn().mockResolvedValue({
+      output: {
+        pillars: [null, "p1", null].map((overlapWith, i) => ({
+          id: `p${i + 1}`,
+          overlapWith,
+          itemIds: ["a", "b", "c"],
+          productStep: false,
+          supportChecklist: false,
+        })),
+      },
+      costUsd: 0,
+    });
+    const result = await cmoTopicPillarFacts(
+      { pillars },
+      ["a", "b", "c"].map((id) => ({ id, point: id })),
+      ask,
+    );
+    expect(ask.mock.calls[0]![0].system).toContain("sole core product");
+    expect(cmoPillarFactProblems(result.pillars, "industry")).toEqual([
+      expect.stringContaining('"Coupon Demos" overlaps "Coupon Lessons"'),
+    ]);
   });
 
   it("passes pillar.sourceIds and combines industry research with Brand Brain proof evidence", async () => {

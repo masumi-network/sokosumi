@@ -58,3 +58,36 @@ export const TEXT = {
     textTransform: "uppercase",
   },
 } as const;
+
+/**
+ * CMO's type (`apps/cmo/design-system.md`). The two faces load where the
+ * client allows a web font (Apple Mail); elsewhere the stack stands in.
+ */
+export const CMO_FONT_URL =
+  "https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Inter:wght@300;400;500;600;700&display=swap";
+export const CMO_FONT_STACK = `Inter, ${FONT_STACK}`;
+const CMO_DISPLAY_STACK = '"Dela Gothic One", "Arial Black", Arial, sans-serif';
+
+/** One corner size. */
+export const CMO_RADIUS = "6px";
+
+export const CMO_TEXT = {
+  heading: {
+    fontFamily: CMO_DISPLAY_STACK,
+    fontSize: "32px",
+    fontWeight: 400,
+    letterSpacing: "-0.03em",
+    lineHeight: "38px",
+  },
+  body: { fontSize: "16px", lineHeight: "26px" },
+  small: { fontSize: "14px", lineHeight: "20px" },
+  micro: { fontSize: "12px", lineHeight: "18px" },
+  fact: { fontSize: "24px", fontWeight: 300, lineHeight: "28px" },
+  code: {
+    fontSize: "40px",
+    fontWeight: 700,
+    fontVariantNumeric: "tabular-nums",
+    letterSpacing: "0.18em",
+    lineHeight: "48px",
+  },
+} as const;

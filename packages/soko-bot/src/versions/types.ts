@@ -79,6 +79,8 @@ export interface SokoBotVersion {
   postWriterModel?: string;
   /** Use strongModel once for eligible X and LinkedIn drafts, Instagram carousels and original vertical shorts. */
   singlePassSocialPosts?: true;
+  /** CMO v38 full-flow upgrade: voice-first Brand Brain, angle-matched editorial single-pass, and model-preserving repairs. */
+  editorialSocialV38?: true;
   systemPrompt: string;
   skills: readonly string[];
   /**
@@ -241,6 +243,11 @@ export interface SokoBotVersion {
    * pre-fetched spontaneous daily industry news reactions.
    */
   editorialCraft?: true;
+  /**
+   * CMO only (`cmo-v39+`): enables deterministic 24h-72h breakout winner
+   * detection and daily ad-spend / CPC spike alerts in `cmo-daily-run`.
+   */
+  dailySignals?: true;
   /** Tool allowlist on top of the route ceiling; omit for all. */
   capabilities?: readonly SokoBotCapability[];
   /** AI Gateway regional inference pin; omit for global routing. */

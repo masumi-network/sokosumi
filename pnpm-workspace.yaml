@@ -74,8 +74,6 @@ overrides:
   "effect@<=3.22.0": "3.22.5"
   # @hey-api/shared pins vulnerable cross-spawn 7.0.6 instead of a range that accepts 7.1.2.
   "@hey-api/shared>cross-spawn": "7.1.2"
-
-ignoredOptionalDependencies:
   # `pdfjs-dist` declares `@napi-rs/canvas` as an optional dependency, for
   # rendering PDF pages to images. Files extraction reads the **text layer
   # only** and never rasterizes, so nothing here calls it.
@@ -88,7 +86,7 @@ ignoredOptionalDependencies:
   #
   # pdfjs falls back cleanly when it is absent — `getTextContent` does not
   # touch canvas. There is a test asserting text extraction works without it.
-  - "@napi-rs/canvas"
+  "pdfjs-dist>@napi-rs/canvas": "-"
 
 allowBuilds:
   # pnpm 11+: workspace prepare scripts are blocked unless listed (strictDepBuilds).
@@ -132,3 +130,13 @@ patchedDependencies:
   # Re-check when bumping vitest or typescript; drop the patch if tsc is clean without it.
   # Upstream: https://github.com/vitest-dev/vitest/issues/11144 (closed without the field; still missing on 5.1.2)
   vitest@5.1.2: patches/vitest@5.1.2.patch
+
+# Agent skills that dependencies ship. pnpm would link them into the repo;
+# the skills here are curated by hand (.agents/skills/), so deny each one.
+permissions:
+  "@tanstack/highlight":
+    skills: false
+  "@tanstack/react-table":
+    skills: false
+  ai:
+    skills: false

@@ -32,6 +32,7 @@ import mountGetCmoChatWorkTextForProject from "./projects/[projectId]/chat-work/
 import mountGetCmoChatWorkForProject from "./projects/[projectId]/chat-work/get.js";
 import mountStartCmoPlanCheckoutForProject from "./projects/[projectId]/checkout/post.js";
 import mountGetCmoCommentsForProject from "./projects/[projectId]/comments/get.js";
+import mountScheduleCmoCommercialForProject from "./projects/[projectId]/commercials/[jobId]/schedule/post.js";
 import mountRemoveCmoCompetitorForProject from "./projects/[projectId]/competitors/[competitorId]/delete.js";
 import mountUpdateCmoCompetitorForProject from "./projects/[projectId]/competitors/[competitorId]/patch.js";
 import mountAddCmoCompetitorMoveToStrategyForProject from "./projects/[projectId]/competitors/feed/[itemId]/strategy/post.js";
@@ -138,6 +139,7 @@ mountSetCmoChannelProductionModeForProject(app);
 mountGetCmoOverviewForProject(app);
 mountGetCmoOverviewShellForProject(app);
 mountGetCmoCalendarForProject(app);
+mountScheduleCmoCommercialForProject(app);
 mountGetCmoCommentsForProject(app);
 mountGetCmoUpdatesForProject(app);
 mountGetCmoBrandMediaForProject(app);

@@ -6,6 +6,7 @@ import {
   cmoHighlightsTools,
   cmoReadsOnDemand,
   cmoRoutineSkipReason,
+  cmoUsesDailySignals,
   cmoUsesEditorialCraft,
   cmoUsesGtmChannelWeighting,
   cmoUsesLaunchVideoStorytelling,
@@ -40,6 +41,7 @@ import {
   listCmoChannels,
 } from "@/services/cmo-cuso.service";
 import { buildDailyNewsPacket } from "@/services/cmo-daily-news.service";
+import { buildDailySignalsPacket } from "@/services/cmo-daily-signals.service";
 import {
   cmoIndustryContext,
   cmoReadsIndustry,
@@ -1020,6 +1022,31 @@ export async function buildCmoBeatPacket(
     });
     if (dailyNews.markdown) {
       adaptationSections.push("", dailyNews.markdown);
+    }
+  }
+  if (cmoUsesDailySignals(version) && key === "cmo-daily-run") {
+    const dailySignals = await buildDailySignalsPacket({
+      projectId: cuso.projectId,
+      now,
+      strategy: sources.strategy,
+      reports: sources.reports,
+    }).catch((error) => {
+      recordCoreWarning(
+        {
+          operation: "cmo_daily_signals_packet",
+          project: { id: cuso.projectId },
+        },
+        {
+          message: "Could not build daily signals packet",
+          why: "Daily breakout or ad anomaly detector threw",
+          fix: "Daily run continues without breakout winner or ad-spend alerts.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+      return { markdown: null, winners: [], adAlerts: [] };
+    });
+    if (dailySignals.markdown) {
+      adaptationSections.push("", dailySignals.markdown);
     }
   }
   if (cmoUsesMarketingCouncil(version) && key === "cmo-monthly-strategy") {

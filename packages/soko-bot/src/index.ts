@@ -53,7 +53,7 @@ export {
   normalizeCmoChannelKey,
   resolveCmoChannelTier,
 } from "./cmo-gtm.js";
-export { CMO_CHAT_GUIDANCE } from "./cmo-texts.js";
+export { CMO_CHAT_GUIDANCE, CMO_NATURAL_WRITING } from "./cmo-texts.js";
 export {
   type CompetitorFeedItem,
   cmoCompetitorWatchBrief,
@@ -266,8 +266,10 @@ export {
   parseCmoVideoSettings,
   REFERENCE_KINDS,
   REFERENCE_PURPOSES,
+  type SocialPostHumanReview,
   type SocialPostPlanning,
   type StoredBrandBrainBody,
+  socialPostHumanReviewSchema,
   socialPostPlanningSchema,
   storedBrandBrainSchema,
 } from "./project-marketing.js";
@@ -487,6 +489,7 @@ export {
   CMO_ARCHETYPE_STRATEGY_SKILL,
   CMO_V21_STRATEGY_SKILL,
   cmoReadsIndustry,
+  renderCmoStrategySkill,
 } from "./versions/cmo-v21-skills.js";
 export {
   CMO_STRATEGY_EXAMPLES,
@@ -522,6 +525,13 @@ export {
   CMO_EDITORIAL_PIECE_WRITING_GUIDE,
   cmoUsesEditorialCraft,
 } from "./versions/cmo-v32-skills.js";
+export {
+  CMO_COMMENT_REPLIES_V39,
+  CMO_COMMENT_REPLIES_V39_SKILL,
+  CMO_DAILY_WATCH_V39,
+  CMO_DAILY_WATCH_V39_SKILL,
+  cmoUsesDailySignals,
+} from "./versions/cmo-v39-skills.js";
 export {
   CMO_VIDEO_SHAPES,
   CMO_VIDEO_SHAPES_SKILL,

@@ -4,15 +4,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTranslator, NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
-import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import german from "../../../../messages/de.json";
 import messages from "../../../../messages/en.json";
@@ -27,7 +19,8 @@ import SeoPage from "./page";
 
 // The workspace loads its tabs and dialogs on their own chunks; these tests read them in the first render.
 vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
-beforeAll(nextDynamicLoaded);
+// Waited for at collection: a cold load here would spend a hook timeout.
+await nextDynamicLoaded();
 
 const m = vi.hoisted(() => ({
   listAudits: vi.fn(),

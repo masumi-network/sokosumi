@@ -1,4 +1,5 @@
 import sharp, { type OverlayOptions, type Sharp } from "sharp";
+import { interFont } from "./cmo-feed-canvas";
 import { memeLines } from "./cmo-post-formats";
 
 export type CmoMemeLayout = "top_bar" | "overlay" | "two_panel";
@@ -61,8 +62,11 @@ export function buildMemeScenePrompt(input: BuildMemeScenePromptInput): string {
   ].join(" ");
 }
 
-function escapeXml(value: string): string {
+function escapePango(value: string): string {
   return value
+    .replace(/\p{Cc}/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
@@ -80,49 +84,71 @@ export function wrapMemeLines(
   maxCharsPerLine: number,
   maxLines = 4,
 ): string[] {
-  const clean = raw.replace(/\s+/g, " ").trim();
-  if (!clean) return [];
-  const words = clean.split(" ");
+  const paragraphs = raw
+    .split(/\r?\n+/)
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  if (paragraphs.length === 0) return [];
   const lines: string[] = [];
-  let current = "";
 
-  for (let i = 0; i < words.length; i += 1) {
-    const word = words[i]!;
-    if (!current) {
-      current = word;
-      continue;
-    }
-    if (current.length + 1 + word.length <= maxCharsPerLine) {
-      current = `${current} ${word}`;
-    } else {
-      lines.push(current);
-      current = word;
-      if (lines.length === maxLines - 1) {
-        // Pack remaining words onto the last line and truncate cleanly if needed.
-        const rest = words.slice(i).join(" ");
-        if (rest.length <= maxCharsPerLine + 6) {
-          lines.push(rest);
-        } else {
-          lines.push(
-            `${rest.slice(0, Math.max(8, maxCharsPerLine - 1)).trimEnd()}...`,
-          );
+  for (let pIndex = 0; pIndex < paragraphs.length; pIndex += 1) {
+    const words = paragraphs[pIndex]!.split(" ");
+    let current = "";
+    for (let i = 0; i < words.length; i += 1) {
+      const word = words[i]!;
+      if (!current) {
+        current = word;
+        continue;
+      }
+      if (current.length + 1 + word.length <= maxCharsPerLine) {
+        current = `${current} ${word}`;
+      } else {
+        if (lines.length === maxLines - 1) {
+          const rest = [
+            current,
+            ...words.slice(i),
+            ...paragraphs.slice(pIndex + 1),
+          ]
+            .filter(Boolean)
+            .join(" ");
+          if (rest.length <= maxCharsPerLine + 6) {
+            lines.push(rest);
+          } else {
+            lines.push(
+              `${rest.slice(0, Math.max(8, maxCharsPerLine - 1)).trimEnd()}...`,
+            );
+          }
+          return lines;
         }
-        return lines;
+        lines.push(current);
+        current = word;
       }
     }
+    if (current) {
+      if (lines.length === maxLines - 1 && pIndex < paragraphs.length - 1) {
+        const rest = [current, ...paragraphs.slice(pIndex + 1)].join(" ");
+        lines.push(
+          rest.length <= maxCharsPerLine + 6
+            ? rest
+            : `${rest.slice(0, Math.max(8, maxCharsPerLine - 1)).trimEnd()}...`,
+        );
+        return lines;
+      }
+      lines.push(current);
+      if (lines.length >= maxLines) return lines;
+    }
   }
-  if (current) lines.push(current);
   return lines;
 }
 
 const TWO_PANEL_CUE_RE =
-  /\b(two[- ]panel|split[- ]panel|expectation\s+vs\.?\s+reality|before\s+vs\.?\s+after|top\s+panel|bottom\s+panel|left\s+vs\.?\s+right|vs\.?\s+reality)\b/i;
+  /\b(two[- ]panel|split[- ]panel|expectation\s+vs\.?\s+reality|before\s+vs\.?\s+after|top\s+panel|bottom\s+panel|first\s+panel|second\s+panel|left\s+vs\.?\s+right|vs\.?\s+reality)\b|\bon the left\b[\s\S]{0,160}\bon the right\b/i;
 
 /**
- * Picks a meme layout deterministically from the piece's visual description,
- * headline, and draft lines. Defaults to `top_bar` (modern X/LI/IG meme) for
- * single-thought captions, `two_panel` for explicit comparisons, and `overlay`
- * for short two-line setup/punchline jokes.
+ * Picks a modern meme layout deterministically from the piece's visual
+ * description and headline. Returns `two_panel` for explicit comparisons and
+ * defaults to `top_bar` (modern X/LI/IG editorial meme) everywhere else.
+ * Explicit `overlay` remains supported only when passed directly.
  */
 export function chooseMemeLayout(input: {
   visual?: string | null;
@@ -132,24 +158,20 @@ export function chooseMemeLayout(input: {
 }): CmoMemeLayout {
   const combined = `${input.visual ?? ""} ${input.headline ?? ""} ${input.title ?? ""}`;
   if (TWO_PANEL_CUE_RE.test(combined)) return "two_panel";
-  const lines = (input.draft ?? "")
-    .split(/\r?\n+/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (
-    lines.length >= 2 &&
-    lines[0]!.length <= 58 &&
-    lines[1]!.length <= 58 &&
-    !/^(q:|a:|me:|them:|client:|founder:)/i.test(lines[0]!)
-  ) {
-    return "overlay";
-  }
   return "top_bar";
 }
 
+function cleanFallbackCaption(value: string | null | undefined): string {
+  return (value ?? "").replace(/\s+/g, " ").trim();
+}
+
+const MEME_TRAILER_LINE_RE =
+  /^https?:|^#|^(?:link in|learn more|read more|sign up)\b/i;
+
 /**
- * Extracts crisp top/bottom meme captions from a post's draft or brief when a
- * piece does not explicitly pass separate meme lines.
+ * Extracts crisp top/bottom meme captions from a post's draft (falling back
+ * cleanly to a single-line top bar or headline/title when a draft has no
+ * newline so humor posts never deadlock media attachment).
  */
 export function deriveMemeCaptions(input: {
   layout: CmoMemeLayout;
@@ -157,158 +179,270 @@ export function deriveMemeCaptions(input: {
   draft?: string | null;
   title?: string | null;
 }): { topText: string; bottomText: string | null } {
-  const [setup, payoff] = memeLines(input.draft);
-  if (!setup || !payoff)
-    throw new Error(
-      "A meme needs a buyer situation and a punchline on separate lines.",
-    );
-  // Modern top_bar meme: prefer punchy first line(s) up to ~135 chars
-  if (input.layout === "top_bar")
-    return { topText: setup + " " + payoff, bottomText: null };
-  return { topText: setup, bottomText: payoff };
+  const [pairedSetup, pairedPayoff] = memeLines(input.draft);
+  if (pairedSetup && pairedPayoff) {
+    if (input.layout === "top_bar") {
+      return { topText: `${pairedSetup}\n${pairedPayoff}`, bottomText: null };
+    }
+    return { topText: pairedSetup, bottomText: pairedPayoff };
+  }
+
+  // `memeLines` returns [] on 1-line or longer drafts; parse lines directly so
+  // humanizer/repair single-line edits never stall meme attachment.
+  const draftLines = (input.draft ?? "")
+    .trim()
+    .split(/\r?\n+/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter((line) => line.length > 0 && !MEME_TRAILER_LINE_RE.test(line));
+
+  let setup = draftLines[0];
+  let payoff = draftLines[1];
+
+  if (setup && !payoff) {
+    const sentences = setup
+      .split(/(?<=[.?!])\s+/)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (sentences.length >= 2) {
+      setup = sentences[0]!;
+      payoff = sentences.slice(1).join(" ");
+    } else if (input.layout === "top_bar") {
+      return { topText: setup, bottomText: null };
+    } else {
+      const lead =
+        cleanFallbackCaption(input.headline) ||
+        cleanFallbackCaption(input.title);
+      if (lead && lead.toLowerCase() !== setup.toLowerCase()) {
+        return { topText: lead, bottomText: setup };
+      }
+      return { topText: setup, bottomText: null };
+    }
+  }
+
+  if (!setup) {
+    const fallback =
+      cleanFallbackCaption(input.headline) || cleanFallbackCaption(input.title);
+    if (!fallback) {
+      throw new Error(
+        "A meme needs a draft, headline, or title to render captions.",
+      );
+    }
+    return { topText: fallback, bottomText: null };
+  }
+
+  // Modern top_bar meme: preserve the setup/payoff line break.
+  if (input.layout === "top_bar") {
+    return { topText: `${setup}\n${payoff}`, bottomText: null };
+  }
+  return { topText: setup, bottomText: payoff ?? null };
 }
 
-function buildTopBarSvg(input: {
+interface RasterizedText {
+  data: Buffer;
+  width: number;
+  height: number;
+}
+
+/**
+ * Rasterizes meme typography through Pango with our bundled Inter TTF fontfile
+ * so Linux serverless runtimes (which lack a system Fontconfig catalog) render
+ * crisp glyphs instead of missing-font tofu bars.
+ */
+async function rasterizeMemeText(input: {
+  lines: readonly string[];
+  fontSize: number;
+  maxWidth: number;
+  maxHeight?: number;
+  color: string;
+  alpha?: string;
+  align?: "left" | "centre" | "right";
+  regular?: boolean;
+}): Promise<RasterizedText | null> {
+  const cleaned = input.lines.map(escapePango).filter(Boolean);
+  if (cleaned.length === 0) return null;
+  const fontfile = interFont(input.regular === true);
+  const weight = input.regular ? "" : "Bold ";
+  const tracking = input.regular ? 0 : -Math.round(input.fontSize * 20);
+  const alphaAttr = input.alpha ? ` alpha="${input.alpha}"` : "";
+  const markup = `<span foreground="${input.color}"${alphaAttr} letter_spacing="${tracking}">${cleaned.join("\n")}</span>`;
+  let pipeline = sharp({
+    text: {
+      text: markup,
+      font: `Inter ${weight}${Math.round(input.fontSize)}`,
+      fontfile,
+      width: Math.max(1, Math.floor(input.maxWidth)),
+      wrap: "word",
+      align: input.align ?? "left",
+      rgba: true,
+    },
+  });
+  if (input.maxHeight) {
+    pipeline = pipeline.resize(
+      Math.max(1, Math.floor(input.maxWidth)),
+      Math.max(1, Math.floor(input.maxHeight)),
+      { fit: "inside", withoutEnlargement: true },
+    );
+  }
+  const { data, info } = await pipeline
+    .png()
+    .toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height };
+}
+
+async function buildBrandTagOverlays(
+  width: number,
+  height: number,
+  brandTag: string | null | undefined,
+  options: { marginX?: number; marginY?: number; scale?: number } = {},
+): Promise<OverlayOptions[]> {
+  const trimmed = brandTag?.trim();
+  if (!trimmed) return [];
+  const fontSize = Math.max(15, Math.round(width * (options.scale ?? 0.018)));
+  const marginX = options.marginX ?? 20;
+  const marginY = options.marginY ?? 14;
+  const maxWidth = Math.max(80, Math.round(width * 0.45));
+  const [shadow, fill] = await Promise.all([
+    rasterizeMemeText({
+      lines: [trimmed],
+      fontSize,
+      maxWidth,
+      color: "#000000",
+      alpha: "70%",
+      align: "right",
+      regular: false,
+    }),
+    rasterizeMemeText({
+      lines: [trimmed],
+      fontSize,
+      maxWidth,
+      color: "#ffffff",
+      alpha: "82%",
+      align: "right",
+      regular: false,
+    }),
+  ]);
+  if (!fill) return [];
+  const left = Math.max(0, width - marginX - fill.width);
+  const top = Math.max(0, height - marginY - fill.height);
+  const layers: OverlayOptions[] = [];
+  if (shadow) {
+    for (const [dx, dy] of [
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1],
+      [1, 1],
+    ] as const) {
+      layers.push({
+        input: shadow.data,
+        left: Math.max(0, left + dx),
+        top: Math.max(0, top + dy),
+      });
+    }
+  }
+  layers.push({ input: fill.data, left, top });
+  return layers;
+}
+
+function buildTopBarBackgroundSvg(input: {
   width: number;
   barHeight: number;
-  lines: string[];
-  fontSize: number;
-  lineHeight: number;
-  paddingX: number;
-  paddingY: number;
   theme: "light" | "dark";
 }): Buffer {
   const bg = input.theme === "dark" ? "#111318" : "#ffffff";
-  const fg = input.theme === "dark" ? "#f5f7fb" : "#111318";
   const border = input.theme === "dark" ? "#262b38" : "#e5e7eb";
-  const textEls = input.lines
-    .map((line, idx) => {
-      const y = input.paddingY + input.fontSize * 0.85 + idx * input.lineHeight;
-      return `<text x="${input.paddingX}" y="${Math.round(y)}" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="${input.fontSize}" font-weight="700" fill="${fg}">${escapeXml(line)}</text>`;
-    })
-    .join("");
-
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${input.width}" height="${input.barHeight}">
     <rect x="0" y="0" width="${input.width}" height="${input.barHeight}" fill="${bg}" />
     <line x1="0" y1="${input.barHeight - 1}" x2="${input.width}" y2="${input.barHeight - 1}" stroke="${border}" stroke-width="2" />
-    ${textEls}
   </svg>`;
   return Buffer.from(svg, "utf8");
 }
 
-function buildOverlaySvg(input: {
+function buildTwoPanelBackgroundSvg(input: {
   width: number;
   height: number;
-  topLines: string[];
-  bottomLines: string[];
-  fontSize: number;
-  lineHeight: number;
-  brandTag?: string | null;
-}): Buffer {
-  const strokeWidth = Math.max(6, Math.round(input.fontSize * 0.16));
-  const cx = Math.round(input.width / 2);
-
-  const renderGroup = (lines: string[], startY: number) =>
-    lines
-      .map((line, idx) => {
-        const y = Math.round(startY + idx * input.lineHeight);
-        return `<text x="${cx}" y="${y}" text-anchor="middle" font-family="Impact, 'Arial Black', 'Helvetica Neue', Arial, sans-serif" font-size="${input.fontSize}" font-weight="900" fill="#ffffff" stroke="#000000" stroke-width="${strokeWidth}" stroke-linejoin="round" paint-order="stroke">${escapeXml(line.toUpperCase())}</text>`;
-      })
-      .join("");
-
-  const topStartY = Math.round(input.height * 0.06 + input.fontSize * 0.85);
-  const bottomBlockHeight = input.bottomLines.length * input.lineHeight;
-  const bottomStartY = Math.round(
-    input.height -
-      input.height * 0.05 -
-      bottomBlockHeight +
-      input.fontSize * 0.85,
-  );
-
-  const tagSvg = input.brandTag?.trim()
-    ? `<text x="${input.width - 20}" y="${input.height - 16}" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Inter', Arial, sans-serif" font-size="${Math.max(16, Math.round(input.width * 0.018))}" font-weight="600" fill="#ffffff" fill-opacity="0.72" stroke="#000000" stroke-width="3" paint-order="stroke">${escapeXml(input.brandTag.trim())}</text>`
-    : "";
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${input.width}" height="${input.height}">
-    ${input.topLines.length > 0 ? renderGroup(input.topLines, topStartY) : ""}
-    ${input.bottomLines.length > 0 ? renderGroup(input.bottomLines, bottomStartY) : ""}
-    ${tagSvg}
-  </svg>`;
-  return Buffer.from(svg, "utf8");
-}
-
-function buildTwoPanelSvg(input: {
-  width: number;
-  height: number;
-  topLines: string[];
-  bottomLines: string[];
-  fontSize: number;
-  lineHeight: number;
+  topBarH: number;
+  midY: number;
+  bottomBarH: number;
   theme: "light" | "dark";
-  brandTag?: string | null;
 }): Buffer {
   const bg = input.theme === "dark" ? "#111318" : "#ffffff";
-  const fg = input.theme === "dark" ? "#f5f7fb" : "#111318";
   const border = input.theme === "dark" ? "#262b38" : "#d1d5db";
-  const padX = Math.round(input.width * 0.045);
-  const padY = Math.round(input.fontSize * 0.55);
-
-  const topBarH =
-    input.topLines.length > 0
-      ? Math.round(padY * 2 + input.topLines.length * input.lineHeight)
-      : 0;
-  const midY = Math.round(input.height / 2);
-  const bottomBarH =
-    input.bottomLines.length > 0
-      ? Math.round(padY * 2 + input.bottomLines.length * input.lineHeight)
-      : 0;
-
-  const renderStrip = (lines: string[], yOffset: number, barH: number) => {
-    if (lines.length === 0) return "";
-    const texts = lines
-      .map((line, idx) => {
-        const y = Math.round(
-          yOffset + padY + input.fontSize * 0.85 + idx * input.lineHeight,
-        );
-        return `<text x="${padX}" y="${y}" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="${input.fontSize}" font-weight="700" fill="${fg}">${escapeXml(line)}</text>`;
-      })
-      .join("");
+  const renderStripBg = (yOffset: number, barH: number) => {
+    if (barH <= 0) return "";
     return `
       <rect x="0" y="${yOffset}" width="${input.width}" height="${barH}" fill="${bg}" fill-opacity="0.96" />
       <line x1="0" y1="${yOffset + barH}" x2="${input.width}" y2="${yOffset + barH}" stroke="${border}" stroke-width="2" />
-      ${texts}
     `;
   };
-
-  const tagSvg = input.brandTag?.trim()
-    ? `<text x="${input.width - 18}" y="${input.height - 14}" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Inter', Arial, sans-serif" font-size="${Math.max(15, Math.round(input.width * 0.017))}" font-weight="600" fill="#ffffff" fill-opacity="0.72" stroke="#000000" stroke-width="3" paint-order="stroke">${escapeXml(input.brandTag.trim())}</text>`
-    : "";
-
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${input.width}" height="${input.height}">
-    ${renderStrip(input.topLines, 0, topBarH)}
-    <line x1="0" y1="${midY}" x2="${input.width}" y2="${midY}" stroke="${border}" stroke-width="4" />
-    ${renderStrip(input.bottomLines, midY, bottomBarH)}
-    ${tagSvg}
+    ${renderStripBg(0, input.topBarH)}
+    <line x1="0" y1="${input.midY}" x2="${input.width}" y2="${input.midY}" stroke="${border}" stroke-width="4" />
+    ${renderStripBg(input.midY, input.bottomBarH)}
   </svg>`;
   return Buffer.from(svg, "utf8");
 }
 
-function buildBrandTagSvg(
-  width: number,
-  height: number,
-  brandTag: string,
-): Buffer {
-  const fontSize = Math.max(16, Math.round(width * 0.018));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
-    <text x="${width - 20}" y="${height - 16}" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Inter', Arial, sans-serif" font-size="${fontSize}" font-weight="600" fill="#ffffff" fill-opacity="0.72" stroke="#000000" stroke-width="3" paint-order="stroke">${escapeXml(brandTag.trim())}</text>
-  </svg>`;
-  return Buffer.from(svg, "utf8");
+async function buildOutlinedOverlayLayers(input: {
+  lines: readonly string[];
+  width: number;
+  fontSize: number;
+  top: number;
+  maxHeight: number;
+}): Promise<OverlayOptions[]> {
+  if (input.lines.length === 0) return [];
+  const upper = input.lines.map((line) => line.toUpperCase());
+  const maxWidth = Math.max(80, Math.round(input.width * 0.88));
+  const [outline, fill] = await Promise.all([
+    rasterizeMemeText({
+      lines: upper,
+      fontSize: input.fontSize,
+      maxWidth,
+      maxHeight: input.maxHeight,
+      color: "#000000",
+      align: "centre",
+      regular: false,
+    }),
+    rasterizeMemeText({
+      lines: upper,
+      fontSize: input.fontSize,
+      maxWidth,
+      maxHeight: input.maxHeight,
+      color: "#ffffff",
+      align: "centre",
+      regular: false,
+    }),
+  ]);
+  if (!fill) return [];
+  const left = Math.max(0, Math.round((input.width - fill.width) / 2));
+  const stroke = Math.max(2, Math.round(input.fontSize * 0.06));
+  const layers: OverlayOptions[] = [];
+  if (outline) {
+    for (const [dx, dy] of [
+      [-stroke, -stroke],
+      [stroke, -stroke],
+      [-stroke, stroke],
+      [stroke, stroke],
+      [-stroke, 0],
+      [stroke, 0],
+      [0, -stroke],
+      [0, stroke],
+    ] as const) {
+      layers.push({
+        input: outline.data,
+        left: Math.max(0, left + dx),
+        top: Math.max(0, input.top + dy),
+      });
+    }
+  }
+  layers.push({ input: fill.data, left, top: Math.max(0, input.top) });
+  return layers;
 }
 
 /**
  * Composites deterministic, crisp, zero-typo meme typography onto a text-free
- * visual scene using `sharp` + SVG. Works identically on Node.js and Vercel
- * serverless with zero Python/Pillow dependency.
+ * visual scene using `sharp` + Pango bundled `Inter` fontfiles (no system
+ * fontconfig dependency). Works identically on macOS and Vercel Linux Lambda.
  */
 export async function composeMemeImage(
   input: ComposeMemeImageInput,
@@ -336,46 +470,45 @@ export async function composeMemeImage(
   };
 
   if (input.layout === "top_bar") {
-    const fontSize = Math.max(26, Math.round(width * 0.038));
-    const lineHeight = Math.round(fontSize * 1.3);
+    const fontSize = Math.max(24, Math.round(width * 0.036));
     const paddingX = Math.round(width * 0.05);
-    const paddingY = Math.round(fontSize * 0.85);
+    const paddingY = Math.round(fontSize * 0.78);
     const charsPerLine = Math.max(
       24,
       Math.floor((width - paddingX * 2) / (fontSize * 0.56)),
     );
     const lines = wrapMemeLines(input.topText, charsPerLine, 4);
-    const barHeight =
-      lines.length > 0
-        ? Math.round(paddingY * 2 + lines.length * lineHeight)
-        : 0;
+    const fg = theme === "dark" ? "#f5f7fb" : "#111318";
+    const textRaster = await rasterizeMemeText({
+      lines,
+      fontSize,
+      maxWidth: width - paddingX * 2,
+      color: fg,
+      align: "left",
+      regular: false,
+    });
+    const barHeight = textRaster
+      ? Math.round(paddingY * 2 + textRaster.height)
+      : 0;
     const totalHeight = height + barHeight;
-    const barSvg =
-      barHeight > 0
-        ? buildTopBarSvg({
-            width,
-            barHeight,
-            lines,
-            fontSize,
-            lineHeight,
-            paddingX,
-            paddingY,
-            theme,
-          })
-        : null;
 
     const composites: OverlayOptions[] = [];
-    if (barSvg) {
-      composites.push({ input: barSvg, top: 0, left: 0 });
-    }
-    composites.push({ input: input.sceneBuffer, top: barHeight, left: 0 });
-    if (input.brandTag?.trim()) {
+    if (barHeight > 0 && textRaster) {
       composites.push({
-        input: buildBrandTagSvg(width, totalHeight, input.brandTag),
+        input: buildTopBarBackgroundSvg({ width, barHeight, theme }),
         top: 0,
         left: 0,
       });
+      composites.push({
+        input: textRaster.data,
+        top: paddingY,
+        left: paddingX,
+      });
     }
+    composites.push({ input: input.sceneBuffer, top: barHeight, left: 0 });
+    composites.push(
+      ...(await buildBrandTagOverlays(width, totalHeight, input.brandTag)),
+    );
 
     const canvas = sharp({
       create: {
@@ -393,8 +526,9 @@ export async function composeMemeImage(
   }
 
   if (input.layout === "two_panel") {
-    const fontSize = Math.max(24, Math.round(width * 0.033));
-    const lineHeight = Math.round(fontSize * 1.28);
+    const fontSize = Math.max(22, Math.round(width * 0.031));
+    const padX = Math.round(width * 0.045);
+    const padY = Math.round(fontSize * 0.52);
     const charsPerLine = Math.max(
       26,
       Math.floor((width * 0.91) / (fontSize * 0.56)),
@@ -403,25 +537,75 @@ export async function composeMemeImage(
     const bottomLines = input.bottomText
       ? wrapMemeLines(input.bottomText, charsPerLine, 2)
       : [];
-    const overlay = buildTwoPanelSvg({
-      width,
-      height,
-      topLines,
-      bottomLines,
-      fontSize,
-      lineHeight,
-      theme,
-      brandTag: input.brandTag,
-    });
-    const canvas = sharp(input.sceneBuffer).composite([
-      { input: overlay, top: 0, left: 0 },
+    const fg = theme === "dark" ? "#f5f7fb" : "#111318";
+    const maxStripTextH = Math.max(
+      fontSize * 2,
+      Math.floor(height * 0.28) - padY * 2,
+    );
+    const [topRaster, bottomRaster, tagLayers] = await Promise.all([
+      rasterizeMemeText({
+        lines: topLines,
+        fontSize,
+        maxWidth: width - padX * 2,
+        maxHeight: maxStripTextH,
+        color: fg,
+        align: "left",
+        regular: false,
+      }),
+      rasterizeMemeText({
+        lines: bottomLines,
+        fontSize,
+        maxWidth: width - padX * 2,
+        maxHeight: maxStripTextH,
+        color: fg,
+        align: "left",
+        regular: false,
+      }),
+      buildBrandTagOverlays(width, height, input.brandTag, {
+        marginX: 18,
+        marginY: 14,
+        scale: 0.017,
+      }),
     ]);
+
+    const midY = Math.round(height / 2);
+    const topBarH = topRaster ? Math.round(padY * 2 + topRaster.height) : 0;
+    const bottomBarH = bottomRaster
+      ? Math.round(padY * 2 + bottomRaster.height)
+      : 0;
+
+    const composites: OverlayOptions[] = [
+      {
+        input: buildTwoPanelBackgroundSvg({
+          width,
+          height,
+          topBarH,
+          midY,
+          bottomBarH,
+          theme,
+        }),
+        top: 0,
+        left: 0,
+      },
+    ];
+    if (topRaster) {
+      composites.push({ input: topRaster.data, top: padY, left: padX });
+    }
+    if (bottomRaster) {
+      composites.push({
+        input: bottomRaster.data,
+        top: midY + padY,
+        left: padX,
+      });
+    }
+    composites.push(...tagLayers);
+
+    const canvas = sharp(input.sceneBuffer).composite(composites);
     return encode(canvas, width, height);
   }
 
-  // Classic top / bottom meme overlay (white bold uppercase with black stroke)
-  const fontSize = Math.max(30, Math.round(width * 0.048));
-  const lineHeight = Math.round(fontSize * 1.18);
+  // Classic top / bottom meme overlay (white bold uppercase with black outline)
+  const fontSize = Math.max(28, Math.round(width * 0.044));
   const charsPerLine = Math.max(
     18,
     Math.floor((width * 0.88) / (fontSize * 0.62)),
@@ -430,17 +614,52 @@ export async function composeMemeImage(
   const bottomLines = input.bottomText
     ? wrapMemeLines(input.bottomText, charsPerLine, 2)
     : [];
-  const overlay = buildOverlaySvg({
-    width,
-    height,
-    topLines,
-    bottomLines,
-    fontSize,
-    lineHeight,
-    brandTag: input.brandTag,
-  });
+  const maxBandH = Math.max(fontSize * 2, Math.round(height * 0.28));
+  const topY = Math.round(height * 0.05);
+
+  const [topLayers, bottomMeasure, tagLayers] = await Promise.all([
+    buildOutlinedOverlayLayers({
+      lines: topLines,
+      width,
+      fontSize,
+      top: topY,
+      maxHeight: maxBandH,
+    }),
+    bottomLines.length > 0
+      ? rasterizeMemeText({
+          lines: bottomLines.map((line) => line.toUpperCase()),
+          fontSize,
+          maxWidth: Math.max(80, Math.round(width * 0.88)),
+          maxHeight: maxBandH,
+          color: "#ffffff",
+          align: "centre",
+          regular: false,
+        })
+      : Promise.resolve(null),
+    buildBrandTagOverlays(width, height, input.brandTag),
+  ]);
+
+  const bottomY = bottomMeasure
+    ? Math.max(
+        Math.round(height * 0.55),
+        height - Math.round(height * 0.05) - bottomMeasure.height,
+      )
+    : height;
+  const bottomLayers =
+    bottomLines.length > 0
+      ? await buildOutlinedOverlayLayers({
+          lines: bottomLines,
+          width,
+          fontSize,
+          top: bottomY,
+          maxHeight: maxBandH,
+        })
+      : [];
+
   const canvas = sharp(input.sceneBuffer).composite([
-    { input: overlay, top: 0, left: 0 },
+    ...topLayers,
+    ...bottomLayers,
+    ...tagLayers,
   ]);
   return encode(canvas, width, height);
 }

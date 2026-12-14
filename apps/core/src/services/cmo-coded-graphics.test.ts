@@ -1,11 +1,16 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { cardForCopy, renderFeedImage } from "./cmo-coded-graphics";
+import {
+  cardForCopy,
+  type FeedImage,
+  feedSupportingCopy,
+  renderFeedImage,
+} from "./cmo-coded-graphics";
 
 const brand = {
   name: "Field & Co",
@@ -65,6 +70,138 @@ describe("copy to layout", () => {
   });
 });
 describe("feed raster", () => {
+  const insight: FeedImage = {
+    brand,
+    aspectRatio: "1:1",
+    headline: "Review the release",
+    draft: "The date changed. Check the next scheduled post.",
+    feedCopy: {
+      kicker: "Launch day",
+      kind: "insight",
+      takeaway: "Check what goes out next.",
+      items: [],
+    },
+  };
+  it("sets distinct ink, accent and paper compositions for the same fallback", async () => {
+    const faces = await Promise.all(
+      [0, 1, 2].map(async (layoutSeed) => {
+        const rendered = await renderFeedImage({ ...insight, layoutSeed });
+        return sharp(rendered).resize(1, 1).removeAlpha().raw().toBuffer();
+      }),
+    );
+    expect(new Set(faces.map((face) => face.toString("hex"))).size).toBe(3);
+  });
+  it.each([
+    [-1, 2],
+    [-2.75, 1],
+    [3.9, 0],
+  ])("renders seed %s like variant %s", async (layoutSeed, variant) => {
+    const rendered = await renderFeedImage({ ...insight, layoutSeed });
+    const expected = await renderFeedImage({ ...insight, layoutSeed: variant });
+    expect(rendered.equals(expected)).toBe(true);
+  });
+  it.each(["steps", "comparison", "stat"] as const)(
+    "uses %s details even when the caption is ordinary prose",
+    async (kind) => {
+      const render = (text: string) =>
+        renderFeedImage({
+          ...insight,
+          feedCopy: {
+            ...insight.feedCopy!,
+            kind,
+            items: [
+              { label: kind === "stat" ? "24h" : "Plan", text },
+              { label: "After", text: "Review together." },
+            ],
+          },
+        });
+      expect(
+        (await render("Before the launch")).equals(
+          await render("After approval"),
+        ),
+      ).toBe(false);
+    },
+  );
+  it.each([
+    ["insight", 357],
+    ["stat", 549],
+  ] as const)(
+    "keeps %s artwork clear of square card text",
+    async (kind, top) => {
+      const png = await renderFeedImage({
+        ...insight,
+        brand: { ...brand, accent: "#33ff44" },
+        layoutSeed: 0,
+        feedCopy: {
+          ...insight.feedCopy!,
+          kind,
+          items:
+            kind === "stat" ? [{ label: "24h", text: "Until launch" }] : [],
+        },
+      });
+      const band = await sharp(png)
+        .extract({ left: 785, width: 214, top, height: 58 })
+        .removeAlpha()
+        .raw()
+        .toBuffer();
+      expect(band.some((g, i) => i % 3 === 1 && g > band[i - 1]! + 80)).toBe(
+        false,
+      );
+    },
+  );
+  it("uses different caption sentences when a writer echoes its slide titles", () => {
+    const lessons = ["Booking", "Handoff"].map((headline, index) =>
+      feedSupportingCopy({
+        ...insight,
+        headline,
+        draft: "A visitor chooses a time. A team member accepts the meeting.",
+        slide: { index, total: 2, body: headline },
+      }),
+    );
+    expect(lessons).toEqual([
+      "A visitor chooses a time.",
+      "A team member accepts the meeting.",
+    ]);
+  });
+  it("removes the title line from a combined slide without cutting a sentence that starts with it", () => {
+    const lesson = (body: string) =>
+      feedSupportingCopy({
+        ...insight,
+        headline: "The release",
+        slide: { index: 0, total: 2, body },
+      });
+    expect(lesson("The release\nCheck the date.")).toBe("Check the date.");
+    expect(lesson("The release is tomorrow.")).toBe("The release is tomorrow.");
+  });
+  it("draws the slide's own lesson and the post fallback below a single title", async () => {
+    const slide = { index: 1, total: 3 };
+    const render = (body: string) =>
+      renderFeedImage({ ...insight, slide: { ...slide, body } });
+    expect(
+      (await render("Check the date. Then publish.")).equals(
+        await render("Check the date. Then reschedule."),
+      ),
+    ).toBe(false);
+    expect(
+      (await render("Check the date.")).equals(
+        await render("Review the details."),
+      ),
+    ).toBe(false);
+    const legacy = { ...insight, feedCopy: undefined };
+    expect(
+      (
+        await renderFeedImage({
+          ...legacy,
+          draft: "Check the date ".repeat(12),
+        })
+      ).equals(await renderFeedImage({ ...legacy, draft: "" })),
+    ).toBe(false);
+    expect(
+      (await renderFeedImage(legacy)).equals(
+        await renderFeedImage({ ...legacy, draft: "Invite the editor." }),
+      ),
+    ).toBe(false);
+  });
   it("keeps a single headline on one panel despite trailing blank lines", async () => {
     const render = (headline: string) =>
       renderFeedImage({ brand, aspectRatio: "4:5", headline });
@@ -128,7 +265,7 @@ describe("feed raster", () => {
     const darkLogo = await mark("white");
     const footer = async (
       palette: typeof brand,
-      layout: { photo: Buffer } | { slide: { index: number; total: number } },
+      layout: Partial<Omit<FeedImage, "brand">> & { photo?: Buffer },
       alternate: Buffer | null = darkLogo,
     ) => {
       const png = await renderFeedImage({
@@ -155,6 +292,19 @@ describe("feed raster", () => {
       black,
     ]);
     expect(await footer(brand, cover, null)).toEqual([white, black]);
+    const items = [
+      { label: "24h", text: "Review the draft" },
+      { label: "After", text: "Share the result" },
+    ];
+    for (const kind of ["stat", "steps", "comparison", "insight"] as const) {
+      const pixels = await footer(brand, {
+        feedCopy: { ...insight.feedCopy!, kind, items },
+        layoutSeed: 0,
+      });
+      expect(pixels[1], kind).toEqual(kind === "comparison" ? black : white);
+    }
+    expect((await footer(dark, { product: logo }))[1]).toEqual(white);
+    expect((await footer(brand, { product: logo }))[1]).toEqual(black);
   });
   it("keeps a white photo bright above the type and shades both headline and address", async () => {
     const photo = await sharp({
@@ -238,9 +388,10 @@ describe("feed raster", () => {
       .removeAlpha()
       .raw()
       .toBuffer();
-    const reds = strip.filter((value, i) => i % 3 === 0 && value < 255);
-    expect(reds[0]).toBe(0);
-    expect(reds.at(-1)).toBeGreaterThan(248);
+    const bezel = strip.indexOf(Buffer.from(brand.ink.slice(1), "hex"));
+    expect(strip[0]).toBe(0);
+    expect(bezel).toBeGreaterThan(0);
+    expect(strip[bezel - 3]).toBeGreaterThan(248);
   });
   it("never substitutes a headline for a broken product capture", async () => {
     await expect(
@@ -305,6 +456,32 @@ describe("feed raster", () => {
       }
     },
   );
+  it("silences Fontconfig error on stderr when FONTCONFIG_FILE is unset by loading bundled fonts.conf", () => {
+    const { FONTCONFIG_FILE: _omitted, ...baseEnv } = process.env;
+    const env: NodeJS.ProcessEnv = { ...baseEnv, PANGOCAIRO_BACKEND: "fc" };
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "--input-type=module",
+        "-e",
+        `
+        import { renderFeedImage } from "./src/services/cmo-coded-graphics.ts";
+        const png = await renderFeedImage({ brand: ${JSON.stringify({ ...brand, fonts: [] })}, aspectRatio: "1:1", headline: "Fontconfig clean" });
+        console.log(png.byteLength);
+      `,
+      ],
+      {
+        cwd: fileURLToPath(new URL("../../", import.meta.url)),
+        env,
+        encoding: "utf8",
+      },
+    );
+    expect(result.status).toBe(0);
+    expect(Number(result.stdout.trim())).toBeGreaterThan(1000);
+    expect(result.stderr).not.toContain("Fontconfig error");
+  });
   it.each(["", "   \t"])("rejects an empty headline %j", async (headline) => {
     await expect(
       renderFeedImage({ brand, aspectRatio: "1:1", headline }),

@@ -833,6 +833,8 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
       strategy: plan,
       approvedStrategy: plan,
       strategyVersions: [],
+      commercials: [],
+      postMetrics: {},
       viewerCanApprove: true,
       subscriptionActive: true,
       billing: {
@@ -913,6 +915,9 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
           note: "Owner pricing question",
           handledAt: "2026-12-01T07:00:00.000Z",
           postUrl: "https://x.com/acme/status/1",
+          commentUrl: null,
+          replyUrl: null,
+          postText: null,
         },
       ],
       routines: [

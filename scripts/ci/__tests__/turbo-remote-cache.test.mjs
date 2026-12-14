@@ -38,6 +38,9 @@ const HASHED_ENV = [
 
 const PASSTHROUGH_ENV = [
   "BETTER_AUTH_SECRET",
+  "SOKOSUMI_OAUTH_CLIENT_ID",
+  "SOKOSUMI_OAUTH_CLIENT_SECRET",
+  "IMAGE_STUDIO_AGENT_SECRET",
   "TURNSTILE_SECRET_KEY",
   "APP_SIGNING_SECRET",
   "RESEND_API_KEY",
@@ -198,12 +201,12 @@ describe("GitHub OIDC remote cache wiring", () => {
     const files = [
       "scripts/network-deploy/child.postgres.test.ts",
       "scripts/network-deploy/legacy.postgres.test.ts",
-      "scripts/migrate-deploy.postgres.test.ts",
       "scripts/network-deploy/ledger.postgres.test.ts",
       "scripts/network-deploy/supervisor.postgres.test.ts",
       "scripts/network-deploy/recovery.postgres.test.ts",
       "scripts/network-deploy/bootstrap.postgres.test.ts",
       "scripts/network-deploy/resolve-move.postgres.test.ts",
+      "scripts/network-deploy/apply-baselines.postgres.test.ts",
     ];
     assert.ok(
       steps.includes(
@@ -376,7 +379,7 @@ describe("GitHub OIDC remote cache wiring", () => {
       ["typecheck", "js"],
       ["web", "web"],
       ["core", "core"],
-      // core-postgres also honors the rehearsal gate, pinned in network-rehearsal-step.test.mjs.
+      ["core-postgres", "core"],
       ["core-postgres-split", "core"],
       ["packages", "packages"],
       ["cli", "cli"],
@@ -409,9 +412,13 @@ describe("GitHub OIDC remote cache wiring", () => {
       ["web", "Test Web"],
       ["core", "Test Core"],
       ["core-postgres", "Test Core PostgreSQL"],
+      ["core-postgres-split", "Test Core PostgreSQL split layout"],
       ["packages", "Test Packages"],
       ["cli", "Test CLI"],
       ["ci-config", "Test CI config"],
+      ["biome", "Biome"],
+      ["typecheck", "Typecheck"],
+      ["build", "Build"],
     ]) {
       const block = jobBlock(test, jobId);
       assert.match(block, new RegExp(`\\n    name: ${name}\\n`));
@@ -606,11 +613,11 @@ describe("Vercel web turbo build command", () => {
     const core = JSON.parse(await readRepoFile("apps", "core", "vercel.json"));
     assert.equal(
       web.installCommand,
-      "pnpm install --frozen-lockfile --filter web...",
+      "node ../../scripts/ci/vercel-install.mjs web",
     );
     assert.equal(
       core.installCommand,
-      "pnpm install --frozen-lockfile --filter @sokosumi/core...",
+      "node ../../scripts/ci/vercel-install.mjs @sokosumi/core",
     );
   });
 
@@ -642,7 +649,7 @@ describe("Vercel web turbo build command", () => {
       "pnpm --filter @sokosumi/database prisma:generate",
     );
     const tsupAt = script.lastIndexOf("pnpm run build");
-    const migrateAt = script.indexOf("prisma:migrate:deploy");
+    const migrateAt = script.indexOf("prisma:deploy:network");
     assert.ok(generateAt >= 0, "Core vercel-build must run prisma:generate");
     assert.ok(tsupAt > generateAt, "Core tsup must follow prisma:generate");
     assert.ok(migrateAt > tsupAt, "migrate deploy must follow Core tsup");

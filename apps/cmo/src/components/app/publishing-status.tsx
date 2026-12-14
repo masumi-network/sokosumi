@@ -9,12 +9,10 @@ function networks(channels: string[]) {
 export function PublishingStatus({
   status,
   canApprove,
-  openDraft,
   connect,
 }: {
   status: CmoPublishing;
   canApprove: boolean;
-  openDraft: (id: string) => void;
   connect?: () => void;
 }) {
   const {
@@ -63,26 +61,15 @@ export function PublishingStatus({
           </>
         ) : null}
       </dl>
-      {draftId || (connect && paused) ? (
+      {connect && (draftId || written > 0 || paused > 0) ? (
         <div className="publishing-actions">
-          {connect ? (
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              onClick={connect}
-            >
-              Connect channels
-            </button>
-          ) : null}
-          {draftId ? (
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              onClick={() => openDraft(draftId)}
-            >
-              View draft
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            onClick={connect}
+          >
+            Connect channels
+          </button>
         </div>
       ) : null}
     </div>

@@ -106,6 +106,7 @@ import {
   revertCmoUpdateForProject,
   type SendCmoNewsletterIssueRequest,
   type SocialAccountChoice,
+  scheduleCmoCommercialForProject,
   searchCmoKeywordsForProject,
   sendCmoNewsletterIssueForProject,
   sendCmoNewsletterIssueTestForProject,
@@ -154,6 +155,7 @@ import {
   toCusoMessages,
 } from "../lib/chat-messages";
 import type { ChatTable, ChatWork } from "../lib/chat-work";
+import type { ScheduleCommercialInput } from "../lib/commercials";
 import {
   CONNECT_SIGN_IN_COOKIE,
   type ConnectFailure,
@@ -788,6 +790,36 @@ export async function generateEntry(
 }
 
 /**
+ * Schedules a completed weekly commercial video onto connected social channels.
+ * TikTok posts are created as NEEDS_APPROVAL drafts for owner confirmation.
+ */
+export async function scheduleCommercial(
+  projectId: string,
+  jobId: string,
+  input: ScheduleCommercialInput,
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await scheduleCmoCommercialForProject({
+    ...core,
+    path: { projectId, jobId },
+    body: {
+      channels: input.channels,
+      ...(input.scheduledAt
+        ? { scheduledAt: new Date(input.scheduledAt) }
+        : {}),
+      ...(input.caption ? { caption: input.caption } : {}),
+    },
+  });
+  if (error || !data) {
+    return {
+      overview: null,
+      error: errorText(error, "Could not schedule this commercial"),
+    };
+  }
+  return { overview: await withSkipped(data.data), error: null };
+}
+
+/**
  * The pictures, videos and voice-overs Cuso started in chat, each as it
  * stands now. Empty when Core cannot say, so the chat still shows.
  */
@@ -1018,7 +1050,16 @@ export async function loadApp(
           strategyVersion: calendar.strategyVersion,
           strategyVersions: calendar.strategyVersions,
           media: calendar.media,
+          ...(calendar.commercials !== undefined
+            ? { commercials: calendar.commercials }
+            : {}),
           postRevisions: calendar.postRevisions,
+          ...(calendar.postMetrics !== undefined
+            ? { postMetrics: calendar.postMetrics }
+            : {}),
+          ...(calendar.humanApprovals !== undefined
+            ? { humanApprovals: calendar.humanApprovals }
+            : {}),
           production: calendar.production,
           upNext: calendar.upNext,
         }
@@ -1935,14 +1976,16 @@ export async function updateVideoSettings(
   return { overview: await overviewOf(core, projectId), error: null };
 }
 
-/** The 28-day Results ROI rollup (social stats + cached Search Console). */
+/** The Results ROI rollup and daily before/after trend series (30d or 90d, default 90d). */
 export async function loadResults(
   projectId: string,
+  days?: 30 | 90,
 ): Promise<CmoResults | null> {
   const core = await requireCore();
   const { data } = await getCmoResultsForProject({
     ...core,
     path: { projectId },
+    ...(days ? { query: { days: String(days) as "30" | "90" } } : {}),
   });
   return data?.data ?? null;
 }

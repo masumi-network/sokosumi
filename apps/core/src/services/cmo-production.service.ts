@@ -24,6 +24,7 @@ import {
   cmoMonthFloor,
   cmoShapedVideoTarget,
   isCmoOwnerConfirmedChannel,
+  isCmoShortVideoFormat,
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import pLimit from "p-limit";
@@ -32,6 +33,7 @@ import { getEnv } from "@/config/env";
 import { plainExcerpt } from "@/helpers/job-digest";
 import { jsonInput } from "@/helpers/prisma-json";
 import { toLocalDateKey } from "@/helpers/task-schedule";
+import { cmoEmailFrom } from "@/lib/cuso-email/config";
 import { databaseNow } from "@/lib/db/database-now";
 import {
   createNetworkScope,
@@ -695,20 +697,51 @@ export function cmoMixLedger(
     .join(", ");
 }
 
+function needsScriptInsteadOfVisual(piece: CmoPiece): boolean {
+  return cmoPieceIsTalking(piece) || piece.shortFormat === "voiceover";
+}
+
 function videoOfNote(piece: CmoPiece): string {
-  const talking = cmoPieceIsTalking(piece);
-  const about = talking
+  const scripted = needsScriptInsteadOfVisual(piece);
+  const about = scripted
     ? `says: "${piece.script ?? piece.title}"`
     : piece.script && piece.visual
       ? `says: "${piece.script}"; shows: ${piece.visual}`
       : piece.script
         ? `says: "${piece.script}"`
         : `shows: ${piece.visual ?? piece.title}`;
-  return `(the ${talking ? "talking video" : "short video"} of ${piece.videoOf} on ${piece.channel}: the same file, so write only this post's own caption, in ${piece.channel}'s own format, about what the video ${about}; ${talking ? "its script" : "its visual"} stays on ${piece.videoOf})`;
+  return `(the ${cmoPieceIsTalking(piece) ? "talking video" : "short video"} of ${piece.videoOf} on ${piece.channel}: the same file, so write only this post's own caption, in ${piece.channel}'s own format, about what the video ${about}; ${scripted ? "its script" : "its visual"} stays on ${piece.videoOf})`;
+}
+
+function mediaBriefNote(
+  piece: CmoPiece,
+  failed: boolean,
+  writesShorts: boolean,
+): string {
+  if (piece.videoOf) return videoOfNote(piece);
+  if (needsScriptInsteadOfVisual(piece)) {
+    if (!piece.script?.trim()) return "(write its script)";
+    return failed ? "(its video failed twice: write a different script)" : "";
+  }
+  if (
+    writesShorts &&
+    !piece.shortFormat &&
+    isCmoShortVideoFormat(piece.channel, piece.format)
+  )
+    return "(write its script and choose a shortFormat)";
+  if (cmoPieceNeedsMedia(piece) && !piece.visual) return "(write its visual)";
+  if (!failed) return "";
+  return piece.styleReferenceId
+    ? "(its picture failed every try: write a different visual and pick another style reference)"
+    : "(its picture failed twice: write a different visual)";
 }
 
 /** One piece as a production brief lists it: what to make and what is missing. */
-export function cmoPieceLine(piece: CmoPiece, failed: boolean): string {
+export function cmoPieceLine(
+  piece: CmoPiece,
+  failed: boolean,
+  writesShorts = false,
+): string {
   const slides = cmoPieceSlides(piece);
   return [
     `- ${piece.id}`,
@@ -730,23 +763,9 @@ export function cmoPieceLine(piece: CmoPiece, failed: boolean): string {
     piece.story ? `story: ${piece.story}` : "",
     piece.claim ? `claim: ${piece.claim}` : "",
     slides > 0
-      ? `carousel of ${slides} slides: one visual and a line per slide in slides, Core makes each slide`
+      ? `carousel of ${slides} slides: give each slide its own supporting sentence in slides and a short title in slideHeadlines`
       : "",
-    piece.videoOf
-      ? videoOfNote(piece)
-      : cmoPieceIsTalking(piece)
-        ? piece.script
-          ? failed
-            ? "(its video failed twice: write a different script)"
-            : ""
-          : "(write its script)"
-        : cmoPieceNeedsMedia(piece) && !piece.visual
-          ? "(write its visual)"
-          : failed
-            ? piece.styleReferenceId
-              ? "(its picture failed every try: write a different visual and pick another style reference)"
-              : "(its picture failed twice: write a different visual)"
-            : "",
+    mediaBriefNote(piece, failed, writesShorts),
     isMarketingFilePiece(piece)
       ? piece.fileId
         ? "(file written; finish what is missing)"
@@ -765,10 +784,9 @@ export function cmoWriterPieces(pending: readonly CmoPiece[]): CmoPiece[] {
     (piece) =>
       !isMarketingFilePiece(piece) &&
       (!piece.draft?.trim() ||
-        (cmoPieceIsTalking(piece) && !piece.videoOf && !piece.script) ||
-        (cmoPieceNeedsMedia(piece) &&
-          !cmoPieceIsTalking(piece) &&
-          !piece.visual)),
+        (needsScriptInsteadOfVisual(piece)
+          ? !piece.videoOf && !piece.script?.trim()
+          : cmoPieceNeedsMedia(piece) && !piece.visual)),
   );
 }
 
@@ -939,6 +957,9 @@ export function cmoProductionMessage(input: {
     batch.length > 0
       ? "As your production skill says: first list each pillar's different messages and give every piece its own, then write every piece's words, then save the visuals of the pieces with a picture or video (visual and visualFileIds from brandPictures) in one save_strategy part pieces call. Core makes and attaches every picture and video; never call generate_image or generate_video."
       : "Core makes and attaches every picture and video; never call generate_image or generate_video.",
+    batch.some((piece) => !piece.videoOf && piece.shortFormat === "voiceover")
+      ? "For an original voiceover, save its script and omit visual from save_strategy. Only name files in visualFileIds if they show the actual subject of the spoken proof."
+      : "",
     input.styles && batch.some(cmoPieceTakesStyle)
       ? [
           "Picture styles: every piece with a picture takes the look of an old print, whatever it shows; this replaces your skill's choice per piece. Before you save the visuals, call find_style_references for each such piece with what it is about and the look that suits it, and save each with its styleReferenceId in that same call; Core refuses a save that leaves one without a style.",
@@ -1057,6 +1078,8 @@ export interface AdvanceCmoProductionOptions {
    * matching these calendar entry IDs (or social post IDs / linked video copies).
    */
   onlyForEntryIds?: readonly string[];
+  /** Invocation-scoped creative harness budget threaded from `waitUntil` completions. */
+  harnessChain?: { startedAtMs: number; localJobsStarted: number };
 }
 
 /** Whether a production piece (or its parent video entry) belongs to a scoped entry-ID set. */
@@ -1095,14 +1118,11 @@ export function cmoPieceNeedsProductionRun(
   } else if (!piece.draft?.trim()) {
     return true;
   }
-  if (cmoPieceIsTalking(piece) && !piece.videoOf && !piece.script?.trim()) {
-    return true;
-  }
   if (
-    cmoPieceNeedsMedia(piece) &&
-    !cmoPieceIsTalking(piece) &&
     !piece.videoOf &&
-    !piece.visual?.trim()
+    (needsScriptInsteadOfVisual(piece)
+      ? !piece.script?.trim()
+      : cmoPieceNeedsMedia(piece) && !piece.visual?.trim())
   ) {
     return true;
   }
@@ -1814,6 +1834,8 @@ export async function advanceCmoProduction(
         connected,
         schedulesEveryPost: flags.coreWrites,
         picksPictures: flags.picksPictures,
+        ...(scopeIds ? { allPieces: pieces } : {}),
+        ...(options.harnessChain ? { harnessChain: options.harnessChain } : {}),
       },
       scopedPieces,
     ).catch((error: unknown) => {
@@ -1858,14 +1880,6 @@ export async function advanceCmoProduction(
   // pieces that miss are rewritten once.
   if (current.state === "ready" && version) {
     await alertCmoMonthBelowFloor(cuso, version.id, current, now);
-    await notifyCmoMonthReady(
-      cuso,
-      version.id,
-      strategy,
-      approvedAt,
-      current,
-      now,
-    );
     const needsReviewFacts = cmoMonthReviewNeedsFacts(
       version.monthReview,
       runs,
@@ -1889,7 +1903,7 @@ export async function advanceCmoProduction(
         )
         .map((piece) => piece.id),
     );
-    await advanceCmoMonthReview({
+    const reviewOutcome = await advanceCmoMonthReview({
       sokoBotId: cuso.sokoBotId,
       projectId: cuso.projectId,
       versionId: reviewVersionId,
@@ -1925,6 +1939,16 @@ export async function advanceCmoProduction(
           snapshot: turnSnapshot,
         }),
     });
+    if (reviewOutcome !== "pending") {
+      await notifyCmoMonthReady(
+        cuso,
+        version.id,
+        strategy,
+        approvedAt,
+        current,
+        now,
+      );
+    }
     return current;
   }
   if (current.state !== "starting" && current.state !== "blocked")
@@ -2027,7 +2051,7 @@ export function cmoMissingPieceBreakdown(
       cmoPieceNeedsMedia(piece) &&
       new Set(piece.media).size < Math.max(1, cmoPieceSlides(piece));
     if (needsMedia) {
-      const hasVisual = cmoPieceIsTalking(piece)
+      const hasVisual = needsScriptInsteadOfVisual(piece)
         ? Boolean(piece.script?.trim())
         : Boolean(piece.visual?.trim() || piece.slides?.some((s) => s.trim()));
       if (hasVisual) making += 1;
@@ -2174,6 +2198,7 @@ async function notifyCmoMonthReady(
       recipientName: user.name,
     });
     await sendEmail({
+      from: cmoEmailFrom(getEnv()),
       to: user.email,
       tag: "cmo-month-ready",
       subject: rendered.subject,
@@ -2295,7 +2320,11 @@ function owedPrefix(sokoBotId: string): string {
 
 const waitingKicks = new Map<
   string,
-  { entries: OwedEntry[]; done: Promise<void> }
+  {
+    entries: OwedEntry[];
+    done: Promise<void>;
+    harnessChain: { startedAtMs: number; localJobsStarted: number } | undefined;
+  }
 >();
 
 async function acknowledgeCmoEntries(entries: OwedEntry[]): Promise<void> {
@@ -2342,26 +2371,53 @@ export async function kickCmoProduction(
   const equal = waitingKicks.get(key);
   if (equal) {
     equal.entries.push(...entries);
+    if (!options?.harnessChain) {
+      // A fresh request/webhook brings a fresh invocation budget; clear any aging harness chain.
+      equal.harnessChain = undefined;
+    } else if (equal.harnessChain) {
+      // Merge conservatively so concurrent completions never under-count invocation age or local starts.
+      equal.harnessChain = {
+        startedAtMs: Math.min(
+          equal.harnessChain.startedAtMs,
+          options.harnessChain.startedAtMs,
+        ),
+        localJobsStarted: Math.max(
+          equal.harnessChain.localJobsStarted,
+          options.harnessChain.localJobsStarted,
+        ),
+      };
+    }
     waitUntil(equal.done);
     return;
   }
+  const waiting = {
+    entries,
+    done: Promise.resolve(),
+    harnessChain: options?.harnessChain,
+  };
   const done = runAsBackgroundWork(() =>
     serializeCmoPass(sokoBotId, async () => {
       waitingKicks.delete(key);
       const cuso = await findCusoForBot(sokoBotId);
-      if (cuso)
-        await advanceCmoProduction(
-          cuso,
-          undefined,
-          scoped
-            ? {
-                onlyIfPending,
-                onlyForEntryIds: [
-                  ...new Set(entries.map(({ cursorId }) => cursorId)),
-                ],
-              }
-            : options,
-        );
+      const nextOptions = scoped
+        ? {
+            onlyIfPending,
+            onlyForEntryIds: [
+              ...new Set(entries.map(({ cursorId }) => cursorId)),
+            ],
+            ...(waiting.harnessChain
+              ? { harnessChain: waiting.harnessChain }
+              : {}),
+          }
+        : options
+          ? {
+              ...options,
+              harnessChain: waiting.harnessChain,
+            }
+          : waiting.harnessChain
+            ? { harnessChain: waiting.harnessChain }
+            : undefined;
+      if (cuso) await advanceCmoProduction(cuso, undefined, nextOptions);
       await acknowledgeCmoEntries(entries);
     }).catch((error: unknown) => {
       // Production errors can quote the plan or a prompt: name and code.
@@ -2379,7 +2435,8 @@ export async function kickCmoProduction(
       );
     }),
   );
-  waitingKicks.set(key, { entries, done });
+  waiting.done = done;
+  waitingKicks.set(key, waiting);
   waitUntil(done);
 }
 

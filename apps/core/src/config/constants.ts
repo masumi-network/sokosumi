@@ -88,6 +88,23 @@ export const LIMITS = {
    * the rest.
    */
   CMO_PICKED_MONTH_CONCURRENT_JOBS_PER_PROJECT: 25,
+  /**
+   * Creative Sandbox Harness jobs one Project may run concurrently. Each opens
+   * an isolated Chromium render session and runs a multi-step vision loop.
+   */
+  CMO_CREATIVE_HARNESS_CONCURRENT_JOBS: 2,
+  /**
+   * Max serialized local-Chromium creative harness jobs started within a single
+   * serverless invocation chain (when `CMO_CREATIVE_RENDER_SNAPSHOT_ID` is unset)
+   * so `waitUntil` nudges never outlive Vercel's 300s `maxDuration`.
+   */
+  CMO_LOCAL_CREATIVE_HARNESS_MAX_PER_INVOCATION: 2,
+  /**
+   * Elapsed wall-clock cutoff (ms) after which a `waitUntil`-chained CMO
+   * production pass stops starting additional creative harness jobs in the same
+   * aging Lambda invocation.
+   */
+  CMO_CREATIVE_HARNESS_CHAIN_CUTOFF_MS: 120_000,
 
   /**
    * Image-studio generations one user may start per hour, across all projects.
@@ -109,8 +126,11 @@ export const LIMITS = {
 
   /** Largest generated video the studio will store. 15 s at 768P is ~10 MB. */
   IMAGE_STUDIO_MAX_VIDEO_BYTES: 64 * 1024 * 1024,
-  /** A talking video is 1080p at about 1.5 MB a second, up to some 45 seconds. */
-  IMAGE_STUDIO_MAX_TALKING_VIDEO_BYTES: 128 * 1024 * 1024,
+  /**
+   * Raw HeyGen 1080p presenter clips can exceed 128 MB on 45-60s scripts before
+   * Core's FFmpeg pass compresses them down to a social MP4.
+   */
+  IMAGE_STUDIO_MAX_TALKING_VIDEO_BYTES: 256 * 1024 * 1024,
 
   /**
    * Image and video settlements one Core instance runs at once, webhook and

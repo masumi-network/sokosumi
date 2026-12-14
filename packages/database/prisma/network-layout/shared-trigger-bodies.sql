@@ -29,9 +29,11 @@
 -- its Job (`scope_notification_to_workspace_membership`): a row without a
 -- value is from before the Networks were split, so it is Mainnet's.
 --
--- Not a migration. Today's layout keeps the migrations' bodies. Only
--- `scripts/split-network-layout.sh` applies this file, to CI's split test
--- database. The move script of the maintenance window applies the same text.
+-- Not a migration. Today's layout keeps the migrations' bodies.
+-- `scripts/split-network-layout.sh` applies this file to the reference database
+-- that the Network baselines are generated from; CI builds its split test
+-- database from those committed baselines (`prisma:apply-baselines`). The move
+-- script of the maintenance window applies the same text.
 --
 -- Contract: apply it once, in one transaction that stops at the first error
 -- (`psql --single-transaction -v ON_ERROR_STOP=1`). The file does not open
