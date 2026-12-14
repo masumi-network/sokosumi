@@ -1,7 +1,7 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
-import { Clock, PenLine, Play } from "lucide-react";
+import { Clock, Film, PenLine, Play } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
@@ -23,6 +23,14 @@ import {
   formatName,
 } from "../../lib/channels";
 import {
+  COMMERCIAL_FILTER_KEY,
+  commercialCalendarId,
+  commercialMatchesPillar,
+  parseCommercialCalendarId,
+  type ScheduleCommercialAction,
+  weeksWithCommercials,
+} from "../../lib/commercials";
+import {
   dismissedChannelSet,
   generatesOnDate,
   isDailyReactiveEntry,
@@ -42,6 +50,8 @@ import { dayIn, missingComment, monthMade, waitingLine } from "../../lib/today";
 import { ChannelIcon } from "../channel-icon";
 import { EntrySheet } from "../entry-sheet";
 import { StatusDisc } from "../status";
+import { CommercialCard } from "./commercial-card";
+import { CommercialSheet } from "./commercial-sheet";
 import { type DraftActions, DraftPost } from "./draft-post";
 import { FirstCommentAlert, type RetryComment } from "./first-comment-alert";
 import { PublishingStatus } from "./publishing-status";
@@ -160,6 +170,7 @@ export function CalendarPage({
   onConnect,
   onConnectChannel,
   onSetChannelMode,
+  onScheduleCommercial,
   initialOpenId = null,
   now,
 }: {
@@ -175,6 +186,8 @@ export function CalendarPage({
     channel: string,
     mode: "manual" | "dismissed" | "parked",
   ) => Promise<string | null>;
+  /** Schedules a completed weekly commercial video onto connected channels. */
+  onScheduleCommercial?: ScheduleCommercialAction;
   onAsk: (text: string) => Promise<void>;
   /** The words of a piece kept in the owner's Files. */
   loadText?: (entryId: string) => Promise<string | null>;
@@ -264,13 +277,27 @@ export function CalendarPage({
     () => [...new Set(visible.map((entry) => entry.channel))],
     [visible],
   );
-  const shown = visible.filter(
-    (entry) =>
-      (!channel || entry.channel === channel) &&
-      (!pillar || samePillar(entry.pillar, pillar)),
+  const commercials = useMemo(
+    () => overview.commercials ?? [],
+    [overview.commercials],
   );
+  const shown =
+    channel === COMMERCIAL_FILTER_KEY
+      ? []
+      : visible.filter(
+          (entry) =>
+            (!channel || entry.channel === channel) &&
+            (!pillar || samePillar(entry.pillar, pillar)),
+        );
+  const shownCommercials =
+    channel === null || channel === COMMERCIAL_FILTER_KEY
+      ? commercials.filter((item) => commercialMatchesPillar(item, pillar))
+      : [];
   const pillars = strategy?.pillars ?? [];
-  const weeks = useMemo(() => planWeeks(visible), [visible]);
+  const weeks = useMemo(
+    () => weeksWithCommercials(planWeeks(visible), commercials),
+    [visible, commercials],
+  );
   const thisWeek = useRef<HTMLElement>(null);
   // The month opens on this week, not on weeks already gone out.
   useScrollIntoViewWhen(thisWeek, true, { block: "start" });
@@ -304,7 +331,7 @@ export function CalendarPage({
       </section>
     ) : null;
 
-  if (!strategy) {
+  if (!strategy && commercials.length === 0) {
     return (
       <div className="cal">
         {waiting}
@@ -359,10 +386,16 @@ export function CalendarPage({
       ? [`${beyond.size} more with a bigger plan, in Settings`]
       : []),
   ];
+  const openCommercialJobId = parseCommercialCalendarId(openId);
+  const openCommercial = openCommercialJobId
+    ? commercials.find((item) => item.id === openCommercialJobId)
+    : undefined;
   const openable = shown.filter(
     (entry) => made(entry) || isParked(entry) || isUpcoming(entry),
   );
-  const index = openable.findIndex((entry) => entry.id === openId);
+  const index = openCommercial
+    ? -1
+    : openable.findIndex((entry) => entry.id === openId);
   const open = index >= 0 ? openable[index] : undefined;
   const openParked = open ? isParked(open) : false;
   const openUpcoming = open ? isUpcoming(open) : false;
@@ -490,6 +523,18 @@ export function CalendarPage({
               </span>
             </button>
           ))}
+          {commercials.length > 0 ? (
+            <button
+              type="button"
+              className="cal-filter"
+              aria-pressed={channel === COMMERCIAL_FILTER_KEY}
+              onClick={() => setChannel(COMMERCIAL_FILTER_KEY)}
+            >
+              <Film size={13} aria-hidden="true" />
+              Commercials
+              <span className="num">{commercials.length}</span>
+            </button>
+          ) : null}
         </div>
         {pillars.length > 0 ? (
           <div className="cal-filters" role="group" aria-label="Pillar">
@@ -525,8 +570,34 @@ export function CalendarPage({
       {weeks.map((week, weekIndex) => {
         const days = new Set(week.days);
         const pieces = shown.filter((entry) => days.has(entry.date));
-        if (pieces.length === 0) return null;
+        const weekCommercials = shownCommercials.filter((item) =>
+          days.has(item.scheduledDate),
+        );
+        if (pieces.length === 0 && weekCommercials.length === 0) return null;
         const current = days.has(today);
+        const weekItems = [
+          ...weekCommercials.map((commercial) => ({
+            kind: "commercial" as const,
+            date: commercial.scheduledDate,
+            sortOrder: 0,
+            key: commercialCalendarId(commercial.id),
+            commercial,
+          })),
+          ...pieces.map((entry) => ({
+            kind: "entry" as const,
+            date: entry.date,
+            sortOrder: 1,
+            key: entry.id,
+            entry,
+          })),
+        ].sort(
+          (a, b) =>
+            a.date.localeCompare(b.date) ||
+            a.sortOrder - b.sortOrder ||
+            (a.kind === "entry" && b.kind === "entry"
+              ? (a.entry.time ?? "").localeCompare(b.entry.time ?? "")
+              : 0),
+        );
         return (
           <section
             key={week.start}
@@ -550,44 +621,60 @@ export function CalendarPage({
               </p>
             ) : null}
             <ul className="cal-grid">
-              {pieces.map((entry) => (
-                <li key={entry.id}>
-                  {made(entry) ? (
-                    <PieceCard
-                      overview={overview}
-                      entry={entry}
-                      media={mediaFor(entry)}
-                      open={entry.id === openId}
-                      onOpen={() => setOpenId(entry.id)}
-                      waitsFor={waitsForNetwork(entry, connected)}
-                      today={entry.date === today}
+              {weekItems.map((item) =>
+                item.kind === "commercial" ? (
+                  <li key={item.key}>
+                    <CommercialCard
+                      commercial={item.commercial}
+                      open={openId === item.key}
+                      onOpen={() => setOpenId(item.key)}
+                      today={item.commercial.scheduledDate === today}
                     />
-                  ) : isParked(entry) ? (
-                    <PiecePlaceholder
-                      entry={entry}
-                      open={entry.id === openId}
-                      onOpen={() => setOpenId(entry.id)}
-                      today={entry.date === today}
-                    />
-                  ) : isUpcoming(entry) ? (
-                    <PieceUpcoming
-                      entry={entry}
-                      generatesOn={generatesOnDate(entry.date, horizonDays)}
-                      open={entry.id === openId}
-                      onOpen={() => setOpenId(entry.id)}
-                      today={entry.date === today}
-                    />
-                  ) : (
-                    <PieceInMaking
-                      entry={entry}
-                      today={entry.date === today}
-                      state={
-                        entry.status === "idea" ? stoppedState : "Being made"
-                      }
-                    />
-                  )}
-                </li>
-              ))}
+                  </li>
+                ) : (
+                  <li key={item.key}>
+                    {made(item.entry) ? (
+                      <PieceCard
+                        overview={overview}
+                        entry={item.entry}
+                        media={mediaFor(item.entry)}
+                        open={item.entry.id === openId}
+                        onOpen={() => setOpenId(item.entry.id)}
+                        waitsFor={waitsForNetwork(item.entry, connected)}
+                        today={item.entry.date === today}
+                      />
+                    ) : isParked(item.entry) ? (
+                      <PiecePlaceholder
+                        entry={item.entry}
+                        open={item.entry.id === openId}
+                        onOpen={() => setOpenId(item.entry.id)}
+                        today={item.entry.date === today}
+                      />
+                    ) : isUpcoming(item.entry) ? (
+                      <PieceUpcoming
+                        entry={item.entry}
+                        generatesOn={generatesOnDate(
+                          item.entry.date,
+                          horizonDays,
+                        )}
+                        open={item.entry.id === openId}
+                        onOpen={() => setOpenId(item.entry.id)}
+                        today={item.entry.date === today}
+                      />
+                    ) : (
+                      <PieceInMaking
+                        entry={item.entry}
+                        today={item.entry.date === today}
+                        state={
+                          item.entry.status === "idea"
+                            ? stoppedState
+                            : "Being made"
+                        }
+                      />
+                    )}
+                  </li>
+                ),
+              )}
             </ul>
           </section>
         );
@@ -689,6 +776,17 @@ export function CalendarPage({
                 ? () => setOpenId(openable[index + 1]?.id ?? null)
                 : undefined
             }
+          />
+        ) : openCommercial ? (
+          <CommercialSheet
+            key={`commercial-sheet-${openCommercial.id}`}
+            commercial={openCommercial}
+            overview={overview}
+            onClose={() => setOpenId(null)}
+            onSchedule={onScheduleCommercial}
+            onConnect={onConnect}
+            onAsk={onAsk}
+            now={now}
           />
         ) : null}
       </AnimatePresence>
