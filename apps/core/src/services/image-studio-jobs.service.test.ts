@@ -461,13 +461,19 @@ describe("image studio job submission", () => {
       expect(summary.submitted).toBe(0);
       expect(jobUpdateMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: "job-unprepared-legacy" },
+          where: expect.objectContaining({
+            id: "job-unprepared-legacy",
+            submitAttempts: 1,
+          }),
           data: expect.objectContaining({ status: "FAILED" }),
         }),
       );
       expect(jobUpdateMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: "job-unprepared-pending" },
+          where: expect.objectContaining({
+            id: "job-unprepared-pending",
+            submitAttempts: 1,
+          }),
           data: expect.objectContaining({ status: "FAILED" }),
         }),
       );
@@ -570,7 +576,7 @@ describe("image studio job submission", () => {
         );
         expect(jobUpdateMock).toHaveBeenCalledWith(
           expect.objectContaining({
-            where: { id: "job-1" },
+            where: expect.objectContaining({ id: "job-1", submitAttempts: 1 }),
             data: expect.objectContaining({
               settings: expect.objectContaining({
                 submittedLogoPathname:
@@ -1461,8 +1467,16 @@ describe("image studio job submission", () => {
     );
     submitToQueueMock.mockImplementationOnce(async () => {
       expect(jobUpdateManyMock).toHaveBeenLastCalledWith({
-        where: { id: "job-1", status: "SUBMITTING", submittedAt: null },
-        data: { submittedAt: expect.any(Date) },
+        where: expect.objectContaining({
+          id: "job-1",
+          submitAttempts: 1,
+          AND: { falRequestId: null },
+        }),
+        data: expect.objectContaining({
+          status: "SUBMITTING",
+          submittedAt: expect.any(Date),
+          submitLeaseAt: expect.any(Date),
+        }),
       });
       return {
         kind: "uncertain",
@@ -2478,6 +2492,7 @@ describe("image studio job submission", () => {
 describe("stalled submission sweep", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    jobFindManyMock.mockResolvedValue([jobRow()]);
     jobUpdateManyMock.mockResolvedValue({ count: 2 });
   });
 
@@ -2517,7 +2532,8 @@ describe("stalled submission sweep", () => {
     );
     const abandoned = jobUpdateManyMock.mock.calls[0]![0];
     expect(abandoned.where).toMatchObject({
-      status: "SUBMITTING",
+      status: "PENDING",
+      submitAttempts: 1,
       submittedAt: null,
       falRequestId: null,
     });
@@ -2549,7 +2565,8 @@ describe("stalled submission sweep", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           projectId: "project-1",
-          status: "SUBMITTING",
+          status: "PENDING",
+          submitAttempts: 1,
         }),
       }),
     );
@@ -2713,6 +2730,7 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
     jobFindManyMock
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ id: stranded.id }]);
     jobFindUniqueMock.mockResolvedValue(stranded);
     fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
@@ -2759,6 +2777,18 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
       expect(startCmoProductionMock).toHaveBeenCalledWith("project-1"),
     );
   });
+  it("continues a project poll after a reservation throws", async () => {
+    expectCoreLog("warn", "Could not reconcile a stale image job", 1);
+    jobFindManyMock.mockResolvedValueOnce([
+      jobRow({ id: "broken", createdAt: new Date(0) }),
+      jobRow({ id: "next", createdAt: new Date(0) }),
+    ]);
+    jobUpdateManyMock.mockRejectedValueOnce(new Error("failed release"));
+    expect(
+      await recoverUnclaimedReservations({ projectId: "project-1" }),
+    ).toMatchObject({ abandoned: 1 });
+  });
+
   it("continues after both a reservation and a cancellation throw", async () => {
     const logs = expectCoreLog(
       "warn",
@@ -2766,6 +2796,7 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
       2,
     );
     jobFindManyMock
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         jobRow({ id: "expired", createdAt: new Date(0) }),
       ])
@@ -2804,6 +2835,7 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
     // recoverUnclaimedReservations -> [], finaliseCancellations -> [],
     // refused -> [], stale -> three jobs
     jobFindManyMock
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
@@ -2852,6 +2884,7 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
     jobFindFirstMock.mockResolvedValue({ id: "shape" });
     await sweepsWithTimeForOneJob(() => {
       jobFindManyMock
+        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([
           jobRow({ id: "expired", createdAt: new Date(0) }),
         ])
@@ -2884,6 +2917,7 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
       jobFindManyMock
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([{ id: "broken-refused-delivery" }])
         .mockResolvedValueOnce([{ id: "oldest-provider-job" }]);
     });
@@ -2901,6 +2935,7 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
     jobFindFirstMock.mockResolvedValue({ id: "waiting-video-shape" });
     await sweepsWithTimeForOneJob(() => {
       jobFindManyMock
+        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])

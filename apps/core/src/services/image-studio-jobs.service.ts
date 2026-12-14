@@ -37,7 +37,10 @@ import {
   tooManyRequests,
   unprocessableEntity,
 } from "@/helpers/error";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  isPrismaUniqueViolation,
+} from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
   createTaskEventTransaction,
@@ -258,8 +261,8 @@ import { unsafeSvgReason } from "./soko-bot-svg";
  *
  * 2. **A row whose submission outcome is unknown is never resubmitted.** Once
  *    `submitAttempts` is non-zero the row can only move forward. A crash
- *    between the lease and the response leaves `SUBMITTING`, and the sweeper
- *    fails unsent work or marks a possible send uncertain. Neither goes back to `PENDING`.
+ *    during preparation leaves a claimed PENDING row. From the first paid
+ *    call onward, a stalled SUBMITTING row has an uncertain outcome.
  */
 
 const DRAW_SVG_MODEL = "studio-draw-svg";
@@ -1017,6 +1020,32 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
   }, "Another image request is being accepted for this project. Try again.");
 }
 
+const CLAIMED_SUBMISSION = {
+  status: {
+    in: [ProjectImageJobStatus.PENDING, ProjectImageJobStatus.SUBMITTING],
+  },
+  submitAttempts: 1,
+  AND: { falRequestId: null },
+} satisfies Prisma.ProjectImageJobWhereInput;
+
+class SubmissionClosed extends Error {}
+
+/** Only the claim winner reaches here. Renew before each paid video stage too. */
+async function markProviderCall(id: string) {
+  const now = new Date();
+  const marked = await prisma.projectImageJob.updateMany({
+    where: { id, ...CLAIMED_SUBMISSION },
+    data: {
+      status: ProjectImageJobStatus.SUBMITTING,
+      submittedAt: now,
+      submitLeaseAt: now,
+      error: null,
+      failureReason: null,
+    },
+  });
+  if (!marked.count) throw new SubmissionClosed();
+}
+
 /**
  * Take the exclusive right to send this job to fal.
  *
@@ -1033,7 +1062,8 @@ async function claimForSubmission(jobId: string): Promise<boolean> {
       submitAttempts: 0,
     },
     data: {
-      status: ProjectImageJobStatus.SUBMITTING,
+      // PENDING with one claim identifies preparation. Older workers always
+      // entered SUBMITTING on claim, even before recording a provider ID.
       submitLeaseAt: new Date(),
       submitAttempts: { increment: 1 },
     },
@@ -1336,7 +1366,7 @@ async function buildReferenceUrls(
           job.settings = nextSettings as Prisma.JsonValue;
           await prisma.projectImageJob
             .update({
-              where: { id: job.id },
+              where: { id: job.id, ...CLAIMED_SUBMISSION },
               data: { settings: jsonInput(nextSettings) },
               select: { id: true },
             })
@@ -2721,7 +2751,7 @@ async function prepareCommercial(
   )
     throw new Error("The narration leaves no room for the payoff");
   await prisma.projectImageJob.update({
-    where: { id: job.id },
+    where: { id: job.id, ...CLAIMED_SUBMISSION },
     data: {
       voiceBlobPathname: spoken.voiceBlobPathname,
       settings: jsonInput({
@@ -3165,18 +3195,19 @@ async function prepareTalkingVideo(
   const { voiceBlobPathname, audioUrl, spokenSeconds, words, hookLine } =
     await speakScript(job, settings);
   const broll = settings.broll ? plannedBroll(words, spokenSeconds) : null;
-  // The paid extras last, once nothing before them can fail.
-  const [pages, brollRequestId, musicRequestId] = await Promise.all([
+  // Finish the prompt before renewing so neither paid extra waits on it.
+  const [pages, prompt] = await Promise.all([
     sitePage,
     broll
-      ? writeTalkingVideoBrollPrompt({ script: job.prompt, ...broll }).then(
-          (prompt) =>
-            prompt
-              ? startTalkingVideoExtra(
-                  TALKING_VIDEO_BROLL_ENDPOINT,
-                  buildTalkingVideoBrollInput({ prompt }),
-                )
-              : null,
+      ? writeTalkingVideoBrollPrompt({ script: job.prompt, ...broll })
+      : null,
+  ]);
+  if (prompt || settings.music) await markProviderCall(job.id);
+  const [brollRequestId, musicRequestId] = await Promise.all([
+    prompt
+      ? startTalkingVideoExtra(
+          TALKING_VIDEO_BROLL_ENDPOINT,
+          buildTalkingVideoBrollInput({ prompt }),
         )
       : null,
     settings.music
@@ -3198,7 +3229,7 @@ async function prepareTalkingVideo(
     musicRequestId,
   };
   await prisma.projectImageJob.update({
-    where: { id: job.id },
+    where: { id: job.id, ...CLAIMED_SUBMISSION },
     data: {
       voiceBlobPathname,
       settings: jsonInput(made),
@@ -3236,6 +3267,7 @@ async function speakScript(
   words: SpokenWord[];
   hookLine: string | null;
 }> {
+  await markProviderCall(job.id);
   const voice = await speakVoiceover({
     text: job.prompt,
     voice: settings.voice,
@@ -3265,6 +3297,7 @@ async function speakScript(
     contentType: "audio/mpeg",
     fileName: `${job.id}.mp3`,
   });
+  await markProviderCall(job.id);
   const [words, hookLine] = await Promise.all([
     timeSpokenWords({
       audioUrl,
@@ -3418,7 +3451,7 @@ async function prepareShortVideo(
     picturePathnames: pictures.map((picture) => picture.pathname),
   };
   await prisma.projectImageJob.update({
-    where: { id: job.id },
+    where: { id: job.id, ...CLAIMED_SUBMISSION },
     data: { voiceBlobPathname, settings: jsonInput(made) },
     select: { id: true },
   });
@@ -3626,7 +3659,7 @@ async function sendToEvalStub(job: RenderJobIdentity) {
       new Error(BENCHMARK_PAID_MEDIA_REFUSAL),
     );
   await prisma.projectImageJob.update({
-    where: { id: job.id },
+    where: { id: job.id, ...CLAIMED_SUBMISSION },
     data: {
       status: ProjectImageJobStatus.QUEUED,
       falRequestId: `${EVAL_STUB_REQUEST_PREFIX}${job.id}`,
@@ -3651,6 +3684,30 @@ async function sendClaimedJob(
   organizationId: string | null,
   preparePrompt?: () => Promise<string>,
 ) {
+  try {
+    return await prepareAndSend(jobId, organizationId, preparePrompt);
+  } catch (error) {
+    // A guarded update can lose to the sweep while an upload is in flight.
+    const lostClaim = error instanceof SubmissionClosed;
+    if (!lostClaim && !isPrismaRecordNotFoundError(error)) throw error;
+    const current = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: jobId },
+    });
+    if (
+      !lostClaim &&
+      (current.status === ProjectImageJobStatus.PENDING ||
+        current.status === ProjectImageJobStatus.SUBMITTING)
+    )
+      throw error;
+    return current;
+  }
+}
+
+async function prepareAndSend(
+  jobId: string,
+  organizationId: string | null,
+  preparePrompt?: () => Promise<string>,
+) {
   const job = await prisma.projectImageJob.findUniqueOrThrow({
     where: { id: jobId },
   });
@@ -3661,18 +3718,8 @@ async function sendClaimedJob(
   if (await isEvalWorkspaceNow(prisma, job.workspaceId))
     return await sendToEvalStub(job);
 
-  // Everything that has to happen before the paid call, in one try, because
-  // everything that can fail in here is provably unsent: `submitToQueue` has not
-  // been reached, so nothing was bought and the reservation's debit comes
-  // straight back.
-  //
-  // `buildFalInput` used to sit outside this — an oversight that became a real
-  // money bug the moment the catalog went live. It resolves `job.model` against
-  // the *current* catalog, so a model fal withdraws between reservation and
-  // submission made it throw, the exception escaped `createImageJob` as a 500,
-  // and the row was left SUBMITTING with the charge taken. The sweeper then
-  // called that SUBMISSION_UNCERTAIN, which is deliberately never refunded
-  // automatically — so the person paid for a request that was never sent.
+  // Keep preparation errors separate from a lost provider response. A
+  // withdrawn model, for example, can make buildFalInput throw before send.
   if (job.kind === ProjectImageJobKind.TALKING_VIDEO) {
     // No assembled prompt and no snapshot: the script is spoken as written.
     let reason: ImageJobFailureReason = "reference_not_sendable";
@@ -3689,6 +3736,7 @@ async function sendClaimedJob(
         reason = step;
       });
     } catch (error) {
+      if (error instanceof SubmissionClosed) throw error;
       return await failBeforeSend(job, reason, error);
     }
     return await submitPreparedJob(job, request);
@@ -3714,7 +3762,7 @@ async function sendClaimedJob(
       job.prompt = prepared;
       job.settings = cleanSettings as Prisma.JsonValue;
       await prisma.projectImageJob.update({
-        where: { id: job.id },
+        where: { id: job.id, ...CLAIMED_SUBMISSION },
         data: { prompt: prepared, settings: jsonInput(cleanSettings) },
         select: { id: true },
       });
@@ -3736,7 +3784,7 @@ async function sendClaimedJob(
         throw unprocessableEntity("The original product photo has changed.");
       if (!job.productCutoutChecksum) {
         await prisma.projectImageJob.update({
-          where: { id: job.id },
+          where: { id: job.id, ...CLAIMED_SUBMISSION },
           data: { productCutoutChecksum: checksum },
           select: { id: true },
         });
@@ -3991,7 +4039,7 @@ function finishWithoutAsset(
 function failSubmission(job: RenderJobIdentity, reason: ImageJobFailureReason) {
   return withRenderFallback(job, (tx) =>
     tx.projectImageJob.update({
-      where: { id: job.id },
+      where: { id: job.id, ...CLAIMED_SUBMISSION },
       data: {
         status: ProjectImageJobStatus.FAILED,
         error: imageJobFailureMessage(reason),
@@ -4038,21 +4086,17 @@ async function submitPreparedJob(
   input: Record<string, unknown>,
 ) {
   const url = webhookUrl();
-  // A slow preparation can outlive its lease. If the sweep closed the row,
-  // the reservation is gone and this worker must not spend it.
-  const marked = await prisma.projectImageJob.updateMany({
-    where: {
-      id: job.id,
-      status: ProjectImageJobStatus.SUBMITTING,
-      submittedAt: null,
+  await markProviderCall(job.id);
+  const where = {
+    id: job.id,
+    status: {
+      in: [
+        ProjectImageJobStatus.SUBMITTING,
+        ProjectImageJobStatus.SUBMISSION_UNCERTAIN,
+      ],
     },
-    data: { submittedAt: new Date() },
-  });
-  if (!marked.count) {
-    return await prisma.projectImageJob.findUniqueOrThrow({
-      where: { id: job.id },
-    });
-  }
+    AND: { falRequestId: null },
+  };
   const outcome = await submitToQueue({
     model: job.model,
     input,
@@ -4062,10 +4106,12 @@ async function submitPreparedJob(
   switch (outcome.kind) {
     case "queued":
       return await prisma.projectImageJob.update({
-        where: { id: job.id },
+        where,
         data: {
           status: ProjectImageJobStatus.QUEUED,
           falRequestId: outcome.requestId,
+          error: null,
+          failureReason: null,
           submitLeaseAt: null,
         },
       });
@@ -4098,7 +4144,7 @@ async function submitPreparedJob(
         },
       );
       return await prisma.projectImageJob.update({
-        where: { id: job.id },
+        where,
         data: {
           status: ProjectImageJobStatus.SUBMISSION_UNCERTAIN,
           error: imageJobFailureMessage("submission_uncertain"),
@@ -4109,12 +4155,26 @@ async function submitPreparedJob(
   }
 }
 
+function warnStaleJob(id: string, error: unknown) {
+  recordCoreWarning(
+    {
+      operation: "image_job_reconcile",
+      imageJobs: [{ id, failure: messageSafeErrorFields(error) }],
+    },
+    {
+      message: "Could not reconcile a stale image job",
+      why: "Recovering, cancelling or reconciling the job threw",
+      fix: "The job stays live; the next image-jobs sync tries again.",
+    },
+  );
+}
+
 /**
  * Resolve rows whose submitter never came back.
  *
  * Before the send marker, failing the row releases its credit hold. Charges
  * happen on delivery. After the marker, fal may have received the request
- * even if we lost its answer. Never put either row back into PENDING.
+ * even if we lost its answer. Neither case permits a second claim.
  *
  * A read sweeps only the Project it reads: one workspace's page load must not
  * touch another's jobs. Only the maintenance cron sweeps every Project.
@@ -4125,24 +4185,52 @@ export async function sweepStalledSubmissions(
 ): Promise<number> {
   const stalled = {
     ...(scope ? { projectId: scope.projectId } : {}),
-    status: ProjectImageJobStatus.SUBMITTING,
     submitLeaseAt: { lt: new Date(now.getTime() - SUBMIT_LEASE_MS) },
   };
-  const abandoned = await prisma.projectImageJob.updateMany({
-    where: { ...stalled, submittedAt: null, falRequestId: null },
-    data: {
-      status: ProjectImageJobStatus.FAILED,
-      failureReason: "abandoned_before_send",
-      error: imageJobFailureMessage("abandoned_before_send"),
-      settledAt: now,
-      submitLeaseAt: null,
+  const preparing = {
+    ...stalled,
+    status: ProjectImageJobStatus.PENDING,
+    submitAttempts: 1,
+    submittedAt: null,
+    falRequestId: null,
+  };
+  const expired = await prisma.projectImageJob.findMany({
+    where: preparing,
+    select: {
+      id: true,
+      projectId: true,
+      kind: true,
+      settings: true,
+      parentAssetId: true,
+      idempotencyKey: true,
     },
   });
+  let abandoned = 0;
+  for (const job of expired) {
+    try {
+      // Recheck the claim inside the write. A concurrent sender may have
+      // renewed it since selection. Restore a paid layout only if we won.
+      const result = await withRenderFallback(job, (tx) =>
+        tx.projectImageJob.updateMany({
+          where: { id: job.id, ...preparing },
+          data: {
+            status: ProjectImageJobStatus.FAILED,
+            failureReason: "abandoned_before_send",
+            error: imageJobFailureMessage("abandoned_before_send"),
+            settledAt: now,
+            submitLeaseAt: null,
+          },
+        }),
+      );
+      abandoned += result.count;
+    } catch (error) {
+      warnStaleJob(job.id, error);
+    }
+  }
+  // Old workers could send without a timestamp. Treat every expired
+  // SUBMITTING lease conservatively across the deployment boundary.
   const uncertain = await prisma.projectImageJob.updateMany({
-    where: {
-      ...stalled,
-      OR: [{ submittedAt: { not: null } }, { falRequestId: { not: null } }],
-    },
+    where: { ...stalled, status: ProjectImageJobStatus.SUBMITTING },
     data: {
       status: ProjectImageJobStatus.SUBMISSION_UNCERTAIN,
       error: imageJobFailureMessage("submission_uncertain"),
@@ -4180,9 +4268,7 @@ export async function sweepStalledSubmissions(
       settledAt: now,
     },
   });
-  return (
-    abandoned.count + uncertain.count + drawings.count + creativeHarnesses.count
-  );
+  return abandoned + uncertain.count + drawings.count + creativeHarnesses.count;
 }
 
 /**
@@ -7116,7 +7202,7 @@ export async function reconcileStaleJobs(options: {
 }> {
   const { shouldContinue } = options;
   const now = options.now ?? new Date();
-  const swept = await sweepStalledSubmissions();
+  const swept = await sweepStalledSubmissions(now);
   // Reservations whose process died before it reached fal. Provably unsent,
   // so finishing them costs nothing that was not already intended.
   const reservations = await unclaimedReservations(now);
@@ -7189,17 +7275,7 @@ export async function reconcileStaleJobs(options: {
           : "cancellation" in job
             ? job.cancellation
             : job;
-      recordCoreWarning(
-        {
-          operation: "image_job_reconcile",
-          imageJobs: [{ id, failure: messageSafeErrorFields(error) }],
-        },
-        {
-          message: "Could not reconcile a stale image job",
-          why: "Recovering, cancelling or reconciling the job threw",
-          fix: "The job stays live; the next image-jobs sync tries again.",
-        },
-      );
+      warnStaleJob(id, error);
     }
   }
   return {
@@ -7360,9 +7436,8 @@ async function finaliseCancellation(
  * Recover a reservation whose process died before it claimed the submission.
  *
  * A row created by `reserveJob` but never claimed has provably not reached
- * fal: `submitAttempts` is still zero, and the claim and the network call are
- * the same step. Nothing was bought, so this is safe to finish — unlike
- * `SUBMITTING`, which must never go backwards.
+ * fal: `submitAttempts` is still zero. A claimed PENDING row has one attempt
+ * and belongs to the stalled submission sweep instead.
  *
  * Without this, a crash in that window left a `PENDING` row consuming the
  * project's concurrency budget for ever, and the replay path handed every
@@ -7375,7 +7450,11 @@ export async function recoverUnclaimedReservations(
   const stale = await unclaimedReservations(now, options.projectId);
   const recovery = { submitted: 0, abandoned: 0, denied: 0 };
   for (const job of stale) {
-    await recoverReservation(job, now, recovery);
+    try {
+      await recoverReservation(job, now, recovery);
+    } catch (error) {
+      warnStaleJob(job.id, error);
+    }
   }
   return recovery;
 }

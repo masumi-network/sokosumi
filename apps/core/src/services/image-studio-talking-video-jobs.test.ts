@@ -360,6 +360,29 @@ describe("starting a talking video with extras", () => {
     { text: "Stop.", start: 4.6, end: 5 },
   ];
 
+  it("stops before paid extras when the voice lease has been swept", async () => {
+    timeSpokenWordsMock.mockResolvedValue(LONG_HOOK);
+    writeBrollPromptMock.mockResolvedValue("A laptop");
+    jobUpdateManyMock
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    await createTalkingVideoJob({ ...BASE_INPUT, broll: true, music: true });
+    expect(speakVoiceoverMock).toHaveBeenCalledOnce();
+    expect(writeBrollPromptMock).toHaveBeenCalledOnce();
+    expect(jobUpdateManyMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "SUBMITTING",
+          submittedAt: expect.any(Date),
+          submitLeaseAt: expect.any(Date),
+        }),
+      }),
+    );
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+
   it("quotes them and starts the clip and the music beside the presenter", async () => {
     timeSpokenWordsMock.mockResolvedValue(LONG_HOOK);
     writeBrollPromptMock.mockResolvedValue("Hands on a laptop at a desk.");
