@@ -5,6 +5,10 @@ import {
   socialPostProviderLabel,
 } from "@sokosumi/utils";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
+import {
+  readChannelReviews,
+  requiresChannelReview,
+} from "@/lib/cmo-channel-reviews";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { isInDataRoom, publicDriveUrl } from "@/lib/drive-blob";
@@ -34,8 +38,20 @@ export const CMO_COMMERCIAL_SCHEDULE_CHANNELS = [
   "x",
 ] as const;
 
+export const CMO_COMMERCIAL_AUTO_CHANNELS = [
+  "instagram",
+  "tiktok",
+  "youtube",
+  "x",
+  "linkedin",
+  "facebook",
+] as const;
+
 export type CmoCommercialScheduleChannel =
   (typeof CMO_COMMERCIAL_SCHEDULE_CHANNELS)[number];
+
+export type CmoCommercialAutoChannel =
+  (typeof CMO_COMMERCIAL_AUTO_CHANNELS)[number];
 
 export interface CmoCommercialLinkedPost {
   id: string;
@@ -500,4 +516,265 @@ export async function scheduleCmoCommercial(
   }
 
   return { postIds: createdPosts.map((post) => post.id) };
+}
+
+const COMMERCIAL_MIN_LEAD_MS = 30 * 60_000;
+
+function stripDashes(value: string): string {
+  return value.replace(/[—–]/g, ", ").replace(/\s+/g, " ").trim();
+}
+
+function commercialAutoCaption(input: {
+  businessName: string;
+  pillar: string | null;
+  title: string;
+  settings: unknown;
+}): string {
+  const settings =
+    input.settings && typeof input.settings === "object"
+      ? (input.settings as Record<string, unknown>)
+      : null;
+  const brief =
+    settings?.commercialBrief && typeof settings.commercialBrief === "object"
+      ? (settings.commercialBrief as Record<string, unknown>)
+      : null;
+  const film =
+    settings?.commercialFilm && typeof settings.commercialFilm === "object"
+      ? (settings.commercialFilm as Record<string, unknown>)
+      : null;
+  const story =
+    film?.story && typeof film.story === "object"
+      ? (film.story as Record<string, unknown>)
+      : null;
+  const hook =
+    typeof story?.hook === "string" && story.hook.trim()
+      ? stripDashes(story.hook)
+      : null;
+  const cta =
+    typeof story?.cta === "string" && story.cta.trim()
+      ? stripDashes(story.cta)
+      : typeof brief?.cta === "string" && brief.cta.trim()
+        ? stripDashes(brief.cta)
+        : null;
+  const headline = hook ?? stripDashes(input.title);
+  const parts = [
+    headline || defaultCommercialCaption(input.businessName, input.pillar),
+    cta,
+  ].filter((part): part is string => Boolean(part));
+  const combined = parts.join(" ");
+  return combined.length <= 240
+    ? combined
+    : `${combined.slice(0, 237).trimEnd()}...`;
+}
+
+function commercialAutoScheduledAt(scheduledDate: string, now: Date): Date {
+  const slotMorning = new Date(`${scheduledDate}T09:00:00.000Z`);
+  const floor = new Date(now.getTime() + COMMERCIAL_MIN_LEAD_MS);
+  if (
+    Number.isFinite(slotMorning.getTime()) &&
+    slotMorning.getTime() >= floor.getTime()
+  ) {
+    return slotMorning;
+  }
+  return floor;
+}
+
+/**
+ * Automatically schedules a completed weekly commercial across every connected
+ * video-capable channel that does not already have an active post for it.
+ *
+ * Respects per-channel owner review rules (`cmoChannelReviews`) and keeps
+ * TikTok strictly `NEEDS_APPROVAL` with `scheduledAt: null`. Idempotent across
+ * retries and a clean no-op when no video-capable channels are connected.
+ */
+export async function autoScheduleCmoCommercial(input: {
+  jobId: string;
+  projectId: string;
+  now?: Date;
+}): Promise<{ postIds: string[]; channels: string[] }> {
+  const now = input.now ?? new Date();
+  const job = await prisma.projectImageJob.findFirst({
+    where: {
+      id: input.jobId,
+      projectId: input.projectId,
+      idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX },
+      kind: "TALKING_VIDEO",
+      status: "SUCCEEDED",
+    },
+    select: {
+      id: true,
+      idempotencyKey: true,
+      prompt: true,
+      settings: true,
+      workspaceId: true,
+      requestedByUserId: true,
+      project: {
+        select: {
+          name: true,
+          workspace: { select: { organizationId: true } },
+          sokoBots: {
+            where: { archivedAt: null, deletedAt: null },
+            take: 1,
+            select: { ingestTimezone: true },
+          },
+        },
+      },
+      asset: {
+        select: {
+          id: true,
+          contentType: true,
+          bytes: true,
+          durationSeconds: true,
+          aiGenerated: true,
+        },
+      },
+    },
+  });
+  if (!job || !job.asset || !job.requestedByUserId) {
+    return { postIds: [], channels: [] };
+  }
+  const parsed = parseCmoCommercialKey(job.idempotencyKey);
+  if (!parsed) return { postIds: [], channels: [] };
+
+  const connections = await prisma.projectSocialConnection.findMany({
+    where: {
+      projectId: input.projectId,
+      status: "active",
+      provider: { in: [...CMO_COMMERCIAL_AUTO_CHANNELS] },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, provider: true },
+  });
+  if (connections.length === 0) return { postIds: [], channels: [] };
+
+  const connectionByProvider = new Map<string, string>();
+  for (const conn of connections) {
+    const key = conn.provider.toLowerCase();
+    if (!connectionByProvider.has(key)) connectionByProvider.set(key, conn.id);
+  }
+  const connectedChannels = [...connectionByProvider.keys()];
+
+  const organizationId = job.project.workspace.organizationId;
+  const driveFile = await ensureStudioAssetDriveFile({
+    projectId: input.projectId,
+    assetId: job.asset.id,
+    workspaceId: job.workspaceId,
+    organizationId,
+    userId: job.requestedByUserId,
+    prompt: job.prompt,
+    jobId: job.id,
+  });
+  if (!driveFile) return { postIds: [], channels: [] };
+  const fileUrl = await resolvePublicVideoUrl(driveFile.pathname);
+  if (!fileUrl) return { postIds: [], channels: [] };
+
+  const summary = summarizeCmoCommercialJob({
+    prompt: job.prompt,
+    settings: job.settings,
+    assetDurationSeconds: job.asset.durationSeconds,
+  });
+  const caption = commercialAutoCaption({
+    businessName: job.project.name,
+    pillar: summary.pillar,
+    title: summary.title,
+    settings: job.settings,
+  });
+  const scheduledAt = commercialAutoScheduledAt(parsed.scheduledDate, now);
+  const timezone = job.project.sokoBots[0]?.ingestTimezone ?? undefined;
+  const ownerConfirmed = new Set<string>(CMO_OWNER_CONFIRMED_CHANNELS);
+
+  const mediaRef: SocialPostMediaRef = {
+    pathname: driveFile.pathname,
+    fileUrl,
+    name: driveFile.name,
+    size: driveFile.size || job.asset.bytes,
+    mimeType: driveFile.mimeType || job.asset.contentType || "video/mp4",
+    kind: "video",
+    aiGenerated: true,
+  };
+
+  const suffix = jobSuffix(job.id);
+  const createdPosts = await serializableTransaction(async (tx) => {
+    const existingPosts = await tx.socialPost.findMany({
+      where: {
+        projectId: input.projectId,
+        marketingStrategyId: null,
+        provider: { in: connectedChannels },
+        status: { not: "CANCELED" },
+      },
+      select: { id: true, provider: true, status: true, media: true },
+    });
+    const reviewRules = await readChannelReviews(tx, input.projectId);
+    const alreadyCovered = new Set<string>();
+    for (const post of existingPosts) {
+      if (!ACTIVE_LINKED_POST_STATUSES.has(post.status)) continue;
+      const refs = parseSocialPostMedia(post.media, post.id);
+      if (mediaMatchesCommercial(refs, suffix, driveFile.pathname)) {
+        alreadyCovered.add(post.provider.toLowerCase());
+      }
+    }
+
+    const pendingChannels = connectedChannels.filter(
+      (channel) => !alreadyCovered.has(channel),
+    );
+    if (pendingChannels.length === 0) return [];
+
+    const posts = [];
+    for (const channel of pendingChannels) {
+      const socialConnectionId = connectionByProvider.get(channel)!;
+      const requiresTikTokConfirm = ownerConfirmed.has(channel);
+      const needsReview =
+        !requiresTikTokConfirm &&
+        requiresChannelReview(reviewRules, channel, scheduledAt);
+      const created = await createSocialPost(
+        {
+          projectId: input.projectId,
+          workspaceId: job.workspaceId,
+          organizationId,
+          userId: job.requestedByUserId,
+          cmo: true,
+          socialConnectionId,
+          requireActiveConnection: true,
+          text: caption,
+          media: [mediaRef],
+          ...(requiresTikTokConfirm
+            ? { agent: true }
+            : needsReview
+              ? { agent: true, scheduledAt, timezone }
+              : { scheduledAt, timezone }),
+        },
+        tx,
+      );
+      posts.push({ post: created, channel });
+    }
+    return posts;
+  }, "Project changed while auto-scheduling weekly commercial");
+
+  for (const { post } of createdPosts) {
+    await recordSocialStudioAdEvents({
+      projectId: input.projectId,
+      workspaceId: job.workspaceId,
+      userId: job.requestedByUserId,
+      postId: post.id,
+      type: "attached_to_post",
+      media: post.media,
+      threadParts: post.threadParts,
+    });
+    if (post.status === "SCHEDULED") {
+      await recordSocialStudioAdEvents({
+        projectId: input.projectId,
+        workspaceId: job.workspaceId,
+        userId: job.requestedByUserId,
+        postId: post.id,
+        type: "scheduled",
+        media: post.media,
+        threadParts: post.threadParts,
+      });
+    }
+  }
+
+  return {
+    postIds: createdPosts.map(({ post }) => post.id),
+    channels: createdPosts.map(({ channel }) => channel),
+  };
 }

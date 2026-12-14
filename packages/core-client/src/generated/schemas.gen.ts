@@ -80097,6 +80097,13 @@ export const CmoOverviewSchema = {
             },
             description: 'The revision of each Social post of the month, by post id: what an owner\'s edit of its words names (PATCH drafts/{postId}).'
         },
+        postMetrics: {
+            type: 'object',
+            additionalProperties: {
+                $ref: '#/components/schemas/CmoPostMetrics'
+            },
+            description: 'Latest synced performance metrics for published Social posts of the month, keyed by socialPostId.'
+        },
         strategyVersion: {
             anyOf: [
                 {
@@ -81275,6 +81282,94 @@ export const CmoCommercialLinkedPostSchema = {
         'scheduledAt',
         'publishedUrl',
         'needsConfirmation'
+    ]
+} as const;
+
+export const CmoPostMetricsSchema = {
+    type: 'object',
+    properties: {
+        views: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        likes: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        comments: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        shares: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        saves: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        clicks: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        reactions: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        fetchedAt: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        publishedUrl: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'views',
+        'likes',
+        'comments',
+        'shares',
+        'saves',
+        'clicks',
+        'reactions',
+        'fetchedAt',
+        'publishedUrl'
     ]
 } as const;
 
@@ -83466,6 +83561,13 @@ export const CmoCalendarSchema = {
             },
             description: 'The revision of each Social post of the month, by post id: what an owner\'s edit of its words names (PATCH drafts/{postId}).'
         },
+        postMetrics: {
+            type: 'object',
+            additionalProperties: {
+                $ref: '#/components/schemas/CmoPostMetrics'
+            },
+            description: 'Latest synced performance metrics for published Social posts of the month, keyed by socialPostId.'
+        },
         production: {
             $ref: '#/components/schemas/CmoProduction'
         },
@@ -85306,6 +85408,37 @@ export const CmoResultsSchema = {
                     type: 'null'
                 }
             ]
+        },
+        cmoStartedAt: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        series: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoResultsSeriesPoint'
+            }
+        },
+        followers: {
+            $ref: '#/components/schemas/CmoResultsFollowers'
+        },
+        beforeAfter: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CmoResultsBeforeAfter'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         }
     },
     required: [
@@ -85500,6 +85633,201 @@ export const CmoResultsTopPostSchema = {
         'views',
         'reactions',
         'clicks'
+    ]
+} as const;
+
+export const CmoResultsSeriesPointSchema = {
+    type: 'object',
+    properties: {
+        date: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        posts: {
+            type: 'integer',
+            minimum: 0
+        },
+        views: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        reactions: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        clicks: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        followers: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        }
+    },
+    required: [
+        'date',
+        'posts',
+        'views',
+        'reactions',
+        'clicks',
+        'followers'
+    ]
+} as const;
+
+export const CmoResultsFollowersSchema = {
+    type: 'object',
+    properties: {
+        current: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        delta: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
+        baseline: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                total: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                observedAt: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                basis: {
+                    type: 'string',
+                    enum: [
+                        'measured',
+                        'estimated'
+                    ]
+                }
+            },
+            required: [
+                'total',
+                'observedAt',
+                'basis'
+            ]
+        },
+        byNetwork: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoResultsFollowersNetwork'
+            }
+        }
+    },
+    required: [
+        'current',
+        'delta',
+        'baseline',
+        'byNetwork'
+    ]
+} as const;
+
+export const CmoResultsFollowersNetworkSchema = {
+    type: 'object',
+    properties: {
+        provider: {
+            type: 'string'
+        },
+        current: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        delta: {
+            type: [
+                'integer',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'provider',
+        'current',
+        'delta'
+    ]
+} as const;
+
+export const CmoResultsBeforeAfterSchema = {
+    type: 'object',
+    properties: {
+        before: {
+            $ref: '#/components/schemas/CmoResultsPeriodSummary'
+        },
+        after: {
+            $ref: '#/components/schemas/CmoResultsPeriodSummary'
+        }
+    },
+    required: [
+        'before',
+        'after'
+    ]
+} as const;
+
+export const CmoResultsPeriodSummarySchema = {
+    type: 'object',
+    properties: {
+        days: {
+            type: 'integer',
+            minimum: 0
+        },
+        postsPerWeek: {
+            type: 'number',
+            minimum: 0
+        },
+        avgViewsPerPost: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        avgReactionsPerPost: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        },
+        clicksPerWeek: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: 0
+        }
+    },
+    required: [
+        'days',
+        'postsPerWeek',
+        'avgViewsPerPost',
+        'avgReactionsPerPost',
+        'clicksPerWeek'
     ]
 } as const;
 

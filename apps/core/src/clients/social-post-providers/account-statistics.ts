@@ -29,6 +29,13 @@ import type {
 } from "@/schemas/social-account-statistics.schema";
 import type { SocialPostMetrics } from "@/schemas/social-post-statistics.schema";
 
+export interface XIncrementalSyncPlan {
+  /** Highest stored numeric X post ID; only newer posts are fetched from the timeline. */
+  sinceId: string;
+  /** Stored post IDs due for age-decayed single-pass metric refresh. */
+  refreshIds: string[];
+}
+
 export interface SocialAccountStatisticsContext {
   provider: SocialPostProvider;
   connectedAccountId: string;
@@ -37,6 +44,7 @@ export interface SocialAccountStatisticsContext {
   externalHandle: string | null;
   cursor: string | null;
   includeProfile: boolean;
+  xIncrementalSync?: XIncrementalSyncPlan;
   signal?: AbortSignal;
 }
 interface AccountPost {
@@ -402,6 +410,16 @@ function windowInsights(
  */
 class ProxyDomainMismatchError extends TypeError {}
 
+const X_BACKFILL_WINDOW_DAYS = 90;
+const X_DISCOVERY_MAX_RESULTS = 20;
+const X_BATCH_LOOKUP_MAX_IDS = 100;
+const X_TIMELINE_FIELDS =
+  "created_at,public_metrics,note_post,referenced_tweets,attachments,author_id,in_reply_to_user_id";
+const X_BATCH_FIELDS_WITH_ORGANIC =
+  "created_at,public_metrics,organic_metrics,note_tweet,referenced_tweets,attachments,author_id,in_reply_to_user_id";
+const X_BATCH_FIELDS_PUBLIC_ONLY =
+  "created_at,public_metrics,note_tweet,referenced_tweets,attachments,author_id,in_reply_to_user_id";
+
 async function readNativeHistory(
   context: SocialAccountStatisticsContext,
 ): Promise<Record<string, unknown>> {
@@ -420,9 +438,15 @@ async function readNativeHistory(
     ? [
         { name: "max_results", value: "100", type: "query" },
         {
+          name: "start_time",
+          value: new Date(
+            Date.now() - X_BACKFILL_WINDOW_DAYS * 86_400_000,
+          ).toISOString(),
+          type: "query",
+        },
+        {
           name: "post.fields",
-          value:
-            "created_at,public_metrics,note_post,referenced_tweets,attachments,author_id,in_reply_to_user_id",
+          value: X_TIMELINE_FIELDS,
           type: "query",
         },
         {
@@ -466,6 +490,7 @@ async function readNativeJson(
   endpoint: string,
   parameters: { name: string; value: string; type: string }[],
   aliasEndpoint?: string,
+  options?: { allowPartialErrors?: boolean },
 ): Promise<Record<string, unknown>> {
   const request = async (target: string) => {
     const response = await projectComposioFetch(
@@ -508,14 +533,209 @@ async function readNativeJson(
     result = await request(aliasEndpoint);
   }
   const data = record(result.data);
+  const hasErrors = Array.isArray(data?.errors) && data.errors.length > 0;
+  const allowPartial =
+    options?.allowPartialErrors === true &&
+    Array.isArray(data?.data) &&
+    data.data.length > 0;
   if (
     result.status !== 200 ||
     !data ||
     data.error ||
-    (Array.isArray(data.errors) && data.errors.length)
+    (hasErrors && !allowPartial)
   )
     throw new TypeError("Account history unavailable");
   return data;
+}
+
+function parseXTweet(
+  item: Record<string, unknown>,
+  data: Record<string, unknown>,
+  externalAccountId: string,
+): AccountPost | null {
+  if (
+    item.author_id !== undefined &&
+    item.author_id !== externalAccountId &&
+    !isXRepost(item)
+  )
+    return null;
+  const entry = post(
+    item,
+    record(item.note_post)?.text ?? record(item.note_tweet)?.text ?? item.text,
+    date(item.created_at),
+    `https://x.com/i/status/${string(item.id) ?? ""}`,
+  );
+  if (!entry) return null;
+  entry.postKind = xPostKind(item, externalAccountId);
+  entry.media = xMedia(item, data);
+  entry.contentType = inferredContentType(entry);
+  const count = record(item.public_metrics);
+  const organic = record(item.organic_metrics);
+  const publicShares = xShareCount(count);
+  const organicShares = xShareCount(organic);
+  const shares =
+    publicShares !== null && organicShares !== null
+      ? Math.max(publicShares, organicShares)
+      : (organicShares ?? publicShares);
+  const clicks = counter(organic?.url_link_clicks);
+  entry.metrics = {
+    ...metrics(),
+    impressions:
+      counter(count?.impression_count) ?? counter(organic?.impression_count),
+    likes: counter(count?.like_count) ?? counter(organic?.like_count),
+    comments: counter(count?.reply_count) ?? counter(organic?.reply_count),
+    shares,
+    saves: counter(count?.bookmark_count),
+    ...(clicks !== null ? { clicks } : {}),
+  };
+  const mediaKeys = record(item.attachments)?.media_keys;
+  const videoViews = Array.isArray(mediaKeys)
+    ? objects(record(data.includes)?.media)
+        .filter(
+          (media) =>
+            media.type === "video" && mediaKeys.includes(media.media_key),
+        )
+        .map((media) => counter(record(media.public_metrics)?.view_count))
+    : [];
+  if (videoViews.length === 1) entry.metrics.views = videoViews[0];
+  entry.additionalMetrics = counts(count, ["quote_count"]);
+  return entry;
+}
+
+async function readXBatchLookupChunk(
+  context: SocialAccountStatisticsContext,
+  ids: string[],
+  includeOrganic: boolean,
+): Promise<Record<string, unknown>> {
+  return readNativeJson(
+    context,
+    "https://api.x.com/2/tweets",
+    [
+      { name: "ids", value: ids.join(","), type: "query" },
+      {
+        name: "tweet.fields",
+        value: includeOrganic
+          ? X_BATCH_FIELDS_WITH_ORGANIC
+          : X_BATCH_FIELDS_PUBLIC_ONLY,
+        type: "query",
+      },
+      {
+        name: "expansions",
+        value: "attachments.media_keys",
+        type: "query",
+      },
+      {
+        name: "media.fields",
+        value: "type,url,preview_image_url,variants,public_metrics",
+        type: "query",
+      },
+    ],
+    "https://api.twitter.com/2/tweets",
+    { allowPartialErrors: !includeOrganic },
+  );
+}
+
+/**
+ * Steady-state X head sync: discovers only new posts via `since_id` and
+ * refreshes due posts in one batched `/2/tweets` lookup (public + organic
+ * metrics together, falling back to `public_metrics` if organic is denied).
+ */
+async function readXIncrementalHistory(
+  context: SocialAccountStatisticsContext,
+  plan: XIncrementalSyncPlan,
+  result: AccountPage,
+) {
+  if (
+    !/^[0-9]+$/.test(context.externalAccountId) ||
+    !/^\d{1,19}$/.test(plan.sinceId)
+  )
+    throw new TypeError("Invalid statistics account or cursor");
+
+  const discovery = await readNativeJson(
+    context,
+    `https://api.x.com/2/users/${context.externalAccountId}/tweets`,
+    [
+      {
+        name: "max_results",
+        value: String(X_DISCOVERY_MAX_RESULTS),
+        type: "query",
+      },
+      { name: "since_id", value: plan.sinceId, type: "query" },
+      { name: "post.fields", value: X_TIMELINE_FIELDS, type: "query" },
+      {
+        name: "expansions",
+        value: "attachments.media_keys",
+        type: "query",
+      },
+      {
+        name: "media.fields",
+        value: "type,url,preview_image_url,variants,public_metrics",
+        type: "query",
+      },
+    ],
+    `https://api.twitter.com/2/users/${context.externalAccountId}/tweets`,
+  );
+  if (
+    discovery.data === undefined &&
+    record(discovery.meta)?.result_count === 0
+  )
+    discovery.data = [];
+  const seenIds = new Set<string>();
+  for (const item of requiredList(discovery, "data", X_DISCOVERY_MAX_RESULTS)) {
+    const entry = parseXTweet(item, discovery, context.externalAccountId);
+    if (!entry) continue;
+    seenIds.add(entry.externalId);
+    result.posts.push(entry);
+  }
+
+  const refreshQueue: string[] = [];
+  const queued = new Set<string>();
+  for (const id of plan.refreshIds) {
+    if (!/^\d{1,19}$/.test(id) || seenIds.has(id) || queued.has(id)) continue;
+    queued.add(id);
+    refreshQueue.push(id);
+  }
+
+  let includeOrganic = true;
+  let refreshFailed = false;
+  for (
+    let start = 0;
+    start < refreshQueue.length;
+    start += X_BATCH_LOOKUP_MAX_IDS
+  ) {
+    const chunk = refreshQueue.slice(start, start + X_BATCH_LOOKUP_MAX_IDS);
+    let data: Record<string, unknown> | null = null;
+    if (includeOrganic) {
+      try {
+        data = await readXBatchLookupChunk(context, chunk, true);
+      } catch {
+        context.signal?.throwIfAborted();
+        includeOrganic = false;
+      }
+    }
+    if (!data) {
+      try {
+        data = await readXBatchLookupChunk(context, chunk, false);
+      } catch {
+        context.signal?.throwIfAborted();
+        refreshFailed = true;
+        continue;
+      }
+    }
+    if (data.data === undefined && record(data.meta)?.result_count === 0)
+      data.data = [];
+    if (!Array.isArray(data.data)) continue;
+    for (const item of requiredList(data, "data", X_BATCH_LOOKUP_MAX_IDS)) {
+      const entry = parseXTweet(item, data, context.externalAccountId);
+      if (!entry || seenIds.has(entry.externalId)) continue;
+      seenIds.add(entry.externalId);
+      result.posts.push(entry);
+    }
+  }
+  if (refreshFailed) {
+    result.metricWarning =
+      "X published posts were imported, but some post insights are unavailable.";
+  }
 }
 
 /** Public timeline stays usable when organic metrics are denied. */
@@ -773,49 +993,20 @@ async function history(
     throw new TypeError("Invalid history cursor");
   switch (context.provider) {
     case "x": {
+      if (context.xIncrementalSync) {
+        await readXIncrementalHistory(
+          context,
+          context.xIncrementalSync,
+          result,
+        );
+        break;
+      }
       const data = await readNativeHistory(context);
       if (data.data === undefined && record(data.meta)?.result_count === 0)
         data.data = [];
       for (const item of requiredList(data, "data")) {
-        if (
-          item.author_id !== undefined &&
-          item.author_id !== context.externalAccountId &&
-          !isXRepost(item)
-        )
-          continue;
-        const entry = post(
-          item,
-          record(item.note_post)?.text ??
-            record(item.note_tweet)?.text ??
-            item.text,
-          date(item.created_at),
-          `https://x.com/i/status/${string(item.id) ?? ""}`,
-        );
-        if (!entry) continue;
-        entry.postKind = xPostKind(item, context.externalAccountId);
-        entry.media = xMedia(item, data);
-        entry.contentType = inferredContentType(entry);
-        const count = record(item.public_metrics);
-        entry.metrics = {
-          ...metrics(),
-          impressions: counter(count?.impression_count),
-          likes: counter(count?.like_count),
-          comments: counter(count?.reply_count),
-          shares: xShareCount(count),
-          saves: counter(count?.bookmark_count),
-        };
-        const mediaKeys = record(item.attachments)?.media_keys;
-        const videoViews = Array.isArray(mediaKeys)
-          ? objects(record(data.includes)?.media)
-              .filter(
-                (media) =>
-                  media.type === "video" && mediaKeys.includes(media.media_key),
-              )
-              .map((media) => counter(record(media.public_metrics)?.view_count))
-          : [];
-        if (videoViews.length === 1) entry.metrics.views = videoViews[0];
-        entry.additionalMetrics = counts(count, ["quote_count"]);
-        result.posts.push(entry);
+        const entry = parseXTweet(item, data, context.externalAccountId);
+        if (entry) result.posts.push(entry);
       }
       await enrichXOrganicReposts(context, result.posts);
       result.nextCursor = cursor(record(data.meta)?.next_token);

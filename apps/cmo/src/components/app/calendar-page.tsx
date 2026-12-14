@@ -30,6 +30,7 @@ import {
   type ScheduleCommercialAction,
   weeksWithCommercials,
 } from "../../lib/commercials";
+import { postCardMetricsLine } from "../../lib/metrics-format";
 import {
   dismissedChannelSet,
   generatesOnDate,
@@ -631,6 +632,18 @@ export function CalendarPage({
               ? (a.entry.time ?? "").localeCompare(b.entry.time ?? "")
               : 0),
         );
+        const mainItems = weekItems.filter(
+          (item) =>
+            item.kind === "commercial" ||
+            made(item.entry) ||
+            !isParked(item.entry),
+        );
+        const parkedItems = weekItems.filter(
+          (
+            item,
+          ): item is Extract<(typeof weekItems)[number], { kind: "entry" }> =>
+            item.kind === "entry" && !made(item.entry) && isParked(item.entry),
+        );
         return (
           <section
             key={week.start}
@@ -653,62 +666,76 @@ export function CalendarPage({
                 posts {horizonDays} days before they go out so they stay fresh.
               </p>
             ) : null}
-            <ul className="cal-grid">
-              {weekItems.map((item) =>
-                item.kind === "commercial" ? (
-                  <li key={item.key}>
-                    <CommercialCard
-                      commercial={item.commercial}
-                      open={openId === item.key}
-                      onOpen={() => setOpenId(item.key)}
-                      today={item.commercial.scheduledDate === today}
-                    />
-                  </li>
-                ) : (
-                  <li key={item.key}>
-                    {made(item.entry) ? (
-                      <PieceCard
-                        overview={overview}
-                        entry={item.entry}
-                        media={mediaFor(item.entry)}
-                        open={item.entry.id === openId}
-                        onOpen={() => setOpenId(item.entry.id)}
-                        waitsFor={waitsForNetwork(item.entry, connected)}
-                        today={item.entry.date === today}
+            {mainItems.length > 0 ? (
+              <ul className="cal-grid">
+                {mainItems.map((item) =>
+                  item.kind === "commercial" ? (
+                    <li key={item.key}>
+                      <CommercialCard
+                        commercial={item.commercial}
+                        open={openId === item.key}
+                        onOpen={() => setOpenId(item.key)}
+                        today={item.commercial.scheduledDate === today}
                       />
-                    ) : isParked(item.entry) ? (
+                    </li>
+                  ) : (
+                    <li key={item.key}>
+                      {made(item.entry) ? (
+                        <PieceCard
+                          overview={overview}
+                          entry={item.entry}
+                          media={mediaFor(item.entry)}
+                          open={item.entry.id === openId}
+                          onOpen={() => setOpenId(item.entry.id)}
+                          waitsFor={waitsForNetwork(item.entry, connected)}
+                          today={item.entry.date === today}
+                        />
+                      ) : isUpcoming(item.entry) ? (
+                        <PieceUpcoming
+                          entry={item.entry}
+                          generatesOn={generatesOnDate(
+                            item.entry.date,
+                            horizonDays,
+                          )}
+                          open={item.entry.id === openId}
+                          onOpen={() => setOpenId(item.entry.id)}
+                          today={item.entry.date === today}
+                        />
+                      ) : (
+                        <PieceInMaking
+                          entry={item.entry}
+                          today={item.entry.date === today}
+                          state={
+                            item.entry.status === "idea"
+                              ? stoppedState
+                              : "Being made"
+                          }
+                        />
+                      )}
+                    </li>
+                  ),
+                )}
+              </ul>
+            ) : null}
+            {parkedItems.length > 0 ? (
+              <div className="cal-parked-week">
+                <span className="note">
+                  Unconnected channels ({parkedItems.length})
+                </span>
+                <ul className="cal-parked-strip">
+                  {parkedItems.map((item) => (
+                    <li key={item.key}>
                       <PiecePlaceholder
                         entry={item.entry}
                         open={item.entry.id === openId}
                         onOpen={() => setOpenId(item.entry.id)}
                         today={item.entry.date === today}
                       />
-                    ) : isUpcoming(item.entry) ? (
-                      <PieceUpcoming
-                        entry={item.entry}
-                        generatesOn={generatesOnDate(
-                          item.entry.date,
-                          horizonDays,
-                        )}
-                        open={item.entry.id === openId}
-                        onOpen={() => setOpenId(item.entry.id)}
-                        today={item.entry.date === today}
-                      />
-                    ) : (
-                      <PieceInMaking
-                        entry={item.entry}
-                        today={item.entry.date === today}
-                        state={
-                          item.entry.status === "idea"
-                            ? stoppedState
-                            : "Being made"
-                        }
-                      />
-                    )}
-                  </li>
-                ),
-              )}
-            </ul>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </section>
         );
       })}
@@ -863,9 +890,9 @@ function visualRegenerable(entry: Entry, media?: Media): boolean {
 }
 
 /**
- * A planned post parked for an unconnected channel: shows the planned topic
- * with quiet skeleton lines instead of raw brief prose so it never reads as
- * finished post copy; clicking opens the sheet with the full planned brief.
+ * A planned post parked for an unconnected channel: compact slim row below
+ * the week's real cards instead of a full-height empty media card; clicking
+ * opens the sheet with the full planned brief and connect actions.
  */
 function PiecePlaceholder({
   entry,
@@ -883,26 +910,17 @@ function PiecePlaceholder({
       type="button"
       className={
         open
-          ? "cal-card cal-placeholder card-focus"
-          : "cal-card cal-placeholder"
+          ? "cal-card cal-placeholder cal-placeholder-compact card-focus"
+          : "cal-card cal-placeholder cal-placeholder-compact"
       }
       onClick={onOpen}
     >
-      <span className="cal-thumb" aria-hidden="true">
-        <ChannelIcon channel={entry.channel} size={26} />
+      <span className="cal-compact-lead">
+        <ChannelIcon channel={entry.channel} size={15} />
+        <span className="cal-compact-title">{entry.title}</span>
       </span>
-      <span className="cal-body">
-        <span className="cal-meta">
-          <ChannelIcon channel={entry.channel} size={13} />
-          {formatName(entry.channel, entry.format)}
-          <When entry={entry} today={today} />
-        </span>
-        <span className="cal-title">{entry.title}</span>
-        <span className="cal-placeholder-lines" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </span>
+      <span className="cal-compact-tail">
+        <When entry={entry} today={today} />
         <span className="cal-placeholder-cue">
           Connect {channelLabel(entry.channel)} to generate
         </span>
@@ -967,7 +985,7 @@ function PieceUpcoming({
   );
 }
 
-/** A piece Cuso is still making: where and when, never its unfinished words. */
+/** A piece Cuso is still making: compact loading card, never its unfinished title or empty media box. */
 function PieceInMaking({
   entry,
   today,
@@ -977,14 +995,9 @@ function PieceInMaking({
   today: boolean;
   state: string;
 }) {
+  const active = state === "Being made";
   return (
-    <div className="cal-card cal-making">
-      <span className="cal-thumb" aria-hidden="true">
-        <span className="cal-making-lines">
-          <span />
-          <span />
-        </span>
-      </span>
+    <div className="cal-card cal-making" aria-busy={active || undefined}>
       <span className="cal-body">
         <span className="cal-meta">
           <ChannelIcon channel={entry.channel} size={13} />
@@ -992,7 +1005,11 @@ function PieceInMaking({
           <When entry={entry} today={today} />
         </span>
         <span className="state">
-          <span className="ob-box-dot" aria-hidden="true" />
+          {active ? (
+            <span className="cal-spinner" aria-hidden="true" />
+          ) : (
+            <span className="ob-box-dot" aria-hidden="true" />
+          )}
           {state}
         </span>
       </span>
@@ -1032,6 +1049,12 @@ function PieceCard({
     channelTone(entry.channel) === "x" &&
     Boolean(words) &&
     media?.kind !== "video";
+  const metricsLine =
+    entry.status === "published"
+      ? postCardMetricsLine(
+          overview.postMetrics?.[entry.socialPostId ?? entry.id],
+        )
+      : null;
   return (
     <button
       type="button"
@@ -1101,6 +1124,9 @@ function PieceCard({
             notSent={entry.notSent}
           />
         )}
+        {metricsLine ? (
+          <span className="cal-metrics num">{metricsLine}</span>
+        ) : null}
       </span>
     </button>
   );

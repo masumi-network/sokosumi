@@ -2400,7 +2400,7 @@ async function prepareCommercial(
   const colors = brand.look?.colors.length
     ? brand.look.colors
     : (brand.designColors ?? []);
-  step("request_not_supported");
+  step("provider_error");
   const { story, planningTokens } = await directCommercial(
     brief,
     sources.brand + "\n" + studioBrandPromptBlock(brand),
@@ -4310,9 +4310,27 @@ function nudgeCmoMonth(jobId: string): void {
     runAsBackgroundWork(async () => {
       const job = await prisma.projectImageJob.findUnique({
         where: { id: jobId },
-        select: { projectId: true, idempotencyKey: true, settings: true },
+        select: {
+          projectId: true,
+          idempotencyKey: true,
+          status: true,
+          settings: true,
+        },
       });
       if (!job) return;
+      if (
+        job.idempotencyKey?.startsWith(CMO_COMMERCIAL_PREFIX) &&
+        job.status === "SUCCEEDED"
+      ) {
+        const { autoScheduleCmoCommercial } = await import(
+          "@/services/cmo-commercials.service"
+        );
+        await autoScheduleCmoCommercial({
+          jobId,
+          projectId: job.projectId,
+        });
+        return;
+      }
       // A shape of a month's video moves the month on like the video itself.
       const { sourceJobId } = readTalkingVideoSettings(job.settings);
       const key = sourceJobId

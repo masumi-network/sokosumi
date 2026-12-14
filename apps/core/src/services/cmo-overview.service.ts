@@ -22,7 +22,8 @@ import {
 import prisma from "@/lib/db/prisma";
 import { isEvalCusoProject } from "@/lib/evals/eval-guard";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
-import type { CmoBrandMedia } from "@/schemas/cmo.schema";
+import type { CmoBrandMedia, CmoPostMetrics } from "@/schemas/cmo.schema";
+import { socialPostStatisticsSchema } from "@/schemas/social-post-statistics.schema";
 import { parseBrandBrain } from "@/services/brand-brain.service";
 import {
   type CmoBilling,
@@ -110,6 +111,71 @@ import { cmoStrategyCadence } from "./cmo-editorial-context";
 /** Cuso's newest report cards the initial overview shows; older pages load via /updates. */
 const CMO_REPORTS_SHOWN = 60;
 
+function nonNegativeMetricInt(value: number | null | undefined): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    return null;
+  }
+  return Math.round(value);
+}
+
+/** Extracts per-post performance metrics for PUBLISHED strategy posts, keyed by socialPostId. */
+export function buildCmoPostMetrics(
+  posts: ReadonlyArray<{
+    entry: { id: string; socialPostId?: string; status?: string };
+    status?: string;
+    statistics?: unknown;
+    publishedUrl?: string;
+  }>,
+): Record<string, CmoPostMetrics> {
+  const result: Record<string, CmoPostMetrics> = {};
+  for (const post of posts) {
+    if (post.status !== "PUBLISHED" && post.entry.status !== "published") {
+      continue;
+    }
+    const parsed = socialPostStatisticsSchema.safeParse(post.statistics);
+    const valid = parsed.success && parsed.data.error === null;
+    const metrics = valid ? parsed.data.metrics : null;
+    const impressions = nonNegativeMetricInt(metrics?.impressions);
+    const videoViews = nonNegativeMetricInt(metrics?.views);
+    const views = impressions ?? videoViews;
+    const likes = nonNegativeMetricInt(metrics?.likes);
+    const comments = nonNegativeMetricInt(metrics?.comments);
+    const shares = nonNegativeMetricInt(metrics?.shares);
+    const saves = nonNegativeMetricInt(metrics?.saves);
+    const clicks = nonNegativeMetricInt(metrics?.clicks);
+    const reactions = [likes, comments, shares, saves].every(
+      (value) => value === null,
+    )
+      ? null
+      : (likes ?? 0) + (comments ?? 0) + (shares ?? 0) + (saves ?? 0);
+    const fetchedAt = valid ? (parsed.data.fetchedAt ?? null) : null;
+    const publishedUrl = post.publishedUrl ?? null;
+    const hasAny =
+      views !== null ||
+      likes !== null ||
+      comments !== null ||
+      shares !== null ||
+      saves !== null ||
+      clicks !== null ||
+      reactions !== null ||
+      publishedUrl !== null;
+    if (!hasAny) continue;
+    const key = post.entry.socialPostId ?? post.entry.id;
+    result[key] = {
+      views,
+      likes,
+      comments,
+      shares,
+      saves,
+      clicks,
+      reactions,
+      fetchedAt,
+      publishedUrl,
+    };
+  }
+  return result;
+}
+
 export interface CmoUpNextItem {
   id: string;
   date: string;
@@ -162,6 +228,8 @@ export interface CmoOverview {
   commercials: CmoCommercialItem[];
   /** Each month post's revision by post id, for an owner's edit of its words. */
   postRevisions: Record<string, number>;
+  /** Latest synced metrics for published Social posts, keyed by socialPostId. */
+  postMetrics: Record<string, CmoPostMetrics>;
   /** Cuso's Workspace's organization, when it is not a personal one. */
   organizationSlug: string | null;
   projectName: string;
@@ -273,6 +341,7 @@ export type CmoOverviewShell = Omit<
   | "media"
   | "commercials"
   | "postRevisions"
+  | "postMetrics"
   | "strategyVersions"
   | "updates"
   | "brandBrain"
@@ -297,6 +366,7 @@ export interface CmoCalendarResult {
   media: CmoCalendarMedia[];
   commercials: CmoCommercialItem[];
   postRevisions: Record<string, number>;
+  postMetrics: Record<string, CmoPostMetrics>;
   production: import("@/services/cmo-production.service").CmoProductionStatus;
   upNext: CmoUpNextItem[];
   calendarRevision: string;
@@ -818,6 +888,7 @@ export async function getCmoOverview(
     postRevisions: Object.fromEntries(
       posts.map((post) => [post.entry.id, post.revision]),
     ),
+    postMetrics: buildCmoPostMetrics(posts),
     learning,
     work,
     activity,
@@ -1896,6 +1967,7 @@ export async function getCmoCalendar(
   let filteredRevisions = Object.fromEntries(
     posts.map((post) => [post.entry.id, post.revision]),
   );
+  let filteredMetrics = buildCmoPostMetrics(posts);
   if (options.from || options.to) {
     const visibleEntryIds = new Set<string>();
     for (const entry of windowedStrategy?.calendar ?? []) {
@@ -1911,6 +1983,9 @@ export async function getCmoCalendar(
       Object.entries(filteredRevisions).filter(([id]) =>
         visibleEntryIds.has(id),
       ),
+    );
+    filteredMetrics = Object.fromEntries(
+      Object.entries(filteredMetrics).filter(([id]) => visibleEntryIds.has(id)),
     );
   }
 
@@ -1931,6 +2006,7 @@ export async function getCmoCalendar(
     media: filteredMedia,
     commercials,
     postRevisions: filteredRevisions,
+    postMetrics: filteredMetrics,
     production: production.status,
     upNext: cmoUpNext(
       running,

@@ -241,4 +241,117 @@ describe("ResultsRoiCard", () => {
     expect(host.textContent).toContain("Waiting fallback");
     expect(host.textContent).not.toContain("Loading your views and clicks");
   });
+
+  it("renders the Before/After CMO.xyz trend chart, Followers KPI, metric & range pickers, and keyboard scrubber", async () => {
+    const withSeries: CmoResults = {
+      ...populated,
+      cmoStartedAt: new Date("2026-11-10T00:00:00Z"),
+      series: [
+        {
+          date: "2026-11-01",
+          posts: 1,
+          views: 600,
+          reactions: 18,
+          clicks: 5,
+          followers: 1000,
+        },
+        {
+          date: "2026-11-10",
+          posts: 2,
+          views: 2400,
+          reactions: 82,
+          clicks: 24,
+          followers: 1120,
+        },
+        {
+          date: "2026-11-18",
+          posts: 3,
+          views: 5200,
+          reactions: 140,
+          clicks: 44,
+          followers: 1280,
+        },
+      ],
+      followers: {
+        current: 1280,
+        delta: 280,
+        baseline: {
+          total: 1000,
+          observedAt: new Date("2026-11-01T00:00:00Z"),
+          basis: "measured",
+        },
+        byNetwork: [{ provider: "linkedin", current: 1280, delta: 280 }],
+      },
+      beforeAfter: {
+        before: {
+          days: 9,
+          postsPerWeek: 0.8,
+          avgViewsPerPost: 600,
+          avgReactionsPerPost: 18,
+          clicksPerWeek: 3.9,
+        },
+        after: {
+          days: 9,
+          postsPerWeek: 3.9,
+          avgViewsPerPost: 3800,
+          avgReactionsPerPost: 111,
+          clicksPerWeek: 52.9,
+        },
+      },
+    };
+    const loadResults = vi.fn(async (_days?: 30 | 90) => withSeries);
+
+    await act(async () => {
+      root.render(
+        <ResultsRoiCard
+          projectId="project-chart"
+          trackingConnected
+          loadResults={loadResults}
+          fallback={<p>Waiting fallback</p>}
+        />,
+      );
+    });
+
+    const text = host.textContent ?? "";
+    expect(text).toContain("Before CMO.xyz");
+    expect(text).toContain("After CMO.xyz");
+    expect(text).toContain("Before vs after CMO.xyz");
+    expect(text).toContain("Followers");
+    expect(text).toContain("1,280");
+    expect(text).toContain("+280 vs baseline");
+    expect(host.querySelector(".trend-cutoff-line")).not.toBeNull();
+    expect(host.querySelector(".trend-dot-latest")).not.toBeNull();
+
+    // Keyboard scrubber moves from latest point (18 Nov) to previous (10 Nov)
+    const frame = host.querySelector<HTMLDivElement>(".trend-plot-frame");
+    expect(frame).not.toBeNull();
+    await act(async () => {
+      frame?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+      );
+    });
+    expect(host.querySelector(".trend-readout")?.textContent).toContain(
+      "2,400 views",
+    );
+
+    // Switching metric chip to Followers updates readout
+    const followersChip = [
+      ...host.querySelectorAll<HTMLButtonElement>("button.chip"),
+    ].find((btn) => btn.textContent === "Followers");
+    await act(async () => {
+      followersChip?.click();
+    });
+    expect(host.querySelector(".trend-readout")?.textContent).toContain(
+      "1,280 followers",
+    );
+
+    // Switching range chip to 30d calls loadResults(30)
+    const range30 = [
+      ...host.querySelectorAll<HTMLButtonElement>("button.chip"),
+    ].find((btn) => btn.textContent === "30d");
+    await act(async () => {
+      range30?.click();
+    });
+    expect(loadResults).toHaveBeenCalledWith(30);
+  });
 });

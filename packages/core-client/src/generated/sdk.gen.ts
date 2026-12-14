@@ -7951,7 +7951,7 @@ export const markCmoUpgradeSeenForProject = <ThrowOnError extends boolean = fals
 });
 
 /**
- * 28-day performance rollup for CMO's Results page: published social views, reactions, clicks, top posts, and cached Google Search Console totals.
+ * Performance rollup and daily before/after trend series for CMO's Results page: published social views, reactions, clicks, followers, top posts, and cached Google Search Console totals.
  */
 export const getCmoResultsForProject = <ThrowOnError extends boolean = false>(options: Options<GetCmoResultsForProjectData, ThrowOnError>): RequestResult<GetCmoResultsForProjectResponses, GetCmoResultsForProjectErrors, ThrowOnError> => (options.client ?? client).get<GetCmoResultsForProjectResponses, GetCmoResultsForProjectErrors, ThrowOnError>({
     responseTransformer: getCmoResultsForProjectResponseTransformer,

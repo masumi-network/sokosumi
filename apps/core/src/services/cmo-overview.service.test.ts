@@ -461,3 +461,91 @@ describe("readCmoCalendarRevision", () => {
     expect(nextDay).not.toBe(baseline);
   });
 });
+
+describe("buildCmoPostMetrics", () => {
+  it("extracts per-post metrics for published posts only and omits errored counters while keeping live links", async () => {
+    const { buildCmoPostMetrics } = await import("./cmo-overview.service");
+    const metrics = buildCmoPostMetrics([
+      {
+        entry: { id: "p1", socialPostId: "p1", status: "published" },
+        status: "PUBLISHED",
+        publishedUrl: "https://x.com/acme/status/1",
+        statistics: {
+          fetchedAt: "2026-11-20T10:00:00.000Z",
+          refreshAttemptedAt: "2026-11-20T10:00:00.000Z",
+          error: null,
+          metrics: {
+            impressions: 1400,
+            views: null,
+            likes: 64,
+            comments: 8,
+            shares: 12,
+            saves: 4,
+            clicks: 28,
+          },
+        },
+      },
+      {
+        entry: { id: "p2", socialPostId: "p2", status: "scheduled" },
+        status: "SCHEDULED",
+        publishedUrl: undefined,
+        statistics: {
+          fetchedAt: "2026-11-20T10:00:00.000Z",
+          refreshAttemptedAt: "2026-11-20T10:00:00.000Z",
+          error: null,
+          metrics: {
+            impressions: 999,
+            views: null,
+            likes: 10,
+            comments: null,
+            shares: null,
+            saves: null,
+          },
+        },
+      },
+      {
+        entry: { id: "p3", socialPostId: "p3", status: "published" },
+        status: "PUBLISHED",
+        publishedUrl: "https://linkedin.com/posts/acme-3",
+        statistics: {
+          fetchedAt: "2026-11-20T10:00:00.000Z",
+          refreshAttemptedAt: "2026-11-20T10:00:00.000Z",
+          error: "Provider timeout",
+          metrics: {
+            impressions: 500,
+            views: null,
+            likes: 5,
+            comments: null,
+            shares: null,
+            saves: null,
+          },
+        },
+      },
+    ]);
+
+    expect(metrics).toEqual({
+      p1: {
+        views: 1400,
+        likes: 64,
+        comments: 8,
+        shares: 12,
+        saves: 4,
+        clicks: 28,
+        reactions: 88,
+        fetchedAt: "2026-11-20T10:00:00.000Z",
+        publishedUrl: "https://x.com/acme/status/1",
+      },
+      p3: {
+        views: null,
+        likes: null,
+        comments: null,
+        shares: null,
+        saves: null,
+        clicks: null,
+        reactions: null,
+        fetchedAt: null,
+        publishedUrl: "https://linkedin.com/posts/acme-3",
+      },
+    });
+  });
+});

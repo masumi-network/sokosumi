@@ -272,6 +272,30 @@ export const overview: CmoOverview = cmoOverview({
       item.socialPostId ? [[item.socialPostId, 1]] : [],
     ),
   ),
+  postMetrics: {
+    "e2-linkedin": {
+      views: 4200,
+      likes: 96,
+      comments: 14,
+      shares: 18,
+      saves: 12,
+      clicks: 62,
+      reactions: 140,
+      fetchedAt: at("04T08:00:00"),
+      publishedUrl: "https://linkedin.com/posts/acme-why-we-built-it",
+    },
+    "e4-x": {
+      views: 1420,
+      likes: 64,
+      comments: 8,
+      shares: 11,
+      saves: 5,
+      clicks: 28,
+      reactions: 88,
+      fetchedAt: at("04T08:30:00"),
+      publishedUrl: "https://x.com/acme_rockets/status/1004",
+    },
+  },
   mailingListSize: 128,
   comments: [
     {

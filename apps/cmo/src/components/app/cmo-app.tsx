@@ -156,8 +156,8 @@ export interface CmoAppActions
     jobId: string,
     input: ScheduleCommercialInput,
   ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
-  /** The 28-day Results ROI summary (social stats + cached Search Console). */
-  loadResults?: () => Promise<CmoResults | null>;
+  /** The Results ROI summary and 30/90-day daily trend series (social stats + cached Search Console). */
+  loadResults?: (days?: 30 | 90) => Promise<CmoResults | null>;
   approveStrategy: (versionId?: string) => Promise<CmoOverview>;
   /** A whole new strategy, written as a new hire's first one. */
   requestStrategy: () => Promise<{

@@ -18602,6 +18602,12 @@ export type CmoOverview = {
         [key: string]: number;
     };
     /**
+     * Latest synced performance metrics for published Social posts of the month, keyed by socialPostId.
+     */
+    postMetrics?: {
+        [key: string]: CmoPostMetrics;
+    };
+    /**
      * The newest Marketing strategy version, whose plan `strategy` shows: approved, or a draft waiting for an owner or admin.
      */
     strategyVersion: MarketingStrategyVersion | null;
@@ -18898,6 +18904,18 @@ export type CmoCommercialLinkedPost = {
      * True when the linked post is on TikTok and waits for owner confirmation before posting.
      */
     needsConfirmation: boolean;
+};
+
+export type CmoPostMetrics = {
+    views: number | null;
+    likes: number | null;
+    comments: number | null;
+    shares: number | null;
+    saves: number | null;
+    clicks: number | null;
+    reactions: number | null;
+    fetchedAt: Date | null;
+    publishedUrl: string | null;
 };
 
 export type CmoUpdate = {
@@ -19576,6 +19594,12 @@ export type CmoCalendar = {
     postRevisions: {
         [key: string]: number;
     };
+    /**
+     * Latest synced performance metrics for published Social posts of the month, keyed by socialPostId.
+     */
+    postMetrics?: {
+        [key: string]: CmoPostMetrics;
+    };
     production: CmoProduction;
     upNext: Array<CmoUpNextItem>;
     calendarRevision: string;
@@ -20092,6 +20116,10 @@ export type CmoResults = {
         previousViews: number | null;
         observedAt: Date;
     } | null;
+    cmoStartedAt?: Date | null;
+    series?: Array<CmoResultsSeriesPoint>;
+    followers?: CmoResultsFollowers;
+    beforeAfter?: CmoResultsBeforeAfter | null;
 };
 
 export type CmoResultsNetwork = {
@@ -20132,6 +20160,45 @@ export type CmoResultsTopPost = {
     orders?: number;
     revenue?: number;
     currency?: string;
+};
+
+export type CmoResultsSeriesPoint = {
+    date: string;
+    posts: number;
+    views: number | null;
+    reactions: number | null;
+    clicks: number | null;
+    followers: number | null;
+};
+
+export type CmoResultsFollowers = {
+    current: number | null;
+    delta: number | null;
+    baseline: {
+        total: number;
+        observedAt: Date;
+        basis: 'measured' | 'estimated';
+    } | null;
+    byNetwork: Array<CmoResultsFollowersNetwork>;
+};
+
+export type CmoResultsFollowersNetwork = {
+    provider: string;
+    current: number | null;
+    delta: number | null;
+};
+
+export type CmoResultsBeforeAfter = {
+    before: CmoResultsPeriodSummary;
+    after: CmoResultsPeriodSummary;
+};
+
+export type CmoResultsPeriodSummary = {
+    days: number;
+    postsPerWeek: number;
+    avgViewsPerPost: number | null;
+    avgReactionsPerPost: number | null;
+    clicksPerWeek: number | null;
 };
 
 export type CmoSeo = {
@@ -109852,7 +109919,12 @@ export type GetCmoResultsForProjectData = {
     path: {
         projectId: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Daily series window in days (30 or 90, default 90).
+         */
+        days?: '30' | '90';
+    };
     url: '/cmo/projects/{projectId}/results';
 };
 
@@ -109908,7 +109980,7 @@ export type GetCmoResultsForProjectError = GetCmoResultsForProjectErrors[keyof G
 
 export type GetCmoResultsForProjectResponses = {
     /**
-     * CMO 28-day results summary
+     * CMO results summary
      */
     200: {
         data: CmoResults;

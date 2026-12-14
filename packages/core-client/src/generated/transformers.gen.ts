@@ -6365,6 +6365,13 @@ const cmoCommercialSchemaResponseTransformer = (data: any) => {
     return data;
 };
 
+const cmoPostMetricsSchemaResponseTransformer = (data: any) => {
+    if (data.fetchedAt) {
+        data.fetchedAt = new Date(data.fetchedAt);
+    }
+    return data;
+};
+
 const cmoDraftSchemaResponseTransformer = (data: any) => {
     if (data.scheduledAt) {
         data.scheduledAt = new Date(data.scheduledAt);
@@ -6405,6 +6412,11 @@ const cmoOverviewSchemaResponseTransformer = (data: any) => {
     }
     if (data.commercials) {
         data.commercials = data.commercials.map((item: any) => cmoCommercialSchemaResponseTransformer(item));
+    }
+    if (data.postMetrics) {
+        for (const key of Object.keys(data.postMetrics)) {
+            data.postMetrics[key] = cmoPostMetricsSchemaResponseTransformer(data.postMetrics[key]);
+        }
     }
     if (data.strategyVersion) {
         data.strategyVersion = marketingStrategyVersionSchemaResponseTransformer(data.strategyVersion);
@@ -6596,6 +6608,11 @@ const cmoCalendarSchemaResponseTransformer = (data: any) => {
     data.strategyVersions = data.strategyVersions.map((item: any) => marketingStrategyVersionSchemaResponseTransformer(item));
     if (data.commercials) {
         data.commercials = data.commercials.map((item: any) => cmoCommercialSchemaResponseTransformer(item));
+    }
+    if (data.postMetrics) {
+        for (const key of Object.keys(data.postMetrics)) {
+            data.postMetrics[key] = cmoPostMetricsSchemaResponseTransformer(data.postMetrics[key]);
+        }
     }
     return data;
 };
@@ -6953,6 +6970,13 @@ const cmoResultsTopPostSchemaResponseTransformer = (data: any) => {
     return data;
 };
 
+const cmoResultsFollowersSchemaResponseTransformer = (data: any) => {
+    if (data.baseline) {
+        data.baseline.observedAt = new Date(data.baseline.observedAt);
+    }
+    return data;
+};
+
 const cmoResultsSchemaResponseTransformer = (data: any) => {
     data.social.topPosts = data.social.topPosts.map((item: any) => cmoResultsTopPostSchemaResponseTransformer(item));
     if (data.social.posts) {
@@ -6960,6 +6984,12 @@ const cmoResultsSchemaResponseTransformer = (data: any) => {
     }
     if (data.search) {
         data.search.observedAt = new Date(data.search.observedAt);
+    }
+    if (data.cmoStartedAt) {
+        data.cmoStartedAt = new Date(data.cmoStartedAt);
+    }
+    if (data.followers) {
+        data.followers = cmoResultsFollowersSchemaResponseTransformer(data.followers);
     }
     return data;
 };
