@@ -153,6 +153,25 @@ export function cmoOnboardingStep(input: {
   return input.connected ? "done" : "accounts";
 }
 
+export interface CmoHumanApproval {
+  reviewerName: string;
+  approvedAt: string;
+}
+
+function humanApprovalsFromPosts(
+  posts: readonly import("@/services/marketing-strategy.service").MarketingStrategyPost[],
+): Record<string, CmoHumanApproval> {
+  const entries: Array<[string, CmoHumanApproval]> = [];
+  for (const post of posts) {
+    if (!post.humanApproval) continue;
+    entries.push([post.entry.id, post.humanApproval]);
+    if (post.entryId && post.entryId !== post.entry.id) {
+      entries.push([post.entryId, post.humanApproval]);
+    }
+  }
+  return Object.fromEntries(entries);
+}
+
 export interface CmoOverview {
   cuso: Cuso;
   onboardingStep: CmoOnboardingStep;
@@ -162,6 +181,8 @@ export interface CmoOverview {
   commercials: CmoCommercialItem[];
   /** Each month post's revision by post id, for an owner's edit of its words. */
   postRevisions: Record<string, number>;
+  /** Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post/entry id. */
+  humanApprovals?: Record<string, CmoHumanApproval>;
   /** Cuso's Workspace's organization, when it is not a personal one. */
   organizationSlug: string | null;
   projectName: string;
@@ -273,6 +294,7 @@ export type CmoOverviewShell = Omit<
   | "media"
   | "commercials"
   | "postRevisions"
+  | "humanApprovals"
   | "strategyVersions"
   | "updates"
   | "brandBrain"
@@ -297,6 +319,7 @@ export interface CmoCalendarResult {
   media: CmoCalendarMedia[];
   commercials: CmoCommercialItem[];
   postRevisions: Record<string, number>;
+  humanApprovals?: Record<string, CmoHumanApproval>;
   production: import("@/services/cmo-production.service").CmoProductionStatus;
   upNext: CmoUpNextItem[];
   calendarRevision: string;
@@ -818,6 +841,7 @@ export async function getCmoOverview(
     postRevisions: Object.fromEntries(
       posts.map((post) => [post.entry.id, post.revision]),
     ),
+    humanApprovals: humanApprovalsFromPosts(posts),
     learning,
     work,
     activity,
@@ -1896,6 +1920,7 @@ export async function getCmoCalendar(
   let filteredRevisions = Object.fromEntries(
     posts.map((post) => [post.entry.id, post.revision]),
   );
+  let filteredHumanApprovals = humanApprovalsFromPosts(posts);
   if (options.from || options.to) {
     const visibleEntryIds = new Set<string>();
     for (const entry of windowedStrategy?.calendar ?? []) {
@@ -1909,6 +1934,11 @@ export async function getCmoCalendar(
     filteredMedia = media.filter((item) => visibleEntryIds.has(item.entryId));
     filteredRevisions = Object.fromEntries(
       Object.entries(filteredRevisions).filter(([id]) =>
+        visibleEntryIds.has(id),
+      ),
+    );
+    filteredHumanApprovals = Object.fromEntries(
+      Object.entries(filteredHumanApprovals).filter(([id]) =>
         visibleEntryIds.has(id),
       ),
     );
@@ -1931,6 +1961,7 @@ export async function getCmoCalendar(
     media: filteredMedia,
     commercials,
     postRevisions: filteredRevisions,
+    humanApprovals: filteredHumanApprovals,
     production: production.status,
     upNext: cmoUpNext(
       running,

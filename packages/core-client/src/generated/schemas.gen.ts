@@ -2319,6 +2319,290 @@ export const UpdateBadgeCampaignRequestSchema = {
     ]
 } as const;
 
+export const AdminCmoReviewQueueResponseSchema = {
+    type: 'object',
+    properties: {
+        items: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdminCmoReviewQueueItem'
+            }
+        },
+        totalPending: {
+            type: 'integer',
+            minimum: 0
+        },
+        projects: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdminCmoReviewProjectFacet'
+            }
+        }
+    },
+    required: [
+        'items',
+        'totalPending',
+        'projects'
+    ]
+} as const;
+
+export const AdminCmoReviewQueueItemSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        projectId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        businessName: {
+            type: 'string'
+        },
+        provider: {
+            type: 'string'
+        },
+        format: {
+            type: 'string'
+        },
+        title: {
+            type: 'string'
+        },
+        pillar: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        text: {
+            type: 'string'
+        },
+        scheduledAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        status: {
+            $ref: '#/components/schemas/SocialPostStatus'
+        },
+        media: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdminCmoReviewMediaItem'
+            }
+        }
+    },
+    required: [
+        'id',
+        'projectId',
+        'businessName',
+        'provider',
+        'format',
+        'title',
+        'pillar',
+        'text',
+        'scheduledAt',
+        'status',
+        'media'
+    ]
+} as const;
+
+export const SocialPostStatusSchema = {
+    type: 'string',
+    enum: [
+        'DRAFT',
+        'NEEDS_APPROVAL',
+        'SCHEDULED',
+        'PUBLISHING',
+        'PUBLISHED',
+        'FAILED',
+        'MISSED',
+        'CANCELED'
+    ]
+} as const;
+
+export const AdminCmoReviewMediaItemSchema = {
+    type: 'object',
+    properties: {
+        url: {
+            type: 'string'
+        },
+        mimeType: {
+            type: 'string'
+        },
+        kind: {
+            type: 'string',
+            enum: [
+                'image',
+                'gif',
+                'video'
+            ]
+        }
+    },
+    required: [
+        'url',
+        'mimeType',
+        'kind'
+    ]
+} as const;
+
+export const AdminCmoReviewProjectFacetSchema = {
+    type: 'object',
+    properties: {
+        projectId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        businessName: {
+            type: 'string'
+        },
+        pendingCount: {
+            type: 'integer',
+            minimum: 0
+        }
+    },
+    required: [
+        'projectId',
+        'businessName',
+        'pendingCount'
+    ]
+} as const;
+
+export const AdminCmoReviewApproveResponseSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        humanReview: {
+            $ref: '#/components/schemas/AdminCmoReviewHumanReview'
+        }
+    },
+    required: [
+        'id',
+        'humanReview'
+    ]
+} as const;
+
+export const AdminCmoReviewHumanReviewSchema = {
+    type: 'object',
+    properties: {
+        status: {
+            type: 'string',
+            enum: [
+                'approved',
+                'regenerating'
+            ]
+        },
+        reviewerName: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 80
+        },
+        reviewedAt: {
+            type: 'string',
+            maxLength: 40
+        },
+        note: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 400
+        }
+    },
+    required: [
+        'status',
+        'reviewerName',
+        'reviewedAt'
+    ]
+} as const;
+
+export const AdminCmoReviewRewriteResponseSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        text: {
+            type: 'string'
+        },
+        status: {
+            $ref: '#/components/schemas/SocialPostStatus'
+        },
+        revision: {
+            type: 'integer',
+            minimum: 0
+        },
+        humanReview: {
+            $ref: '#/components/schemas/AdminCmoReviewHumanReview'
+        }
+    },
+    required: [
+        'id',
+        'text',
+        'status',
+        'revision',
+        'humanReview'
+    ]
+} as const;
+
+export const AdminCmoReviewRewriteRequestSchema = {
+    type: 'object',
+    properties: {
+        text: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 10000
+        }
+    },
+    required: [
+        'text'
+    ]
+} as const;
+
+export const AdminCmoReviewRegenerateResponseSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        humanReview: {
+            $ref: '#/components/schemas/AdminCmoReviewHumanReview'
+        }
+    },
+    required: [
+        'id',
+        'humanReview'
+    ]
+} as const;
+
+export const AdminCmoReviewRegenerateRequestSchema = {
+    type: 'object',
+    properties: {
+        note: {
+            type: 'string',
+            maxLength: 400
+        },
+        target: {
+            type: 'string',
+            enum: [
+                'copy',
+                'visual',
+                'both'
+            ],
+            default: 'both'
+        }
+    }
+} as const;
+
 export const AdminCmoWaitlistListSchema = {
     type: 'object',
     properties: {
@@ -52794,6 +53078,42 @@ export const SocialPostSchema = {
                 },
                 textAuthored: {
                     type: 'boolean'
+                },
+                humanReview: {
+                    type: [
+                        'object',
+                        'null'
+                    ],
+                    properties: {
+                        status: {
+                            type: 'string',
+                            enum: [
+                                'approved',
+                                'regenerating'
+                            ]
+                        },
+                        reviewerName: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 80
+                        },
+                        reviewedAt: {
+                            type: 'string',
+                            maxLength: 40
+                        },
+                        note: {
+                            type: [
+                                'string',
+                                'null'
+                            ],
+                            maxLength: 400
+                        }
+                    },
+                    required: [
+                        'status',
+                        'reviewerName',
+                        'reviewedAt'
+                    ]
                 }
             },
             required: [
@@ -53103,20 +53423,6 @@ export const SocialPostQuotedPostSchema = {
         'account',
         'text',
         'media'
-    ]
-} as const;
-
-export const SocialPostStatusSchema = {
-    type: 'string',
-    enum: [
-        'DRAFT',
-        'NEEDS_APPROVAL',
-        'SCHEDULED',
-        'PUBLISHING',
-        'PUBLISHED',
-        'FAILED',
-        'MISSED',
-        'CANCELED'
     ]
 } as const;
 
@@ -80097,6 +80403,27 @@ export const CmoOverviewSchema = {
             },
             description: 'The revision of each Social post of the month, by post id: what an owner\'s edit of its words names (PATCH drafts/{postId}).'
         },
+        humanApprovals: {
+            type: 'object',
+            additionalProperties: {
+                type: 'object',
+                properties: {
+                    reviewerName: {
+                        type: 'string'
+                    },
+                    approvedAt: {
+                        type: 'string',
+                        format: 'date-time',
+                        example: '2021-01-01T00:00:00.000Z'
+                    }
+                },
+                required: [
+                    'reviewerName',
+                    'approvedAt'
+                ]
+            },
+            description: 'Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.'
+        },
         strategyVersion: {
             anyOf: [
                 {
@@ -83465,6 +83792,27 @@ export const CmoCalendarSchema = {
                 type: 'integer'
             },
             description: 'The revision of each Social post of the month, by post id: what an owner\'s edit of its words names (PATCH drafts/{postId}).'
+        },
+        humanApprovals: {
+            type: 'object',
+            additionalProperties: {
+                type: 'object',
+                properties: {
+                    reviewerName: {
+                        type: 'string'
+                    },
+                    approvedAt: {
+                        type: 'string',
+                        format: 'date-time',
+                        example: '2021-01-01T00:00:00.000Z'
+                    }
+                },
+                required: [
+                    'reviewerName',
+                    'approvedAt'
+                ]
+            },
+            description: 'Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.'
         },
         production: {
             $ref: '#/components/schemas/CmoProduction'

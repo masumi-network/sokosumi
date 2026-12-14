@@ -28,6 +28,7 @@ import {
   placementLabel,
 } from "../lib/calendar";
 import { formatHasImage, formatHasVideo, formatName } from "../lib/channels";
+import { AlexaApprovedBadge } from "./alexa-approved-badge";
 import { BusinessMark, businessDisplayName, handleOf } from "./business-mark";
 import { ChannelIcon } from "./channel-icon";
 import { CopyButton } from "./copy-button";
@@ -144,6 +145,9 @@ export function EntrySheet({
         formatHasImage(entry.channel, entry.format) ||
         formatHasVideo(entry.channel, entry.format)),
   );
+  const humanApproval =
+    overview?.humanApprovals?.[entry.socialPostId ?? entry.id] ??
+    overview?.humanApprovals?.[entry.id];
   useEventListener("window", "keydown", (event) => {
     if (event.key === "Escape") onClose();
     // The arrows step through pieces, except while typing a change.
@@ -247,6 +251,9 @@ export function EntrySheet({
         </p>
         {entry.pillar ? (
           <span className="cal-pillar">{entry.pillar}</span>
+        ) : null}
+        {humanApproval ? (
+          <AlexaApprovedBadge reviewerName={humanApproval.reviewerName} />
         ) : null}
         <h3 className="sheet-title">{entry.title}</h3>
         {overview && draft && isSocialProvider(entry.channel.toLowerCase()) ? (

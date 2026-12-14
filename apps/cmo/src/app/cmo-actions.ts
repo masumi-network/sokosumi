@@ -1054,6 +1054,9 @@ export async function loadApp(
             ? { commercials: calendar.commercials }
             : {}),
           postRevisions: calendar.postRevisions,
+          ...(calendar.humanApprovals !== undefined
+            ? { humanApprovals: calendar.humanApprovals }
+            : {}),
           production: calendar.production,
           upNext: calendar.upNext,
         }

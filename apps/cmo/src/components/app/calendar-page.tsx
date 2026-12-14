@@ -47,6 +47,7 @@ import {
 } from "../../lib/production";
 import { monthAdCount } from "../../lib/strategy";
 import { dayIn, missingComment, monthMade, waitingLine } from "../../lib/today";
+import { AlexaApprovedBadge } from "../alexa-approved-badge";
 import { ChannelIcon } from "../channel-icon";
 import { EntrySheet } from "../entry-sheet";
 import { StatusDisc } from "../status";
@@ -1032,6 +1033,9 @@ function PieceCard({
     channelTone(entry.channel) === "x" &&
     Boolean(words) &&
     media?.kind !== "video";
+  const humanApproval =
+    overview.humanApprovals?.[entry.socialPostId ?? entry.id] ??
+    overview.humanApprovals?.[entry.id];
   return (
     <button
       type="button"
@@ -1101,6 +1105,12 @@ function PieceCard({
             notSent={entry.notSent}
           />
         )}
+        {humanApproval ? (
+          <AlexaApprovedBadge
+            reviewerName={humanApproval.reviewerName}
+            compact
+          />
+        ) : null}
       </span>
     </button>
   );

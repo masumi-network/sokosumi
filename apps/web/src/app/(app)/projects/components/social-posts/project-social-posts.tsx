@@ -30,6 +30,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ProjectSocialAccounts } from "@/app/projects/components/project-social-accounts";
 import { SocialLoadError } from "@/app/projects/components/social-posts/social-load-error";
+import { SocialPostAlexaBadge } from "@/app/projects/components/social-posts/social-post-alexa-badge";
 import type { SocialPostComposerMode } from "@/app/projects/components/social-posts/social-post-composer-dialog";
 import { SocialPostComposerDialog } from "@/app/projects/components/social-posts/social-post-composer-dialog";
 import { SocialPostStatusBadge } from "@/app/projects/components/social-posts/social-post-status-badge";
@@ -1353,6 +1354,7 @@ export function ProjectSocialPosts({
             ) : null}
             <SocialPostThreadBadge count={post.threadPartCount} />
             <SocialPostQuoteBadge quotedPostId={post.quotedPostId} />
+            <SocialPostAlexaBadge planning={post.planning} />
           </div>
         ) : null}
         {renderReconnectWarning(post)}
@@ -1430,6 +1432,7 @@ export function ProjectSocialPosts({
             />
             <SocialPostThreadBadge count={post.threadPartCount} />
             <SocialPostQuoteBadge quotedPostId={post.quotedPostId} />
+            <SocialPostAlexaBadge planning={post.planning} />
             {leadingAt ? (
               <time
                 className="text-foreground font-medium whitespace-nowrap tabular-nums"

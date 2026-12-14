@@ -1,0 +1,52 @@
+import { createRoute } from "@hono/zod-openapi";
+
+import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
+import { ok } from "@/helpers/response";
+import type { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { requireAdminAuthContext } from "@/middleware/auth";
+import {
+  adminCmoReviewPostParamsSchema,
+  adminCmoReviewRewriteRequestSchema,
+  adminCmoReviewRewriteResponseSchema,
+} from "@/schemas/admin-cmo-review.schema";
+import { rewriteAdminCmoReviewPost } from "@/services/cmo-admin-review.service";
+
+const route = createRoute({
+  method: "post",
+  path: "/{postId}/rewrite",
+  operationId: "rewriteAdminCmoReviewPost",
+  description:
+    "Rewrite an upcoming CMO social post's copy and mark it Alexa-Approved in one step (admin only).",
+  tags: ["Admin"],
+  request: {
+    params: adminCmoReviewPostParamsSchema,
+    body: {
+      content: {
+        "application/json": {
+          schema: adminCmoReviewRewriteRequestSchema,
+        },
+      },
+    },
+  },
+  responses: {
+    200: jsonSuccessResponse(
+      adminCmoReviewRewriteResponseSchema,
+      "Post rewritten and approved by Alexa",
+    ),
+    401: jsonErrorResponse("Unauthorized"),
+    403: jsonErrorResponse("Forbidden"),
+    404: jsonErrorResponse("Not Found - social post not found"),
+    409: jsonErrorResponse("Conflict - post is already published"),
+    422: jsonErrorResponse("Unprocessable Entity - validation failed"),
+  },
+});
+
+export default function mount(app: OpenAPIHonoWithAuth) {
+  app.openapi(route, async (c) => {
+    requireAdminAuthContext(c.var.authContext);
+    const { postId } = c.req.valid("param");
+    const { text } = c.req.valid("json");
+    const data = await rewriteAdminCmoReviewPost(postId, text);
+    return ok(c, adminCmoReviewRewriteResponseSchema.parse(data));
+  });
+}

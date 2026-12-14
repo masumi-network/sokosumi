@@ -266,8 +266,10 @@ export {
   parseCmoVideoSettings,
   REFERENCE_KINDS,
   REFERENCE_PURPOSES,
+  type SocialPostHumanReview,
   type SocialPostPlanning,
   type StoredBrandBrainBody,
+  socialPostHumanReviewSchema,
   socialPostPlanningSchema,
   storedBrandBrainSchema,
 } from "./project-marketing.js";

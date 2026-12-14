@@ -1248,6 +1248,18 @@ export const cmoOverviewSchema = z
       .describe(
         "The revision of each Social post of the month, by post id: what an owner's edit of its words names (PATCH drafts/{postId}).",
       ),
+    humanApprovals: z
+      .record(
+        z.string(),
+        z.object({
+          reviewerName: z.string(),
+          approvedAt: dateTimeSchema,
+        }),
+      )
+      .optional()
+      .describe(
+        "Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.",
+      ),
     strategyVersion: z
       .union([marketingStrategyVersionSchema, z.null()])
       .describe(
@@ -1386,6 +1398,7 @@ export const cmoOverviewShellSchema = cmoOverviewSchema
     media: true,
     commercials: true,
     postRevisions: true,
+    humanApprovals: true,
     strategyVersions: true,
     updates: true,
     brandBrain: true,
@@ -1430,6 +1443,7 @@ export const cmoCalendarSchema = z
     media: cmoOverviewSchema.shape.media,
     commercials: cmoOverviewSchema.shape.commercials,
     postRevisions: cmoOverviewSchema.shape.postRevisions,
+    humanApprovals: cmoOverviewSchema.shape.humanApprovals,
     production: cmoProductionSchema,
     upNext: z.array(cmoUpNextItemSchema),
     calendarRevision: z.string(),
