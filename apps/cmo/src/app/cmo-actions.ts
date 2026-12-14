@@ -1057,6 +1057,9 @@ export async function loadApp(
           ...(calendar.postMetrics !== undefined
             ? { postMetrics: calendar.postMetrics }
             : {}),
+          ...(calendar.humanApprovals !== undefined
+            ? { humanApprovals: calendar.humanApprovals }
+            : {}),
           production: calendar.production,
           upNext: calendar.upNext,
         }

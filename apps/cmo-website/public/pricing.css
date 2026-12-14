@@ -175,6 +175,97 @@
   padding: 20px;
 }
 
+.pr-alexa-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  margin-bottom: 16px;
+  padding: 14px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+
+.pr-alexa-banner__left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.pr-alexa-banner__avatar-wrap {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  flex: none;
+}
+
+.pr-alexa-banner__avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--border);
+  display: block;
+}
+
+.pr-alexa-banner__check {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #00D43B;
+  color: #000000;
+  border: 2px solid var(--card);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pr-alexa-banner__headline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 14.5px;
+  color: var(--fg);
+  line-height: 1.3;
+}
+
+.pr-alexa-banner__headline strong {
+  font-weight: 700;
+}
+
+.pr-alexa-banner__sep {
+  opacity: 0.4;
+}
+
+.pr-alexa-banner__sub {
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--mute);
+  line-height: 1.42;
+}
+
+.pr-alexa-banner__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #000000;
+  background: var(--iris);
+  color: #000000;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
 .pr-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

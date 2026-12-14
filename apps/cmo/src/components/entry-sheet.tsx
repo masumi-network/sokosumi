@@ -45,6 +45,7 @@ import {
   formatRelativeSync,
   safeExternalHttpUrl,
 } from "../lib/metrics-format";
+import { AlexaApprovedBadge } from "./alexa-approved-badge";
 import { NativePostPreview } from "./app/native-post-preview";
 import { ChannelIcon } from "./channel-icon";
 import { CopyButton } from "./copy-button";
@@ -192,7 +193,9 @@ export function EntrySheet({
     setPrevEntryId(entry.id);
     setQuickChatOpen(false);
   }
-
+  const humanApproval =
+    overview?.humanApprovals?.[entry.socialPostId ?? entry.id] ??
+    overview?.humanApprovals?.[entry.id];
   useEventListener("window", "keydown", (event) => {
     if (event.key === "Escape") {
       if (quickChatOpen && canCornerChat) {
@@ -319,6 +322,7 @@ export function EntrySheet({
               text={draft}
               overview={overview}
               state={state}
+              humanApproval={humanApproval}
               extra={extra}
               onEdit={handleEditSave}
               onApprove={onApprove}
@@ -342,6 +346,9 @@ export function EntrySheet({
               ) : null}
               <h3 className="sheet-title">{entry.title}</h3>
               {state ? <p className="sheet-state">{state}</p> : null}
+              {humanApproval ? (
+                <AlexaApprovedBadge reviewerName={humanApproval.reviewerName} />
+              ) : null}
               {media?.kind === "video" ? (
                 <video
                   className="sheet-media"
@@ -466,6 +473,7 @@ function NativeModalWorkspace({
   text,
   overview,
   state,
+  humanApproval,
   extra,
   onEdit,
   onApprove,
@@ -476,6 +484,7 @@ function NativeModalWorkspace({
   text: string;
   overview: CmoOverview;
   state?: ReactNode;
+  humanApproval?: { reviewerName: string };
   extra?: ReactNode;
   onEdit?: (text: string) => Promise<string | null>;
   onApprove?: () => Promise<string | null>;
@@ -548,6 +557,9 @@ function NativeModalWorkspace({
               onChange={(event) => setWords(event.target.value)}
             />
           </div>
+        ) : null}
+        {humanApproval ? (
+          <AlexaApprovedBadge reviewerName={humanApproval.reviewerName} />
         ) : null}
         {entry.status === "published" && isSocialProvider(channel) ? (
           <PostPerformanceStrip

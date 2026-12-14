@@ -48,6 +48,7 @@ import {
 } from "../../lib/production";
 import { monthAdCount } from "../../lib/strategy";
 import { dayIn, missingComment, monthMade, waitingLine } from "../../lib/today";
+import { AlexaApprovedBadge } from "../alexa-approved-badge";
 import { ChannelIcon } from "../channel-icon";
 import { EntrySheet } from "../entry-sheet";
 import { StatusDisc } from "../status";
@@ -1121,6 +1122,9 @@ function PieceCard({
           overview.postMetrics?.[entry.socialPostId ?? entry.id],
         )
       : null;
+  const humanApproval =
+    overview.humanApprovals?.[entry.socialPostId ?? entry.id] ??
+    overview.humanApprovals?.[entry.id];
   return (
     <button
       type="button"
@@ -1192,6 +1196,12 @@ function PieceCard({
         )}
         {metricsLine ? (
           <span className="cal-metrics num">{metricsLine}</span>
+        ) : null}
+        {humanApproval ? (
+          <AlexaApprovedBadge
+            reviewerName={humanApproval.reviewerName}
+            compact
+          />
         ) : null}
       </span>
     </button>

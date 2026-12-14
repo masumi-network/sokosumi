@@ -3805,6 +3805,10 @@
           "viewPart": "Ver la parte {part} en X",
           "retryDescription": "Solo se publicarán las partes restantes."
         },
+        "humanReview": {
+          "approvedBadge": "Aprobado por {reviewer}",
+          "approvedTooltip": "Aprobado por {reviewer} · Revisado por nuestra CMO"
+        },
         "quote": {
           "label": "Cita",
           "choose": "Citar una publicación",
@@ -6718,6 +6722,10 @@
             "title": "Evaluaciones de anuncios",
             "description": "Compara modelos de anuncios, concordancia del evaluador y exportaciones para entrenamiento."
           },
+          "cmoReview": {
+            "title": "Revisión CMO (Alexa-In-The-Loop)",
+            "description": "Revisa, reescribe o regenera las próximas publicaciones de CMO antes de que salgan."
+          },
           "cmoWaitlist": {
             "title": "Lista de espera CMO",
             "description": "Gestiona registros de la lista de espera de CMO.XYZ, referidos, cartas Cuso e invitaciones VIP."
@@ -8810,6 +8818,60 @@
           "title": "No se pudo cargar el acceso a Preprod.",
           "description": "El resto de la página funciona.",
           "retry": "Reintentar"
+        }
+      },
+      "CmoReview": {
+        "title": "Cola de revisión Alexa-In-The-Loop",
+        "description": "Control de calidad humano rápido sobre las próximas publicaciones de CMO en cada espacio activo.",
+        "alexaAlt": "Alexa, CMO",
+        "loadFailed": "No se pudo cargar la cola de revisión de CMO. Intenta recargar.",
+        "approveFailed": "No se pudo aprobar esta publicación. Inténtalo de nuevo.",
+        "rewriteFailed": "No se pudo guardar tu reescritura. Inténtalo de nuevo.",
+        "rewriteEmptyError": "Escribe texto antes de guardar.",
+        "rewriteSuccess": "Guardado y marcado como aprobado por Alexa.",
+        "regenerateFailed": "No se pudo enviar a regenerar. Inténtalo de nuevo.",
+        "regenerateSuccess": "Enviado para regeneración.",
+        "remainingCount": "{count} pendientes",
+        "pendingCount": "{count} pendientes de revisión",
+        "allCaughtUpBadge": "Todo al día",
+        "reviewedCount": "{count} revisadas en esta sesión",
+        "refresh": "Actualizar",
+        "unscheduled": "Borrador (sin programar)",
+        "mediaAlt": "Vista previa multimedia {index}",
+        "rewriteLabel": "Reescribir texto de la publicación",
+        "charCount": "{count} caracteres",
+        "cancel": "Cancelar",
+        "saveAndApprove": "Guardar y aprobar",
+        "regeneratePrompt": "¿Qué debe rehacer Cuso?",
+        "regenerateNotePlaceholder": "Nota opcional de 1 línea (por ejemplo: gancho más directo, imagen más limpia)",
+        "confirmRegenerate": "Enviar a regenerar",
+        "shortcutsHint": "Atajos: A o flecha derecha para aprobar · E para reescribir · R o flecha izquierda para regenerar",
+        "emptyTitle": "Todo al día. Cada próxima publicación está aprobada por Alexa!",
+        "emptyDescription": "No quedan publicaciones sin revisar para los filtros actuales.",
+        "checkAgain": "Buscar nuevas publicaciones",
+        "filters": {
+          "workspaces": "Espacio:",
+          "allWorkspaces": "Todos los espacios",
+          "channels": "Canal:",
+          "allChannels": "Todos los canales"
+        },
+        "actions": {
+          "approve": "Aprobar",
+          "rewrite": "Reescribir",
+          "regenerate": "Regenerar"
+        },
+        "targets": {
+          "copy": "Texto",
+          "visual": "Imagen/Video",
+          "both": "Ambos"
+        },
+        "providers": {
+          "linkedin": "LinkedIn",
+          "x": "X",
+          "instagram": "Instagram",
+          "facebook": "Facebook",
+          "tiktok": "TikTok",
+          "youtube": "YouTube"
         }
       },
       "CmoWaitlist": {

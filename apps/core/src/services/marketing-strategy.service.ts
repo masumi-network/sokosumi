@@ -2277,6 +2277,11 @@ export interface MarketingStrategyPost {
   revision: number;
   /** Raw SocialPost status from the same query that built `entry`. */
   status?: SocialPostStatus;
+  /** Human quality approval from SocialPost.planning.humanReview when approved. */
+  humanApproval?: {
+    reviewerName: string;
+    approvedAt: string;
+  };
 }
 
 const CALENDAR_STATUS: Record<SocialPostStatus, CmoCalendarEntry["status"]> = {
@@ -2425,6 +2430,13 @@ export async function listMarketingStrategyPosts(
     const notSent = socialPostNotSent(post);
     const firstComment = post.firstComment?.trim() || undefined;
     const trackedLinks = trackedPostLinks(post, post.project?.websiteUrl);
+    const humanApproval =
+      planning?.humanReview?.status === "approved"
+        ? {
+            reviewerName: planning.humanReview.reviewerName,
+            approvedAt: planning.humanReview.reviewedAt,
+          }
+        : undefined;
     return {
       entry: {
         ...planning,
@@ -2469,6 +2481,7 @@ export async function listMarketingStrategyPosts(
       media: parseSocialPostMedia(post.media, post.id),
       revision: post.revision,
       status: post.status,
+      ...(humanApproval ? { humanApproval } : {}),
     };
   });
 }

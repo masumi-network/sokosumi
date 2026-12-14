@@ -1269,6 +1269,18 @@ export const cmoOverviewSchema = z
       .describe(
         "Latest synced performance metrics for published Social posts of the month, keyed by socialPostId.",
       ),
+    humanApprovals: z
+      .record(
+        z.string(),
+        z.object({
+          reviewerName: z.string(),
+          approvedAt: dateTimeSchema,
+        }),
+      )
+      .optional()
+      .describe(
+        "Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.",
+      ),
     strategyVersion: z
       .union([marketingStrategyVersionSchema, z.null()])
       .describe(
@@ -1408,6 +1420,7 @@ export const cmoOverviewShellSchema = cmoOverviewSchema
     commercials: true,
     postRevisions: true,
     postMetrics: true,
+    humanApprovals: true,
     strategyVersions: true,
     updates: true,
     brandBrain: true,
@@ -1453,6 +1466,7 @@ export const cmoCalendarSchema = z
     commercials: cmoOverviewSchema.shape.commercials,
     postRevisions: cmoOverviewSchema.shape.postRevisions,
     postMetrics: cmoOverviewSchema.shape.postMetrics,
+    humanApprovals: cmoOverviewSchema.shape.humanApprovals,
     production: cmoProductionSchema,
     upNext: z.array(cmoUpNextItemSchema),
     calendarRevision: z.string(),

@@ -13,6 +13,7 @@ const MONTH_KEYS = [
   "commercials",
   "postRevisions",
   "postMetrics",
+  "humanApprovals",
 ] as const;
 
 /**
