@@ -6682,12 +6682,8 @@ export async function reconcileStaleJobs(options: {
   const swept = await sweepStalledSubmissions();
   // Reservations whose process died before it reached fal. Provably unsent,
   // so finishing them costs nothing that was not already intended.
-  const recovery = await recoverUnclaimedReservations({ shouldContinue });
-  const cancelled = await finaliseCancellations(
-    options.scope,
-    options.limit,
-    shouldContinue,
-  );
+  const reservations = await unclaimedReservations(now);
+  const cancellations = await requestedCancellations(options.limit);
   // Deliveries refused for capacity first: live jobs still waiting on fal,
   // older than them, must not keep them out of the batch.
   // Reserve at most half for fast recovery. The rest always goes to the
@@ -6720,9 +6716,29 @@ export async function reconcileStaleJobs(options: {
   });
   // A shape is cut on the next sweep, stale or not: no provider will call back.
   const shape = await nextVideoShape({}, { createdAt: "asc" });
+  const recovery = { submitted: 0, abandoned: 0, denied: 0 };
+  let cancelled = 0;
   let reconciled = 0;
-  for (const job of sweepOrder([refused, stale, shape], now)) {
+  const jobs = sweepOrder(
+    [
+      reservations.map((reservation) => ({ reservation })),
+      cancellations.map((cancellation) => ({ cancellation })),
+      refused,
+      stale,
+      shape,
+    ],
+    now,
+  );
+  for (const job of jobs) {
     if (!shouldContinue()) break;
+    if ("reservation" in job) {
+      await recoverReservation(job.reservation, now, recovery);
+      continue;
+    }
+    if ("cancellation" in job) {
+      cancelled += await finaliseCancellation(options.scope, job.cancellation);
+      continue;
+    }
     try {
       await reconcileJob(options.scope, job.id);
       reconciled += 1;
@@ -6762,11 +6778,11 @@ const SWEEP_CADENCE_MS = 5 * 60 * 1000;
  * provider jobs and the video shapes behind it never ran. The lead group
  * follows the clock, so it rotates without any stored position.
  */
-function sweepOrder<T>(groups: T[][], now: Date): T[] {
+function sweepOrder<T extends unknown[]>(groups: T[], now: Date): T[number][] {
   const lead = Math.floor(now.getTime() / SWEEP_CADENCE_MS) % groups.length;
   const rotated = [...groups.slice(lead), ...groups.slice(0, lead)];
   const longest = Math.max(0, ...rotated.map((group) => group.length));
-  const order: T[] = [];
+  const order: T[number][] = [];
   for (let index = 0; index < longest; index += 1) {
     for (const group of rotated) {
       const job = group[index];
@@ -6828,20 +6844,8 @@ export async function requestCancel(options: {
   return { accepted: outcome === "accepted" };
 }
 
-/**
- * Settle a job the provider confirms it never started.
- *
- * Only reached from the sweep, and only for a job whose cancellation was
- * requested and which fal now reports as gone. This is the one path that
- * writes CANCELED, and by then the provider has already said there is no
- * result coming.
- */
-async function finaliseCancellations(
-  scope: MainnetScope,
-  limit: number,
-  shouldContinue: () => boolean,
-): Promise<number> {
-  const requested = await prisma.projectImageJob.findMany({
+function requestedCancellations(limit: number) {
+  return prisma.projectImageJob.findMany({
     where: {
       cancelRequestedAt: { not: null },
       status: { in: [...LIVE_STATUSES] },
@@ -6860,41 +6864,49 @@ async function finaliseCancellations(
       kind: true,
     },
   });
+}
 
-  let finalised = 0;
-  for (const job of requested) {
-    if (!shouldContinue()) break;
-    // The delivery sweep below owns these even when the queue has expired.
-    if (!job.falRequestId || readRefusedMedia(job)) continue;
-    const status = await fetchQueueStatus({
-      model: queueModel(job),
-      requestId: job.falRequestId,
-    });
-    // Unreachable says nothing; leave it for the next pass.
-    if (status.kind === "unreachable") continue;
-    if (status.kind === "not_found") {
-      if (await deliverUncaptionedTalkingVideo(scope, job)) continue;
-      const settled = await finishWithoutAsset(
-        job,
-        {
-          id: job.id,
-          falRequestId: job.falRequestId,
-          settings: { equals: jsonInput(job.settings) },
-          status: {
-            in: [ProjectImageJobStatus.QUEUED, ProjectImageJobStatus.RUNNING],
-          },
+/**
+ * Settle a job the provider confirms it never started.
+ *
+ * Only reached from the sweep, and only for a job whose cancellation was
+ * requested and which fal now reports as gone. This is the one path that
+ * writes CANCELED, and by then the provider has already said there is no
+ * result coming.
+ */
+async function finaliseCancellation(
+  scope: MainnetScope,
+  job: Awaited<ReturnType<typeof requestedCancellations>>[number],
+): Promise<number> {
+  // The delivery sweep below owns these even when the queue has expired.
+  if (!job.falRequestId || readRefusedMedia(job)) return 0;
+  const status = await fetchQueueStatus({
+    model: queueModel(job),
+    requestId: job.falRequestId,
+  });
+  // Unreachable says nothing; leave it for the next pass.
+  if (status.kind === "unreachable") return 0;
+  if (status.kind === "not_found") {
+    if (await deliverUncaptionedTalkingVideo(scope, job)) return 0;
+    const settled = await finishWithoutAsset(
+      job,
+      {
+        id: job.id,
+        falRequestId: job.falRequestId,
+        settings: { equals: jsonInput(job.settings) },
+        status: {
+          in: [ProjectImageJobStatus.QUEUED, ProjectImageJobStatus.RUNNING],
         },
-        ProjectImageJobStatus.CANCELED,
-        "cancelled",
-      );
-      finalised += settled.count;
-      continue;
-    }
-    // Still queued, running, or finished: the ordinary reconcile handles it,
-    // including keeping an image that arrived despite the cancellation.
-    await reconcileJob(scope, job.id).catch(() => {});
+      },
+      ProjectImageJobStatus.CANCELED,
+      "cancelled",
+    );
+    return settled.count;
   }
-  return finalised;
+  // Still queued, running, or finished: the ordinary reconcile handles it,
+  // including keeping an image that arrived despite the cancellation.
+  await reconcileJob(scope, job.id).catch(() => {});
+  return 0;
 }
 
 /**
@@ -6918,9 +6930,19 @@ export async function recoverUnclaimedReservations(
   } = {},
 ): Promise<{ submitted: number; abandoned: number; denied: number }> {
   const now = options.now ?? new Date();
-  const stale = await prisma.projectImageJob.findMany({
+  const stale = await unclaimedReservations(now, options.projectId);
+  const recovery = { submitted: 0, abandoned: 0, denied: 0 };
+  for (const job of stale) {
+    if (options.shouldContinue && !options.shouldContinue()) break;
+    await recoverReservation(job, now, recovery);
+  }
+  return recovery;
+}
+
+function unclaimedReservations(now: Date, projectId?: string) {
+  return prisma.projectImageJob.findMany({
     where: {
-      ...(options.projectId ? { projectId: options.projectId } : {}),
+      ...(projectId ? { projectId } : {}),
       status: ProjectImageJobStatus.PENDING,
       submitAttempts: 0,
       createdAt: { lt: new Date(now.getTime() - PENDING_RECOVERY_AFTER_MS) },
@@ -6938,97 +6960,97 @@ export async function recoverUnclaimedReservations(
       requestedByUserId: true,
     },
   });
+}
 
-  let submitted = 0;
-  let abandoned = 0;
-  let denied = 0;
-  for (const job of stale) {
-    if (options.shouldContinue && !options.shouldContinue()) break;
-    // Past this age the person who asked has long gone; releasing the slot is
-    // kinder than buying an image nobody is waiting for.
-    if (job.createdAt.getTime() < now.getTime() - PENDING_ABANDON_AFTER_MS) {
-      const released = await finishWithoutAsset(
-        job,
-        {
-          id: job.id,
-          status: ProjectImageJobStatus.PENDING,
-          submitAttempts: 0,
-        },
-        ProjectImageJobStatus.FAILED,
-        "abandoned_before_send",
-      );
-      abandoned += released.count;
-      continue;
-    }
+async function recoverReservation(
+  job: Awaited<ReturnType<typeof unclaimedReservations>>[number],
+  now: Date,
+  recovery: { submitted: number; abandoned: number; denied: number },
+) {
+  // Past this age the person who asked has long gone; releasing the slot is
+  // kinder than buying an image nobody is waiting for.
+  if (job.createdAt.getTime() < now.getTime() - PENDING_ABANDON_AFTER_MS) {
+    const released = await finishWithoutAsset(
+      job,
+      {
+        id: job.id,
+        status: ProjectImageJobStatus.PENDING,
+        submitAttempts: 0,
+      },
+      ProjectImageJobStatus.FAILED,
+      "abandoned_before_send",
+    );
+    recovery.abandoned += released.count;
+    return;
+  }
 
-    // Recovery buys an image, so it needs the same permission the original
-    // request needed — and it runs minutes later, with no request context, so
-    // it has to ask again. Without this, a reservation left behind by someone
-    // since removed from the organization was still sent to the provider and
-    // charged.
-    let access: ProjectAccess | null = null;
-    try {
-      access = await requireProjectAccessForUser({
-        projectId: job.projectId,
-        userId: job.requestedByUserId,
-      });
-    } catch (error) {
-      if (!isAccessDenied(error)) {
-        // Could not ask. Leave the row alone and try on the next sweep;
-        // failing to check is not the same as being refused.
-        // The failure rides on the job's own entry: a cause in warnings[]
-        // could not be matched to its job once a poll logs several.
-        recordCoreWarning(
-          {
-            operation: "image_job_recovery",
-            imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
-          },
-          {
-            message:
-              "Could not check access before recovering an image reservation",
-            why: "The project access check failed without an answer",
-            fix: "The reservation is left alone and the next sweep checks again. If it repeats, look up the error name and code on its imageJobs entry.",
-          },
-        );
-        continue;
-      }
-    }
-
-    if (!access) {
-      const released = await finishWithoutAsset(
-        job,
-        {
-          id: job.id,
-          status: ProjectImageJobStatus.PENDING,
-          submitAttempts: 0,
-        },
-        ProjectImageJobStatus.ORPHANED,
-        "access_revoked",
-      );
-      denied += released.count;
-      continue;
-    }
-
-    if (!(await claimForSubmission(job.id))) continue;
-    try {
-      const recovered = await sendClaimedJob(job.id, access.organizationId);
-      if (recovered.status !== ProjectImageJobStatus.FAILED) submitted += 1;
-    } catch (error) {
-      // Sending builds the prompt, which its errors can quote.
+  // Recovery buys an image, so it needs the same permission the original
+  // request needed — and it runs minutes later, with no request context, so
+  // it has to ask again. Without this, a reservation left behind by someone
+  // since removed from the organization was still sent to the provider and
+  // charged.
+  let access: ProjectAccess | null = null;
+  try {
+    access = await requireProjectAccessForUser({
+      projectId: job.projectId,
+      userId: job.requestedByUserId,
+    });
+  } catch (error) {
+    if (!isAccessDenied(error)) {
+      // Could not ask. Leave the row alone and try on the next sweep;
+      // failing to check is not the same as being refused.
+      // The failure rides on the job's own entry: a cause in warnings[]
+      // could not be matched to its job once a poll logs several.
       recordCoreWarning(
         {
           operation: "image_job_recovery",
           imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
         },
         {
-          message: "Could not send a recovered image reservation",
-          why: "Submitting the claimed job to the provider threw",
-          fix: "The job keeps its claim and the stalled-submission sweep resolves it. If this repeats, look up the error name and code under failure.",
+          message:
+            "Could not check access before recovering an image reservation",
+          why: "The project access check failed without an answer",
+          fix: "The reservation is left alone and the next sweep checks again. If it repeats, look up the error name and code on its imageJobs entry.",
         },
       );
+      return;
     }
   }
-  return { submitted, abandoned, denied };
+
+  if (!access) {
+    const released = await finishWithoutAsset(
+      job,
+      {
+        id: job.id,
+        status: ProjectImageJobStatus.PENDING,
+        submitAttempts: 0,
+      },
+      ProjectImageJobStatus.ORPHANED,
+      "access_revoked",
+    );
+    recovery.denied += released.count;
+    return;
+  }
+
+  if (!(await claimForSubmission(job.id))) return;
+  try {
+    const recovered = await sendClaimedJob(job.id, access.organizationId);
+    if (recovered.status !== ProjectImageJobStatus.FAILED)
+      recovery.submitted += 1;
+  } catch (error) {
+    // Sending builds the prompt, which its errors can quote.
+    recordCoreWarning(
+      {
+        operation: "image_job_recovery",
+        imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
+      },
+      {
+        message: "Could not send a recovered image reservation",
+        why: "Submitting the claimed job to the provider threw",
+        fix: "The job keeps its claim and the stalled-submission sweep resolves it. If this repeats, look up the error name and code under failure.",
+      },
+    );
+  }
 }
 
 /**

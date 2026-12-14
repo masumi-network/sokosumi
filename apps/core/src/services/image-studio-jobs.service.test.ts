@@ -2536,9 +2536,12 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
   });
 
   // Three sweeps in a row, five minutes apart, each with time for one job.
-  async function sweepsWithTimeForOneJob(groups: () => void): Promise<void> {
+  async function sweepsWithTimeForOneJob(
+    groups: () => void,
+    passes = 3,
+  ): Promise<void> {
     const start = Date.UTC(2026, 11, 14, 12, 0, 0);
-    for (let pass = 0; pass < 3; pass += 1) {
+    for (let pass = 0; pass < passes; pass += 1) {
       groups();
       let checks = 0;
       await reconcileStaleJobs({
@@ -2550,6 +2553,34 @@ describe("settlement gating, stranded asset repair, and reconcile deferral telem
       });
     }
   }
+
+  it("gives every group a turn despite unreachable cancellations and pending recoveries", async () => {
+    fetchQueueStatusMock.mockResolvedValue({ kind: "unreachable" });
+    jobFindUniqueMock.mockResolvedValue(null);
+    jobFindFirstMock.mockResolvedValue({ id: "shape" });
+    await sweepsWithTimeForOneJob(() => {
+      jobFindManyMock
+        .mockResolvedValueOnce([
+          jobRow({ id: "expired", createdAt: new Date(0) }),
+        ])
+        .mockResolvedValueOnce([
+          jobRow({ id: "cancel", falRequestId: "fal-cancel" }),
+        ])
+        .mockResolvedValueOnce([{ id: "refused" }])
+        .mockResolvedValueOnce([{ id: "stale" }]);
+    }, 5);
+
+    expect(fetchQueueStatusMock).toHaveBeenCalledTimes(1);
+    expect(jobUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "expired" }),
+      }),
+    );
+    expect(jobFindUniqueMock).toHaveBeenCalledTimes(3);
+    for (const id of ["refused", "stale", "shape"]) {
+      expect(jobFindUniqueMock).toHaveBeenCalledWith({ where: { id } });
+    }
+  });
 
   it("reaches the oldest provider job past a delivery that keeps failing", async () => {
     expectCoreLog("warn", "Could not reconcile a stale image job", 3);
