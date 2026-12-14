@@ -6,6 +6,7 @@ import {
 } from "@sokosumi/utils";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import prisma from "@/lib/db/prisma";
+import { serializableTransaction } from "@/lib/db/transaction";
 import { isInDataRoom, publicDriveUrl } from "@/lib/drive-blob";
 import {
   CMO_COMMERCIAL_PREFIX,
@@ -24,6 +25,7 @@ import {
   IMAGE_STUDIO_DRIVE_FOLDER,
 } from "@/services/image-studio-drive.service";
 import { createSocialPost } from "@/services/social-posts.service";
+import { recordSocialStudioAdEvents } from "@/services/social-studio-events.service";
 
 export const CMO_COMMERCIAL_SCHEDULE_CHANNELS = [
   "instagram",
@@ -317,6 +319,7 @@ export async function scheduleCmoCommercial(
     },
     select: {
       id: true,
+      idempotencyKey: true,
       status: true,
       prompt: true,
       settings: true,
@@ -331,7 +334,9 @@ export async function scheduleCmoCommercial(
       },
     },
   });
-  if (!job) throw new CmoNotFoundError("Weekly commercial not found");
+  if (!job || !parseCmoCommercialKey(job.idempotencyKey)) {
+    throw new CmoNotFoundError("Weekly commercial not found");
+  }
   if (job.status !== "SUCCEEDED" || !job.asset) {
     throw new CmoConflictError(
       "Wait until this commercial finishes rendering before scheduling it.",
@@ -397,29 +402,6 @@ export async function scheduleCmoCommercial(
     );
   }
 
-  const existingPosts = await prisma.socialPost.findMany({
-    where: {
-      projectId: cuso.projectId,
-      marketingStrategyId: null,
-      provider: { in: uniqueChannels },
-      status: { not: "CANCELED" },
-    },
-    select: { id: true, provider: true, status: true, media: true },
-  });
-  const suffix = jobSuffix(job.id);
-  for (const post of existingPosts) {
-    if (!ACTIVE_LINKED_POST_STATUSES.has(post.status)) continue;
-    const refs = parseSocialPostMedia(post.media, post.id);
-    if (mediaMatchesCommercial(refs, suffix, driveFile.pathname)) {
-      const label = socialPostProviderLabel(
-        post.provider.toLowerCase() as CmoCommercialScheduleChannel,
-      );
-      throw new CmoConflictError(
-        `This commercial is already scheduled or waiting confirmation on ${label}.`,
-      );
-    }
-  }
-
   const summary = summarizeCmoCommercialJob({
     prompt: job.prompt,
     settings: job.settings,
@@ -439,31 +421,83 @@ export async function scheduleCmoCommercial(
     aiGenerated: true,
   };
 
-  const postIds: string[] = [];
-  for (const channel of uniqueChannels) {
-    const socialConnectionId = connectionByProvider.get(channel)!;
-    const requiresConfirmation = ownerConfirmed.has(channel);
-    const created = await createSocialPost({
+  const suffix = jobSuffix(job.id);
+  const createdPosts = await serializableTransaction(async (tx) => {
+    const existingPosts = await tx.socialPost.findMany({
+      where: {
+        projectId: cuso.projectId,
+        marketingStrategyId: null,
+        provider: { in: uniqueChannels },
+        status: { not: "CANCELED" },
+      },
+      select: { id: true, provider: true, status: true, media: true },
+    });
+    for (const post of existingPosts) {
+      if (!ACTIVE_LINKED_POST_STATUSES.has(post.status)) continue;
+      const refs = parseSocialPostMedia(post.media, post.id);
+      if (mediaMatchesCommercial(refs, suffix, driveFile.pathname)) {
+        const label = socialPostProviderLabel(
+          post.provider.toLowerCase() as CmoCommercialScheduleChannel,
+        );
+        throw new CmoConflictError(
+          `This commercial is already scheduled or waiting confirmation on ${label}.`,
+        );
+      }
+    }
+
+    const posts = [];
+    for (const channel of uniqueChannels) {
+      const socialConnectionId = connectionByProvider.get(channel)!;
+      const requiresConfirmation = ownerConfirmed.has(channel);
+      const created = await createSocialPost(
+        {
+          projectId: cuso.projectId,
+          workspaceId: cuso.workspaceId,
+          organizationId,
+          userId: input.userId,
+          cmo: true,
+          socialConnectionId,
+          requireActiveConnection: true,
+          text: caption,
+          media: [mediaRef],
+          // TikTok posts must stay NEEDS_APPROVAL with no scheduledAt so the owner
+          // confirms audience, interactions, and TikTok's Music Usage Confirmation.
+          ...(requiresConfirmation
+            ? { agent: true }
+            : {
+                scheduledAt: input.scheduledAt,
+                timezone: bot.ingestTimezone ?? undefined,
+              }),
+        },
+        tx,
+      );
+      posts.push(created);
+    }
+    return posts;
+  }, "Project changed while scheduling this commercial");
+
+  for (const post of createdPosts) {
+    await recordSocialStudioAdEvents({
       projectId: cuso.projectId,
       workspaceId: cuso.workspaceId,
-      organizationId,
       userId: input.userId,
-      cmo: true,
-      socialConnectionId,
-      requireActiveConnection: true,
-      text: caption,
-      media: [mediaRef],
-      // TikTok posts must stay NEEDS_APPROVAL with no scheduledAt so the owner
-      // confirms audience, interactions, and TikTok's Music Usage Confirmation.
-      ...(requiresConfirmation
-        ? { agent: true }
-        : {
-            scheduledAt: input.scheduledAt,
-            timezone: bot.ingestTimezone ?? undefined,
-          }),
+      postId: post.id,
+      type: "attached_to_post",
+      media: post.media,
+      threadParts: post.threadParts,
     });
-    postIds.push(created.id);
+    if (post.status === "SCHEDULED") {
+      await recordSocialStudioAdEvents({
+        projectId: cuso.projectId,
+        workspaceId: cuso.workspaceId,
+        userId: input.userId,
+        postId: post.id,
+        type: "scheduled",
+        media: post.media,
+        threadParts: post.threadParts,
+      });
+    }
   }
 
-  return { postIds };
+  return { postIds: createdPosts.map((post) => post.id) };
 }

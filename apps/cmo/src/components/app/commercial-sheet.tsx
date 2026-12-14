@@ -256,8 +256,11 @@ export function CommercialSheet({
                 {connected.length === 0 ? (
                   <div className="stack-sm">
                     <p className="note">
-                      Connect Instagram, TikTok, YouTube or X to schedule this
-                      commercial.
+                      Connect{" "}
+                      {overview.tiktokEnabled
+                        ? "Instagram, TikTok, YouTube or X"
+                        : "Instagram, YouTube or X"}{" "}
+                      to schedule this commercial.
                     </p>
                     {onConnect ? (
                       <div>

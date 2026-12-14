@@ -4,23 +4,35 @@ const {
   projectImageJobFindMany,
   projectImageJobFindFirst,
   socialPostFindMany,
+  txSocialPostFindMany,
   projectSocialConnectionFindMany,
   findCusoOverviewForMember,
   ensureStudioAssetDriveFile,
   isInDataRoom,
   publicDriveUrl,
   createSocialPost,
+  recordSocialStudioAdEvents,
+  serializableTransaction,
 } = vi.hoisted(() => ({
   projectImageJobFindMany: vi.fn(),
   projectImageJobFindFirst: vi.fn(),
   socialPostFindMany: vi.fn(),
+  txSocialPostFindMany: vi.fn(),
   projectSocialConnectionFindMany: vi.fn(),
   findCusoOverviewForMember: vi.fn(),
   ensureStudioAssetDriveFile: vi.fn(),
   isInDataRoom: vi.fn(),
   publicDriveUrl: vi.fn(),
   createSocialPost: vi.fn(),
+  recordSocialStudioAdEvents: vi.fn(),
+  serializableTransaction: vi.fn(),
 }));
+
+const mockTx = {
+  socialPost: {
+    findMany: txSocialPostFindMany,
+  },
+};
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
@@ -35,6 +47,10 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: projectSocialConnectionFindMany,
     },
   },
+}));
+
+vi.mock("@/lib/db/transaction", () => ({
+  serializableTransaction,
 }));
 
 vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
@@ -66,6 +82,11 @@ vi.mock("@/services/social-posts.service", () => ({
   createSocialPost,
 }));
 
+vi.mock("@/services/social-studio-events.service", () => ({
+  recordSocialStudioAdEvents,
+}));
+
+import { CmoNotFoundError } from "@/services/cmo-cuso.service";
 import {
   listCmoCommercials,
   scheduleCmoCommercial,
@@ -109,9 +130,28 @@ beforeEach(() => {
     size: 4_200_000,
   });
   socialPostFindMany.mockResolvedValue([]);
-  createSocialPost.mockImplementation(async (args: { provider?: string }) => ({
-    id: `post-${args.provider ?? "new"}`,
-  }));
+  txSocialPostFindMany.mockResolvedValue([]);
+  serializableTransaction.mockImplementation(
+    async (run: (tx: typeof mockTx) => Promise<unknown>) => run(mockTx),
+  );
+  recordSocialStudioAdEvents.mockResolvedValue(undefined);
+  createSocialPost.mockImplementation(
+    async (args: {
+      socialConnectionId?: string;
+      agent?: boolean;
+      scheduledAt?: Date;
+      media?: unknown[];
+    }) => ({
+      id: `post-${args.socialConnectionId ?? "new"}`,
+      status: args.agent
+        ? "NEEDS_APPROVAL"
+        : args.scheduledAt
+          ? "SCHEDULED"
+          : "DRAFT",
+      media: args.media ?? [],
+      threadParts: [],
+    }),
+  );
 });
 
 describe("listCmoCommercials", () => {
@@ -284,6 +324,7 @@ describe("listCmoCommercials", () => {
 describe("scheduleCmoCommercial", () => {
   const completedJob = {
     id: JOB_ID_1,
+    idempotencyKey: "cmo-commercial:2026-12-07:1",
     status: "SUCCEEDED",
     prompt: "Make a commercial for Acme.\nFocus on Launch speed.",
     settings: { aspectRatio: "9:16", durationSeconds: 30 },
@@ -314,6 +355,10 @@ describe("scheduleCmoCommercial", () => {
       caption: "See Acme cut deploy time in half.",
     });
 
+    expect(serializableTransaction).toHaveBeenCalledTimes(1);
+    expect(txSocialPostFindMany).toHaveBeenCalledTimes(1);
+    expect(socialPostFindMany).not.toHaveBeenCalled();
+
     expect(createSocialPost).toHaveBeenCalledTimes(3);
     expect(createSocialPost).toHaveBeenNthCalledWith(
       1,
@@ -323,6 +368,7 @@ describe("scheduleCmoCommercial", () => {
         timezone: "Europe/Berlin",
         text: "See Acme cut deploy time in half.",
       }),
+      mockTx,
     );
     expect(createSocialPost.mock.calls[0]?.[0]).not.toHaveProperty("agent");
 
@@ -334,6 +380,7 @@ describe("scheduleCmoCommercial", () => {
         agent: true,
         text: "See Acme cut deploy time in half.",
       }),
+      mockTx,
     );
     expect(createSocialPost.mock.calls[1]?.[0].scheduledAt).toBeUndefined();
 
@@ -344,7 +391,16 @@ describe("scheduleCmoCommercial", () => {
         scheduledAt,
         timezone: "Europe/Berlin",
       }),
+      mockTx,
     );
+
+    // Post-commit studio ad events: attached_to_post for all 3, scheduled only for ig + yt.
+    expect(recordSocialStudioAdEvents).toHaveBeenCalledTimes(5);
+    expect(
+      recordSocialStudioAdEvents.mock.calls.filter(
+        ([args]) => args.type === "scheduled",
+      ),
+    ).toHaveLength(2);
   });
 
   it("allows TikTok-only without scheduledAt and creates a NEEDS_APPROVAL draft", async () => {
@@ -367,8 +423,99 @@ describe("scheduleCmoCommercial", () => {
         agent: true,
         text: "Acme: Launch speed.",
       }),
+      mockTx,
     );
     expect(createSocialPost.mock.calls[0]?.[0].scheduledAt).toBeUndefined();
+    expect(recordSocialStudioAdEvents).toHaveBeenCalledTimes(1);
+    expect(recordSocialStudioAdEvents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        postId: "post-conn-tt",
+        type: "attached_to_post",
+      }),
+    );
+  });
+
+  it("rejects a job whose idempotencyKey is not a valid weekly commercial key", async () => {
+    projectImageJobFindFirst.mockResolvedValue({
+      ...completedJob,
+      idempotencyKey: "cmo-commercial:malformed-key",
+    });
+
+    await expect(
+      scheduleCmoCommercial({
+        userId: "user-1",
+        projectId: "proj-1",
+        jobId: JOB_ID_1,
+        channels: ["instagram"],
+        scheduledAt: new Date("2026-12-15T14:00:00Z"),
+      }),
+    ).rejects.toThrow(CmoNotFoundError);
+    expect(serializableTransaction).not.toHaveBeenCalled();
+  });
+
+  it("rolls back all channels atomically and skips studio ad events when a later channel fails", async () => {
+    projectImageJobFindFirst.mockResolvedValue(completedJob);
+    projectSocialConnectionFindMany.mockResolvedValue([
+      { id: "conn-ig", provider: "instagram" },
+      { id: "conn-x", provider: "x" },
+    ]);
+
+    const committedPosts: string[] = [];
+    const rolledBackPosts: string[] = [];
+    let activeStaged: string[] | null = null;
+
+    serializableTransaction.mockImplementation(
+      async (run: (tx: typeof mockTx) => Promise<unknown>) => {
+        const staged: string[] = [];
+        activeStaged = staged;
+        try {
+          const result = await run(mockTx);
+          committedPosts.push(...staged);
+          return result;
+        } catch (err) {
+          rolledBackPosts.push(...staged);
+          throw err;
+        } finally {
+          activeStaged = null;
+        }
+      },
+    );
+
+    createSocialPost.mockImplementation(
+      async (
+        args: { socialConnectionId?: string; media?: unknown[] },
+        tx?: unknown,
+      ) => {
+        expect(tx).toBe(mockTx);
+        if (args.socialConnectionId === "conn-x") {
+          throw new Error("X posts must be 280 characters or fewer");
+        }
+        const id = `post-${args.socialConnectionId}`;
+        activeStaged?.push(id);
+        return {
+          id,
+          status: "SCHEDULED",
+          media: args.media ?? [],
+          threadParts: [],
+        };
+      },
+    );
+
+    await expect(
+      scheduleCmoCommercial({
+        userId: "user-1",
+        projectId: "proj-1",
+        jobId: JOB_ID_1,
+        channels: ["instagram", "x"],
+        scheduledAt: new Date("2026-12-15T14:00:00Z"),
+        caption: "a".repeat(320),
+      }),
+    ).rejects.toThrow(/280 characters/);
+
+    expect(serializableTransaction).toHaveBeenCalledTimes(1);
+    expect(committedPosts).toEqual([]);
+    expect(rolledBackPosts).toEqual(["post-conn-ig"]);
+    expect(recordSocialStudioAdEvents).not.toHaveBeenCalled();
   });
 
   it("refuses scheduling non-TikTok channels without a scheduledAt timestamp", async () => {
@@ -424,7 +571,7 @@ describe("scheduleCmoCommercial", () => {
     projectSocialConnectionFindMany.mockResolvedValue([
       { id: "conn-ig", provider: "instagram" },
     ]);
-    socialPostFindMany.mockResolvedValue([
+    txSocialPostFindMany.mockResolvedValue([
       {
         id: "post-existing",
         provider: "instagram",
@@ -451,6 +598,8 @@ describe("scheduleCmoCommercial", () => {
         scheduledAt: new Date("2026-12-15T14:00:00Z"),
       }),
     ).rejects.toThrow(/already scheduled or waiting confirmation on Instagram/);
+    expect(serializableTransaction).toHaveBeenCalledTimes(1);
     expect(createSocialPost).not.toHaveBeenCalled();
+    expect(recordSocialStudioAdEvents).not.toHaveBeenCalled();
   });
 });

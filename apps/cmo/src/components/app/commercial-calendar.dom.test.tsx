@@ -286,3 +286,29 @@ it("shows Connect a channel prompt when no video-capable social channel is conne
   await act(async () => connectBtn?.click());
   expect(onConnect).toHaveBeenCalled();
 });
+
+it("omits TikTok from the empty-channel prompt when tiktokEnabled is false", async () => {
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={{
+          ...withCommercials([{ ...COMMERCIAL_READY, linkedPosts: [] }], []),
+          tiktokEnabled: false,
+        }}
+        drafts={drafts}
+        onAsk={async () => {}}
+        onConnect={() => {}}
+        onScheduleCommercial={async () => null}
+        initialOpenId={commercialCalendarId(COMMERCIAL_READY.id)}
+      />,
+    ),
+  );
+
+  const sheet = container.querySelector(".sheet");
+  expect(sheet?.textContent).toContain(
+    "Connect Instagram, YouTube or X to schedule this commercial.",
+  );
+  expect(sheet?.textContent).not.toContain(
+    "Connect Instagram, TikTok, YouTube or X",
+  );
+});
