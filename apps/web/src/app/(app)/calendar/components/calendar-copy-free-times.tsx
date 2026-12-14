@@ -47,29 +47,34 @@ async function readOwnWeeks(timeZone: string) {
       limit: CALENDAR_MAX_PAGE_LIMIT,
       ...(cursor && { cursor }),
     });
-  let first = await read();
+  // Every page reports its connected calendars; one gap on any page means
+  // the whole read is not yet complete, so it is read again from the start.
   for (let tries = 1; ; tries++) {
-    const missing = first.meta?.pagination?.connectedCalendars;
-    if (missing?.unreadable.length)
-      throw new Error("A connected calendar could not be read");
-    if (!missing?.loading.length) break;
+    let loading = false;
+    const note = (page: Awaited<ReturnType<typeof read>>) => {
+      const missing = page.meta?.pagination?.connectedCalendars;
+      if (missing?.unreadable.length)
+        throw new Error("A connected calendar could not be read");
+      if (missing?.loading.length) loading = true;
+      return page;
+    };
+    const first = note(await read());
+    const entries = await collectCursorPages(
+      first.data,
+      first.meta?.pagination?.nextCursor,
+      async (cursor) => {
+        const page = note(await read(cursor));
+        return {
+          items: page.data,
+          nextCursor: page.meta?.pagination?.nextCursor,
+        };
+      },
+    );
+    if (!loading) return { entries, range: { fromDay: today, toDay } };
     if (tries >= MEETINGS_TRIES)
       throw new Error("A connected calendar is still loading");
     await new Promise((resolve) => setTimeout(resolve, MEETINGS_RETRY_MS));
-    first = await read();
   }
-  const entries = await collectCursorPages(
-    first.data,
-    first.meta?.pagination?.nextCursor,
-    async (cursor) => {
-      const page = await read(cursor);
-      return {
-        items: page.data,
-        nextCursor: page.meta?.pagination?.nextCursor,
-      };
-    },
-  );
-  return { entries, range: { fromDay: today, toDay } };
 }
 
 /** Copies your own free time on the first five weekdays that have some, as text to paste anywhere. */

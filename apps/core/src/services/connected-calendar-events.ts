@@ -388,12 +388,19 @@ export function createConnectedCalendarEvents(adapter: CalendarEventsAdapter) {
     });
     entry.reading = read;
     void read.then(() => {
+      landed++;
       if (entry.reading === read) entry.reading = null;
     });
   }
 
-  /** Workspaces whose open Calendars are being told; one telling covers what lands meanwhile. */
-  const announcing = new Set<string>();
+  /** Reads landed on this instance so far; a telling covers those before it. */
+  let landed = 0;
+  /**
+   * Workspaces whose open Calendars are being told: how many reads had landed
+   * when the message went out, and whether one landed after it. A Calendar may
+   * re-read on that message before the later landing, so it is told again.
+   */
+  const announcing = new Map<string, { covers: number; again: boolean }>();
 
   /** Tells the workspace's open Calendars once, after every read a page started or joined lands. */
   async function announceWhenLanded(
@@ -401,12 +408,24 @@ export function createConnectedCalendarEvents(adapter: CalendarEventsAdapter) {
     landing: Promise<boolean>[],
   ) {
     const changed = (await Promise.all(landing)).some(Boolean);
-    if (!changed || announcing.has(workspaceId)) return;
-    announcing.add(workspaceId);
+    if (!changed) return;
+    const running = announcing.get(workspaceId);
+    if (running) {
+      if (landed > running.covers) running.again = true;
+      return;
+    }
+    const pass = { covers: landed, again: true };
+    announcing.set(workspaceId, pass);
     try {
-      await announceMeetingsChanged(workspaceId);
-    } catch (error) {
-      warnAnnounceFailed(workspaceId, error);
+      while (pass.again) {
+        pass.again = false;
+        pass.covers = landed;
+        try {
+          await announceMeetingsChanged(workspaceId);
+        } catch (error) {
+          warnAnnounceFailed(workspaceId, error);
+        }
+      }
     } finally {
       announcing.delete(workspaceId);
     }
@@ -514,9 +533,11 @@ export function createConnectedCalendarEvents(adapter: CalendarEventsAdapter) {
           );
         }),
       );
-      // A page showed what it had; its open Calendars hear once when the rest lands.
+      // The read answered with what it had; open Calendars hear once when the
+      // rest lands. A full read leaves only refreshes of stale copies behind,
+      // and those need waitUntil as much as a page's reads do.
       const landing = calendars.flatMap(([, read]) => (read ? [read] : []));
-      if (!wait && landing.length > 0) {
+      if (landing.length > 0) {
         const announced = runAsBackgroundWork(() =>
           announceWhenLanded(scope.workspaceId, landing),
         );

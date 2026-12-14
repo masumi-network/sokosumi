@@ -23,6 +23,7 @@ vi.mock("@/services/soko-bot-integrations.service", async (load) => ({
   fetchCalendarEvents,
 }));
 
+import { waitUntil } from "@vercel/functions";
 import { memoryCalendarEvents } from "@/test/calendar-events-adapter";
 import { expectCoreLog } from "@/test/core-log";
 import {
@@ -166,6 +167,24 @@ describe("a page read", () => {
     expect(announceMeetingsChanged).toHaveBeenCalledExactlyOnceWith(WORKSPACE);
   });
 
+  it("tells open Calendars again when a range lands while they are being told", async () => {
+    let told = () => {};
+    announceMeetingsChanged.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (told = resolve)),
+    );
+    await calendars.read(SCOPE, RANGE, PAGE);
+    await settle();
+    expect(announceMeetingsChanged).toHaveBeenCalledTimes(1);
+
+    // A Calendar may have re-read on the first message before this range landed.
+    const later = { from: RANGE.to, to: new Date("2026-12-15T00:00:00.000Z") };
+    await calendars.read(SCOPE, later, PAGE);
+    await settle();
+    told();
+    await settle();
+    expect(announceMeetingsChanged).toHaveBeenCalledTimes(2);
+  });
+
   it("reports a calendar the provider refuses as unreadable, never as free, and tries again after a minute", async () => {
     expectCoreLog("warn", "A connected calendar could not be read");
     provider.set(CONNECTION, new Error("provider down"));
@@ -205,6 +224,30 @@ describe("a full read", () => {
     expect(read[0]?.events).toEqual([event]);
     // Nobody was shown it loading, so no open Calendar is told.
     expect(announceMeetingsChanged).not.toHaveBeenCalled();
+  });
+
+  it("hands the refresh of a stale copy to waitUntil, though it does not wait for it", async () => {
+    vi.stubEnv("VERCEL", "1");
+    try {
+      await calendars.read(SCOPE, RANGE, FULL);
+      vi.advanceTimersByTime(10 * MINUTE);
+      vi.mocked(waitUntil).mockClear();
+      const release = provider.hold();
+      const [stale] = await calendars.read(SCOPE, RANGE, FULL);
+      expect(stale?.state).toBe("read");
+      expect(provider.reads).toHaveLength(2);
+      expect(waitUntil).toHaveBeenCalledTimes(1);
+      const owned = vi.mocked(waitUntil).mock.calls[0]?.[0];
+      let landed = false;
+      void owned?.then(() => (landed = true));
+      await settle();
+      expect(landed).toBe(false);
+      release();
+      await settle();
+      expect(landed).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("joins a read a page already started", async () => {

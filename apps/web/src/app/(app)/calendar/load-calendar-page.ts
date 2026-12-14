@@ -111,8 +111,6 @@ export interface MissingCalendars {
   unreadable: ConnectedCalendarRef[];
 }
 
-const NO_MISSING_CALENDARS: MissingCalendars = { loading: [], unreadable: [] };
-
 export function parseCalendarView(
   value: string | undefined,
 ): CalendarView | null {
@@ -255,17 +253,30 @@ export async function readWorkspaceCalendarPage(
             projectId: requested.projectId,
           });
     };
-    const firstPage = await read();
-    // Only the workspace Calendar reads meetings; every page reports the same calendars.
-    const missingCalendars =
-      (firstPage.pagination && "connectedCalendars" in firstPage.pagination
-        ? firstPage.pagination.connectedCalendars
-        : undefined) ?? NO_MISSING_CALENDARS;
+    // Only the workspace Calendar reads meetings. Each page answers for itself:
+    // a calendar can start loading between pages, so every page's gaps count.
+    const missingCalendars: MissingCalendars = { loading: [], unreadable: [] };
+    const note = (page: Awaited<ReturnType<typeof read>>) => {
+      const missing =
+        page.pagination && "connectedCalendars" in page.pagination
+          ? page.pagination.connectedCalendars
+          : undefined;
+      for (const state of ["loading", "unreadable"] as const)
+        for (const calendar of missing?.[state] ?? [])
+          if (
+            !missingCalendars[state].some(
+              (seen) => seen.connectionId === calendar.connectionId,
+            )
+          )
+            missingCalendars[state].push(calendar);
+      return page;
+    };
+    const firstPage = note(await read());
     const items = await collectCursorPages(
       firstPage.items,
       firstPage.pagination?.nextCursor,
       async (cursor) => {
-        const page = await read(cursor);
+        const page = note(await read(cursor));
         return { items: page.items, nextCursor: page.pagination?.nextCursor };
       },
     );

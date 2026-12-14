@@ -235,6 +235,95 @@ describe("CalendarCopyFreeTimes", () => {
     );
   });
 
+  it("reads every page again when a later page is still loading a calendar", async () => {
+    const loadingPage = {
+      data: [],
+      meta: {
+        pagination: {
+          nextCursor: null,
+          connectedCalendars: {
+            loading: [
+              {
+                connectionId: "connection-1",
+                provider: "googlecalendar",
+                person: { id: "me", name: "Me", image: null },
+              },
+            ],
+            unreadable: [],
+          },
+        },
+      },
+    };
+    getWorkspaceCalendar
+      .mockResolvedValueOnce({
+        data: [],
+        meta: { pagination: { nextCursor: "c2" } },
+      })
+      .mockResolvedValueOnce(loadingPage)
+      .mockResolvedValue({ data: [], meta: {} });
+    render(
+      <NextIntlClientProvider
+        formats={createFormats("h23")}
+        locale="en"
+        messages={messages}
+        timeZone="UTC"
+      >
+        <CalendarCopyFreeTimes timeZone="UTC" viewerId="me" />
+      </NextIntlClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Copy free times" }));
+    await waitFor(() => expect(getWorkspaceCalendar).toHaveBeenCalledTimes(3), {
+      timeout: 3_000,
+    });
+    // The third read starts over from the first page.
+    expect(getWorkspaceCalendar.mock.calls[2]?.[0]).not.toHaveProperty(
+      "cursor",
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("refuses to copy when a later page cannot read a calendar", async () => {
+    getWorkspaceCalendar
+      .mockResolvedValueOnce({
+        data: [],
+        meta: { pagination: { nextCursor: "c2" } },
+      })
+      .mockResolvedValue({
+        data: [],
+        meta: {
+          pagination: {
+            nextCursor: null,
+            connectedCalendars: {
+              loading: [],
+              unreadable: [
+                {
+                  connectionId: "connection-1",
+                  provider: "outlook",
+                  person: { id: "me", name: "Me", image: null },
+                },
+              ],
+            },
+          },
+        },
+      });
+    render(
+      <NextIntlClientProvider
+        formats={createFormats("h23")}
+        locale="en"
+        messages={messages}
+        timeZone="UTC"
+      >
+        <CalendarCopyFreeTimes timeZone="UTC" viewerId="me" />
+      </NextIntlClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Copy free times" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Couldn't read your calendar. Try again.",
+      ),
+    );
+  });
+
   it("copies from the live clock when the Calendar stayed open past midnight", async () => {
     // Opened Monday 23:50; copied Tuesday 09:15.
     vi.setSystemTime(new Date("2026-12-07T23:50:00.000Z"));
