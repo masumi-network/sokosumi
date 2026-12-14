@@ -71,6 +71,8 @@ export interface CreativeHarnessBrandContext {
   colours?: readonly string[];
   fonts?: readonly string[];
   darkSurface?: boolean;
+  /** Visual design language from DESIGN.md (e.g. neo-brutalist black-on-white, Swiss light minimal). */
+  designDirection?: string | null;
   voiceTone?: string | null;
   brandSummary?: string | null;
 }

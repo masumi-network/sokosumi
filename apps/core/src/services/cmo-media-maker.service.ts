@@ -82,6 +82,7 @@ import {
 } from "@/services/cmo-brand-media.service";
 import {
   brandLookFromDesignMd,
+  designMdDescription,
   designMdIsDarkSurface,
 } from "@/services/cmo-brand-visual.service";
 import { feedLogo, feedSupportingCopy } from "@/services/cmo-coded-graphics";
@@ -2397,6 +2398,8 @@ interface StyleBrand {
   logoFileIsDark?: boolean;
   /** True when DESIGN.md declares a dark surface or only a light-on-dark logo exists. */
   darkSurface?: boolean;
+  /** Visual design-language description from DESIGN.md. */
+  designDirection?: string | null;
 }
 
 const MAX_HARNESS_SITE_CAPTURES = 3;
@@ -2564,6 +2567,7 @@ export function buildCmoHarnessBrand(input: {
   colours: readonly string[];
   fonts?: readonly string[];
   darkSurface?: boolean;
+  designDirection?: string | null;
   brandVideos?: readonly CmoBrandVideo[];
 }): CreativeHarnessBrandContext {
   const parsed = parseBrandBrain(input.cuso.brandBrain);
@@ -2599,6 +2603,9 @@ export function buildCmoHarnessBrand(input: {
     colours: input.colours,
     fonts: input.fonts ?? [],
     darkSurface: input.darkSurface === true,
+    ...(input.designDirection?.trim()
+      ? { designDirection: input.designDirection.trim() }
+      : {}),
     ...(voiceTone ? { voiceTone } : {}),
     ...(brandSummary ? { brandSummary } : {}),
   };
@@ -2748,6 +2755,7 @@ export async function loadStyleBrand(projectId: string): Promise<StyleBrand> {
     darkLogoFileId: saved.darkFileId ?? null,
     logoFileIsDark: useDarkLogoFile || (!logo && Boolean(saved.dark)),
     darkSurface,
+    designDirection: designMdDescription(designMd),
   };
 }
 
@@ -3193,6 +3201,7 @@ export async function advanceCmoMedia(
             colours: styleMeta?.colours ?? [],
             fonts: styleMeta?.fonts ?? [],
             darkSurface: styleMeta?.darkSurface === true,
+            designDirection: styleMeta?.designDirection ?? null,
             logoFileId: styleMeta?.logoFileId ?? null,
             onLightLogoFileId: styleMeta?.lightLogoFileId ?? null,
             onDarkLogoFileId: styleMeta?.darkLogoFileId ?? null,
@@ -3832,6 +3841,8 @@ async function start(
     fonts?: string[];
     /** Whether the brand's primary surface is dark. */
     darkSurface?: boolean;
+    /** Visual design-language description from DESIGN.md. */
+    designDirection?: string | null;
     /** The brand's logo file, a styled picture's second image. */
     logoFileId?: string | null;
     /** The logos for a light and for a dark background, for a harness job. */
@@ -3988,6 +3999,7 @@ async function start(
           colours: input.colours,
           fonts: input.fonts ?? [],
           darkSurface: input.darkSurface === true,
+          designDirection: input.designDirection ?? null,
           brandVideos: input.brandVideos,
         }),
         ...(input.harnessChain ? { harnessChain: input.harnessChain } : {}),

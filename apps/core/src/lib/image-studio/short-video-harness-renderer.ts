@@ -129,18 +129,33 @@ function beatCacheKey(
     .digest("hex");
 }
 
+export type ShortVideoLogoAsset =
+  | "logo-light.png"
+  | "logo-dark.png"
+  | "logo.png";
+
+/** Picks the best available brand logo for dark Reel frames, preferring light ink. */
+export function pickShortVideoLogoAsset(
+  assets: Readonly<Record<string, unknown>>,
+): ShortVideoLogoAsset | null {
+  if (Object.hasOwn(assets, "logo-light.png")) return "logo-light.png";
+  if (Object.hasOwn(assets, "logo-dark.png")) return "logo-dark.png";
+  if (Object.hasOwn(assets, "logo.png")) return "logo.png";
+  return null;
+}
+
 /**
  * Renders a crisp 1080x1920 safe-zone editorial overlay PNG with transparent
  * background above a bottom-weighted editorial gradient scrim, leaving Reels
  * and TikTok chrome zones (`bottom > 1260px`, `right > 900px`, `top < 240px`)
  * completely clear of text.
  */
-function buildOverlayHtml(input: {
+export function buildOverlayHtml(input: {
   kicker?: string | null;
   headline?: string | null;
   subline?: string | null;
   accent: string;
-  hasLogoLight: boolean;
+  logoAsset: ShortVideoLogoAsset | null;
   isFirstBeat: boolean;
 }): string {
   const safe = VIDEO_LAYOUTS["9:16"].safe;
@@ -154,8 +169,12 @@ function buildOverlayHtml(input: {
   const sublineHtml = input.subline?.trim()
     ? `<p class="subline">${escapeHtml(input.subline.trim())}</p>`
     : "";
-  const logoHtml = input.hasLogoLight
-    ? `<img class="logo" src="asset:logo-light.png" alt="" />`
+  const needsLightPill =
+    input.logoAsset === "logo-dark.png" || input.logoAsset === "logo.png";
+  const logoHtml = input.logoAsset
+    ? needsLightPill
+      ? `<div class="logo-pill"><img class="logo" src="asset:${input.logoAsset}" alt="" /></div>`
+      : `<img class="logo" src="asset:${input.logoAsset}" alt="" />`
     : "";
 
   return `<!doctype html>
@@ -193,11 +212,23 @@ function buildOverlayHtml(input: {
     align-items: center;
     justify-content: space-between;
   }
+  .logo-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 10px 18px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.96);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  }
   .logo {
     max-height: 44px;
     max-width: 240px;
     object-fit: contain;
     filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.45));
+  }
+  .logo-pill .logo {
+    max-height: 36px;
+    filter: none;
   }
   .copy-zone {
     position: absolute;
@@ -262,10 +293,17 @@ function buildSiteCaptureBeatHtml(input: {
   headline?: string | null;
   subline?: string | null;
   accent: string;
-  hasLogoLight: boolean;
+  logoAsset: "logo-light.png" | "logo-dark.png" | "logo.png" | null;
 }): string {
   const safe = VIDEO_LAYOUTS["9:16"].safe;
   const accentInk = pickTextOnColor(input.accent);
+  const needsLightPill =
+    input.logoAsset === "logo-dark.png" || input.logoAsset === "logo.png";
+  const logoHtml = input.logoAsset
+    ? needsLightPill
+      ? `<div class="logo-pill"><img class="logo" src="asset:${input.logoAsset}" alt="" /></div>`
+      : `<img class="logo" src="asset:${input.logoAsset}" alt="" />`
+    : "";
   return `<!doctype html>
 <html>
 <head>
@@ -302,12 +340,25 @@ function buildSiteCaptureBeatHtml(input: {
     gap: 16px;
     flex-shrink: 0;
   }
+  .logo-pill {
+    display: inline-flex;
+    align-self: flex-start;
+    align-items: center;
+    padding: 9px 16px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.96);
+    margin-bottom: 4px;
+  }
   .logo {
     max-height: 42px;
     max-width: 220px;
     align-self: flex-start;
     object-fit: contain;
     margin-bottom: 4px;
+  }
+  .logo-pill .logo {
+    max-height: 34px;
+    margin-bottom: 0;
   }
   .kicker {
     display: inline-flex;
@@ -360,7 +411,7 @@ function buildSiteCaptureBeatHtml(input: {
   <div class="wrap">
     <div class="safe-stack">
       <div class="header">
-        ${input.hasLogoLight ? `<img class="logo" src="asset:logo-light.png" alt="" />` : ""}
+        ${logoHtml}
         ${input.kicker?.trim() ? `<div class="kicker">${escapeHtml(input.kicker.trim())}</div>` : ""}
         ${input.headline?.trim() ? `<h1 class="headline">${escapeHtml(input.headline.trim())}</h1>` : ""}
       </div>
@@ -562,7 +613,7 @@ export async function renderShortVideoBeats(
   }
   const workDir = await mkdtemp(path.join(tmpdir(), "cmo-short-harness-"));
   const accent = pickBrandAccent(input.brandColors);
-  const hasLogoLight = Object.hasOwn(input.assets, "logo-light.png");
+  const logoAsset = pickShortVideoLogoAsset(input.assets);
   const studioGenerator =
     input.generateStudioScene ??
     (async (req: {
@@ -618,7 +669,7 @@ export async function renderShortVideoBeats(
           headline: beat.onScreenText,
           subline: beat.subline,
           accent,
-          hasLogoLight,
+          logoAsset,
           isFirstBeat: index === 0,
         });
         const overlayRendered = await input.renderer.render({
@@ -691,7 +742,7 @@ export async function renderShortVideoBeats(
           headline: beat.onScreenText,
           subline: beat.subline,
           accent,
-          hasLogoLight,
+          logoAsset,
         });
         const card = await input.renderer.render({
           width: SHORT_VIDEO_WIDTH,
