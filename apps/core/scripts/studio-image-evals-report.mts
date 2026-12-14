@@ -38,7 +38,7 @@ export function exactText(
     JSON.stringify(expected)
   );
 }
-async function ocr(path: string): Promise<string[]> {
+export async function ocr(path: string): Promise<string[]> {
   const langPath = join(
     dirname(require.resolve("@tesseract.js-data/eng/package.json")),
     "4.0.0_best_int",

@@ -14,6 +14,7 @@ import {
   selectCases,
 } from "../../../scripts/studio-image-evals-data.mjs";
 import {
+  catalogFalPrices,
   installMeter,
   ledger,
   reserve,
@@ -121,6 +122,23 @@ describe("Studio image evaluation evidence", () => {
       }
     },
   );
+  it("meters the provider frame before rounding user credits", async () => {
+    const prices = await catalogFalPrices();
+    expect(prices["fal-ai/gemini-3-pro-image-preview/edit"]).toEqual({
+      '["1K",null,null]': 0.15,
+      '["2K",null,null]': 0.15,
+    });
+    expect(prices["bytedance/seedream/v5/pro/edit"]["[null,1024,1024]"]).toBe(
+      0.0675,
+    );
+    expect(
+      prices["bytedance/seedream/v5/pro/edit"]["[null,4096,4096]"],
+    ).toBeUndefined();
+    expect(prices["meta/muse-image/edit"]["[null,null,null]"]).toBe(0.01);
+    expect(prices["google/nano-banana-2.1/edit"]["[null,null,null]"]).toBe(
+      0.08,
+    );
+  });
   it("preserves exact case, punctuation, ordering and unexpected text", () => {
     expect(
       exactText(
@@ -165,7 +183,10 @@ describe("Studio image evaluation evidence", () => {
     const path = join(await folder(), "meter.db");
     const db = ledger(path);
     db.prepare("INSERT INTO active VALUES (?)").run("fixture");
-    await writeFile(path + ".fal", JSON.stringify({ "fixture/model": 0.1 }));
+    await writeFile(
+      path + ".fal",
+      JSON.stringify({ "fixture/model": { "[null,null,null]": 0.1 } }),
+    );
     const previous = globalThis.fetch;
     let sends = 0;
     globalThis.fetch = async (input) => {
@@ -193,6 +214,18 @@ describe("Studio image evaluation evidence", () => {
           method: "POST",
           body: JSON.stringify({ image_urls: ["https://cdn.fal.media/file"] }),
         });
+      for (const extra of [
+        { num_images: 2 },
+        { resolution: "4K" },
+        { image_size: "auto" },
+      ]) {
+        await expect(
+          fetch("https://queue.fal.run/fixture/model", {
+            method: "POST",
+            body: JSON.stringify(extra),
+          }),
+        ).rejects.toThrow("Unpriced fal request");
+      }
       await send();
       await expect(send()).rejects.toThrow("budget");
       expect(sends).toBe(1);

@@ -50,12 +50,13 @@ brief is enough. Choose composition, lighting and style yourself when omitted;
 do not ask preflight questions about tone, format, audience, or model.
 Default to one image, 1:1, 1K, PNG, no seed for a new brief only. Honor the selected placement,
 settings and source version. Choose the route yourself from the creative brief,
-and honor an explicit request for a supported model.
+and honor an explicit request for a supported model. For a new Gemini Pro square or 4:5 image whose placement requires a short edge of at least 1080 pixels, choose 2K unless the person selected a tier. Verify the delivered dimensions and exact headline before calling the placement ready.
 
 - Photos, ads and product scenes: use `generate_image` with `gemini-pro`.
   Use route `photo_ad` for product-anchored, photographic, editorial and physical-material work, including geometric launch art with a short headline. One or two lines of copy belong in the same Gemini image prompt.
   The ad flow letters an approved headline with Ideogram v3. Mention lettering
   only when that flow applies.
+- For an explicitly low-cost draft of a new product hero with a supplied SKU photo and a short headline, choose `photo_ad`, `muse-image`, 1K and no seed. Keep the approved copy and reference photo in the same job.
 - Reserve `text_heavy` and `ideogram-v3` for typography-first graphic posters or dense lettering without a photographic product hero, or an explicit Ideogram request.
 - For logos, icons and diagrams with an illustrated, organic or designed look
   you cannot draw cleanly yourself, use `generate_image` with

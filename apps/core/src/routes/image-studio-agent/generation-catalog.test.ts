@@ -364,6 +364,23 @@ describe("agent catalog and generation HTTP contract", () => {
     expect((await app.request("/options")).status).toBe(401);
   });
 
+  it("accepts a Muse product draft through the generation route", async () => {
+    createJob.mockResolvedValueOnce({ id: "job", status: "QUEUED" });
+    const input = {
+      modelId: "muse-image",
+      route: "photo_ad",
+      prompt: "A draft product hero",
+      idempotencyKey: "draft-product-image",
+    };
+    const response = await app.request("/generations", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    expect(response.status).toBe(200);
+    expect(createJob).toHaveBeenCalledWith(expect.objectContaining(input));
+  });
+
   it("forwards all user settings and returns the persisted model metadata", async () => {
     const settings = {
       aspectRatio: "2:3",
