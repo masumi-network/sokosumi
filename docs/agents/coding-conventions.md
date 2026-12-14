@@ -137,6 +137,13 @@ Commands and backticked paths are relative to the repository root unless stated 
 - **Targeted reruns**: Use `pnpm --filter <workspace> test path/to/file.test.ts`. Do not insert an extra `--` before the file path for Vitest reruns.
 - **Checks on SQL**: Let PostgreSQL or the type checker enforce rules on SQL and PL/pgSQL. Prepare or run the statement against the target schema, compare a digest of a function definition to detect changes, or type-check table and enum names. A pattern over SQL text always has one more corner (comments, string literals, quoted aliases, dollar quotes). When neither PostgreSQL nor the type checker can decide a rule, name it as a review step in the PR instead of building a text detector. This still allows checks on migration filenames, a narrow literal tripwire, or a phrase check on a migration file with a written opt-out.
 
+## Build warnings
+
+- **A variable a build or runtime reads on Vercel is declared in `turbo.json`.** Runtime-only secrets go in `globalPassThroughEnv`; a value that changes build output goes in `globalEnv`, so it keys the cache. A variable no code in that app reads is deleted from the Vercel project instead of declared.
+- **pnpm's "Packages awaiting approval" also covers agent skills a dependency ships.** Deny them under `permissions` in `pnpm-workspace.yaml` (`skills: false`); read `pendingSkills` in `node_modules/.modules.yaml` to see which.
+- **Drop an optional dependency with an override of `-`** (`"pdfjs-dist>@napi-rs/canvas": "-"`); `ignoredOptionalDependencies` is deprecated.
+- **No `process.exit` in a module the Edge runtime or the browser imports.** Throw instead.
+
 ## Additional Rules
 
 - [Color tokens](../../.cursor/rules/color-tokens.mdc) – semantic tokens only; no raw palette, hex literals, or opacity modifiers
