@@ -91,6 +91,15 @@ describe("feed raster", () => {
     );
     expect(new Set(faces.map((face) => face.toString("hex"))).size).toBe(3);
   });
+  it.each([
+    [-1, 2],
+    [-2.75, 1],
+    [3.9, 0],
+  ])("renders seed %s like variant %s", async (layoutSeed, variant) => {
+    const rendered = await renderFeedImage({ ...insight, layoutSeed });
+    const expected = await renderFeedImage({ ...insight, layoutSeed: variant });
+    expect(rendered.equals(expected)).toBe(true);
+  });
   it.each(["steps", "comparison", "stat"] as const)(
     "uses %s details even when the caption is ordinary prose",
     async (kind) => {

@@ -3,8 +3,12 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { OverlayOptions } from "sharp";
 
+const interFontPaths = new Map<string, string>();
+
 function interFont(regular: boolean): string {
   const file = regular ? "Inter-Regular.ttf" : "Inter-Bold.ttf";
+  const cached = interFontPaths.get(file);
+  if (cached) return cached;
   const asset = `assets/fonts/${file}`;
   const path = [
     fileURLToPath(new URL(`../../${asset}`, import.meta.url)),
@@ -12,6 +16,7 @@ function interFont(regular: boolean): string {
     resolve(asset),
   ].find(existsSync);
   if (!path) throw new Error(`Missing bundled font: ${asset}`);
+  interFontPaths.set(file, path);
   return path;
 }
 
@@ -106,13 +111,14 @@ export async function feedCanvas(
       .replaceAll(">", "&gt;");
     if (!escaped) return;
 
+    const fontfile = interFont(options.regular === true);
     function raster(px: number, measure = w) {
       const tracking = options.regular ? 0 : -Math.round(px * 36);
       return sharp({
         text: {
           text: `<span foreground="${options.color ?? ink}" letter_spacing="${tracking}" font_features="tnum">${escaped}</span>`,
           font: `${font ? font + "," : ""}Inter ${options.regular ? "" : "Bold "}${Math.round(px)}`,
-          fontfile: interFont(options.regular === true),
+          fontfile,
           ...(options.nowrap
             ? {}
             : { width: Math.floor(measure), wrap: "word" as const }),

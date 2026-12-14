@@ -17,7 +17,7 @@
 - One clear answer to "is this working?", with real numbers.
 - A short decision, not a report to study.
 - Their changes show up in the new month.
-- Across a week in Calendar, photos of people at work sit alongside branded illustrations, product screenshots and cards. Depending on the post, a card explains a figure, compares choices, shows steps or gives one practical takeaway.
+- On each channel, photos vary from close portraits to customers using the product and people working together. Calendar also shows branded illustrations, product screenshots and cards. Depending on the post, a card explains a figure, compares choices, shows steps or gives one practical takeaway.
 - The words on photos and cards are readable on a phone. When both logo variants are available, Cuso uses the one that contrasts with the background.
 
 For an Instagram or TikTok post that says “link in bio”, copy the profile link from the post and add it to the profile. Cuso does not change a shared profile automatically. Visits follow the link you place there.

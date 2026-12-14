@@ -1846,12 +1846,20 @@ export async function writeCmoMonthPieces(
       hookOpenerByEntryId.get(
         readResult.pieceEntryIds?.get(piece.id) ?? piece.id,
       ) ?? hookOpenerByEntryId.get(piece.id);
-    const feedImages = planFeedImages(
-      picksPictures ? strategy.calendar.filter(cmoPieceTakesStyle) : [],
-    );
-    const photos = [...feedImages].flatMap(([id, treatment]) =>
-      treatment === "photo" ? [id] : [],
-    );
+    const feedEntries = picksPictures
+      ? strategy.calendar.filter(cmoPieceTakesStyle)
+      : [];
+    const feedImages = planFeedImages(feedEntries);
+    const entryById = new Map(feedEntries.map((entry) => [entry.id, entry]));
+    const photoCounts = new Map<string, number>();
+    const photoIndices = new Map<string, number>();
+    for (const [id, treatment] of feedImages) {
+      const entry = entryById.get(id)!;
+      if ((entry.imageTreatment ?? treatment) !== "photo") continue;
+      const index = photoCounts.get(entry.channel) ?? 0;
+      photoIndices.set(id, index);
+      photoCounts.set(entry.channel, index + 1);
+    }
     const feedEntryId = (piece: CmoPiece) =>
       feedImages.has(piece.id)
         ? piece.id
@@ -1896,7 +1904,7 @@ export async function writeCmoMonthPieces(
                 hasProductPhoto,
                 {
                   carousel: cmoPieceSlides(piece) > 0,
-                  photoIndex: Math.max(0, photos.indexOf(feedEntryId(piece))),
+                  photoIndex: photoIndices.get(feedEntryId(piece)),
                 },
               )}`,
             ]

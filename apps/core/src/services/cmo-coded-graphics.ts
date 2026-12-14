@@ -211,7 +211,7 @@ export async function renderFeedImage(
   const copy = input.feedCopy;
   const card = graphicFor(input);
   const body = photo || product ? "" : feedSupportingCopy(input);
-  const variant = (input.layoutSeed ?? 2) % 3;
+  const variant = ((Math.trunc(input.layoutSeed ?? 2) % 3) + 3) % 3;
   const dark =
     [brand.ink, brand.paper].find((color) => relativeLuminance(color) < 0.07) ??
     "#15161b";
