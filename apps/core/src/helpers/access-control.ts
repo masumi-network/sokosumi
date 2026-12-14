@@ -35,6 +35,7 @@ import {
   type WorkspaceContext,
 } from "@/middleware/workspace";
 import type { CoworkerCapability } from "./coworker-capability";
+import { isLegacyUnrestrictedCoworker } from "./coworker-credit-safety";
 import { badRequest, forbidden, notFound } from "./error";
 import { resolveMemberOrganizationById } from "./organization";
 import { requireAssignedOrganizationSeat } from "./organization-assigned-seat";
@@ -611,7 +612,7 @@ async function requireCoworkerTaskRead(
 ): Promise<Task> {
   await requireCoworkerCapability(authContext.coworkerId, "tasks", tx);
 
-  const allowVendorSiblings = authContext.legacyUnrestricted === true;
+  const allowVendorSiblings = isLegacyUnrestrictedCoworker(authContext);
   const baselineTask = await tx.task.findFirst({
     where: buildCoworkerAuthorizedTaskWhere({
       taskId,

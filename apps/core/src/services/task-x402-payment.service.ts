@@ -18,6 +18,7 @@ import {
   isRestrictedThirdPartyCoworker,
   requireTaskStatusChargeable,
 } from "@/helpers/coworker-credit-safety";
+import { resolveBillingWorkspaceId } from "@/helpers/coworker-grants";
 import {
   assertCoworkerGrantActiveForSpend,
   assertCoworkerGrantNotBlocked,
@@ -267,11 +268,19 @@ async function runX402ChargePhase(
     if (preflightPayment.status === TaskX402PaymentStatus.VERIFIED) {
       // Kill-switch check: a paused, revoked, or expired third-party coworker
       // must not re-extract a live settleable EIP-3009 bearer header.
-      await assertCoworkerGrantNotBlocked({
-        authContext,
-        workspaceId: task.workspaceId,
-        network: paymentRows.network,
-      });
+      if (isRestrictedThirdPartyCoworker(authContext, paymentRows.network)) {
+        const billingWorkspaceId = await resolveBillingWorkspaceId({
+          ownerId: task.ownerId,
+          organizationId: task.organizationId,
+          fallbackWorkspaceId: task.workspaceId,
+        });
+        await assertCoworkerGrantNotBlocked({
+          authContext,
+          workspaceId: task.workspaceId,
+          billingWorkspaceId,
+          network: paymentRows.network,
+        });
+      }
       return await prisma.$transaction(async (tx) =>
         resolveExistingPayment(preflightPayment, replayArgs, task.ownerId, tx),
       );
@@ -332,20 +341,36 @@ async function runX402ChargePhase(
             PrismaRaw.sql`"taskId" = ${taskId} AND "idempotencyKey" = ${idempotencyKey}`,
           );
       if (existing) {
-        if (existing.status === TaskX402PaymentStatus.PENDING) {
-          await assertCoworkerGrantActiveForSpend({
-            authContext,
-            workspaceId: task.workspaceId,
-            network: paymentRows.network,
+        if (
+          isRestrictedThirdPartyCoworker(authContext, paymentRows.network) &&
+          (existing.status === TaskX402PaymentStatus.PENDING ||
+            existing.status === TaskX402PaymentStatus.VERIFIED)
+        ) {
+          const billingWorkspaceId = await resolveBillingWorkspaceId(
+            {
+              ownerId: task.ownerId,
+              organizationId: task.organizationId,
+              fallbackWorkspaceId: task.workspaceId,
+            },
             tx,
-          });
-        } else if (existing.status === TaskX402PaymentStatus.VERIFIED) {
-          await assertCoworkerGrantNotBlocked({
-            authContext,
-            workspaceId: task.workspaceId,
-            network: paymentRows.network,
-            tx,
-          });
+          );
+          if (existing.status === TaskX402PaymentStatus.PENDING) {
+            await assertCoworkerGrantActiveForSpend({
+              authContext,
+              workspaceId: task.workspaceId,
+              billingWorkspaceId,
+              network: paymentRows.network,
+              tx,
+            });
+          } else {
+            await assertCoworkerGrantNotBlocked({
+              authContext,
+              workspaceId: task.workspaceId,
+              billingWorkspaceId,
+              network: paymentRows.network,
+              tx,
+            });
+          }
         }
         return await resolveExistingPayment(
           existing,

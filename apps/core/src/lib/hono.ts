@@ -128,7 +128,6 @@ export class OpenAPIHonoWithAuth<
     });
 
     this.use(authMiddleware);
-    this.use(thirdPartyCoworkerRoutePolicyMiddleware(coworkerRouteGroup));
     if (mainnetOnly === true) {
       this.use(requireMainnetOnlyFeatureMiddleware);
     } else if (mainnetOnly) {
@@ -147,6 +146,10 @@ export class OpenAPIHonoWithAuth<
     this.use(organizationContextMiddleware);
     // After the Organization of the request is known: Preprod access depends on it.
     this.use(networkScopeMiddleware);
+    // Run third-party coworker route policy AFTER coworkerContextMiddleware and
+    // networkScopeMiddleware so contextual workspace grants, pause kill switches,
+    // and request network grandfathering are evaluated accurately.
+    this.use(thirdPartyCoworkerRoutePolicyMiddleware(coworkerRouteGroup));
     this.use(workspaceMiddleware(includeWorkspaceContext));
     if (requireOrganizationProductSeat) {
       this.use(organizationProductSeatMiddleware);

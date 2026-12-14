@@ -493,6 +493,7 @@ describe.runIf(enabled)("x402 Job hire (PostgreSQL)", () => {
             coworkerId: task.coworkerId,
             workspaceId: owner.workspaceId,
             status: CoworkerGrantStatus.GRANTED,
+            scopes: ["tasks.collaborate", "credits.spend_agents"],
             spendPolicy: CoworkerSpendPolicy.APPROVE_EACH,
             pausedAt: new Date(),
             resolvedById: owner.userId,

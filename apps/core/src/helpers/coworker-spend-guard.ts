@@ -2,8 +2,6 @@ import {
   Channel,
   CoworkerGrantStatus,
   CoworkerSpendPolicy,
-  MemberRole,
-  NotificationKind,
   type Prisma,
   TaskSpendApprovalRail,
   TaskSpendApprovalReason,
@@ -13,26 +11,24 @@ import {
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS, convertCentsToCredits } from "@sokosumi/utils";
 
+import type { CoworkerCapAlertCheck } from "@/helpers/coworker-cap-alerts";
 import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
 import {
   getCoworkerGrant,
   getCoworkerRollingSpendCents,
+  resolveBillingWorkspaceId,
 } from "@/helpers/coworker-grants";
-import { forbidden } from "@/helpers/error";
-import { createNotification } from "@/helpers/notifications";
+import { conflict, forbidden } from "@/helpers/error";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { dispatchTaskNotification } from "@/helpers/task-notifications";
 import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { AuthenticationContext } from "@/middleware/auth";
 
+export { emitCoworkerCapAlertsIfNeeded } from "@/helpers/coworker-cap-alerts";
+
 export const SPEND_APPROVAL_PENDING_TTL_MS = 72 * 60 * 60 * 1_000;
 export const SPEND_APPROVAL_APPROVED_TTL_MS = 24 * 60 * 60 * 1_000;
-
-const CAP_ALERT_WARNING_PERCENT = 80n;
-const CAP_ALERT_EXHAUSTED_PERCENT = 100n;
-const ROLLING_24H_MS = 24 * 60 * 60 * 1_000;
-const ROLLING_30D_MS = 30 * 24 * 60 * 60 * 1_000;
 
 export interface CoworkerSpendGuardContext {
   authContext: AuthenticationContext;
@@ -47,15 +43,8 @@ export interface CoworkerSpendGuardContext {
 
 export interface SpendGuardPassResult {
   consumeApprovalId: string | null;
-  capAlertCheck: {
-    coworkerId: string;
-    workspaceId: string;
-    grantId: string;
-    maxDailyCents: bigint | null;
-    maxMonthlyCents: bigint | null;
-    spent24hAfterCents: bigint;
-    spent30dAfterCents: bigint;
-  } | null;
+  billingWorkspaceId?: string | null;
+  capAlertCheck: CoworkerCapAlertCheck | null;
 }
 
 async function parkTaskSpendApprovalCommitted(params: {
@@ -237,11 +226,13 @@ async function parkTaskSpendApprovalCommitted(params: {
 /**
  * Emergency kill-switch check: refuses paused, revoked/denied, or expired
  * grants for restricted third-party coworkers, without blocking on spendPolicy.
- * Used before re-issuing a live bearer x402 payment header on VERIFIED replay.
+ * Used before re-issuing a live bearer x402 payment header on VERIFIED replay
+ * and on non-billing coworker writes (chat messages/files, Task events).
  */
 export async function assertCoworkerGrantNotBlocked(params: {
   authContext: AuthenticationContext;
   workspaceId: string;
+  billingWorkspaceId?: string;
   network: NetworkScope["network"];
   tx?: SharedDb;
   now?: Date;
@@ -250,25 +241,35 @@ export async function assertCoworkerGrantNotBlocked(params: {
     return;
   }
   const now = params.now ?? new Date();
-  const grant = await getCoworkerGrant(
-    {
-      coworkerId: params.authContext.coworkerId,
-      workspaceId: params.workspaceId,
-    },
-    (params.tx ?? prisma) as unknown as Prisma.TransactionClient,
-  );
-  assertGrantNotBlocked(grant, now);
+  const db = (params.tx ?? prisma) as unknown as Prisma.TransactionClient;
+  const workspaceIds =
+    params.billingWorkspaceId &&
+    params.billingWorkspaceId !== params.workspaceId
+      ? [params.billingWorkspaceId, params.workspaceId]
+      : [params.workspaceId];
+  for (const workspaceId of workspaceIds) {
+    const grant = await getCoworkerGrant(
+      {
+        coworkerId: params.authContext.coworkerId,
+        workspaceId,
+      },
+      db,
+    );
+    assertGrantNotBlocked(grant, now);
+  }
 }
 
 /**
  * Fast fail-closed check that a restricted third-party coworker is not paused,
- * revoked/denied, expired, or set to `spendPolicy: NONE` in the workspace.
+ * revoked/denied, expired, missing `credits.spend_agents`, or set to
+ * `spendPolicy: NONE` in the workspace (and billing workspace if moved).
  * Run before outbound HTTP calls (x402 402 fetches) and before re-signing
  * PENDING x402 payments so blocked coworkers cannot probe or trigger node signs.
  */
 export async function assertCoworkerGrantActiveForSpend(params: {
   authContext: AuthenticationContext;
   workspaceId: string;
+  billingWorkspaceId?: string;
   network: NetworkScope["network"];
   tx?: SharedDb;
   now?: Date;
@@ -277,14 +278,27 @@ export async function assertCoworkerGrantActiveForSpend(params: {
     return;
   }
   const now = params.now ?? new Date();
+  const db = (params.tx ?? prisma) as unknown as Prisma.TransactionClient;
+  const authoritativeWorkspaceId =
+    params.billingWorkspaceId ?? params.workspaceId;
   const grant = await getCoworkerGrant(
     {
       coworkerId: params.authContext.coworkerId,
-      workspaceId: params.workspaceId,
+      workspaceId: authoritativeWorkspaceId,
     },
-    (params.tx ?? prisma) as unknown as Prisma.TransactionClient,
+    db,
   );
   assertGrantAllowsSpend(grant, now);
+  if (authoritativeWorkspaceId !== params.workspaceId) {
+    const placementGrant = await getCoworkerGrant(
+      {
+        coworkerId: params.authContext.coworkerId,
+        workspaceId: params.workspaceId,
+      },
+      db,
+    );
+    assertGrantNotBlocked(placementGrant, now);
+  }
 }
 
 /**
@@ -352,6 +366,15 @@ function assertGrantAllowsSpend(
 ): CoworkerSpendPolicy {
   assertGrantNotBlocked(grant, now);
 
+  if (grant !== null && !grant.scopes.includes("credits.spend_agents")) {
+    throw forbidden(
+      "This Coworker grant does not include permission to spend credits on agents",
+      {
+        kind: CORE_API_ERROR_KINDS.COWORKER_SPEND_DISABLED,
+      },
+    );
+  }
+
   const spendPolicy = grant?.spendPolicy ?? CoworkerSpendPolicy.APPROVE_EACH;
   if (spendPolicy === CoworkerSpendPolicy.NONE) {
     throw forbidden(
@@ -384,31 +407,93 @@ export async function enforceCoworkerSpendGuard(params: {
 
   const now = params.now ?? new Date();
   const coworkerId = guard.authContext.coworkerId;
+  const txClient = tx as unknown as Prisma.TransactionClient;
 
-  // Serialize concurrent spend bursts for the same (coworkerId, workspaceId) and Task
-  // using transaction-scoped advisory locks rather than row FOR UPDATE locks so an
-  // out-of-band `parkTaskSpendApprovalCommitted` write never self-deadlocks on `task`.
-  const grantLockKey = `coworker_spend_guard:${coworkerId}:${guard.workspaceId}`;
+  const task = await tx.task.findUnique({
+    where: { id: guard.taskId },
+    select: {
+      id: true,
+      ownerId: true,
+      organizationId: true,
+      workspaceId: true,
+      maxCents: true,
+      autoApproveSpendWithinCap: true,
+    },
+  });
+
+  // Authorize spend against the billing workspace (which owns the debited
+  // credits), even if the Task was moved to another placement workspace.
+  const billingWorkspaceId =
+    task && (task.organizationId !== undefined || task.ownerId !== undefined)
+      ? await resolveBillingWorkspaceId(
+          {
+            ownerId: task.ownerId ?? null,
+            organizationId: task.organizationId ?? null,
+            fallbackWorkspaceId: task.workspaceId ?? guard.workspaceId,
+          },
+          txClient,
+        )
+      : guard.workspaceId;
+
+  // Serialize concurrent spend bursts for the same (coworkerId, billingWorkspaceId)
+  // and Task using transaction-scoped advisory locks rather than row FOR UPDATE
+  // locks so an out-of-band `parkTaskSpendApprovalCommitted` write never deadlocks.
+  const grantLockKey = `coworker_spend_guard:${coworkerId}:${billingWorkspaceId}`;
   const taskLockKey = `coworker_spend_guard_task:${guard.taskId}`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${grantLockKey}::TEXT, 0))`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${taskLockKey}::TEXT, 0))`;
 
-  const [grant, task] = await Promise.all([
-    getCoworkerGrant(
-      { coworkerId, workspaceId: guard.workspaceId },
-      tx as unknown as Prisma.TransactionClient,
-    ),
-    tx.task.findUnique({
-      where: { id: guard.taskId },
-      select: {
-        id: true,
-        maxCents: true,
-        autoApproveSpendWithinCap: true,
-      },
-    }),
-  ]);
-
+  const grant = await getCoworkerGrant(
+    { coworkerId, workspaceId: billingWorkspaceId },
+    txClient,
+  );
   const spendPolicy = assertGrantAllowsSpend(grant, now);
+
+  // If the Task was moved to a different placement workspace, pausing or
+  // revoking the coworker in that placement workspace also blocks spend.
+  const placementWorkspaceId = task?.workspaceId ?? guard.workspaceId;
+  if (placementWorkspaceId !== billingWorkspaceId) {
+    const placementGrant = await getCoworkerGrant(
+      { coworkerId, workspaceId: placementWorkspaceId },
+      txClient,
+    );
+    assertGrantNotBlocked(placementGrant, now);
+  }
+
+  // Compute net rolling spend & cap overages BEFORE checking any voucher so
+  // an owner-approved APPROVE_EACH voucher can never bypass subsequently
+  // exhausted or lowered caps without an admin CAP_EXCEEDED override.
+  const rolling = await getCoworkerRollingSpendCents(
+    {
+      coworkerId,
+      workspaceId: billingWorkspaceId,
+      taskId: guard.taskId,
+      networkScope: scope,
+      now,
+    },
+    txClient,
+  );
+
+  // Evaluate cap overages across per-charge, Task cap, rolling 24h, and rolling 30d.
+  let maxOverageCents = 0n;
+  const checkCap = (limit: bigint | null | undefined, projected: bigint) => {
+    if (limit === null || limit === undefined) return;
+    if (projected > limit) {
+      const overage = projected - limit;
+      if (overage > maxOverageCents) {
+        maxOverageCents = overage;
+      }
+    }
+  };
+
+  if (spendPolicy !== CoworkerSpendPolicy.UNLIMITED) {
+    checkCap(grant?.maxPerChargeCents, quotedCents);
+    checkCap(grant?.maxDailyCents, rolling.spent24hCents + quotedCents);
+    checkCap(grant?.maxMonthlyCents, rolling.spent30dCents + quotedCents);
+  }
+  // Per-Task cap always applies when set on the Task.
+  checkCap(task?.maxCents, rolling.taskSpentCents + quotedCents);
+  const hasOverage = maxOverageCents > 0n;
 
   // Step 2: Validate single-use approval voucher if supplied.
   if (guard.approvalId) {
@@ -434,12 +519,16 @@ export async function enforceCoworkerSpendGuard(params: {
       approval.expiresAt > now &&
       approval.taskId === guard.taskId &&
       approval.coworkerId === coworkerId &&
-      approval.workspaceId === guard.workspaceId &&
+      approval.workspaceId === billingWorkspaceId &&
       approval.network === scope.network &&
       approval.rail === guard.rail &&
       (approval.agentId === null ||
         approval.agentId === (guard.agentId ?? null)) &&
-      quotedCents <= approval.quotedCents;
+      quotedCents <= approval.quotedCents &&
+      (!hasOverage ||
+        (approval.reason === TaskSpendApprovalReason.CAP_EXCEEDED &&
+          (approval.overageCents === null ||
+            maxOverageCents <= approval.overageCents)));
 
     if (!matchesTarget) {
       throw forbidden(
@@ -448,42 +537,13 @@ export async function enforceCoworkerSpendGuard(params: {
       );
     }
 
-    return { consumeApprovalId: approval.id, capAlertCheck: null };
+    return {
+      consumeApprovalId: approval.id,
+      billingWorkspaceId,
+      capAlertCheck: null,
+    };
   }
 
-  // Step 3: Compute net rolling spend (Project + Pool combined, net of refunds).
-  const rolling = await getCoworkerRollingSpendCents(
-    {
-      coworkerId,
-      workspaceId: guard.workspaceId,
-      taskId: guard.taskId,
-      networkScope: scope,
-      now,
-    },
-    tx as unknown as Prisma.TransactionClient,
-  );
-
-  // Evaluate cap overages across per-charge, Task cap, rolling 24h, and rolling 30d.
-  let maxOverageCents = 0n;
-  const checkCap = (limit: bigint | null | undefined, projected: bigint) => {
-    if (limit === null || limit === undefined) return;
-    if (projected > limit) {
-      const overage = projected - limit;
-      if (overage > maxOverageCents) {
-        maxOverageCents = overage;
-      }
-    }
-  };
-
-  if (spendPolicy !== CoworkerSpendPolicy.UNLIMITED) {
-    checkCap(grant?.maxPerChargeCents, quotedCents);
-    checkCap(grant?.maxDailyCents, rolling.spent24hCents + quotedCents);
-    checkCap(grant?.maxMonthlyCents, rolling.spent30dCents + quotedCents);
-  }
-  // Per-Task cap always applies when set on the Task.
-  checkCap(task?.maxCents, rolling.taskSpentCents + quotedCents);
-
-  const hasOverage = maxOverageCents > 0n;
   const hasExplicitCap =
     task?.maxCents != null ||
     grant?.maxPerChargeCents != null ||
@@ -506,7 +566,7 @@ export async function enforceCoworkerSpendGuard(params: {
     const parked = await parkTaskSpendApprovalCommitted({
       taskId: guard.taskId,
       coworkerId,
-      workspaceId: guard.workspaceId,
+      workspaceId: billingWorkspaceId,
       network: scope.network,
       rail: guard.rail,
       agentId: guard.agentId ?? null,
@@ -550,11 +610,12 @@ export async function enforceCoworkerSpendGuard(params: {
 
   return {
     consumeApprovalId: null,
+    billingWorkspaceId,
     capAlertCheck:
       grant && (grant.maxDailyCents !== null || grant.maxMonthlyCents !== null)
         ? {
             coworkerId,
-            workspaceId: guard.workspaceId,
+            workspaceId: billingWorkspaceId,
             grantId: grant.id,
             maxDailyCents: grant.maxDailyCents,
             maxMonthlyCents: grant.maxMonthlyCents,
@@ -575,133 +636,18 @@ export async function consumeTaskSpendApproval(
   transactionId: string,
   consumedAt: Date,
 ): Promise<void> {
-  await tx.taskSpendApproval.update({
-    where: { id: approvalId },
+  const updated = await tx.taskSpendApproval.updateMany({
+    where: {
+      id: approvalId,
+      status: TaskSpendApprovalStatus.APPROVED,
+    },
     data: {
       status: TaskSpendApprovalStatus.CONSUMED,
       consumedAt,
       consumedTransactionId: transactionId,
     },
   });
-}
-
-/**
- * Best-effort post-commit 80% / 100% cap alert notifications (deduplicated once
- * per rolling window) delivered to Personal owner or Org OWNER/ADMINs.
- */
-export async function emitCoworkerCapAlertsIfNeeded(
-  check: NonNullable<SpendGuardPassResult["capAlertCheck"]>,
-): Promise<void> {
-  try {
-    const thresholds: Array<{
-      window: "24h" | "30d";
-      bucket: string;
-      percent: 80 | 100;
-      spentCents: bigint;
-      limitCents: bigint;
-    }> = [];
-
-    const nowMs = Date.now();
-    const dayBucket = Math.floor(nowMs / ROLLING_24H_MS);
-    const monthBucket = Math.floor(nowMs / ROLLING_30D_MS);
-
-    if (check.maxDailyCents && check.maxDailyCents > 0n) {
-      const pct = (check.spent24hAfterCents * 100n) / check.maxDailyCents;
-      if (pct >= CAP_ALERT_EXHAUSTED_PERCENT) {
-        thresholds.push({
-          window: "24h",
-          bucket: `24h:${dayBucket}:100`,
-          percent: 100,
-          spentCents: check.spent24hAfterCents,
-          limitCents: check.maxDailyCents,
-        });
-      } else if (pct >= CAP_ALERT_WARNING_PERCENT) {
-        thresholds.push({
-          window: "24h",
-          bucket: `24h:${dayBucket}:80`,
-          percent: 80,
-          spentCents: check.spent24hAfterCents,
-          limitCents: check.maxDailyCents,
-        });
-      }
-    }
-
-    if (check.maxMonthlyCents && check.maxMonthlyCents > 0n) {
-      const pct = (check.spent30dAfterCents * 100n) / check.maxMonthlyCents;
-      if (pct >= CAP_ALERT_EXHAUSTED_PERCENT) {
-        thresholds.push({
-          window: "30d",
-          bucket: `30d:${monthBucket}:100`,
-          percent: 100,
-          spentCents: check.spent30dAfterCents,
-          limitCents: check.maxMonthlyCents,
-        });
-      } else if (pct >= CAP_ALERT_WARNING_PERCENT) {
-        thresholds.push({
-          window: "30d",
-          bucket: `30d:${monthBucket}:80`,
-          percent: 80,
-          spentCents: check.spent30dAfterCents,
-          limitCents: check.maxMonthlyCents,
-        });
-      }
-    }
-
-    if (thresholds.length === 0) return;
-
-    const [workspace, coworker] = await Promise.all([
-      prisma.workspace.findUnique({
-        where: { id: check.workspaceId },
-        select: { userId: true, organizationId: true },
-      }),
-      prisma.coworker.findUnique({
-        where: { id: check.coworkerId },
-        select: { name: true },
-      }),
-    ]);
-    if (!workspace) return;
-
-    const recipientUserIds: string[] = [];
-    if (workspace.organizationId) {
-      const admins = await prisma.member.findMany({
-        where: {
-          organizationId: workspace.organizationId,
-          role: { in: [MemberRole.OWNER, MemberRole.ADMIN] },
-        },
-        select: { userId: true },
-      });
-      for (const admin of admins) recipientUserIds.push(admin.userId);
-    } else if (workspace.userId) {
-      recipientUserIds.push(workspace.userId);
-    }
-
-    for (const alert of thresholds) {
-      for (const userId of recipientUserIds) {
-        await createNotification({
-          userId,
-          kind: NotificationKind.SYSTEM,
-          referenceId: check.grantId,
-          eventId: `${check.grantId}:${alert.bucket}`,
-          messageKey:
-            alert.percent === 100
-              ? "Notifications.Billing.coworkerCapReached"
-              : "Notifications.Billing.coworkerCapWarning",
-          messageParams: {
-            coworkerName: coworker?.name ?? "Coworker",
-            window: alert.window,
-            percent: alert.percent,
-            spentCredits: convertCentsToCredits(alert.spentCents),
-            limitCredits: convertCentsToCredits(alert.limitCents),
-          },
-          metadata: {
-            coworkerId: check.coworkerId,
-            grantId: check.grantId,
-            workspaceId: check.workspaceId,
-          },
-        });
-      }
-    }
-  } catch {
-    // Cap alerts are best-effort and must never fail a committed debit.
+  if (updated.count !== 1) {
+    throw conflict("Spend approval voucher was already consumed or modified");
   }
 }

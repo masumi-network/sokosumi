@@ -245,7 +245,11 @@ export async function spend(input: SpendInput): Promise<SpendResult> {
         quotedCents,
         tx,
       })
-    : { consumeApprovalId: null, capAlertCheck: null };
+    : {
+        consumeApprovalId: null,
+        billingWorkspaceId: null,
+        capAlertCheck: null,
+      };
 
   const record = async (cents: bigint, consumptions: Consumptions) => {
     const createdAt = new Date();
@@ -261,7 +265,10 @@ export async function spend(input: SpendInput): Promise<SpendResult> {
           ...(attribution
             ? {
                 coworkerId: attribution.coworkerId ?? null,
-                workspaceId: attribution.workspaceId ?? null,
+                workspaceId:
+                  guardResult.billingWorkspaceId ??
+                  attribution.workspaceId ??
+                  null,
                 taskId: attribution.taskId ?? null,
               }
             : {}),

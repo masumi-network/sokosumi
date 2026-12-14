@@ -1,4 +1,5 @@
 import { type Prisma, TaskStatus } from "@sokosumi/database";
+import { isLegacyUnrestrictedCoworker } from "@/helpers/coworker-credit-safety";
 import {
   buildHumanTaskVisibilityWhere,
   buildSokoBotOwnerTaskVisibilityWhere,
@@ -65,7 +66,7 @@ function buildVisiblePeerTaskWhere(
           ...buildCoworkerSiblingTaskListFilter({
             coworkerId: authContext.coworkerId,
             vendorId: authContext.vendorId,
-            allowVendorSiblings: authContext.legacyUnrestricted === true,
+            allowVendorSiblings: isLegacyUnrestrictedCoworker(authContext),
           }),
         };
       }
@@ -76,7 +77,7 @@ function buildVisiblePeerTaskWhere(
         ...buildCoworkerSiblingTaskListFilter({
           coworkerId: authContext.coworkerId,
           vendorId: authContext.vendorId,
-          allowVendorSiblings: authContext.legacyUnrestricted === true,
+          allowVendorSiblings: isLegacyUnrestrictedCoworker(authContext),
         }),
       };
     }

@@ -1,6 +1,7 @@
 import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import { isLegacyUnrestrictedCoworker } from "@/helpers/coworker-credit-safety";
 import { forbidden } from "@/helpers/error";
 import {
   buildCoworkerJobParentTaskSql,
@@ -63,7 +64,7 @@ function coworkerProjectReaderVisibility(
   authContext: CoworkerAuthenticationContext,
   hasWorkspaceGrant: boolean,
 ): ProjectReaderVisibility {
-  const allowVendorSiblings = authContext.legacyUnrestricted === true;
+  const allowVendorSiblings = isLegacyUnrestrictedCoworker(authContext);
   return {
     taskWhere: buildCoworkerTaskListAccessFilter({
       coworkerId: authContext.coworkerId,
@@ -83,7 +84,7 @@ function coworkerProjectReaderSqlVisibility(
   authContext: CoworkerAuthenticationContext,
   hasWorkspaceGrant: boolean,
 ): ProjectReaderSqlVisibility {
-  const allowVendorSiblings = authContext.legacyUnrestricted === true;
+  const allowVendorSiblings = isLegacyUnrestrictedCoworker(authContext);
   return {
     task: buildCoworkerTaskAccessSql({
       ...authContext,

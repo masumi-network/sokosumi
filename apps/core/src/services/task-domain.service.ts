@@ -334,6 +334,18 @@ export async function createTaskForActor(
     !hasUserAssignee
       ? input.actor.coworkerId
       : input.assigneeId;
+  // Revalidate third-party Task-add policy when the pending-grant fallback
+  // resolved a new assigneeId that was omitted from the initial request.
+  if (assigneeId && assigneeId !== input.assigneeId) {
+    await assertWorkspaceThirdPartyTaskAddAllowed(
+      {
+        workspaceId: input.workspaceId,
+        coworkerId: assigneeId,
+        actorKind: input.actor.kind,
+      },
+      tx,
+    );
+  }
   requireAssigneeForExecutableStatus(
     status,
     assigneeId,

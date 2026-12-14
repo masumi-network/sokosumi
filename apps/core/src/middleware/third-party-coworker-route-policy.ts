@@ -6,9 +6,17 @@ import { createMiddleware } from "hono/factory";
 import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
 import { getCoworkerGrant, grantHasScope } from "@/helpers/coworker-grants";
 import { forbidden } from "@/helpers/error";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import type { Network } from "@/lib/network";
 import type { AuthEnv } from "@/middleware/auth";
 import type { CoworkerGrantScope } from "@/schemas/coworker-grant.schema";
+
+type RoutePolicyEnv = {
+  Variables: AuthEnv["Variables"] & {
+    networkScope?: NetworkScope;
+  };
+};
 
 export type ThirdPartyCoworkerRouteGroup =
   | "tasks"
@@ -248,14 +256,24 @@ export function getRequiredThirdPartyCoworkerScope(
 
 /**
  * Centralized fail-closed route guard for non-grandfathered THIRD_PARTY coworkers.
- * Runs right after authMiddleware inside OpenAPIHonoWithAuth.
+ * Runs after coworkerContextMiddleware and networkScopeMiddleware inside OpenAPIHonoWithAuth.
  */
 export function thirdPartyCoworkerRoutePolicyMiddleware(
   group?: ThirdPartyCoworkerRouteGroup,
 ) {
-  return createMiddleware<AuthEnv>(async (c, next) => {
+  return createMiddleware<RoutePolicyEnv>(async (c, next) => {
     const { isAuthenticated, authContext } = c.var;
-    if (!isAuthenticated || !isRestrictedThirdPartyCoworker(authContext)) {
+    let requestNetwork: Network | undefined;
+    try {
+      requestNetwork = c.var.networkScope?.network;
+    } catch {
+      // A refused Preprod scope proxy throws on property read; fail closed as preprod.
+      requestNetwork = "preprod";
+    }
+    if (
+      !isAuthenticated ||
+      !isRestrictedThirdPartyCoworker(authContext, requestNetwork)
+    ) {
       return await next();
     }
 

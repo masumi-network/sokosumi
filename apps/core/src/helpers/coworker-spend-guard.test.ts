@@ -70,9 +70,15 @@ function makeMainTx(overrides: Record<string, unknown> = {}) {
     task: {
       findUnique: vi.fn().mockResolvedValue({
         id: "tsk_1",
+        ownerId: "user_1",
+        organizationId: null,
+        workspaceId: "ws_1",
         maxCents: null,
         autoApproveSpendWithinCap: false,
       }),
+    },
+    workspace: {
+      findFirst: vi.fn().mockResolvedValue({ id: "ws_1" }),
     },
     taskSpendApproval: {
       findUnique: vi.fn().mockResolvedValue(null),
@@ -583,6 +589,148 @@ describe("enforceCoworkerSpendGuard", () => {
           reason: TaskSpendApprovalReason.APPROVE_EACH.toLowerCase(),
         },
       },
+    });
+  });
+
+  it("blocks explicit grant lacking credits.spend_agents scope even under UNLIMITED", async () => {
+    const tx = makeMainTx();
+    vi.mocked(tx.coworkerGrant.findUnique).mockResolvedValueOnce({
+      id: "g_collab_only",
+      status: CoworkerGrantStatus.GRANTED,
+      pausedAt: null,
+      expiresAt: null,
+      scopes: ["tasks.collaborate"],
+      spendPolicy: CoworkerSpendPolicy.UNLIMITED,
+    } as never);
+
+    await expect(
+      enforceCoworkerSpendGuard({
+        guard: {
+          authContext: thirdPartyAuth,
+          workspaceId: "ws_1",
+          taskId: "tsk_1",
+          rail: TaskSpendApprovalRail.JOB,
+          agentId: "agent_1",
+        },
+        scope,
+        quotedCents: 2n * CENTS,
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: { kind: CORE_API_ERROR_KINDS.COWORKER_SPEND_DISABLED },
+    });
+  });
+
+  it("rejects an APPROVE_EACH voucher when rolling daily cap was subsequently exhausted", async () => {
+    const tx = makeMainTx();
+    vi.mocked(tx.coworkerGrant.findUnique).mockResolvedValueOnce({
+      id: "g_cap",
+      status: CoworkerGrantStatus.GRANTED,
+      pausedAt: null,
+      expiresAt: null,
+      scopes: ["tasks.collaborate", "credits.spend_agents"],
+      spendPolicy: CoworkerSpendPolicy.APPROVE_EACH,
+      maxPerChargeCents: null,
+      maxDailyCents: 10n * CENTS,
+      maxMonthlyCents: null,
+    } as never);
+    // 9 credits already spent in 24h; trying to redeem 5-credit APPROVE_EACH voucher exceeds daily cap.
+    vi.mocked(tx.$queryRaw)
+      .mockResolvedValueOnce([{ spent24h: 9n * CENTS, spent30d: 9n * CENTS }])
+      .mockResolvedValueOnce([{ taskSpent: 0n }])
+      .mockResolvedValueOnce([{ id: "apr_each_1" }]);
+    vi.mocked(tx.taskSpendApproval.findUnique).mockResolvedValueOnce({
+      id: "apr_each_1",
+      status: TaskSpendApprovalStatus.APPROVED,
+      expiresAt: new Date(Date.now() + 60_000),
+      taskId: "tsk_1",
+      coworkerId: thirdPartyAuth.coworkerId,
+      workspaceId: "ws_1",
+      network: "mainnet",
+      rail: TaskSpendApprovalRail.JOB,
+      agentId: "agent_1",
+      quotedCents: 5n * CENTS,
+      reason: TaskSpendApprovalReason.APPROVE_EACH,
+      overageCents: null,
+    } as never);
+
+    await expect(
+      enforceCoworkerSpendGuard({
+        guard: {
+          authContext: thirdPartyAuth,
+          workspaceId: "ws_1",
+          taskId: "tsk_1",
+          rail: TaskSpendApprovalRail.JOB,
+          agentId: "agent_1",
+          approvalId: "apr_each_1",
+        },
+        scope,
+        quotedCents: 5n * CENTS,
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: { kind: CORE_API_ERROR_KINDS.SPEND_APPROVAL_INVALID },
+    });
+  });
+
+  it("authorizes a moved Task against its billing workspace grant rather than destination workspace", async () => {
+    const tx = makeMainTx({
+      task: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "tsk_moved",
+          ownerId: "user_1",
+          organizationId: "org_billing",
+          workspaceId: "ws_destination",
+          maxCents: null,
+          autoApproveSpendWithinCap: false,
+        }),
+      },
+      workspace: {
+        findFirst: vi.fn().mockResolvedValue({ id: "ws_billing" }),
+      },
+    });
+    vi.mocked(tx.coworkerGrant.findUnique).mockImplementation((async (args: {
+      where: { coworkerId_workspaceId: { workspaceId: string } };
+    }) => {
+      const wsId = args.where.coworkerId_workspaceId.workspaceId;
+      if (wsId === "ws_billing") {
+        return {
+          id: "g_billing",
+          status: CoworkerGrantStatus.GRANTED,
+          pausedAt: null,
+          expiresAt: null,
+          scopes: ["tasks.collaborate", "credits.spend_agents"],
+          spendPolicy: CoworkerSpendPolicy.NONE,
+        };
+      }
+      return {
+        id: "g_dest",
+        status: CoworkerGrantStatus.GRANTED,
+        pausedAt: null,
+        expiresAt: null,
+        scopes: ["tasks.collaborate", "credits.spend_agents"],
+        spendPolicy: CoworkerSpendPolicy.UNLIMITED,
+      };
+    }) as never);
+
+    await expect(
+      enforceCoworkerSpendGuard({
+        guard: {
+          authContext: thirdPartyAuth,
+          workspaceId: "ws_destination",
+          taskId: "tsk_moved",
+          rail: TaskSpendApprovalRail.JOB,
+          agentId: "agent_1",
+        },
+        scope,
+        quotedCents: 2n * CENTS,
+        tx,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      cause: { kind: CORE_API_ERROR_KINDS.COWORKER_SPEND_DISABLED },
     });
   });
 });

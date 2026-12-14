@@ -12,6 +12,7 @@ import {
 } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { VENDOR_GRANT_PENDING_MESSAGE_KEY } from "@sokosumi/utils";
+import { assertWorkspaceThirdPartyTaskAddAllowed } from "@/helpers/coworker-grants";
 import {
   badRequest,
   forbidden,
@@ -514,12 +515,32 @@ export async function unparkTasksForGrant(
       archivedAt: null,
       status: TaskStatus.GRANT_PENDING,
     },
-    select: { id: true, grantResumeStatus: true },
+    select: {
+      id: true,
+      grantResumeStatus: true,
+      assigneeId: true,
+      workspaceId: true,
+    },
   });
 
   let unparkedCount = 0;
 
   for (const task of parkedTasks) {
+    if (task.assigneeId) {
+      try {
+        await assertWorkspaceThirdPartyTaskAddAllowed(
+          {
+            workspaceId: task.workspaceId,
+            coworkerId: task.assigneeId,
+            actorKind: "coworker",
+          },
+          tx,
+        );
+      } catch {
+        continue;
+      }
+    }
+
     const resumeStatus = task.grantResumeStatus
       ? grantResumeStatusToTaskStatus(task.grantResumeStatus)
       : TaskStatus.READY;

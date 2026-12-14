@@ -8,7 +8,11 @@ import { CORE_API_ERROR_KINDS, convertCentsToCredits } from "@sokosumi/utils";
 
 import { masumiClients } from "@/clients/masumi";
 import { normalizeMasumiTimestampToMs } from "@/helpers/coworker-credit-safety";
-import { pauseCoworkerGrant } from "@/helpers/coworker-grants";
+import {
+  isWorkspaceAdminForWorkspace,
+  pauseCoworkerGrant,
+  resolveBillingWorkspaceId,
+} from "@/helpers/coworker-grants";
 import {
   conflict,
   forbidden,
@@ -21,6 +25,7 @@ import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireInteractiveUserAuthContext } from "@/middleware/auth";
+import { requireWorkspaceConsentAccess } from "@/routes/v1/workspaces/[id]/ad-data-consent/access";
 import {
   requestTaskPaymentDisputeSchema,
   taskPaymentClaimSummarySchema,
@@ -212,27 +217,35 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw notFound("Task not found");
     }
 
-    let isWorkspaceAdmin = false;
-    if (task.organizationId) {
-      const member = await prisma.member.findUnique({
-        where: {
-          userId_organizationId: {
+    const billingWorkspaceId = await resolveBillingWorkspaceId({
+      ownerId: task.ownerId,
+      organizationId: task.organizationId,
+      fallbackWorkspaceId: task.workspaceId,
+    });
+    const isBillingWorkspaceAdmin = await isWorkspaceAdminForWorkspace({
+      workspaceId: billingWorkspaceId,
+      userId: userContext.userId,
+    });
+    const isPlacementWorkspaceAdmin =
+      task.workspaceId === billingWorkspaceId
+        ? isBillingWorkspaceAdmin
+        : await isWorkspaceAdminForWorkspace({
+            workspaceId: task.workspaceId,
             userId: userContext.userId,
-            organizationId: task.organizationId,
-          },
-        },
-        select: { role: true },
-      });
-      isWorkspaceAdmin =
-        member?.role === MemberRole.OWNER || member?.role === MemberRole.ADMIN;
-    } else {
-      isWorkspaceAdmin = task.ownerId === userContext.userId;
-    }
+          });
 
-    if (task.ownerId !== userContext.userId && !isWorkspaceAdmin) {
+    if (task.ownerId !== userContext.userId && !isBillingWorkspaceAdmin) {
       throw forbidden(
         "Only the Task owner or a workspace owner/admin may request a Masumi payment dispute",
       );
+    }
+
+    if (body.pauseCoworker && task.assigneeId) {
+      await requireWorkspaceConsentAccess({
+        workspaceId: task.workspaceId,
+        userId: userContext.userId,
+        allowedRoles: [MemberRole.OWNER, MemberRole.ADMIN],
+      });
     }
 
     const db = networkScope.networkDb;
@@ -293,7 +306,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
 
     await prisma.$transaction(async (tx) => {
-      if (body.pauseCoworker && isWorkspaceAdmin && task.assigneeId) {
+      if (body.pauseCoworker && isPlacementWorkspaceAdmin && task.assigneeId) {
         await pauseCoworkerGrant(
           {
             coworkerId: task.assigneeId,

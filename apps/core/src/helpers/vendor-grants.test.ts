@@ -192,7 +192,12 @@ describe("vendor-grants helpers", () => {
         archivedAt: null,
         status: TaskStatus.GRANT_PENDING,
       },
-      select: { id: true, grantResumeStatus: true },
+      select: {
+        id: true,
+        grantResumeStatus: true,
+        assigneeId: true,
+        workspaceId: true,
+      },
     });
     expect(taskUpdateMany).toHaveBeenCalledWith({
       where: {

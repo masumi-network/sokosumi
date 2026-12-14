@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import type { AuthEnv, AuthenticationContext } from "@/middleware/auth";
 
 import {
@@ -15,12 +16,18 @@ import {
 function buildApp(
   authContext: AuthenticationContext,
   group?: ThirdPartyCoworkerRouteGroup,
+  network: "mainnet" | "preprod" = "mainnet",
 ) {
-  const app = new Hono<AuthEnv>();
+  const app = new Hono<
+    AuthEnv & {
+      Variables: AuthEnv["Variables"] & { networkScope?: NetworkScope };
+    }
+  >();
   app.onError(errorHandler);
   app.use("*", async (c, next) => {
     c.set("isAuthenticated", true);
     c.set("authContext", authContext);
+    c.set("networkScope", { network } as NetworkScope);
     await next();
   });
   app.use("*", thirdPartyCoworkerRoutePolicyMiddleware(group));
@@ -162,7 +169,7 @@ describe("thirdPartyCoworkerRoutePolicyMiddleware", () => {
     );
     expect((await firstPartyApp.request("/v1/drive/files")).status).toBe(200);
 
-    const legacyApp = buildApp(
+    const legacyMainnetApp = buildApp(
       {
         actor: "coworker",
         coworkerId: "cow_legacy",
@@ -171,7 +178,25 @@ describe("thirdPartyCoworkerRoutePolicyMiddleware", () => {
         legacyUnrestricted: true,
       },
       undefined,
+      "mainnet",
     );
-    expect((await legacyApp.request("/v1/drive/files")).status).toBe(200);
+    expect((await legacyMainnetApp.request("/v1/drive/files")).status).toBe(
+      200,
+    );
+
+    const legacyPreprodApp = buildApp(
+      {
+        actor: "coworker",
+        coworkerId: "cow_legacy",
+        vendorId: "ven_legacy",
+        trustTier: VendorTrustTier.THIRD_PARTY,
+        legacyUnrestricted: true,
+      },
+      undefined,
+      "preprod",
+    );
+    expect((await legacyPreprodApp.request("/v1/drive/files")).status).toBe(
+      403,
+    );
   });
 });

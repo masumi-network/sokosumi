@@ -248,6 +248,12 @@ const tx = {
   organization: {
     findUnique: organizationFindUniqueMock,
   },
+  workspace: {
+    findFirst: vi.fn().mockResolvedValue(null),
+  },
+  coworkerGrant: {
+    findUnique: vi.fn().mockResolvedValue(null),
+  },
   member: {
     findUnique: memberFindUniqueMock,
     findMany: memberFindManyMock,

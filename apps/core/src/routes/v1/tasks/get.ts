@@ -3,6 +3,7 @@ import { Prisma, TaskStatus, TaskVisibility } from "@sokosumi/database";
 import { calendarDateSchema } from "@sokosumi/utils";
 
 import { requireCoworkerCapability } from "@/helpers/access-control";
+import { isLegacyUnrestrictedCoworker } from "@/helpers/coworker-credit-safety";
 import { badRequest } from "@/helpers/error";
 import { requestJobScope } from "@/helpers/job-projection";
 import {
@@ -403,11 +404,21 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           })
         : false;
 
+      let requestNetwork: "mainnet" | "preprod" | undefined;
+      try {
+        requestNetwork = c.var.networkScope?.network;
+      } catch {
+        requestNetwork = "preprod";
+      }
+
       const listAccessFilter = buildCoworkerTaskListAccessFilter({
         coworkerId: authContext.coworkerId,
         vendorId: authContext.vendorId,
         hasWorkspaceGrant,
-        allowVendorSiblings: authContext.legacyUnrestricted === true,
+        allowVendorSiblings: isLegacyUnrestrictedCoworker(
+          authContext,
+          requestNetwork,
+        ),
       });
 
       if (authContext.context) {

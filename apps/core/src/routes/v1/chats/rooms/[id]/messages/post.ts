@@ -12,6 +12,9 @@ import {
 import { emitChatMentionNotifications } from "@/helpers/chat-mention-notifications";
 import { emitChatRoomMessageCreatedEffects } from "@/helpers/chat-room-message-created-effects";
 import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
+import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
+import { resolveBillingWorkspaceId } from "@/helpers/coworker-grants";
+import { assertCoworkerGrantNotBlocked } from "@/helpers/coworker-spend-guard";
 import { conflict } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { networkStamp } from "@/helpers/preprod-control";
@@ -110,10 +113,43 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       isCoworkerAuthContext(authContext) ||
       isSokoBotAuthContext(authContext)
     ) {
+      let requestNetwork: "mainnet" | "preprod" | undefined;
+      try {
+        requestNetwork = c.var.networkScope?.network;
+      } catch {
+        requestNetwork = "preprod";
+      }
+
       const persisted = await prisma.$transaction(async (tx) => {
         const room = isCoworkerAuthContext(authContext)
           ? await requireChatRoomCoworkerAccess(id, authContext.coworkerId, tx)
           : await requireChatRoomSokoBotAccess(id, authContext.sokoBotId, tx);
+
+        if (
+          isCoworkerAuthContext(authContext) &&
+          isRestrictedThirdPartyCoworker(authContext, requestNetwork)
+        ) {
+          const roomWorkspaceId = await resolveBillingWorkspaceId(
+            {
+              ownerId:
+                "creatorUserId" in room &&
+                typeof room.creatorUserId === "string"
+                  ? room.creatorUserId
+                  : null,
+              organizationId: room.organizationId,
+              fallbackWorkspaceId: null,
+            },
+            tx,
+          );
+          if (roomWorkspaceId) {
+            await assertCoworkerGrantNotBlocked({
+              authContext,
+              workspaceId: roomWorkspaceId,
+              network: requestNetwork,
+              tx,
+            });
+          }
+        }
 
         const parentMessageId = await resolveThreadParentMessageId(
           tx,

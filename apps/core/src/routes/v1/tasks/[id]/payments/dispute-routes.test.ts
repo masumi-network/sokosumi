@@ -9,6 +9,9 @@ import { testNetworkScope } from "@/test-fixtures/network-scope";
 const {
   requestRefundMock,
   pauseCoworkerGrantMock,
+  requireWorkspaceConsentAccessMock,
+  resolveBillingWorkspaceIdMock,
+  isWorkspaceAdminForWorkspaceMock,
   taskFindUniqueMock,
   taskEventFindUniqueMock,
   taskEventCreateMock,
@@ -16,13 +19,17 @@ const {
   memberFindFirstMock,
   claimFindFirstMock,
   claimUpdateMock,
+  claimUpdateManyMock,
   claimFindManyMock,
   createNotificationMock,
-  refundCreditsMock,
+  refundMock,
   purchaseByIdentifierMock,
 } = vi.hoisted(() => ({
   requestRefundMock: vi.fn(),
   pauseCoworkerGrantMock: vi.fn(),
+  requireWorkspaceConsentAccessMock: vi.fn(),
+  resolveBillingWorkspaceIdMock: vi.fn(),
+  isWorkspaceAdminForWorkspaceMock: vi.fn(),
   taskFindUniqueMock: vi.fn(),
   taskEventFindUniqueMock: vi.fn(),
   taskEventCreateMock: vi.fn().mockResolvedValue({ id: "evt_dispute" }),
@@ -30,9 +37,10 @@ const {
   memberFindFirstMock: vi.fn(),
   claimFindFirstMock: vi.fn(),
   claimUpdateMock: vi.fn(),
+  claimUpdateManyMock: vi.fn(),
   claimFindManyMock: vi.fn(),
   createNotificationMock: vi.fn().mockResolvedValue({ created: true }),
-  refundCreditsMock: vi.fn(),
+  refundMock: vi.fn(),
   purchaseByIdentifierMock: vi.fn(),
 }));
 
@@ -47,6 +55,12 @@ vi.mock("@/clients/masumi", () => ({
 
 vi.mock("@/helpers/coworker-grants", () => ({
   pauseCoworkerGrant: pauseCoworkerGrantMock,
+  resolveBillingWorkspaceId: resolveBillingWorkspaceIdMock,
+  isWorkspaceAdminForWorkspace: isWorkspaceAdminForWorkspaceMock,
+}));
+
+vi.mock("@/routes/v1/workspaces/[id]/ad-data-consent/access", () => ({
+  requireWorkspaceConsentAccess: requireWorkspaceConsentAccessMock,
 }));
 
 vi.mock("@/helpers/notifications", () => ({
@@ -65,7 +79,7 @@ vi.mock("@/lib/credits/refund", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/credits/refund")>();
   return {
     ...actual,
-    refundCredits: refundCreditsMock,
+    refund: refundMock,
   };
 });
 
@@ -78,6 +92,10 @@ vi.mock("@/lib/db/prisma", () => ({
       findUnique: taskEventFindUniqueMock,
       create: taskEventCreateMock,
     },
+    taskPaymentClaim: {
+      update: claimUpdateMock,
+      updateMany: claimUpdateManyMock,
+    },
     member: { findUnique: memberFindFirstMock, findFirst: memberFindFirstMock },
   },
   networkPrisma: () => ({
@@ -85,6 +103,7 @@ vi.mock("@/lib/db/prisma", () => ({
       findUnique: claimFindFirstMock,
       findFirst: claimFindFirstMock,
       update: claimUpdateMock,
+      updateMany: claimUpdateManyMock,
       findMany: claimFindManyMock,
     },
   }),
@@ -127,12 +146,24 @@ describe("Masumi TaskPaymentClaim dispute routes & 24h unviewed reminder", () =>
       isOk: () => true,
     });
     pauseCoworkerGrantMock.mockResolvedValue({});
+    requireWorkspaceConsentAccessMock.mockResolvedValue(undefined);
+    resolveBillingWorkspaceIdMock.mockImplementation(
+      async ({ fallbackWorkspaceId }: { fallbackWorkspaceId: string }) =>
+        fallbackWorkspaceId,
+    );
+    isWorkspaceAdminForWorkspaceMock.mockResolvedValue(true);
+    claimUpdateManyMock.mockResolvedValue({ count: 1 });
+    refundMock.mockResolvedValue("tx_refund_1");
     createNotificationMock.mockResolvedValue({ created: true });
     taskEventFindUniqueMock.mockResolvedValue({ taskId: "tsk_1" });
     prismaTransactionMock.mockImplementation(
       async (cb: (tx: unknown) => unknown) =>
         cb({
           taskEvent: { create: taskEventCreateMock },
+          taskPaymentClaim: {
+            update: claimUpdateMock,
+            updateMany: claimUpdateManyMock,
+          },
         }),
     );
   });
@@ -311,6 +342,71 @@ describe("Masumi TaskPaymentClaim dispute routes & 24h unviewed reminder", () =>
     expect(claimUpdateMock).toHaveBeenCalledWith({
       where: { id: "claim_unviewed" },
       data: { disputeReminderSentAt: now },
+    });
+  });
+
+  it("does NOT refund credits when DisputedWithdrawn settled to the seller, and refunds atomically when settled to buyer", async () => {
+    const now = new Date("2026-12-07T12:00:00Z");
+    const scope = testNetworkScope();
+
+    claimFindManyMock
+      .mockResolvedValueOnce([
+        {
+          id: "claim_seller_won",
+          blockchainIdentifier: "bc_seller",
+          transaction: {
+            userId: "user_1",
+            organizationId: null,
+            amount: -10n * CENTS,
+          },
+        },
+        {
+          id: "claim_buyer_won",
+          blockchainIdentifier: "bc_buyer",
+          transaction: {
+            userId: "user_1",
+            organizationId: null,
+            amount: -10n * CENTS,
+          },
+        },
+      ])
+      .mockResolvedValueOnce([]);
+
+    purchaseByIdentifierMock
+      .mockResolvedValueOnce({
+        isErr: () => false,
+        isOk: () => true,
+        value: {
+          onChainState: "DisputedWithdrawn",
+          WithdrawnForSeller: [{ amount: "1000000" }],
+          WithdrawnForBuyer: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        isErr: () => false,
+        isOk: () => true,
+        value: {
+          onChainState: "DisputedWithdrawn",
+          WithdrawnForSeller: [],
+          WithdrawnForBuyer: [{ amount: "1000000" }],
+        },
+      });
+
+    const summary = await sweepMasumiDisputesAndReminders(scope, now);
+
+    expect(summary.settledRefunds).toBe(1);
+    expect(refundMock).toHaveBeenCalledTimes(1);
+    expect(claimUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        id: "claim_buyer_won",
+        status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
+        refundTransactionId: null,
+      },
+      data: { status: TaskPaymentClaimStatus.REFUNDED },
+    });
+    expect(claimUpdateMock).toHaveBeenCalledWith({
+      where: { id: "claim_buyer_won" },
+      data: { refundTransactionId: "tx_refund_1" },
     });
   });
 });

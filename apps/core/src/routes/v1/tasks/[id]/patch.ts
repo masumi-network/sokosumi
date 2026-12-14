@@ -20,7 +20,10 @@ import { deliverCalendarInvalidationsNow } from "@/helpers/calendar-invalidation
 import { lockCalendarScope, lockTaskRows } from "@/helpers/calendar-locks";
 import {
   assertWorkspaceThirdPartyTaskAddAllowed,
+  boundTaskCapForActor,
+  isWorkspaceAdminForWorkspace,
   optionalCreditsToCents,
+  resolveBillingWorkspaceId,
 } from "@/helpers/coworker-grants";
 import { dateTimeSchema } from "@/helpers/datetime";
 import {
@@ -365,6 +368,51 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       const nextAssigneeId = assigneeWrite
         ? assigneeWrite.assigneeId
         : task.assigneeId;
+
+      let boundedMaxCents: bigint | null | undefined;
+      if (editsBudget) {
+        const billingWorkspaceId = await resolveBillingWorkspaceId(
+          {
+            ownerId: task.ownerId,
+            organizationId: task.organizationId,
+            fallbackWorkspaceId: task.workspaceId,
+          },
+          tx,
+        );
+        const isBillingAdmin = await isWorkspaceAdminForWorkspace(
+          { workspaceId: billingWorkspaceId, userId: userContext.userId },
+          tx,
+        );
+        if (task.ownerId !== userContext.userId && !isBillingAdmin) {
+          throw forbidden(
+            "Only the Task owner or a workspace owner/admin may change Task spend limits or auto-approval",
+          );
+        }
+        const effectiveAutoApprove =
+          autoApproveSpendWithinCap !== undefined
+            ? autoApproveSpendWithinCap
+            : assigneeWrite && nextAssigneeId !== task.assigneeId
+              ? false
+              : task.autoApproveSpendWithinCap;
+        const requestedMaxCents =
+          maxCredits !== undefined
+            ? (optionalCreditsToCents(maxCredits) ?? null)
+            : assigneeWrite && nextAssigneeId !== task.assigneeId
+              ? null
+              : task.maxCents;
+        if (maxCredits !== undefined || autoApproveSpendWithinCap === true) {
+          boundedMaxCents = await boundTaskCapForActor(
+            {
+              coworkerId: nextAssigneeId,
+              billingWorkspaceId,
+              isWorkspaceAdmin: isBillingAdmin,
+              maxCents: requestedMaxCents,
+              autoApproveSpendWithinCap: effectiveAutoApprove,
+            },
+            tx,
+          );
+        }
+      }
       const nextAssigneeSokoBotId = assigneeWrite
         ? assigneeWrite.assigneeSokoBotId
         : task.assigneeSokoBotId;
@@ -554,9 +602,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             nextAssigneeId !== task.assigneeId &&
             maxCredits === undefined
               ? { maxCents: null }
-              : maxCredits !== undefined
-                ? { maxCents: optionalCreditsToCents(maxCredits) ?? null }
-                : {}),
+              : boundedMaxCents !== undefined
+                ? { maxCents: boundedMaxCents }
+                : maxCredits !== undefined
+                  ? { maxCents: optionalCreditsToCents(maxCredits) ?? null }
+                  : {}),
             ...(assigneeWrite &&
             nextAssigneeId !== task.assigneeId &&
             autoApproveSpendWithinCap === undefined

@@ -8,11 +8,15 @@ import {
   TaskSpendApprovalStatus,
   TaskStatus,
 } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS, convertCentsToCredits } from "@sokosumi/utils";
 
 import {
+  boundTaskCapForActor,
   getCoworkerGrant,
+  isWorkspaceAdminForWorkspace,
   optionalCreditsToCents,
+  resolveBillingWorkspaceId,
 } from "@/helpers/coworker-grants";
 import { SPEND_APPROVAL_APPROVED_TTL_MS } from "@/helpers/coworker-spend-guard";
 import { conflict, forbidden, notFound } from "@/helpers/error";
@@ -22,6 +26,7 @@ import { dispatchTaskNotification } from "@/helpers/task-notifications";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireInteractiveUserAuthContext } from "@/middleware/auth";
+import { requireWorkspaceConsentAccess } from "@/routes/v1/workspaces/[id]/ad-data-consent/access";
 import {
   approveTaskSpendRequestSchema,
   denyTaskSpendRequestSchema,
@@ -135,6 +140,7 @@ async function resolveApprovalAuthority(params: {
     assigneeSokoBot: { name: string | null } | null;
   };
   isWorkspaceAdmin: boolean;
+  billingWorkspaceId: string;
 }> {
   const task = await prisma.task.findFirst({
     where: { id: params.taskId, archivedAt: null },
@@ -156,22 +162,16 @@ async function resolveApprovalAuthority(params: {
     throw notFound("Task not found");
   }
 
-  let isWorkspaceAdmin = false;
-  if (task.organizationId) {
-    const member = await prisma.member.findUnique({
-      where: {
-        userId_organizationId: {
-          userId: params.userId,
-          organizationId: task.organizationId,
-        },
-      },
-      select: { role: true },
-    });
-    isWorkspaceAdmin =
-      member?.role === MemberRole.OWNER || member?.role === MemberRole.ADMIN;
-  } else {
-    isWorkspaceAdmin = task.ownerId === params.userId;
-  }
+  const billingWorkspaceId = await resolveBillingWorkspaceId({
+    ownerId: task.ownerId,
+    organizationId: task.organizationId,
+    fallbackWorkspaceId: task.workspaceId,
+  });
+
+  const isWorkspaceAdmin = await isWorkspaceAdminForWorkspace({
+    workspaceId: billingWorkspaceId,
+    userId: params.userId,
+  });
 
   const isOwner = task.ownerId === params.userId;
   if (!isOwner && !isWorkspaceAdmin) {
@@ -180,7 +180,7 @@ async function resolveApprovalAuthority(params: {
     );
   }
 
-  return { task, isWorkspaceAdmin };
+  return { task, isWorkspaceAdmin, billingWorkspaceId };
 }
 
 export function mapTaskSpendApprovalToSummary(approval: {
@@ -232,176 +232,264 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { id: taskId, approvalId } = c.req.valid("param");
     const body = c.req.valid("json");
 
-    const { task, isWorkspaceAdmin } = await resolveApprovalAuthority({
-      taskId,
-      userId: userContext.userId,
-    });
+    const { task, isWorkspaceAdmin, billingWorkspaceId } =
+      await resolveApprovalAuthority({
+        taskId,
+        userId: userContext.userId,
+      });
 
     const now = new Date();
-    const { updated, eventId } = await prisma.$transaction(async (tx) => {
-      const approval = await tx.taskSpendApproval.findFirst({
-        where: { id: approvalId, taskId },
-        include: { coworker: { select: { name: true } } },
-      });
-      if (!approval) {
-        throw notFound("Spend approval not found");
-      }
-      if (approval.status !== TaskSpendApprovalStatus.PENDING) {
-        throw conflict(
-          `Spend approval is already ${approval.status.toLowerCase()}`,
-        );
-      }
-      if (approval.expiresAt <= now) {
-        await tx.taskSpendApproval.update({
-          where: { id: approval.id },
-          data: { status: TaskSpendApprovalStatus.EXPIRED },
-        });
-        throw forbidden("Spend approval has expired", {
-          kind: CORE_API_ERROR_KINDS.SPEND_APPROVAL_INVALID,
-        });
-      }
-
-      const grant = await getCoworkerGrant(
-        { coworkerId: approval.coworkerId, workspaceId: approval.workspaceId },
-        tx,
-      );
-      if (grant?.pausedAt) {
-        throw forbidden("This Coworker is paused in this workspace", {
-          kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_PAUSED,
-        });
-      }
-      if (
-        grant &&
-        (grant.status === CoworkerGrantStatus.REVOKED ||
-          grant.status === CoworkerGrantStatus.DENIED)
-      ) {
-        throw forbidden("This Coworker grant was revoked or denied", {
-          kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_REVOKED,
-        });
-      }
-
-      if (
-        (approval.reason === TaskSpendApprovalReason.CAP_EXCEEDED ||
-          body.mode === "raise_grant_cap") &&
-        !isWorkspaceAdmin
-      ) {
-        throw forbidden(
-          "Only a workspace owner or admin may override or raise Coworker grant caps",
-        );
-      }
-
-      const voucherExpiresAt = new Date(
-        now.getTime() + SPEND_APPROVAL_APPROVED_TTL_MS,
-      );
-      const updatedApproval = await tx.taskSpendApproval.update({
-        where: { id: approval.id },
-        data: {
-          status: TaskSpendApprovalStatus.APPROVED,
-          approvedAt: now,
-          approvedById: userContext.userId,
-          expiresAt: voucherExpiresAt,
-        },
-        include: { coworker: { select: { name: true } } },
-      });
-
-      if (body.mode === "auto_approve_task") {
-        let nextTaskMaxCents = optionalCreditsToCents(body.newTaskMaxCredits);
-        // Bound non-admin task cap by org grant defaultTaskMaxCents or maxDailyCents if set.
-        if (
-          !isWorkspaceAdmin &&
-          nextTaskMaxCents !== undefined &&
-          nextTaskMaxCents !== null
-        ) {
-          const ceiling = grant?.defaultTaskMaxCents ?? grant?.maxDailyCents;
-          if (
-            ceiling !== null &&
-            ceiling !== undefined &&
-            nextTaskMaxCents > ceiling
-          ) {
-            nextTaskMaxCents = ceiling;
-          }
-        }
-        await tx.task.update({
-          where: { id: taskId },
-          data: {
-            autoApproveSpendWithinCap: true,
-            ...(nextTaskMaxCents !== undefined
-              ? { maxCents: nextTaskMaxCents }
-              : {}),
-            ...(task.status === TaskStatus.APPROVAL_REQUIRED
-              ? { status: TaskStatus.READY }
-              : {}),
+    const { updated, eventId, freshTask } = await prisma.$transaction(
+      async (tx) => {
+        const currentTask = await tx.task.findFirst({
+          where: { id: taskId, archivedAt: null },
+          select: {
+            id: true,
+            ownerId: true,
+            assigneeUserId: true,
+            organizationId: true,
+            workspaceId: true,
+            status: true,
+            name: true,
+            projectId: true,
+            project: { select: { name: true } },
+            assignee: { select: { name: true } },
+            assigneeSokoBot: { select: { name: true } },
           },
         });
-      } else if (body.mode === "raise_grant_cap") {
-        const nextDailyCents = optionalCreditsToCents(body.newDailyMaxCredits);
-        const nextTaskMaxCents = optionalCreditsToCents(body.newTaskMaxCredits);
-        if (nextDailyCents !== undefined) {
-          await tx.coworkerGrant.upsert({
+        if (!currentTask) {
+          throw notFound("Task not found");
+        }
+        const currentBillingWorkspaceId = await resolveBillingWorkspaceId(
+          {
+            ownerId: currentTask.ownerId,
+            organizationId: currentTask.organizationId,
+            fallbackWorkspaceId: currentTask.workspaceId,
+          },
+          tx,
+        );
+        if (currentBillingWorkspaceId !== billingWorkspaceId) {
+          throw conflict("Task workspace changed; reload and retry");
+        }
+
+        const [locked] = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id"
+          FROM ${sharedTable("task_spend_approval")}
+          WHERE "id" = ${approvalId}::uuid AND "taskId" = ${taskId}
+          FOR UPDATE
+        `;
+        if (!locked) {
+          throw notFound("Spend approval not found");
+        }
+
+        const approval = await tx.taskSpendApproval.findFirst({
+          where: { id: approvalId, taskId },
+          include: { coworker: { select: { name: true } } },
+        });
+        if (!approval) {
+          throw notFound("Spend approval not found");
+        }
+        if (approval.workspaceId !== currentBillingWorkspaceId) {
+          throw conflict(
+            "Spend approval no longer matches this Task's billing workspace",
+          );
+        }
+        if (approval.status !== TaskSpendApprovalStatus.PENDING) {
+          throw conflict(
+            `Spend approval is already ${approval.status.toLowerCase()}`,
+          );
+        }
+        if (approval.expiresAt <= now) {
+          await tx.taskSpendApproval.updateMany({
             where: {
-              coworkerId_workspaceId: {
-                coworkerId: approval.coworkerId,
-                workspaceId: approval.workspaceId,
-              },
+              id: approval.id,
+              status: TaskSpendApprovalStatus.PENDING,
             },
-            create: {
-              coworkerId: approval.coworkerId,
-              workspaceId: approval.workspaceId,
-              status: CoworkerGrantStatus.GRANTED,
-              scopes: ["tasks.collaborate", "credits.spend_agents"],
-              spendPolicy: CoworkerSpendPolicy.CAPPED,
-              maxDailyCents: nextDailyCents,
-              resolvedAt: now,
-              resolvedById: userContext.userId,
-            },
-            update: {
-              maxDailyCents: nextDailyCents,
-              ...(grant?.spendPolicy === CoworkerSpendPolicy.NONE
-                ? { spendPolicy: CoworkerSpendPolicy.CAPPED }
-                : {}),
-              resolvedAt: now,
-              resolvedById: userContext.userId,
-            },
+            data: { status: TaskSpendApprovalStatus.EXPIRED },
+          });
+          throw forbidden("Spend approval has expired", {
+            kind: CORE_API_ERROR_KINDS.SPEND_APPROVAL_INVALID,
           });
         }
-        await tx.task.update({
-          where: { id: taskId },
+
+        const grant = await getCoworkerGrant(
+          {
+            coworkerId: approval.coworkerId,
+            workspaceId: approval.workspaceId,
+          },
+          tx,
+        );
+        if (grant?.pausedAt) {
+          throw forbidden("This Coworker is paused in this workspace", {
+            kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_PAUSED,
+          });
+        }
+        if (
+          grant &&
+          (grant.status === CoworkerGrantStatus.REVOKED ||
+            grant.status === CoworkerGrantStatus.DENIED)
+        ) {
+          throw forbidden("This Coworker grant was revoked or denied", {
+            kind: CORE_API_ERROR_KINDS.COWORKER_GRANT_REVOKED,
+          });
+        }
+
+        const isApprovalWorkspaceAdmin =
+          approval.workspaceId === currentBillingWorkspaceId
+            ? isWorkspaceAdmin
+            : await isWorkspaceAdminForWorkspace(
+                {
+                  workspaceId: approval.workspaceId,
+                  userId: userContext.userId,
+                },
+                tx,
+              );
+
+        if (
+          (approval.reason === TaskSpendApprovalReason.CAP_EXCEEDED ||
+            body.mode === "raise_grant_cap") &&
+          !isApprovalWorkspaceAdmin
+        ) {
+          throw forbidden(
+            "Only a workspace owner or admin may override or raise Coworker grant caps",
+          );
+        }
+        if (body.mode === "raise_grant_cap") {
+          await requireWorkspaceConsentAccess({
+            workspaceId: approval.workspaceId,
+            userId: userContext.userId,
+            allowedRoles: [MemberRole.OWNER, MemberRole.ADMIN],
+          });
+        }
+
+        const voucherExpiresAt = new Date(
+          now.getTime() + SPEND_APPROVAL_APPROVED_TTL_MS,
+        );
+        const transitioned = await tx.taskSpendApproval.updateMany({
+          where: {
+            id: approval.id,
+            taskId,
+            status: TaskSpendApprovalStatus.PENDING,
+            expiresAt: { gt: now },
+          },
           data: {
-            ...(nextTaskMaxCents !== undefined
-              ? { maxCents: nextTaskMaxCents }
-              : {}),
-            ...(task.status === TaskStatus.APPROVAL_REQUIRED
-              ? { status: TaskStatus.READY }
-              : {}),
+            status: TaskSpendApprovalStatus.APPROVED,
+            approvedAt: now,
+            approvedById: userContext.userId,
+            expiresAt: voucherExpiresAt,
           },
         });
-      } else if (task.status === TaskStatus.APPROVAL_REQUIRED) {
-        await tx.task.update({
-          where: { id: taskId },
-          data: { status: TaskStatus.READY },
+        if (transitioned.count !== 1) {
+          throw conflict("Spend approval was already decided");
+        }
+        const updatedApproval = await tx.taskSpendApproval.findUniqueOrThrow({
+          where: { id: approval.id },
+          include: { coworker: { select: { name: true } } },
         });
-      }
 
-      const credits = convertCentsToCredits(approval.quotedCents);
-      const event = await tx.taskEvent.create({
-        data: {
-          taskId,
-          status:
-            task.status === TaskStatus.APPROVAL_REQUIRED
-              ? TaskStatus.READY
-              : null,
-          userId: userContext.userId,
-          comment: `Approved spend of ${credits} credits`,
-          channel: Channel.SOKOSUMI,
-        },
-        select: { id: true },
-      });
+        if (body.mode === "auto_approve_task") {
+          const requestedCap = optionalCreditsToCents(body.newTaskMaxCredits);
+          const boundedCap =
+            requestedCap !== undefined
+              ? await boundTaskCapForActor(
+                  {
+                    coworkerId: approval.coworkerId,
+                    billingWorkspaceId: approval.workspaceId,
+                    isWorkspaceAdmin: isApprovalWorkspaceAdmin,
+                    maxCents: requestedCap,
+                    autoApproveSpendWithinCap: true,
+                  },
+                  tx,
+                )
+              : undefined;
+          await tx.task.update({
+            where: { id: taskId },
+            data: {
+              autoApproveSpendWithinCap: true,
+              ...(boundedCap !== undefined ? { maxCents: boundedCap } : {}),
+              ...(currentTask.status === TaskStatus.APPROVAL_REQUIRED
+                ? { status: TaskStatus.READY }
+                : {}),
+            },
+          });
+        } else if (body.mode === "raise_grant_cap") {
+          const nextDailyCents = optionalCreditsToCents(
+            body.newDailyMaxCredits,
+          );
+          const nextTaskMaxCents = optionalCreditsToCents(
+            body.newTaskMaxCredits,
+          );
+          if (nextDailyCents !== undefined) {
+            await tx.coworkerGrant.upsert({
+              where: {
+                coworkerId_workspaceId: {
+                  coworkerId: approval.coworkerId,
+                  workspaceId: approval.workspaceId,
+                },
+              },
+              create: {
+                coworkerId: approval.coworkerId,
+                workspaceId: approval.workspaceId,
+                status: CoworkerGrantStatus.GRANTED,
+                scopes: ["tasks.collaborate", "credits.spend_agents"],
+                spendPolicy: CoworkerSpendPolicy.CAPPED,
+                maxDailyCents: nextDailyCents,
+                resolvedAt: now,
+                resolvedById: userContext.userId,
+              },
+              update: {
+                maxDailyCents: nextDailyCents,
+                ...(grant?.spendPolicy === CoworkerSpendPolicy.NONE
+                  ? { spendPolicy: CoworkerSpendPolicy.CAPPED }
+                  : {}),
+                resolvedAt: now,
+                resolvedById: userContext.userId,
+              },
+            });
+          }
+          await tx.task.update({
+            where: { id: taskId },
+            data: {
+              ...(nextTaskMaxCents !== undefined
+                ? { maxCents: nextTaskMaxCents }
+                : {}),
+              ...(currentTask.status === TaskStatus.APPROVAL_REQUIRED
+                ? { status: TaskStatus.READY }
+                : {}),
+            },
+          });
+        } else if (currentTask.status === TaskStatus.APPROVAL_REQUIRED) {
+          await tx.task.update({
+            where: { id: taskId },
+            data: { status: TaskStatus.READY },
+          });
+        }
 
-      return { updated: updatedApproval, eventId: event.id };
-    });
+        const credits = convertCentsToCredits(approval.quotedCents);
+        const event = await tx.taskEvent.create({
+          data: {
+            taskId,
+            status:
+              currentTask.status === TaskStatus.APPROVAL_REQUIRED
+                ? TaskStatus.READY
+                : null,
+            userId: userContext.userId,
+            comment: `Approved spend of ${credits} credits`,
+            channel: Channel.SOKOSUMI,
+          },
+          select: { id: true },
+        });
+
+        return {
+          updated: updatedApproval,
+          eventId: event.id,
+          freshTask: currentTask,
+        };
+      },
+    );
 
     await dispatchTaskNotification(
-      task,
+      freshTask ?? task,
       eventId,
       TaskStatus.READY,
       userContext.userId,
@@ -426,6 +514,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     });
 
     const { updated, eventId } = await prisma.$transaction(async (tx) => {
+      const [locked] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id"
+        FROM ${sharedTable("task_spend_approval")}
+        WHERE "id" = ${approvalId}::uuid AND "taskId" = ${taskId}
+        FOR UPDATE
+      `;
+      if (!locked) {
+        throw notFound("Spend approval not found");
+      }
+
       const approval = await tx.taskSpendApproval.findFirst({
         where: { id: approvalId, taskId },
         include: { coworker: { select: { name: true } } },
@@ -439,12 +537,22 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         );
       }
 
-      const denied = await tx.taskSpendApproval.update({
-        where: { id: approval.id },
+      const transitioned = await tx.taskSpendApproval.updateMany({
+        where: {
+          id: approval.id,
+          taskId,
+          status: TaskSpendApprovalStatus.PENDING,
+        },
         data: {
           status: TaskSpendApprovalStatus.DENIED,
           approvedById: userContext.userId,
         },
+      });
+      if (transitioned.count !== 1) {
+        throw conflict("Spend approval was already decided");
+      }
+      const denied = await tx.taskSpendApproval.findUniqueOrThrow({
+        where: { id: approval.id },
         include: { coworker: { select: { name: true } } },
       });
 

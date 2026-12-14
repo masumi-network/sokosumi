@@ -20,6 +20,8 @@ import {
   requireDirectCoworkerBillingAllowed,
   requireTaskStatusChargeable,
 } from "@/helpers/coworker-credit-safety";
+import { resolveBillingWorkspaceId } from "@/helpers/coworker-grants";
+import { assertCoworkerGrantNotBlocked } from "@/helpers/coworker-spend-guard";
 import { emitThirdPartySpendNotice } from "@/helpers/coworker-spend-notices";
 import {
   conflict,
@@ -174,6 +176,31 @@ function mountTaskEventRoute(
         task =
           (await requireNativeSeoWorkerAccess(authContext, taskId, tx)) ?? task;
       const isAgent = isAgentAuthContext(authContext);
+      if (isCoworkerAuthContext(authContext)) {
+        let requestNetwork: "mainnet" | "preprod" | undefined;
+        try {
+          requestNetwork = c.var.networkScope?.network;
+        } catch {
+          requestNetwork = "preprod";
+        }
+        if (isRestrictedThirdPartyCoworker(authContext, requestNetwork)) {
+          const billingWorkspaceId = await resolveBillingWorkspaceId(
+            {
+              ownerId: task.ownerId,
+              organizationId: task.organizationId,
+              fallbackWorkspaceId: task.workspaceId,
+            },
+            tx,
+          );
+          await assertCoworkerGrantNotBlocked({
+            authContext,
+            workspaceId: task.workspaceId,
+            billingWorkspaceId,
+            network: requestNetwork,
+            tx,
+          });
+        }
+      }
       const requestsCharge =
         isAgent && (masumiPayment != null || (credits != null && credits > 0));
 

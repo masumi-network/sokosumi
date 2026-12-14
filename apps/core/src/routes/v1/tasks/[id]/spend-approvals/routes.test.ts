@@ -12,27 +12,39 @@ import type { AuthenticationContext } from "@/middleware/auth";
 
 const {
   prismaTransactionMock,
+  prismaQueryRawMock,
+  workspaceFindFirstMock,
+  workspaceFindUniqueMock,
   taskFindFirstMock,
   taskFindUniqueMock,
   taskUpdateMock,
   taskUpdateManyMock,
   taskEventCreateMock,
   approvalFindFirstMock,
+  approvalFindUniqueOrThrowMock,
   approvalUpdateMock,
+  approvalUpdateManyMock,
   memberFindUniqueMock,
   coworkerGrantUpsertMock,
+  requireWorkspaceConsentAccessMock,
   dispatchTaskNotificationMock,
 } = vi.hoisted(() => ({
   prismaTransactionMock: vi.fn(),
+  prismaQueryRawMock: vi.fn(),
+  workspaceFindFirstMock: vi.fn(),
+  workspaceFindUniqueMock: vi.fn(),
   taskFindFirstMock: vi.fn(),
   taskFindUniqueMock: vi.fn(),
   taskUpdateMock: vi.fn(),
   taskUpdateManyMock: vi.fn(),
   taskEventCreateMock: vi.fn().mockResolvedValue({ id: "evt_1" }),
   approvalFindFirstMock: vi.fn(),
+  approvalFindUniqueOrThrowMock: vi.fn(),
   approvalUpdateMock: vi.fn(),
+  approvalUpdateManyMock: vi.fn(),
   memberFindUniqueMock: vi.fn(),
   coworkerGrantUpsertMock: vi.fn(),
+  requireWorkspaceConsentAccessMock: vi.fn(),
   dispatchTaskNotificationMock: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -47,6 +59,11 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     $transaction: prismaTransactionMock,
+    $queryRaw: prismaQueryRawMock,
+    workspace: {
+      findFirst: workspaceFindFirstMock,
+      findUnique: workspaceFindUniqueMock,
+    },
     task: {
       findFirst: taskFindFirstMock,
       findUnique: taskFindUniqueMock,
@@ -58,15 +75,22 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     taskSpendApproval: {
       findFirst: approvalFindFirstMock,
+      findUniqueOrThrow: approvalFindUniqueOrThrowMock,
       update: approvalUpdateMock,
+      updateMany: approvalUpdateManyMock,
     },
     member: {
       findUnique: memberFindUniqueMock,
     },
     coworkerGrant: {
+      findUnique: vi.fn().mockResolvedValue(null),
       upsert: coworkerGrantUpsertMock,
     },
   },
+}));
+
+vi.mock("@/routes/v1/workspaces/[id]/ad-data-consent/access", () => ({
+  requireWorkspaceConsentAccess: requireWorkspaceConsentAccessMock,
 }));
 
 vi.mock("@/helpers/coworker-grants", async (importOriginal) => {
@@ -119,9 +143,22 @@ describe("Task spend-approval & viewed routes", () => {
     vi.clearAllMocks();
     taskEventCreateMock.mockResolvedValue({ id: "evt_1" });
     dispatchTaskNotificationMock.mockResolvedValue(undefined);
+    requireWorkspaceConsentAccessMock.mockResolvedValue(undefined);
+    prismaQueryRawMock.mockResolvedValue([{ id: APPROVAL_ID }]);
+    approvalUpdateManyMock.mockResolvedValue({ count: 1 });
+    workspaceFindFirstMock.mockResolvedValue({ id: WORKSPACE_ID });
+    workspaceFindUniqueMock.mockResolvedValue({
+      userId: "user_owner",
+      organizationId: null,
+    });
     prismaTransactionMock.mockImplementation(
       async (callback: (tx: unknown) => unknown) =>
         callback({
+          $queryRaw: prismaQueryRawMock,
+          workspace: {
+            findFirst: workspaceFindFirstMock,
+            findUnique: workspaceFindUniqueMock,
+          },
           task: {
             findFirst: taskFindFirstMock,
             findUnique: taskFindUniqueMock,
@@ -133,10 +170,15 @@ describe("Task spend-approval & viewed routes", () => {
           },
           taskSpendApproval: {
             findFirst: approvalFindFirstMock,
+            findUniqueOrThrow: approvalFindUniqueOrThrowMock,
             update: approvalUpdateMock,
+            updateMany: approvalUpdateManyMock,
           },
           member: { findUnique: memberFindUniqueMock },
-          coworkerGrant: { upsert: coworkerGrantUpsertMock },
+          coworkerGrant: {
+            findUnique: vi.fn().mockResolvedValue(null),
+            upsert: coworkerGrantUpsertMock,
+          },
         }),
     );
   });
@@ -157,6 +199,11 @@ describe("Task spend-approval & viewed routes", () => {
     };
     taskFindFirstMock.mockResolvedValue(taskRow);
     taskFindUniqueMock.mockResolvedValue(taskRow);
+    workspaceFindFirstMock.mockResolvedValue({ id: WORKSPACE_ID });
+    workspaceFindUniqueMock.mockResolvedValue({
+      userId: organizationId ? null : "user_owner",
+      organizationId,
+    });
     approvalFindFirstMock.mockResolvedValue({
       id: APPROVAL_ID,
       createdAt: new Date("2026-12-07T12:00:00Z"),
@@ -176,6 +223,37 @@ describe("Task spend-approval & viewed routes", () => {
       consumedAt: null,
       coworker: { name: "External Bot" },
     });
+    const updatedApprovalState: { status: TaskSpendApprovalStatus } = {
+      status: TaskSpendApprovalStatus.APPROVED,
+    };
+    approvalUpdateManyMock.mockImplementation(async ({ data }) => {
+      if (data?.status) {
+        updatedApprovalState.status = data.status;
+      }
+      return { count: 1 };
+    });
+    approvalFindUniqueOrThrowMock.mockImplementation(async () => ({
+      id: APPROVAL_ID,
+      createdAt: new Date("2026-12-07T12:00:00Z"),
+      taskId: "tsk_1",
+      coworkerId: "cow_tp",
+      workspaceId: WORKSPACE_ID,
+      network: "mainnet",
+      rail: TaskSpendApprovalRail.MASUMI_PAYMENT,
+      agentId: "agent_1",
+      agentName: "Research Agent",
+      quotedCents: 35_000_000_000n,
+      reason: TaskSpendApprovalReason.APPROVE_EACH,
+      overageCents: null,
+      status: updatedApprovalState.status,
+      expiresAt: new Date(Date.now() + 3_600_000),
+      approvedAt:
+        updatedApprovalState.status === TaskSpendApprovalStatus.APPROVED
+          ? new Date()
+          : null,
+      consumedAt: null,
+      coworker: { name: "External Bot" },
+    }));
     approvalUpdateMock.mockImplementation(async ({ data }) => ({
       id: APPROVAL_ID,
       createdAt: new Date("2026-12-07T12:00:00Z"),
@@ -296,8 +374,13 @@ describe("Task spend-approval & viewed routes", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(approvalUpdateMock).toHaveBeenCalledWith(
+    expect(approvalUpdateManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
+        where: expect.objectContaining({
+          id: APPROVAL_ID,
+          taskId: "tsk_1",
+          status: TaskSpendApprovalStatus.PENDING,
+        }),
         data: expect.objectContaining({
           status: TaskSpendApprovalStatus.DENIED,
         }),
@@ -309,6 +392,23 @@ describe("Task spend-approval & viewed routes", () => {
         data: { status: TaskStatus.READY },
       }),
     );
+  });
+
+  it("rejects stale concurrent approval decision with 409 when conditional transition matches 0 rows", async () => {
+    stubPendingApproval();
+    approvalUpdateManyMock.mockResolvedValueOnce({ count: 0 });
+    const app = createApp(ownerAuth);
+
+    const res = await app.request(
+      `http://localhost/tsk_1/spend-approvals/${APPROVAL_ID}/approve`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "once" }),
+      },
+    );
+
+    expect(res.status).toBe(409);
   });
 
   it("records ownerLastViewedAt on POST /{id}/viewed for the Task owner", async () => {

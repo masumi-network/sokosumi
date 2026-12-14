@@ -5,7 +5,11 @@ import { calendarDateSchema } from "@sokosumi/utils";
 
 import { LIMITS } from "@/config/constants";
 import { requireTaskReadForRouteVars } from "@/helpers/access-control";
-import { optionalCreditsToCents } from "@/helpers/coworker-grants";
+import {
+  boundTaskCapForActor,
+  isWorkspaceAdminForWorkspace,
+  optionalCreditsToCents,
+} from "@/helpers/coworker-grants";
 import { dateTimeSchema } from "@/helpers/datetime";
 import { badRequest, errorResponseSchema, forbidden } from "@/helpers/error";
 import { requestJobScope } from "@/helpers/job-projection";
@@ -337,9 +341,37 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           });
 
     const task = await prisma.$transaction(async (tx) => {
+      const domainActor = resolveTaskDomainActor(
+        authContext,
+        userContext.userId,
+      );
+      const requestedMaxCents = optionalCreditsToCents(body.maxCredits) ?? null;
+      const requestedAutoApprove = body.autoApproveSpendWithinCap ?? false;
+      const boundedMaxCents =
+        domainActor.kind === "user" &&
+        body.assigneeId &&
+        (requestedMaxCents !== null || requestedAutoApprove)
+          ? await boundTaskCapForActor(
+              {
+                coworkerId: body.assigneeId,
+                billingWorkspaceId: workspaceContext.workspaceId,
+                isWorkspaceAdmin: await isWorkspaceAdminForWorkspace(
+                  {
+                    workspaceId: workspaceContext.workspaceId,
+                    userId: userContext.userId,
+                  },
+                  tx,
+                ),
+                maxCents: requestedMaxCents,
+                autoApproveSpendWithinCap: requestedAutoApprove,
+              },
+              tx,
+            )
+          : requestedMaxCents;
+
       const createdTask = await createTaskForActor(
         {
-          actor: resolveTaskDomainActor(authContext, userContext.userId),
+          actor: domainActor,
           ownerId: userContext.userId,
           organizationId: userContext.organizationId,
           workspaceId: workspaceContext.workspaceId,
@@ -369,8 +401,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           status: runAt ? TaskStatus.QUEUED : body.status,
           runAt,
           dueOn: body.dueOn ? new Date(`${body.dueOn}T00:00:00.000Z`) : null,
-          maxCents: optionalCreditsToCents(body.maxCredits) ?? null,
-          autoApproveSpendWithinCap: body.autoApproveSpendWithinCap ?? false,
+          maxCents: boundedMaxCents,
+          autoApproveSpendWithinCap: requestedAutoApprove,
           channel: body.channel,
           visibility: body.visibility,
           priority: body.priority,

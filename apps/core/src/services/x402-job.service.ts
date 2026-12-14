@@ -18,6 +18,7 @@ import { masumiClients } from "@/clients/masumi";
 import { openrouterClient } from "@/clients/openrouter.client";
 import { notifyLowBalanceAfterCharge } from "@/helpers/billing-notifications";
 import { isRestrictedThirdPartyCoworker } from "@/helpers/coworker-credit-safety";
+import { resolveBillingWorkspaceId } from "@/helpers/coworker-grants";
 import {
   assertCoworkerGrantActiveForSpend,
   type CoworkerSpendGuardContext,
@@ -261,20 +262,26 @@ export async function hireX402Job(
   // BEFORE admission so a blocked coworker cannot burn the payer's shared x402
   // rate-limit quota or probe external resources.
   let coworkerConcurrencyKey: string | undefined;
-  if (input.coworkerSpendGuard) {
+  let coworkerBillingWorkspaceId: string | undefined;
+  if (
+    input.coworkerSpendGuard &&
+    isRestrictedThirdPartyCoworker(
+      input.coworkerSpendGuard.authContext,
+      input.catalogScope.network,
+    )
+  ) {
+    coworkerBillingWorkspaceId = await resolveBillingWorkspaceId({
+      ownerId: owner.ownerId,
+      organizationId: owner.organizationId,
+      fallbackWorkspaceId: input.coworkerSpendGuard.workspaceId,
+    });
     await assertCoworkerGrantActiveForSpend({
       authContext: input.coworkerSpendGuard.authContext,
       workspaceId: input.coworkerSpendGuard.workspaceId,
+      billingWorkspaceId: coworkerBillingWorkspaceId,
       network: input.catalogScope.network,
     });
-    if (
-      isRestrictedThirdPartyCoworker(
-        input.coworkerSpendGuard.authContext,
-        input.catalogScope.network,
-      )
-    ) {
-      coworkerConcurrencyKey = `${input.coworkerSpendGuard.authContext.coworkerId}:${input.coworkerSpendGuard.workspaceId}`;
-    }
+    coworkerConcurrencyKey = `${input.coworkerSpendGuard.authContext.coworkerId}:${coworkerBillingWorkspaceId}`;
   }
   const release = await admitHire(
     billed,
@@ -352,10 +359,22 @@ async function hireAdmitted(
     catalogScope.sharedDb,
   );
   requireMainnetMasumiPayment(scope);
-  if (input.coworkerSpendGuard) {
+  if (
+    input.coworkerSpendGuard &&
+    isRestrictedThirdPartyCoworker(
+      input.coworkerSpendGuard.authContext,
+      scope.network,
+    )
+  ) {
+    const billingWorkspaceId = await resolveBillingWorkspaceId({
+      ownerId: owner.ownerId,
+      organizationId: owner.organizationId,
+      fallbackWorkspaceId: input.coworkerSpendGuard.workspaceId,
+    });
     await assertCoworkerGrantActiveForSpend({
       authContext: input.coworkerSpendGuard.authContext,
       workspaceId: input.coworkerSpendGuard.workspaceId,
+      billingWorkspaceId,
       network: scope.network,
     });
   }
@@ -451,12 +470,13 @@ async function hireAdmitted(
   // Enforce third-party Coworker Spend Guard BEFORE LLM name generation or
   // signing at the payment node so unapproved, paused, revoked, or over-cap
   // coworkers cannot burn OpenRouter calls, trigger EIP-3009 signing, or
-  // consume payment-node signing quota.
+  // consume payment-node signing quota. Always display verified catalog
+  // `listed.agent.name` on approvals rather than caller-controlled `request.name`.
   if (input.coworkerSpendGuard) {
     await preflightCoworkerSpendGuard({
       guard: {
         ...input.coworkerSpendGuard,
-        agentName: request.name?.trim() || listed.agent.name,
+        agentName: listed.agent.name,
       },
       scope,
       quotedCents: cents,
@@ -585,7 +605,7 @@ async function hireAdmitted(
       ? {
           coworkerSpendGuard: {
             ...input.coworkerSpendGuard,
-            agentName: name,
+            agentName: listed.agent.name,
           },
         }
       : {}),

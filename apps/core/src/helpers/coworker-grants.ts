@@ -15,6 +15,7 @@ import {
   convertCreditsToCents,
 } from "@sokosumi/utils";
 
+import { isLegacyUnrestrictedCoworker } from "@/helpers/coworker-credit-safety";
 import { forbidden, notFound, unprocessableEntity } from "@/helpers/error";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
@@ -127,6 +128,12 @@ export async function getCoworkerGrant(
     },
   });
 }
+
+export {
+  boundTaskCapForActor,
+  isWorkspaceAdminForWorkspace,
+  resolveBillingWorkspaceId,
+} from "@/helpers/coworker-grant-workspace";
 
 /**
  * Computes net spend in cents (spends minus refunds, floored at 0) for a
@@ -359,7 +366,7 @@ export async function pauseCoworkerGrant(
           workspaceId: params.workspaceId,
           status: CoworkerGrantStatus.GRANTED,
           pausedAt: now,
-          scopes: ["tasks.collaborate"],
+          scopes: ["tasks.collaborate", "credits.spend_agents"],
           spendPolicy: CoworkerSpendPolicy.APPROVE_EACH,
           resolvedAt: now,
           resolvedById: params.actorUserId,
@@ -531,7 +538,7 @@ export async function assertWorkspaceThirdPartyTaskAddAllowed(
 
   const isThirdPartyRestricted =
     coworker.vendor.trustTier === VendorTrustTier.THIRD_PARTY &&
-    !coworker.legacyUnrestricted;
+    !isLegacyUnrestrictedCoworker(coworker);
 
   if (!isThirdPartyRestricted) {
     return { isThirdPartyRestricted: false, grant: null };

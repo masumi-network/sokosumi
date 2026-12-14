@@ -6,6 +6,8 @@ import {
   isRestrictedThirdPartyCoworker,
   requireTaskStatusChargeable,
 } from "@/helpers/coworker-credit-safety";
+import { resolveBillingWorkspaceId } from "@/helpers/coworker-grants";
+import { assertCoworkerGrantActiveForSpend } from "@/helpers/coworker-spend-guard";
 import { emitThirdPartySpendNotice } from "@/helpers/coworker-spend-notices";
 import { forbidden } from "@/helpers/error";
 import { createAgentJobForUser } from "@/helpers/job";
@@ -71,6 +73,23 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // See SOK-554: per-coworker delegation authz before broadening this.
     const task = await requireTaskCollaboration(authContext, taskId);
     requireTaskStatusChargeable(task.status);
+
+    if (
+      isCoworkerAuthContext(authContext) &&
+      isRestrictedThirdPartyCoworker(authContext, c.var.networkScope.network)
+    ) {
+      const billingWorkspaceId = await resolveBillingWorkspaceId({
+        ownerId: task.ownerId,
+        organizationId: task.organizationId,
+        fallbackWorkspaceId: task.workspaceId,
+      });
+      await assertCoworkerGrantActiveForSpend({
+        authContext,
+        workspaceId: task.workspaceId,
+        billingWorkspaceId,
+        network: c.var.networkScope.network,
+      });
+    }
 
     const { agentId, inputData, inputSchema, maxCredits, name, approvalId } =
       c.req.valid("json");

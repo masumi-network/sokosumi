@@ -1,6 +1,7 @@
 import { TaskStatus, VendorTrustTier } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
+import { getEnv } from "@/config/env";
 import { forbidden, unprocessableEntity } from "@/helpers/error";
 import { chargesCredits } from "@/lib/credits/policy";
 import type { NetworkScope } from "@/lib/db/network-scope";
@@ -69,10 +70,10 @@ export function isLegacyUnrestrictedCoworker(
   if (authContext.legacyUnrestricted !== true) {
     return false;
   }
-  if (network !== undefined && !chargesCredits(network)) {
-    return false;
+  if (network !== undefined) {
+    return network === "mainnet";
   }
-  return true;
+  return getEnv().NETWORK === "Mainnet";
 }
 
 /**

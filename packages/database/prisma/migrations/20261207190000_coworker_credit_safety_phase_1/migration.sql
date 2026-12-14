@@ -26,12 +26,13 @@ SET "trustTier" = 'FIRST_PARTY'
 WHERE "createdByUserId" IS NULL;
 
 -- Backfill legacyUnrestricted on Mainnet deployments only for active, globally whitelisted coworkers.
--- Standalone Preprod databases hold only Preprod rows and never receive legacyUnrestricted.
+-- Standalone Preprod and empty test databases fail closed (legacyUnrestricted remains false).
 UPDATE "coworker"
 SET "legacyUnrestricted" = true
 WHERE "archivedAt" IS NULL
   AND "isWhitelisted" = true
   AND (
-    NOT EXISTS (SELECT 1 FROM "task_payment_claim" WHERE "network" = 'Preprod')
-    OR EXISTS (SELECT 1 FROM "task_payment_claim" WHERE "network" = 'Mainnet')
+    EXISTS (SELECT 1 FROM "task_payment_claim" WHERE "network" = 'Mainnet')
+    OR EXISTS (SELECT 1 FROM "AgentPaymentSource" WHERE "network" = 'Mainnet')
+    OR EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = 'preprod')
   );

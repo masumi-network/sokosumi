@@ -1,4 +1,8 @@
-import { NotificationKind, TaskPaymentClaimStatus } from "@sokosumi/database";
+import {
+  NotificationKind,
+  type Prisma,
+  TaskPaymentClaimStatus,
+} from "@sokosumi/database";
 import { convertCentsToCredits } from "@sokosumi/utils";
 
 import { sendEmail } from "@/clients/email.client";
@@ -9,12 +13,24 @@ import {
   COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
   refund,
 } from "@/lib/credits/refund";
-import type { NetworkScope } from "@/lib/db/network-scope";
+import {
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { extractMasumiUnlockTime } from "@/routes/v1/tasks/[id]/payments/dispute-routes";
 
 const REMINDER_WINDOW_MS = 24 * 60 * 60 * 1_000;
 const DISPUTE_SWEEP_BATCH = 50;
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
 
 export interface ThirdPartySpendNoticeInput {
   recipientUserId: string | null;
@@ -95,10 +111,10 @@ export async function emitThirdPartySpendNotice(
       to: user.email,
       tag: "third-party-coworker-spend",
       subject: `${input.coworkerName} spent ${input.credits} credits on "${input.taskName}"`,
-      html: `<p>Hi ${user.name},</p>
-<p><strong>${input.coworkerName}</strong> spent <strong>${input.credits} credits</strong> with <strong>${input.agentName ?? "an agent"}</strong> on task <strong>${input.taskName}</strong>.</p>
-<p>${disputeLine} ${budgetLine}</p>
-<p><a href="${taskUrl}">Review task and receipts</a></p>`,
+      html: `<p>Hi ${escapeHtml(user.name)},</p>
+<p><strong>${escapeHtml(input.coworkerName)}</strong> spent <strong>${input.credits} credits</strong> with <strong>${escapeHtml(input.agentName ?? "an agent")}</strong> on task <strong>${escapeHtml(input.taskName)}</strong>.</p>
+<p>${escapeHtml(disputeLine)} ${escapeHtml(budgetLine)}</p>
+<p><a href="${escapeHtml(taskUrl)}">Review task and receipts</a></p>`,
     });
   } catch {
     // Best-effort notice: never fail a committed spend.
@@ -149,11 +165,44 @@ export async function sweepMasumiDisputesAndReminders(
       if (lookup.isErr() || !lookup.value) continue;
 
       const onChain = String(lookup.value.onChainState ?? "");
-      if (onChain !== "RefundWithdrawn" && onChain !== "DisputedWithdrawn") {
+      const withdrawnForSeller = lookup.value.WithdrawnForSeller ?? [];
+      const withdrawnForBuyer = lookup.value.WithdrawnForBuyer ?? [];
+      // Refund only when funds were actually returned to the buyer:
+      // RefundWithdrawn always refunds the buyer; DisputedWithdrawn can settle
+      // to the seller (see coworker-task-receipt.ts), so require buyer proceeds
+      // with no seller payout before restoring credits.
+      const buyerRefundedOnChain =
+        onChain === "RefundWithdrawn" ||
+        (onChain === "DisputedWithdrawn" &&
+          withdrawnForSeller.length === 0 &&
+          withdrawnForBuyer.length > 0);
+      if (!buyerRefundedOnChain) {
         continue;
       }
 
-      await prisma.$transaction(async (tx) => {
+      const runNetworkTx = <T>(
+        work: (tx: Prisma.TransactionClient) => Promise<T>,
+      ): Promise<T> =>
+        networkUsesSharedSchema()
+          ? prisma.$transaction(work)
+          : scope.netTransactionOnce(
+              (tx) => work(tx as unknown as Prisma.TransactionClient),
+              { timeout: 5_000 },
+            );
+
+      const refundedThisClaim = await runNetworkTx(async (tx) => {
+        const claimed = await tx.taskPaymentClaim.updateMany({
+          where: {
+            id: claim.id,
+            status: TaskPaymentClaimStatus.DISPUTE_REQUESTED,
+            refundTransactionId: null,
+          },
+          data: { status: TaskPaymentClaimStatus.REFUNDED },
+        });
+        if (claimed.count !== 1) {
+          return false;
+        }
+
         const refundTransactionId = await refund({
           scope,
           tx,
@@ -162,14 +211,17 @@ export async function sweepMasumiDisputesAndReminders(
           record: `Task payment claim ${claim.id}`,
         });
 
-        await db.taskPaymentClaim.update({
-          where: { id: claim.id },
-          data: {
-            status: TaskPaymentClaimStatus.REFUNDED,
-            ...(refundTransactionId ? { refundTransactionId } : {}),
-          },
-        });
+        if (refundTransactionId) {
+          await tx.taskPaymentClaim.update({
+            where: { id: claim.id },
+            data: { refundTransactionId },
+          });
+        }
+        return true;
       });
+      if (!refundedThisClaim) {
+        continue;
+      }
       settledRefunds += 1;
 
       if (claim.transaction.userId && claim.transaction.taskId) {
@@ -291,9 +343,9 @@ export async function sweepMasumiDisputesAndReminders(
           to: user.email,
           tag: "masumi-dispute-reminder",
           subject: `24h left to review ${credits} credits spent on "${task.name}"`,
-          html: `<p>Hi ${user.name},</p>
-<p>You haven't reviewed task <strong>${task.name}</strong> since <strong>${coworkerName}</strong> spent <strong>${credits} credits</strong>. Your 7-day Masumi escrow dispute window closes at <strong>${unlockTime.toISOString()}</strong>.</p>
-<p><a href="${taskUrl}">Review task or request a dispute</a></p>`,
+          html: `<p>Hi ${escapeHtml(user.name)},</p>
+<p>You haven't reviewed task <strong>${escapeHtml(task.name)}</strong> since <strong>${escapeHtml(coworkerName)}</strong> spent <strong>${credits} credits</strong>. Your 7-day Masumi escrow dispute window closes at <strong>${escapeHtml(unlockTime.toISOString())}</strong>.</p>
+<p><a href="${escapeHtml(taskUrl)}">Review task or request a dispute</a></p>`,
         }).catch(() => undefined);
       }
     }
