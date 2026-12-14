@@ -635,6 +635,9 @@ vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
 });
 vi.mock("@/services/image-studio-jobs.service", () => ({
   CMO_MONTH_JOB_KEY_PREFIX: "cmo-media",
+  CREATIVE_HARNESS_MODEL: "studio-creative-harness",
+  creativeHarnessQuoteCredits: () => 25,
+  createCreativeHarnessJob: images.create,
   createImageJob: images.create,
   createVideoJob: images.createVideo,
   createCommercialVideoJob: images.createCommercialVideo,

@@ -49,6 +49,18 @@ describe("cmo-meme-composer", () => {
     expect(lines[0]!.length).toBeLessThanOrEqual(34);
   });
 
+  it("never exceeds maxLines when paragraph 1 leaves maxLines - 1 lines and paragraph 2 wraps", () => {
+    const lines = wrapMemeLines(
+      "Setup line fits once.\nSecond paragraph is deliberately much longer so it wraps across multiple widths.\nThird paragraph trailing.",
+      28,
+      2,
+    );
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe("Setup line fits once.");
+    expect(lines[1]!.endsWith("...")).toBe(true);
+    expect(lines[1]!.length).toBeLessThanOrEqual(30);
+  });
+
   it("derives clean top and bottom captions from drafts and headlines", () => {
     expect(
       deriveMemeCaptions({
@@ -67,7 +79,7 @@ describe("cmo-meme-composer", () => {
         draft: "Approve once.\n\nSpend the rest of the month shipping product.",
       }),
     ).toEqual({
-      topText: "Approve once. Spend the rest of the month shipping product.",
+      topText: "Approve once.\nSpend the rest of the month shipping product.",
       bottomText: null,
     });
   });
@@ -121,7 +133,7 @@ describe("cmo-meme-composer", () => {
         visual: "Exhausted founder staring at empty calendar",
         draft: "Approve once.\nShip product all month.",
       }),
-    ).toBe("overlay");
+    ).toBe("top_bar");
     expect(
       chooseMemeLayout({
         visual: "Exhausted founder staring at empty calendar",
@@ -129,6 +141,31 @@ describe("cmo-meme-composer", () => {
           "Me: we will publish every single day this quarter. Also me three weeks later staring at an empty calendar.",
       }),
     ).toBe("top_bar");
+    // Broadened two-panel cues trigger two_panel; automatic selection never defaults to 2011 overlay.
+    expect(
+      chooseMemeLayout({
+        visual:
+          "First panel shows a calm launch checklist, second panel shows 19 Slack pings at 11pm",
+      }),
+    ).toBe("two_panel");
+    expect(
+      chooseMemeLayout({
+        visual:
+          "On the left a clean roadmap doc, on the right a whiteboard covered in red arrows",
+      }),
+    ).toBe("two_panel");
+    expect(
+      chooseMemeLayout({
+        visual: "Single close-up of a coffee cup next to a laptop",
+        draft: "Shipped on Friday.\nPager at 6am.",
+      }),
+    ).toBe("top_bar");
+
+    // top_bar preserves explicit line break between setup and payoff in wrapMemeLines.
+    expect(wrapMemeLines("Setup line.\nPunchline lands here.", 40, 3)).toEqual([
+      "Setup line.",
+      "Punchline lands here.",
+    ]);
 
     expect(
       isCmoMemePiece({

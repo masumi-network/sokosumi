@@ -762,7 +762,7 @@ export function cmoPieceLine(
     piece.story ? `story: ${piece.story}` : "",
     piece.claim ? `claim: ${piece.claim}` : "",
     slides > 0
-      ? `carousel of ${slides} slides: one visual and a line per slide in slides, Core makes each slide`
+      ? `carousel of ${slides} slides: give each slide its own supporting sentence in slides and a short title in slideHeadlines`
       : "",
     mediaBriefNote(piece, failed, writesShorts),
     isMarketingFilePiece(piece)
@@ -1831,6 +1831,7 @@ export async function advanceCmoProduction(
         connected,
         schedulesEveryPost: flags.coreWrites,
         picksPictures: flags.picksPictures,
+        ...(scopeIds ? { allPieces: pieces } : {}),
       },
       scopedPieces,
     ).catch((error: unknown) => {
@@ -1875,14 +1876,6 @@ export async function advanceCmoProduction(
   // pieces that miss are rewritten once.
   if (current.state === "ready" && version) {
     await alertCmoMonthBelowFloor(cuso, version.id, current, now);
-    await notifyCmoMonthReady(
-      cuso,
-      version.id,
-      strategy,
-      approvedAt,
-      current,
-      now,
-    );
     const needsReviewFacts = cmoMonthReviewNeedsFacts(
       version.monthReview,
       runs,
@@ -1906,7 +1899,7 @@ export async function advanceCmoProduction(
         )
         .map((piece) => piece.id),
     );
-    await advanceCmoMonthReview({
+    const reviewOutcome = await advanceCmoMonthReview({
       sokoBotId: cuso.sokoBotId,
       projectId: cuso.projectId,
       versionId: reviewVersionId,
@@ -1942,6 +1935,16 @@ export async function advanceCmoProduction(
           snapshot: turnSnapshot,
         }),
     });
+    if (reviewOutcome !== "pending") {
+      await notifyCmoMonthReady(
+        cuso,
+        version.id,
+        strategy,
+        approvedAt,
+        current,
+        now,
+      );
+    }
     return current;
   }
   if (current.state !== "starting" && current.state !== "blocked")

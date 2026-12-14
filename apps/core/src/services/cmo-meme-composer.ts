@@ -80,49 +80,71 @@ export function wrapMemeLines(
   maxCharsPerLine: number,
   maxLines = 4,
 ): string[] {
-  const clean = raw.replace(/\s+/g, " ").trim();
-  if (!clean) return [];
-  const words = clean.split(" ");
+  const paragraphs = raw
+    .split(/\r?\n+/)
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  if (paragraphs.length === 0) return [];
   const lines: string[] = [];
-  let current = "";
 
-  for (let i = 0; i < words.length; i += 1) {
-    const word = words[i]!;
-    if (!current) {
-      current = word;
-      continue;
-    }
-    if (current.length + 1 + word.length <= maxCharsPerLine) {
-      current = `${current} ${word}`;
-    } else {
-      lines.push(current);
-      current = word;
-      if (lines.length === maxLines - 1) {
-        // Pack remaining words onto the last line and truncate cleanly if needed.
-        const rest = words.slice(i).join(" ");
-        if (rest.length <= maxCharsPerLine + 6) {
-          lines.push(rest);
-        } else {
-          lines.push(
-            `${rest.slice(0, Math.max(8, maxCharsPerLine - 1)).trimEnd()}...`,
-          );
+  for (let pIndex = 0; pIndex < paragraphs.length; pIndex += 1) {
+    const words = paragraphs[pIndex]!.split(" ");
+    let current = "";
+    for (let i = 0; i < words.length; i += 1) {
+      const word = words[i]!;
+      if (!current) {
+        current = word;
+        continue;
+      }
+      if (current.length + 1 + word.length <= maxCharsPerLine) {
+        current = `${current} ${word}`;
+      } else {
+        if (lines.length === maxLines - 1) {
+          const rest = [
+            current,
+            ...words.slice(i),
+            ...paragraphs.slice(pIndex + 1),
+          ]
+            .filter(Boolean)
+            .join(" ");
+          if (rest.length <= maxCharsPerLine + 6) {
+            lines.push(rest);
+          } else {
+            lines.push(
+              `${rest.slice(0, Math.max(8, maxCharsPerLine - 1)).trimEnd()}...`,
+            );
+          }
+          return lines;
         }
-        return lines;
+        lines.push(current);
+        current = word;
       }
     }
+    if (current) {
+      if (lines.length === maxLines - 1 && pIndex < paragraphs.length - 1) {
+        const rest = [current, ...paragraphs.slice(pIndex + 1)].join(" ");
+        lines.push(
+          rest.length <= maxCharsPerLine + 6
+            ? rest
+            : `${rest.slice(0, Math.max(8, maxCharsPerLine - 1)).trimEnd()}...`,
+        );
+        return lines;
+      }
+      lines.push(current);
+      if (lines.length >= maxLines) return lines;
+    }
   }
-  if (current) lines.push(current);
   return lines;
 }
 
 const TWO_PANEL_CUE_RE =
-  /\b(two[- ]panel|split[- ]panel|expectation\s+vs\.?\s+reality|before\s+vs\.?\s+after|top\s+panel|bottom\s+panel|left\s+vs\.?\s+right|vs\.?\s+reality)\b/i;
+  /\b(two[- ]panel|split[- ]panel|expectation\s+vs\.?\s+reality|before\s+vs\.?\s+after|top\s+panel|bottom\s+panel|first\s+panel|second\s+panel|left\s+vs\.?\s+right|vs\.?\s+reality)\b|\bon the left\b[\s\S]{0,160}\bon the right\b/i;
 
 /**
- * Picks a meme layout deterministically from the piece's visual description,
- * headline, and draft lines. Defaults to `top_bar` (modern X/LI/IG meme) for
- * single-thought captions, `two_panel` for explicit comparisons, and `overlay`
- * for short two-line setup/punchline jokes.
+ * Picks a modern meme layout deterministically from the piece's visual
+ * description and headline. Returns `two_panel` for explicit comparisons and
+ * defaults to `top_bar` (modern X/LI/IG editorial meme) everywhere else.
+ * Explicit `overlay` remains supported only when passed directly.
  */
 export function chooseMemeLayout(input: {
   visual?: string | null;
@@ -132,18 +154,6 @@ export function chooseMemeLayout(input: {
 }): CmoMemeLayout {
   const combined = `${input.visual ?? ""} ${input.headline ?? ""} ${input.title ?? ""}`;
   if (TWO_PANEL_CUE_RE.test(combined)) return "two_panel";
-  const lines = (input.draft ?? "")
-    .split(/\r?\n+/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (
-    lines.length >= 2 &&
-    lines[0]!.length <= 58 &&
-    lines[1]!.length <= 58 &&
-    !/^(q:|a:|me:|them:|client:|founder:)/i.test(lines[0]!)
-  ) {
-    return "overlay";
-  }
   return "top_bar";
 }
 
@@ -162,9 +172,9 @@ export function deriveMemeCaptions(input: {
     throw new Error(
       "A meme needs a buyer situation and a punchline on separate lines.",
     );
-  // Modern top_bar meme: prefer punchy first line(s) up to ~135 chars
+  // Modern top_bar meme: preserve the setup/payoff line break.
   if (input.layout === "top_bar")
-    return { topText: setup + " " + payoff, bottomText: null };
+    return { topText: `${setup}\n${payoff}`, bottomText: null };
   return { topText: setup, bottomText: payoff };
 }
 

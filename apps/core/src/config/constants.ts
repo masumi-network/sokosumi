@@ -88,6 +88,11 @@ export const LIMITS = {
    * the rest.
    */
   CMO_PICKED_MONTH_CONCURRENT_JOBS_PER_PROJECT: 25,
+  /**
+   * Creative Sandbox Harness jobs one Project may run concurrently. Each opens
+   * an isolated Chromium render session and runs a multi-step vision loop.
+   */
+  CMO_CREATIVE_HARNESS_CONCURRENT_JOBS: 2,
 
   /**
    * Image-studio generations one user may start per hour, across all projects.

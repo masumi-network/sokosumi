@@ -79,6 +79,8 @@ export interface SokoBotVersion {
   postWriterModel?: string;
   /** Use strongModel once for eligible X and LinkedIn drafts, Instagram carousels and original vertical shorts. */
   singlePassSocialPosts?: true;
+  /** CMO v38 full-flow upgrade: voice-first Brand Brain, angle-matched editorial single-pass, and model-preserving repairs. */
+  editorialSocialV38?: true;
   systemPrompt: string;
   skills: readonly string[];
   /**

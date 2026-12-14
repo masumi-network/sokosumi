@@ -4,7 +4,7 @@ import type { CmoBrandPicture } from "./cmo-brand-media.service";
 type Treatment = NonNullable<CmoCalendarEntry["imageTreatment"]>;
 
 export const CMO_VISUAL_GROUNDING =
-  "Plan the visual before writing the caption. Prefer a relevant captured product photo for a demonstration, or an actual captured section for a short. Generated photos, illustrations and graphic cards are interpretations. A page or reference ID is private evidence, never proof that viewers will see a screen. Only describe screenshots in a real site tour. For a carousel refer only to what the slide headlines actually teach. When in doubt, describe the benefit without referring to the image.";
+  "Plan the visual before writing the caption. Prefer a relevant captured product photo for a demonstration, or an actual captured section for a short. Generated photos and illustrations give context. Keep claims in the copy grounded in the post's evidence. A page or reference ID is private evidence, never proof that viewers will see a screen. Only describe screenshots in a real site tour. For a carousel refer only to what each slide's headline and supporting text teach. When in doubt, describe the benefit without referring to the image.";
 
 const RHYTHM = [
   "photo",
@@ -36,21 +36,31 @@ export function planFeedImages(pictures: readonly CmoCalendarEntry[]) {
   return plan;
 }
 
+const PHOTO_VIEWS = [
+  "Make a close environmental portrait of the person doing the work. Catch an unposed expression at eye level.",
+  "Follow a customer in a place where the product is used. Show the setting in a wide frame, away from the maker's workspace.",
+  "Catch an exchange between two people in a medium shot. Show the reaction of the person receiving the work.",
+];
+
 export function feedImageDirection(
   treatment: Treatment,
   piece: Pick<CmoCalendarEntry, "format" | "approach">,
   hasPhoto: boolean,
+  {
+    carousel = piece.format === "carousel",
+    photoIndex = 0,
+  }: { carousel?: boolean; photoIndex?: number } = {},
 ): string {
-  if (piece.format === "carousel")
-    return "Carousel: outline each slide first. Make the caption about the takeaway the cards support.";
+  if (carousel)
+    return "Carousel: outline each slide first. Pair each short title in slideHeadlines with one useful detail in slides at the same position. Give the reader a concrete example, action or reason instead of repeating the title. Make the caption about the shared takeaway.";
   if (hasPhoto && piece.approach === "product-led")
     return "Product demonstration: choose a matching brand photo ID as a reference and build the scene around that real product. If none matches, explain the workflow with a graphic card.";
 
   switch (treatment) {
     case "photo":
-      return "Picture: shoot the instant the reader feels the consequence of this post. What visible detail would disappear if the argument changed? Describe a specific person, place, action and camera position. Show the tension through behaviour between people, not someone looking at a device. Keep every display turned away. Avoid desk stock, isolated hands, blank props and paper stand-ins for software. Keep the focal action above the lower third. The visual is wordless. Put the short headline only in its separate field.";
+      return `Picture: choose an editorial photograph from the reader's working environment. The headline carries the claim. ${PHOTO_VIEWS[photoIndex % PHOTO_VIEWS.length]} Choose a specific location and light source. For software, show who uses it and where. Avoid staged metaphors, posed desk shots and visible displays. Keep visual wordless and put the supporting copy in feedCopy.`;
     case "card":
-      return "Picture: supply a self-contained headline. Where natural, put two short labeled comparisons, 2-4 brief bullets or comparable labeled percentages on separate lines of the draft. Only use verified facts. Each slideHeadline must make its point alone. Keep visual a wordless scene.";
+      return "Picture: write a short headline and a conversational caption. Use feedCopy for the strongest available evidence: a verified number with context, a choice between two outcomes, a short sequence of actions or an insight with a specific takeaway. Keep visual a wordless scene.";
     case "template":
       return "Picture: show the choice or consequence in the post through a single focal detail. Avoid generic symbols and icon grids. When a real screen proves the point, name one matching page or section in visualFileIds. Never invent an interface. Supply lettering separately.";
   }
@@ -107,8 +117,8 @@ export function chooseFeedImage(
 
 export function editorialScene(visual: string): string {
   return [
-    "One unposed editorial photograph. Catch the turning point of this scene in progress. Make the decisive gesture or reaction the first thing the eye finds. Use directional available light, natural skin texture and the wear of a real location.",
+    "One candid magazine photograph on location. Choose a single point of focus, directional available light, true skin tones, and enough depth of field to recognize the setting. Capture a natural expression or work in progress. Keep faces and hands anatomically accurate.",
     visual,
-    "Keep the focal action near the centre of the upper two thirds. Leave a quiet lower third for type added later. Anonymous adults only. Turn screens away from the camera. No text, letters, numbers, logos, interfaces, diagrams, signage or watermarks anywhere.",
+    "Keep the subject above centre and leave the lower third quiet for the headline added later. Anonymous adults only. Turn screens away from the camera. No text, letters, numbers, logos, interfaces, diagrams, signage or watermarks. Omit blank displays, symbolic props and staged reactions.",
   ].join(" ");
 }

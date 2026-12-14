@@ -11,6 +11,7 @@ const {
   connectionFindMany,
   fileUpdateMany,
   createImageJob,
+  createCreativeHarnessJob,
   createVideoJob,
   createTalkingVideoJob,
   createShortVideoJob,
@@ -40,6 +41,7 @@ const {
   ),
   fileUpdateMany: vi.fn(),
   createImageJob: vi.fn(),
+  createCreativeHarnessJob: vi.fn(),
   createVideoJob: vi.fn(),
   createTalkingVideoJob: vi.fn(),
   createShortVideoJob: vi.fn(),
@@ -123,6 +125,7 @@ vi.mock("@/lib/image-studio/fal-catalog-refresh", () => ({
 }));
 vi.mock("@/services/image-studio-jobs.service", () => ({
   CMO_MONTH_JOB_KEY_PREFIX: "cmo-media",
+  createCreativeHarnessJob,
   createImageJob,
   createVideoJob,
   createTalkingVideoJob,
@@ -230,6 +233,7 @@ vi.mock("@vercel/blob", () => ({
 
 import { coreEvlogMiddleware } from "@/lib/evlog";
 import { VIDEO_REVIEW_FAILED } from "@/lib/image-studio/talking-video";
+import * as feedImages from "@/services/cmo-feed-images.service";
 import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 import {
   coreLogEvents,
@@ -256,6 +260,7 @@ import {
   cmoPieceIsTalking,
   cmoPieceSlides,
   cmoRetryFeedback,
+  cmoSceneVisualProblem,
   cmoShortPictures,
   cmoShotForPiece,
   cmoSlotAction,
@@ -266,12 +271,14 @@ import {
   cmoVisualLookWords,
   cmoWritesSceneVisuals,
   finishCmoChatPicture,
+  isCmoCreativeHarnessPiece,
   listCmoMediaJobs,
   loadStyleBrand,
   logoForPicture,
   PLACED_SCREEN_NOTE,
   REFERENCE_STYLE_MODELS,
   sanitizeCmoSceneVisual,
+  selectCmoCreativeHarnessPieceIds,
   withStyleRetryFeedback,
 } from "./cmo-media-maker.service";
 
@@ -1125,8 +1132,15 @@ describe("advanceCmoMedia", () => {
   });
 
   describe("monthly feed treatments", () => {
+    const feedCopy: NonNullable<CmoMediaPiece["feedCopy"]> = {
+      kind: "insight",
+      kicker: "Print process",
+      takeaway: "Every edition starts with a custom ink blend.",
+      items: [],
+    };
     const photo = piece({
       imageTreatment: "photo",
+      feedCopy,
       styleReferenceId: "ref",
       headline: "Meet the maker",
       visual: "A printer mixing inks",
@@ -1138,6 +1152,15 @@ describe("advanceCmoMedia", () => {
       headline: "Check the delivery date",
       visualFileIds: ["checkout"],
     });
+    const delivery = {
+      draft: "Allow 12 days for delivery.",
+      feedCopy: {
+        kind: "stat" as const,
+        kicker: "Shipping",
+        takeaway: "Leave time for delivery.",
+        items: [{ label: "12", text: "Days until delivery" }],
+      },
+    };
     const picked = {
       ...context,
       picksPictures: true,
@@ -1159,12 +1182,33 @@ describe("advanceCmoMedia", () => {
       });
       updateSocialPost.mockResolvedValue({ revision: 2, media: [{}] });
     });
+    it("waits for the caption before starting a photo with structured lettering", async () => {
+      await advanceCmoMedia(picked, [{ ...photo, draft: "" }]);
+      expect(createImageJob).not.toHaveBeenCalled();
+      await advanceCmoMedia(picked, [photo]);
+      expect(createImageJob).toHaveBeenCalledTimes(1);
+    });
+    it("leaves attached cards alone until the caption is ready", async () => {
+      const card = piece({
+        ...delivery,
+        imageTreatment: "card",
+        headline: "Check the delivery date",
+      });
+      await advanceCmoMedia(picked, [card]);
+      const { pathname } = updateSocialPost.mock.calls[0]![0].media[0];
+      await advanceCmoMedia(context, [
+        { ...card, draft: undefined, media: [pathname] },
+      ]);
+      expect(postUpdateMany).not.toHaveBeenCalled();
+      expect(scheduleSocialPost).not.toHaveBeenCalled();
+    });
     it("starts one text-free photo job even with a saved reference", async () => {
       await advanceCmoMedia(picked, [photo]);
       expect(createImageJob).toHaveBeenCalledTimes(1);
       expect(createImageJob).toHaveBeenCalledWith(
         expect.objectContaining({
           modelId: "muse-image",
+          settings: expect.objectContaining({ aspectRatio: "1:1" }),
           referenceFileIds: [],
           referenceLibraryIds: [],
           prompt: expect.stringContaining("No text"),
@@ -1178,6 +1222,7 @@ describe("advanceCmoMedia", () => {
       );
     });
     it("checks the actual overlay before attaching and reuses the verdict on retry", async () => {
+      const compose = vi.spyOn(feedImages, "composeFeedPhoto");
       const { saveCusoProjectFile } = await import(
         "@/services/cuso-project-files.service"
       );
@@ -1224,13 +1269,17 @@ describe("advanceCmoMedia", () => {
       });
       await advanceCmoMedia(picked, [photo]);
       expect(createImageJob).not.toHaveBeenCalled();
+      expect(compose.mock.calls[0]?.[1]).toMatchObject({
+        aspectRatio: "1:1",
+        kicker: feedCopy.kicker,
+      });
       expect(checkStyledPicture).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           feedPost: photo.draft,
           reference: null,
           scene: photo.visual,
           headline: photo.headline,
-          lines: [context.cuso.businessName],
+          lines: [context.cuso.businessName, feedCopy.kicker],
           logo: darkLogo,
           picture: vi.mocked(saveCusoProjectFile).mock.calls[0]![2],
         }),
@@ -1248,7 +1297,8 @@ describe("advanceCmoMedia", () => {
         costUsd: 0.001,
       });
     });
-    it("replaces a rejected scene with a headline card within the same two attempts", async () => {
+    it("replaces a rejected scene using the same post's structured copy and draft within two attempts", async () => {
+      const save = vi.spyOn(feedImages, "saveFeedCard");
       const row = {
         id: "photo-1",
         idempotencyKey: `cmo-media:version-1:post-1:0:image:${cmoVisualKey(photo)}:1`,
@@ -1273,6 +1323,14 @@ describe("advanceCmoMedia", () => {
       await advanceCmoMedia(picked, [photo]);
       expect(createImageJob).not.toHaveBeenCalled();
       expect(checkStyledPicture).toHaveBeenCalledTimes(1);
+      expect(save.mock.calls[0]?.[2]).toMatchObject({
+        aspectRatio: "1:1",
+        draft: photo.draft,
+        title: photo.title,
+        headline: photo.headline,
+        feedCopy,
+        layoutSeed: expect.any(Number),
+      });
       const { pathname } = updateSocialPost.mock.calls[0]![0].media[0];
       expect(pathname).toContain("cmo-card-");
       expect(cmoPictureOutdated({ ...photo, media: [pathname] }, [])).toBe(
@@ -1280,10 +1338,29 @@ describe("advanceCmoMedia", () => {
       );
       expect(
         cmoPictureOutdated(
+          { ...photo, imageTreatment: "card", media: [pathname] },
+          [],
+        ),
+      ).toBe(true);
+      expect(
+        cmoPictureOutdated(
           { ...photo, media: [pathname], headline: "Changed" },
           [],
         ),
       ).toBe(true);
+      for (const change of [
+        { draft: "Another blend" },
+        { feedCopy: { ...feedCopy, takeaway: "A different takeaway" } },
+      ]) {
+        const edited = { ...photo, ...change };
+        expect(cmoVisualKey(edited)).toBe(cmoVisualKey(photo));
+        expect(cmoPictureOutdated({ ...edited, media: [pathname] }, [])).toBe(
+          true,
+        );
+      }
+      expect(
+        cmoVisualKey({ ...photo, feedCopy: { ...feedCopy, kicker: "Studio" } }),
+      ).not.toBe(cmoVisualKey(photo));
     });
     it.each([
       ["photo", false],
@@ -1370,7 +1447,62 @@ describe("advanceCmoMedia", () => {
         cmoVisualKey(product),
       );
     });
+    it("only rekeys photos and captures for figures in the visible kicker", () => {
+      for (const base of [photo, product]) {
+        const image = { ...base, ...delivery };
+        const edited = { ...image, draft: "Ask us about delivery times." };
+        expect(cmoVisualKey(edited)).toBe(cmoVisualKey(image));
+        const numbered = { ...delivery.feedCopy, kicker: "12 days" };
+        expect(cmoVisualKey({ ...edited, feedCopy: numbered })).not.toBe(
+          cmoVisualKey({ ...image, feedCopy: numbered }),
+        );
+      }
+    });
+    it("rekeys a legacy poster when its title badge changes", () => {
+      const card = piece({
+        imageTreatment: "card",
+        title: "Delivery",
+        headline: "Check the delivery date",
+        draft: delivery.draft,
+      });
+      expect(cmoVisualKey({ ...card, title: "Shipping" })).not.toBe(
+        cmoVisualKey(card),
+      );
+    });
+    it("rekeys a carousel when the caption supplies a changed support line", () => {
+      const card = piece({
+        imageTreatment: "card",
+        channel: "linkedin",
+        format: "images",
+        slides: ["Mix the ink.", "Print a proof."],
+        slideHeadlines: ["Mix the ink.", "Second"],
+        draft: "Blend the pigments.",
+      });
+      expect(cmoVisualKey({ ...card, draft: "Select the pigments." })).not.toBe(
+        cmoVisualKey(card),
+      );
+    });
+    it("refreshes a stat card after a caption edit removes the number", async () => {
+      const save = vi.spyOn(feedImages, "saveFeedCard");
+      const card = piece({
+        imageTreatment: "card",
+        headline: "Check the delivery date",
+        ...delivery,
+      });
+      const edited = { ...card, draft: "Ask us about delivery times." };
+      await advanceCmoMedia(picked, [card]);
+      await advanceCmoMedia(picked, [edited]);
+      const [, firstPath, first] = save.mock.calls[0]!;
+      const [, nextPath, next] = save.mock.calls[1]!;
+      expect(first.feedCopy).toEqual(card.feedCopy);
+      expect(next.feedCopy).toBeUndefined();
+      expect(next.draft).toBe(edited.draft);
+      expect(next.layoutSeed).toBe(first.layoutSeed);
+      expect(nextPath).not.toBe(firstPath);
+      expect(createImageJob).not.toHaveBeenCalled();
+    });
     it("places the exact project capture in a card without a generation or a substituted section", async () => {
+      const save = vi.spyOn(feedImages, "saveFeedCard");
       const { downloadStudioFileReference } = await import(
         "@/services/image-studio-jobs.service"
       );
@@ -1381,7 +1513,8 @@ describe("advanceCmoMedia", () => {
         { fileId: "checkout", kind: "page", wideFileIds: ["another-section"] },
       ]);
       jobCount.mockResolvedValue(1000);
-      await advanceCmoMedia(picked, [product]);
+      await advanceCmoMedia(picked, [{ ...product, ...delivery }]);
+      expect(save.mock.calls[0]?.[2].kicker).toBe(delivery.feedCopy.kicker);
       expect(brandPictures).toHaveBeenCalledExactlyOnceWith("project-1");
       expect(downloadStudioFileReference).toHaveBeenCalledExactlyOnceWith(
         "ws-1",
@@ -1389,6 +1522,10 @@ describe("advanceCmoMedia", () => {
         { kind: "soko_bot", organizationId: "org-1", userId: "runner-1" },
       );
       const [, , bytes] = vi.mocked(saveCusoProjectFile).mock.calls[0]!;
+      expect(await sharp(bytes).metadata()).toMatchObject({
+        width: 1080,
+        height: 1080,
+      });
       const pixels = await sharp(bytes).resize(64).raw().toBuffer();
       let green = 0;
       for (let i = 0; i < pixels.length; i += 3) {
@@ -1418,6 +1555,27 @@ describe("advanceCmoMedia", () => {
       expect(updateSocialPost).not.toHaveBeenCalled();
       expect(createImageJob).not.toHaveBeenCalled();
     });
+    it.each([
+      ["card", "cmo-card-38ba61681706177105d4-0-9b440987b6.jpg"],
+      ["photo", "cmo-card-38ba61681706177105d4-0-b3807c1e4a.jpg"],
+    ] as const)(
+      "keeps a scheduled %s attachment saved before structured lettering",
+      (imageTreatment, file) => {
+        const scheduled = piece({
+          status: "scheduled",
+          imageTreatment,
+          headline: "Before printing",
+          visual: "A printer mixing inks",
+          draft: "Review the proof.",
+          media: [file],
+        });
+        expect(cmoPictureOutdated(scheduled, [])).toBe(false);
+        expect(
+          cmoPictureOutdated({ ...scheduled, headline: "New proof" }, []),
+        ).toBe(true);
+        expect(cmoPictureOutdated({ ...scheduled, feedCopy }, [])).toBe(true);
+      },
+    );
     it("attaches a publishable Instagram JPEG and recognizes historical PNGs and converted copies", async () => {
       const { saveCusoProjectFile } = await import(
         "@/services/cuso-project-files.service"
@@ -1490,16 +1648,21 @@ describe("advanceCmoMedia", () => {
       },
     );
     it("renders a carousel in order at zero generation capacity and detects changed copy", async () => {
+      const save = vi.spyOn(feedImages, "saveFeedCard");
       jobCount.mockResolvedValue(1000);
       const card = piece({
         imageTreatment: "card",
         styleReferenceId: "ref",
         channel: "linkedin",
         format: "images",
-        slides: ["art direction one", "art direction two"],
+        slides: ["Mix the ink.", "Print a proof."],
         slideHeadlines: ["First", "Second"],
       });
       await advanceCmoMedia(picked, [card]);
+      expect(save.mock.calls.map(([, , image]) => image.slide)).toEqual([
+        { index: 0, total: 2, body: "Mix the ink." },
+        { index: 1, total: 2, body: "Print a proof." },
+      ]);
       const paths = updateSocialPost.mock.calls.map(
         ([request]) => request.media[0].pathname,
       );
@@ -1508,6 +1671,16 @@ describe("advanceCmoMedia", () => {
         expect.stringMatching(/-1-\w+\.jpg$/),
       ]);
       expect(cmoPictureOutdated({ ...card, media: paths }, [])).toBe(false);
+      expect(
+        cmoPictureOutdated(
+          {
+            ...card,
+            media: paths,
+            slides: ["Mix the ink.", "Inspect the colour."],
+          },
+          [],
+        ),
+      ).toBe(true);
       expect(
         cmoPictureOutdated(
           { ...card, draft: "Revised caption", media: paths },
@@ -4729,6 +4902,16 @@ describe("a cmo-v11 picture", () => {
   });
 
   describe("sanitizeCmoSceneVisual", () => {
+    it("applies print look restrictions only to the template, not the editorial photograph", () => {
+      const scene = piece({
+        visual: "An illustrator inspects a proof with no screens visible.",
+        imageTreatment: "photo",
+      });
+      expect(cmoSceneVisualProblem([scene])).toBeNull();
+      expect(
+        cmoSceneVisualProblem([{ ...scene, imageTreatment: "template" }]),
+      ).toContain("illustrator");
+    });
     it("leaves clean scene descriptions untouched", () => {
       const clean =
         "A founder sitting at a wooden workbench holding a brass key";
@@ -5126,6 +5309,737 @@ describe("a cmo-v11 picture", () => {
       expect(ensureDriveFile).toHaveBeenCalledWith(
         expect.objectContaining({ jobId: "alt-2" }),
       );
+    });
+  });
+
+  describe("cmo-v38 Stage 5 scheduling and approval safety", () => {
+    const stage5Context = {
+      cuso: {
+        projectId: "project-1",
+        workspaceId: "ws-1",
+        sokoBotId: "bot-1",
+        businessName: "Northwind",
+      },
+      versionId: "version-1",
+      connected: new Set(["x"]),
+    };
+
+    it("preserves NEEDS_APPROVAL status when clearing outdated pictures and scopes updates by marketingStrategyId", async () => {
+      const oldPiece = piece({
+        id: "post-approval",
+        socialPostId: "post-approval",
+        format: "image",
+        styleReferenceId: "01a1e700-0000-7000-8000-000000000001",
+        headline: "Old headline",
+        media: ["studio/old-image.png"],
+        status: "draft",
+      });
+      const outdated = {
+        ...oldPiece,
+        headline: "Updated headline that invalidates previous picture",
+      };
+      jobFindMany.mockResolvedValue([
+        {
+          id: "old-job",
+          idempotencyKey: `cmo-media:version-1:post-approval:0:image:${cmoVisualKey(oldPiece)}:1`,
+          status: "SUCCEEDED",
+          prompt: "old scene",
+          error: null,
+          asset: { id: "asset-old" },
+        },
+      ]);
+      // First updateMany targets DRAFT/SCHEDULED -> returns 0; second targets NEEDS_APPROVAL -> keeps NEEDS_APPROVAL.
+      postUpdateMany
+        .mockResolvedValueOnce({ count: 0 })
+        .mockResolvedValueOnce({ count: 1 });
+      // Cap concurrent jobs so advanceCmoMedia stops cleanly right after clearing outdated media.
+      jobCount.mockResolvedValue(100);
+
+      await advanceCmoMedia(stage5Context, [outdated]);
+
+      expect(postUpdateMany).toHaveBeenCalledTimes(2);
+      expect(postUpdateMany.mock.calls[0]?.[0]).toMatchObject({
+        where: {
+          id: "post-approval",
+          marketingStrategyId: "version-1",
+          status: { in: ["DRAFT", "SCHEDULED"] },
+        },
+        data: expect.objectContaining({ status: "DRAFT", media: [] }),
+      });
+      expect(postUpdateMany.mock.calls[1]?.[0]).toMatchObject({
+        where: {
+          id: "post-approval",
+          marketingStrategyId: "version-1",
+          status: "NEEDS_APPROVAL",
+        },
+        data: expect.objectContaining({ status: "NEEDS_APPROVAL", media: [] }),
+      });
+    });
+
+    it("spaces overdue rescheduled posts on the same provider and connection by at least 30 minutes", async () => {
+      const pastDate = new Date(Date.now() - 60 * 60_000);
+      const p1 = piece({
+        id: "overdue-1",
+        socialPostId: "overdue-1",
+        channel: "x",
+        format: "post",
+        draft: "First overdue post.",
+        visual: undefined,
+        media: [],
+      });
+      const p2 = piece({
+        id: "overdue-2",
+        socialPostId: "overdue-2",
+        channel: "x",
+        format: "post",
+        draft: "Second overdue post.",
+        visual: undefined,
+        media: [],
+      });
+      connectionFindMany.mockResolvedValueOnce([
+        { id: "conn-x-1", provider: "x" },
+      ]);
+      postFindUnique
+        .mockResolvedValueOnce({
+          id: "overdue-1",
+          status: "DRAFT",
+          revision: 1,
+          provider: "x",
+          text: "First overdue post.",
+          socialConnectionId: "conn-x-1",
+          scheduledAt: pastDate,
+          media: [],
+          planning: {},
+        })
+        .mockResolvedValueOnce({
+          id: "overdue-2",
+          status: "DRAFT",
+          revision: 1,
+          provider: "x",
+          text: "Second overdue post.",
+          socialConnectionId: "conn-x-1",
+          scheduledAt: pastDate,
+          media: [],
+          planning: {},
+        });
+      scheduleSocialPost.mockResolvedValue(undefined);
+
+      await advanceCmoMedia(
+        {
+          ...stage5Context,
+          connected: new Set(["x"]),
+          schedulesEveryPost: true,
+        },
+        [p1, p2],
+      );
+
+      expect(scheduleSocialPost).toHaveBeenCalledTimes(2);
+      const firstAt = scheduleSocialPost.mock.calls[0]?.[0].scheduledAt as Date;
+      const secondAt = scheduleSocialPost.mock.calls[1]?.[0]
+        .scheduledAt as Date;
+      expect(secondAt.getTime() - firstAt.getTime()).toBeGreaterThanOrEqual(
+        30 * 60_000,
+      );
+    });
+  });
+
+  describe("Creative Sandbox Harness v1 calendar integration", () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+      brandPictures.mockResolvedValue([]);
+      picks.findMany.mockResolvedValue([]);
+      connectionFindMany.mockResolvedValue([]);
+      scheduleSocialPost.mockResolvedValue({});
+    });
+
+    it("gates isCmoCreativeHarnessPiece on CMO_CREATIVE_HARNESS_ENABLED and eligible single-frame formats", async () => {
+      const envMod = await import("@/config/env");
+      const baseEnv = envMod.getEnv();
+      const envSpy = vi.spyOn(envMod, "getEnv");
+      const base = {
+        channel: "x",
+        format: "image",
+        slides: undefined,
+        angle: undefined,
+        shortFormat: undefined,
+        script: undefined,
+      };
+      try {
+        envSpy.mockReturnValue({
+          ...baseEnv,
+          CMO_CREATIVE_HARNESS_ENABLED: false,
+        });
+        expect(isCmoCreativeHarnessPiece(base)).toBe(false);
+
+        envSpy.mockReturnValue({
+          ...baseEnv,
+          CMO_CREATIVE_HARNESS_ENABLED: true,
+        });
+        expect(isCmoCreativeHarnessPiece(base)).toBe(true);
+        expect(
+          isCmoCreativeHarnessPiece({ ...base, channel: "linkedin" }),
+        ).toBe(true);
+        expect(
+          isCmoCreativeHarnessPiece({
+            ...base,
+            channel: "instagram",
+            format: "quote_card",
+          }),
+        ).toBe(true);
+        // Excludes memes, videos, talking videos, and carousels.
+        expect(
+          isCmoCreativeHarnessPiece({ ...base, angle: "industry_humor" }),
+        ).toBe(false);
+        expect(
+          isCmoCreativeHarnessPiece({
+            ...base,
+            channel: "instagram",
+            format: "carousel",
+            slides: ["s1", "s2"],
+          }),
+        ).toBe(false);
+        expect(
+          isCmoCreativeHarnessPiece({
+            ...base,
+            channel: "tiktok",
+            format: "talking_video",
+            script: "Hello",
+          }),
+        ).toBe(false);
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
+
+    it("spreads selectCmoCreativeHarnessPieceIds deterministically round-robin across weeks and channels up to cap", async () => {
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+      });
+      try {
+        const monthPieces = [
+          { id: "w1-x-1", channel: "x", format: "image", date: "2026-12-01" },
+          { id: "w1-x-2", channel: "x", format: "image", date: "2026-12-02" },
+          {
+            id: "w1-li-1",
+            channel: "linkedin",
+            format: "image",
+            date: "2026-12-01",
+          },
+          {
+            id: "w1-ig-1",
+            channel: "instagram",
+            format: "quote_card",
+            date: "2026-12-03",
+          },
+          { id: "w2-x-1", channel: "x", format: "image", date: "2026-12-08" },
+          {
+            id: "w2-li-1",
+            channel: "linkedin",
+            format: "image",
+            date: "2026-12-09",
+          },
+          {
+            id: "w2-ig-1",
+            channel: "instagram",
+            format: "image",
+            date: "2026-12-10",
+          },
+        ];
+        const picked = selectCmoCreativeHarnessPieceIds(monthPieces, 6);
+        expect([...picked]).toEqual([
+          "w1-x-1",
+          "w1-li-1",
+          "w1-ig-1",
+          "w2-x-1",
+          "w2-li-1",
+          "w2-ig-1",
+        ]);
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
+
+    it("handles h1 lifecycle in cmoSlotAction and falls through transparently on failure", () => {
+      const styled = {
+        id: "flagship-1",
+        channel: "x",
+        format: "image",
+        status: "draft" as const,
+        title: "Launch day",
+        visual: "Bold geometric architecture diagram",
+        styleReferenceId: "ref-1",
+        headline: "Ship faster",
+        media: [],
+      };
+      // None -> start h1
+      expect(
+        cmoSlotAction(styled, [], { picker: true, creativeHarness: true }),
+      ).toEqual({
+        kind: "start",
+        step: "image",
+        attempt: "h1",
+        sourceAssetId: null,
+      });
+
+      const baseJob: CmoMediaJob = {
+        id: "h1-job",
+        pieceId: "flagship-1",
+        slot: 0,
+        step: "image",
+        visualKey: cmoVisualKey(styled),
+        status: "RUNNING",
+        assetId: null,
+        prompt: styled.visual,
+        rejected: false,
+        attempt: "h1",
+        createdAt: new Date("2026-12-14T10:00:00Z"),
+      };
+      // Live -> wait
+      expect(
+        cmoSlotAction(styled, [baseJob], {
+          picker: true,
+          creativeHarness: true,
+        }),
+      ).toEqual({ kind: "wait" });
+
+      // Succeeded -> attach
+      const doneJob: CmoMediaJob = {
+        ...baseJob,
+        status: "SUCCEEDED",
+        assetId: "asset-h1",
+      };
+      expect(
+        cmoSlotAction(styled, [doneJob], {
+          picker: true,
+          creativeHarness: true,
+        }),
+      ).toEqual({ kind: "attach", job: doneJob });
+
+      // Failed -> fall through transparently to pickerAction (p1)
+      const failedJob: CmoMediaJob = {
+        ...baseJob,
+        status: "FAILED",
+      };
+      expect(
+        cmoSlotAction(styled, [failedJob], {
+          picker: true,
+          creativeHarness: true,
+        }),
+      ).toEqual({
+        kind: "start",
+        step: "image",
+        attempt: "p1",
+        sourceAssetId: null,
+      });
+    });
+
+    it("starts h1 via createCreativeHarnessJob and converts Instagram h1 PNG to JPEG on attach without checkAndBrand", async () => {
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+        CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 12,
+      });
+      const { saveCusoProjectFile } = await import(
+        "@/services/cuso-project-files.service"
+      );
+
+      try {
+        const igPiece: CmoMediaPiece = {
+          id: "ig-flagship-1",
+          channel: "instagram",
+          format: "image",
+          status: "draft",
+          title: "Product milestone",
+          visual: "Editorial stat poster",
+          styleReferenceId: "ref-1",
+          headline: "Zero manual sync",
+          socialPostId: "post-ig-1",
+          date: "2026-12-14",
+          media: [],
+        };
+        const ctx = {
+          cuso: {
+            sokoBotId: "bot-1",
+            projectId: "project-1",
+            workspaceId: "ws-1",
+            businessName: "Acme",
+          },
+          versionId: "v-h1",
+          connected: new Set(["instagram"]),
+          picksPictures: true,
+        };
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([]);
+        createCreativeHarnessJob.mockResolvedValueOnce({ id: "job-h1" });
+
+        await advanceCmoMedia(ctx, [igPiece]);
+        expect(createCreativeHarnessJob).toHaveBeenCalledTimes(1);
+        expect(createCreativeHarnessJob).toHaveBeenCalledWith(
+          expect.objectContaining({
+            projectId: "project-1",
+            channel: "instagram",
+            aspectRatio: "4:5",
+            forCmoMonth: true,
+            monthConcurrency: 25,
+          }),
+        );
+        expect(createImageJob).not.toHaveBeenCalled();
+
+        // Now simulate h1 SUCCEEDED -> attach skips checkAndBrand and converts PNG to JPEG.
+        const vKey = cmoVisualKey(igPiece);
+        jobFindMany.mockResolvedValueOnce([
+          {
+            id: "job-h1",
+            idempotencyKey: `cmo-media:v-h1:ig-flagship-1:0:image:${vKey}:h1`,
+            status: "SUCCEEDED",
+            prompt: igPiece.visual,
+            error: null,
+            styleLayoutOnly: false,
+            createdAt: new Date("2026-12-14T10:00:00Z"),
+            asset: { id: "asset-h1" },
+          },
+        ]);
+        ensureDriveFile.mockResolvedValueOnce({
+          id: "drive-png-1",
+          pathname: "drive/cmo-h1.png",
+          name: "cmo-h1.png",
+          size: 1000,
+          mimeType: "image/png",
+        });
+        (saveCusoProjectFile as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+          "drive-jpg-1",
+        );
+        postFindUnique.mockResolvedValueOnce({
+          id: "post-ig-1",
+          provider: "instagram",
+          socialConnectionId: "conn-1",
+          text: "Milestone post",
+          media: [],
+          revision: 1,
+          status: "DRAFT",
+          scheduledAt: new Date("2026-12-20T12:00:00Z"),
+          planning: null,
+        });
+        updateSocialPost.mockResolvedValueOnce({
+          id: "post-ig-1",
+          revision: 2,
+          status: "DRAFT",
+          media: [{ pathname: "drive/cmo-h1.jpg" }],
+        });
+
+        await advanceCmoMedia(ctx, [igPiece]);
+
+        expect(checkStyledPicture).not.toHaveBeenCalled();
+        expect(pickBest).not.toHaveBeenCalled();
+        expect(saveCusoProjectFile).toHaveBeenCalledWith(
+          expect.anything(),
+          { pathname: "drive/cmo-h1.jpg", filename: "cmo-h1.jpg" },
+          expect.any(Buffer),
+          "image/jpeg",
+        );
+        const jpegBuf = (
+          saveCusoProjectFile as ReturnType<typeof vi.fn>
+        ).mock.calls.at(-1)?.[2] as Buffer;
+        const meta = await sharp(jpegBuf).metadata();
+        expect(meta.format).toBe("jpeg");
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
+
+    it("tracks harness concurrency separately so hitting the 2-job harness cap does not starve non-harness pieces", async () => {
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+        CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 12,
+      });
+      try {
+        const harness1: CmoMediaPiece = {
+          id: "h-piece-1",
+          channel: "x",
+          format: "image",
+          status: "draft",
+          title: "Flagship 1",
+          visual: "Clean diagram 1",
+          socialPostId: "post-h1",
+          date: "2026-12-14",
+          media: [],
+        };
+        const harness2: CmoMediaPiece = {
+          id: "h-piece-2",
+          channel: "linkedin",
+          format: "image",
+          status: "draft",
+          title: "Flagship 2",
+          visual: "Clean diagram 2",
+          socialPostId: "post-h2",
+          date: "2026-12-15",
+          media: [],
+        };
+        const harness3: CmoMediaPiece = {
+          id: "h-piece-3",
+          channel: "instagram",
+          format: "image",
+          status: "draft",
+          title: "Flagship 3",
+          visual: "Clean diagram 3",
+          socialPostId: "post-h3",
+          date: "2026-12-16",
+          media: [],
+        };
+        const nonHarness: CmoMediaPiece = {
+          id: "meme-non-harness-1",
+          channel: "x",
+          format: "image",
+          angle: "industry_humor",
+          status: "draft",
+          title: "Ops humor",
+          visual: "Busy ops desk at 5pm Friday",
+          headline: "Friday deploy",
+          socialPostId: "post-m1",
+          date: "2026-12-17",
+          media: [],
+        };
+        const ctx = {
+          cuso: {
+            sokoBotId: "bot-1",
+            projectId: "project-1",
+            workspaceId: "ws-1",
+            businessName: "Acme",
+          },
+          versionId: "v-cap",
+          connected: new Set(["x", "linkedin", "instagram"]),
+          picksPictures: true,
+        };
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([]);
+        createCreativeHarnessJob.mockResolvedValue({ id: "job-h" });
+        createImageJob.mockResolvedValue({ id: "job-img" });
+
+        await advanceCmoMedia(ctx, [harness1, harness2, harness3, nonHarness]);
+
+        // Only 2 harness jobs started (harness3 skipped cleanly without 429);
+        // non-harness meme piece STILL started with remaining general capacity!
+        expect(createCreativeHarnessJob).toHaveBeenCalledTimes(2);
+        expect(createImageJob).toHaveBeenCalledTimes(1);
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
+
+    it("keeps general capacity alive when a harness start returns HTTP 429", async () => {
+      const { HTTPException } = await import("hono/http-exception");
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+        CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 12,
+      });
+      try {
+        const harness1: CmoMediaPiece = {
+          id: "h-race-1",
+          channel: "x",
+          format: "image",
+          status: "draft",
+          title: "Flagship race",
+          visual: "Diagram",
+          socialPostId: "post-r1",
+          date: "2026-12-14",
+          media: [],
+        };
+        const nonHarness: CmoMediaPiece = {
+          id: "meme-race-1",
+          channel: "x",
+          format: "image",
+          angle: "industry_humor",
+          status: "draft",
+          title: "Ops humor",
+          visual: "Busy ops desk",
+          headline: "Monday standup",
+          socialPostId: "post-rc1",
+          date: "2026-12-15",
+          media: [],
+        };
+        const ctx = {
+          cuso: {
+            sokoBotId: "bot-1",
+            projectId: "project-1",
+            workspaceId: "ws-1",
+            businessName: "Acme",
+          },
+          versionId: "v-race",
+          connected: new Set(["x", "linkedin"]),
+        };
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([]);
+        createCreativeHarnessJob.mockRejectedValueOnce(
+          new HTTPException(429, { message: "already has 2 creative designs" }),
+        );
+        createImageJob.mockResolvedValue({ id: "job-img" });
+        expectCoreLog(
+          "warn",
+          "The image studio refused to start a CMO picture",
+          1,
+        );
+
+        await advanceCmoMedia(ctx, [harness1, nonHarness]);
+
+        expect(createCreativeHarnessJob).toHaveBeenCalledTimes(1);
+        expect(createImageJob).toHaveBeenCalledTimes(1);
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
+
+    it("uses context.allPieces for flagship selection when advanceCmoMedia runs on a scoped slice", async () => {
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+        CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 1,
+      });
+      try {
+        const flagship: CmoMediaPiece = {
+          id: "x-day-1",
+          channel: "x",
+          format: "image",
+          status: "draft",
+          title: "Day 1",
+          visual: "Day 1 visual",
+          socialPostId: "post-1",
+          date: "2026-12-01",
+          media: [],
+        };
+        const overflow: CmoMediaPiece = {
+          id: "x-day-2",
+          channel: "x",
+          format: "image",
+          status: "draft",
+          title: "Day 2",
+          visual: "Day 2 visual",
+          socialPostId: "post-2",
+          date: "2026-12-02",
+          media: [],
+        };
+        const ctx = {
+          cuso: {
+            sokoBotId: "bot-1",
+            projectId: "project-1",
+            workspaceId: "ws-1",
+            businessName: "Acme",
+          },
+          versionId: "v-slice",
+          connected: new Set(["x"]),
+          allPieces: [flagship, overflow],
+        };
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([]);
+        createImageJob.mockResolvedValue({ id: "job-plain" });
+
+        // Running scoped to only `overflow` must respect the full-month cap of 1
+        // (owned by `flagship`) and use standard image generation, not harness h1.
+        await advanceCmoMedia(ctx, [overflow]);
+
+        expect(createCreativeHarnessJob).not.toHaveBeenCalled();
+        expect(createImageJob).toHaveBeenCalledTimes(1);
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
+
+    it("attaches a succeeded h1 Creative Sandbox Harness job on an imageTreatment card piece instead of breaking early", async () => {
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+        CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 12,
+      });
+      try {
+        const cardPiece: CmoMediaPiece = {
+          id: "x-card-flagship-1",
+          channel: "x",
+          format: "image",
+          imageTreatment: "card",
+          status: "draft",
+          title: "Benchmark card",
+          visual: "Clean comparison visual",
+          headline: "Half the review time",
+          socialPostId: "post-x-card-1",
+          date: "2026-12-14",
+          media: [],
+        };
+        const ctx = {
+          cuso: {
+            sokoBotId: "bot-1",
+            projectId: "project-1",
+            workspaceId: "ws-1",
+            businessName: "Acme",
+          },
+          versionId: "v-h1-card",
+          connected: new Set(["x"]),
+          picksPictures: true,
+        };
+        const vKey = cmoVisualKey(cardPiece);
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([
+          {
+            id: "job-h1-card",
+            idempotencyKey: `cmo-media:v-h1-card:x-card-flagship-1:0:image:${vKey}:h1`,
+            status: "SUCCEEDED",
+            prompt: cardPiece.visual,
+            error: null,
+            styleLayoutOnly: false,
+            createdAt: new Date("2026-12-14T10:00:00Z"),
+            asset: { id: "asset-h1-card" },
+          },
+        ]);
+        ensureDriveFile.mockResolvedValueOnce({
+          id: "drive-card-png-1",
+          pathname: "drive/cmo-h1-card.png",
+          name: "cmo-h1-card.png",
+          size: 1200,
+          mimeType: "image/png",
+        });
+        postFindUnique.mockResolvedValueOnce({
+          id: "post-x-card-1",
+          provider: "x",
+          socialConnectionId: "conn-x-1",
+          text: "Benchmark comparison",
+          media: [],
+          revision: 1,
+          status: "DRAFT",
+          scheduledAt: new Date("2026-12-20T12:00:00Z"),
+          planning: null,
+        });
+        updateSocialPost.mockResolvedValueOnce({
+          id: "post-x-card-1",
+          revision: 2,
+          status: "DRAFT",
+          media: [{ pathname: "drive/cmo-h1-card.png" }],
+        });
+
+        await advanceCmoMedia(ctx, [cardPiece]);
+
+        expect(ensureDriveFile).toHaveBeenCalledWith(
+          expect.objectContaining({ jobId: "job-h1-card" }),
+        );
+        expect(updateSocialPost).toHaveBeenCalledWith(
+          expect.objectContaining({
+            postId: "post-x-card-1",
+            media: [
+              expect.objectContaining({
+                pathname: "drive/cmo-h1-card.png",
+              }),
+            ],
+          }),
+        );
+      } finally {
+        envSpy.mockRestore();
+      }
     });
   });
 });

@@ -184,8 +184,8 @@ describe("CMO version", () => {
     );
   });
 
-  it("makes cmo-v37 the version a new hire gets", () => {
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v37");
+  it("makes cmo-v38 the version a new hire gets", () => {
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v38");
   });
 
   it("has cmo-v8 build on cmo-v7 with claims, varied pictures and LinkedIn openings", () => {
@@ -427,6 +427,39 @@ describe("CMO version", () => {
     expect(socialPostPlanningSchema.parse(entry).claim).toBe(
       "Minting takes no code",
     );
+  });
+
+  it("keeps bounded feed lettering on the calendar and the social post", () => {
+    const post = {
+      id: "post",
+      date: "2026-12-14",
+      channel: "linkedin",
+      format: "image",
+      title: "Which release ships first?",
+      status: "idea",
+    };
+    const feedCopy = {
+      kind: "comparison",
+      kicker: "Release planning",
+      takeaway: "Start with the invitation that expires first.",
+      items: [
+        { label: "Today", text: "Send the demo link." },
+        { label: "Tomorrow", text: "Share the recording." },
+      ],
+    };
+    for (const schema of [cmoCalendarEntrySchema, socialPostPlanningSchema]) {
+      expect(schema.parse(post)).not.toHaveProperty("feedCopy");
+      expect(schema.parse({ ...post, feedCopy })).toMatchObject({ feedCopy });
+      expect(
+        schema.safeParse({
+          ...post,
+          feedCopy: {
+            ...feedCopy,
+            items: [...feedCopy.items, ...feedCopy.items],
+          },
+        }).success,
+      ).toBe(false);
+    }
   });
 
   it("preserves news_share and breaking_news angles on plan entries and Social posts", () => {

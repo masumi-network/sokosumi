@@ -59,7 +59,12 @@ describe("styleCheckPasses", () => {
   });
 
   it("allows a neutral overlay without brand colours only on editorial photos", () => {
-    const neutral = { ...clean, brandColours: false, supportsPost: true };
+    const neutral = {
+      ...clean,
+      brandColours: false,
+      supportsPost: true,
+      photoIntact: true,
+    };
     expect(styleCheckPasses(neutral, "photo")).toBe(true);
     expect(styleCheckPasses(neutral, "feed")).toBe(false);
     expect(styleCheckPasses(neutral, "chat")).toBe(false);
@@ -86,7 +91,12 @@ describe("checkStyledPicture", () => {
       lines: ["Books"],
       feedPost: "Check the title and edition before buying a book.",
     };
-    const pass = { ...clean, logo: "absent", supportsPost: true };
+    const pass = {
+      ...clean,
+      logo: "absent",
+      supportsPost: true,
+      photoIntact: true,
+    };
     generateText.mockResolvedValueOnce({ output: pass });
     expect(await checkStyledPicture(input)).toMatchObject({
       passes: true,
@@ -106,10 +116,22 @@ describe("checkStyledPicture", () => {
       height: 400,
     });
     expect(call.system).toContain("natural colours");
-    expect(call.output.schema.safeParse(clean).success).toBe(false);
+    expect(call.system).toContain("photo and headline together");
+    expect(call.system).toContain("faces or hands");
+    expect(call.system).toContain("blank or simulated screens");
+    expect(call.system).not.toContain("Look past the headline");
+    expect(
+      call.output.schema.safeParse({ ...clean, supportsPost: true }).success,
+    ).toBe(false);
+    expect(call.output.schema.safeParse(pass).success).toBe(true);
     for (const failure of [
       { legible: false },
       { supportsPost: false },
+      { photoIntact: false },
+      { headlineCorrect: false },
+      { garbled: true },
+      { extraMarks: true },
+      { screenFaithful: false },
       { logo: "wrong" },
     ]) {
       generateText.mockResolvedValueOnce({ output: { ...pass, ...failure } });
@@ -132,7 +154,12 @@ describe("checkStyledPicture", () => {
       logo: Buffer.from("<html>Logo unavailable</html>"),
     };
     generateText.mockResolvedValueOnce({
-      output: { ...clean, logo: "absent", supportsPost: true },
+      output: {
+        ...clean,
+        logo: "absent",
+        supportsPost: true,
+        photoIntact: true,
+      },
     });
     expect(
       (await checkStyledPicture({ ...input, reference: null })).passes,
@@ -173,6 +200,11 @@ describe("checkStyledPicture", () => {
       await sharp(feed.messages[0].content.at(-1).data).metadata(),
     ).toMatchObject({ width: 320 });
     expect(feed.system).toContain("supportsPost");
+    expect(feed.system).toContain("Look past the headline");
+    expect(feed.system).not.toContain("photoIntact");
+    expect(
+      feed.output.schema.safeParse({ ...clean, supportsPost: true }).success,
+    ).toBe(true);
     expect(feed.system).toContain("screenFaithful");
     expect((await checkStyledPicture(input)).passes).toBe(true);
     const chat = generateText.mock.calls[1]![0];

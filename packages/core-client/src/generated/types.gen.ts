@@ -7748,7 +7748,7 @@ export type ProjectImageJob = {
     lettering?: 'overlay' | 'ideogram';
     product?: StudioProductIdentity;
     error: string | null;
-    failureReason: 'provider_rejected' | 'provider_error' | 'provider_lost_request' | 'provider_unreachable' | 'submission_uncertain' | 'reference_not_sendable' | 'product_cutout_unavailable' | 'invalid_vector_image' | 'voice_unavailable' | 'request_not_supported' | 'cancelled' | 'abandoned_before_send' | 'access_revoked' | 'storage_unavailable' | 'unknown' | null;
+    failureReason: 'provider_rejected' | 'provider_error' | 'provider_lost_request' | 'provider_unreachable' | 'submission_uncertain' | 'reference_not_sendable' | 'product_cutout_unavailable' | 'invalid_vector_image' | 'creative_harness_failed' | 'voice_unavailable' | 'request_not_supported' | 'cancelled' | 'abandoned_before_send' | 'access_revoked' | 'storage_unavailable' | 'unknown' | null;
     parentAssetId: string | null;
     assetId: string | null;
     createdAt: Date;
@@ -10759,6 +10759,15 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             styleReferenceId?: string;
             pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
             imageTreatment?: 'card' | 'photo' | 'template';
+            feedCopy?: {
+                kind: 'insight' | 'stat' | 'comparison' | 'steps';
+                kicker: string;
+                takeaway: string;
+                items: Array<{
+                    label: string;
+                    text: string;
+                }>;
+            };
             headline?: string;
             slides?: Array<string>;
             slideHeadlines?: Array<string>;
@@ -10962,6 +10971,15 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 styleReferenceId?: string;
                 pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
                 imageTreatment?: 'card' | 'photo' | 'template';
+                feedCopy?: {
+                    kind: 'insight' | 'stat' | 'comparison' | 'steps';
+                    kicker: string;
+                    takeaway: string;
+                    items: Array<{
+                        label: string;
+                        text: string;
+                    }>;
+                };
                 headline?: string;
                 slides?: Array<string>;
                 slideHeadlines?: Array<string>;
@@ -11247,6 +11265,15 @@ export type MarketingStrategyRequest = {
             styleReferenceId?: string;
             pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
             imageTreatment?: 'card' | 'photo' | 'template';
+            feedCopy?: {
+                kind: 'insight' | 'stat' | 'comparison' | 'steps';
+                kicker: string;
+                takeaway: string;
+                items: Array<{
+                    label: string;
+                    text: string;
+                }>;
+            };
             headline?: string;
             slides?: Array<string>;
             slideHeadlines?: Array<string>;
@@ -11450,6 +11477,15 @@ export type MarketingStrategyRequest = {
                 styleReferenceId?: string;
                 pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
                 imageTreatment?: 'card' | 'photo' | 'template';
+                feedCopy?: {
+                    kind: 'insight' | 'stat' | 'comparison' | 'steps';
+                    kicker: string;
+                    takeaway: string;
+                    items: Array<{
+                        label: string;
+                        text: string;
+                    }>;
+                };
                 headline?: string;
                 slides?: Array<string>;
                 slideHeadlines?: Array<string>;
@@ -13333,6 +13369,15 @@ export type SocialPost = {
         styleReferenceId?: string;
         pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
         imageTreatment?: 'card' | 'photo' | 'template';
+        feedCopy?: {
+            kind: 'insight' | 'stat' | 'comparison' | 'steps';
+            kicker: string;
+            takeaway: string;
+            items: Array<{
+                label: string;
+                text: string;
+            }>;
+        };
         headline?: string;
         slides?: Array<string>;
         slideHeadlines?: Array<string>;
@@ -17574,6 +17619,15 @@ export type CmoPlan = {
         styleReferenceId?: string;
         pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
         imageTreatment?: 'card' | 'photo' | 'template';
+        feedCopy?: {
+            kind: 'insight' | 'stat' | 'comparison' | 'steps';
+            kicker: string;
+            takeaway: string;
+            items: Array<{
+                label: string;
+                text: string;
+            }>;
+        };
         headline?: string;
         slides?: Array<string>;
         slideHeadlines?: Array<string>;
@@ -17796,6 +17850,15 @@ export type CmoPlan = {
             styleReferenceId?: string;
             pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
             imageTreatment?: 'card' | 'photo' | 'template';
+            feedCopy?: {
+                kind: 'insight' | 'stat' | 'comparison' | 'steps';
+                kicker: string;
+                takeaway: string;
+                items: Array<{
+                    label: string;
+                    text: string;
+                }>;
+            };
             headline?: string;
             slides?: Array<string>;
             slideHeadlines?: Array<string>;

@@ -1523,7 +1523,7 @@ export async function advanceCmoMonthReview(input: {
   now: Date;
   rewriteChunkSize?: number;
   startRewrite: (message: string, clientTurnId: string) => Promise<unknown>;
-}): Promise<void> {
+}): Promise<"done" | "pending"> {
   const { version, strategy, now } = input;
   const before = parseCmoMonthReview(version.monthReview);
   const resuming = Boolean(before?.incomplete?.length);
@@ -1533,7 +1533,7 @@ export async function advanceCmoMonthReview(input: {
     !resuming &&
     (before.round === 2 || (!before.rewriteRunId && !hasQueuedRewrites))
   )
-    return;
+    return "done";
   if (before && !resuming) {
     const run = before.rewriteRunId
       ? input.runs.find(
@@ -1544,7 +1544,7 @@ export async function advanceCmoMonthReview(input: {
       run &&
       ["STARTING", "RUNNING", "CANCEL_REQUESTED"].includes(run.status)
     ) {
-      return;
+      return "pending";
     }
     if (before.rewriteRunId && !run) {
       const dispatchedAtMs = Date.parse(
@@ -1554,7 +1554,7 @@ export async function advanceCmoMonthReview(input: {
         !Number.isNaN(dispatchedAtMs) &&
         now.getTime() - dispatchedAtMs < CMO_REWRITE_DISPATCH_STALE_MS
       ) {
-        return;
+        return "pending";
       }
       // Process crashed between CAS-saving rewriteRunId and creating the turn:
       // re-dispatch the pending chunk idempotently under the same run id
@@ -1595,7 +1595,7 @@ export async function advanceCmoMonthReview(input: {
           },
           data: { monthReview: refreshed },
         });
-        if (updated.count === 0) return;
+        if (updated.count === 0) return "pending";
         await input.startRewrite(
           cmoRewriteMessage({
             businessName: input.businessName,
@@ -1607,7 +1607,7 @@ export async function advanceCmoMonthReview(input: {
           }),
           before.rewriteRunId,
         );
-        return;
+        return "pending";
       }
     }
     // Dispatch the next queued rewrite chunk (without re-running Jev) before Round 2.
@@ -1667,7 +1667,7 @@ export async function advanceCmoMonthReview(input: {
             monthReview: persisted,
           },
         });
-        if (updated.count === 0) return;
+        if (updated.count === 0) return "pending";
         try {
           await input.startRewrite(
             cmoRewriteMessage({
@@ -1696,7 +1696,7 @@ export async function advanceCmoMonthReview(input: {
             .catch(() => undefined);
           throw error;
         }
-        return;
+        return "pending";
       }
       // If all queued pieces are now gone (e.g. past/skipped) and no rewrite
       // run ever started, clear the queue and finish Round 1 without Round 2.
@@ -1713,7 +1713,7 @@ export async function advanceCmoMonthReview(input: {
             data: { monthReview: withoutQueue as Prisma.InputJsonValue },
           })
           .catch(() => undefined);
-        return;
+        return "done";
       }
     }
   }
@@ -1736,7 +1736,7 @@ export async function advanceCmoMonthReview(input: {
   const made = await madePieces(version, strategy.calendar);
   if (made.length === 0) {
     await clearDrainedQueue();
-    return;
+    return "done";
   }
   const pendingIds = resuming ? new Set(before!.incomplete) : null;
   const toCheck = pendingIds
@@ -1849,7 +1849,7 @@ export async function advanceCmoMonthReview(input: {
     Object.keys(mergedWriting).length === 0
   ) {
     await clearDrainedQueue();
-    return;
+    return "done";
   }
   const review: CmoMonthReview = {
     round,
@@ -1907,7 +1907,8 @@ export async function advanceCmoMonthReview(input: {
       monthReview: persistedReview,
     },
   });
-  if (stored.count === 0 || !runId) return;
+  if (stored.count === 0) return "pending";
+  if (!runId) return remainingIncomplete.length === 0 ? "done" : "pending";
   try {
     await input.startRewrite(
       cmoRewriteMessage({
@@ -1938,4 +1939,5 @@ export async function advanceCmoMonthReview(input: {
       .catch(() => undefined);
     throw error;
   }
+  return "pending";
 }
