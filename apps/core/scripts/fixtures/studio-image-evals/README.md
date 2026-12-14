@@ -59,6 +59,8 @@ Run the Studio chat suite with `STUDIO_IMAGE_SELF_QA=1`, `--suite studio-10`, `-
 
 Inspect both finished export placements, the cutout and its separate setting-only backdrop. Check decoded dimensions, exact opaque source pixels, transaction IDs and OCR separately from the six visual scores. For no-text work, keep every raw OCR token in the evidence even when its confidence is low. A high score cannot override a visible defect. Retain the first delivery and record unsuccessful independent repeats.
 
-The December verification kept every missed check in the score table. The consistency sheet shows independent development samples. The full suite did not qualify for post-verification repeats.
+The ten-case gallery records the fourth development round. The before/after sheet compares those deliveries with the final Vela, Night Ferry and Dusk checks and shows the separate mascot reference study. The consistency sheet compares three fresh conversations on the same build for each of five hero briefs. Raw OCR and visual scores are reported independently.
 
-[Ten-case delivery gallery](../../../../../docs/screenshots/studio-10of10-verified/01-full-10-case-gallery.jpg) · [First and final deliveries](../../../../../docs/screenshots/studio-10of10-verified/02-round-progression-before-after.jpg) · [Consistency qualification](../../../../../docs/screenshots/studio-10of10-verified/03-final-3x-consistency.jpg)
+[Ten-case delivery gallery](../../../../../docs/screenshots/studio-10of10-verified/01-full-10-case-gallery.jpg) · [Final fix comparison and mascot study](../../../../../docs/screenshots/studio-10of10-verified/02-round-progression-before-after.jpg) · [Five-brief same-build consistency](../../../../../docs/screenshots/studio-10of10-verified/03-final-3x-consistency.jpg)
+
+To check CTA defaults, run `--suite all --case studio-cta-serum,studio-cta-mascot --judge` with a metered budget. Inspect the finished action wording, contrast and spacing alongside the reference subject. [Finished ad CTA examples](../../../../../docs/screenshots/studio-10of10-verified/04-default-ad-cta.jpg)

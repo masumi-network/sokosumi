@@ -15,6 +15,7 @@ const KEPT = [
   "docs/screenshots/studio-10of10-verified/01-full-10-case-gallery.jpg",
   "docs/screenshots/studio-10of10-verified/02-round-progression-before-after.jpg",
   "docs/screenshots/studio-10of10-verified/03-final-3x-consistency.jpg",
+  "docs/screenshots/studio-10of10-verified/04-default-ad-cta.jpg",
   "docs/screenshots/studio-phase1-placement-qa/01-placement-and-prompts-results.jpg",
   "docs/screenshots/studio-phase1-placement-qa/02-ocr-safezone-seam-checks.jpg",
   "docs/screenshots/studio-phase2-cutouts/01-cutout-before-after-bounds-shadow.jpg",
