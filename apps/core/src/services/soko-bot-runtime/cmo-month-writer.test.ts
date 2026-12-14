@@ -2545,12 +2545,16 @@ describe("a cmo-v20 short video", () => {
       shortFormat: "voiceover",
       script,
     });
-    expect(strategySaves[0]!.input.strategy.calendar[0]).not.toHaveProperty(
+    expect(strategySaves[0]!.input.strategy.calendar[0]).toHaveProperty(
       "visualFileIds",
+      [],
+    );
+    expect(strategySaves[0]!.input.strategy.calendar[0]).not.toHaveProperty(
+      "visual",
     );
   });
 
-  it("writes parent video chunks before videoOf children so child captions see script and visual", async () => {
+  it("unblocks a voiceover copy from the saved script alone and ignores leftover scene directions", async () => {
     const v20 = {
       turn: {
         id: "turn-1",
@@ -2623,9 +2627,7 @@ describe("a cmo-v20 short video", () => {
     expect(parentPrompt).not.toContain("- v1-yt ");
     expect(childPrompt).toContain("- v1-yt ");
     expect(childPrompt).toContain(`says: "${script}"`);
-    expect(childPrompt).toContain(
-      "shows: Close-up phone tour of the live mint dashboard.",
-    );
+    expect(childPrompt).not.toContain("Close-up phone tour");
   });
 });
 
@@ -2915,7 +2917,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
             written("parent", {
               draft: "First line from the parent reel\nBody text.",
               script,
-              shortFormat: "voiceover",
+              shortFormat: "top_three",
               visual: "New studio scene.",
             }),
           ],
@@ -3299,7 +3301,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
       channel: "instagram",
       format: "reel",
       claim: "Slow-cooled glaze lasts daily service.",
-      shortFormat: "voiceover",
+      shortFormat: "top_three",
       script: savedScript,
       visual: "Old failed studio visual",
     });
@@ -3546,7 +3548,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
         channel: "instagram",
         format: "reel",
         claim: "Slow-cooled glaze lasts daily service.",
-        shortFormat: "voiceover",
+        shortFormat: "top_three",
         script,
         visual: "Rejected visual of the potter's kiln.",
         ...(alreadyDrafted ? { draft: "Parent's saved caption." } : {}),
@@ -3573,7 +3575,7 @@ describe("repair prompt grounding and remaining-deadline guard", () => {
               ]
             : [
                 written("parent", {
-                  shortFormat: "voiceover",
+                  shortFormat: "top_three",
                   script,
                   visual: returnedVisual,
                   draft: "Parent's saved caption.",
@@ -3693,7 +3695,7 @@ describe("single-pass social copy", () => {
     });
     const script =
       "The party starts before your parcel arrives. Check the delivery date beside each shipping option before you pay.";
-    const hookLine = "Pick the earlier delivery";
+    const hookLine = "Parcel arrives too late";
     m.readCmoProduction.mockResolvedValueOnce({
       strategy: { ...strategy, calendar: [reel] },
       pending: [reel],
@@ -3706,7 +3708,7 @@ describe("single-pass social copy", () => {
             shortFormat: "voiceover",
             script,
             hookLine,
-            visual: "A gift box beside a party invitation.",
+            languageCode: "en",
             visualFileIds: ["file-home", "file-section", "unknown"],
           }),
         ],
@@ -3723,7 +3725,14 @@ describe("single-pass social copy", () => {
     const call = m.generateText.mock.calls[0]![0];
     expect(call.system).toContain("Leave hookCandidates null");
     expect(call.system).not.toContain("Each slide must advance the argument");
-    expect(call.prompt).toContain("one sentence per selected picture");
+    expect(call.system).not.toContain("a place, hands, an object, light");
+    expect(call.prompt).toContain("For voiceover set visual to null");
+    expect(call.prompt).toContain("write its script and choose a shortFormat");
+    expect(call.prompt).not.toContain("(write its visual)");
+    expect(call.prompt).toContain("40 to 60 spoken words");
+    expect(call.prompt).toContain(
+      "The spoken opening and hookLine work as a pair",
+    );
     expect(call.providerOptions.openai.reasoningEffort).toBe("low");
     expect(m.append).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -3740,10 +3749,55 @@ describe("single-pass social copy", () => {
     expect(save?.input).toMatchObject({
       strategy: {
         calendar: [
-          { id: reel.id, script, hookLine, visualFileIds: ["file-section"] },
+          {
+            id: reel.id,
+            script,
+            hookLine,
+            languageCode: "en",
+            visualFileIds: ["file-section"],
+          },
         ],
       },
     });
+  });
+
+  it("requires a new script after a failed voiceover, even when the writer invents a fresh scene", async () => {
+    const script =
+      "The parcel comes too late. Check the arrival date before paying for delivery.";
+    const reel = piece("reel", {
+      channel: "instagram",
+      format: "reel",
+      approach: "product-led",
+      claim: "The shipping screen shows delivery dates.",
+      shortFormat: "voiceover",
+      script,
+    });
+    m.readCmoProduction.mockResolvedValue({
+      strategy: { ...strategy, calendar: [reel] },
+      pending: [reel],
+      failedMedia: new Set([reel.id]),
+    });
+    m.generateText.mockResolvedValue({
+      output: {
+        pieces: [
+          written(reel.id, {
+            shortFormat: "voiceover",
+            script,
+            visual: "A clock beside a parcel.",
+          }),
+        ],
+      },
+    });
+    const tools = runtime();
+    const result = await writeCmoMonthPieces(writerRuntime(tools), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v37" },
+    } as never);
+    expect(result.refused[0]?.reason).toContain("Write a different script");
+    expect(
+      tools.executeTool.mock.calls.some(
+        ([call]) => call.capability === "save_strategy",
+      ),
+    ).toBe(false);
   });
 
   it("keeps the opening, script and proof together for original vertical shorts", () => {
@@ -3768,9 +3822,11 @@ describe("single-pass social copy", () => {
     expect(strongIds("cmo-v37")).toEqual(["clip", "reel", "short"]);
     const prompt = (singlePass?: "short") =>
       cmoChunkPrompt(originals, new Set(), new Map(), [], [], { singlePass });
-    expect(prompt("short")).toContain("one sentence per selected picture");
+    expect(prompt("short")).toContain("verified calculation with its units");
     expect(prompt("short")).toContain("explicit exclusion");
-    expect(prompt()).not.toContain("one sentence per selected picture");
+    expect(prompt()).toContain("Never invent physical props");
+    expect(prompt()).toContain("Set visualFileIds to []");
+    expect(prompt()).not.toContain("verified calculation with its units");
   });
 
   it("separates buyer posts, Instagram carousels and Reels even on the same model", () => {

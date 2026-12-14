@@ -18,6 +18,7 @@ import {
   videoMusicMix,
 } from "./talking-video-edit";
 import { VIDEO_LAYOUTS } from "./video-layout";
+import * as voiceoverCards from "./voiceover-cards";
 
 const { fonts, judge } = vi.hoisted(() => ({ fonts: vi.fn(), judge: vi.fn() }));
 vi.mock("ai", () => ({ generateText: judge, Output: { object: vi.fn() } }));
@@ -449,4 +450,97 @@ it.runIf(process.env.FFMPEG_PATH)(
     }
   },
   30000,
+);
+
+it.runIf(process.env.FFMPEG_PATH)(
+  "reviews both sides of a spoken number and redraws just its failed card without borrowing another shot",
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "voiceover-smoke-"));
+    const draw = vi.spyOn(voiceoverCards, "renderVoiceoverCards");
+    try {
+      fonts.mockResolvedValue(process.env.VIDEO_REVIEW_FONTS ?? dir);
+      const words = readingTimings(
+        "Seats sell out. Reserve 20 seats. Ask your guests.",
+        5,
+      );
+      await runFfmpeg(
+        ["-f", "lavfi", "-i", "sine=frequency=420:duration=5", "voice.mp3"],
+        { cwd: dir, timeoutMs: 10_000 },
+      );
+      const beats = words
+        .filter((w) => w.text.endsWith("."))
+        .map((_, index) => ({
+          title: ["Seats sell out.", "20", "Ask your guests."][index]!,
+          kind: (["hook", "stat", "step"] as const)[index]!,
+          source: 0,
+          focus: 50,
+          detail: index === 1 ? "seats" : "",
+          kicker: "",
+        }));
+      draw.mockImplementation(async (cards) =>
+        Promise.all(
+          cards.map((card) =>
+            sharp(
+              Buffer.from(
+                '<svg width="1080" height="1920"><rect width="1080" height="1920" fill="#142034"/><circle cx="540" cy="710" r="' +
+                  (card.kind === "stat" ? 330 : 180) +
+                  '" fill="#40a4d1"/></svg>',
+              ),
+            )
+              .png()
+              .toBuffer(),
+          ),
+        ),
+      );
+      const seen: string[][][] = [];
+      judge.mockImplementation(async ({ messages }) => {
+        const manifest = JSON.parse(messages[0].content[0].text);
+        if (!seen.length) {
+          const reveal = manifest.beats[1].cardText;
+          expect(reveal[0]).toBe("seats");
+          expect(reveal.at(-1)).toBe("20 / seats");
+        }
+        seen.push(
+          manifest.beats.map((beat: { overlays: string[] }) => beat.overlays),
+        );
+        return {
+          output: {
+            frames: manifest.beats.flatMap((beat: { frames: string[] }) =>
+              beat.frames.map((id) => ({
+                id,
+                issue: seen.length === 1 && id === "B2.1" ? "mismatch" : "ok",
+                reuse: 1,
+              })),
+            ),
+          },
+        };
+      });
+      const edited = await editShortVideo({
+        format: "voiceover",
+        words,
+        seconds: 5,
+        hookLine: "A competing headline",
+        pictures: [],
+        voice: await readFile(join(dir, "voice.mp3")),
+        storyboard: {
+          brandName: "Box Office",
+          colors: ["#009e95"],
+          story: { beats, cta: "Save your seat" },
+        },
+      });
+      expect(edited?.bytes.length).toBeGreaterThan(1000);
+      expect(seen).toHaveLength(2);
+      expect(seen[0]?.[0]).toEqual(["Seats sell out."]);
+      expect(seen[0]?.[1]).toEqual(["seats", "20 / seats"]);
+      expect(seen[1]?.[1]).toEqual(["Reserve 20 seats."]);
+      expect(seen[1]?.[2]).toEqual(seen[0]?.[2]);
+      expect(
+        draw.mock.calls.map(([cards]) => cards.map((c) => c.kind)),
+      ).toEqual([["hook", "stat", "stat", "step", "end"], ["point"]]);
+    } finally {
+      draw.mockRestore();
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+  90_000,
 );

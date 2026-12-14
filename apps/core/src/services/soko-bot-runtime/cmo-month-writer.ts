@@ -825,6 +825,7 @@ export function selectWriterIndustryItems<T extends { id: string }>(
 /** cmo-v20: what a chunk adds to its lines, beyond cmo-v6's. */
 export interface ChunkExtras {
   singlePass?: SinglePassMode;
+  writesShorts?: boolean;
   /** The chunk's network's writing skill, for that network alone. */
   skill?: string;
   /** Opt-in GTM buyer archetype and channel-tier focus for this chunk's network. */
@@ -945,13 +946,18 @@ export function cmoChunkPrompt(
       (piece) =>
         !piece.videoOf && cmoPieceIsVideo(piece) && !cmoPieceIsTalking(piece),
     )
-      ? "For a short, make visual match the opening event in one scene without screens or lettering. For later lines, choose up to three [photo] or [section] IDs in visualFileIds in story order. Each must show the exact action or object named in its line. Skip unrelated images and whole [page] shots. Use an empty list if none fit. A site_tour shows only the homepage from the top down, with no clicks or page changes. The hookLine adds context to the caption. Omit it for slideshows."
+      ? [
+          "The spoken opening and hookLine work as a pair. One names a specific buyer mistake, the other shows the immediate stake in the same choice. Give hookLine two to five crisp words. Preserve the approved title’s meaning. Never echo the spoken sentence or make a second promise.",
+          "Prefer voiceover for a decision or explanation. Aim for 40 to 60 spoken words. Write in conversational beats the viewer can see every two or three seconds. For digital products use actual actions, terms and results. Never invent physical props, stock scenes or poetic metaphors to illustrate an idea.",
+          "For voiceover set visual to null. Core animates the spoken proof. For other shorts describe the literal opening in visual. Use site_tour only for a real top-to-bottom homepage walkthrough, without clicks or page changes. Omit hookLine for slideshows.",
+          "Set visualFileIds to [] unless a real [photo] or [section] directly shows a specific detail the voice names or a slideshow line describes. Choose up to three matching IDs in story order. Skip whole [page] shots, decorative images and generic screens.",
+        ].join("\n")
       : "",
     extras.singlePass === "short"
       ? [
-          "For a voiced short, find the awkward moment the buyer in strategy.focus wants to avoid. Say what happens in the first six words, then finish the thought in the same breath. Let us feel the human consequence. Use the words a teammate would actually say. Skip rhetorical questions, slogans and introductions. Give hookLine two to five words that add a specific way out or a stake the voice leaves out.",
-          "For voiceover, tell one story in 40 to 60 spoken words. Give the opening scene in visual one sentence, then one sentence per selected picture in visualFileIds order. Show the person making the choice. Use the exact question or action from the evidence when available. Explain when each option fits, who handles the next step and the practical hassle that disappears.",
-          "Keep the buyer as the subject, even in the brand’s voice. Replace feature pitches with a concrete example. Keep every condition and explicit exclusion that changes who qualifies. Read it aloud without the post. Cut repeated setup and end where the buyer gets the payoff.",
+          "Find the awkward moment the buyer in strategy.focus wants to avoid. Put them there in the first six spoken words. Show what just went wrong, then finish the thought in the same breath. Make us feel the cost. Skip generic advice, product definitions and slogans. Let the opening title supply the missing context.",
+          "For voiceover follow one buyer through that moment. Write like a teammate talking directly to them. Vary sentence length. Give them the exact words to use, a verified calculation with its units, or one concrete choice and when each option fits. Preserve every condition and explicit exclusion. If a number is hypothetical, say so. Close on the hassle they just avoided or what to do next.",
+          "Read it aloud. Cut every line that repeats a point. Demonstrate one verified mechanism only where it changes the decision. A feature from a different part of the buyer journey is a distraction even if it is true. Keep the buyer as the subject.",
         ].join("\n")
       : "",
     extras.gtmGuidance ?? "",
@@ -986,7 +992,11 @@ export function cmoChunkPrompt(
     ...chunk.map((piece) => {
       const again = refused.get(piece.id);
       return [
-        cmoPieceLine(piece, failedMedia.has(piece.id)),
+        cmoPieceLine(
+          piece,
+          failedMedia.has(piece.id),
+          extras.writesShorts ?? extras.singlePass === "short",
+        ),
         slotFocus(piece),
         extras.offers?.get(piece.id) ?? "",
         piece.draft?.trim() && !again ? `(its words: ${piece.draft})` : "",
@@ -1040,7 +1050,7 @@ const CMO_COMPACT_OUTPUT_GUIDE = [
   "- Return every piece in the brief by id. If the brief says copy already exists, return draft: null.",
   "- onlyUs: on product-led, social-proof, and promotional pieces, name the concrete verified product, plan, feature, price, or customer fact anchoring the post. Set onlyUs: null on pure educational pieces.",
   "- draft & firstComment: put URLs in firstComment, never in draft. Only include a CTA or offer link when marked `offer piece:`. When sharing or reacting to verified news or a study, assume the reader has NOT seen the story yet: explain plainly who announced, launched, or changed what in the first 1-2 lines (crisp NEWS: or BREAKING: leads are encouraged on news_share/breaking_news slots for non-formal voices) before giving your takeaway, and put the verified source URL in firstComment on X/LinkedIn/Facebook.",
-  "- visual & visualFileIds: for picture/video formats, describe one sharp focal scene in 1-3 sentences (no collages, no stock cliches, no real named people unless ownerPresenter). On `industry_humor` or `entertainment` posts with a picture, design a crisp editorial visual meme, deadpan 2-panel comparison, or satirical diagram (minimalist magazine-cartoon or clean graphic aesthetic, never blurry stock meme templates). Carousels get `slides` (one concise line per slide matching the hook's count). Use `visualFileIds` (1-3 Brand picture fileIds) for relevant brand photo references, captured sections in shorts, or one matching page or section for a single card with a short headline; empty list otherwise.",
+  "- visual & visualFileIds: for pictures, describe one sharp focal scene in 1-3 sentences (no collages, no stock cliches, no real named people unless ownerPresenter). On `industry_humor` or `entertainment` posts with a picture, design a crisp editorial visual meme, deadpan 2-panel comparison, or satirical diagram (minimalist magazine-cartoon or clean graphic aesthetic, never blurry stock meme templates). Carousels get `slides` (one concise line per slide matching the hook's count). Use `visualFileIds` (1-3 Brand picture fileIds) for relevant brand photo references, captured sections in shorts, or one matching page or section for a single card with a short headline; empty list otherwise.",
   "- styleLook, pictureKind, purpose, headline/slideHeadlines: where styled pictures are enabled, set styleLook (subject + composition), pictureKind (flat illustration, bold graphic, photographic scene, isometric illustration), purpose (story, people, product, data, comparison, how-to, quote), and headline/slideHeadlines (at most 6 words; never render unverified numbers).",
   "- talking video & videoOf: talking videos get no visual; write a natural spoken script (150-400 chars, founder rhythm, no bullet fragments), presenter ('owner' if ownerPresenter else maya/jonas/aisha/leo/elena/david/mei/omar), voice, and 2-letter languageCode. A videoOf cross-post gets only its native caption. On YouTube, line 1 is a 40-70 char searchable title.",
 ].join("\n");
@@ -1521,7 +1531,9 @@ export async function writeCmoMonthPieces(
       if (cmoPieceIsTalking(entry)) return Boolean(entry.script?.trim());
       if (shorts && cmoPieceIsVideo(entry))
         return Boolean(
-          entry.shortFormat && entry.script?.trim() && entry.visual?.trim(),
+          entry.shortFormat &&
+            entry.script?.trim() &&
+            (entry.shortFormat === "voiceover" || entry.visual?.trim()),
         );
       return Boolean(entry.script?.trim() || entry.visual?.trim());
     };
@@ -2228,6 +2240,29 @@ export async function writeCmoMonthPieces(
       ) {
         return { kind: "refused", reason: shortVideoRefusalReason(written) };
       }
+      if (
+        needsShortScript &&
+        failedMedia.has(piece.id) &&
+        piece.shortFormat === "voiceover" &&
+        (!short ||
+          (short.shortFormat === "voiceover" &&
+            short.script === piece.script?.trim()))
+      ) {
+        return {
+          kind: "refused",
+          reason: "Its previous voiceover failed. Write a different script.",
+        };
+      }
+      if (short?.shortFormat === "voiceover") {
+        return {
+          kind: "direct",
+          entry: {
+            ...pieceEntry(piece),
+            ...short,
+            visualFileIds: (written.visualFileIds ?? []).slice(0, 3),
+          },
+        };
+      }
       const normalizeVisual = (value: string | null | undefined) =>
         (value ?? "").trim().replace(/\s+/g, " ");
       const needsReplacementVisual =
@@ -2757,7 +2792,7 @@ export async function writeCmoMonthPieces(
           const pic = picturesById.get(id);
           if (!pic) return false;
           if (cmoPieceIsVideo(piece) && (item.shortFormat ?? piece.shortFormat))
-            return pic.kind !== "page";
+            return pic.kind === "photo" || pic.kind === "section";
           return (
             !picksPictures ||
             pic.kind === "photo" ||
@@ -2891,6 +2926,7 @@ export async function writeCmoMonthPieces(
             saidForChannel(strategy.calendar, channel),
             {
               singlePass,
+              writesShorts: shorts,
               skill: skillOf(channel),
               gtmGuidance: gtmGuidanceOf(channel),
               trendGuidance: trendGuidanceOf(channel),
@@ -2964,6 +3000,7 @@ export async function writeCmoMonthPieces(
               chunkLead,
               saidForChannel(phase2Calendar, channel),
               {
+                writesShorts: shorts,
                 skill: skillOf(channel),
                 gtmGuidance: gtmGuidanceOf(channel),
                 trendGuidance: trendGuidanceOf(channel),
@@ -3072,6 +3109,7 @@ export async function writeCmoMonthPieces(
               lead,
               saidForChannel(repairCalendar, channel),
               {
+                writesShorts: shorts,
                 skill: skillOf(channel),
                 gtmGuidance: gtmGuidanceOf(channel),
                 trendGuidance: trendGuidanceOf(channel),
