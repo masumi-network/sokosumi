@@ -19,6 +19,7 @@ import {
 import { deleteDriveFolderRequestSchema } from "@/schemas/drive-file.schema";
 import { requireNotCmoDriveFile } from "@/services/cmo-cuso.service";
 import { deleteDataRoomsUnder } from "@/services/data-room-paths.service";
+import { deleteDriveFolder } from "@/services/drive-folder.service";
 import { tombstoneDriveUploadResources } from "@/services/file-catalog.service";
 
 const route = withCoworkerContextHeaderParameters(
@@ -154,6 +155,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         });
       }
     }
+
+    // Nothing is left under the prefix, whether this request deleted it or
+    // not, so no row for it or under it is a folder any more.
+    await deleteDriveFolder({ scope, ownerId, folderPath });
 
     // 404 if no blobs exist under this prefix
     if (!foundAnyBlobs) {

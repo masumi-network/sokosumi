@@ -36,6 +36,7 @@ import {
 } from "@/lib/drive-blob";
 import type { FileActor } from "@/lib/files/actor";
 import { CMO_BRAND_MEDIA_FOLDER } from "@/services/cmo-brand-media.service";
+import { ensureDriveFolder } from "@/services/drive-folder.service";
 import { IMAGE_STUDIO_DRIVE_FOLDER } from "@/services/image-studio-drive.service";
 import { MARKETING_FILES_FOLDER } from "@/services/marketing-strategy-files.service";
 
@@ -154,6 +155,16 @@ export async function createDataRoom(input: {
         ],
       },
     });
+    // Blob showed the folder above; a room is never on a folder without a row.
+    await ensureDriveFolder(
+      {
+        workspaceId: store.workspaceId,
+        scope: store.scope,
+        ownerId: store.ownerId,
+        folderPath,
+      },
+      tx,
+    );
     return tx.dataRoom.create({
       data: {
         workspaceId: store.workspaceId,

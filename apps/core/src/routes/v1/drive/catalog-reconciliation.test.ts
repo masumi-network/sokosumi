@@ -74,6 +74,14 @@ const { tombstoneManyMock, reconcileMovesMock, tombstoneOneMock } = vi.hoisted(
 vi.mock("@/services/drive-share.service", () => ({
   rebaseDriveFolderShares: vi.fn(async () => undefined),
 }));
+const { moveFolderMock, deleteFolderMock } = vi.hoisted(() => ({
+  moveFolderMock: vi.fn(),
+  deleteFolderMock: vi.fn(),
+}));
+vi.mock("@/services/drive-folder.service", () => ({
+  moveDriveFolder: moveFolderMock,
+  deleteDriveFolder: deleteFolderMock,
+}));
 vi.mock("@/services/file-catalog.service", () => ({
   tombstoneDriveUploadResources: tombstoneManyMock,
   tombstoneDriveUploadResource: tombstoneOneMock,
@@ -210,6 +218,28 @@ describe("folder delete", () => {
       scope: "user",
       pathnames: [`${PREFIX}q1.md`, `${PREFIX}q2.md`],
     });
+    expect(deleteFolderMock).toHaveBeenCalledExactlyOnceWith({
+      scope: "user",
+      ownerId: "user_123",
+      folderPath: "reports",
+    });
+  });
+
+  it("keeps the folder's rows when a delete fails part-way", async () => {
+    listMock.mockResolvedValue({
+      blobs: [{ pathname: `${PREFIX}q1.md` }],
+      hasMore: false,
+    });
+    delMock.mockRejectedValue(new Error("blob store 429"));
+
+    const response = await appWith(mountFolderDelete).request("/delete", {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ scope: "me", folderPath: "reports" }),
+    });
+
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    expect(deleteFolderMock).not.toHaveBeenCalled();
   });
 
   it("does not reach the catalog when there was nothing to delete", async () => {
@@ -223,6 +253,60 @@ describe("folder delete", () => {
 
     expect(response.status).toBe(404);
     expect(tombstoneManyMock).not.toHaveBeenCalled();
+    // Blob holds nothing there, so a row left by an emptied folder goes too.
+    expect(deleteFolderMock).toHaveBeenCalledExactlyOnceWith({
+      scope: "user",
+      ownerId: "user_123",
+      folderPath: "reports",
+    });
+  });
+});
+
+describe("folder move", () => {
+  it("follows the folder's rows to where it landed", async () => {
+    listMock.mockImplementation(({ prefix }: { prefix: string }) =>
+      prefix === PREFIX
+        ? Promise.resolve({
+            blobs: [{ pathname: `${PREFIX}2026/q1.md` }],
+            hasMore: false,
+          })
+        : Promise.resolve({ blobs: [], hasMore: false }),
+    );
+    headMock.mockImplementation((pathname: string) =>
+      pathname.startsWith("drive/users/user_123/archive")
+        ? Promise.reject(new BlobNotFoundError("gone"))
+        : Promise.resolve({ contentType: "text/markdown", cacheControl: "" }),
+    );
+
+    const response = await appWith(mountMove).request("/move", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        itemType: "folder",
+        sourcePathname: "reports",
+        targetFolderPath: "archive",
+        scope: "me",
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(reconcileMovesMock.mock.calls[0][0].moves).toEqual([
+      {
+        fromPathname: `${PREFIX}2026/q1.md`,
+        toPathname: "drive/users/user_123/archive/reports/2026/q1.md",
+      },
+    ]);
+    expect(moveFolderMock).toHaveBeenCalledExactlyOnceWith({
+      workspaceId: "workspace-1",
+      scope: "user",
+      ownerId: "user_123",
+      fromFolderPath: "reports",
+      toFolderPath: "archive/reports",
+    });
+    // After the objects: the rows follow what Blob already shows.
+    expect(reconcileMovesMock.mock.invocationCallOrder[0]).toBeLessThan(
+      moveFolderMock.mock.invocationCallOrder[0],
+    );
   });
 });
 
@@ -339,6 +423,13 @@ describe("folder rename", () => {
         toPathname: "drive/users/user_123/archive/q1.md",
       },
     ]);
+    expect(moveFolderMock).toHaveBeenCalledExactlyOnceWith({
+      workspaceId: "workspace-1",
+      scope: "user",
+      ownerId: "user_123",
+      fromFolderPath: "reports",
+      toFolderPath: "archive",
+    });
   });
 
   it("reconciles what moved when one file fails part-way", async () => {
@@ -394,6 +485,8 @@ describe("folder rename", () => {
       `${PREFIX}q1.md`,
       `${PREFIX}q3.md`,
     ]);
+    // The old folder still holds a file, so its rows stay where they are.
+    expect(moveFolderMock).not.toHaveBeenCalled();
   });
 
   it("reconciles a file that a previous attempt had already moved", async () => {
