@@ -47,7 +47,10 @@ export function ErrorState({
     >
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>{title}</CardTitle>
+          <CardTitle>
+            {/* A route boundary replaces the page, so its title is the page heading. */}
+            <h1>{title}</h1>
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
           <p className="text-muted-foreground">{description}</p>

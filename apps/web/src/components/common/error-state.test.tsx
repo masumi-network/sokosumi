@@ -37,7 +37,9 @@ describe("ErrorState", () => {
       />,
     );
 
-    expect(screen.getByText("title")).toBeVisible();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "title" }),
+    ).toBeVisible();
     expect(screen.getByText("description")).toBeVisible();
     expect(screen.getByText("notified")).toBeVisible();
     expect(screen.getByText("Error ID: digest-1")).toBeVisible();

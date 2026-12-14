@@ -92,6 +92,7 @@ Prefer `toActionResult` over inventing another Ok/Err helper.
 - Group related routes using parentheses: `(app)`, `(auth)`
 - Use parallel routes for complex layouts
 - Implement proper loading and error boundaries
+- **A route `error.tsx` retries with `retry`, not `reset`.** `retry` refreshes the router and asks the server for the page again; `reset` only redraws the render that failed, so after a server error Try again shows the same failure. Render `ErrorState` (`components/common/error-state.tsx`) so the failure is reported and has a way out.
 - **Error boundaries see only `digest` in production.** A production build delivers a server error to a client boundary as a generic `Error`, without its name, message or custom fields. Match a stable digest set on the error (`UNAUTHENTICATED_ERROR_DIGEST` in `src/lib/auth/errors.ts`), not `error.name`. In a test, mask the error first (a new `Error` with only the digest copied); a test that builds the error class directly passes against a boundary that fails in production.
 
 ### Component Patterns

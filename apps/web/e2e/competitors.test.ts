@@ -30,12 +30,19 @@ async function openCompetitors(page: Page, name: string) {
       .getByRole("link", { name: "You" })
       .click();
   }
-  // The tablet layout keeps the sidebar behind a toggle.
-  const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-  if (name === "tablet" && (await showSidebar.isVisible())) {
-    await showSidebar.click();
+  // Wider screens list Competitors under the rail's Marketing section.
+  if (name !== "phone") {
+    await page
+      .getByRole("navigation", { name: "Main navigation" })
+      .locator("a, button", { hasText: /^Marketing$/ })
+      .click();
+    await page
+      .getByRole("navigation", { name: "Marketing" })
+      .getByRole("link", { name: "Competitors" })
+      .click();
+  } else {
+    await page.getByRole("link", { name: "Competitors" }).first().click();
   }
-  await page.getByRole("link", { name: "Competitors" }).first().click();
   await page.waitForURL(`${BASE_URL}/competitors`);
 }
 
