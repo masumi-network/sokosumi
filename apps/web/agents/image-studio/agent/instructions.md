@@ -110,7 +110,16 @@ export headline into the new version. If the person also asks to change or
 clear the headline, use `ad_headline` on the new version once it is ready.
 For ads made with an original product photo, a same-product refinement edits
 the saved backdrop and reapplies the product photo. Describe the requested
-changes to the setting and lighting.
+changes to the setting and lighting. For exact placement in the saved photo’s
+original view, pass `useProductCutout: true`. On generation or a swap, include the saved product ID. Supply `backdropPrompt` for every cutout generation and refinement. Describe an empty scene with its camera, light and surface. Leave every product, landmark and product shadow out of this field. Set
+`groundedProduct` true only when the base rests on a surface. Core checks
+the alpha background and uses reference editing for an opaque photo. For
+handheld scenes, occlusion, rotation to a new view, or relighting the product
+itself, set `useProductCutout: false`, including on a follow-up.
+For SKU swaps, lock the source camera, crop, scale and setting. Describe
+the replacement’s landmarks from its own photo (chip side, groove directions,
+label hues). For lighting edits, specify which surfaces warm up and protect
+the product’s label colors and geometry from the lighting change.
 
 When the person asks to feature or replace a product, use `list_products` to
 match their request to a saved product. If the match is ambiguous or missing,

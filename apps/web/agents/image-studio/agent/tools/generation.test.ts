@@ -200,6 +200,9 @@ describe("image generation tools", () => {
       placementId: "pinterest-pin",
       outputFormat: "jpeg" as const,
       seed: 17,
+      useProductCutout: true,
+      groundedProduct: true,
+      backdropPrompt: "Empty ivory tabletop.",
     };
     const result = await generate.execute(input, ctx);
     expect(startGeneration).toHaveBeenCalledWith(
@@ -211,6 +214,9 @@ describe("image generation tools", () => {
         experimentArm: "router:sonnet-5",
         outputFormat: "jpeg",
         seed: 17,
+        useProductCutout: true,
+        groundedProduct: true,
+        backdropPrompt: "Empty ivory tabletop.",
         parentAssetId: null,
         referenceAssetIds: [],
       }),
@@ -287,7 +293,10 @@ describe("image generation tools", () => {
       ],
     });
     for (const [changes, expected] of [
-      [{}, { aspectRatio: "4:5", resolution: "2K" }],
+      [
+        { useProductCutout: false },
+        { useProductCutout: false, aspectRatio: "4:5", resolution: "2K" },
+      ],
       [{ aspectRatio: "16:9" }, { aspectRatio: "16:9", resolution: "2K" }],
       [{ resolution: "1K" }, { aspectRatio: "4:5", resolution: "1K" }],
     ] as const) {

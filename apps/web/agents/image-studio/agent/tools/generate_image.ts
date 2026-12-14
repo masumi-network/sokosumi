@@ -12,6 +12,7 @@ import {
   CURATED_IMAGE_MODEL_IDS,
   STUDIO_RASTER_MODEL_GUIDANCE,
 } from "../lib/models";
+import { productCutoutFields } from "../lib/product-cutout";
 import { studioRouterForSession } from "../lib/router-trial";
 
 export default defineTool({
@@ -26,6 +27,7 @@ export default defineTool({
       .describe(
         "Relevant image IDs from read_brand_context. Use gemini-pro with references; allow four total, including the source version and product photo.",
       ),
+    ...productCutoutFields,
     catalogProductId: z
       .string()
       .uuid()
@@ -75,6 +77,9 @@ export default defineTool({
     const identity = identityFrom(ctx);
     const { job } = await startGeneration(identity, {
       prompt: input.prompt,
+      useProductCutout: input.useProductCutout,
+      groundedProduct: input.groundedProduct,
+      backdropPrompt: input.backdropPrompt,
       qaBrief: studioUserBrief(ctx.messages),
       route: input.route,
       experimentArm: studioRouterForSession(ctx.session.id).arm,

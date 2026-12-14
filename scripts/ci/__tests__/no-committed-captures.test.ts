@@ -12,6 +12,8 @@ const KEPT = [
   "apps/web/docs/images/studio-brand-prompt/",
   "apps/web/docs/images/studio-headline-brand-font/",
   "docs/screenshots/auth-turnstile.png",
+  "docs/screenshots/studio-phase2-cutouts/01-cutout-before-after-bounds-shadow.jpg",
+  "docs/screenshots/studio-phase2-cutouts/02-chat-cutout-and-sku-edit-live.jpg",
 ];
 
 const CAPTURE =

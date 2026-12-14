@@ -537,6 +537,9 @@ export async function startGeneration(
     referenceAssetIds: string[];
     brandAssetIds?: string[];
     catalogProductId?: string;
+    useProductCutout?: boolean;
+    groundedProduct?: boolean;
+    backdropPrompt?: string;
     aspectRatio: string;
     resolution: string;
     modelId?: string;
