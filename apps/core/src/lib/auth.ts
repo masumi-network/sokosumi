@@ -831,6 +831,10 @@ export const auth = betterAuth({
       // Open self-registration for MCP clients: public PKCE clients capped
       // at the MCP scopes and linked to the MCP resource (ADR 0076, ADR 0088).
       ...clientRegistrationOptions(mcpResource, cmoMcpResources),
+      // Maintenance must skip seed writes, and registration can only allow configured resources.
+      ...(env.MAINTENANCE_MODE
+        ? { resources: [], clientRegistrationAllowedResources: [] }
+        : {}),
       grantTypes: ["authorization_code", "refresh_token"],
       // Production keeps exact redirect URI matching (ADR 0045).
       ...(env.VERCEL_ENV === "preview"
