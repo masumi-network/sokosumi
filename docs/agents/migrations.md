@@ -14,7 +14,23 @@ Use local PostgreSQL 17 with `vector`, `pg_trgm`, `unaccent` and a role allowed 
 4. Run `pnpm prisma:migrate:dev shared` to apply pending SQL to `sokosumi_dev_shared`. The network command builds `sokosumi_dev_network` with shared first, then Mainnet and Preprod. To discard a managed local database and replay after editing SQL, use `pnpm prisma:migrate:reset shared --force`. This deletes all data in that set’s development database.
 5. Run `pnpm prisma:check-drift shared` and `pnpm -w migration:order`. For a change spanning both histories, repeat for each and prove the upgrade from the previous release as well as an empty build.
 
-Generation and drift replay into a new disposable database per set. Prisma compares the replay with the current source subset. Exit 2 means drift. Network diffs must agree on both schemas. Prisma rejects cross-schema foreign keys during introspection, so the comparison removes those keys only in the shadow. It also excludes the two client-only global History and Notification selectors superseded at cutover. Check cross-schema keys, triggers, CHECKs, data and live database drift separately. Write cross-schema keys in the network history after both sides exist.
+Generation and drift replay into a new disposable database per set. Prisma compares the replay with the current source subset. Exit 2 means drift. Network diffs must agree on both schemas. Prisma rejects cross-schema foreign keys during introspection, so the comparison removes those keys only in the shadow. It also excludes the two client-only global History and Notification selectors superseded at cutover. Test Packages runs both drift checks and separately verifies cross-schema keys on PostgreSQL. Check triggers, CHECKs, data and live database drift separately.
+
+### Cross-schema foreign keys
+
+Prisma omits these keys from generated SQL. Add them by hand in the network history after both tables exist. Update the [Core inventory](../../apps/core/src/lib/db/crossing-keys.ts) and [crossing-key manifest](../../packages/database/scripts/network-rehearsal/crossing-keys.ts) with the relation.
+
+- **Network to shared** — Leave the child table unqualified and reference `shared."parent"` so both Networks get the key.
+- **Shared to Network** — Guard the statement as in the [Network baseline](../../packages/database/network-migrations/network/migrations/20261209055118_baseline/migration.sql). Otherwise Preprod can add a second constraint or collide with the one Mainnet installed.
+
+```sql
+SET lock_timeout = '5s';
+DO $cross$ BEGIN IF current_schema() = 'mainnet' THEN
+  ALTER TABLE shared."child" ADD CONSTRAINT "child_jobId_fkey"
+    FOREIGN KEY ("jobId") REFERENCES mainnet."Job"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+END IF; END $cross$;
+RESET lock_timeout;
+```
 
 ## Network triggers
 

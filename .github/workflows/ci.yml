@@ -373,6 +373,13 @@ jobs:
 
       - *wait-postgres
 
+      - name: Check both migration histories against Prisma
+        env:
+          MIGRATION_DATABASE_URL: "postgresql://user:password@127.0.0.1:5432/postgres"
+        run: |
+          pnpm prisma:check-drift shared
+          pnpm prisma:check-drift network
+
       # The fresh container's database is the empty, disposable one the
       # test asks for.
       - name: Test job sync against PostgreSQL

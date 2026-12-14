@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { quote, readSplitCatalog } from "../network-rehearsal/catalog.js";
+import { assertSplitCrossingKeys } from "../network-rehearsal/crossing-keys.js";
 import { packageRoot } from "./artifact.js";
 import { runBootstrapDeploy } from "./bootstrap.js";
 
@@ -41,7 +42,7 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
     let root: string, port: number;
     let ssl: { ca: Buffer } | false;
     let admin: pg.Client;
-    let reference: { catalog: unknown[]; vendors: string[] };
+    let reference: Awaited<ReturnType<typeof read>>;
     const owned: string[] = [];
 
     async function connect(database: string) {
@@ -181,6 +182,11 @@ describe.skipIf(!process.env.NETWORK_DEPLOY_TEST_DATABASE_URL)(
         await rm(root, { recursive: true, force: true });
       }
     }, hookDeadline);
+
+    it("installs all Network-to-shared keys twice and shared-to-Mainnet keys once", () => {
+      // Core's crossing-keys.test.ts checks this manifest against the full Prisma schema.
+      assertSplitCrossingKeys(reference.catalog);
+    });
 
     it(
       "builds the bootstrap catalog on all three schemas, seeds the same vendors, and refuses a second run",
