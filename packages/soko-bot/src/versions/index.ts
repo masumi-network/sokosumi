@@ -4,6 +4,8 @@ import {
 } from "../cmo-gtm.js";
 import {
   CMO_CHAT_GUIDANCE,
+  CMO_NATURAL_WRITING,
+  CMO_REPLY_GUIDANCE,
   CUSO_IDENTITY,
   composeCusoPersona,
   cusoToolDescription,
@@ -562,6 +564,9 @@ export function composeSystemPrompt(
   return [
     ...perBot.slice(0, 1),
     basePrompt,
+    ...(version.profile === "cmo"
+      ? [CMO_NATURAL_WRITING, CMO_REPLY_GUIDANCE]
+      : []),
     ...(version.parallelReads ? [PARALLEL_READS_GUIDANCE] : []),
     ...(version.profile === "cmo" && version.cmoChatGuidance
       ? [CMO_CHAT_GUIDANCE]

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
   commentFindFirst: vi.fn(),
-  commentFindMany: vi.fn(async () => []),
+  commentFindMany: vi.fn(async (): Promise<unknown[]> => []),
   commentCreateMany: vi.fn(
     async (_args: {
       data: { socialPostId: string; externalCommentId: string }[];
@@ -47,6 +47,11 @@ vi.mock("@/clients/social-post-providers/comments", async (importOriginal) => ({
 vi.mock("@/services/project-social-connections.service", () => ({
   connectionExecutorUserId: () => "exec-1",
 }));
+
+import {
+  fitToolResult,
+  TOOL_RESULT_MAX_CHARS,
+} from "@/lib/soko-bot/tool-result-fit";
 
 import {
   buildSocialCommentUrl,
@@ -263,6 +268,47 @@ describe("collectNewSocialComments", () => {
     provider,
     composioConnectedAccountId,
     externalAccountId: "brand-1",
+  });
+
+  it("keeps the end of the post and shares it across comments", async () => {
+    const socialPost = {
+      text: "A long introduction. ".repeat(450) + "The last detail matters.",
+      publishedUrl: "https://example.com/post",
+    };
+    db.commentFindMany.mockResolvedValueOnce([
+      comment({ socialPost, text: "First" }),
+      comment({ socialPost, id: "c-2", text: "Second" }),
+    ]);
+    const result = await collectNewSocialComments({ projectId: "p-1", now });
+    expect(result.comments.map((item) => item.postId)).toEqual([
+      "post-1",
+      "post-1",
+    ]);
+    expect(result.posts).toEqual({ "post-1": socialPost });
+    expect(result.hasMore).toBe(false);
+    expect(JSON.stringify(result).length).toBeLessThan(TOOL_RESULT_MAX_CHARS);
+  });
+
+  it("delivers an oversized original intact and defers the next post", async () => {
+    const socialPost = {
+      text: "a".repeat(TOOL_RESULT_MAX_CHARS) + "last line",
+      publishedUrl: null,
+    };
+    db.commentFindMany.mockResolvedValueOnce([
+      comment({ socialPost, text: "First" }),
+      comment({
+        id: "c-2",
+        socialPostId: "post-2",
+        socialPost: { text: "Other", publishedUrl: null },
+      }),
+    ]);
+    const result = await collectNewSocialComments({ projectId: "p-1", now });
+    expect(fitToolResult("list_social_comments", result)).toMatchObject({
+      comments: [{ commentId: "c-1", postId: "post-1" }],
+      posts: { "post-1": socialPost },
+      hasMore: true,
+    });
+    expect(result.posts).not.toHaveProperty("post-2");
   });
 
   it("reads X, LinkedIn and TikTok too: the networks real Cusos post to", async () => {

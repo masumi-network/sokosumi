@@ -3,6 +3,7 @@ import type { Prisma } from "@sokosumi/database";
 import {
   CMO_GTM_MODELS,
   CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
+  CMO_NATURAL_WRITING,
   CMO_PRICE_TIERS,
   CMO_SALES_MOTIONS,
   CMO_VIDEO_SHAPES_SKILL,
@@ -272,6 +273,7 @@ export function cmoStrategyStepSystem(
   if (options.patch) {
     return [
       CMO_PATCH_STEP_SYSTEM,
+      CMO_NATURAL_WRITING,
       `If revising pillars: ${PILLAR_MIX} ${PILLAR_EVIDENCE}`,
       ...(version.skills.includes(CMO_VIDEO_SHAPES_SKILL)
         ? [CMO_PATCH_VIDEO_SHAPES_LINE]

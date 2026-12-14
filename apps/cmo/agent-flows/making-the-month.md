@@ -10,6 +10,7 @@ Cuso checks three independent facts for each series. Verified team decisions, wo
 
 **Cuso does**
 
+- Match the brand's examples when available. Start with a concrete detail and stop when the point is clear. Avoid stock praise, formulaic endings and dashes used as pauses. Keep ordinary hyphenated words and exact quotes intact.
 - On `cmo-v38` (live hire default), put the brand's voice examples, verified product mechanics, buyer tension, and hard grounding boundaries at the top of the writer prompt. Route X and LinkedIn posts (educational, product-led, social-proof, and promotional offers), Instagram carousels and single images, Facebook single images, modern memes (`top_bar` and `two_panel`), and original vertical shorts through one-pass writing on `openai/gpt-6.2-sol`. Preserve that model and prompt contract on repair rounds at `medium` effort, and drop canned opener labels.
 - On `cmo-v37`, write educational and product posts for X and LinkedIn in one pass. Use the approved audience and a concrete decision.
 - On that version, write the slides and caption together for educational and product carousels on Instagram. Open with a choice, show evidence on the next slides and give the reader a practical test in the caption.

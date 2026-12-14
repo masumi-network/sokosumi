@@ -53,7 +53,7 @@ export {
   normalizeCmoChannelKey,
   resolveCmoChannelTier,
 } from "./cmo-gtm.js";
-export { CMO_CHAT_GUIDANCE } from "./cmo-texts.js";
+export { CMO_CHAT_GUIDANCE, CMO_NATURAL_WRITING } from "./cmo-texts.js";
 export {
   type CompetitorFeedItem,
   cmoCompetitorWatchBrief,

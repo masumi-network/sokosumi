@@ -2,6 +2,8 @@
 
 What an owner typically does with Cuso, from hiring on, and what they expect. Rough steps, not a script. Use them to test CMO end to end and to judge whether a change helps.
 
+For [comment replies](comment-replies.md), Cuso reads the full original post and only asks a question when he needs clarification to answer the commenter.
+
 ## Setup
 
 | Flow                                                   | State (2026-12-14)                                                                                                                                                                                                                                                                                                                                                                                                                                                      |

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  CMO_NATURAL_WRITING,
   type CmoCalendarEntry,
   cmoGtmChannelTierGuidance,
   getSokoBotVersion,
@@ -2462,15 +2463,38 @@ describe("a cmo-v20 short video", () => {
     ).toBe(null);
   });
 
+  const base = {
+    businessName: "Entry",
+    strategy: strategy as never,
+    brain: null,
+    proof: [],
+    brandPictures: [],
+    styles: false,
+  };
+
+  it("keeps the same writing guidance in regular and single-pass drafts", () => {
+    const versionSkills = getSokoBotVersion("cmo-v38").skills;
+    for (const singlePass of [
+      undefined,
+      "buyer",
+      "carousel",
+      "short",
+      "facebook_image",
+      "visual_image",
+      "meme",
+    ] as const) {
+      expect(
+        cmoWriterSystem({
+          ...base,
+          versionSkills,
+          singlePass,
+          editorialSocialV38: true,
+        }),
+      ).toContain(CMO_NATURAL_WRITING);
+    }
+  });
+
   it("is briefed only to a cmo-v20 writer, without a tour for a brand with no site", () => {
-    const base = {
-      businessName: "Entry",
-      strategy: strategy as never,
-      brain: null,
-      proof: [],
-      brandPictures: [],
-      styles: false,
-    };
     const v16 = cmoWriterSystem({ ...base, shorts: { website: false } });
     expect(v16).toContain("## Short videos");
     expect(v16).toContain("This brand has no website: never site_tour.");

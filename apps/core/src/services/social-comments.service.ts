@@ -16,6 +16,7 @@ import {
 import prisma from "@/lib/db/prisma";
 import { recordCoreError } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { TOOL_RESULT_MAX_CHARS } from "@/lib/soko-bot/tool-result-fit";
 import { connectionExecutorUserId } from "@/services/project-social-connections.service";
 import { TEST_COPY_NOTHING_AT_ONCE } from "@/services/project-test-copy";
 
@@ -251,18 +252,37 @@ export async function collectNewSocialComments(input: {
       ],
     },
     orderBy: { commentedAt: "asc" },
-    take: LIST_LIMIT,
+    take: LIST_LIMIT + 1,
     select: {
       id: true,
       provider: true,
       authorName: true,
       text: true,
       commentedAt: true,
+      socialPostId: true,
       socialPost: { select: { text: true, publishedUrl: true } },
     },
   });
-  return {
-    comments: open.map((comment) => ({
+  // Keep the first thread whole even if the post alone exceeds the usual
+  // tool budget. Later comments on the same post share one copy of its text.
+  const originals = new Map<string, (typeof open)[number]["socialPost"]>();
+  const comments = [];
+  const summary = {
+    unavailable: [...unavailable],
+    repliesLeftToday: await repliesLeftToday(input.projectId, now),
+  };
+  let remaining =
+    TOOL_RESULT_MAX_CHARS -
+    JSON.stringify({
+      comments: [],
+      posts: {},
+      hasMore: false,
+      ...summary,
+    }).length;
+  for (const comment of open) {
+    const { socialPostId: postId, socialPost } = comment;
+    const item = {
+      postId,
       commentId: comment.id,
       network: isSocialCommentProvider(comment.provider)
         ? socialPostProviderLabel(comment.provider)
@@ -270,11 +290,21 @@ export async function collectNewSocialComments(input: {
       author: comment.authorName,
       text: comment.text,
       commentedAt: comment.commentedAt?.toISOString() ?? null,
-      post: comment.socialPost.text.slice(0, 280),
-      postUrl: comment.socialPost.publishedUrl,
-    })),
-    unavailable: [...unavailable],
-    repliesLeftToday: await repliesLeftToday(input.projectId, now),
+    };
+    remaining -= JSON.stringify(item).length + 1;
+    if (!originals.has(postId)) {
+      remaining -= JSON.stringify({ [postId]: socialPost }).length;
+    }
+    if (comments.length === LIST_LIMIT || (comments.length && remaining < 0))
+      break;
+    originals.set(postId, socialPost);
+    comments.push(item);
+  }
+  return {
+    comments,
+    posts: Object.fromEntries(originals),
+    hasMore: comments.length < open.length,
+    ...summary,
   };
 }
 
