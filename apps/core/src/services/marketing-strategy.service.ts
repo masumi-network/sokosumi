@@ -2110,7 +2110,10 @@ export async function planMarketingStrategyPosts(
                 ...(remake
                   ? {
                       media: [],
-                      status: "DRAFT" as const,
+                      status:
+                        current.status === "NEEDS_APPROVAL"
+                          ? ("NEEDS_APPROVAL" as const)
+                          : ("DRAFT" as const),
                       scheduledByUserId: null,
                       scheduledByCoworkerId: null,
                     }

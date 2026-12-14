@@ -49,6 +49,7 @@ vi.mock("@/lib/site-pages", async (importOriginal) => {
   };
 });
 
+import { cmoSiteIndexSchema } from "./cmo-site-index";
 import {
   cmoReadsSitePages,
   cmoSiteFacts,
@@ -56,8 +57,10 @@ import {
   cmoSitePageNote,
   cmoSitePagesContext,
   cmoSitePagesDue,
+  cmoWriterSitePages,
   documentCmoSitePages,
   preCrawlCmoSiteDigest,
+  stripRepeatedSiteChrome,
 } from "./cmo-site-pages.service";
 
 describe("cmoSitePagesDue", () => {
@@ -554,5 +557,145 @@ describe("preCrawlCmoSiteDigest", () => {
       },
     });
     expect(result).toBeNull();
+  });
+
+  it("strips select/option/dialog dropdown bloat and repeated chrome across 3+ crawled pages", async () => {
+    crawlerMocks.returnObservedQueue = true;
+    const sharedNav =
+      "Free shipping over $75\nSkip to content\nCookie preferences";
+    const htmlByUrl: Record<string, string> = {
+      "https://shop.example/": `<html><body>
+        <nav><a href="/products">Products</a><a href="/pricing">Pricing</a></nav>
+        <p>${sharedNav.replace(/\n/g, "</p><p>")}</p>
+        <select name="country"><option>Afghanistan AFN</option><option>Albania ALL</option><option>Algeria DZD</option></select>
+        <dialog open><p>Subscribe for 10% off modal noise</p></dialog>
+        <main><h1>Merino Runners</h1><p>Breathable everyday knit shoes .</p></main>
+      </body></html>`,
+      "https://shop.example/products": `<html><body>
+        <p>${sharedNav.replace(/\n/g, "</p><p>")}</p>
+        <select name="currency"><option>USD $</option><option>EUR €</option></select>
+        <main><h1>Catalog</h1><p>Water-repellent uppers with sugarcane midsoles .</p></main>
+      </body></html>`,
+      "https://shop.example/pricing": `<html><body>
+        <p>${sharedNav.replace(/\n/g, "</p><p>")}</p>
+        <main><h1>Pricing</h1><p>Starts at $98 with 30-day wear test .</p></main>
+      </body></html>`,
+    };
+    const result = await preCrawlCmoSiteDigest("https://shop.example/", {
+      timeoutMs: 5_000,
+      maxDigestChars: 4_000,
+      readRobots: async () => ({ allows: () => true, sitemaps: [] }),
+      readSitemapPages: async () => [
+        "https://shop.example/products",
+        "https://shop.example/pricing",
+      ],
+      fetchHtml: async (url) => {
+        const html = htmlByUrl[url];
+        return html ? { url, html } : null;
+      },
+    });
+    crawlerMocks.returnObservedQueue = false;
+    expect(result).not.toBeNull();
+    expect(result!.digest).not.toContain("Afghanistan AFN");
+    expect(result!.digest).not.toContain("Subscribe for 10% off modal noise");
+    expect(result!.digest).not.toContain("Free shipping over $75");
+    expect(result!.digest).not.toContain("Cookie preferences");
+    expect(result!.digest).toContain("Breathable everyday knit shoes.");
+    expect(result!.digest).toContain("Starts at $98 with 30-day wear test.");
+  });
+});
+
+describe("cmo-v38 site-crawl writer fuel helpers", () => {
+  it("stripRepeatedSiteChrome drops >=60% repeated short lines, leaked HTML attributes, and fixes punctuation spacing", () => {
+    const pages = [
+      {
+        url: "https://northwind.example/",
+        text: [
+          "Sign in",
+          "Start free trial",
+          'class="fixed inset-0 backdrop-blur-lg z-50" fetchpriority="high" src="/hero.png"',
+          "Automated invoices in 4 seconds , zero spreadsheets .",
+        ].join("\n"),
+      },
+      {
+        url: "https://northwind.example/pricing",
+        text: [
+          "Sign in",
+          "Start free trial",
+          "Pro plan is $49/month with unlimited seats .",
+        ].join("\n"),
+      },
+      {
+        url: "https://northwind.example/customers",
+        text: [
+          "Sign in",
+          "Start free trial",
+          "Operations teams cut close time from 6 days to 1 day .",
+        ].join("\n"),
+      },
+    ];
+    const cleaned = stripRepeatedSiteChrome(pages);
+    expect(cleaned.get("https://northwind.example/")).toBe(
+      "Automated invoices in 4 seconds, zero spreadsheets.",
+    );
+    expect(cleaned.get("https://northwind.example/pricing")).toBe(
+      "Pro plan is $49/month with unlimited seats.",
+    );
+    expect(cleaned.get("https://northwind.example/customers")).toBe(
+      "Operations teams cut close time from 6 days to 1 day.",
+    );
+  });
+
+  it("cmoWriterSitePages filters out hosted user pages while keeping first-party site pages", () => {
+    const pages = [
+      {
+        url: "https://northwind.example/pricing",
+        title: "Pricing",
+        summary: "$49/mo",
+        facts: ["$49/mo"],
+        signatureLines: ["Close the books before lunch."],
+        name: "pricing",
+        readAt: "2026-12-14T00:00:00.000Z",
+        desktopFileId: null,
+        phoneFileId: null,
+        noteFileId: null,
+      },
+      {
+        url: "https://northwind.example/u/alex",
+        title: "Alex's profile",
+        summary: "A user's page: Alex's public profile",
+        facts: [],
+        name: "u-alex",
+        readAt: "2026-12-14T00:00:00.000Z",
+        desktopFileId: null,
+        phoneFileId: null,
+        noteFileId: null,
+      },
+      {
+        url: "https://northwind.example/users/sam",
+        title: "Sam's page",
+        summary: "A user's page: Sam's hosted workspace",
+        facts: [],
+        name: "users-sam",
+        readAt: "2026-12-14T00:00:00.000Z",
+        desktopFileId: null,
+        phoneFileId: null,
+        noteFileId: null,
+      },
+    ];
+    const kept = cmoWriterSitePages(pages);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toContain("/pricing:");
+    expect(kept.join("\n")).not.toContain("/u/alex");
+    expect(kept.join("\n")).not.toContain("/users/sam");
+
+    const parsed = cmoSiteIndexSchema.parse({
+      startedAt: "2026-12-14T00:00:00.000Z",
+      queue: [],
+      pages: [pages[0]!],
+    });
+    expect(parsed.pages[0]?.signatureLines).toEqual([
+      "Close the books before lunch.",
+    ]);
   });
 });

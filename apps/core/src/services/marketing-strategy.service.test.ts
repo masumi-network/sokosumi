@@ -2711,4 +2711,81 @@ describe("withSocialPostCalendar", () => {
     expect(ids).toContain("linked-copy-tiktok-uuid");
     expect(projected.calendar).toHaveLength(3);
   });
+
+  it("preserves NEEDS_APPROVAL status when remaking media on an approval-gated post", async () => {
+    const updatedWrites: Array<{
+      id: string;
+      status?: string;
+      media?: unknown[];
+    }> = [];
+    const tx = {
+      socialPost: {
+        findMany: async () => [
+          {
+            id: "post-approval-remake",
+            marketingStrategyId: "version-1",
+            status: "NEEDS_APPROVAL",
+            provider: "linkedin",
+            text: "Original copy",
+            revision: 2,
+            socialConnectionId: "conn-li-1",
+            socialConnection: { id: "conn-li-1", provider: "linkedin" },
+            media: [
+              {
+                kind: "video",
+                fileUrl: "https://blob.example/old.mp4",
+                pathname: "drive/old.mp4",
+                name: "old.mp4",
+                mimeType: "video/mp4",
+                size: 120_000,
+              },
+            ],
+            planning: {
+              id: "entry-remake",
+              title: "Original title",
+              format: "talking_video",
+              script: "Old spoken script before revision.",
+            },
+          },
+        ],
+        updateMany: async (input: {
+          where: { id: string };
+          data: { status?: string; media?: unknown[] };
+        }) => {
+          updatedWrites.push({ id: input.where.id, ...input.data });
+          return { count: 1 };
+        },
+        createMany: async () => ({ count: 0 }),
+      },
+      sokoBot: { findFirst: async () => ({ versionId: "cmo-v38" }) },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await planMarketingStrategyPosts(tx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [
+        {
+          id: "entry-remake",
+          date: "2026-12-15",
+          time: "10:15",
+          channel: "linkedin",
+          format: "talking_video",
+          title: "Original title",
+          draft: "Original copy",
+          script: "Brand new spoken script that triggers video remake.",
+          status: "draft",
+        } as never,
+      ],
+    });
+
+    const remakeWrite = updatedWrites.find(
+      (row) => row.id === "post-approval-remake",
+    );
+    expect(remakeWrite).toBeDefined();
+    expect(remakeWrite?.media).toEqual([]);
+    expect(remakeWrite?.status).toBe("NEEDS_APPROVAL");
+  });
 });

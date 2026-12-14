@@ -1858,14 +1858,6 @@ export async function advanceCmoProduction(
   // pieces that miss are rewritten once.
   if (current.state === "ready" && version) {
     await alertCmoMonthBelowFloor(cuso, version.id, current, now);
-    await notifyCmoMonthReady(
-      cuso,
-      version.id,
-      strategy,
-      approvedAt,
-      current,
-      now,
-    );
     const needsReviewFacts = cmoMonthReviewNeedsFacts(
       version.monthReview,
       runs,
@@ -1889,7 +1881,7 @@ export async function advanceCmoProduction(
         )
         .map((piece) => piece.id),
     );
-    await advanceCmoMonthReview({
+    const reviewOutcome = await advanceCmoMonthReview({
       sokoBotId: cuso.sokoBotId,
       projectId: cuso.projectId,
       versionId: reviewVersionId,
@@ -1925,6 +1917,16 @@ export async function advanceCmoProduction(
           snapshot: turnSnapshot,
         }),
     });
+    if (reviewOutcome !== "pending") {
+      await notifyCmoMonthReady(
+        cuso,
+        version.id,
+        strategy,
+        approvedAt,
+        current,
+        now,
+      );
+    }
     return current;
   }
   if (current.state !== "starting" && current.state !== "blocked")

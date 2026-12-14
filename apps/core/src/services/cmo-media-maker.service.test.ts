@@ -5043,4 +5043,135 @@ describe("a cmo-v11 picture", () => {
       );
     });
   });
+
+  describe("cmo-v38 Stage 5 scheduling and approval safety", () => {
+    const stage5Context = {
+      cuso: {
+        projectId: "project-1",
+        workspaceId: "ws-1",
+        sokoBotId: "bot-1",
+        businessName: "Northwind",
+      },
+      versionId: "version-1",
+      connected: new Set(["x"]),
+    };
+
+    it("preserves NEEDS_APPROVAL status when clearing outdated pictures and scopes updates by marketingStrategyId", async () => {
+      const oldPiece = piece({
+        id: "post-approval",
+        socialPostId: "post-approval",
+        format: "image",
+        styleReferenceId: "01a1e700-0000-7000-8000-000000000001",
+        headline: "Old headline",
+        media: ["studio/old-image.png"],
+        status: "draft",
+      });
+      const outdated = {
+        ...oldPiece,
+        headline: "Updated headline that invalidates previous picture",
+      };
+      jobFindMany.mockResolvedValue([
+        {
+          id: "old-job",
+          idempotencyKey: `cmo-media:version-1:post-approval:0:image:${cmoVisualKey(oldPiece)}:1`,
+          status: "SUCCEEDED",
+          prompt: "old scene",
+          error: null,
+          asset: { id: "asset-old" },
+        },
+      ]);
+      // First updateMany targets DRAFT/SCHEDULED -> returns 0; second targets NEEDS_APPROVAL -> keeps NEEDS_APPROVAL.
+      postUpdateMany
+        .mockResolvedValueOnce({ count: 0 })
+        .mockResolvedValueOnce({ count: 1 });
+      // Cap concurrent jobs so advanceCmoMedia stops cleanly right after clearing outdated media.
+      jobCount.mockResolvedValue(100);
+
+      await advanceCmoMedia(stage5Context, [outdated]);
+
+      expect(postUpdateMany).toHaveBeenCalledTimes(2);
+      expect(postUpdateMany.mock.calls[0]?.[0]).toMatchObject({
+        where: {
+          id: "post-approval",
+          marketingStrategyId: "version-1",
+          status: { in: ["DRAFT", "SCHEDULED"] },
+        },
+        data: expect.objectContaining({ status: "DRAFT", media: [] }),
+      });
+      expect(postUpdateMany.mock.calls[1]?.[0]).toMatchObject({
+        where: {
+          id: "post-approval",
+          marketingStrategyId: "version-1",
+          status: "NEEDS_APPROVAL",
+        },
+        data: expect.objectContaining({ status: "NEEDS_APPROVAL", media: [] }),
+      });
+    });
+
+    it("spaces overdue rescheduled posts on the same provider and connection by at least 30 minutes", async () => {
+      const pastDate = new Date(Date.now() - 60 * 60_000);
+      const p1 = piece({
+        id: "overdue-1",
+        socialPostId: "overdue-1",
+        channel: "x",
+        format: "post",
+        draft: "First overdue post.",
+        visual: undefined,
+        media: [],
+      });
+      const p2 = piece({
+        id: "overdue-2",
+        socialPostId: "overdue-2",
+        channel: "x",
+        format: "post",
+        draft: "Second overdue post.",
+        visual: undefined,
+        media: [],
+      });
+      connectionFindMany.mockResolvedValueOnce([
+        { id: "conn-x-1", provider: "x" },
+      ]);
+      postFindUnique
+        .mockResolvedValueOnce({
+          id: "overdue-1",
+          status: "DRAFT",
+          revision: 1,
+          provider: "x",
+          text: "First overdue post.",
+          socialConnectionId: "conn-x-1",
+          scheduledAt: pastDate,
+          media: [],
+          planning: {},
+        })
+        .mockResolvedValueOnce({
+          id: "overdue-2",
+          status: "DRAFT",
+          revision: 1,
+          provider: "x",
+          text: "Second overdue post.",
+          socialConnectionId: "conn-x-1",
+          scheduledAt: pastDate,
+          media: [],
+          planning: {},
+        });
+      scheduleSocialPost.mockResolvedValue(undefined);
+
+      await advanceCmoMedia(
+        {
+          ...stage5Context,
+          connected: new Set(["x"]),
+          schedulesEveryPost: true,
+        },
+        [p1, p2],
+      );
+
+      expect(scheduleSocialPost).toHaveBeenCalledTimes(2);
+      const firstAt = scheduleSocialPost.mock.calls[0]?.[0].scheduledAt as Date;
+      const secondAt = scheduleSocialPost.mock.calls[1]?.[0]
+        .scheduledAt as Date;
+      expect(secondAt.getTime() - firstAt.getTime()).toBeGreaterThanOrEqual(
+        30 * 60_000,
+      );
+    });
+  });
 });

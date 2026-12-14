@@ -11,6 +11,7 @@
 
 **They expect**
 
+- On `cmo-v38` (live hire default), carousels, single images, Facebook photo posts, and modern `top_bar`/`two_panel` memes are written in one pass in the brand's voice, with pillars balanced evenly across formats.
 - On `cmo-v37`, an educational or product carousel starts with a choice a buyer faces. Each swipe adds evidence, and the caption gives them a way to try the advice.
 - Pictures that look like their brand, not stock or obvious AI: no two in the same style, their real product or page shown as it is, no invented prices or screens.
 - At phone size, the headline, address and slide numbers are readable. A card about a specific page can show the top of the saved screenshot. If the photo misses the point, the post can use a headline card instead.

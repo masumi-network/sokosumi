@@ -12,6 +12,7 @@
 
 **They expect**
 
+- On `cmo-v38` (live hire default), posts sound directly like the brand without canned opener labels, humor posts render as modern `top_bar` or `two_panel` memes, and overdue reschedules space out by at least 30 minutes.
 - On `cmo-v37`, a short example shows a choice the buyer faces and why it matters.
 - Short, sharp posts that fit X, not shortened LinkedIn posts.
 - No two posts saying the same thing, no reused pictures.

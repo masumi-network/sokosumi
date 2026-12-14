@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bannedCopyProblems } from "@/lib/social-post-writing";
 import {
+  ANGLE_TO_BLUEPRINT_CATEGORIES,
   assignCmoHookOpeners,
   assignCmoPostFormats,
   CMO_HOOK_OPENERS,
@@ -648,6 +649,79 @@ describe("cmo-post-formats", () => {
     );
     expect(withHook).toContain("Never repeat or stack another label after it.");
     expect(withHook).not.toMatch(/[\u2014\u2013]/);
+  });
+
+  it("filters format blueprints by ANGLE_TO_BLUEPRINT_CATEGORIES and falls back only when empty", () => {
+    const slots = [
+      {
+        id: "li-contrarian",
+        channel: "linkedin",
+        approach: "educational",
+        angle: "contrarian",
+        date: "2026-12-14",
+        format: "post",
+      },
+      {
+        id: "li-receipt",
+        channel: "linkedin",
+        approach: "social-proof",
+        angle: "receipt",
+        date: "2026-12-15",
+        format: "post",
+      },
+      {
+        id: "x-myth",
+        channel: "x",
+        approach: "educational",
+        angle: "myth_buster",
+        date: "2026-12-16",
+        format: "post",
+      },
+      {
+        id: "li-teardown",
+        channel: "linkedin",
+        approach: "product-led",
+        angle: "teardown",
+        date: "2026-12-17",
+        format: "post",
+      },
+      {
+        id: "x-unknown-angle",
+        channel: "x",
+        approach: "educational",
+        angle: "unmapped_custom_angle",
+        date: "2026-12-18",
+        format: "post",
+      },
+    ];
+
+    const assigned = assignCmoPostFormats(slots, {
+      voiceProfile: "balanced",
+      seedKey: "angle-alignment-test",
+    });
+
+    expect(
+      ANGLE_TO_BLUEPRINT_CATEGORIES.contrarian?.includes(
+        assigned.get("li-contrarian")!.category,
+      ),
+    ).toBe(true);
+    expect(
+      ANGLE_TO_BLUEPRINT_CATEGORIES.receipt?.includes(
+        assigned.get("li-receipt")!.category,
+      ),
+    ).toBe(true);
+    expect(
+      ANGLE_TO_BLUEPRINT_CATEGORIES.myth_buster?.includes(
+        assigned.get("x-myth")!.category,
+      ),
+    ).toBe(true);
+    expect(
+      ANGLE_TO_BLUEPRINT_CATEGORIES.teardown?.includes(
+        assigned.get("li-teardown")!.category,
+      ),
+    ).toBe(true);
+    // Unmapped angle cleanly falls back to full eligible pool.
+    expect(assigned.get("x-unknown-angle")).toBeDefined();
   });
 });
 

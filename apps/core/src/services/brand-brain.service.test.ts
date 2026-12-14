@@ -21,11 +21,13 @@ import {
   brandBrainCorrections,
   compactBrandBrain,
   compactBrandBrainForWriter,
+  formatBrandBrainForWriter,
   parseBrandBrain,
   requestBrandBrainFix,
   saveBrandBrain,
   saveStudioBrandCopy,
   selectBrandBrainFindingsForChunk,
+  WRITER_FORMATTED_BRAND_BRAIN_MAX_CHARS,
 } from "./brand-brain.service";
 
 const PROJECT_ID = "project-1";
@@ -1826,5 +1828,204 @@ describe("compactBrandBrain", () => {
     expect(chunkFindings).toContain("QR-backed passes");
     // Base-summary facts are deduplicated out of the chunk supplement.
     expect(chunkFindings).not.toContain("Tech verified detail number 1");
+  });
+
+  it("formatBrandBrainForWriter builds the 4-block cmo-v38 brief, keeps voice examples, gates unapproved proof/reputation, and stays within cap", () => {
+    const unapprovedProof = "Named enterprise customer cut churn by 60%.";
+    const complaint = "Onboarding broke twice last quarter.";
+    const brain = parseBrandBrain({
+      summary: "Northwind builds automated treasury controls for startups.",
+      voice: {
+        tone: "Dry, precise, founder-to-founder",
+        do: ["Lead with concrete mechanics", "Keep sentences short"],
+        dont: ["No hype adjectives", "No corporate filler"],
+        examples: [
+          "Your close should take an afternoon, not two weeks.",
+          "Every wire rule is auditable before a dollar moves.",
+        ],
+      },
+      audience: ["Startup CFOs", "Finance leads"],
+      products: ["Approval Rules", "Treasury Sweeps"],
+      offers: [
+        {
+          name: "Starter Plan",
+          what: "Automated multi-step wire approvals",
+          price: "$0/mo",
+          forWhom: "Seed teams",
+          url: "https://northwind.example/pricing",
+        },
+      ],
+      competitors: [],
+      alternatives: [],
+      channels: [],
+      gtmModel: "plg_saas",
+      salesMotion: "self_serve",
+      priceTier: "low",
+      reveal: {
+        positioning: "Banking controls built for fast-moving finance teams.",
+        insights: [
+          {
+            title: "Close delays expose missing wire rules",
+            detail:
+              "Founders only notice missing wire controls after a close delay.",
+          },
+          {
+            title: "Spreadsheets hide bottlenecks",
+            detail: "Spreadsheets hide approval bottlenecks until audit week.",
+          },
+        ],
+        buyers: [
+          {
+            role: "Head of Finance",
+            wants: "Clean audit trail without chasing founders in Slack",
+            worry: "Manual approvals slowing down vendor payouts",
+          },
+        ],
+      },
+      voiceOfCustomer: [
+        {
+          kind: "pain",
+          quote:
+            "Reconciling five bank portals every Friday eats half our day.",
+        },
+        {
+          kind: "objection",
+          quote: "Switching treasury tools feels risky right before an audit.",
+        },
+        {
+          kind: "pain",
+          quote: complaint,
+        },
+        {
+          kind: "outcome",
+          quote: "Best treasury app we ever used!",
+        },
+      ],
+      profile: {
+        offer: {
+          answer: "Automated multi-step wire approvals and daily sweep rules.",
+          openQuestions: [],
+          findings: [
+            {
+              point: "Dual-approval thresholds trigger in under 2 seconds.",
+              evidence: "fact",
+              confidence: "high",
+            },
+            {
+              point:
+                "Northwind is a financial technology company, not a bank. Banking services provided by Partner Bank, Member FDIC.",
+              evidence: "fact",
+              confidence: "high",
+            },
+          ],
+        },
+        customers: {
+          answer: "Used by 400+ seed-to-Series-B finance teams.",
+          openQuestions: [],
+          findings: [
+            {
+              point:
+                "400+ seed-to-Series-B teams run monthly close through Northwind.",
+              evidence: "fact",
+              confidence: "high",
+            },
+          ],
+        },
+        pricing: {
+          answer: "Unresolved pricing answer that must be skipped.",
+          openQuestions: [],
+          findings: [
+            {
+              point: "Old outdated price $999/mo",
+              evidence: "fact",
+              confidence: "high",
+            },
+          ],
+        },
+        proof: {
+          answer: unapprovedProof,
+          openQuestions: [],
+          findings: [
+            {
+              point: unapprovedProof,
+              evidence: "fact",
+              confidence: "high",
+            },
+          ],
+        },
+        reputation: {
+          answer: complaint,
+          openQuestions: [],
+          findings: [
+            {
+              point: complaint,
+              evidence: "fact",
+              confidence: "high",
+            },
+          ],
+        },
+      },
+      questions: [
+        {
+          id: "q-pricing",
+          question: "Does Starter cost $999 a month?",
+          statement: "Starter costs $999/mo.",
+          section: "pricing",
+          answer: "no",
+          note: "Starter is $0/mo, never quote $999/mo.",
+          corrected: false,
+        },
+      ],
+    });
+
+    expect(brain).not.toBeNull();
+    const formatted = formatBrandBrainForWriter("Northwind", brain, {
+      approvedProofPoints: new Set<string>(),
+      siteSignatureLines: ["Controls that move as fast as your team."],
+    });
+
+    expect(formatted.length).toBeLessThanOrEqual(
+      WRITER_FORMATTED_BRAND_BRAIN_MAX_CHARS,
+    );
+    expect(formatted).toContain("VOICE DNA");
+    expect(formatted).toContain("VERIFIED RECEIPTS & PRODUCT MECHANICS");
+    expect(formatted).toContain("BRAND TENSION & BUYER REALITY");
+    expect(formatted).toContain("HARD GROUNDING BOUNDARIES");
+    // Preserves verbatim voice examples + siteSignatureLines supplement
+    expect(formatted).toContain(
+      "Your close should take an afternoon, not two weeks.",
+    );
+    expect(formatted).toContain("Controls that move as fast as your team.");
+    // Unlocks customers section facts in cmo-v38 while skipping unresolved pricing fix
+    expect(formatted).toContain(
+      "400+ seed-to-Series-B teams run monthly close through Northwind.",
+    );
+    expect(formatted).not.toContain("Old outdated price $999/mo");
+    // Restores reveal.insights, reveal.buyers, and clean pain/objection VoC
+    expect(formatted).toContain(
+      "Founders only notice missing wire controls after a close delay.",
+    );
+    expect(formatted).toContain("Head of Finance");
+    expect(formatted).toContain(
+      "Reconciling five bank portals every Friday eats half our day.",
+    );
+    // Blocks unapproved proof, reputation complaints, and praise VoC
+    expect(formatted).not.toContain(unapprovedProof);
+    expect(formatted).not.toContain(complaint);
+    expect(formatted).not.toContain("Best treasury app we ever used!");
+    // Preserves mandatory regulatory disclosure & owner correction verbatim
+    expect(formatted).toContain("Member FDIC");
+    expect(formatted).toContain("Starter is $0/mo, never quote $999/mo.");
+
+    // Tight maxChars still never drops voice.examples to 0
+    const tight = formatBrandBrainForWriter("Northwind", brain, {
+      approvedProofPoints: new Set<string>(),
+      maxChars: 900,
+    });
+    expect(tight.length).toBeLessThanOrEqual(900);
+    expect(tight).toContain("VOICE DNA");
+    expect(tight).toContain(
+      "Your close should take an afternoon, not two weeks.",
+    );
   });
 });

@@ -174,6 +174,7 @@ function written(id: string, extra: Record<string, unknown> = {}) {
     onlyUs: "NMKR Studio",
     ideaTension: null,
     hookCandidates: null,
+    openingAngles: null,
     offerDestination: null,
     draft: `Words of ${id}`,
     firstComment: null,
@@ -5246,5 +5247,317 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
     expect(chunkPrompt).toContain(
       "Idempotency keys guarantee zero duplicate mints",
     );
+  });
+
+  it("cmo-v38 puts formatBrandBrainForWriter at the top of cmoWriterSystem, drops redundant foundation skills and format-mismatched rules, removes LOOK_WORDS, and raises site-page budget with priority paths", () => {
+    const v38 = getSokoBotVersion("cmo-v38");
+    expect(v38.editorialSocialV38).toBe(true);
+
+    // Foundation skills ("post-formatting", "hooks-and-endings", "brand-voice") are stripped,
+    // and reply-only X rules / multi-image LinkedIn rules are filtered out on text-only chunks.
+    const xTextSkill = cmoCompactChannelSkill("x", [], ["post"]);
+    expect(xTextSkill).not.toContain("post-formatting");
+    expect(xTextSkill).not.toContain("hooks-and-endings");
+    expect(xTextSkill.toLowerCase()).not.toContain("replying to another");
+    const liTextSkill = cmoCompactChannelSkill("linkedin", [], ["post"]);
+    expect(liTextSkill).not.toContain("hooks-and-endings");
+    expect(liTextSkill.toLowerCase()).not.toContain("swipe");
+
+    const brain = {
+      summary: "Northwind automates wire controls for finance teams.",
+      voice: {
+        tone: "Dry, precise, founder-to-founder",
+        do: ["Use concrete numbers"],
+        dont: ["No hype"],
+        examples: ["Every wire rule is auditable before a dollar moves."],
+      },
+      audience: ["Finance leads"],
+      products: ["Approval Rules"],
+      offers: [],
+      competitors: [],
+      alternatives: [],
+      channels: [],
+      questions: [],
+      profile: {
+        customers: {
+          answer: "400+ finance teams use Northwind for monthly close.",
+          findings: [
+            {
+              point: "400+ finance teams run monthly close through Northwind.",
+              evidence: "fact",
+              confidence: "high",
+            },
+          ],
+          openQuestions: [],
+        },
+      },
+    } as never;
+
+    const manySitePages = [
+      ...Array.from(
+        { length: 18 },
+        (_, i) =>
+          `/blog/post-${i + 1}: Generic commentary number ${i + 1} ${"filler ".repeat(45)}`,
+      ),
+      "/pricing: Transparent tiers starting at $0/mo. Facts: Starter is $0/mo, Pro is $49/mo.",
+      "/customers: Verified teams. Facts: 400+ seed-to-Series-B teams.",
+    ];
+
+    const system = cmoWriterSystem({
+      businessName: "Northwind",
+      strategy: {
+        month: "2026-12",
+        summary: "Summary",
+        goals: [],
+        pillars: [],
+        mix: [],
+        channels: [],
+        calendar: [],
+      } as never,
+      brain,
+      proof: [],
+      brandPictures: [],
+      sitePages: manySitePages,
+      siteSignatureLines: ["Close the books before lunch."],
+      styles: false,
+      versionSkills: v38.skills,
+      editorialSocialV38: true,
+    });
+
+    // VOICE DNA sits immediately after the 1-line role sentence (top of system prompt).
+    const voiceIndex = system.indexOf("VOICE DNA");
+    const groundingIndex = system.indexOf("Grounding");
+    expect(voiceIndex).toBeGreaterThan(0);
+    expect(voiceIndex).toBeLessThan(250);
+    if (groundingIndex !== -1) {
+      expect(voiceIndex).toBeLessThan(groundingIndex);
+    }
+    // Uses siteSignatureLines and prioritizes /pricing and /customers within 12,000-char site budget.
+    expect(system).toContain("Close the books before lunch.");
+    expect(system).toContain("/pricing:");
+    expect(system).toContain("/customers:");
+    // Removes LOOK_WORDS self-sabotage from CMO_COMPACT_OUTPUT_GUIDE.
+    expect(system).not.toContain(
+      "minimalist magazine-cartoon or clean graphic aesthetic",
+    );
+  });
+
+  it("cmoPrimaryWriterChunks routes expanded cmo-v38 channels/formats onto openai/gpt-6.2-sol and preserves singlePass + reasoningEffort medium on repair", async () => {
+    const v38 = getSokoBotVersion("cmo-v38");
+    const items = [
+      piece("x-edu", { channel: "x", format: "post", approach: "educational" }),
+      piece("x-proof", {
+        channel: "x",
+        format: "post",
+        approach: "social-proof",
+      }),
+      piece("li-promo", {
+        channel: "linkedin",
+        format: "post",
+        approach: "promotional",
+      }),
+      piece("x-meme", {
+        channel: "x",
+        format: "image",
+        approach: "educational",
+        angle: "industry_humor",
+      }),
+      piece("fb-img", {
+        channel: "facebook",
+        format: "image",
+        approach: "educational",
+      }),
+      piece("ig-car", {
+        channel: "instagram",
+        format: "carousel",
+        approach: "product-led",
+      }),
+      piece("ig-img", {
+        channel: "instagram",
+        format: "image",
+        approach: "educational",
+      }),
+      piece("tt-short", {
+        channel: "tiktok",
+        format: "video",
+        approach: "educational",
+      }),
+    ];
+
+    const chunks = cmoPrimaryWriterChunks(
+      items,
+      v38,
+      new Map([["li-promo", "Starter Plan"]]),
+    );
+    const routeById = new Map<
+      string,
+      { singlePass?: string; model?: string }
+    >();
+    for (const ch of chunks) {
+      for (const p of ch.chunk) {
+        routeById.set(p.id, {
+          singlePass: ch.singlePass,
+          model: ch.singlePassModel,
+        });
+      }
+    }
+    expect(routeById.get("x-edu")).toEqual({
+      singlePass: "buyer",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(routeById.get("x-proof")).toEqual({
+      singlePass: "buyer",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(routeById.get("li-promo")).toEqual({
+      singlePass: "buyer",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(routeById.get("x-meme")).toEqual({
+      singlePass: "meme",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(routeById.get("fb-img")).toEqual({
+      singlePass: "facebook_image",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(routeById.get("ig-car")).toEqual({
+      singlePass: "carousel",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(routeById.get("ig-img")).toEqual({
+      singlePass: "visual_image",
+      model: "openai/gpt-6.2-sol",
+    });
+    expect(routeById.get("tt-short")).toEqual({
+      singlePass: "short",
+      model: "openai/gpt-6.2-sol",
+    });
+
+    // Repair round under editorialSocialV38 preserves gpt-6.2-sol + singlePass system + bumps to medium effort,
+    // and locks media on caption-only refusals. Also verifies read() forwards onlyForEntryIds from turnSnapshot.
+    const repairPiece = piece("v38-li", {
+      channel: "linkedin",
+      format: "image",
+      approach: "product-led",
+      angle: "teardown",
+      claim: "Dual approvals catch duplicate wires before settlement.",
+    });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+      versionId: "version-1",
+      approvedAtMs: Date.now() - 60_000,
+      entryIds: ["v38-li"],
+      postRevisions: {},
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        version: { id: "version-1" },
+        strategy: { ...strategy, calendar: [repairPiece] },
+        pending: [repairPiece],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        version: { id: "version-1" },
+        strategy: {
+          ...strategy,
+          calendar: [
+            { ...repairPiece, draft: "Opening shared with another post." },
+          ],
+        },
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.draftProblems.mockResolvedValueOnce({
+      problems: [
+        "v38-li opens like an earlier post; give it its own first line.",
+      ],
+      costUsd: 0,
+    });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("v38-li", {
+              draft: "Opening shared with another post.",
+              headline: "Wire control check",
+              imageTreatment: "card",
+              visual: "Show the homepage wire approval threshold table.",
+              visualFileIds: ["file-home", "file-home"],
+              openingAngles: [
+                "First candidate line",
+                "Second candidate line",
+                "Third candidate line",
+              ],
+            }),
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("v38-li", {
+              draft:
+                "A duplicate wire stops at threshold two before a dollar leaves the account.",
+              headline: "Wire control check",
+              visual:
+                "Two finance leads reviewing an approval threshold table.",
+              visualFileIds: ["file-home"],
+              openingAngles: null,
+            }),
+          ],
+        },
+      });
+    const tools = runtime();
+    await writeCmoMonthPieces(tools as never, input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v38" },
+    } as never);
+
+    // readCmoProduction received onlyForEntryIds from turnSnapshot.
+    expect(m.readCmoProduction).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ onlyForEntryIds: ["v38-li"] }),
+    );
+    // visualFileIds deduplicated on save.
+    const calendarUpdate = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .find((call) => call.capability === "save_strategy");
+    expect(
+      calendarUpdate?.input.strategy?.calendar?.[0]?.visualFileIds,
+    ).toEqual(["file-home"]);
+    // Repair call stayed on gpt-6.2-sol (never downgraded to DeepSeek Flash), preserved singlePass system,
+    // and bumped reasoningEffort from low -> medium.
+    expect(m.modelRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "openai/gpt-6.2-sol" }),
+    );
+    const firstGenerateArgs = m.generateText.mock.calls[0]?.[0] as
+      | {
+          system?: string;
+          providerOptions?: { openai?: { reasoningEffort?: string } };
+        }
+      | undefined;
+    const repairGenerateArgs = m.generateText.mock.calls[1]?.[0] as
+      | {
+          system?: string;
+          providerOptions?: { openai?: { reasoningEffort?: string } };
+        }
+      | undefined;
+    expect(firstGenerateArgs?.providerOptions?.openai?.reasoningEffort).toBe(
+      "low",
+    );
+    expect(repairGenerateArgs?.providerOptions?.openai?.reasoningEffort).toBe(
+      "medium",
+    );
+    expect(repairGenerateArgs?.system).toBe(firstGenerateArgs?.system);
+    // Repair prompt locked media on caption-only refusal and omitted CMO_HOOK_OPENERS.
+    const firstPrompt = String(m.generateText.mock.calls[0]?.[0]?.prompt ?? "");
+    const repairPrompt = String(
+      m.generateText.mock.calls[1]?.[0]?.prompt ?? "",
+    );
+    expect(firstPrompt).not.toContain("Opening hook:");
+    expect(repairPrompt).toContain(
+      "already locked: return null for them and revise ONLY draft",
+    );
+    // product-led retains angle-aligned format blueprint under editorialSocialV38.
+    expect(firstPrompt).toContain("Assigned format blueprints");
   });
 });
