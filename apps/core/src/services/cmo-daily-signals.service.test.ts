@@ -448,7 +448,50 @@ describe("detectDailyBreakoutWinners (DB + SocialAccountPost fallback + report d
     );
     expect(dedupedByPlainText).toEqual([]);
 
-    // Followed up in strategy.calendar after publication -> deduplicated without raw UUIDs.
+    // Same-day alsoOn sibling with identical title and a later skipped entry must NOT suppress the breakout winner.
+    const notSuppressedBySiblingOrSkipped = await detectDailyBreakoutWinners(
+      {
+        projectId: "proj-1",
+        now: NOW,
+        strategy: {
+          calendar: [
+            {
+              id: "cal-1",
+              socialPostId: "cmo-1",
+              date: "2026-12-12",
+              channel: "x",
+              title: "Pricing transparency",
+              format: "post",
+              status: "published",
+            },
+            {
+              id: "cal-alsoon-sibling",
+              socialPostId: "cmo-sibling-ig",
+              date: "2026-12-12",
+              channel: "instagram",
+              title: "Pricing transparency",
+              brief: "Breakout CMO post on pricing transparency",
+              format: "reel",
+              status: "published",
+            },
+            {
+              id: "cal-skipped-followup",
+              date: "2026-12-14",
+              channel: "x",
+              title: "Pricing transparency follow-up",
+              why: "Follow-up on Pricing transparency",
+              format: "post",
+              status: "skipped",
+            },
+          ],
+        } as never,
+      },
+      db,
+    );
+    expect(notSuppressedBySiblingOrSkipped).toHaveLength(1);
+    expect(notSuppressedBySiblingOrSkipped[0]?.postId).toBe("cmo-1");
+
+    // Followed up in strategy.calendar on a later day -> deduplicated without raw UUIDs.
     const dedupedByCalendar = await detectDailyBreakoutWinners(
       {
         projectId: "proj-1",

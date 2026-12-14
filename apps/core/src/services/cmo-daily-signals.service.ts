@@ -131,7 +131,9 @@ export type DailySignalsStrategyCalendarEntry = Pick<
   | "format"
   | "pillar"
   | "angle"
->;
+> & {
+  status?: string;
+};
 
 export interface DetectDailyBreakoutWinnersInput {
   projectId: string;
@@ -270,7 +272,7 @@ function normalizeMatchText(raw: string): string {
   return raw
     .toLowerCase()
     .replace(/['"\u2018\u2019\u201C\u201D`]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
 
@@ -354,7 +356,9 @@ export function extractRecentlyMentionedPostIds(input: {
 
   const calendarHorizon = utcDay(input.now, 10);
   const calendarEntries = (input.strategy?.calendar ?? [])
-    .filter((entry) => entry.date <= calendarHorizon)
+    .filter(
+      (entry) => entry.date <= calendarHorizon && entry.status !== "skipped",
+    )
     .map((entry) => {
       const raw = [
         entry.title,
@@ -393,7 +397,7 @@ export function extractRecentlyMentionedPostIds(input: {
 
     for (const entry of calendarEntries) {
       if (entry.id === post.id || entry.socialPostId === post.id) continue;
-      if (entry.date < winnerDay) continue;
+      if (entry.date <= winnerDay) continue;
       if (textMatchesCandidate(entry.raw, entry.normalized, post, phrases)) {
         mentioned.add(post.id);
         if (post.externalId) mentioned.add(post.externalId);
