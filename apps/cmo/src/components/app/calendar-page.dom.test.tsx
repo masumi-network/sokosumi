@@ -145,7 +145,7 @@ it("opens a post as it looks on its network and saves the owner's own words thro
   await press("Inside the test stand");
   const post = container.querySelector(".sheet .post");
   expect(post?.textContent).toContain("Acme");
-  expect(post?.textContent).toContain("@acme");
+  expect(post?.textContent).toContain("acme.io");
   expect(post?.querySelector("img.post-media")).not.toBeNull();
   expect(container.querySelector(".sheet")?.textContent).toContain("Scheduled");
 
