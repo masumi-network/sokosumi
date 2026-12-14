@@ -48,9 +48,20 @@ Primary CTAs join the early-access waitlist (`POST /api/waitlist` in `api/waitli
 
 ## Keeping the copy true
 
-The example business, Moss & Kettle, is made up and labelled as such. Prices
-are the app's Polar plans (Starter, Growth, Scale). If the plans change in
-Polar, change them in the pricing section and the FAQ.
+Founder Town uses five fictional businesses. Each feed shows a selection of
+posts. The monthly post counts in `public/town/report.js` reflect Starter,
+Growth and Scale. Update those counts alongside the pricing page when plans
+change. Views and engagements are illustrative.
+
+The homepage keeps the platform grid as a fallback. The town loads its artwork
+and the sample captions in `public/town/campaigns.json` first. Opening an
+example loads the relevant images or short videos.
+
+With analytics enabled, look for `cuso_town_click` in GA4 or the Tag Manager
+data layer. Filter by `town_action` (for example `shop`, `shortcut`, `channel`,
+`metric` or `breakdown`), `business`, `channel` and, for chart interactions,
+`metric`. The event excludes form fields and comments. Hovering emits no
+clicks. Clicks while analytics is off are discarded.
 
 ## Legal pages and cookie choices
 

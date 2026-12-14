@@ -647,6 +647,18 @@ header {
 .wl-stats strong { color: var(--fg); font-weight: 700; }
 .wl-sep { opacity: .4; }
 
+#founder-town {
+  width: 100%;
+  margin: 20px auto 0;
+  position: relative;
+  container-type: inline-size;
+  --town-filter: none;
+}
+[data-theme="dark"] #founder-town {
+  --town-filter: invert(.97) hue-rotate(180deg);
+}
+html:has(#founder-town[data-open]) { overflow: hidden; }
+
 .logos-5x2 {
   max-width: 820px;
   margin: 44px auto 0;
