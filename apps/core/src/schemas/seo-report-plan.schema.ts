@@ -26,6 +26,8 @@ export const seoReportPlanCandidate = z.object({
     .object({
       country: z.string(),
       through: z.iso.date(),
+      /** When seo-bot says the step can no longer be done. Reports from before it have none: the day after `through` is. */
+      passedAt: z.iso.datetime().optional(),
       windows: z
         .array(z.object({ month: z.string(), peaks: z.array(z.string()) }))
         .optional(),

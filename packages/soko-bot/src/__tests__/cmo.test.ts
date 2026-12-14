@@ -184,8 +184,8 @@ describe("CMO version", () => {
     );
   });
 
-  it("makes cmo-v37 the version a new hire gets", () => {
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v37");
+  it("makes cmo-v38 the version a new hire gets", () => {
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v38");
   });
 
   it("has cmo-v8 build on cmo-v7 with claims, varied pictures and LinkedIn openings", () => {
@@ -367,9 +367,9 @@ describe("CMO version", () => {
       ),
     );
     const strategy = getSokoBotSkill(CMO_CHANNEL_FIT_STRATEGY_SKILL).content;
-    expect(strategy).toContain("five a day on X");
-    expect(strategy).toContain("five a week on LinkedIn, never more");
-    expect(strategy).toContain("five short videos a day");
+    expect(strategy).toContain("four a day on X");
+    expect(strategy).toContain("four a week on LinkedIn, never more");
+    expect(strategy).toContain("four short videos a day");
     expect(strategy).toContain("Never a buyer's inner thought");
     expect(strategy).toContain("never the whole calendar");
     expect(strategy).toContain(
@@ -429,7 +429,40 @@ describe("CMO version", () => {
     );
   });
 
-  it("preserves news_share and breaking_news angles on plan entries and Social posts", () => {
+  it("keeps bounded feed lettering on the calendar and the social post", () => {
+    const post = {
+      id: "post",
+      date: "2026-12-14",
+      channel: "linkedin",
+      format: "image",
+      title: "Which release ships first?",
+      status: "idea",
+    };
+    const feedCopy = {
+      kind: "comparison",
+      kicker: "Release planning",
+      takeaway: "Start with the invitation that expires first.",
+      items: [
+        { label: "Today", text: "Send the demo link." },
+        { label: "Tomorrow", text: "Share the recording." },
+      ],
+    };
+    for (const schema of [cmoCalendarEntrySchema, socialPostPlanningSchema]) {
+      expect(schema.parse(post)).not.toHaveProperty("feedCopy");
+      expect(schema.parse({ ...post, feedCopy })).toMatchObject({ feedCopy });
+      expect(
+        schema.safeParse({
+          ...post,
+          feedCopy: {
+            ...feedCopy,
+            items: [...feedCopy.items, ...feedCopy.items],
+          },
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it("preserves news_share and breaking_news angles and sourceIds on plan entries and Social posts", () => {
     for (const angle of ["news_share", "breaking_news"] as const) {
       const entry = {
         id: `news-${angle}`,
@@ -439,9 +472,14 @@ describe("CMO version", () => {
         format: "post",
         status: "idea",
         angle,
+        sourceIds: ["i112", "i204"],
       };
-      expect(cmoCalendarEntrySchema.parse(entry).angle).toBe(angle);
-      expect(socialPostPlanningSchema.parse(entry).angle).toBe(angle);
+      const parsedEntry = cmoCalendarEntrySchema.parse(entry);
+      const parsedPlanning = socialPostPlanningSchema.parse(entry);
+      expect(parsedEntry.angle).toBe(angle);
+      expect(parsedEntry.sourceIds).toEqual(["i112", "i204"]);
+      expect(parsedPlanning.angle).toBe(angle);
+      expect(parsedPlanning.sourceIds).toEqual(["i112", "i204"]);
     }
   });
 

@@ -80,6 +80,7 @@ const WORDED_FIELDS = [
   "brief",
   "draft",
   "headline",
+  "feedCopy",
   "slides",
   "slideHeadlines",
   "script",

@@ -558,6 +558,21 @@ export const cmoCalendarEntrySchema = z.object({
    */
   pictureKind: z.enum(PICTURE_KINDS).optional(),
   imageTreatment: z.enum(["card", "photo", "template"]).optional(),
+  feedCopy: z
+    .object({
+      kind: z.enum(["insight", "stat", "comparison", "steps"]),
+      kicker: z.string().trim().min(1).max(32),
+      takeaway: z.string().trim().min(1).max(104),
+      items: z
+        .array(
+          z.object({
+            label: z.string().trim().min(1).max(24),
+            text: z.string().trim().min(1).max(76),
+          }),
+        )
+        .max(3),
+    })
+    .optional(),
   /**
    * The few words lettered into a styled picture, spelled exactly; left out,
    * the picture carries no words.
@@ -674,6 +689,7 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     approach: true,
     angle: true,
     trendFormat: true,
+    sourceIds: true,
     pillar: true,
     stage: true,
     campaignId: true,
@@ -682,6 +698,7 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     styleReferenceId: true,
     pictureKind: true,
     imageTreatment: true,
+    feedCopy: true,
     headline: true,
     slides: true,
     slideHeadlines: true,

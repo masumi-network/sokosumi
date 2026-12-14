@@ -1039,10 +1039,16 @@ function buildPlannedPostPlanning(
   });
   const mergedFormat =
     stored?.videoOf && !isDerivedCopy ? stored.format : parsed.format;
+  const replacesFeedImage =
+    parsed.imageTreatment !== undefined &&
+    (parsed.imageTreatment !== stored?.imageTreatment ||
+      parsed.visual !== undefined);
   return {
     ...withoutUndefined({
       ...stored,
       ...withoutUndefined(parsed),
+      // A new image can have no usable lettering after the caption check.
+      ...(replacesFeedImage ? { feedCopy: parsed.feedCopy } : {}),
       // What a copy speaks is its entry's: a save of the copy changes its
       // own caption and plan only.
       ...(stored?.videoOf && !isDerivedCopy
@@ -2110,7 +2116,10 @@ export async function planMarketingStrategyPosts(
                 ...(remake
                   ? {
                       media: [],
-                      status: "DRAFT" as const,
+                      status:
+                        current.status === "NEEDS_APPROVAL"
+                          ? ("NEEDS_APPROVAL" as const)
+                          : ("DRAFT" as const),
                       scheduledByUserId: null,
                       scheduledByCoworkerId: null,
                     }

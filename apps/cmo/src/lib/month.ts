@@ -10,6 +10,7 @@ const MONTH_KEYS = [
   "strategy",
   "approvedStrategy",
   "media",
+  "commercials",
   "postRevisions",
 ] as const;
 

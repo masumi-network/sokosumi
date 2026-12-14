@@ -886,7 +886,7 @@ export async function fetchCalendarEvents(
 export async function stampCalendarRead(integrationId: string): Promise<void> {
   await prisma.$executeRaw`
     UPDATE ${sharedTable("soko_bot_integration")}
-    SET "lastIngestAt" = NOW()
+    SET "lastIngestAt" = NOW() AT TIME ZONE 'UTC'
     WHERE id = ${integrationId}::uuid
   `;
 }

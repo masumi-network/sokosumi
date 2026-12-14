@@ -7748,7 +7748,7 @@ export type ProjectImageJob = {
     lettering?: 'overlay' | 'ideogram';
     product?: StudioProductIdentity;
     error: string | null;
-    failureReason: 'provider_rejected' | 'provider_error' | 'provider_lost_request' | 'provider_unreachable' | 'submission_uncertain' | 'reference_not_sendable' | 'product_cutout_unavailable' | 'invalid_vector_image' | 'voice_unavailable' | 'request_not_supported' | 'cancelled' | 'abandoned_before_send' | 'access_revoked' | 'storage_unavailable' | 'unknown' | null;
+    failureReason: 'provider_rejected' | 'provider_error' | 'provider_lost_request' | 'provider_unreachable' | 'submission_uncertain' | 'reference_not_sendable' | 'product_cutout_unavailable' | 'invalid_vector_image' | 'creative_harness_failed' | 'voice_unavailable' | 'request_not_supported' | 'cancelled' | 'abandoned_before_send' | 'access_revoked' | 'storage_unavailable' | 'unknown' | null;
     parentAssetId: string | null;
     assetId: string | null;
     createdAt: Date;
@@ -10759,6 +10759,15 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             styleReferenceId?: string;
             pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
             imageTreatment?: 'card' | 'photo' | 'template';
+            feedCopy?: {
+                kind: 'insight' | 'stat' | 'comparison' | 'steps';
+                kicker: string;
+                takeaway: string;
+                items: Array<{
+                    label: string;
+                    text: string;
+                }>;
+            };
             headline?: string;
             slides?: Array<string>;
             slideHeadlines?: Array<string>;
@@ -10962,6 +10971,15 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 styleReferenceId?: string;
                 pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
                 imageTreatment?: 'card' | 'photo' | 'template';
+                feedCopy?: {
+                    kind: 'insight' | 'stat' | 'comparison' | 'steps';
+                    kicker: string;
+                    takeaway: string;
+                    items: Array<{
+                        label: string;
+                        text: string;
+                    }>;
+                };
                 headline?: string;
                 slides?: Array<string>;
                 slideHeadlines?: Array<string>;
@@ -11247,6 +11265,15 @@ export type MarketingStrategyRequest = {
             styleReferenceId?: string;
             pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
             imageTreatment?: 'card' | 'photo' | 'template';
+            feedCopy?: {
+                kind: 'insight' | 'stat' | 'comparison' | 'steps';
+                kicker: string;
+                takeaway: string;
+                items: Array<{
+                    label: string;
+                    text: string;
+                }>;
+            };
             headline?: string;
             slides?: Array<string>;
             slideHeadlines?: Array<string>;
@@ -11450,6 +11477,15 @@ export type MarketingStrategyRequest = {
                 styleReferenceId?: string;
                 pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
                 imageTreatment?: 'card' | 'photo' | 'template';
+                feedCopy?: {
+                    kind: 'insight' | 'stat' | 'comparison' | 'steps';
+                    kicker: string;
+                    takeaway: string;
+                    items: Array<{
+                        label: string;
+                        text: string;
+                    }>;
+                };
                 headline?: string;
                 slides?: Array<string>;
                 slideHeadlines?: Array<string>;
@@ -13325,6 +13361,7 @@ export type SocialPost = {
         approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
         angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
         trendFormat?: string;
+        sourceIds?: Array<string>;
         pillar?: string;
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         campaignId?: string;
@@ -13333,6 +13370,15 @@ export type SocialPost = {
         styleReferenceId?: string;
         pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
         imageTreatment?: 'card' | 'photo' | 'template';
+        feedCopy?: {
+            kind: 'insight' | 'stat' | 'comparison' | 'steps';
+            kicker: string;
+            takeaway: string;
+            items: Array<{
+                label: string;
+                text: string;
+            }>;
+        };
         headline?: string;
         slides?: Array<string>;
         slideHeadlines?: Array<string>;
@@ -14419,6 +14465,7 @@ export type ProjectSeoObservation = {
         season?: {
             country: string;
             through: Date;
+            passedAt?: Date;
             windows?: Array<{
                 month: string;
                 peaks: Array<string>;
@@ -17573,6 +17620,15 @@ export type CmoPlan = {
         styleReferenceId?: string;
         pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
         imageTreatment?: 'card' | 'photo' | 'template';
+        feedCopy?: {
+            kind: 'insight' | 'stat' | 'comparison' | 'steps';
+            kicker: string;
+            takeaway: string;
+            items: Array<{
+                label: string;
+                text: string;
+            }>;
+        };
         headline?: string;
         slides?: Array<string>;
         slideHeadlines?: Array<string>;
@@ -17795,6 +17851,15 @@ export type CmoPlan = {
             styleReferenceId?: string;
             pictureKind?: 'flat illustration' | 'bold graphic' | 'photographic scene' | 'isometric illustration';
             imageTreatment?: 'card' | 'photo' | 'template';
+            feedCopy?: {
+                kind: 'insight' | 'stat' | 'comparison' | 'steps';
+                kicker: string;
+                takeaway: string;
+                items: Array<{
+                    label: string;
+                    text: string;
+                }>;
+            };
             headline?: string;
             slides?: Array<string>;
             slideHeadlines?: Array<string>;
@@ -18528,6 +18593,10 @@ export type CmoOverview = {
         slides?: Array<string>;
     }>;
     /**
+     * Weekly commercial video drafts surfaced directly on their Mon/Wed/Fri UTC Calendar days.
+     */
+    commercials?: Array<CmoCommercial>;
+    /**
      * The revision of each Social post of the month, by post id: what an owner's edit of its words names (PATCH drafts/{postId}).
      */
     postRevisions: {
@@ -18788,6 +18857,48 @@ export type CmoBrandMedia = {
         }>;
         complete: boolean;
     };
+};
+
+export type CmoCommercial = {
+    id: string;
+    /**
+     * Monday UTC of the commercial's week (YYYY-MM-DD).
+     */
+    week: string;
+    /**
+     * Weekly slot index: 0=Monday, 1=Wednesday, 2=Friday UTC.
+     */
+    slotIndex: number;
+    /**
+     * Calendar day (YYYY-MM-DD UTC) for this weekly commercial.
+     */
+    scheduledDate: string;
+    status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+    title: string;
+    angle: string | null;
+    pillar: string | null;
+    videoUrl: string | null;
+    posterUrl: string | null;
+    durationSeconds: number | null;
+    aspectRatio: string | null;
+    error: string | null;
+    createdAt: Date;
+    /**
+     * Social posts already created from this commercial.
+     */
+    linkedPosts: Array<CmoCommercialLinkedPost>;
+};
+
+export type CmoCommercialLinkedPost = {
+    id: string;
+    provider: string;
+    status: string;
+    scheduledAt: Date | null;
+    publishedUrl: string | null;
+    /**
+     * True when the linked post is on TikTok and waits for owner confirmation before posting.
+     */
+    needsConfirmation: boolean;
 };
 
 export type CmoUpdate = {
@@ -19457,6 +19568,10 @@ export type CmoCalendar = {
         slides?: Array<string>;
     }>;
     /**
+     * Weekly commercial video drafts surfaced directly on their Mon/Wed/Fri UTC Calendar days.
+     */
+    commercials?: Array<CmoCommercial>;
+    /**
      * The revision of each Social post of the month, by post id: what an owner's edit of its words names (PATCH drafts/{postId}).
      */
     postRevisions: {
@@ -19465,6 +19580,21 @@ export type CmoCalendar = {
     production: CmoProduction;
     upNext: Array<CmoUpNextItem>;
     calendarRevision: string;
+};
+
+export type CmoScheduleCommercialRequest = {
+    /**
+     * Connected video-capable channels to schedule this commercial onto. TikTok posts always stay NEEDS_APPROVAL for owner confirmation.
+     */
+    channels: Array<'instagram' | 'tiktok' | 'youtube' | 'x'>;
+    /**
+     * When to publish on auto-schedulable channels (Instagram, YouTube, X). Required when scheduling non-TikTok channels; ignored for TikTok.
+     */
+    scheduledAt?: Date;
+    /**
+     * Caption for the created social posts. Defaults to a concise brand caption when omitted.
+     */
+    caption?: string;
 };
 
 export type CmoComments = {
@@ -19574,6 +19704,10 @@ export type CmoChatWorkItem = {
      * seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.
      */
     suggestions?: Array<CmoChatSeoSuggestion>;
+    /**
+     * Weekly commercial job id when this work item is a weekly commercial shown on the Calendar.
+     */
+    commercialId?: string;
 };
 
 export type CmoChatTable = {
@@ -105588,6 +105722,112 @@ export type GetCmoCalendarForProjectResponses = {
 };
 
 export type GetCmoCalendarForProjectResponse = GetCmoCalendarForProjectResponses[keyof GetCmoCalendarForProjectResponses];
+
+export type ScheduleCmoCommercialForProjectData = {
+    body: CmoScheduleCommercialRequest;
+    path: {
+        projectId: string;
+        jobId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/commercials/{jobId}/schedule';
+};
+
+export type ScheduleCmoCommercialForProjectErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet, or no such commercial
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Commercial is not ready, a selected channel is not connected, or it is already scheduled there
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ScheduleCmoCommercialForProjectError = ScheduleCmoCommercialForProjectErrors[keyof ScheduleCmoCommercialForProjectErrors];
+
+export type ScheduleCmoCommercialForProjectResponses = {
+    /**
+     * Commercial scheduled onto the selected channels
+     */
+    200: {
+        data: CmoOverview;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ScheduleCmoCommercialForProjectResponse = ScheduleCmoCommercialForProjectResponses[keyof ScheduleCmoCommercialForProjectResponses];
 
 export type GetCmoCommentsForProjectData = {
     body?: never;

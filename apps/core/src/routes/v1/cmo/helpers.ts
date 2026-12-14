@@ -135,6 +135,7 @@ function mapOverview(overview: CmoOverview, options?: OverviewViewerOptions) {
         ? overview.approvedStrategy
         : null,
     media: overview.media,
+    commercials: overview.commercials,
     postRevisions: overview.postRevisions,
     strategyVersion: overview.strategyVersions[0] ?? null,
     strategyVersions: overview.strategyVersions,

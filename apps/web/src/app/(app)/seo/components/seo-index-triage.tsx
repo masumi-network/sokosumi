@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoDate } from "./seo-date";
-import { seoIndexEvidence } from "./seo-index-triage-model";
+import { seoIndexEvidence, seoUtcDay } from "./seo-index-triage-model";
 import {
   SeoFoldSummary,
   SeoMetaLine,
@@ -18,9 +18,6 @@ import {
 type IndexAssessment = NonNullable<
   ProjectSeoWorkspace["indexTriage"]
 >["assessments"][number];
-
-const utcDay = (value: string | Date) =>
-  new Date(value).toISOString().slice(0, 10);
 
 /**
  * The agent's review note of one page in the Google index list: what it could verify, then the next step.
@@ -50,7 +47,8 @@ export function SeoIndexNote({
   // Google's status was read on a later day than the review: the day says the note may describe an older result.
   // Calendar days in UTC: a sync seconds after the review comes from another writer and is not a newer result.
   const older =
-    statusReadAt != null && utcDay(assessment.checkedAt) < utcDay(statusReadAt);
+    statusReadAt != null &&
+    seoUtcDay(assessment.checkedAt) < seoUtcDay(statusReadAt);
   return (
     <div className="space-y-2 text-sm">
       {alone || badge || older ? (

@@ -1,11 +1,11 @@
 import type { ProjectSeoWorkspace, SeoAuditBrief } from "@sokosumi/core-client";
-import {
-  allowsSeoCompletionEvent,
-  seoCompletionEvent,
-  seoSeasonalTiming,
-} from "@sokosumi/utils";
+import { allowsSeoCompletionEvent, seoCompletionEvent } from "@sokosumi/utils";
 import type { SeoPlanPriority } from "./seo-plan-message-model";
-import { earlierPlanReports, reportHypotheses } from "./seo-report-history";
+import {
+  earlierPlanReports,
+  reportHypotheses,
+  seoPlanSeasonPassed,
+} from "./seo-report-history";
 
 type Workspace = ProjectSeoWorkspace;
 type Report = Workspace["observations"][number];
@@ -216,18 +216,7 @@ export function seoReportPlan(
     )
       return false;
     if (historical) return true;
-    if (
-      row.season &&
-      seoSeasonalTiming(
-        {
-          country: row.season.country,
-          event: { date: row.season.through },
-          windows: [],
-        },
-        now,
-      ).passed
-    )
-      return false;
+    if (row.season && seoPlanSeasonPassed(row.season, now)) return false;
     const action =
       row.actionId &&
       data.actions.find(

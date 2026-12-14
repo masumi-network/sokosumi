@@ -28846,6 +28846,7 @@ export const ProjectImageJobSchema = {
                 'reference_not_sendable',
                 'product_cutout_unavailable',
                 'invalid_vector_image',
+                'creative_harness_failed',
                 'voice_unavailable',
                 'request_not_supported',
                 'cancelled',
@@ -41384,6 +41385,59 @@ export const MarketingStrategySchema = {
                                             'template'
                                         ]
                                     },
+                                    feedCopy: {
+                                        type: 'object',
+                                        properties: {
+                                            kind: {
+                                                type: 'string',
+                                                enum: [
+                                                    'insight',
+                                                    'stat',
+                                                    'comparison',
+                                                    'steps'
+                                                ]
+                                            },
+                                            kicker: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 32
+                                            },
+                                            takeaway: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 104
+                                            },
+                                            items: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        label: {
+                                                            type: 'string',
+                                                            minLength: 1,
+                                                            maxLength: 24
+                                                        },
+                                                        text: {
+                                                            type: 'string',
+                                                            minLength: 1,
+                                                            maxLength: 76
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'label',
+                                                        'text'
+                                                    ]
+                                                },
+                                                maxItems: 3
+                                            }
+                                        },
+                                        required: [
+                                            'kind',
+                                            'kicker',
+                                            'takeaway',
+                                            'items'
+                                        ]
+                                    },
                                     headline: {
                                         type: 'string',
                                         minLength: 1,
@@ -42590,6 +42644,59 @@ export const MarketingStrategySchema = {
                                                     'card',
                                                     'photo',
                                                     'template'
+                                                ]
+                                            },
+                                            feedCopy: {
+                                                type: 'object',
+                                                properties: {
+                                                    kind: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'insight',
+                                                            'stat',
+                                                            'comparison',
+                                                            'steps'
+                                                        ]
+                                                    },
+                                                    kicker: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 32
+                                                    },
+                                                    takeaway: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 104
+                                                    },
+                                                    items: {
+                                                        type: 'array',
+                                                        items: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                label: {
+                                                                    type: 'string',
+                                                                    minLength: 1,
+                                                                    maxLength: 24
+                                                                },
+                                                                text: {
+                                                                    type: 'string',
+                                                                    minLength: 1,
+                                                                    maxLength: 76
+                                                                }
+                                                            },
+                                                            required: [
+                                                                'label',
+                                                                'text'
+                                                            ]
+                                                        },
+                                                        maxItems: 3
+                                                    }
+                                                },
+                                                required: [
+                                                    'kind',
+                                                    'kicker',
+                                                    'takeaway',
+                                                    'items'
                                                 ]
                                             },
                                             headline: {
@@ -44251,6 +44358,59 @@ export const MarketingStrategyRequestSchema = {
                                     'template'
                                 ]
                             },
+                            feedCopy: {
+                                type: 'object',
+                                properties: {
+                                    kind: {
+                                        type: 'string',
+                                        enum: [
+                                            'insight',
+                                            'stat',
+                                            'comparison',
+                                            'steps'
+                                        ]
+                                    },
+                                    kicker: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 32
+                                    },
+                                    takeaway: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 104
+                                    },
+                                    items: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                label: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 24
+                                                },
+                                                text: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 76
+                                                }
+                                            },
+                                            required: [
+                                                'label',
+                                                'text'
+                                            ]
+                                        },
+                                        maxItems: 3
+                                    }
+                                },
+                                required: [
+                                    'kind',
+                                    'kicker',
+                                    'takeaway',
+                                    'items'
+                                ]
+                            },
                             headline: {
                                 type: 'string',
                                 minLength: 1,
@@ -45457,6 +45617,59 @@ export const MarketingStrategyRequestSchema = {
                                             'card',
                                             'photo',
                                             'template'
+                                        ]
+                                    },
+                                    feedCopy: {
+                                        type: 'object',
+                                        properties: {
+                                            kind: {
+                                                type: 'string',
+                                                enum: [
+                                                    'insight',
+                                                    'stat',
+                                                    'comparison',
+                                                    'steps'
+                                                ]
+                                            },
+                                            kicker: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 32
+                                            },
+                                            takeaway: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 104
+                                            },
+                                            items: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        label: {
+                                                            type: 'string',
+                                                            minLength: 1,
+                                                            maxLength: 24
+                                                        },
+                                                        text: {
+                                                            type: 'string',
+                                                            minLength: 1,
+                                                            maxLength: 76
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'label',
+                                                        'text'
+                                                    ]
+                                                },
+                                                maxItems: 3
+                                            }
+                                        },
+                                        required: [
+                                            'kind',
+                                            'kicker',
+                                            'takeaway',
+                                            'items'
                                         ]
                                     },
                                     headline: {
@@ -52374,6 +52587,15 @@ export const SocialPostSchema = {
                     minLength: 1,
                     maxLength: 160
                 },
+                sourceIds: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 24
+                    },
+                    maxItems: 6
+                },
                 pillar: {
                     type: 'string',
                     minLength: 1,
@@ -52425,6 +52647,59 @@ export const SocialPostSchema = {
                         'card',
                         'photo',
                         'template'
+                    ]
+                },
+                feedCopy: {
+                    type: 'object',
+                    properties: {
+                        kind: {
+                            type: 'string',
+                            enum: [
+                                'insight',
+                                'stat',
+                                'comparison',
+                                'steps'
+                            ]
+                        },
+                        kicker: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 32
+                        },
+                        takeaway: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 104
+                        },
+                        items: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    label: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 24
+                                    },
+                                    text: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 76
+                                    }
+                                },
+                                required: [
+                                    'label',
+                                    'text'
+                                ]
+                            },
+                            maxItems: 3
+                        }
+                    },
+                    required: [
+                        'kind',
+                        'kicker',
+                        'takeaway',
+                        'items'
                     ]
                 },
                 headline: {
@@ -57731,6 +58006,10 @@ export const ProjectSeoObservationSchema = {
                             through: {
                                 type: 'string',
                                 format: 'date'
+                            },
+                            passedAt: {
+                                type: 'string',
+                                format: 'date-time'
                             },
                             windows: {
                                 type: 'array',
@@ -74665,6 +74944,59 @@ export const CmoPlanSchema = {
                             'template'
                         ]
                     },
+                    feedCopy: {
+                        type: 'object',
+                        properties: {
+                            kind: {
+                                type: 'string',
+                                enum: [
+                                    'insight',
+                                    'stat',
+                                    'comparison',
+                                    'steps'
+                                ]
+                            },
+                            kicker: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 32
+                            },
+                            takeaway: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 104
+                            },
+                            items: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        label: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 24
+                                        },
+                                        text: {
+                                            type: 'string',
+                                            minLength: 1,
+                                            maxLength: 76
+                                        }
+                                    },
+                                    required: [
+                                        'label',
+                                        'text'
+                                    ]
+                                },
+                                maxItems: 3
+                            }
+                        },
+                        required: [
+                            'kind',
+                            'kicker',
+                            'takeaway',
+                            'items'
+                        ]
+                    },
                     headline: {
                         type: 'string',
                         minLength: 1,
@@ -75934,6 +76266,59 @@ export const CmoPlanSchema = {
                                     'card',
                                     'photo',
                                     'template'
+                                ]
+                            },
+                            feedCopy: {
+                                type: 'object',
+                                properties: {
+                                    kind: {
+                                        type: 'string',
+                                        enum: [
+                                            'insight',
+                                            'stat',
+                                            'comparison',
+                                            'steps'
+                                        ]
+                                    },
+                                    kicker: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 32
+                                    },
+                                    takeaway: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 104
+                                    },
+                                    items: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                label: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 24
+                                                },
+                                                text: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 76
+                                                }
+                                            },
+                                            required: [
+                                                'label',
+                                                'text'
+                                            ]
+                                        },
+                                        maxItems: 3
+                                    }
+                                },
+                                required: [
+                                    'kind',
+                                    'kicker',
+                                    'takeaway',
+                                    'items'
                                 ]
                             },
                             headline: {
@@ -79707,6 +80092,13 @@ export const CmoOverviewSchema = {
             },
             description: 'The image or video Cuso attached to each calendar piece, by entry id.'
         },
+        commercials: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoCommercial'
+            },
+            description: 'Weekly commercial video drafts surfaced directly on their Mon/Wed/Fri UTC Calendar days.'
+        },
         postRevisions: {
             type: 'object',
             additionalProperties: {
@@ -80705,6 +81097,193 @@ export const CmoBrandMediaSchema = {
         'competitors',
         'pictures',
         'logos'
+    ]
+} as const;
+
+export const CmoCommercialSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        week: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            description: 'Monday UTC of the commercial\'s week (YYYY-MM-DD).'
+        },
+        slotIndex: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 2,
+            description: 'Weekly slot index: 0=Monday, 1=Wednesday, 2=Friday UTC.'
+        },
+        scheduledDate: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            description: 'Calendar day (YYYY-MM-DD UTC) for this weekly commercial.'
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'QUEUED',
+                'RUNNING',
+                'COMPLETED',
+                'FAILED',
+                'CANCELLED'
+            ]
+        },
+        title: {
+            type: 'string'
+        },
+        angle: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        pillar: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        videoUrl: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        posterUrl: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        durationSeconds: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    exclusiveMinimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        aspectRatio: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        error: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        linkedPosts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoCommercialLinkedPost'
+            },
+            description: 'Social posts already created from this commercial.'
+        }
+    },
+    required: [
+        'id',
+        'week',
+        'slotIndex',
+        'scheduledDate',
+        'status',
+        'title',
+        'angle',
+        'pillar',
+        'videoUrl',
+        'posterUrl',
+        'durationSeconds',
+        'aspectRatio',
+        'error',
+        'createdAt',
+        'linkedPosts'
+    ]
+} as const;
+
+export const CmoCommercialLinkedPostSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        provider: {
+            type: 'string'
+        },
+        status: {
+            type: 'string'
+        },
+        scheduledAt: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        publishedUrl: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        needsConfirmation: {
+            type: 'boolean',
+            description: 'True when the linked post is on TikTok and waits for owner confirmation before posting.'
+        }
+    },
+    required: [
+        'id',
+        'provider',
+        'status',
+        'scheduledAt',
+        'publishedUrl',
+        'needsConfirmation'
     ]
 } as const;
 
@@ -82882,6 +83461,13 @@ export const CmoCalendarSchema = {
             },
             description: 'The image or video Cuso attached to each calendar piece, by entry id.'
         },
+        commercials: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoCommercial'
+            },
+            description: 'Weekly commercial video drafts surfaced directly on their Mon/Wed/Fri UTC Calendar days.'
+        },
         postRevisions: {
             type: 'object',
             additionalProperties: {
@@ -82913,6 +83499,42 @@ export const CmoCalendarSchema = {
         'production',
         'upNext',
         'calendarRevision'
+    ]
+} as const;
+
+export const CmoScheduleCommercialRequestSchema = {
+    type: 'object',
+    properties: {
+        channels: {
+            type: 'array',
+            items: {
+                type: 'string',
+                enum: [
+                    'instagram',
+                    'tiktok',
+                    'youtube',
+                    'x'
+                ]
+            },
+            minItems: 1,
+            maxItems: 4,
+            description: 'Connected video-capable channels to schedule this commercial onto. TikTok posts always stay NEEDS_APPROVAL for owner confirmation.'
+        },
+        scheduledAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'When to publish on auto-schedulable channels (Instagram, YouTube, X). Required when scheduling non-TikTok channels; ignored for TikTok.'
+        },
+        caption: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2200,
+            description: 'Caption for the created social posts. Defaults to a concise brand caption when omitted.'
+        }
+    },
+    required: [
+        'channels'
     ]
 } as const;
 
@@ -83240,6 +83862,10 @@ export const CmoChatWorkItemSchema = {
                 $ref: '#/components/schemas/CmoChatSeoSuggestion'
             },
             description: 'seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.'
+        },
+        commercialId: {
+            type: 'string',
+            description: 'Weekly commercial job id when this work item is a weekly commercial shown on the Calendar.'
         }
     },
     required: [

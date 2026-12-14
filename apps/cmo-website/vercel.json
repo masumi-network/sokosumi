@@ -2,8 +2,13 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "",
-  "buildCommand": "",
+  "buildCommand": "echo 'No build step: public/ is served as committed.'",
   "outputDirectory": "public",
+  "functions": {
+    "api/*.js": {
+      "installCommand": ""
+    }
+  },
   "ignoreCommand": "node ../../scripts/ci/vercel-ignore.mjs cmo-website",
   "git": {
     "deploymentEnabled": {

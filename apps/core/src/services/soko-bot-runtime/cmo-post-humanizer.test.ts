@@ -600,4 +600,91 @@ describe("cmo-post-humanizer", () => {
     expect(prompt).toContain("self-contained news rule (MUST PRESERVE):");
     expect(prompt).toContain("Self-contained news rule:");
   });
+
+  it("rejects unexpected script switches (CJK/Cyrillic/Arabic) introduced into a Latin draft or script", async () => {
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "cjk-leak",
+            selfAudit: "Tightened sentence.",
+            draft: "Ship weekly updates without 延迟 or broken approvals.",
+            script: null,
+          },
+          {
+            id: "cyrillic-script",
+            selfAudit: "Tightened spoken script.",
+            draft: "Your weekly update shipped cleanly.",
+            script: "Check the release notes перед запуском every Friday.",
+          },
+        ],
+      },
+    });
+    const p1 = piece({
+      id: "cjk-leak",
+      draft: "Ship weekly updates without delays or broken approvals.",
+    });
+    const p2 = piece({
+      id: "cyrillic-script",
+      draft: "Your weekly update shipped cleanly.",
+      script: "Check the release notes before launch every Friday.",
+    });
+
+    const result = await humanizeCmoWrittenPieces({
+      pieces: [p1, p2],
+      contexts: [
+        ctx({ id: "cjk-leak", channel: "x" }),
+        ctx({ id: "cyrillic-script", channel: "youtube", format: "short" }),
+      ],
+      businessName: "Northwind",
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+
+    expect(result.pieces[0]?.draft).toBe(p1.draft);
+    expect(result.pieces[1]?.script).toBe(p2.script);
+  });
+
+  it("does not lock generic opener phrases under editorialSocialV38 or when hookOpener is absent", async () => {
+    const opener = CMO_HOOK_OPENERS[0]!;
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: "v38-post",
+            selfAudit: "Kept direct opening.",
+            draft: "Every broken close starts with one missing receipt.",
+            script: null,
+          },
+        ],
+      },
+    });
+
+    await humanizeCmoWrittenPieces({
+      pieces: [
+        piece({
+          id: "v38-post",
+          draft: "Every broken close starts with a missing receipt.",
+        }),
+      ],
+      contexts: [
+        ctx({
+          id: "v38-post",
+          channel: "linkedin",
+          approach: "educational",
+          hookOpener: opener,
+        }),
+      ],
+      businessName: "Northwind",
+      editorialSocialV38: true,
+      request: dummyRequest,
+      deadline: Date.now() + 120_000,
+      generate: generate as never,
+    });
+
+    const prompt = String(generate.mock.calls[0]?.[0]?.prompt ?? "");
+    expect(prompt).not.toContain("Opening hook:");
+    expect(prompt).not.toContain(opener.opener);
+  });
 });

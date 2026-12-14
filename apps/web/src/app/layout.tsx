@@ -2,6 +2,7 @@ import "./globals.css";
 
 import * as Sentry from "@sentry/nextjs";
 import { DEFAULT_LOCALE } from "@sokosumi/utils";
+import { Loader2 } from "lucide-react";
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
@@ -51,6 +52,24 @@ export function generateMetadata(): Metadata {
   };
 }
 
+/**
+ * What shows until the page streams in. It must stay visible: WebKit runs no
+ * `requestAnimationFrame` while a document shows nothing, and React reveals
+ * streamed content from one, so an empty box keeps iOS Safari blank until every
+ * script has loaded. Over 32 by 32 px, opaque from the first frame, and no
+ * brand mark, because CMO sign-in and newsletter embeds share this layout.
+ */
+function RootFallback() {
+  return (
+    <div className="bg-background flex min-h-dvh items-center justify-center">
+      <Loader2
+        aria-hidden
+        className="text-muted-foreground size-12 animate-spin motion-reduce:animate-pulse"
+      />
+    </div>
+  );
+}
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -84,7 +103,7 @@ export default function RootLayout({
         <DynamicTypeRootCap />
         <NuqsAdapter>
           <ThemeProvider>
-            <Suspense fallback={<div className="bg-background min-h-dvh" />}>
+            <Suspense fallback={<RootFallback />}>
               <RootIntlTree>
                 <NavigationProgress>{children}</NavigationProgress>
                 {analyticsEnabled && <CookieBannerGate />}

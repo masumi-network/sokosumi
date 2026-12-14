@@ -38,6 +38,9 @@ const HASHED_ENV = [
 
 const PASSTHROUGH_ENV = [
   "BETTER_AUTH_SECRET",
+  "SOKOSUMI_OAUTH_CLIENT_ID",
+  "SOKOSUMI_OAUTH_CLIENT_SECRET",
+  "IMAGE_STUDIO_AGENT_SECRET",
   "TURNSTILE_SECRET_KEY",
   "APP_SIGNING_SECRET",
   "RESEND_API_KEY",
@@ -606,11 +609,11 @@ describe("Vercel web turbo build command", () => {
     const core = JSON.parse(await readRepoFile("apps", "core", "vercel.json"));
     assert.equal(
       web.installCommand,
-      "pnpm install --frozen-lockfile --filter web...",
+      "node ../../scripts/ci/vercel-install.mjs web",
     );
     assert.equal(
       core.installCommand,
-      "pnpm install --frozen-lockfile --filter @sokosumi/core...",
+      "node ../../scripts/ci/vercel-install.mjs @sokosumi/core",
     );
   });
 

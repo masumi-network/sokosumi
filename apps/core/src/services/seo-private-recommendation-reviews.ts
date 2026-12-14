@@ -6,7 +6,6 @@ import type { SeoDerivedGa4FollowupResult } from "@/schemas/seo-derived.schema";
 import { matchesSeoPeriod } from "./project-seo-store";
 import { currentBrief } from "./seo-audit-brief.service";
 import {
-  ga4FollowupAccount,
   loadGa4FollowupDerivations,
   loadGa4PageSeries,
   type Ga4Sample as Sample,
@@ -156,9 +155,7 @@ export async function loadPrivateRecommendationReviews(
   const cutoff = query.to
     ? new Date(Math.min(Date.now(), Date.parse(query.to + "T23:59:59.999Z")))
     : new Date();
-  const series = await loadGa4PageSeries(prisma, actor, pages, cutoff, () =>
-    ga4FollowupAccount(actor),
-  );
+  const series = await loadGa4PageSeries(prisma, actor, pages, cutoff);
   if (!series) return;
   // A past view reads the derivation of its own newest sync, also when later
   // syncs exist: seo-bot's result counts only where its input holds exactly

@@ -14,6 +14,7 @@ import {
 } from "@/services/contact-companies.service";
 import { refreshContactFamiliarity } from "@/services/contact-scores.service";
 import { writeVersionChunks } from "@/services/file-index.service";
+import { stampCalendarRead } from "@/services/soko-bot-integrations.service";
 import { withFixtureSchemas } from "@/test/split-layout";
 
 const session = vi.hoisted(() => ({
@@ -350,6 +351,26 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
           where: { versionId: version.id },
         });
         expect(Math.abs(+chunk.createdAt - +now)).toBeLessThanOrEqual(1);
+      });
+    });
+
+    it("stamps a calendar read in UTC", async () => {
+      await inSession(async (tx, now) => {
+        const { workspaceId } = await owner(tx, now);
+        const bot = await tx.sokoBot.create({ data: { workspaceId } });
+        const { id } = await tx.sokoBotIntegration.create({
+          data: {
+            sokoBotId: bot.id,
+            provider: "googlecalendar",
+            status: "ACTIVE",
+            composioAccountId: randomUUID(),
+          },
+        });
+        await stampCalendarRead(id);
+        const { lastIngestAt } = await tx.sokoBotIntegration.findUniqueOrThrow({
+          where: { id },
+        });
+        expect(Math.abs(Number(lastIngestAt) - +now)).toBeLessThanOrEqual(1);
       });
     });
   },
