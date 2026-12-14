@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  CMO_NATURAL_WRITING,
   type CmoCalendarEntry,
   cmoGtmChannelTierGuidance,
   getSokoBotVersion,
@@ -127,6 +128,7 @@ vi.mock("@/services/social-posts.service", () => ({
 import { X_SINGLE_POST_GUIDE } from "@/services/cmo-post-formats";
 import { feedImageDirection } from "@/services/cmo-visual-mix";
 import {
+  clipTalkingVoice,
   cmoChunkPrompt,
   cmoChunkProof,
   cmoCompactChannelSkill,
@@ -2461,15 +2463,38 @@ describe("a cmo-v20 short video", () => {
     ).toBe(null);
   });
 
+  const base = {
+    businessName: "Entry",
+    strategy: strategy as never,
+    brain: null,
+    proof: [],
+    brandPictures: [],
+    styles: false,
+  };
+
+  it("keeps the same writing guidance in regular and single-pass drafts", () => {
+    const versionSkills = getSokoBotVersion("cmo-v38").skills;
+    for (const singlePass of [
+      undefined,
+      "buyer",
+      "carousel",
+      "short",
+      "facebook_image",
+      "visual_image",
+      "meme",
+    ] as const) {
+      expect(
+        cmoWriterSystem({
+          ...base,
+          versionSkills,
+          singlePass,
+          editorialSocialV38: true,
+        }),
+      ).toContain(CMO_NATURAL_WRITING);
+    }
+  });
+
   it("is briefed only to a cmo-v20 writer, without a tour for a brand with no site", () => {
-    const base = {
-      businessName: "Entry",
-      strategy: strategy as never,
-      brain: null,
-      proof: [],
-      brandPictures: [],
-      styles: false,
-    };
     const v16 = cmoWriterSystem({ ...base, shorts: { website: false } });
     expect(v16).toContain("## Short videos");
     expect(v16).toContain("This brand has no website: never site_tour.");
@@ -5755,5 +5780,38 @@ describe("batch sizing, parallel save prefetches, and structured telemetry", () 
     );
     // product-led retains angle-aligned format blueprint under editorialSocialV38.
     expect(firstPrompt).toContain("Assigned format blueprints");
+  });
+
+  it("clips verbose talking-video voice labels to <= 40 characters so save_strategy never rejects them", () => {
+    expect(clipTalkingVoice(null)).toBeUndefined();
+    expect(clipTalkingVoice("   \n\t  ")).toBeUndefined();
+    expect(clipTalkingVoice("  Warm   founder   voice  ")).toBe(
+      "Warm founder voice",
+    );
+    const verbose =
+      "Warm, confident male founder voice with crisp technical diction and energetic pacing";
+    const clipped = clipTalkingVoice(verbose);
+    expect(clipped).toBeDefined();
+    expect(clipped!.length).toBeLessThanOrEqual(40);
+    expect(clipped).toBe("Warm, confident male founder voice with");
+  });
+
+  it("preserves languageCode on SHORT_VIDEO_TEXT_FORMATS (slideshow) in cmoShortOf", () => {
+    const out = cmoShortOf(
+      {
+        shortFormat: "slideshow",
+        script:
+          "Drei Gruende warum automatisierte Kalender pro Woche vier Stunden sparen und Teams schneller liefern.",
+        hookLine: null,
+        languageCode: "de",
+      },
+      true,
+    );
+    expect(out).toEqual({
+      shortFormat: "slideshow",
+      script:
+        "Drei Gruende warum automatisierte Kalender pro Woche vier Stunden sparen und Teams schneller liefern.",
+      languageCode: "de",
+    });
   });
 });

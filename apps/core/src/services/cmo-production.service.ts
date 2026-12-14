@@ -33,6 +33,7 @@ import { getEnv } from "@/config/env";
 import { plainExcerpt } from "@/helpers/job-digest";
 import { jsonInput } from "@/helpers/prisma-json";
 import { toLocalDateKey } from "@/helpers/task-schedule";
+import { cmoEmailFrom } from "@/lib/cuso-email/config";
 import { databaseNow } from "@/lib/db/database-now";
 import {
   createNetworkScope,
@@ -1077,6 +1078,8 @@ export interface AdvanceCmoProductionOptions {
    * matching these calendar entry IDs (or social post IDs / linked video copies).
    */
   onlyForEntryIds?: readonly string[];
+  /** Invocation-scoped creative harness budget threaded from `waitUntil` completions. */
+  harnessChain?: { startedAtMs: number; localJobsStarted: number };
 }
 
 /** Whether a production piece (or its parent video entry) belongs to a scoped entry-ID set. */
@@ -1832,6 +1835,7 @@ export async function advanceCmoProduction(
         schedulesEveryPost: flags.coreWrites,
         picksPictures: flags.picksPictures,
         ...(scopeIds ? { allPieces: pieces } : {}),
+        ...(options.harnessChain ? { harnessChain: options.harnessChain } : {}),
       },
       scopedPieces,
     ).catch((error: unknown) => {
@@ -2194,6 +2198,7 @@ async function notifyCmoMonthReady(
       recipientName: user.name,
     });
     await sendEmail({
+      from: cmoEmailFrom(getEnv()),
       to: user.email,
       tag: "cmo-month-ready",
       subject: rendered.subject,
@@ -2315,7 +2320,11 @@ function owedPrefix(sokoBotId: string): string {
 
 const waitingKicks = new Map<
   string,
-  { entries: OwedEntry[]; done: Promise<void> }
+  {
+    entries: OwedEntry[];
+    done: Promise<void>;
+    harnessChain: { startedAtMs: number; localJobsStarted: number } | undefined;
+  }
 >();
 
 async function acknowledgeCmoEntries(entries: OwedEntry[]): Promise<void> {
@@ -2362,26 +2371,53 @@ export async function kickCmoProduction(
   const equal = waitingKicks.get(key);
   if (equal) {
     equal.entries.push(...entries);
+    if (!options?.harnessChain) {
+      // A fresh request/webhook brings a fresh invocation budget; clear any aging harness chain.
+      equal.harnessChain = undefined;
+    } else if (equal.harnessChain) {
+      // Merge conservatively so concurrent completions never under-count invocation age or local starts.
+      equal.harnessChain = {
+        startedAtMs: Math.min(
+          equal.harnessChain.startedAtMs,
+          options.harnessChain.startedAtMs,
+        ),
+        localJobsStarted: Math.max(
+          equal.harnessChain.localJobsStarted,
+          options.harnessChain.localJobsStarted,
+        ),
+      };
+    }
     waitUntil(equal.done);
     return;
   }
+  const waiting = {
+    entries,
+    done: Promise.resolve(),
+    harnessChain: options?.harnessChain,
+  };
   const done = runAsBackgroundWork(() =>
     serializeCmoPass(sokoBotId, async () => {
       waitingKicks.delete(key);
       const cuso = await findCusoForBot(sokoBotId);
-      if (cuso)
-        await advanceCmoProduction(
-          cuso,
-          undefined,
-          scoped
-            ? {
-                onlyIfPending,
-                onlyForEntryIds: [
-                  ...new Set(entries.map(({ cursorId }) => cursorId)),
-                ],
-              }
-            : options,
-        );
+      const nextOptions = scoped
+        ? {
+            onlyIfPending,
+            onlyForEntryIds: [
+              ...new Set(entries.map(({ cursorId }) => cursorId)),
+            ],
+            ...(waiting.harnessChain
+              ? { harnessChain: waiting.harnessChain }
+              : {}),
+          }
+        : options
+          ? {
+              ...options,
+              harnessChain: waiting.harnessChain,
+            }
+          : waiting.harnessChain
+            ? { harnessChain: waiting.harnessChain }
+            : undefined;
+      if (cuso) await advanceCmoProduction(cuso, undefined, nextOptions);
       await acknowledgeCmoEntries(entries);
     }).catch((error: unknown) => {
       // Production errors can quote the plan or a prompt: name and code.
@@ -2399,7 +2435,8 @@ export async function kickCmoProduction(
       );
     }),
   );
-  waitingKicks.set(key, { entries, done });
+  waiting.done = done;
+  waitingKicks.set(key, waiting);
   waitUntil(done);
 }
 

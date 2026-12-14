@@ -670,8 +670,31 @@ export const cmoCalendarEntrySchema = z.object({
   mediaRegenVersion: z.number().int().min(0).max(20).optional(),
   /** Optional owner direction applied to the next visual remake. */
   mediaRegenNote: z.string().trim().min(1).max(400).optional(),
+  /**
+   * Set by Core when the Piece Harness wrote this post's words and designed
+   * its picture together: the poster archetype it used, the visual key the
+   * picture was made under and the key the piece has with the new words, so
+   * the picture is not read as outdated by the harness's own rewrite.
+   */
+  coAuthored: z
+    .object({
+      archetypeUsed: z.string().trim().min(1).max(40),
+      sourceVisualKey: z.string().trim().min(1).max(16),
+      visualKey: z.string().trim().min(1).max(16),
+    })
+    .optional(),
 });
 export type CmoCalendarEntry = z.infer<typeof cmoCalendarEntrySchema>;
+
+export const socialPostHumanReviewSchema = z.object({
+  status: z.enum(["approved", "regenerating"]),
+  reviewerName: z.string().trim().min(1).max(80),
+  reviewedAt: z.string().max(40),
+  note: z.string().trim().max(400).nullable().optional(),
+  requestedRevision: z.number().int().min(0).optional(),
+  requestedTarget: z.enum(["copy", "visual", "both"]).optional(),
+});
+export type SocialPostHumanReview = z.infer<typeof socialPostHumanReviewSchema>;
 
 /**
  * What the plan intends with a Social post made from its calendar (ADR
@@ -689,6 +712,7 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     approach: true,
     angle: true,
     trendFormat: true,
+    sourceIds: true,
     pillar: true,
     stage: true,
     campaignId: true,
@@ -714,6 +738,7 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     claim: true,
     mediaRegenVersion: true,
     mediaRegenNote: true,
+    coAuthored: true,
   })
   .extend({
     /** The owner's change op that last wrote it (design v5): recovery finds it by this. */
@@ -722,6 +747,8 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     applyCreateOpId: z.string().optional(),
     /** True when the post text is an explicit approved/authored caption rather than a placeholder brief/title. */
     textAuthored: z.boolean().optional(),
+    /** Human quality review state (Alexa-In-The-Loop). */
+    humanReview: socialPostHumanReviewSchema.nullable().optional(),
   });
 export type SocialPostPlanning = z.infer<typeof socialPostPlanningSchema>;
 

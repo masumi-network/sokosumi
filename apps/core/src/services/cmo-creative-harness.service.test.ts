@@ -38,6 +38,7 @@ import {
   CREATIVE_HARNESS_PHOTO_MODEL_ID,
   CreativeHarnessBudgetError,
   creativeHarnessDimensions,
+  HARNESS_INSTRUCTIONS,
   readGatewayCostUsd,
   runCreativeHarness,
 } from "./cmo-creative-harness.service";
@@ -184,6 +185,7 @@ describe("cmo-creative-harness.service", () => {
     const renderer: CreativeRenderer = {
       backend: "browser",
       render: renderMock,
+      renderBatch: vi.fn(),
     };
 
     const recordedSteps: Array<{
@@ -338,6 +340,7 @@ describe("cmo-creative-harness.service", () => {
     const renderer: CreativeRenderer = {
       backend: "browser",
       render: vi.fn(),
+      renderBatch: vi.fn(),
     };
 
     await expect(
@@ -433,7 +436,11 @@ describe("cmo-creative-harness.service", () => {
       height: 1200,
       allowPhoto: false,
       maxUsd: 0.5,
-      renderer: { backend: "browser", render: renderMock },
+      renderer: {
+        backend: "browser",
+        render: renderMock,
+        renderBatch: vi.fn(),
+      },
     });
 
     expect(result.manifest.charges[0]?.costReported).toBe(false);
@@ -441,5 +448,153 @@ describe("cmo-creative-harness.service", () => {
       result.manifest.charges[0]?.holdUsd,
     );
     expect(result.totalUsd).toBeGreaterThan(0.05);
+  });
+
+  it("includes asset dimensions, descriptions, brand tone/summary, and anti-wireframe rules in harness prompts", async () => {
+    expect(HARNESS_INSTRUCTIONS).toContain("asset:logo.png");
+    expect(HARNESS_INSTRUCTIONS).toContain("asset:site-*.png");
+    expect(HARNESS_INSTRUCTIONS).toContain("barebones wireframe rectangles");
+    expect(HARNESS_INSTRUCTIONS).not.toContain("—");
+
+    const logoPng = await makePng(320, 120, { r: 10, g: 10, b: 10 });
+    const sitePng = await makePng(1280, 800, { r: 240, g: 240, b: 245 });
+    const optionPng = await makePng(1200, 1200, { r: 20, g: 30, b: 40 });
+    const renderMock = vi.fn().mockResolvedValue({
+      png: optionPng,
+      hash: createHash("sha256").update(optionPng).digest("hex"),
+      metrics: {
+        width: 1200,
+        height: 1200,
+        textNodes: 2,
+        overflowCount: 0,
+        brokenImages: 0,
+        clippedElements: 0,
+      },
+    });
+
+    doGenerateMock
+      .mockResolvedValueOnce(
+        toolCallResponse(
+          "write_html_and_render_png",
+          {
+            filename: "a.png",
+            html: '<div><img src="asset:logo.png" /><img src="asset:site-1.png" /></div>',
+            width: 1200,
+            height: 1200,
+            review: "A uses real logo and site capture",
+          },
+          0.01,
+        ),
+      )
+      .mockResolvedValueOnce(
+        toolCallResponse("inspect_png", { filename: "a.png" }, 0.002),
+      )
+      .mockResolvedValueOnce(
+        toolCallResponse(
+          "write_html_and_render_png",
+          {
+            filename: "b.png",
+            html: '<div><img src="asset:logo.png" /></div>',
+            width: 1200,
+            height: 1200,
+            review: "B tests typography-led lockup",
+          },
+          0.01,
+        ),
+      )
+      .mockResolvedValueOnce(
+        toolCallResponse("inspect_png", { filename: "b.png" }, 0.002),
+      )
+      .mockResolvedValueOnce(
+        toolCallResponse(
+          "finalize_visual",
+          {
+            imagePath: "a.png",
+            rationale: "A uses real screenshot proof",
+            review: "Clean contrast",
+            winningDifference: "Shows actual product interface",
+          },
+          0.005,
+        ),
+      );
+
+    await runCreativeHarness({
+      brief: "Show the live approval queue",
+      width: 1200,
+      height: 1200,
+      allowPhoto: false,
+      brand: {
+        businessName: "Acme Labs",
+        website: "https://acme.example",
+        colours: ["#111111", "#6c5ce7"],
+        fonts: ["Inter"],
+        voiceTone: "Direct, founder-led",
+        brandSummary: "Automated workflow QA for engineering teams.",
+        brandVideos: [
+          {
+            name: "video-1.mp4",
+            title: "Approval queue\n walkthrough",
+            fileId: "file-video-1",
+            durationSec: 12.4,
+            width: 1280,
+            height: 720,
+            pageUrl: "https://acme.example/",
+          },
+          {
+            name: "video-2.webm",
+            title: "",
+            fileId: "file-video-2",
+            durationSec: null,
+            width: null,
+            height: null,
+            pageUrl: "https://acme.example/pricing",
+          },
+        ],
+      },
+      assets: {
+        "logo.png": logoPng,
+        "site-1.png": sitePng,
+      },
+      assetDescriptions: {
+        "logo.png": "Official brand logo mark",
+        "site-1.png": "Real product/website capture: Homepage",
+      },
+      maxUsd: 0.5,
+      renderer: {
+        backend: "browser",
+        render: renderMock,
+        renderBatch: vi.fn(),
+      },
+    });
+
+    const firstStepCall = doGenerateMock.mock.calls[0]?.[0] as {
+      prompt?: Array<{
+        role: string;
+        content: Array<{ type: string; text?: string }>;
+      }>;
+    };
+    const userMsg = firstStepCall.prompt?.find((m) => m.role === "user");
+    const promptText = (userMsg?.content ?? [])
+      .map((part) => (part.type === "text" ? (part.text ?? "") : ""))
+      .join("\n");
+
+    expect(promptText).toContain("Website: https://acme.example");
+    expect(promptText).toContain("Voice tone: Direct, founder-led");
+    expect(promptText).toContain(
+      "Brand summary: Automated workflow QA for engineering teams.",
+    );
+    expect(promptText).toContain(
+      [
+        "Videos on the brand's website (real product footage; only a registered video-poster still can be placed):",
+        "- video-1.mp4 (12s, 1280x720): Approval queue walkthrough",
+        "- video-2.webm: untitled",
+      ].join("\n"),
+    );
+    expect(promptText).toContain(
+      "- asset:logo.png (320x120): Official brand logo mark",
+    );
+    expect(promptText).toContain(
+      "- asset:site-1.png (1280x800): Real product/website capture: Homepage",
+    );
   });
 });

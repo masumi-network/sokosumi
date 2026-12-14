@@ -17,8 +17,14 @@ import {
 } from "@/lib/image-studio/talking-video";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { dailyCreditCapRefusalNow } from "@/lib/soko-bot/daily-credit-cap";
+import {
+  listCmoBrandPictures,
+  listCmoBrandVideos,
+} from "@/services/cmo-brand-media.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import {
+  buildCmoHarnessBrand,
+  buildCmoHarnessNamedReferences,
   cmoLayoutPrompt,
   cmoRetryFeedback,
   finishCmoChatMeme,
@@ -131,7 +137,18 @@ export async function generateImage(
     const cuso = await findCusoForBot(authorized.turn.sokoBotId);
     if (!cuso)
       throw new SokoBotImageRefusedError("This bot has no CMO Project.");
-    const brand = await loadStyleBrand(cuso.projectId);
+    const [brand, brandPictures, brandVideos] = await Promise.all([
+      loadStyleBrand(cuso.projectId),
+      listCmoBrandPictures(cuso.projectId).catch(() => []),
+      listCmoBrandVideos(cuso.projectId).catch(() => []),
+    ]);
+    const { namedReferenceFiles, extraReferenceFileIds } =
+      buildCmoHarnessNamedReferences({
+        logoFileId: brand.logoFileId,
+        brandPictures,
+        brandVideos,
+        explicitReferenceIds: referenceFileIds,
+      });
     let job: Awaited<ReturnType<typeof createCreativeHarnessJob>>;
     try {
       job = await createCreativeHarnessJob({
@@ -144,13 +161,15 @@ export async function generateImage(
         designKind: design.kind,
         headline: design.headline ?? null,
         allowPhoto: design.allowPhoto,
-        brand: {
-          businessName: cuso.businessName,
+        brand: buildCmoHarnessBrand({
+          cuso,
           colours: brand.colours,
           fonts: brand.fonts ?? [],
           darkSurface: brand.darkSurface === true,
-        },
-        referenceFileIds,
+          brandVideos,
+        }),
+        referenceFileIds: extraReferenceFileIds,
+        ...(namedReferenceFiles.length > 0 ? { namedReferenceFiles } : {}),
         sokoBotId: cuso.sokoBotId,
         idempotencyKey: `soko-bot:${authorized.turn.id}:${toolCallId}`,
       });

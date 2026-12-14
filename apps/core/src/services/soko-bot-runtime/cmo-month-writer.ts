@@ -13,6 +13,7 @@ import {
   cmoGtmChannelTiers,
   cmoRevisedWritingSkills,
   cmoShortsWritingGuide,
+  cmoUsesDailySignals,
   cmoUsesEditorialCraft,
   cmoUsesGtmChannelWeighting,
   cmoUsesTrendRadar,
@@ -369,6 +370,22 @@ export const cmoWrittenChunkSchema = z.object({
 });
 type WrittenPiece = z.infer<typeof writtenPieceSchema>;
 
+const MAX_CALENDAR_VOICE_CHARS = 40;
+
+/**
+ * Normalizes and clips a talking-video voice label to the 40-character limit
+ * enforced by `save_strategy` so verbose model descriptions never reject a save.
+ */
+export function clipTalkingVoice(
+  raw: string | null | undefined,
+): string | undefined {
+  const clean = raw?.replace(/\s+/g, " ").trim();
+  if (!clean) return undefined;
+  return clean.length <= MAX_CALENDAR_VOICE_CHARS
+    ? clean
+    : clean.slice(0, MAX_CALENDAR_VOICE_CHARS).trimEnd();
+}
+
 function scriptLanguage(languageCode: string | null | undefined) {
   return languageCode && /^[a-z]{2}$/.test(languageCode)
     ? { languageCode }
@@ -401,7 +418,11 @@ export function cmoShortOf(
       ? "voiceover"
       : written.shortFormat;
   if (SHORT_VIDEO_TEXT_FORMATS.includes(shortFormat))
-    return { shortFormat, script };
+    return {
+      shortFormat,
+      script,
+      ...scriptLanguage(written.languageCode),
+    };
   const hookLine = screenHook(written.hookLine, script);
   return {
     shortFormat,
@@ -678,7 +699,9 @@ export function cmoWriterSystem(input: {
     }
     return lines.join("\n");
   })();
-  const isEditorial = cmoUsesEditorialCraft(input.versionSkills);
+  const isEditorial =
+    cmoUsesEditorialCraft(input.versionSkills) ||
+    cmoUsesDailySignals(input.versionSkills);
   const isV38 = input.editorialSocialV38 === true;
   const v38BrandBrainBlock = isV38
     ? formatBrandBrainForWriter(input.businessName, input.brain, {
@@ -1937,7 +1960,7 @@ export async function writeCmoMonthPieces(
       brandPicturesAll.map((pic) => [pic.fileId, pic]),
     );
     const versionSkills = botVersion.skills;
-    const editorialCraft = cmoUsesEditorialCraft(versionSkills);
+    const editorialCraft = cmoUsesEditorialCraft(botVersion);
     const editorialSocialV38 = botVersion.editorialSocialV38 === true;
     const siteSignatureLines = sitePagesList.flatMap(
       (page) => page.signatureLines ?? [],
@@ -2444,7 +2467,8 @@ export async function writeCmoMonthPieces(
         };
       }
       const talking = cmoPieceIsTalking(piece) && !piece.videoOf;
-      if (talking)
+      if (talking) {
+        const voice = clipTalkingVoice(written.voice);
         return {
           kind: "direct",
           entry: written.script
@@ -2456,11 +2480,12 @@ export async function writeCmoMonthPieces(
                   : written.presenter
                     ? { presenter: written.presenter }
                     : {}),
-                ...(written.voice ? { voice: written.voice } : {}),
+                ...(voice ? { voice } : {}),
                 ...scriptLanguage(written.languageCode),
               }
             : null,
         };
+      }
       const needsShortScript =
         shorts && cmoPieceIsVideo(piece) && !piece.videoOf;
       const hasSavedShort = Boolean(

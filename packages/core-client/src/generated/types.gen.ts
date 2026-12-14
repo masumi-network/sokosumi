@@ -465,6 +465,87 @@ export type UpdateBadgeCampaignRequest = {
     endsAt: Date;
 };
 
+export type AdminCmoReviewQueueResponse = {
+    items: Array<AdminCmoReviewQueueItem>;
+    totalPending: number;
+    projects: Array<AdminCmoReviewProjectFacet>;
+};
+
+export type AdminCmoReviewQueueItem = {
+    id: string;
+    projectId: string;
+    businessName: string;
+    provider: string;
+    format: string;
+    title: string;
+    pillar: string | null;
+    text: string;
+    scheduledAt: Date | null;
+    status: SocialPostStatus;
+    media: Array<AdminCmoReviewMediaItem>;
+};
+
+export const SocialPostStatus = {
+    DRAFT: 'DRAFT',
+    NEEDS_APPROVAL: 'NEEDS_APPROVAL',
+    SCHEDULED: 'SCHEDULED',
+    PUBLISHING: 'PUBLISHING',
+    PUBLISHED: 'PUBLISHED',
+    FAILED: 'FAILED',
+    MISSED: 'MISSED',
+    CANCELED: 'CANCELED'
+} as const;
+
+export type SocialPostStatus = typeof SocialPostStatus[keyof typeof SocialPostStatus];
+
+export type AdminCmoReviewMediaItem = {
+    url: string;
+    mimeType: string;
+    kind: 'image' | 'gif' | 'video';
+};
+
+export type AdminCmoReviewProjectFacet = {
+    projectId: string;
+    businessName: string;
+    pendingCount: number;
+};
+
+export type AdminCmoReviewApproveResponse = {
+    id: string;
+    humanReview: AdminCmoReviewHumanReview;
+};
+
+export type AdminCmoReviewHumanReview = {
+    status: 'approved' | 'regenerating';
+    reviewerName: string;
+    reviewedAt: string;
+    note?: string | null;
+    requestedRevision?: number;
+    requestedTarget?: 'copy' | 'visual' | 'both';
+};
+
+export type AdminCmoReviewRewriteResponse = {
+    id: string;
+    text: string;
+    status: SocialPostStatus;
+    revision: number;
+    humanReview: AdminCmoReviewHumanReview;
+};
+
+export type AdminCmoReviewRewriteRequest = {
+    text: string;
+};
+
+export type AdminCmoReviewRegenerateResponse = {
+    id: string;
+    humanReview: AdminCmoReviewHumanReview;
+};
+
+export type AdminCmoReviewRegenerateRequest = {
+    note?: string;
+    target?: 'copy' | 'visual' | 'both';
+};
+
 export type AdminCmoWaitlistList = {
     tableId: string;
     summary: AdminCmoWaitlistSummary;
@@ -10812,6 +10893,11 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
             mediaRegenNote?: string;
+            coAuthored?: {
+                archetypeUsed: string;
+                sourceVisualKey: string;
+                visualKey: string;
+            };
         }>;
         previews?: Array<{
             kind: 'post' | 'ad' | 'seo' | 'newsletter';
@@ -11024,6 +11110,11 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
                 mediaRegenVersion?: number;
                 mediaRegenNote?: string;
+                coAuthored?: {
+                    archetypeUsed: string;
+                    sourceVisualKey: string;
+                    visualKey: string;
+                };
             } | null;
         }>;
     };
@@ -11318,6 +11409,11 @@ export type MarketingStrategyRequest = {
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
             mediaRegenNote?: string;
+            coAuthored?: {
+                archetypeUsed: string;
+                sourceVisualKey: string;
+                visualKey: string;
+            };
         }>;
         previews?: Array<{
             kind: 'post' | 'ad' | 'seo' | 'newsletter';
@@ -11530,6 +11626,11 @@ export type MarketingStrategyRequest = {
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
                 mediaRegenVersion?: number;
                 mediaRegenNote?: string;
+                coAuthored?: {
+                    archetypeUsed: string;
+                    sourceVisualKey: string;
+                    visualKey: string;
+                };
             } | null;
         }>;
     };
@@ -13361,6 +13462,7 @@ export type SocialPost = {
         approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
         angle?: 'contrarian' | 'teardown' | 'myth_buster' | 'receipt' | 'founder_pov' | 'relatable_hook' | 'walkthrough' | 'industry_humor' | 'trend_adapted' | 'news_share' | 'breaking_news';
         trendFormat?: string;
+        sourceIds?: Array<string>;
         pillar?: string;
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         campaignId?: string;
@@ -13394,9 +13496,22 @@ export type SocialPost = {
         claim?: string;
         mediaRegenVersion?: number;
         mediaRegenNote?: string;
+        coAuthored?: {
+            archetypeUsed: string;
+            sourceVisualKey: string;
+            visualKey: string;
+        };
         applyOpId?: string;
         applyCreateOpId?: string;
         textAuthored?: boolean;
+        humanReview?: {
+            status: 'approved' | 'regenerating';
+            reviewerName: string;
+            reviewedAt: string;
+            note?: string | null;
+            requestedRevision?: number;
+            requestedTarget?: 'copy' | 'visual' | 'both';
+        } | null;
     } | null;
     createdAt: Date;
     updatedAt: Date;
@@ -13467,19 +13582,6 @@ export type SocialPostQuotedPost = {
     text: string;
     media: Array<SocialPostMediaRef>;
 };
-
-export const SocialPostStatus = {
-    DRAFT: 'DRAFT',
-    NEEDS_APPROVAL: 'NEEDS_APPROVAL',
-    SCHEDULED: 'SCHEDULED',
-    PUBLISHING: 'PUBLISHING',
-    PUBLISHED: 'PUBLISHED',
-    FAILED: 'FAILED',
-    MISSED: 'MISSED',
-    CANCELED: 'CANCELED'
-} as const;
-
-export type SocialPostStatus = typeof SocialPostStatus[keyof typeof SocialPostStatus];
 
 export type SocialPostSocialConnection = {
     id: string;
@@ -17672,6 +17774,11 @@ export type CmoPlan = {
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         mediaRegenVersion?: number;
         mediaRegenNote?: string;
+        coAuthored?: {
+            archetypeUsed: string;
+            sourceVisualKey: string;
+            visualKey: string;
+        };
         trackedLinks?: Array<{
             url: string;
             utmContent: string;
@@ -17903,6 +18010,11 @@ export type CmoPlan = {
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
             mediaRegenNote?: string;
+            coAuthored?: {
+                archetypeUsed: string;
+                sourceVisualKey: string;
+                visualKey: string;
+            };
         } | null;
     }>;
 };
@@ -18602,6 +18714,21 @@ export type CmoOverview = {
         [key: string]: number;
     };
     /**
+     * Latest synced performance metrics for published Social posts of the month, keyed by socialPostId.
+     */
+    postMetrics?: {
+        [key: string]: CmoPostMetrics;
+    };
+    /**
+     * Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.
+     */
+    humanApprovals?: {
+        [key: string]: {
+            reviewerName: string;
+            approvedAt: Date;
+        };
+    };
+    /**
      * The newest Marketing strategy version, whose plan `strategy` shows: approved, or a draft waiting for an owner or admin.
      */
     strategyVersion: MarketingStrategyVersion | null;
@@ -18820,6 +18947,24 @@ export type CmoBrandMedia = {
         alt: string;
     }>;
     /**
+     * The video files the brand's pages play (product demos, hero loops), each with a still. Absent when the site has none or the capture predates them.
+     */
+    videos?: Array<{
+        url: string;
+        fileId: string | null;
+        title: string;
+        pageUrl: string;
+        contentType: string;
+        durationSec: number | null;
+        /**
+         * A still of the video, a JPEG.
+         */
+        poster: {
+            url: string;
+            fileId: string | null;
+        } | null;
+    }>;
+    /**
      * The brand's logo as its site shows it, read from its DESIGN.md: the full logo, its version for a dark background and the square mark, each a PNG. Null where the site gave none.
      */
     logos: {
@@ -18898,6 +19043,18 @@ export type CmoCommercialLinkedPost = {
      * True when the linked post is on TikTok and waits for owner confirmation before posting.
      */
     needsConfirmation: boolean;
+};
+
+export type CmoPostMetrics = {
+    views: number | null;
+    likes: number | null;
+    comments: number | null;
+    shares: number | null;
+    saves: number | null;
+    clicks: number | null;
+    reactions: number | null;
+    fetchedAt: Date | null;
+    publishedUrl: string | null;
 };
 
 export type CmoUpdate = {
@@ -19090,6 +19247,9 @@ export type CmoComment = {
     note: string | null;
     handledAt: string;
     postUrl: string | null;
+    commentUrl?: string | null;
+    replyUrl?: string | null;
+    postText?: string | null;
 };
 
 /**
@@ -19575,6 +19735,21 @@ export type CmoCalendar = {
      */
     postRevisions: {
         [key: string]: number;
+    };
+    /**
+     * Latest synced performance metrics for published Social posts of the month, keyed by socialPostId.
+     */
+    postMetrics?: {
+        [key: string]: CmoPostMetrics;
+    };
+    /**
+     * Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.
+     */
+    humanApprovals?: {
+        [key: string]: {
+            reviewerName: string;
+            approvedAt: Date;
+        };
     };
     production: CmoProduction;
     upNext: Array<CmoUpNextItem>;
@@ -20092,6 +20267,10 @@ export type CmoResults = {
         previousViews: number | null;
         observedAt: Date;
     } | null;
+    cmoStartedAt?: Date | null;
+    series?: Array<CmoResultsSeriesPoint>;
+    followers?: CmoResultsFollowers;
+    beforeAfter?: CmoResultsBeforeAfter | null;
 };
 
 export type CmoResultsNetwork = {
@@ -20132,6 +20311,45 @@ export type CmoResultsTopPost = {
     orders?: number;
     revenue?: number;
     currency?: string;
+};
+
+export type CmoResultsSeriesPoint = {
+    date: string;
+    posts: number;
+    views: number | null;
+    reactions: number | null;
+    clicks: number | null;
+    followers: number | null;
+};
+
+export type CmoResultsFollowers = {
+    current: number | null;
+    delta: number | null;
+    baseline: {
+        total: number;
+        observedAt: Date;
+        basis: 'measured' | 'estimated';
+    } | null;
+    byNetwork: Array<CmoResultsFollowersNetwork>;
+};
+
+export type CmoResultsFollowersNetwork = {
+    provider: string;
+    current: number | null;
+    delta: number | null;
+};
+
+export type CmoResultsBeforeAfter = {
+    before: CmoResultsPeriodSummary;
+    after: CmoResultsPeriodSummary;
+};
+
+export type CmoResultsPeriodSummary = {
+    days: number;
+    postsPerWeek: number;
+    avgViewsPerPost: number | null;
+    avgReactionsPerPost: number | null;
+    clicksPerWeek: number | null;
 };
 
 export type CmoSeo = {
@@ -24773,6 +24991,422 @@ export type StartAdminBadgeCampaignResponses = {
 };
 
 export type StartAdminBadgeCampaignResponse = StartAdminBadgeCampaignResponses[keyof StartAdminBadgeCampaignResponses];
+
+export type ListAdminCmoReviewQueueData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Filter queue items to a single CMO Project.
+         */
+        projectId?: string;
+        /**
+         * Filter queue items to a single social network.
+         */
+        provider?: 'x' | 'linkedin' | 'facebook' | 'instagram' | 'tiktok' | 'youtube';
+        /**
+         * Maximum number of queue items to return (default 50).
+         */
+        limit?: number;
+    };
+    url: '/admin/cmo-review/queue';
+};
+
+export type ListAdminCmoReviewQueueErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListAdminCmoReviewQueueError = ListAdminCmoReviewQueueErrors[keyof ListAdminCmoReviewQueueErrors];
+
+export type ListAdminCmoReviewQueueResponses = {
+    /**
+     * Pending CMO posts awaiting human review
+     */
+    200: {
+        data: AdminCmoReviewQueueResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListAdminCmoReviewQueueResponse = ListAdminCmoReviewQueueResponses[keyof ListAdminCmoReviewQueueResponses];
+
+export type ApproveAdminCmoReviewPostData = {
+    body?: never;
+    path: {
+        postId: string;
+    };
+    query?: never;
+    url: '/admin/cmo-review/{postId}/approve';
+};
+
+export type ApproveAdminCmoReviewPostErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - social post not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - post cannot be approved or changed concurrently
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ApproveAdminCmoReviewPostError = ApproveAdminCmoReviewPostErrors[keyof ApproveAdminCmoReviewPostErrors];
+
+export type ApproveAdminCmoReviewPostResponses = {
+    /**
+     * Post approved by Alexa
+     */
+    200: {
+        data: AdminCmoReviewApproveResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ApproveAdminCmoReviewPostResponse = ApproveAdminCmoReviewPostResponses[keyof ApproveAdminCmoReviewPostResponses];
+
+export type RewriteAdminCmoReviewPostData = {
+    body?: AdminCmoReviewRewriteRequest;
+    path: {
+        postId: string;
+    };
+    query?: never;
+    url: '/admin/cmo-review/{postId}/rewrite';
+};
+
+export type RewriteAdminCmoReviewPostErrors = {
+    /**
+     * Bad Request - text exceeds provider character limit
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - social post not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - post cannot be rewritten or changed concurrently
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RewriteAdminCmoReviewPostError = RewriteAdminCmoReviewPostErrors[keyof RewriteAdminCmoReviewPostErrors];
+
+export type RewriteAdminCmoReviewPostResponses = {
+    /**
+     * Post rewritten and approved by Alexa
+     */
+    200: {
+        data: AdminCmoReviewRewriteResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RewriteAdminCmoReviewPostResponse = RewriteAdminCmoReviewPostResponses[keyof RewriteAdminCmoReviewPostResponses];
+
+export type RegenerateAdminCmoReviewPostData = {
+    body?: AdminCmoReviewRegenerateRequest;
+    path: {
+        postId: string;
+    };
+    query?: never;
+    url: '/admin/cmo-review/{postId}/regenerate';
+};
+
+export type RegenerateAdminCmoReviewPostErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - social post not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - post cannot be regenerated or changed concurrently
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RegenerateAdminCmoReviewPostError = RegenerateAdminCmoReviewPostErrors[keyof RegenerateAdminCmoReviewPostErrors];
+
+export type RegenerateAdminCmoReviewPostResponses = {
+    /**
+     * Post queued for regeneration
+     */
+    200: {
+        data: AdminCmoReviewRegenerateResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RegenerateAdminCmoReviewPostResponse = RegenerateAdminCmoReviewPostResponses[keyof RegenerateAdminCmoReviewPostResponses];
 
 export type ListAdminCmoWaitlistData = {
     body?: never;
@@ -109852,7 +110486,12 @@ export type GetCmoResultsForProjectData = {
     path: {
         projectId: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Daily series window in days (30 or 90, default 90).
+         */
+        days?: '30' | '90';
+    };
     url: '/cmo/projects/{projectId}/results';
 };
 
@@ -109908,7 +110547,7 @@ export type GetCmoResultsForProjectError = GetCmoResultsForProjectErrors[keyof G
 
 export type GetCmoResultsForProjectResponses = {
     /**
-     * CMO 28-day results summary
+     * CMO results summary
      */
     200: {
         data: CmoResults;

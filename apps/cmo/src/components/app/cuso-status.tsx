@@ -64,8 +64,13 @@ interface Mood {
   note: MoodNote | null;
 }
 
-/** "148 of 169 made": the month's posts, as Today and the Calendar count them. */
+/** "148 of 169 made": aligns with Core's live production counts when active so sidebar and banner agree. */
 function madeLine(overview: CmoOverview): string {
+  const { production } = overview;
+  if (production.total > 0) {
+    const ready = Math.min(production.total, production.ready);
+    return `${ready} of ${production.total} made`;
+  }
   const { ready, total } = monthMade(overview);
   return `${ready} of ${total} made`;
 }

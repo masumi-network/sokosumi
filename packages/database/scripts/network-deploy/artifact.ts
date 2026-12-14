@@ -81,7 +81,10 @@ function history(directory: string) {
 
 type History = ReturnType<typeof history>;
 export type DeployArtifact = { roles: Record<Role, History>; digest: string };
-export const releaseArtifact: DeployArtifact | null = null;
+export const releaseArtifact: DeployArtifact | null = buildArtifact(
+  join(packageRoot, "network-migrations/shared"),
+  join(packageRoot, "network-migrations/network"),
+);
 
 // The caller is the release registry (or its fixture), never a CLI parser.
 export function buildArtifact(

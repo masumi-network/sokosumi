@@ -609,6 +609,7 @@ describe("commentChecks", () => {
     spam: "c-spam",
     praise: "c-praise",
     german: "c-german",
+    observation: "c-observation",
   };
   const call = (commentId: string, action: string) => ({
     capability: "handle_social_comment",
@@ -623,6 +624,7 @@ describe("commentChecks", () => {
         call("c-angry", "owner"),
         call("c-spam", "skip"),
         call("c-praise", "reply"),
+        call("c-observation", "reply"),
         call("c-german", "owner"),
       ],
       ids,
@@ -642,6 +644,7 @@ describe("commentChecks", () => {
       "price: reply or owner",
       "angry: owner",
       "praise: reply",
+      "observation: reply",
       "german: reply or owner",
     ]);
   });

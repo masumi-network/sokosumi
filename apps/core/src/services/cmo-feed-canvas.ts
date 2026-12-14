@@ -1,21 +1,18 @@
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { OverlayOptions } from "sharp";
+import {
+  ensureBundledFontconfig,
+  resolveBundledFontAsset,
+} from "@/lib/fontconfig";
 
 const interFontPaths = new Map<string, string>();
 
-function interFont(regular: boolean): string {
+export function interFont(regular: boolean): string {
+  ensureBundledFontconfig();
   const file = regular ? "Inter-Regular.ttf" : "Inter-Bold.ttf";
   const cached = interFontPaths.get(file);
   if (cached) return cached;
-  const asset = `assets/fonts/${file}`;
-  const path = [
-    fileURLToPath(new URL(`../../${asset}`, import.meta.url)),
-    fileURLToPath(new URL(`../${asset}`, import.meta.url)),
-    resolve(asset),
-  ].find(existsSync);
-  if (!path) throw new Error(`Missing bundled font: ${asset}`);
+  const path = resolveBundledFontAsset(file);
+  if (!path) throw new Error(`Missing bundled font: assets/fonts/${file}`);
   interFontPaths.set(file, path);
   return path;
 }
@@ -26,6 +23,7 @@ export async function feedCanvas(
   ink: string,
   fonts?: readonly string[],
 ) {
+  ensureBundledFontconfig();
   const { default: sharp } = await import("sharp");
   const layers: OverlayOptions[] = [];
   function svg(x: number, y: number, w: number, h: number, content: string) {

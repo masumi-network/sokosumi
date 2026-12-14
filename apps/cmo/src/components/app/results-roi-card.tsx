@@ -1,15 +1,21 @@
 "use client";
 
 import type { CmoResults } from "@sokosumi/core-client";
-import type { ReactNode } from "react";
+import { type ReactNode, useCallback, useState, useTransition } from "react";
 import { useLoaded } from "../../hooks/effects/use-loaded";
 import { channelLabel, placementLabel } from "../../lib/calendar";
 import { ChannelIcon } from "../channel-icon";
+import { ResultsTrendChart } from "./results-trend-chart";
 
 const INT = new Intl.NumberFormat("en-GB");
 
 function formatCount(value: number): string {
   return INT.format(Math.round(value));
+}
+
+function formatSignedDelta(delta: number): string {
+  const sign = delta > 0 ? "+" : "";
+  return `${sign}${formatCount(delta)}`;
 }
 
 function deltaLabel(current: number, previous: number | null): string | null {
@@ -24,6 +30,17 @@ function deltaLabel(current: number, previous: number | null): string | null {
   return `${sign}${formatCount(diff)} vs previous 28 days`;
 }
 
+function seriesHasData(series: CmoResults["series"]): boolean {
+  if (!series || series.length === 0) return false;
+  return series.some(
+    (point) =>
+      point.views !== null ||
+      point.reactions !== null ||
+      point.clicks !== null ||
+      point.followers !== null,
+  );
+}
+
 function hasMeasuredResults(results: CmoResults | null): results is CmoResults {
   if (!results) return false;
   if (results.social.measuredPosts > 0) return true;
@@ -33,21 +50,23 @@ function hasMeasuredResults(results: CmoResults | null): results is CmoResults {
   ) {
     return true;
   }
+  if (results.followers && results.followers.current !== null) return true;
+  if (seriesHasData(results.series)) return true;
   return false;
 }
 
 interface ResultsRoiCardProps {
   projectId: string;
   trackingConnected?: boolean;
-  loadResults?: () => Promise<CmoResults | null>;
+  loadResults?: (days?: 30 | 90) => Promise<CmoResults | null>;
   /** Rendered when no 28-day social or search numbers exist yet. */
   fallback: ReactNode;
 }
 
 /**
- * 28-day results summary on Results: real social views, reactions,
- * Google Search clicks and views, per-network totals, and top posts.
- * Shows a calm loading or error state rather than falsely claiming no numbers.
+ * 28-day results summary + 30/90-day before/after trend chart on Results:
+ * real social views, reactions, followers, Google Search clicks and views,
+ * per-network totals, and top posts.
  */
 export function ResultsRoiCard({
   projectId,
@@ -55,14 +74,45 @@ export function ResultsRoiCard({
   loadResults,
   fallback,
 }: ResultsRoiCardProps) {
+  const initialLoader = useCallback(
+    () => (loadResults ? loadResults(90) : Promise.resolve(null)),
+    [loadResults],
+  );
   const {
-    value: results,
+    value: initialResults,
     loading,
     failed,
-  } = useLoaded(loadResults ?? null, {
+  } = useLoaded(loadResults ? initialLoader : null, {
     resetKey: projectId,
     resetOnChange: true,
   });
+  const [rangeOverride, setRangeOverride] = useState<{
+    projectId: string;
+    days: 30 | 90;
+    results: CmoResults;
+  } | null>(null);
+  const [loadingRange, startRange] = useTransition();
+
+  const activeRangeDays: 30 | 90 =
+    rangeOverride?.projectId === projectId ? rangeOverride.days : 90;
+  const results =
+    rangeOverride?.projectId === projectId
+      ? rangeOverride.results
+      : initialResults;
+
+  function handleRangeChange(days: 30 | 90) {
+    if (!loadResults) return;
+    startRange(async () => {
+      try {
+        const next = await loadResults(days);
+        if (next) {
+          setRangeOverride({ projectId, days, results: next });
+        }
+      } catch {
+        // Keep current results visible if range switch fails transiently.
+      }
+    });
+  }
 
   if (loading) {
     return (
@@ -100,10 +150,12 @@ export function ResultsRoiCard({
     );
   }
 
-  const { social, search } = results;
+  const { social, search, followers, series, cmoStartedAt, beforeAfter } =
+    results;
   const searchDelta = search
     ? deltaLabel(search.clicks, search.previousClicks)
     : null;
+  const showChart = seriesHasData(series);
 
   return (
     <section className="card">
@@ -113,7 +165,31 @@ export function ResultsRoiCard({
         {results.windowDays} days.
       </p>
       {trackingNote}
+      {showChart && series ? (
+        <ResultsTrendChart
+          series={series}
+          cmoStartedAt={cmoStartedAt ?? null}
+          beforeAfter={beforeAfter ?? null}
+          rangeDays={activeRangeDays}
+          onRangeChange={loadResults ? handleRangeChange : undefined}
+          loadingRange={loadingRange}
+        />
+      ) : null}
       <div className="grid4">
+        {followers && followers.current !== null ? (
+          <div className="kpi">
+            <span className="label">Followers</span>
+            <span className="v num">{formatCount(followers.current)}</span>
+            {followers.delta !== null ? (
+              <span className="note num">
+                {formatSignedDelta(followers.delta)}
+                {followers.baseline ? " vs baseline" : " in window"}
+              </span>
+            ) : (
+              <span className="note">Across connected accounts</span>
+            )}
+          </div>
+        ) : null}
         {social.totalClicks !== null ? (
           <div className="kpi">
             <span className="label">Post clicks</span>

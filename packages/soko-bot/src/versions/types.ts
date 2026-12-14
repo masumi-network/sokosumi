@@ -243,6 +243,11 @@ export interface SokoBotVersion {
    * pre-fetched spontaneous daily industry news reactions.
    */
   editorialCraft?: true;
+  /**
+   * CMO only (`cmo-v39+`): enables deterministic 24h-72h breakout winner
+   * detection and daily ad-spend / CPC spike alerts in `cmo-daily-run`.
+   */
+  dailySignals?: true;
   /** Tool allowlist on top of the route ceiling; omit for all. */
   capabilities?: readonly SokoBotCapability[];
   /** AI Gateway regional inference pin; omit for global routing. */

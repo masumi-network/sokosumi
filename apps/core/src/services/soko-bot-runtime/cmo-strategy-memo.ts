@@ -1,4 +1,7 @@
-import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
+import {
+  CMO_NATURAL_WRITING,
+  type MarketingStrategyPlan,
+} from "@sokosumi/soko-bot";
 import { generateText } from "ai";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import {
@@ -170,7 +173,7 @@ export function distillCmoStrategyDossier(
     pushJson("Offers & Pricing", brandBrain.offers, 1400);
     pushJson("Products", brandBrain.products, 1200);
     pushJson("Target Audience", brandBrain.audience, 1000);
-    pushJson("Voice & Tone", brandBrain.voice, 700);
+    pushJson("Voice & Tone", brandBrain.voice, 1500);
     pushJson(
       "Competitors & Alternatives",
       {
@@ -196,6 +199,7 @@ export function distillCmoStrategyDossier(
             headline?: string;
             answer?: string;
             facts?: string[];
+            soWhat?: string[];
             findings?: Array<{ sourceUrl?: string; url?: string }>;
           }
         >
@@ -209,15 +213,28 @@ export function distillCmoStrategyDossier(
         const facts = [...new Set(section.facts ?? [])].filter(
           (fact) => fact && fact !== ans && fact !== section.headline,
         );
+        const soWhat = [...new Set(section.soWhat ?? [])].filter(
+          (note) =>
+            note &&
+            note !== ans &&
+            note !== section.headline &&
+            !facts.includes(note),
+        );
         const urls = (section.findings ?? [])
           .map((finding) => finding.sourceUrl ?? finding.url)
           .filter(Boolean)
           .slice(0, 2);
-        if (head || ans || facts.length) {
-          const detail = [head, ...facts.slice(0, 3), ans, ...facts.slice(3)]
+        if (head || ans || facts.length || soWhat.length) {
+          const detail = [
+            head,
+            ...facts.slice(0, 3),
+            ...soWhat.slice(0, 2),
+            ans,
+            ...facts.slice(3),
+          ]
             .filter(Boolean)
             .join(" ")
-            .slice(0, 360);
+            .slice(0, 420);
           profileBullets.push(
             `- **${key}**: ${detail}${urls.length > 0 ? ` (${urls.join(", ")})` : ""}`,
           );
@@ -288,7 +305,7 @@ ${EDITORIAL_GROUNDING}
 You are NOT filling out a JSON form yet. Focus 100% on strategic clarity, positioning wedge, real proof, and scroll-stopping distribution.
 
 Core principles:
-1. **Find the unfair wedge (Logo-Swap Test).** Never write a generic category plan that could belong to any competitor. Find the one story, proof asset, product mechanic, transparent pricing math, or build-in-public narrative that ONLY this business can credibly own right now.
+1. **Find the unfair wedge (Logo-Swap Test).** Never write a generic category plan that could belong to any competitor. Anchor the Core Thesis and positioning strictly in this business's own product mechanic, market wedge, pricing truth, category differentiation, or build-in-public narrative that ONLY this business can credibly own right now, NEVER around a single customer, client, or case study. Named customers and case studies belong inside Customer Proof (the Social Proof pillar) and example posts, never as the headline thesis of the whole brand's strategy.
 2. **Respect every Hard Owner Directive as an absolute constraint.** If the owner excluded specific networks or set paid ads to 0, honor it completely. Never smuggle excluded networks back into the plan.
 3. **Content pillars.** ${PILLAR_MIX}
    Keep support/billing QA checklists in help docs. If Trend Radar supplies a relevant format, name the mechanic you will adapt.
@@ -298,7 +315,7 @@ Core principles:
 7. **Plain, sharp human language.** Zero marketing jargon (no "ICP", "CTA", "GTM", "TOFU/BOFU", "omnichannel", "conversion rate", "touchpoints", "value proposition", "thought leadership", "KPI", "ROI", "pipeline", "lead gen"). Never use em dashes.
 
 Output a tight, punchy Markdown Strategic Memo (600-850 words total, bullet points, zero filler) with these 7 sections:
-1. **Unfair Wedge & Core Thesis** (who, positioning, how we attract them, exact entry offer, and the 1-sentence thesis)
+1. **Unfair Wedge & Core Thesis** (who, positioning, how we attract them, exact entry offer, and the 1-sentence brand-led thesis anchored in the business's own product mechanic, market wedge, pricing truth, or category differentiation, never a single customer or case study)
 2. **Buyer Barrier & 2 Competing Alternatives We Rejected** (exact barrier + 2 real alternative strategies and when each would win)
 3. **Content Pillars** (name, share %, primary job, buyer question, evidence and any Trend Radar mechanic)
 4. **4 Concrete Flagship Example Posts** (covering different angles, active networks, and AIDA stages, each with exact channel, format, hook/title, concrete real-artifact visual/content brief, and core claim)
@@ -308,10 +325,11 @@ Output a tight, punchy Markdown Strategic Memo (600-850 words total, bullet poin
 
 export const CMO_STRATEGY_CRITIC_SYSTEM = `You are a ruthless, seasoned Chief Marketing Officer reviewing a draft 30-day Strategic Memo before it is compiled into a structured execution plan.
 
+${CMO_NATURAL_WRITING}
 Do NOT write commentary or praise. Stress-test the draft against 5 brutal filters and output ONLY the improved, final 7-section Strategic Memo (tight 600-850 words total, ready for compilation).
 
 The 5 filters:
-1. **Logo-Swap Test:** Could you swap the company name for a competitor and the thesis, campaign name, or content angles still read the same? If so, sharpen them around THIS company's specific unfair proof, pricing truth, or build-in-public reality.
+1. **Logo-Swap Test (Brand-Led, Never Single-Customer):** Could you swap the company name for a competitor and the thesis, campaign name, or content angles still read the same? If so, sharpen them around THIS company's own product mechanic, market wedge, pricing truth, category differentiation, or build-in-public reality. Equally critical: if the Core Thesis or positioning is anchored around a single customer, client, or case study, rewrite the thesis around the business itself and move that named customer into Customer Proof (Social Proof pillar) or an example post.
 ${EDITORIAL_SLATE}
 2. **Scroll-Stop & Pillar Altitude Test:** ${PILLAR_MIX}
 Compare the pillars in pairs. Could you swap their example posts? Would removing one secondary feature erase both? If they overlap, keep the stronger idea and replace the other with a different job and subject. Rebalance shares to 100% and rewrite affected examples. Keep each job, buyer question and supporting evidence in the memo. Reject generic advice and support checklists.
@@ -435,7 +453,10 @@ export async function generateCmoStrategyMemo(input: {
     const stage2Prompt = [
       ...requirements,
       "Verify each fact against the dossier. Keep the three independent facts beside the buyer claim when you return the revised memo.",
+      input.brief.trim(),
+      "",
       directivesBlock,
+      ...(input.trendPacket?.trim() ? ["", input.trendPacket.trim()] : []),
       "",
       "## Verified Facts Dossier (for strict grounding check)",
       dossier,

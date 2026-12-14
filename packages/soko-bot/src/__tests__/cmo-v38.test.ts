@@ -1,5 +1,6 @@
 import { cmoJargonIn } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
+import { CMO_NATURAL_WRITING, CMO_REPLY_GUIDANCE } from "../cmo-texts.js";
 import { SOKO_BOT_CAPABILITIES } from "../policy.js";
 import {
   CMO_EMAIL_REPLIES,
@@ -24,6 +25,22 @@ const CUSO_FORBIDDEN_WORDS =
 describe("cmo-v38", () => {
   const cmoV37 = getSokoBotVersion("cmo-v37");
   const cmoV38 = getSokoBotVersion("cmo-v38");
+
+  it("gives scheduled and requested replies the same writing rules before any skill loads", () => {
+    for (const occasion of ["daily", "chat", "email", "production"] as const) {
+      const prompt = composeSystemPrompt(cmoV38, shared, {
+        clientTurnId: null,
+        occasions: [occasion],
+      });
+      expect(prompt).toContain(CMO_NATURAL_WRITING);
+      expect(prompt).toContain(CMO_REPLY_GUIDANCE);
+    }
+    const personal = composeSystemPrompt(
+      getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID),
+    );
+    expect(personal).not.toContain(CMO_NATURAL_WRITING);
+    expect(personal).not.toContain(CMO_REPLY_GUIDANCE);
+  });
 
   it("promotes cmo-v38 as the live CMO hire default with editorialSocialV38 enabled and cmo-v37 untouched", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");

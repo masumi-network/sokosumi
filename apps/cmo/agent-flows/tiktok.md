@@ -2,7 +2,7 @@
 
 **Cuso does**
 
-- Plans TikToks with the owner’s chosen channels. From cmo-v14, each month’s shorts share a file across TikTok, Reels and YouTube Shorts. The original targets were 13 shorts a week for Starter, three a day for Growth and five a day on the top plan. The [month plan](making-the-month.md) sets the current mix of presenter videos and shorts.
+- Plans TikToks with the owner’s chosen channels. From cmo-v14, each month’s shorts share a file across TikTok, Reels and YouTube Shorts. Current targets are 10 shorts a week for Starter, 16 a week for Growth and four a day on the top plan. The [month plan](making-the-month.md) sets the current mix of presenter videos and shorts.
 - From cmo-v20, shorts run 15 to 30 seconds. Cuso writes the script and opening words for a voiceover, site tour, top three list or photo slideshow.
 - Writes each one for TikTok: spoken hook and visual-first pacing in the first seconds (`cmo-v30` `launchVideoStorytelling` applies `STOP -> STAY -> FEEL -> FINISH -> SEND` craft on launch and hero short videos), casual searchable caption with context (no clickbait teasers like "Wait for the last cut" and no forced website tours on physical/food/venue brands), captions in the safe area, AI label on.
 - On `cmo-v35` and later (including the `cmo-v37` live hire default), uses `generate_edited_video` for a short requested in Chat. Check the opening with sound off, the change of shot, whether captions follow the spoken words and whether the music leaves room for the voice.

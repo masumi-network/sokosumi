@@ -915,6 +915,23 @@ export const cmoBrandMediaSchema = z
       .describe(
         "The large pictures on the brand's pages: products, screens, people.",
       ),
+    videos: z
+      .array(
+        cmoMediaFileSchema.extend({
+          /** Its heading or caption on the page; empty when the site gave none. */
+          title: z.string(),
+          pageUrl: z.string(),
+          contentType: z.string(),
+          durationSec: z.union([z.number(), z.null()]),
+          poster: z
+            .union([cmoMediaFileSchema, z.null()])
+            .describe("A still of the video, a JPEG."),
+        }),
+      )
+      .optional()
+      .describe(
+        "The video files the brand's pages play (product demos, hero loops), each with a still. Absent when the site has none or the capture predates them.",
+      ),
     logos: z
       .object({
         logo: z.union([cmoMediaFileSchema, z.null()]),
@@ -1033,6 +1050,9 @@ export const cmoCommentSchema = z
     note: z.union([z.string(), z.null()]),
     handledAt: z.string(),
     postUrl: z.union([z.string(), z.null()]),
+    commentUrl: z.union([z.string(), z.null()]).optional(),
+    replyUrl: z.union([z.string(), z.null()]).optional(),
+    postText: z.union([z.string(), z.null()]).optional(),
   })
   .openapi("CmoComment");
 
@@ -1122,6 +1142,21 @@ export const cmoScheduleCommercialRequestSchema = z
       ),
   })
   .openapi("CmoScheduleCommercialRequest");
+
+export const cmoPostMetricsSchema = z
+  .object({
+    views: z.number().int().min(0).nullable(),
+    likes: z.number().int().min(0).nullable(),
+    comments: z.number().int().min(0).nullable(),
+    shares: z.number().int().min(0).nullable(),
+    saves: z.number().int().min(0).nullable(),
+    clicks: z.number().int().min(0).nullable(),
+    reactions: z.number().int().min(0).nullable(),
+    fetchedAt: z.union([dateTimeSchema, z.null()]),
+    publishedUrl: z.union([z.string(), z.null()]),
+  })
+  .openapi("CmoPostMetrics");
+export type CmoPostMetrics = z.infer<typeof cmoPostMetricsSchema>;
 
 export const cmoOverviewSchema = z
   .object({
@@ -1247,6 +1282,24 @@ export const cmoOverviewSchema = z
       .record(z.string(), z.number().int())
       .describe(
         "The revision of each Social post of the month, by post id: what an owner's edit of its words names (PATCH drafts/{postId}).",
+      ),
+    postMetrics: z
+      .record(z.string(), cmoPostMetricsSchema)
+      .optional()
+      .describe(
+        "Latest synced performance metrics for published Social posts of the month, keyed by socialPostId.",
+      ),
+    humanApprovals: z
+      .record(
+        z.string(),
+        z.object({
+          reviewerName: z.string(),
+          approvedAt: dateTimeSchema,
+        }),
+      )
+      .optional()
+      .describe(
+        "Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.",
       ),
     strategyVersion: z
       .union([marketingStrategyVersionSchema, z.null()])
@@ -1386,6 +1439,8 @@ export const cmoOverviewShellSchema = cmoOverviewSchema
     media: true,
     commercials: true,
     postRevisions: true,
+    postMetrics: true,
+    humanApprovals: true,
     strategyVersions: true,
     updates: true,
     brandBrain: true,
@@ -1430,6 +1485,8 @@ export const cmoCalendarSchema = z
     media: cmoOverviewSchema.shape.media,
     commercials: cmoOverviewSchema.shape.commercials,
     postRevisions: cmoOverviewSchema.shape.postRevisions,
+    postMetrics: cmoOverviewSchema.shape.postMetrics,
+    humanApprovals: cmoOverviewSchema.shape.humanApprovals,
     production: cmoProductionSchema,
     upNext: z.array(cmoUpNextItemSchema),
     calendarRevision: z.string(),
@@ -1607,6 +1664,64 @@ export const cmoResultsTopPostSchema = z
   })
   .openapi("CmoResultsTopPost");
 
+export const cmoResultsQuerySchema = z.object({
+  days: z
+    .enum(["30", "90"])
+    .optional()
+    .describe("Daily series window in days (30 or 90, default 90)."),
+});
+
+export const cmoResultsSeriesPointSchema = z
+  .object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    posts: z.number().int().min(0),
+    views: z.number().int().min(0).nullable(),
+    reactions: z.number().int().min(0).nullable(),
+    clicks: z.number().int().min(0).nullable(),
+    followers: z.number().int().min(0).nullable(),
+  })
+  .openapi("CmoResultsSeriesPoint");
+
+export const cmoResultsFollowersNetworkSchema = z
+  .object({
+    provider: z.string(),
+    current: z.number().int().min(0).nullable(),
+    delta: z.number().int().nullable(),
+  })
+  .openapi("CmoResultsFollowersNetwork");
+
+export const cmoResultsFollowersSchema = z
+  .object({
+    current: z.number().int().min(0).nullable(),
+    delta: z.number().int().nullable(),
+    baseline: z
+      .object({
+        total: z.number().int().min(0),
+        observedAt: dateTimeSchema,
+        basis: z.enum(["measured", "estimated"]),
+      })
+      .nullable(),
+    byNetwork: z.array(cmoResultsFollowersNetworkSchema),
+  })
+  .openapi("CmoResultsFollowers");
+
+export const cmoResultsPeriodSummarySchema = z
+  .object({
+    days: z.number().int().min(0),
+    postsPerWeek: z.number().min(0),
+    avgViewsPerPost: z.number().min(0).nullable(),
+    avgReactionsPerPost: z.number().min(0).nullable(),
+    clicksPerWeek: z.number().min(0).nullable(),
+  })
+  .openapi("CmoResultsPeriodSummary");
+
+export const cmoResultsBeforeAfterSchema = z
+  .object({
+    before: cmoResultsPeriodSummarySchema,
+    after: cmoResultsPeriodSummarySchema,
+  })
+  .openapi("CmoResultsBeforeAfter");
+
 export const cmoResultsSchema = z
   .object({
     windowDays: z.number().int().positive(),
@@ -1632,6 +1747,10 @@ export const cmoResultsSchema = z
       }),
       z.null(),
     ]),
+    cmoStartedAt: z.union([dateTimeSchema, z.null()]).optional(),
+    series: z.array(cmoResultsSeriesPointSchema).optional(),
+    followers: cmoResultsFollowersSchema.optional(),
+    beforeAfter: z.union([cmoResultsBeforeAfterSchema, z.null()]).optional(),
   })
   .openapi("CmoResults");
 export type CmoResults = z.infer<typeof cmoResultsSchema>;

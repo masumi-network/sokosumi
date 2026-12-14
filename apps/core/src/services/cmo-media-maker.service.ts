@@ -16,6 +16,7 @@ import {
   type PictureKind,
   REFERENCE_KINDS,
   SOKO_BOT_VOICEOVER_VOICES,
+  socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
 import {
   CMO_CHANNELS,
@@ -25,7 +26,9 @@ import {
   isCmoTalkingFormat,
   SHORT_VIDEO_TEXT_FORMATS,
   SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
+  SOCIAL_PUBLIC_PROVIDERS,
   socialPostMediaKindForMime,
+  socialPostSupportsFirstComment,
 } from "@sokosumi/utils";
 import { head } from "@vercel/blob";
 import { HTTPException } from "hono/http-exception";
@@ -42,6 +45,11 @@ import { isEvalProjectNow } from "@/lib/evals/eval-lane-lookup";
 import { recordCoreWarning } from "@/lib/evlog";
 import { renderStudioPng } from "@/lib/image-studio/brand-overlay";
 import { imageModel } from "@/lib/image-studio/catalog";
+import {
+  MEME_CAPTION_MAX_OVERLAP,
+  memeCaptionOverlap,
+  ungroundedNumbers,
+} from "@/lib/image-studio/creative-mechanical-audit";
 import { ensureImageCatalogFresh } from "@/lib/image-studio/fal-catalog-refresh";
 import {
   placeScreen,
@@ -62,10 +70,14 @@ import {
 import { checkStyledPicture } from "@/lib/reference-library/style-check";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import type { StudioLogoPosition } from "@/schemas/project-image-studio.schema";
+import { parseBrandBrain } from "@/services/brand-brain.service";
 import {
   type CmoBrandPicture,
+  type CmoBrandVideo,
+  cmoBrandVideoStills,
   isCmoPeopleOrAvatarPicture,
   listCmoBrandPictures,
+  listCmoBrandVideos,
   readCmoBrandLogo,
 } from "@/services/cmo-brand-media.service";
 import {
@@ -73,6 +85,10 @@ import {
   designMdIsDarkSurface,
 } from "@/services/cmo-brand-visual.service";
 import { feedLogo, feedSupportingCopy } from "@/services/cmo-coded-graphics";
+import type {
+  CreativeHarnessBrandContext,
+  CreativeHarnessBrandVideo,
+} from "@/services/cmo-creative-harness.service";
 import type { Cuso } from "@/services/cmo-cuso.service";
 import { groundedFeedCopy, groundedFeedKicker } from "@/services/cmo-feed-copy";
 import {
@@ -91,6 +107,10 @@ import {
   referenceComposition,
 } from "@/services/cmo-picture-style.service";
 import {
+  cmoPieceHarnessMode,
+  type PieceHarnessOutcome,
+} from "@/services/cmo-piece-harness.service";
+import {
   hasConsentedCmoPresenter,
   talkingVideoPresenter,
 } from "@/services/cmo-presenter.service";
@@ -107,6 +127,7 @@ import {
 } from "@/services/image-studio-drive.service";
 import {
   CMO_MONTH_JOB_KEY_PREFIX,
+  type CreativeHarnessChainBudget,
   createCreativeHarnessJob,
   createImageJob,
   createShortVideoJob,
@@ -114,7 +135,9 @@ import {
   createVideoJob,
   DEFAULT_SETTINGS,
   downloadStudioFileReference,
+  type NamedHarnessReferenceFile,
   NOT_A_VIDEO_SHAPE_JOB,
+  readPieceHarnessOutcome,
   requestVideoShape,
   videoShapeJobKey,
 } from "@/services/image-studio-jobs.service";
@@ -126,6 +149,7 @@ import {
   type StyleTraits,
 } from "@/services/reference-library.service";
 import {
+  botSocialPostUpdateProblems,
   scheduleSocialPost,
   updateSocialPost,
 } from "@/services/social-posts.service";
@@ -731,6 +755,7 @@ export interface CmoMediaPiece
       | "videoOf"
       | "mediaRegenVersion"
       | "mediaRegenNote"
+      | "coAuthored"
     >,
     Partial<Pick<CmoCalendarEntry, "angle" | "draft" | "date" | "time">> {
   /** What is on it already: a post's file pathnames, a file piece's file ids. */
@@ -755,19 +780,39 @@ export function isCmoMemePiece(
   );
 }
 
+type HarnessCandidate = Pick<
+  CmoMediaPiece,
+  "channel" | "format" | "slides" | "angle" | "shortFormat" | "script"
+>;
+
 /**
- * Whether a calendar piece is eligible for the Creative Sandbox Harness v1.
- * Gated behind `CMO_CREATIVE_HARNESS_ENABLED`, excludes memes, videos, talking
+ * Whether Core writes this piece's words and designs its visual together in
+ * the Piece Harness (`CMO_PIECE_HARNESS_MODE` `stills_and_decks` or `all`):
+ * every format that takes a picture, on any channel, so single stills, memes
+ * and carousels. Videos and their stills stay on their own path.
+ */
+export function isCmoPieceHarnessEligible(piece: HarnessCandidate): boolean {
+  const mode = cmoPieceHarnessMode();
+  if (mode !== "stills_and_decks" && mode !== "all") return false;
+  return !piece.shortFormat && cmoPieceTakesStyle(piece);
+}
+
+/** The Piece Harness mode a piece is made in. */
+export function cmoPieceHarnessModeOf(
+  piece: Pick<CmoMediaPiece, "channel" | "format" | "slides" | "angle">,
+): PieceHarnessOutcome["mode"] {
+  if (isCmoMemePiece(piece)) return "meme";
+  return cmoPieceSlides(piece) > 0 ? "carousel" : "still";
+}
+
+/**
+ * Whether a calendar piece is eligible for the Creative Sandbox Harness v1
+ * (`CMO_PIECE_HARNESS_MODE` `flagship`): excludes memes, videos, talking
  * videos, and carousels, and targets single-frame flagship visuals on X,
  * LinkedIn, and Instagram.
  */
-export function isCmoCreativeHarnessPiece(
-  piece: Pick<
-    CmoMediaPiece,
-    "channel" | "format" | "slides" | "angle" | "shortFormat" | "script"
-  >,
-): boolean {
-  if (!getEnv().CMO_CREATIVE_HARNESS_ENABLED) return false;
+export function isCmoCreativeHarnessPiece(piece: HarnessCandidate): boolean {
+  if (cmoPieceHarnessMode() === "off") return false;
   if (isCmoMemePiece(piece)) return false;
   if (cmoPieceIsVideo(piece) || cmoPieceIsTalking(piece)) return false;
   if (cmoPieceSlides(piece) > 0) return false;
@@ -796,8 +841,10 @@ function creativeHarnessWeekBucket(
 }
 
 /**
- * Deterministically selects up to `maxPerMonth` flagship calendar pieces for
- * the Creative Sandbox Harness, spread round-robin across weeks and channels.
+ * The pieces whose first try is a harness job. With the Piece Harness on,
+ * every eligible still, meme and carousel, with no monthly cap: credits and
+ * the per-piece spend ceiling bound it. In `flagship` mode, up to
+ * `maxPerMonth` single images, spread round-robin across weeks and channels.
  */
 export function selectCmoCreativeHarnessPieceIds(
   pieces: readonly Pick<
@@ -814,6 +861,8 @@ export function selectCmoCreativeHarnessPieceIds(
   >[],
   maxPerMonth: number = getEnv().CMO_CREATIVE_HARNESS_MAX_PER_MONTH,
 ): Set<string> {
+  const whole = pieces.filter((piece) => isCmoPieceHarnessEligible(piece));
+  if (whole.length > 0) return new Set(whole.map((piece) => piece.id));
   const selected = new Set<string>();
   if (maxPerMonth <= 0) return selected;
   const eligible = pieces.filter((piece) => isCmoCreativeHarnessPiece(piece));
@@ -1346,12 +1395,19 @@ function slotJobs(
   jobs: readonly CmoMediaJob[],
 ): CmoMediaJob[] {
   const key = cmoVisualKey(piece);
+  // The Piece Harness rewrote this piece's words, which moved its key: the
+  // job that made its picture still counts until every slide is on.
+  const madeUnder =
+    piece.coAuthored?.visualKey === key
+      ? piece.coAuthored.sourceVisualKey
+      : null;
   return jobs.filter((job) =>
     cmoPieceIsTalking(piece)
       ? job.step === "talking" && job.visualKey === key
       : job.pieceId === mediaPieceId(piece) &&
         job.slot === slot &&
-        job.visualKey === key,
+        (job.visualKey === key ||
+          (job.attempt === "h1" && job.visualKey === madeUnder)),
   );
 }
 
@@ -2251,7 +2307,8 @@ function styleBrandMedia(
 }
 
 interface MediaContext {
-  cuso: Pick<Cuso, "projectId" | "workspaceId" | "sokoBotId" | "businessName">;
+  cuso: Pick<Cuso, "projectId" | "workspaceId" | "sokoBotId" | "businessName"> &
+    Partial<Pick<Cuso, "websiteUrl" | "brandBrain">>;
   versionId: string;
   connected: ReadonlySet<string>;
   /**
@@ -2269,6 +2326,8 @@ interface MediaContext {
    * when `advanceCmoMedia` is invoked with a scoped `onlyForEntryIds` slice.
    */
   allPieces?: readonly CmoMediaPiece[];
+  /** Invocation-scoped harness chain budget threaded from `waitUntil` completions. */
+  harnessChain?: CreativeHarnessChainBudget;
 }
 
 interface ActiveProjectConnections {
@@ -2282,6 +2341,8 @@ interface ResolvedMediaContext extends MediaContext {
   activeConnectionsFor: () => Promise<ActiveProjectConnections>;
   /** Tracks last overdue rescheduled timestamp (ms) per `provider:connectionId` to enforce 30m spacing. */
   overdueRescheduleCursor: Map<string, number>;
+  /** Shared per-pass X subscription tier cache so batch CMO scheduling checks each X connection once. */
+  prefetchedXSubscriptions: Map<string, string | null>;
 }
 
 /**
@@ -2336,6 +2397,314 @@ interface StyleBrand {
   logoFileIsDark?: boolean;
   /** True when DESIGN.md declares a dark surface or only a light-on-dark logo exists. */
   darkSurface?: boolean;
+}
+
+const MAX_HARNESS_SITE_CAPTURES = 3;
+const MAX_HARNESS_BRAND_PHOTOS = 2;
+const MAX_HARNESS_VIDEO_STILLS = 2;
+/** Videos named to the harness: enough to know the site, short in its prompt. */
+const MAX_HARNESS_BRAND_VIDEOS = 8;
+
+/**
+ * The site's videos as the harness reads them, named `video-1.mp4` onwards in
+ * the site's order. The stills attached as `video-poster-N.png` name these.
+ */
+export function cmoHarnessBrandVideos(
+  videos: readonly CmoBrandVideo[],
+): CreativeHarnessBrandVideo[] {
+  return videos.slice(0, MAX_HARNESS_BRAND_VIDEOS).map((video, index) => ({
+    name: `video-${index + 1}.${video.name.match(/\.([a-z0-9]+)$/i)?.[1] ?? "mp4"}`,
+    title: video.title,
+    fileId: video.fileId,
+    durationSec: video.durationSec,
+    width: video.width,
+    height: video.height,
+    pageUrl: video.pageUrl,
+  }));
+}
+
+/**
+ * Builds semantic named reference files (`logo.png`, `logo-dark.png`,
+ * `logo-light.png`, `site-1..3.png`, `photo-1..2.png`, `video-poster-1..2.png`)
+ * for the harness from the brand's saved logos, indexed site captures/photos,
+ * stills of the videos its site plays, and any explicit piece/chat references.
+ * `logo.png` stays the logo for the brand's own surface; the other two let the
+ * designer pick by what is behind the logo.
+ */
+export function buildCmoHarnessNamedReferences(input: {
+  logoFileId?: string | null;
+  /** The logo drawn for a light background (dark ink). */
+  onLightLogoFileId?: string | null;
+  /** The logo drawn for a dark background (light ink). */
+  onDarkLogoFileId?: string | null;
+  brandPictures?: readonly CmoBrandPicture[];
+  brandVideos?: readonly CmoBrandVideo[];
+  explicitReferenceIds?: readonly string[];
+}): {
+  namedReferenceFiles: NamedHarnessReferenceFile[];
+  extraReferenceFileIds: string[];
+} {
+  const namedReferenceFiles: NamedHarnessReferenceFile[] = [];
+  const seen = new Set<string>();
+
+  if (input.logoFileId) {
+    namedReferenceFiles.push({
+      name: "logo.png",
+      fileId: input.logoFileId,
+      description: "Official brand logo mark",
+    });
+    seen.add(input.logoFileId);
+  }
+  if (input.onLightLogoFileId) {
+    namedReferenceFiles.push({
+      name: "logo-dark.png",
+      fileId: input.onLightLogoFileId,
+      description: "Official brand logo in dark ink, for light backgrounds",
+    });
+    seen.add(input.onLightLogoFileId);
+  }
+  if (input.onDarkLogoFileId) {
+    namedReferenceFiles.push({
+      name: "logo-light.png",
+      fileId: input.onDarkLogoFileId,
+      description: "Official brand logo in light ink, for dark backgrounds",
+    });
+    seen.add(input.onDarkLogoFileId);
+  }
+
+  const pictures = input.brandPictures ?? [];
+  const explicit = input.explicitReferenceIds ?? [];
+  const explicitSet = new Set(explicit);
+
+  // Prioritize explicitly requested pictures before general brand captures.
+  const orderedPictures = [
+    ...pictures.filter((pic) => explicitSet.has(pic.fileId)),
+    ...pictures.filter((pic) => !explicitSet.has(pic.fileId)),
+  ];
+
+  let siteCount = 0;
+  let photoCount = 0;
+  for (const pic of orderedPictures) {
+    if (!pic.fileId || seen.has(pic.fileId)) continue;
+    const isPhoto = pic.kind === "photo";
+    const isSite = pic.kind === "page" || pic.kind === "section" || !pic.kind;
+    if (isSite && siteCount < MAX_HARNESS_SITE_CAPTURES) {
+      siteCount += 1;
+      const label = pic.alt?.trim() || "Website screenshot";
+      namedReferenceFiles.push({
+        name: `site-${siteCount}.png`,
+        fileId: pic.fileId,
+        description: `Real product/website capture: ${label}`,
+      });
+      seen.add(pic.fileId);
+    } else if (isPhoto && photoCount < MAX_HARNESS_BRAND_PHOTOS) {
+      photoCount += 1;
+      const label = pic.alt?.trim() || "Brand photograph";
+      namedReferenceFiles.push({
+        name: `photo-${photoCount}.png`,
+        fileId: pic.fileId,
+        description: `Real brand photo: ${label}`,
+      });
+      seen.add(pic.fileId);
+    }
+    if (
+      siteCount >= MAX_HARNESS_SITE_CAPTURES &&
+      photoCount >= MAX_HARNESS_BRAND_PHOTOS
+    ) {
+      break;
+    }
+  }
+
+  // One still per video, two videos at most; a lone video also gives its
+  // later frame.
+  const catalogue = cmoHarnessBrandVideos(input.brandVideos ?? []);
+  const stills = (input.brandVideos ?? [])
+    .slice(0, catalogue.length)
+    .flatMap((video, index) =>
+      video.posterFileId
+        ? [{ video, listed: catalogue[index], fileId: video.posterFileId }]
+        : [],
+    );
+  const lone = stills.length === 1 ? stills[0] : undefined;
+  if (lone?.video.frameFileId)
+    stills.push({ ...lone, fileId: lone.video.frameFileId });
+  let stillCount = 0;
+  for (const { video, listed, fileId } of stills) {
+    if (stillCount >= MAX_HARNESS_VIDEO_STILLS) break;
+    if (seen.has(fileId)) continue;
+    stillCount += 1;
+    const seconds = video.durationSec
+      ? `, ${Math.round(video.durationSec)}s`
+      : "";
+    namedReferenceFiles.push({
+      name: `video-poster-${stillCount}.png`,
+      fileId,
+      description: `Still from the website's product video ${listed?.name ?? video.name}${seconds}: ${video.title || "untitled"}`,
+    });
+    seen.add(fileId);
+  }
+
+  const extraReferenceFileIds: string[] = [];
+  for (const fileId of explicit) {
+    if (!fileId || seen.has(fileId)) continue;
+    seen.add(fileId);
+    extraReferenceFileIds.push(fileId);
+  }
+
+  return { namedReferenceFiles, extraReferenceFileIds };
+}
+
+/**
+ * Enriches the Creative Sandbox Harness brand context with website, Brand Brain
+ * voice tone, and summary alongside DESIGN.md colours and fonts.
+ */
+export function buildCmoHarnessBrand(input: {
+  cuso: Pick<Cuso, "businessName"> &
+    Partial<Pick<Cuso, "websiteUrl" | "brandBrain">>;
+  colours: readonly string[];
+  fonts?: readonly string[];
+  darkSurface?: boolean;
+  brandVideos?: readonly CmoBrandVideo[];
+}): CreativeHarnessBrandContext {
+  const parsed = parseBrandBrain(input.cuso.brandBrain);
+  const raw =
+    !parsed &&
+    input.cuso.brandBrain &&
+    typeof input.cuso.brandBrain === "object" &&
+    !Array.isArray(input.cuso.brandBrain)
+      ? (input.cuso.brandBrain as {
+          summary?: unknown;
+          voice?: { tone?: unknown; style?: unknown };
+        })
+      : null;
+  const rawTone =
+    parsed?.voice?.tone ??
+    (typeof raw?.voice?.tone === "string" ? raw.voice.tone : undefined);
+  const rawStyle =
+    typeof raw?.voice?.style === "string" ? raw.voice.style : undefined;
+  const voiceTone = [rawTone, rawStyle]
+    .map((part) => part?.trim())
+    .filter((part): part is string => Boolean(part))
+    .join(", ");
+  const rawSummary =
+    parsed?.summary ??
+    (typeof raw?.summary === "string" ? raw.summary : undefined);
+  const brandSummary = rawSummary?.trim().slice(0, 320);
+  const website = input.cuso.websiteUrl?.trim();
+  const brandVideos = cmoHarnessBrandVideos(input.brandVideos ?? []);
+  return {
+    ...(brandVideos.length > 0 ? { brandVideos } : {}),
+    businessName: input.cuso.businessName,
+    ...(website ? { website } : {}),
+    colours: input.colours,
+    fonts: input.fonts ?? [],
+    darkSurface: input.darkSurface === true,
+    ...(voiceTone ? { voiceTone } : {}),
+    ...(brandSummary ? { brandSummary } : {}),
+  };
+}
+
+const VERIFIED_BRAND_BRAIN_MAX_CHARS = 12_000;
+/** The Piece Harness shows the designer this much of each verified fact. */
+const VERIFIED_FACT_MAX_CHARS = 1_200;
+/** The Brand Brain sections a post most often takes its numbers from. */
+const BRAND_BRAIN_FACTS_FIRST = [
+  "proof",
+  "customers",
+  "offers",
+  "differentiators",
+];
+
+/**
+ * One section as facts of at most `VERIFIED_FACT_MAX_CHARS`: whole when it
+ * fits, else one fact per entry, and a long sentence cut at a word end so no
+ * number is cut in two.
+ */
+function brandBrainSectionFacts(name: string, value: unknown): string[] {
+  if (value === null || value === undefined || value === "") return [];
+  if (typeof value === "object" && Object.keys(value).length === 0) return [];
+  const text = `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+  if (text.length <= VERIFIED_FACT_MAX_CHARS) return [text];
+  if (typeof value !== "object") {
+    const cut = text.slice(0, VERIFIED_FACT_MAX_CHARS);
+    return [cut.slice(0, Math.max(cut.lastIndexOf(" "), name.length))];
+  }
+  return Object.entries(value).flatMap(([key, part]) =>
+    brandBrainSectionFacts(
+      Array.isArray(value) ? name : `${name}.${key}`,
+      part,
+    ),
+  );
+}
+
+/**
+ * The Brand Brain as verified facts, one or more per section (the company
+ * profile's sections each count as one), proof first. As one JSON string the
+ * designer saw only its first `VERIFIED_FACT_MAX_CHARS`.
+ */
+export function brandBrainFacts(brandBrain: unknown): string[] {
+  if (
+    !brandBrain ||
+    typeof brandBrain !== "object" ||
+    Array.isArray(brandBrain)
+  ) {
+    return [];
+  }
+  const { profile, ...rest } = brandBrain as Record<string, unknown>;
+  const sections = Object.entries(
+    profile && typeof profile === "object" && !Array.isArray(profile)
+      ? { ...profile, ...rest }
+      : { ...rest, profile },
+  );
+  const rank = (key: string) => {
+    const at = BRAND_BRAIN_FACTS_FIRST.indexOf(key);
+    return at === -1 ? BRAND_BRAIN_FACTS_FIRST.length : at;
+  };
+  const facts: string[] = [];
+  let chars = 0;
+  for (const [key, value] of sections.sort(([a], [b]) => rank(a) - rank(b))) {
+    for (const fact of brandBrainSectionFacts(key, value)) {
+      chars += fact.length;
+      if (chars > VERIFIED_BRAND_BRAIN_MAX_CHARS) return facts;
+      facts.push(fact);
+    }
+  }
+  return facts;
+}
+
+/**
+ * What a piece may state: its own brief and first draft, and the Brand
+ * Brain. The harness holds every number it writes or draws against these.
+ */
+function cmoPieceVerifiedFacts(
+  context: Pick<MediaContext, "cuso">,
+  piece: CmoMediaPiece,
+): string[] {
+  return [
+    piece.title,
+    piece.draft,
+    piece.visual,
+    piece.headline,
+    ...(piece.slides ?? []),
+    ...(piece.slideHeadlines ?? []),
+    ...brandBrainFacts(context.cuso.brandBrain),
+  ].filter((fact): fact is string => Boolean(fact?.trim()));
+}
+
+/** The archetypes of a channel's co-authored pieces, newest first. */
+function recentChannelArchetypes(
+  pieces: readonly CmoMediaPiece[],
+  piece: Pick<CmoMediaPiece, "channel">,
+): string[] {
+  return pieces
+    .filter((other) => other.channel === piece.channel && other.coAuthored)
+    .sort((a, b) =>
+      `${b.date ?? ""}${b.time ?? ""}`.localeCompare(
+        `${a.date ?? ""}${a.time ?? ""}`,
+      ),
+    )
+    .slice(0, 3)
+    .map((other) => other.coAuthored!.archetypeUsed);
 }
 
 /** The brand's colours (DESIGN.md) and logo bytes, read once per run. */
@@ -2462,6 +2831,7 @@ export async function advanceCmoMedia(
         context.cuso.projectId,
       )),
     overdueRescheduleCursor: new Map<string, number>(),
+    prefetchedXSubscriptions: new Map<string, string | null>(),
   };
   for (const piece of unscheduled) {
     try {
@@ -2488,8 +2858,33 @@ export async function advanceCmoMedia(
   const inFlightHarness = jobs.filter(
     (job) => job.attempt === "h1" && LIVE.has(job.status),
   ).length;
-  let harnessCapacity =
-    LIMITS.CMO_CREATIVE_HARNESS_CONCURRENT_JOBS - inFlightHarness;
+  const isLocalHarness = !getEnv().CMO_CREATIVE_RENDER_SNAPSHOT_ID;
+  const harnessChain: CreativeHarnessChainBudget = context.harnessChain
+    ? { ...context.harnessChain }
+    : { startedAtMs: Date.now(), localJobsStarted: 0 };
+  const chainExhausted =
+    context.harnessChain !== undefined &&
+    (Date.now() - context.harnessChain.startedAtMs >=
+      LIMITS.CMO_CREATIVE_HARNESS_CHAIN_CUTOFF_MS ||
+      (isLocalHarness &&
+        context.harnessChain.localJobsStarted >=
+          LIMITS.CMO_LOCAL_CREATIVE_HARNESS_MAX_PER_INVOCATION));
+  const maxConcurrentHarness = isLocalHarness
+    ? 1
+    : LIMITS.CMO_CREATIVE_HARNESS_CONCURRENT_JOBS;
+  let harnessCapacity = chainExhausted
+    ? 0
+    : Math.max(0, maxConcurrentHarness - inFlightHarness);
+  if (isLocalHarness) {
+    harnessCapacity = Math.min(
+      harnessCapacity,
+      Math.max(
+        0,
+        LIMITS.CMO_LOCAL_CREATIVE_HARNESS_MAX_PER_INVOCATION -
+          harnessChain.localJobsStarted,
+      ),
+    );
+  }
   let capacity =
     (picker
       ? LIMITS.CMO_PICKED_MONTH_CONCURRENT_JOBS_PER_PROJECT
@@ -2498,6 +2893,7 @@ export async function advanceCmoMedia(
       where: { projectId, status: { in: [...LIVE] }, ...NOT_A_VIDEO_SHAPE_JOB },
     }));
   let brandPictures: CmoBrandPicture[] | null = null;
+  let brandVideos: CmoBrandVideo[] | null = null;
   let styleBrand: StyleBrand | null = null;
   const brandFor = async () => (styleBrand ??= await loadStyleBrand(projectId));
   const picks = picker
@@ -2547,6 +2943,7 @@ export async function advanceCmoMedia(
       // media.length: a carousel once attached slides 2 and 3 while its cover
       // failed, and the cover was never tried again or handed back to Cuso.
       let inOrder = true;
+      let deckStarts = false;
       for (let slot = piece.media.length; slot < slotsOf(piece); slot += 1) {
         stage = "plan";
         currentSlot = slot;
@@ -2554,7 +2951,13 @@ export async function advanceCmoMedia(
         currentStartAttempt = null;
         pickFailedJobIds = [];
         const pick = pickOf(piece, slot);
-        const existingJobs = slotJobs(piece, slot, jobs);
+        // A Piece Harness carousel is one job on its cover: every later slide
+        // waits for it, goes on with it, or falls back when it failed.
+        const deckJobs =
+          slot > 0 && isCmoPieceHarnessEligible(piece)
+            ? slotJobs(piece, 0, jobs).filter((job) => job.attempt === "h1")
+            : [];
+        const existingJobs = [...slotJobs(piece, slot, jobs), ...deckJobs];
         let rejectionReasons: (string | null | undefined)[] = existingJobs
           .filter((candidate) => candidate.rejected)
           .map((candidate) => candidate.rejectionReason);
@@ -2564,6 +2967,18 @@ export async function advanceCmoMedia(
           creativeHarness: slot === 0 && creativeHarnessIds.has(piece.id),
         });
         currentAction = action;
+        // The deck's one job is not started yet, or starts in this pass: its
+        // later slides have nothing to wait on, and must not start their own.
+        if (
+          slot === 0 &&
+          action.kind === "start" &&
+          action.attempt === "h1" &&
+          isCmoPieceHarnessEligible(piece)
+        ) {
+          deckStarts = true;
+        } else if (deckStarts) {
+          break;
+        }
         const treatment = feedTreatment(piece);
         // A second generation repeated the same weak scene in both lab retries.
         const rejectedPhoto =
@@ -2675,6 +3090,8 @@ export async function advanceCmoMedia(
                 },
               });
           }
+          // A harness job puts every slide on at once.
+          if (action.job.attempt === "h1") break;
           continue;
         }
         inOrder = false;
@@ -2695,6 +3112,15 @@ export async function advanceCmoMedia(
           piece.shortFormat === "voiceover" && !piece.visualFileIds?.length
             ? []
             : (brandPictures ??= await listCmoBrandPictures(projectId));
+        // The site's videos ground a harness design, and a short may show
+        // their stills; no other kind of piece reads them.
+        const availableVideos =
+          isHarnessAttempt ||
+          (action.step === "short" && availablePictures.length > 0)
+            ? (brandVideos ??= await listCmoBrandVideos(projectId).catch(
+                () => [],
+              ))
+            : [];
         // A cmo-v11 picture starts its alternatives together.
         const attempts =
           typeof action.attempt === "string" && action.attempt.startsWith("p")
@@ -2750,7 +3176,10 @@ export async function advanceCmoMedia(
                   ? references(piece, availablePictures)
                   : []
                 : action.step === "short"
-                  ? cmoShortPictures(piece, availablePictures)
+                  ? cmoShortPictures(piece, [
+                      ...availablePictures,
+                      ...cmoBrandVideoStills(availableVideos),
+                    ])
                   : action.step === "video" ||
                       action.step === "talking" ||
                       isCmoMemePiece(piece) ||
@@ -2765,14 +3194,34 @@ export async function advanceCmoMedia(
             fonts: styleMeta?.fonts ?? [],
             darkSurface: styleMeta?.darkSurface === true,
             logoFileId: styleMeta?.logoFileId ?? null,
+            onLightLogoFileId: styleMeta?.lightLogoFileId ?? null,
+            onDarkLogoFileId: styleMeta?.darkLogoFileId ?? null,
+            recentChannelArchetypes: recentChannelArchetypes(
+              context.allPieces ?? pieces,
+              piece,
+            ),
+            brandPictures: availablePictures,
+            brandVideos: availableVideos,
             previousFailure,
+            ...(attempt === "h1"
+              ? {
+                  harnessChain: {
+                    startedAtMs: harnessChain.startedAtMs,
+                    localJobsStarted:
+                      harnessChain.localJobsStarted + (isLocalHarness ? 1 : 0),
+                  },
+                }
+              : {}),
           });
           // Account/service refusals (credits, rate limit, 5xx) stop starting
           // further jobs; deterministic per-piece 4xx skips only this piece so
           // later pieces in the month are not starved.
           if (outcome === "started") {
             capacity -= 1;
-            if (attempt === "h1") harnessCapacity -= 1;
+            if (attempt === "h1") {
+              harnessCapacity -= 1;
+              if (isLocalHarness) harnessChain.localJobsStarted += 1;
+            }
           } else if (outcome === "stop_harness") {
             harnessCapacity = 0;
             break;
@@ -3204,6 +3653,9 @@ export function cmoPictureOutdated(
   if (!piece.styleReferenceId && !feedTreatment(piece)) return false;
   if (!cmoPieceTakesStyle(piece)) return false;
   const key = cmoVisualKey(piece);
+  // The Piece Harness wrote these words with this picture. An edit since
+  // moves the key again, and the picture is remade.
+  if (piece.coAuthored?.visualKey === key) return false;
   const own = jobs.filter(
     (job) => job.pieceId === piece.id && job.step === "image",
   );
@@ -3382,6 +3834,15 @@ async function start(
     darkSurface?: boolean;
     /** The brand's logo file, a styled picture's second image. */
     logoFileId?: string | null;
+    /** The logos for a light and for a dark background, for a harness job. */
+    onLightLogoFileId?: string | null;
+    onDarkLogoFileId?: string | null;
+    /** The channel's last poster archetypes, newest first, for a harness job. */
+    recentChannelArchetypes?: readonly string[];
+    /** Indexed brand screenshots and photos for Creative Sandbox Harness grounding. */
+    brandPictures?: readonly CmoBrandPicture[];
+    /** The videos the brand's site plays, for Creative Sandbox Harness grounding. */
+    brandVideos?: readonly CmoBrandVideo[];
     /** A cmo-v11 picture: the reference's composition and the brand's look. */
     layout?: { composition: string | null; pictureStyle: string } | null;
     /** A styled picture leaves a panel for the brand's real screen. */
@@ -3390,6 +3851,8 @@ async function start(
     noScreens?: boolean;
     /** Why a prior attempt failed QA, fed into retries and remakes. */
     previousFailure?: string | null;
+    /** Invocation-scoped creative harness chain budget. */
+    harnessChain?: CreativeHarnessChainBudget;
   },
 ): Promise<StartMediaOutcome> {
   const { piece, slot, action } = input;
@@ -3466,7 +3929,37 @@ async function start(
       return "started";
     }
     if (action.step === "image" && action.attempt === "h1") {
+      const { namedReferenceFiles, extraReferenceFileIds } =
+        buildCmoHarnessNamedReferences({
+          logoFileId: input.logoFileId,
+          onLightLogoFileId: input.onLightLogoFileId,
+          onDarkLogoFileId: input.onDarkLogoFileId,
+          brandPictures: input.brandPictures,
+          brandVideos: input.brandVideos,
+          explicitReferenceIds: input.references,
+        });
+      const coAuthored = isCmoPieceHarnessEligible(piece);
       await createCreativeHarnessJob({
+        ...(coAuthored
+          ? {
+              piece: {
+                mode: cmoPieceHarnessModeOf(piece),
+                format: piece.format,
+                slideCount: slotsOf(piece),
+                seedCopy: {
+                  ...(piece.draft?.trim()
+                    ? { caption: piece.draft.trim() }
+                    : {}),
+                  headline: piece.headline ?? null,
+                  ...(piece.slideHeadlines?.length
+                    ? { slideCopy: piece.slideHeadlines }
+                    : {}),
+                },
+                verifiedFacts: cmoPieceVerifiedFacts(context, piece),
+                recentChannelArchetypes: input.recentChannelArchetypes ?? [],
+              },
+            }
+          : {}),
         projectId: scope.projectId,
         workspaceId: scope.workspaceId,
         userId: scope.userId,
@@ -3488,13 +3981,16 @@ async function start(
         captionContext: piece.draft ?? null,
         channel: piece.channel,
         aspectRatio: aspectRatio(piece),
-        referenceFileIds: input.references,
-        brand: {
-          businessName: context.cuso.businessName,
+        referenceFileIds: extraReferenceFileIds,
+        ...(namedReferenceFiles.length > 0 ? { namedReferenceFiles } : {}),
+        brand: buildCmoHarnessBrand({
+          cuso: context.cuso,
           colours: input.colours,
           fonts: input.fonts ?? [],
           darkSurface: input.darkSurface === true,
-        },
+          brandVideos: input.brandVideos,
+        }),
+        ...(input.harnessChain ? { harnessChain: input.harnessChain } : {}),
       });
       return "started";
     }
@@ -3530,7 +4026,12 @@ async function start(
         : {}),
       prompt: meme
         ? buildMemeScenePrompt({
-            scene: piece.visual?.trim() || piece.title,
+            scene:
+              visualWithRegenNote(
+                piece.visual?.trim() || piece.title,
+                piece.mediaRegenNote,
+              ) ??
+              (piece.visual?.trim() || piece.title),
             layout: memeLayout!,
           })
         : picked
@@ -3679,6 +4180,253 @@ async function videoInNetworkShape(
     : null;
 }
 
+/** Hands a harness job back to the template and card path, with the reason. */
+async function rejectCoAuthoredPiece(
+  job: CmoMediaJob,
+  reason: string,
+): Promise<false> {
+  await prisma.projectImageJob.updateMany({
+    where: { id: job.id, error: null },
+    data: { error: `${CMO_STYLE_REJECTED}${reason.slice(0, 400)}` },
+  });
+  return false;
+}
+
+/**
+ * Puts the Piece Harness's words on the post with its picture: the caption
+ * and first comment through the same checks as any edit, and the lettered
+ * headline, slide words and archetype on its planning record. Without a post
+ * to write to, or when a check refuses the words, the old words stay, and
+ * the picture is kept only if it states nothing they do not hold.
+ */
+async function saveCoAuthoredCopy(
+  context: ResolvedMediaContext,
+  drive: CusoDrive,
+  piece: CmoMediaPiece,
+  job: CmoMediaJob,
+  outcome: PieceHarnessOutcome,
+): Promise<"saved" | "kept" | { rejected: string }> {
+  const { copy } = outcome;
+  const kept = (): "kept" | { rejected: string } => {
+    const loose = ungroundedNumbers(
+      outcome.visibleText.join("\n"),
+      cmoPieceVerifiedFacts(context, piece),
+    );
+    if (loose.length > 0) {
+      return {
+        rejected: `the picture states ${loose.join(", ")}, which the post's own words do not`,
+      };
+    }
+    const repeats =
+      outcome.mode === "meme" &&
+      memeCaptionOverlap(
+        [copy.memeTopText, copy.memeBottomText],
+        piece.draft ?? "",
+      ) >= MEME_CAPTION_MAX_OVERLAP;
+    return repeats
+      ? { rejected: "the meme repeats the post's caption" }
+      : "kept";
+  };
+  if (!piece.socialPostId) return kept();
+  const post = await prisma.socialPost.findUnique({
+    where: { id: piece.socialPostId },
+    select: {
+      id: true,
+      provider: true,
+      text: true,
+      revision: true,
+      status: true,
+      planning: true,
+    },
+  });
+  if (!post || (post.status !== "DRAFT" && post.status !== "NEEDS_APPROVAL")) {
+    return kept();
+  }
+  // Words the owner wrote while the job ran are theirs, and stay.
+  const current = post.text.trim();
+  const seed = outcome.seedCaption;
+  if (
+    seed !== undefined &&
+    current !== copy.caption.trim() &&
+    (seed === null
+      ? postWritten(post, planningMetaOf(post.planning))
+      : current !== seed.trim())
+  ) {
+    return kept();
+  }
+  const planning =
+    post.planning &&
+    typeof post.planning === "object" &&
+    !Array.isArray(post.planning)
+      ? post.planning
+      : null;
+  const stamp = {
+    archetypeUsed: outcome.archetypeUsed,
+    sourceVisualKey: job.visualKey,
+    visualKey: job.visualKey,
+  };
+  const lettered = {
+    ...(copy.headline ? { headline: copy.headline } : {}),
+    ...(copy.slideCopy?.length ? { slideHeadlines: copy.slideCopy } : {}),
+  };
+  const next =
+    [lettered, {}]
+      .map((words) =>
+        socialPostPlanningSchema.safeParse({
+          ...planning,
+          ...words,
+          coAuthored: stamp,
+        }),
+      )
+      .find((parsed) => parsed.success)?.data ?? null;
+  if (!planning || !next) return kept();
+  const scope = {
+    postId: post.id,
+    projectId: context.cuso.projectId,
+    workspaceId: drive.workspaceId,
+    userId: drive.userId,
+    organizationId: drive.organizationId,
+  };
+  const provider = SOCIAL_PUBLIC_PROVIDERS.find((id) => id === post.provider);
+  const firstComment =
+    copy.firstComment && provider && socialPostSupportsFirstComment(provider)
+      ? copy.firstComment
+      : undefined;
+  const problems = await botSocialPostUpdateProblems({
+    ...scope,
+    revision: post.revision,
+    text: copy.caption,
+    ...(firstComment ? { firstComment } : {}),
+    allowMonthMediaReuse: true,
+  });
+  if (problems.length > 0) return kept();
+  let updated: Awaited<ReturnType<typeof updateSocialPost>>;
+  try {
+    updated = await updateSocialPost({
+      ...scope,
+      revision: post.revision,
+      text: copy.caption,
+      ...(firstComment ? { firstComment } : {}),
+    });
+  } catch (error) {
+    if (
+      error instanceof HTTPException &&
+      error.status >= 400 &&
+      error.status < 500 &&
+      error.status !== 409
+    ) {
+      return kept();
+    }
+    throw error;
+  }
+  // `next` was read before the words went on: the update marked them as
+  // written, and only the revision it left may take the planning record.
+  const stamped = await prisma.socialPost.updateMany({
+    where: {
+      id: post.id,
+      projectId: context.cuso.projectId,
+      revision: updated.revision,
+    },
+    data: {
+      planning: jsonInput({
+        ...next,
+        textAuthored: true,
+        coAuthored: {
+          ...stamp,
+          visualKey: cmoVisualKey({
+            ...piece,
+            draft: updated.text,
+            headline: next.headline,
+            slideHeadlines: next.slideHeadlines,
+          }),
+        },
+      }),
+    },
+  });
+  return stamped.count === 0
+    ? { rejected: "the post was edited while its words were saved" }
+    : "saved";
+}
+
+/**
+ * Attaches a Piece Harness job's picture, or every slide of its carousel in
+ * order, as JPEGs, with the words written for it. The words go on before the
+ * pictures are stored, so the post is scheduled as it will read and a refused
+ * piece leaves nothing on the post or in the Drive.
+ */
+async function attachCoAuthoredPiece(
+  context: ResolvedMediaContext,
+  drive: CusoDrive,
+  piece: CmoMediaPiece,
+  job: CmoMediaJob,
+  outcome: PieceHarnessOutcome,
+): Promise<boolean> {
+  if (!job.assetId) return false;
+  const asset = await prisma.projectImageAsset.findUnique({
+    where: { id: job.assetId },
+    select: { blobPathname: true },
+  });
+  if (!asset) return false;
+  const blobs = [
+    asset.blobPathname,
+    ...outcome.extraSlides.map((slide) => slide.blobPathname),
+  ];
+  if (blobs.length !== slotsOf(piece)) {
+    return rejectCoAuthoredPiece(
+      job,
+      `made ${blobs.length} slides for a piece of ${slotsOf(piece)}`,
+    );
+  }
+  const first = await ensureStudioAssetDriveFile({
+    projectId: context.cuso.projectId,
+    assetId: job.assetId,
+    workspaceId: drive.workspaceId,
+    organizationId: drive.organizationId,
+    userId: drive.userId,
+    prompt: job.prompt,
+    jobId: job.id,
+  });
+  if (!first) return false;
+  const alreadySaved =
+    piece.coAuthored?.sourceVisualKey === job.visualKey &&
+    piece.coAuthored.visualKey === cmoVisualKey(piece);
+  if (!alreadySaved) {
+    const saved = await saveCoAuthoredCopy(context, drive, piece, job, outcome);
+    if (typeof saved === "object") {
+      return rejectCoAuthoredPiece(job, saved.rejected);
+    }
+  }
+  const { default: sharp } = await import("sharp");
+  const files: Parameters<typeof attachDriveFile>[3][] = [];
+  for (const [index, blobPathname] of blobs.entries()) {
+    const bytes = await sharp(await readAssetBytes(blobPathname))
+      .flatten({ background: "#ffffff" })
+      .jpeg({ quality: 94, chromaSubsampling: "4:4:4" })
+      .toBuffer();
+    const suffix = `${index === 0 ? "" : `-slide-${index + 1}`}.jpg`;
+    const pathname = `${first.pathname.replace(/\.[a-z0-9]+$/i, "")}${suffix}`;
+    const name = `${first.name.replace(/\.[a-z0-9]+$/i, "")}${suffix}`;
+    const id = await saveCusoProjectFile(
+      drive,
+      { pathname, filename: name },
+      bytes,
+      "image/jpeg",
+    );
+    if (!id) return false;
+    files.push({
+      id,
+      pathname,
+      name,
+      size: bytes.length,
+      mimeType: "image/jpeg",
+    });
+  }
+  for (const file of files) {
+    if (!(await attachDriveFile(context, drive, piece, file))) return false;
+  }
+  return true;
+}
+
 async function attachFile(
   context: ResolvedMediaContext,
   drive: CusoDrive,
@@ -3688,6 +4436,22 @@ async function attachFile(
   onStage?: (stage: CmoMediaStage) => void,
 ): Promise<boolean> {
   if (!job.assetId) return false;
+  if (job.attempt === "h1" && job.step === "image") {
+    const outcome = await readPieceHarnessOutcome({
+      projectId: context.cuso.projectId,
+      id: job.id,
+    });
+    if (outcome) {
+      onStage?.("attach");
+      return attachCoAuthoredPiece(context, drive, piece, job, outcome);
+    }
+    // Only the Piece Harness makes a deck in one job. Without its record
+    // there is one frame for several slots, so the deck goes back to the
+    // template path instead of posting its cover alone.
+    if (slotsOf(piece) > 1) {
+      return rejectCoAuthoredPiece(job, "the deck's slide record is missing");
+    }
+  }
   const layoutOnly =
     job.styleLayoutOnly === true ||
     (context.picksPictures === true && /^[pr]\d/.test(job.attempt));
@@ -3931,6 +4695,7 @@ async function attachDriveFile(
         ...scope,
         revision: post.revision,
         media: [...media, attachment],
+        prefetchedXSubscriptions: context.prefetchedXSubscriptions,
       });
       break;
     } catch (error) {
@@ -4179,13 +4944,17 @@ async function composeCmoMemeAsset(
   });
   if (!asset) throw new Error("Missing source image for meme captions.");
   const rawBytes = await readAssetBytes(asset.blobPathname);
-  const layout = chooseMemeLayout(piece);
+  const chosenLayout = chooseMemeLayout(piece);
   const captions = deriveMemeCaptions({
-    layout,
+    layout: chosenLayout,
     headline: piece.headline,
     draft: piece.draft,
     title: piece.title,
   });
+  const layout =
+    chosenLayout !== "top_bar" && !captions.bottomText
+      ? "top_bar"
+      : chosenLayout;
 
   const composed = await composeMemeImage({
     sceneBuffer: Buffer.from(rawBytes),
@@ -4741,6 +5510,7 @@ async function schedule(
     ...scope,
     revision: post.revision,
     scheduledAt,
+    prefetchedXSubscriptions: context.prefetchedXSubscriptions,
     ...(resolvedSocialConnectionId
       ? { socialConnectionId: resolvedSocialConnectionId }
       : {}),

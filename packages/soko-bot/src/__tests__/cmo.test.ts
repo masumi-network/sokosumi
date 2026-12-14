@@ -367,9 +367,9 @@ describe("CMO version", () => {
       ),
     );
     const strategy = getSokoBotSkill(CMO_CHANNEL_FIT_STRATEGY_SKILL).content;
-    expect(strategy).toContain("five a day on X");
-    expect(strategy).toContain("five a week on LinkedIn, never more");
-    expect(strategy).toContain("five short videos a day");
+    expect(strategy).toContain("four a day on X");
+    expect(strategy).toContain("four a week on LinkedIn, never more");
+    expect(strategy).toContain("four short videos a day");
     expect(strategy).toContain("Never a buyer's inner thought");
     expect(strategy).toContain("never the whole calendar");
     expect(strategy).toContain(
@@ -462,7 +462,7 @@ describe("CMO version", () => {
     }
   });
 
-  it("preserves news_share and breaking_news angles on plan entries and Social posts", () => {
+  it("preserves news_share and breaking_news angles and sourceIds on plan entries and Social posts", () => {
     for (const angle of ["news_share", "breaking_news"] as const) {
       const entry = {
         id: `news-${angle}`,
@@ -472,9 +472,14 @@ describe("CMO version", () => {
         format: "post",
         status: "idea",
         angle,
+        sourceIds: ["i112", "i204"],
       };
-      expect(cmoCalendarEntrySchema.parse(entry).angle).toBe(angle);
-      expect(socialPostPlanningSchema.parse(entry).angle).toBe(angle);
+      const parsedEntry = cmoCalendarEntrySchema.parse(entry);
+      const parsedPlanning = socialPostPlanningSchema.parse(entry);
+      expect(parsedEntry.angle).toBe(angle);
+      expect(parsedEntry.sourceIds).toEqual(["i112", "i204"]);
+      expect(parsedPlanning.angle).toBe(angle);
+      expect(parsedPlanning.sourceIds).toEqual(["i112", "i204"]);
     }
   });
 

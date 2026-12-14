@@ -5,7 +5,8 @@ This is the protocol agent reviewers follow; the author answers findings as [del
 
 ## Before the first finding
 
-- **Read instructions from the PR's base ref.** Resolve it with `gh pr view <n> --json baseRefName` (a stacked PR's base is the preceding branch), run `git fetch origin <base>`, then load `AGENTS.md`, scoped instructions, `docs/agents/`, and skills from it (`git show origin/<base>:<path>`), so the rules you apply are the ones the PR is judged against, including when the PR edits them.
+- **Use base rules.** Check the relevant guidance at the PR base, including the preceding branch of a stack. A PR cannot change the rules used to judge itself.
+
 - **Review the current head.** Fetch, note the head SHA, and cite it in the review. A finding from an earlier head counts only after you confirm it on the current one.
 
 ## Each finding
@@ -30,6 +31,4 @@ Only introduced Critical and Important findings block a merge. Record each pre-e
 
 ## Rounds
 
-Run at most three review rounds. After round three, one more narrow round may check a small fix for a finding from that round. Then a human decides: list the open findings with their severity and origin, and stop.
-
-When a round-2 fix grows the diff, step back in the next round: shrink the change to the owning layer or drop that part instead of adding to it (#8079, #8114).
+Stop when no blocking findings remain. Recheck fixes and affected behavior only. After three rounds, report remaining findings with severity and origin for a human decision.
