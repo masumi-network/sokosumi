@@ -4762,6 +4762,100 @@ button.cal-card.cal-placeholder:hover {
   margin-top: auto;
 }
 
+.cal-commercial-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.commercial-download-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.commercial-panel {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.commercial-panel p {
+  margin: 0;
+}
+
+.commercial-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.commercial-linked-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.commercial-linked-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding-top: 8px;
+  border-top: var(--line-width) solid var(--border);
+  font-size: 0.875rem;
+}
+
+.commercial-linked-item:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.commercial-form {
+  display: grid;
+  gap: 12px;
+}
+
+.commercial-tiktok-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.commercial-when-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.commercial-submit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .sheet-steps {
   display: inline-flex;
   align-items: center;

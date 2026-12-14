@@ -112,6 +112,8 @@ export interface CmoChatWorkItem {
   sourceTurnId?: string | null;
   /** seo_saved: compact summary of what Cuso saved to the SEO page. */
   suggestions?: CmoChatSeoSuggestion[];
+  /** Weekly commercial job id when this work item also appears on the Calendar. */
+  commercialId?: string;
 }
 
 /** How many of the newest items the chat shows. */
@@ -588,7 +590,7 @@ export async function listCmoChatWork(
   async function studioItem(
     job: StudioJob,
     kind: "image" | "video",
-    base: Pick<CmoChatWorkItem, "id" | "at" | "sourceTurnId">,
+    base: Pick<CmoChatWorkItem, "id" | "at" | "sourceTurnId" | "commercialId">,
   ): Promise<CmoChatWorkItem> {
     const state = studioState(job);
     const file =
@@ -618,6 +620,7 @@ export async function listCmoChatWork(
         id: job.id,
         at: job.createdAt,
         sourceTurnId: null,
+        commercialId: job.id,
       }),
     ),
     ...calls.map(async (call): Promise<CmoChatWorkItem | null> => {
