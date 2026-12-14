@@ -69,21 +69,39 @@ export function buildSocialCommentUrl(
   return null;
 }
 
+const REPLY_URL_RE = /https?:\/\/\S+/gi;
+
 /**
  * Replaces em dashes and en dashes in outgoing social replies before posting
- * or storing so robotic dash punctuation never lands on a real social account.
+ * or storing so robotic dash punctuation never lands on a real social account,
+ * while preserving URLs, paragraph breaks, and compact ranges ("Mon-Fri", "2-3").
  */
 export function sanitizeSocialReplyText(raw: string): string {
-  return raw
-    .replace(/(\d)\s*\u2013\s*(\d)/g, "$1-$2")
-    .replace(/([.!?:;])\s*[\u2014\u2013]+\s*/g, "$1 ")
-    .replace(/,\s*[\u2014\u2013]+\s*/g, ", ")
-    .replace(/^\s*[\u2014\u2013]+\s*/gm, "")
-    .replace(/\s*[\u2014\u2013]+\s*$/gm, "")
-    .replace(/\s*[\u2014\u2013]+\s*/g, ", ")
+  const urls: string[] = [];
+  const masked = raw.replace(REPLY_URL_RE, (match) => {
+    const token = `\u0000URL${urls.length}\u0000`;
+    urls.push(match);
+    return token;
+  });
+
+  const cleaned = masked
+    .replace(/([A-Za-z0-9])\u2013([A-Za-z0-9])/g, "$1-$2")
+    .replace(/(\d)[ \t]*\u2013[ \t]*(\d)/g, "$1-$2")
+    .replace(/[ \t]*[\u2014\u2013]+[ \t]*([.!?:;])/g, "$1")
+    .replace(/([.!?:;])[ \t]*[\u2014\u2013]+[ \t]*/g, "$1 ")
+    .replace(/,[ \t]*[\u2014\u2013]+[ \t]*/g, ", ")
+    .replace(/^[ \t]*[\u2014\u2013]+[ \t]*/gm, "")
+    .replace(/[ \t]*[\u2014\u2013]+[ \t]*$/gm, "")
+    .replace(/[ \t]*[\u2014\u2013]+[ \t]*/g, ", ")
+    .replace(/,[ \t]*([.!?:;])/g, "$1")
     .replace(/[ \t]{2,}/g, " ")
-    .replace(/,\s*,+/g, ",")
+    .replace(/,[ \t]*,+/g, ",")
     .trim();
+
+  return cleaned.replace(
+    /\u0000URL(\d+)\u0000/g,
+    (_, idx) => urls[Number(idx)] ?? "",
+  );
 }
 
 export class SocialCommentRefusedError extends Error {

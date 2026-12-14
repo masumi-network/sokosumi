@@ -425,18 +425,27 @@ describe("buildSocialCommentUrl", () => {
 });
 
 describe("sanitizeSocialReplyText", () => {
-  it("replaces em dashes and en dashes cleanly while preserving numeric ranges and plain text", () => {
+  it("replaces em dashes and en dashes cleanly while preserving ranges, blank lines, URLs, and punctuation", () => {
     expect(
       sanitizeSocialReplyText(
         "Good call. Checking metadata\u2014and guarding mints\u2014adds safety.",
       ),
     ).toBe("Good call. Checking metadata, and guarding mints, adds safety.");
-    expect(sanitizeSocialReplyText("Takes 2\u20133 minutes.")).toBe(
-      "Takes 2-3 minutes.",
-    );
+    expect(
+      sanitizeSocialReplyText("Takes 2\u20133 minutes, Mon\u2013Fri."),
+    ).toBe("Takes 2-3 minutes, Mon-Fri.");
     expect(sanitizeSocialReplyText("Done.\u2014Check the docs.")).toBe(
       "Done. Check the docs.",
     );
+    expect(sanitizeSocialReplyText("That works \u2014.")).toBe("That works.");
+    expect(
+      sanitizeSocialReplyText("Line one.\n\n\u2014 Line two.\n\nLine three."),
+    ).toBe("Line one.\n\nLine two.\n\nLine three.");
+    expect(
+      sanitizeSocialReplyText(
+        "Details at https://example.com/a\u2014b \u2014 takes 2\u20133 minutes.",
+      ),
+    ).toBe("Details at https://example.com/a\u2014b, takes 2-3 minutes.");
     expect(
       sanitizeSocialReplyText("Studio validates metadata before minting."),
     ).toBe("Studio validates metadata before minting.");

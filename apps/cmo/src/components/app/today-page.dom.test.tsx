@@ -275,6 +275,61 @@ it("shows what Cuso answered, and what he left for the owner, with a full thread
   expect(ownerDialog?.textContent).toContain("Left for you");
   expect(ownerDialog?.textContent).toContain("Billing question: charged twice");
   expect(ownerDialog?.querySelectorAll("a")).toHaveLength(0);
+  await act(async () =>
+    ownerDialog
+      ?.querySelector<HTMLButtonElement>('[aria-label="Close"]')
+      ?.click(),
+  );
+
+  // When a replied comment only has postUrl (no replyUrl/commentUrl), never duplicate postUrl as "Open reply".
+  await act(async () => viewButtons[2]?.click());
+  const postOnlyDialog =
+    container.querySelector<HTMLDialogElement>("dialog.cmt-dialog");
+  const postOnlyLinks = [
+    ...(postOnlyDialog?.querySelectorAll<HTMLAnchorElement>("a") ?? []),
+  ];
+  expect(
+    postOnlyLinks.map((anchor) => [anchor.textContent?.trim(), anchor.href]),
+  ).toEqual([["Open post", "https://instagram.com/p/1"]]);
+
+  // When commentUrl exists without replyUrl, label it "Open comment on <channel>" rather than "Open reply".
+  await act(async () =>
+    root.render(
+      <CommentsList
+        comments={[
+          {
+            id: "cmt-no-reply-url",
+            network: "x",
+            status: "replied",
+            author: "@alex",
+            text: "Does it support CSV export?",
+            reply: "Yes, exports are one click from Results.",
+            note: null,
+            handledAt: "2026-11-22T09:00:00.000Z",
+            postUrl: "https://x.com/acme/status/10",
+            commentUrl: "https://x.com/i/web/status/1900999888777666555",
+            replyUrl: null,
+            postText: "Weekly analytics update.",
+          },
+        ]}
+      />,
+    ),
+  );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>(".cmts-row button")?.click(),
+  );
+  const commentOnlyLinks = [
+    ...(container
+      .querySelector<HTMLDialogElement>("dialog.cmt-dialog")
+      ?.querySelectorAll<HTMLAnchorElement>("a") ?? []),
+  ];
+  expect(
+    commentOnlyLinks.map((anchor) => [anchor.textContent?.trim(), anchor.href]),
+  ).toEqual([
+    ["Open post", "https://x.com/acme/status/10"],
+    ["Open comment on X", "https://x.com/i/web/status/1900999888777666555"],
+    ["Open comment on X", "https://x.com/i/web/status/1900999888777666555"],
+  ]);
 });
 
 it("offers Ask Cuso what worked on Results and prefills Chat", async () => {

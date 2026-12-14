@@ -131,6 +131,7 @@ describe("cmo-v39", () => {
     );
     expect(dailySkill.content).toContain("## 24h-72h Breakout Winners");
     expect(dailySkill.content).toContain("## Ad-Spend & CPC Alerts");
+    expect(dailySkill.content).toContain('override "Nothing to add"');
     expect(dailySkill.content).toContain("Results -> Ads");
     expect(dailySkill.content).toContain("1/day reactive cap");
     expect(dailySkill.content).toContain("Never** mutate, pause");

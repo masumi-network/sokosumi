@@ -430,21 +430,158 @@ describe("detectDailyBreakoutWinners (DB + SocialAccountPost fallback + report d
       pillar: "Trust",
     });
 
-    // Mentioned in a daily report within the last 3 days -> deduplicated.
-    const dedupedWinners = await detectDailyBreakoutWinners(
+    // Mentioned in a daily report within the last 3 days by plain-English title/hook (no UUID) -> deduplicated.
+    const dedupedByPlainText = await detectDailyBreakoutWinners(
       {
         projectId: "proj-1",
         now: NOW,
         reports: [
           makeDailyReport({
             at: hoursAgo(20).toISOString(),
-            changes: ["Queued follow-up for breakout winner cmo-1"],
+            done: [
+              'Spotlit our "Pricing transparency" breakout on X (24 clicks vs 5 median).',
+            ],
           }),
         ],
       },
       db,
     );
-    expect(dedupedWinners).toEqual([]);
+    expect(dedupedByPlainText).toEqual([]);
+
+    // Followed up in strategy.calendar after publication -> deduplicated without raw UUIDs.
+    const dedupedByCalendar = await detectDailyBreakoutWinners(
+      {
+        projectId: "proj-1",
+        now: NOW,
+        strategy: {
+          calendar: [
+            {
+              id: "cal-1",
+              socialPostId: "cmo-1",
+              date: "2026-12-12",
+              channel: "x",
+              title: "Pricing transparency",
+              format: "post",
+              status: "published",
+            },
+            {
+              id: "cal-followup",
+              date: "2026-12-14",
+              channel: "x",
+              title: "Pricing transparency follow-up: billing examples",
+              why: "Follow-up on breakout post: Pricing transparency",
+              format: "post",
+              status: "idea",
+            },
+          ],
+        } as never,
+      },
+      db,
+    );
+    expect(dedupedByCalendar).toEqual([]);
+  });
+
+  it("excludes immature (<24h) posts from the 35-day baseline median and lets SocialAccountPost fallback run when <5 mature measured CMO posts exist", async () => {
+    // 5 mature baseline posts with clicks=10 -> median=10, so candidate with clicks=20 is only 2.0x (NOT >=3x).
+    // Add 6 fresh (<24h) posts with clicks=1: if they leaked into the baseline, median would drop to 1 -> false breakout!
+    const matureBaseline = Array.from({ length: 5 }, (_, i) =>
+      makePost({
+        id: `mature-${i}`,
+        publishedAt: new Date(NOW.getTime() - (i + 5) * DAY_MS),
+        clicks: 10,
+      }),
+    );
+    const immatureFresh = Array.from({ length: 6 }, (_, i) =>
+      makePost({
+        id: `fresh-${i}`,
+        publishedAt: hoursAgo(i + 1),
+        clicks: 1,
+      }),
+    );
+    const candidate = makePost({
+      id: "cand-2x",
+      publishedAt: hoursAgo(36),
+      clicks: 20,
+    });
+    expect(
+      computeDailyBreakoutWinners({
+        now: NOW,
+        posts: [...matureBaseline, ...immatureFresh, candidate],
+      }),
+    ).toEqual([]);
+
+    // 5 unmeasured CMO rows should NOT block SocialAccountPost fallback.
+    const accountFindMany = vi.fn().mockResolvedValue(
+      Array.from({ length: 5 }, (_, i) => ({
+        id: `acc-${i}`,
+        connectionId: "conn-x",
+        externalId: `ext-acc-${i}`,
+        text: `Historical account post ${i}`,
+        contentType: "text",
+        publishedAt: new Date(NOW.getTime() - (i + 5) * DAY_MS),
+        metrics: {
+          views: null,
+          impressions: 300,
+          likes: 5,
+          comments: 1,
+          shares: 0,
+          saves: 0,
+          clicks: 5,
+        },
+        fetchedAt: NOW,
+      })),
+    );
+    const db = {
+      socialPost: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "cmo-winner",
+            provider: "x",
+            publishedAt: hoursAgo(36),
+            scheduledAt: hoursAgo(36),
+            publishedExternalId: "ext-winner",
+            text: "Measured breakout post with transparent SLA guarantees",
+            statistics: {
+              fetchedAt: NOW.toISOString(),
+              refreshAttemptedAt: null,
+              error: null,
+              metrics: {
+                views: null,
+                impressions: 2_000,
+                likes: 30,
+                comments: 4,
+                shares: 2,
+                saves: 0,
+                clicks: 25,
+              },
+            },
+            planning: { title: "Transparent SLA guarantees" },
+          },
+          ...Array.from({ length: 5 }, (_, i) => ({
+            id: `cmo-unmeasured-${i}`,
+            provider: "x",
+            publishedAt: new Date(NOW.getTime() - (i + 4) * DAY_MS),
+            scheduledAt: null,
+            publishedExternalId: `ext-u-${i}`,
+            text: `Unmeasured post ${i}`,
+            statistics: null,
+            planning: null,
+          })),
+        ]),
+      },
+      projectSocialConnection: {
+        findMany: vi.fn().mockResolvedValue([{ id: "conn-x", provider: "x" }]),
+      },
+      socialAccountPost: { findMany: accountFindMany },
+    } as unknown as Prisma.TransactionClient;
+
+    const winners = await detectDailyBreakoutWinners(
+      { projectId: "proj-1", now: NOW },
+      db,
+    );
+    expect(accountFindMany).toHaveBeenCalledTimes(1);
+    expect(winners).toHaveLength(1);
+    expect(winners[0]?.postId).toBe("cmo-winner");
   });
 });
 
@@ -587,6 +724,48 @@ describe("computeDailyAdAnomalies", () => {
       accountName: "Meta Main",
       currency: "USD",
       campaigns: [makeCampaignSeries()],
+      now: NOW,
+    });
+    expect(alerts).toEqual([]);
+  });
+
+  it("ignores sub-cent budgets that round to 0 (no Infinityx) and skips non-finite spend", () => {
+    const subCentBudget = makeCampaignSeries({
+      campaignId: "c-subcent",
+      campaignName: "Subcent Budget",
+      dailyBudget: 0.001,
+      days: [
+        ...makeCampaignSeries().days.slice(0, 4),
+        {
+          date: "2026-12-13",
+          spend: 12, // below 2x prior7dAvgSpend (20) and below $20 min -> must NOT trigger budget spike via 0 budget
+          impressions: 200,
+          clicks: 12,
+          conversions: 1,
+        },
+      ],
+    });
+    const nanSpend = makeCampaignSeries({
+      campaignId: "c-nan",
+      campaignName: "Bad Spend",
+      dailyBudget: 20,
+      days: [
+        ...makeCampaignSeries().days.slice(0, 4),
+        {
+          date: "2026-12-13",
+          spend: Number.NaN,
+          impressions: 200,
+          clicks: 0,
+          conversions: 0,
+        },
+      ],
+    });
+    const alerts = computeDailyAdAnomalies({
+      provider: "google_ads",
+      accountId: "acc-1",
+      accountName: "Main Google Ads",
+      currency: "USD",
+      campaigns: [subCentBudget, nanSpend],
       now: NOW,
     });
     expect(alerts).toEqual([]);
@@ -736,6 +915,7 @@ describe("formatDailySignalsPacket & buildDailySignalsPacket", () => {
 
     expect(markdown).not.toBeNull();
     expect(markdown).toContain("## 24h-72h Breakout Winners");
+    expect(markdown).not.toContain("postId=");
     expect(markdown).toContain("3.8x median clicks (38 vs 10 median)");
     expect(markdown).toContain("## Ad-Spend & CPC Alerts");
     expect(markdown).toContain(
@@ -743,5 +923,58 @@ describe("formatDailySignalsPacket & buildDailySignalsPacket", () => {
     );
     expect(markdown).toContain("Results -> Ads");
     expect(markdown).not.toMatch(/[\u2014\u2013\u2728\u2726\u2727]/);
+  });
+
+  it("sheds trailing alerts and secondary winners structurally so section Rule footers stay intact within budget", () => {
+    const winners = Array.from({ length: 2 }, (_, i) => ({
+      postId: `winner-${i}`,
+      provider: "linkedin",
+      title: `Breakout Title ${i} ${"word ".repeat(14)}`.trim(),
+      hook: `Breakout Hook ${i} ${"detail ".repeat(14)}`.trim(),
+      metric: "clicks" as const,
+      value: 50 - i * 10,
+      channelMedian: 10,
+      ratio: 5 - i,
+      metricSummary: `${(5 - i).toFixed(1)}x median clicks (${50 - i * 10} vs 10 median)`,
+      pillar: "Product Proof",
+      format: "post",
+      angle: "receipt",
+      publishedAt: hoursAgo(36).toISOString(),
+      source: "cmo_post" as const,
+    }));
+    const alerts = Array.from({ length: 6 }, (_, i) => ({
+      provider: "google_ads" as const,
+      accountId: `ad-${i}`,
+      accountName: `Primary Performance Account ${i} Enterprise Region`,
+      currency: "EUR",
+      campaignId: `camp-${i}`,
+      campaignName: `Non-Brand High Intent Search Campaign ${i} Core Funnel`,
+      date: "2026-12-13",
+      kind: "spend_spike" as const,
+      summary: `EUR ${(120 - i * 10).toFixed(2)} spent yesterday (3.0x daily budget (EUR 40.00); 2.8x prior 7d avg (EUR 42.00/day over 7 active days))`,
+      yesterdaySpend: 120 - i * 10,
+      yesterdayClicks: 25,
+      yesterdayConversions: 1,
+      yesterdayCpc: 4.8,
+      dailyBudget: 40,
+      prior7dAvgSpend: 42,
+      prior7dClicks: 140,
+      prior7dConversions: 7,
+      prior7dCpc: 1.8,
+      priorActiveDays: 7,
+    }));
+
+    const markdown = formatDailySignalsPacket(winners, alerts);
+    expect(markdown).not.toBeNull();
+    expect(markdown!.length).toBeLessThanOrEqual(2_400);
+    expect(markdown).toContain("## 24h-72h Breakout Winners");
+    expect(markdown).toContain(
+      'Rule: Queue at most 1 follow-up / angle-expansion post via save_strategy (part: "pieces")',
+    );
+    expect(markdown).toContain("## Ad-Spend & CPC Alerts");
+    expect(markdown).toContain(
+      'Rule: NEVER mutate, pause, or edit live ad campaigns. Report these exact numbers in report_update (kind: "daily") and alert the owner clearly to review or pause in Results -> Ads.',
+    );
+    expect(markdown!.endsWith("...")).toBe(false);
   });
 });

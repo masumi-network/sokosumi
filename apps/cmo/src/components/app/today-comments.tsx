@@ -37,8 +37,11 @@ function CommentThreadDialog({
   const postUrl = safeExternalUrl(comment.postUrl);
   const commentUrl = safeExternalUrl(comment.commentUrl);
   const replyUrl = safeExternalUrl(comment.replyUrl);
-  const directReplyUrl = replyUrl ?? commentUrl ?? postUrl;
-  const directOwnerUrl = commentUrl ?? postUrl;
+  const replyAction = replyUrl
+    ? { href: replyUrl, label: `Open reply on ${networkLabel}` }
+    : commentUrl
+      ? { href: commentUrl, label: `Open comment on ${networkLabel}` }
+      : null;
 
   return (
     <dialog
@@ -113,14 +116,14 @@ function CommentThreadDialog({
           <section className="cmt-dialog-block cmt-dialog-reply">
             <div className="cmt-dialog-block-head">
               <span className="cmt-dialog-label">{AGENT_NAME} replied</span>
-              {directReplyUrl ? (
+              {replyAction ? (
                 <a
                   className="cmt-dialog-link"
-                  href={directReplyUrl}
+                  href={replyAction.href}
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Open reply on {networkLabel}
+                  {replyAction.label}
                   <ExternalLink size={12} aria-hidden="true" />
                 </a>
               ) : null}
@@ -131,14 +134,14 @@ function CommentThreadDialog({
           <section className="cmt-dialog-block cmt-dialog-owner">
             <div className="cmt-dialog-block-head">
               <span className="cmt-dialog-label">Left for you</span>
-              {directOwnerUrl ? (
+              {commentUrl ? (
                 <a
                   className="cmt-dialog-link"
-                  href={directOwnerUrl}
+                  href={commentUrl}
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Open on {networkLabel}
+                  Open comment on {networkLabel}
                   <ExternalLink size={12} aria-hidden="true" />
                 </a>
               ) : null}
