@@ -14,7 +14,6 @@ import {
   type CmoAdCampaigns,
   type CmoAdsFinalized,
   type CmoBrandMedia,
-  type CmoCalendar,
   type CmoChannelModeRequest,
   type CmoComments,
   type CmoCompetitors,
@@ -28,7 +27,6 @@ import {
   type CmoSeo,
   type CmoSubscriptionPlan,
   type CmoTikTokCreator,
-  type CmoUpdates,
   type CreateCmoMetaCampaignForProjectData,
   type CreateCmoNewsletterIssueRequest,
   cancelCmoNewsletterIssueForProject,
@@ -840,51 +838,6 @@ export async function loadState(projectId: string): Promise<{
   const overview = await loadOverview(projectId);
   if (!overview) return { overview: null, messages: [] };
   return { overview, messages: await messagesFor(core, overview) };
-}
-
-/** Windowed calendar, strategy, media, post revisions and production state. */
-export async function loadCalendar(
-  projectId: string,
-  range?: { from?: string; to?: string },
-): Promise<CmoCalendar | null> {
-  const core = await requireCore();
-  const { data, response } = await getCmoCalendarForProject({
-    ...core,
-    path: { projectId },
-    query: range,
-  });
-  if (response?.status === 404) return null;
-  return data?.data ?? null;
-}
-
-/** Paginated report cards for chat and results views. */
-export async function loadUpdates(
-  projectId: string,
-  options?: { limit?: number; before?: Date | string; beforeId?: string },
-): Promise<CmoUpdates | null> {
-  const core = await requireCore();
-  const { data, response } = await getCmoUpdatesForProject({
-    ...core,
-    path: { projectId },
-    query: options
-      ? {
-          ...(options.limit !== undefined ? { limit: options.limit } : {}),
-          ...(options.before !== undefined
-            ? {
-                before:
-                  options.before instanceof Date
-                    ? options.before
-                    : new Date(options.before),
-              }
-            : {}),
-          ...(options.beforeId !== undefined
-            ? { beforeId: options.beforeId }
-            : {}),
-        }
-      : undefined,
-  });
-  if (response?.status === 404) return null;
-  return data?.data ?? null;
 }
 
 /** On-demand onboarding brand research media. */
