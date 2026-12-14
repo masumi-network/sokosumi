@@ -70,6 +70,8 @@ import {
 } from "@/services/cmo-media-maker.service";
 import { getJob } from "@/services/image-studio-assets.service";
 import {
+  CREATIVE_HARNESS_MODEL,
+  creativeHarnessQuoteCredits,
   DEFAULT_SETTINGS,
   type ImageJobSettings,
   talkingVideoShowsSite,
@@ -1101,6 +1103,57 @@ export async function checkImageRequest(
     authorized,
     input.referenceFileIds ?? [],
   );
+  if (input.design) {
+    const cuso = getSokoBotVersion(authorized.turn.versionId).profile === "cmo";
+    if (!cuso) {
+      throw new SokoBotRuntimeValidationError(
+        "Leave design out: only Cuso can design custom graphics in Creative Studio.",
+      );
+    }
+    if (input.meme) {
+      throw new SokoBotRuntimeValidationError(
+        "design mode cannot be combined with meme. Pass either design or meme.",
+      );
+    }
+    if (input.styleReferenceId || input.headline) {
+      throw new SokoBotRuntimeValidationError(
+        "design mode builds its own custom layout: leave styleReferenceId and top-level headline out (use design.headline instead).",
+      );
+    }
+    if (input.model) {
+      throw new SokoBotRuntimeValidationError(
+        "design mode runs on its own creative harness: leave model out when passing design.",
+      );
+    }
+    const quote = creativeHarnessQuoteCredits();
+    if (quote > input.maxCredits) {
+      throw new SokoBotRuntimeValidationError(
+        `Creative design mode requires maxCredits of at least ${quote} credits (settled to actual usage), more than the ${input.maxCredits} allowed. Call generate_image again with maxCredits ${quote}.`,
+      );
+    }
+    const designAspectRatio =
+      aspectRatio.data ??
+      (input.design.channel === "x"
+        ? "16:9"
+        : input.design.channel
+          ? "4:5"
+          : "1:1");
+    const settings: ImageJobSettings = {
+      ...DEFAULT_SETTINGS,
+      outputFormat: "png",
+      aspectRatio: designAspectRatio,
+    };
+    return {
+      input,
+      model: { id: CREATIVE_HARNESS_MODEL },
+      settings,
+      credits: quote,
+      referenceFileIds,
+      style: null,
+      design: input.design,
+      authoritySpend,
+    };
+  }
   await ensureImageCatalogFresh();
   const style = await cmoPictureStyle(authorized, input, referenceFileIds);
   const model = style
@@ -1170,6 +1223,7 @@ export async function checkImageRequest(
     credits,
     referenceFileIds,
     style,
+    design: null,
     authoritySpend,
   };
 }

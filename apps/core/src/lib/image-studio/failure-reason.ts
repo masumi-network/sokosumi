@@ -36,6 +36,8 @@ export const IMAGE_JOB_FAILURE_REASONS = [
   "reference_not_sendable",
   "product_cutout_unavailable",
   "invalid_vector_image",
+  /** Creative Sandbox Harness failed to produce an accepted visual. */
+  "creative_harness_failed",
   /** A talking video's script could not be spoken. Nothing was sent. */
   "voice_unavailable",
   /** The model or the settings can no longer be expressed to the provider. */
@@ -67,6 +69,7 @@ const MESSAGES: Record<ImageJobFailureReason, string> = {
     "A reference image could not be sent to the image provider.",
   invalid_vector_image:
     "Studio could not safely convert the generated artwork to PNG.",
+  creative_harness_failed: "Studio could not finish designing this visual.",
   product_cutout_unavailable:
     "The original product photo must be an accessible, still PNG with a transparent background.",
   voice_unavailable:

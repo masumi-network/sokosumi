@@ -28846,6 +28846,7 @@ export const ProjectImageJobSchema = {
                 'reference_not_sendable',
                 'product_cutout_unavailable',
                 'invalid_vector_image',
+                'creative_harness_failed',
                 'voice_unavailable',
                 'request_not_supported',
                 'cancelled',

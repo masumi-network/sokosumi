@@ -11,6 +11,7 @@ const {
   connectionFindMany,
   fileUpdateMany,
   createImageJob,
+  createCreativeHarnessJob,
   createVideoJob,
   createTalkingVideoJob,
   createShortVideoJob,
@@ -40,6 +41,7 @@ const {
   ),
   fileUpdateMany: vi.fn(),
   createImageJob: vi.fn(),
+  createCreativeHarnessJob: vi.fn(),
   createVideoJob: vi.fn(),
   createTalkingVideoJob: vi.fn(),
   createShortVideoJob: vi.fn(),
@@ -123,6 +125,7 @@ vi.mock("@/lib/image-studio/fal-catalog-refresh", () => ({
 }));
 vi.mock("@/services/image-studio-jobs.service", () => ({
   CMO_MONTH_JOB_KEY_PREFIX: "cmo-media",
+  createCreativeHarnessJob,
   createImageJob,
   createVideoJob,
   createTalkingVideoJob,
@@ -266,12 +269,14 @@ import {
   cmoVisualLookWords,
   cmoWritesSceneVisuals,
   finishCmoChatPicture,
+  isCmoCreativeHarnessPiece,
   listCmoMediaJobs,
   loadStyleBrand,
   logoForPicture,
   PLACED_SCREEN_NOTE,
   REFERENCE_STYLE_MODELS,
   sanitizeCmoSceneVisual,
+  selectCmoCreativeHarnessPieceIds,
   withStyleRetryFeedback,
 } from "./cmo-media-maker.service";
 
@@ -5041,6 +5046,313 @@ describe("a cmo-v11 picture", () => {
       expect(ensureDriveFile).toHaveBeenCalledWith(
         expect.objectContaining({ jobId: "alt-2" }),
       );
+    });
+  });
+
+  describe("Creative Sandbox Harness v1 calendar integration", () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+      brandPictures.mockResolvedValue([]);
+      picks.findMany.mockResolvedValue([]);
+      connectionFindMany.mockResolvedValue([]);
+      scheduleSocialPost.mockResolvedValue({});
+    });
+
+    it("gates isCmoCreativeHarnessPiece on CMO_CREATIVE_HARNESS_ENABLED and eligible single-frame formats", async () => {
+      const envMod = await import("@/config/env");
+      const baseEnv = envMod.getEnv();
+      const envSpy = vi.spyOn(envMod, "getEnv");
+      const base = {
+        channel: "x",
+        format: "image",
+        slides: undefined,
+        angle: undefined,
+        shortFormat: undefined,
+        script: undefined,
+      };
+      try {
+        envSpy.mockReturnValue({
+          ...baseEnv,
+          CMO_CREATIVE_HARNESS_ENABLED: false,
+        });
+        expect(isCmoCreativeHarnessPiece(base)).toBe(false);
+
+        envSpy.mockReturnValue({
+          ...baseEnv,
+          CMO_CREATIVE_HARNESS_ENABLED: true,
+        });
+        expect(isCmoCreativeHarnessPiece(base)).toBe(true);
+        expect(
+          isCmoCreativeHarnessPiece({ ...base, channel: "linkedin" }),
+        ).toBe(true);
+        expect(
+          isCmoCreativeHarnessPiece({
+            ...base,
+            channel: "instagram",
+            format: "quote_card",
+          }),
+        ).toBe(true);
+        // Excludes memes, videos, talking videos, and carousels.
+        expect(
+          isCmoCreativeHarnessPiece({ ...base, angle: "industry_humor" }),
+        ).toBe(false);
+        expect(
+          isCmoCreativeHarnessPiece({
+            ...base,
+            channel: "instagram",
+            format: "carousel",
+            slides: ["s1", "s2"],
+          }),
+        ).toBe(false);
+        expect(
+          isCmoCreativeHarnessPiece({
+            ...base,
+            channel: "tiktok",
+            format: "talking_video",
+            script: "Hello",
+          }),
+        ).toBe(false);
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
+
+    it("spreads selectCmoCreativeHarnessPieceIds deterministically round-robin across weeks and channels up to cap", async () => {
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+      });
+      try {
+        const monthPieces = [
+          { id: "w1-x-1", channel: "x", format: "image", date: "2026-12-01" },
+          { id: "w1-x-2", channel: "x", format: "image", date: "2026-12-02" },
+          {
+            id: "w1-li-1",
+            channel: "linkedin",
+            format: "image",
+            date: "2026-12-01",
+          },
+          {
+            id: "w1-ig-1",
+            channel: "instagram",
+            format: "quote_card",
+            date: "2026-12-03",
+          },
+          { id: "w2-x-1", channel: "x", format: "image", date: "2026-12-08" },
+          {
+            id: "w2-li-1",
+            channel: "linkedin",
+            format: "image",
+            date: "2026-12-09",
+          },
+          {
+            id: "w2-ig-1",
+            channel: "instagram",
+            format: "image",
+            date: "2026-12-10",
+          },
+        ];
+        const picked = selectCmoCreativeHarnessPieceIds(monthPieces, 6);
+        expect([...picked]).toEqual([
+          "w1-x-1",
+          "w1-li-1",
+          "w1-ig-1",
+          "w2-x-1",
+          "w2-li-1",
+          "w2-ig-1",
+        ]);
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
+
+    it("handles h1 lifecycle in cmoSlotAction and falls through transparently on failure", () => {
+      const styled = {
+        id: "flagship-1",
+        channel: "x",
+        format: "image",
+        status: "draft" as const,
+        title: "Launch day",
+        visual: "Bold geometric architecture diagram",
+        styleReferenceId: "ref-1",
+        headline: "Ship faster",
+        media: [],
+      };
+      // None -> start h1
+      expect(
+        cmoSlotAction(styled, [], { picker: true, creativeHarness: true }),
+      ).toEqual({
+        kind: "start",
+        step: "image",
+        attempt: "h1",
+        sourceAssetId: null,
+      });
+
+      const baseJob: CmoMediaJob = {
+        id: "h1-job",
+        pieceId: "flagship-1",
+        slot: 0,
+        step: "image",
+        visualKey: cmoVisualKey(styled),
+        status: "RUNNING",
+        assetId: null,
+        prompt: styled.visual,
+        rejected: false,
+        attempt: "h1",
+        createdAt: new Date("2026-12-14T10:00:00Z"),
+      };
+      // Live -> wait
+      expect(
+        cmoSlotAction(styled, [baseJob], {
+          picker: true,
+          creativeHarness: true,
+        }),
+      ).toEqual({ kind: "wait" });
+
+      // Succeeded -> attach
+      const doneJob: CmoMediaJob = {
+        ...baseJob,
+        status: "SUCCEEDED",
+        assetId: "asset-h1",
+      };
+      expect(
+        cmoSlotAction(styled, [doneJob], {
+          picker: true,
+          creativeHarness: true,
+        }),
+      ).toEqual({ kind: "attach", job: doneJob });
+
+      // Failed -> fall through transparently to pickerAction (p1)
+      const failedJob: CmoMediaJob = {
+        ...baseJob,
+        status: "FAILED",
+      };
+      expect(
+        cmoSlotAction(styled, [failedJob], {
+          picker: true,
+          creativeHarness: true,
+        }),
+      ).toEqual({
+        kind: "start",
+        step: "image",
+        attempt: "p1",
+        sourceAssetId: null,
+      });
+    });
+
+    it("starts h1 via createCreativeHarnessJob and converts Instagram h1 PNG to JPEG on attach without checkAndBrand", async () => {
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+        CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 12,
+      });
+      const { saveCusoProjectFile } = await import(
+        "@/services/cuso-project-files.service"
+      );
+
+      try {
+        const igPiece: CmoMediaPiece = {
+          id: "ig-flagship-1",
+          channel: "instagram",
+          format: "image",
+          status: "draft",
+          title: "Product milestone",
+          visual: "Editorial stat poster",
+          styleReferenceId: "ref-1",
+          headline: "Zero manual sync",
+          socialPostId: "post-ig-1",
+          date: "2026-12-14",
+          media: [],
+        };
+        const ctx = {
+          cuso: {
+            sokoBotId: "bot-1",
+            projectId: "project-1",
+            workspaceId: "ws-1",
+            businessName: "Acme",
+          },
+          versionId: "v-h1",
+          connected: new Set(["instagram"]),
+          picksPictures: true,
+        };
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([]);
+        createCreativeHarnessJob.mockResolvedValueOnce({ id: "job-h1" });
+
+        await advanceCmoMedia(ctx, [igPiece]);
+        expect(createCreativeHarnessJob).toHaveBeenCalledTimes(1);
+        expect(createCreativeHarnessJob).toHaveBeenCalledWith(
+          expect.objectContaining({
+            projectId: "project-1",
+            channel: "instagram",
+            aspectRatio: "4:5",
+            forCmoMonth: true,
+          }),
+        );
+        expect(createImageJob).not.toHaveBeenCalled();
+
+        // Now simulate h1 SUCCEEDED -> attach skips checkAndBrand and converts PNG to JPEG.
+        const vKey = cmoVisualKey(igPiece);
+        jobFindMany.mockResolvedValueOnce([
+          {
+            id: "job-h1",
+            idempotencyKey: `cmo-media:v-h1:ig-flagship-1:0:image:${vKey}:h1`,
+            status: "SUCCEEDED",
+            prompt: igPiece.visual,
+            error: null,
+            styleLayoutOnly: false,
+            createdAt: new Date("2026-12-14T10:00:00Z"),
+            asset: { id: "asset-h1" },
+          },
+        ]);
+        ensureDriveFile.mockResolvedValueOnce({
+          id: "drive-png-1",
+          pathname: "drive/cmo-h1.png",
+          name: "cmo-h1.png",
+          size: 1000,
+          mimeType: "image/png",
+        });
+        (saveCusoProjectFile as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+          "drive-jpg-1",
+        );
+        postFindUnique.mockResolvedValueOnce({
+          id: "post-ig-1",
+          provider: "instagram",
+          socialConnectionId: "conn-1",
+          text: "Milestone post",
+          media: [],
+          revision: 1,
+          status: "DRAFT",
+          scheduledAt: new Date("2026-12-20T12:00:00Z"),
+          planning: null,
+        });
+        updateSocialPost.mockResolvedValueOnce({
+          id: "post-ig-1",
+          revision: 2,
+          status: "DRAFT",
+          media: [{ pathname: "drive/cmo-h1.jpg" }],
+        });
+
+        await advanceCmoMedia(ctx, [igPiece]);
+
+        expect(checkStyledPicture).not.toHaveBeenCalled();
+        expect(pickBest).not.toHaveBeenCalled();
+        expect(saveCusoProjectFile).toHaveBeenCalledWith(
+          expect.anything(),
+          { pathname: "drive/cmo-h1.jpg", filename: "cmo-h1.jpg" },
+          expect.any(Buffer),
+          "image/jpeg",
+        );
+        const jpegBuf = (
+          saveCusoProjectFile as ReturnType<typeof vi.fn>
+        ).mock.calls.at(-1)?.[2] as Buffer;
+        const meta = await sharp(jpegBuf).metadata();
+        expect(meta.format).toBe("jpeg");
+      } finally {
+        envSpy.mockRestore();
+      }
     });
   });
 });
