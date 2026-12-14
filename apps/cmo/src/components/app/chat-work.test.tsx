@@ -94,6 +94,31 @@ describe("MadeInChat", () => {
     ).toContain('<audio class="made-audio" src="https://blob/a.mp3" controls');
   });
 
+  it("links a weekly commercial draft in Chat straight to Calendar", () => {
+    const html = renderToStaticMarkup(
+      <MadeInChat
+        work={work({
+          id: "job-commercial-1",
+          kind: "video",
+          state: "ready",
+          title: "Weekly commercial draft",
+          url: "https://blob/commercial.mp4",
+          sourceTurnId: null,
+          commercialId: "job-commercial-1",
+        })}
+        compose={() => {}}
+        loadText={async () => null}
+        loadTable={async () => null}
+        openCalendar={() => {}}
+      />,
+    );
+    expect(html).toContain("View on Calendar");
+    expect(html).toContain("Download");
+    expect(html).toContain(
+      '<video class="made-media" src="https://blob/commercial.mp4" controls',
+    );
+  });
+
   it("offers another try when it did not work out", () => {
     const html = card(work({ kind: "video", state: "failed" }));
     expect(html).toContain("This video didn&#x27;t work out.");

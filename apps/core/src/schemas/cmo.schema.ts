@@ -15,6 +15,7 @@ import { cmoSeoSuggestionSchema } from "@/schemas/cmo-seo.schema";
 import { marketingStrategyVersionSchema } from "@/schemas/marketing-strategy.schema";
 import { socialAccountChoiceSchema } from "@/schemas/project-social-connection.schema";
 import { tikTokPostSettingsSchema } from "@/schemas/social-post.schema";
+import { CMO_COMMERCIAL_SCHEDULE_CHANNELS } from "@/services/cmo-commercials.service";
 import {
   CMO_ONBOARDING_STEPS,
   parseCmoCommentCursor,
@@ -632,6 +633,12 @@ export const cmoChatWorkItemSchema = z
       .describe(
         "seo_saved: what Cuso saved to the SEO page. The slim projection omits article drafts and evidence.",
       ),
+    commercialId: z
+      .string()
+      .optional()
+      .describe(
+        "Weekly commercial job id when this work item is a weekly commercial shown on the Calendar.",
+      ),
   })
   .openapi("CmoChatWorkItem");
 
@@ -1029,6 +1036,93 @@ export const cmoCommentSchema = z
   })
   .openapi("CmoComment");
 
+export const cmoCommercialLinkedPostSchema = z
+  .object({
+    id: z.string(),
+    provider: z.string(),
+    status: z.string(),
+    scheduledAt: z.union([dateTimeSchema, z.null()]),
+    publishedUrl: z.union([z.string(), z.null()]),
+    needsConfirmation: z
+      .boolean()
+      .describe(
+        "True when the linked post is on TikTok and waits for owner confirmation before posting.",
+      ),
+  })
+  .openapi("CmoCommercialLinkedPost");
+
+export const cmoCommercialSchema = z
+  .object({
+    id: z.string(),
+    week: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .describe("Monday UTC of the commercial's week (YYYY-MM-DD)."),
+    slotIndex: z
+      .number()
+      .int()
+      .min(0)
+      .max(2)
+      .describe("Weekly slot index: 0=Monday, 1=Wednesday, 2=Friday UTC."),
+    scheduledDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .describe("Calendar day (YYYY-MM-DD UTC) for this weekly commercial."),
+    status: z.enum(["QUEUED", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"]),
+    title: z.string(),
+    angle: z.union([z.string(), z.null()]),
+    pillar: z.union([z.string(), z.null()]),
+    videoUrl: z.union([z.string(), z.null()]),
+    posterUrl: z.union([z.string(), z.null()]),
+    durationSeconds: z.union([z.number().int().positive(), z.null()]),
+    aspectRatio: z.union([z.string(), z.null()]),
+    error: z.union([z.string(), z.null()]),
+    createdAt: dateTimeSchema,
+    linkedPosts: z
+      .array(cmoCommercialLinkedPostSchema)
+      .describe("Social posts already created from this commercial."),
+  })
+  .openapi("CmoCommercial");
+
+export const cmoCommercialParamsSchema = cmoProjectParamsSchema.extend({
+  jobId: z
+    .string()
+    .uuid()
+    .openapi({
+      param: { name: "jobId", in: "path" },
+      example: "cccccccc-cccc-4ccc-cccc-cccccccccccc",
+    }),
+});
+
+export const cmoScheduleCommercialRequestSchema = z
+  .object({
+    channels: z
+      .array(z.enum(CMO_COMMERCIAL_SCHEDULE_CHANNELS))
+      .min(1)
+      .max(4)
+      .refine((channels) => new Set(channels).size === channels.length, {
+        message: "Choose each channel at most once.",
+      })
+      .describe(
+        "Connected video-capable channels to schedule this commercial onto. TikTok posts always stay NEEDS_APPROVAL for owner confirmation.",
+      ),
+    scheduledAt: dateTimeSchema
+      .optional()
+      .describe(
+        "When to publish on auto-schedulable channels (Instagram, YouTube, X). Required when scheduling non-TikTok channels; ignored for TikTok.",
+      ),
+    caption: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2_200)
+      .optional()
+      .describe(
+        "Caption for the created social posts. Defaults to a concise brand caption when omitted.",
+      ),
+  })
+  .openapi("CmoScheduleCommercialRequest");
+
 export const cmoOverviewSchema = z
   .object({
     businessName: z.string(),
@@ -1142,6 +1236,12 @@ export const cmoOverviewSchema = z
       )
       .describe(
         "The image or video Cuso attached to each calendar piece, by entry id.",
+      ),
+    commercials: z
+      .array(cmoCommercialSchema)
+      .optional()
+      .describe(
+        "Weekly commercial video drafts surfaced directly on their Mon/Wed/Fri UTC Calendar days.",
       ),
     postRevisions: z
       .record(z.string(), z.number().int())
@@ -1284,6 +1384,7 @@ export const cmoOverviewShellSchema = cmoOverviewSchema
     strategyShort: true,
     strategyCalendarIncomplete: true,
     media: true,
+    commercials: true,
     postRevisions: true,
     strategyVersions: true,
     updates: true,
@@ -1327,6 +1428,7 @@ export const cmoCalendarSchema = z
     strategyVersion: cmoOverviewSchema.shape.strategyVersion,
     strategyVersions: cmoOverviewSchema.shape.strategyVersions,
     media: cmoOverviewSchema.shape.media,
+    commercials: cmoOverviewSchema.shape.commercials,
     postRevisions: cmoOverviewSchema.shape.postRevisions,
     production: cmoProductionSchema,
     upNext: z.array(cmoUpNextItemSchema),
