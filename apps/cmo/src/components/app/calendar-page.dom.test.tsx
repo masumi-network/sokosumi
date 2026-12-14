@@ -717,3 +717,92 @@ it("keeps an offer link in its own reply when the owner copies a post", async ()
   expect(text()).toContain("Select the text and copy it manually.");
   expect(text()).toContain(firstComment);
 });
+
+it.each([
+  ["running", false, "2026-11-10T14:00:00Z", "Being made"],
+  ["stuck", false, "2026-11-10T14:00:00Z", "Not created yet"],
+  ["stuck", true, null, "Couldn't be created"],
+] as const)(
+  "labels a piece with no media while production is %s (failed %s) %s",
+  async (state, writerFailed, retryAt, label) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const production = {
+      ...overview.production,
+      state,
+      writerFailed,
+      retryAt,
+      publishing: undefined,
+    };
+    await act(async () =>
+      root.render(
+        <CalendarPage
+          overview={{ ...overview, production }}
+          drafts={drafts()}
+          onAsk={async () => {}}
+          onConnect={vi.fn()}
+        />,
+      ),
+    );
+    const states = [...container.querySelectorAll(".cal-making .state")].map(
+      (node) => node.textContent?.trim(),
+    );
+    expect(states.length).toBeGreaterThan(0);
+    expect(new Set(states)).toEqual(new Set([label]));
+    // The head counts what is missing in the same words as the cards.
+    expect(container.querySelector(".cal-head")?.textContent).toMatch(
+      new RegExp(`\\d+ ready · \\d+ ${label.toLowerCase()}`),
+    );
+  },
+);
+
+it("keeps a written piece still waiting for its picture as being made in a stopped month", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-10T12:00:00Z"));
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  // The calendar reads the approved plan first.
+  const strategy = overview.approvedStrategy ?? overview.strategy;
+  if (!strategy) throw new Error("fixture has no strategy");
+  // Every unwritten piece now has words and only its picture is missing.
+  const calendar = strategy.calendar.map((entry) =>
+    entry.status === "idea"
+      ? {
+          ...entry,
+          status: "draft" as const,
+          format: "image",
+          draft: "Written already.",
+        }
+      : entry,
+  );
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={{
+          ...overview,
+          approvedStrategy: { ...strategy, calendar },
+          strategy: { ...strategy, calendar },
+          production: {
+            ...overview.production,
+            state: "stuck",
+            writerFailed: true,
+            retryAt: null,
+            publishing: undefined,
+          },
+        }}
+        drafts={drafts()}
+        onAsk={async () => {}}
+        onConnect={vi.fn()}
+      />,
+    ),
+  );
+  const states = [...container.querySelectorAll(".cal-making .state")].map(
+    (node) => node.textContent?.trim(),
+  );
+  expect(states.length).toBeGreaterThan(0);
+  expect(new Set(states)).toEqual(new Set(["Being made"]));
+});

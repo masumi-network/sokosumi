@@ -50,7 +50,7 @@ import {
   SubscriptionCard,
 } from "./subscription-card";
 import { type SetTimeZone, TimeZoneSetting } from "./time-zone";
-import { MonthBar, NetworkBars } from "./today-page";
+import { MonthBar, NetworkBars } from "./today-month";
 import {
   type VideoSettingsActions,
   VideoSettingsCard,

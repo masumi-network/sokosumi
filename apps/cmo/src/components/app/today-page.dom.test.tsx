@@ -17,7 +17,8 @@ import {
   cmoStrategyVersion,
 } from "../../test-fixtures/cmo";
 import { CmoApp } from "./cmo-app";
-import { CommentsList, TodayPage } from "./today-page";
+import { CommentsList } from "./today-comments";
+import { TodayPage } from "./today-page";
 import { preloadViewsInTurn } from "./view-chunks";
 
 // The app's pages load on their own chunks; here they are in before the first

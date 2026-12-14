@@ -121,7 +121,7 @@ function stoppedMood(
       alarm: true,
       note: {
         title: `${gap.ready} of ${gap.total} posts are created`,
-        body: `${gapReason(gap)} ${gap.quiet ? "Nothing for you to do." : `${needsLine(needs)} on Today.`}`,
+        body: `${gapReason(gap)} ${needs === 0 ? "Nothing for you to do." : `${needsLine(needs)} on Today.`}`,
       },
     };
   }

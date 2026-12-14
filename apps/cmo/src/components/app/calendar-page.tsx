@@ -32,7 +32,11 @@ import {
   rollingHorizonDays,
   upcomingEntryIds,
 } from "../../lib/parked";
-import { liveMonthGeneration, planningLine } from "../../lib/production";
+import {
+  liveMonthGeneration,
+  monthGivenUp,
+  planningLine,
+} from "../../lib/production";
 import { monthAdCount } from "../../lib/strategy";
 import { dayIn, missingComment, monthMade, waitingLine } from "../../lib/today";
 import { ChannelIcon } from "../channel-icon";
@@ -217,6 +221,14 @@ export function CalendarPage({
     [overview.channels],
   );
   const today = dayIn(overview.timeZone, now);
+  // A stopped month writes nothing more: a piece with no words yet says so. A
+  // written piece can still be getting its picture, so it stays "Being made".
+  const stoppedState =
+    overview.production.state !== "stuck"
+      ? "Being made"
+      : monthGivenUp(overview.production)
+        ? "Couldn't be created"
+        : "Not created yet";
   const live = useMemo(
     () =>
       (strategy?.calendar ?? [])
@@ -332,7 +344,7 @@ export function CalendarPage({
       : publishing && overview.production.state === "ready"
         ? []
         : [
-            `${ready} ready${ready < total ? ` · ${total - ready} being made` : ""}`,
+            `${ready} ready${ready < total ? ` · ${total - ready} ${stoppedState.toLowerCase()}` : ""}`,
           ]),
     ...(upcomingTotal > 0
       ? [
@@ -566,7 +578,13 @@ export function CalendarPage({
                       today={entry.date === today}
                     />
                   ) : (
-                    <PieceInMaking entry={entry} today={entry.date === today} />
+                    <PieceInMaking
+                      entry={entry}
+                      today={entry.date === today}
+                      state={
+                        entry.status === "idea" ? stoppedState : "Being made"
+                      }
+                    />
                   )}
                 </li>
               ))}
@@ -819,7 +837,15 @@ function PieceUpcoming({
 }
 
 /** A piece Cuso is still making: where and when, never its unfinished words. */
-function PieceInMaking({ entry, today }: { entry: Entry; today: boolean }) {
+function PieceInMaking({
+  entry,
+  today,
+  state,
+}: {
+  entry: Entry;
+  today: boolean;
+  state: string;
+}) {
   return (
     <div className="cal-card cal-making">
       <span className="cal-thumb" aria-hidden="true">
@@ -836,7 +862,7 @@ function PieceInMaking({ entry, today }: { entry: Entry; today: boolean }) {
         </span>
         <span className="state">
           <span className="ob-box-dot" aria-hidden="true" />
-          Being made
+          {state}
         </span>
       </span>
     </div>
