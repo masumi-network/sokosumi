@@ -23,9 +23,9 @@ describe("cmo-v32", () => {
   const cmoV31 = getSokoBotVersion("cmo-v31");
   const cmoV32 = getSokoBotVersion("cmo-v32");
 
-  it("keeps cmo-v32 intact and frozen with editorial craft and daily news watch after cmo-v35 becomes default", () => {
+  it("keeps cmo-v32 intact and frozen with editorial craft and daily news watch after cmo-v37 becomes default", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v35");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v37");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v32");
     expect(cmoV32.id).toBe("cmo-v32");
     expect(cmoV32.profile).toBe("cmo");
