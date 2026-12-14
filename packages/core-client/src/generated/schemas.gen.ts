@@ -95508,6 +95508,67 @@ export const DesignMdOwnerInfoSchema = {
     ]
 } as const;
 
+export const WorkspaceCalendarPaginationSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/PaginationMetadata'
+        },
+        {
+            type: 'object',
+            properties: {
+                connectedCalendars: {
+                    type: 'object',
+                    properties: {
+                        loading: {
+                            type: 'array',
+                            items: {
+                                $ref: '#/components/schemas/ConnectedCalendarRef'
+                            },
+                            description: 'Calendars still being read: their meetings are not in this answer. Ask again in a few seconds; an open Calendar is told on its realtime channel when they arrive.'
+                        },
+                        unreadable: {
+                            type: 'array',
+                            items: {
+                                $ref: '#/components/schemas/ConnectedCalendarRef'
+                            },
+                            description: 'Calendars the provider would not read, with nothing saved to show. Their time is unknown, never free.'
+                        }
+                    },
+                    required: [
+                        'loading',
+                        'unreadable'
+                    ],
+                    description: 'Present when the answer includes the Meetings layer. The read never waits on Google or Outlook: it serves what was read in the last day and reads again in the background.'
+                }
+            }
+        }
+    ]
+} as const;
+
+export const ConnectedCalendarRefSchema = {
+    type: 'object',
+    properties: {
+        connectionId: {
+            type: 'string'
+        },
+        provider: {
+            type: 'string',
+            enum: [
+                'googlecalendar',
+                'outlook'
+            ]
+        },
+        person: {
+            $ref: '#/components/schemas/CalendarPerson'
+        }
+    },
+    required: [
+        'connectionId',
+        'provider',
+        'person'
+    ]
+} as const;
+
 export const WorkspaceCalendarSourcesResponseSchema = {
     type: 'object',
     properties: {

@@ -10306,7 +10306,7 @@ export const getWorkspacesDesignMd = <ThrowOnError extends boolean = false>(opti
 });
 
 /**
- * List the Calendar of the active workspace: Task Schedule Runs (planned ones and the ones that created their Task) and Queued Tasks, plus the features asked for with `types` (social, newsletter, contacts, marketing, sokoBot, leave, meetings). Every entry names its `person`; `collapse=day` folds a schedule's runs per day into one entry with `count`.
+ * List the Calendar of the active workspace: Task Schedule Runs (planned ones and the ones that created their Task) and Queued Tasks, plus the features asked for with `types` (social, newsletter, contacts, marketing, sokoBot, leave, meetings). Every entry names its `person`; `collapse=day` folds a schedule's runs per day into one entry with `count`. With `meetings`, `meta.pagination.connectedCalendars` lists the connected calendars still loading or unreadable: their time is unknown, not free.
  */
 export const getWorkspacesCalendar = <ThrowOnError extends boolean = false>(options: Options<GetWorkspacesCalendarData, ThrowOnError>): RequestResult<GetWorkspacesCalendarResponses, GetWorkspacesCalendarErrors, ThrowOnError> => (options.client ?? client).get<GetWorkspacesCalendarResponses, GetWorkspacesCalendarErrors, ThrowOnError>({
     responseTransformer: getWorkspacesCalendarResponseTransformer,

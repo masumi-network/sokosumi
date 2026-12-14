@@ -23,8 +23,15 @@ import { collectCursorPages } from "@/lib/utils/collect-cursor-pages";
 const LENGTHS = [30, 60] as const;
 /** Two weeks always hold five weekdays, even around a weekend. */
 const READ_DAYS = 14;
+/** Core answers before a connected calendar is read; ask again this often, this many times. */
+const MEETINGS_RETRY_MS = 1_000;
+const MEETINGS_TRIES = 10;
 
-/** Your meetings and days away for the next two weeks, fresh from Core. */
+/**
+ * Your meetings and days away for the next two weeks, fresh from Core. It
+ * waits for connected calendars still loading and fails on one that cannot
+ * be read: a calendar not read would look free.
+ */
 async function readOwnWeeks(timeZone: string) {
   const today = dayKeyOf(new Date(), timeZone);
   const toDay = addDays(today, READ_DAYS);
@@ -40,7 +47,17 @@ async function readOwnWeeks(timeZone: string) {
       limit: CALENDAR_MAX_PAGE_LIMIT,
       ...(cursor && { cursor }),
     });
-  const first = await read();
+  let first = await read();
+  for (let tries = 1; ; tries++) {
+    const missing = first.meta?.pagination?.connectedCalendars;
+    if (missing?.unreadable.length)
+      throw new Error("A connected calendar could not be read");
+    if (!missing?.loading.length) break;
+    if (tries >= MEETINGS_TRIES)
+      throw new Error("A connected calendar is still loading");
+    await new Promise((resolve) => setTimeout(resolve, MEETINGS_RETRY_MS));
+    first = await read();
+  }
   const entries = await collectCursorPages(
     first.data,
     first.meta?.pagination?.nextCursor,

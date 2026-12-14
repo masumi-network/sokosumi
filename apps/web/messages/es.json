@@ -13210,6 +13210,8 @@
         "social": "Publicaciones programadas y publicadas"
       },
       "offline": "Sin conexión. Los cambios no se guardarán hasta que vuelvas a estar en línea.",
+      "meetingsLoading": "Cargando reuniones…",
+      "meetingsUnreadable": "No se pudieron cargar las reuniones de {names}.",
       "followUp": {
         "untitled": "Reunión",
         "name": "Seguimiento: {title}",

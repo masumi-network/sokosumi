@@ -13210,6 +13210,8 @@
         "social": "Geplante und veröffentlichte Posts"
       },
       "offline": "Du bist offline. Änderungen werden erst gespeichert, wenn du wieder online bist.",
+      "meetingsLoading": "Termine werden geladen…",
+      "meetingsUnreadable": "Termine von {names} konnten nicht geladen werden.",
       "followUp": {
         "untitled": "Termin",
         "name": "Nachfassen: {title}",

@@ -392,6 +392,28 @@ describe("loadWorkspaceCalendarPage", () => {
     expect(embed.freeTimeRange).toBeNull();
   });
 
+  it("names the connected calendars the read is missing and gives Find a time nothing", async () => {
+    const calendar = {
+      connectionId: "connection-1",
+      provider: "googlecalendar",
+      person: { id: "user-2", name: "Ada", image: null },
+    };
+    for (const connectedCalendars of [
+      { loading: [calendar], unreadable: [] },
+      { loading: [], unreadable: [calendar] },
+    ]) {
+      getWorkspaceCalendarMock.mockResolvedValueOnce({
+        items: [],
+        pagination: { nextCursor: null, connectedCalendars },
+      });
+      const page = await loadWorkspaceCalendarPage({
+        searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
+      });
+      expect(page.missingCalendars).toEqual(connectedCalendars);
+      expect(page.freeTimeRange).toBeNull();
+    }
+  });
+
   it("lets an embed's layers and default view win, and skips the connections read", async () => {
     await loadWorkspaceCalendarPage({
       searchParams: Promise.resolve({ types: "tasks" }),
