@@ -1113,12 +1113,15 @@ export function cmoFileSlug(text: string): string {
   );
 }
 
+const PICTURE_DOWNLOAD_TIMEOUT_MS = 15_000;
+
 async function downloadPicture(
   image: SiteImage,
 ): Promise<{ body: Buffer; contentType: string } | null> {
   try {
     const response = await ssrfSafeFetch(image.url, {
       maxResponseBytes: MAX_PICTURE_BYTES,
+      signal: AbortSignal.timeout(PICTURE_DOWNLOAD_TIMEOUT_MS),
     });
     const contentType = (response.headers.get("content-type") ?? "")
       .split(";")[0]
@@ -1192,34 +1195,32 @@ type VideoRefusal =
 /**
  * Downloads one video file through the SSRF-safe fetch, which refuses a
  * response whose Content-Length or streamed body passes the byte cap. Only an
- * MP4, WebM or QuickTime file is kept; an untyped response is by its bytes.
+ * MP4, WebM or QuickTime file is kept, and its bytes say which: the type a
+ * server declares is never taken for what the file is.
  */
 async function downloadSiteVideo(
   video: SiteVideo,
 ): Promise<{ body: Buffer; contentType: SiteVideoType } | VideoRefusal> {
-  let response: Response;
   try {
-    response = await ssrfSafeFetch(video.url, {
+    const response = await ssrfSafeFetch(video.url, {
       maxResponseBytes: MAX_SITE_VIDEO_BYTES,
       signal: AbortSignal.timeout(VIDEO_DOWNLOAD_TIMEOUT_MS),
     });
+    if (!response.ok) return "status";
+    const declared = (response.headers.get("content-type") ?? "")
+      .split(";")[0]
+      ?.trim()
+      .toLowerCase();
+    if (!UNTYPED.has(declared ?? "") && !isSiteVideoType(declared))
+      return "content_type";
+    const body = Buffer.from(await response.arrayBuffer());
+    const sniffed = sniffSiteVideoType(body);
+    return sniffed ? { body, contentType: sniffed } : "content_type";
   } catch (error) {
     return error instanceof Error && /maxResponseBytes/.test(error.message)
       ? "too_large"
       : "unreachable";
   }
-  if (!response.ok) return "status";
-  const declared = (response.headers.get("content-type") ?? "")
-    .split(";")[0]
-    ?.trim()
-    .toLowerCase();
-  if (!UNTYPED.has(declared ?? "") && !isSiteVideoType(declared))
-    return "content_type";
-  const body = Buffer.from(await response.arrayBuffer());
-  const contentType = isSiteVideoType(declared)
-    ? declared
-    : sniffSiteVideoType(body);
-  return contentType ? { body, contentType } : "content_type";
 }
 
 function isSiteVideoType(type: string | undefined): type is SiteVideoType {

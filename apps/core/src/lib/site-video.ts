@@ -11,6 +11,7 @@ export const SITE_VIDEO_EXTENSIONS = {
   "video/quicktime": "mov",
 } as const;
 export type SiteVideoType = keyof typeof SITE_VIDEO_EXTENSIONS;
+export type SiteVideoExtension = (typeof SITE_VIDEO_EXTENSIONS)[SiteVideoType];
 
 /**
  * What the bytes are, read from their first bytes: an ISO media file names
@@ -47,6 +48,17 @@ const MIN_SECONDS = 1;
 const STEP_TIMEOUT_MS = 20_000;
 /** Frames a second counted to measure the clip. */
 const COUNT_FPS = 2;
+/** Seconds of a clip ffmpeg reads; a longer clip measures as this long. */
+const MAX_PROBE_SECONDS = 180;
+/**
+ * The demuxer ffmpeg is told to use, so the file's own bytes never pick one:
+ * a playlist or a script named `.mp4` fails to open instead of being run.
+ */
+const DEMUXERS = {
+  mp4: "mov,mp4,m4a,3gp,3g2,mj2",
+  mov: "mov,mp4,m4a,3gp,3g2,mj2",
+  webm: "matroska,webm",
+} as const satisfies Record<SiteVideoExtension, string>;
 
 /** The file ffmpeg could not decode, or a clip too small or short to use. */
 export class UnusableSiteVideoError extends Error {}
@@ -59,12 +71,16 @@ export class UnusableSiteVideoError extends Error {}
  */
 export async function probeSiteVideo(
   bytes: Buffer,
-  extension: string,
+  extension: SiteVideoExtension,
 ): Promise<SiteVideoProbe> {
   const { default: sharp } = await import("sharp");
   const cwd = await mkdtemp(path.join(tmpdir(), "site-video-"));
   const source = `source.${extension}`;
-  const input = ["-xerror", "-protocol_whitelist", "file", "-i", source];
+  const input = [
+    ...["-xerror", "-protocol_whitelist", "file"],
+    ...["-t", String(MAX_PROBE_SECONDS), "-f", DEMUXERS[extension]],
+    ...["-i", source],
+  ];
   const run = (args: string[]) =>
     runFfmpeg(args, { cwd, timeoutMs: STEP_TIMEOUT_MS }).catch(
       (error: unknown) => {

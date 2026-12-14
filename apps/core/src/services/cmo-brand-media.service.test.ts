@@ -493,6 +493,10 @@ describe("captureCmoBrandMedia", () => {
       Buffer.from([0, 0, 0, 32]),
       Buffer.from("ftypisom-the-rest", "latin1"),
     ]);
+    const MOV = Buffer.concat([
+      Buffer.from([0, 0, 0, 20]),
+      Buffer.from("ftypqt  -the-rest", "latin1"),
+    ]);
     const WEBM = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
     const video = (url: string, extra: Partial<SiteVideo> = {}): SiteVideo => ({
       url,
@@ -678,6 +682,53 @@ describe("captureCmoBrandMedia", () => {
       });
     });
 
+    it("goes by the bytes, never by the type a server declares", async () => {
+      const warnings = expectCoreLogWhys(
+        "warn",
+        "Some of the site's videos were not kept",
+        [
+          "A video did not download, was not a video file, passed the size cap or did not decode",
+        ],
+      );
+      const HTML = Buffer.from("<!doctype html><script>alert(1)</script>");
+      const PLAYLIST = Buffer.from("#EXTM3U\n#EXTINF:1,\nfile:///etc/passwd\n");
+      site.videosForUrl.fn = (url) =>
+        url === "https://acme.io/"
+          ? ["page.mp4", "playlist.mp4", "mislabelled.mp4"].map((name) =>
+              video(`https://cdn.acme.io/${name}`),
+            )
+          : [];
+      net.respond.fn = (url) => {
+        if (url.endsWith("/page.mp4")) return typed(HTML, "video/mp4");
+        if (url.endsWith("/playlist.mp4"))
+          return typed(PLAYLIST, "video/mp4; codecs=avc1");
+        if (url.endsWith("/mislabelled.mp4")) return typed(WEBM, "video/mp4");
+        return typed(new Uint8Array([1, 2, 3]), "image/jpeg");
+      };
+      probe.run.mockClear();
+
+      await captureCmoBrandMedia("bot-1");
+
+      expect(probe.run.mock.calls).toEqual([[WEBM, "webm"]]);
+      expect(savedVideos()).toEqual([
+        `${ORG}/Videos/video-01-frame2.jpg`,
+        `${ORG}/Videos/video-01-poster.jpg`,
+        `${ORG}/Videos/video-01.webm`,
+      ]);
+      expect(
+        files.put.mock.calls.find(([pathname]) =>
+          pathname.endsWith("video-01.webm"),
+        )?.[2],
+      ).toMatchObject({ contentType: "video/webm" });
+      expect(warnings[0]?.event).toMatchObject({
+        brandMedia: {
+          videosSaved: 1,
+          videosRefused: 2,
+          refusal: "content_type",
+        },
+      });
+    });
+
     it("keeps a video ffmpeg could not measure, with the page's own poster as its still", async () => {
       const { default: sharp } = await import("sharp");
       const png = await sharp({
@@ -699,7 +750,7 @@ describe("captureCmoBrandMedia", () => {
           : [];
       net.respond.fn = (url) =>
         url.endsWith("/tour.mov")
-          ? typed(MP4, "video/quicktime")
+          ? typed(MOV, "video/quicktime")
           : url.endsWith("/tour.png")
             ? typed(png, "image/png")
             : typed(new Uint8Array([1, 2, 3]), "image/jpeg");

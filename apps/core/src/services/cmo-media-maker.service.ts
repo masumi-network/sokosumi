@@ -2362,7 +2362,7 @@ export function cmoHarnessBrandVideos(
   videos: readonly CmoBrandVideo[],
 ): CreativeHarnessBrandVideo[] {
   return videos.slice(0, MAX_HARNESS_BRAND_VIDEOS).map((video, index) => ({
-    name: `video-${index + 1}.${video.name.split(".").pop() ?? "mp4"}`,
+    name: `video-${index + 1}.${video.name.match(/\.([a-z0-9]+)$/i)?.[1] ?? "mp4"}`,
     title: video.title,
     fileId: video.fileId,
     durationSec: video.durationSec,
