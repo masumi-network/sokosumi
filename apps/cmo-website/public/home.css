@@ -858,22 +858,44 @@ html:has(#founder-town[data-open]) { overflow: hidden; }
 /* 3. WHAT CUSO RUNS */
 .matrix-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 16px;
 }
 .matrix-card {
+  grid-column: span 2;
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 26px;
   background: var(--card);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   gap: 18px;
 }
 .matrix-card--row {
-  flex-direction: row;
-  align-items: center;
+  grid-column: span 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr;
+  row-gap: 0;
+}
+.matrix-card--row :is(.matrix-portrait, .cuso-stage) {
+  grid-column: 2;
+  grid-row: 1 / -1;
+  align-self: center;
+}
+.matrix-portrait {
+  border: 1px solid var(--line-color);
+  border-radius: 50%;
+  object-fit: cover;
+}
+.matrix-card .matrix-logos {
+  min-height: 40px;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.matrix-card .matrix-logo-box {
+  height: auto;
+  aspect-ratio: 1;
 }
 .matrix-logos { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .matrix-logo-box {
@@ -886,8 +908,8 @@ html:has(#founder-town[data-open]) { overflow: hidden; }
   justify-content: center;
   background: var(--card);
 }
-.matrix-card h3 { font-size: 19px; font-weight: 700; margin-bottom: 6px; }
-.matrix-card p { font-size: 14.5px; color: var(--mute); line-height: 1.5; }
+.matrix-card h3 { text-wrap: balance; font-size: 19px; font-weight: 700; margin-bottom: 6px; }
+.matrix-card p { text-wrap: pretty; font-size: 14.5px; color: var(--mute); line-height: 1.5; }
 .pose-md { height: 104px; width: auto; flex-shrink: 0; }
 
 /* 3b. INTERACTIVE AGENT STAGE (Cuso interacting with Claude Code, Hermes, Grok Bot, OpenClaw, Cursor, Codex) */
@@ -1039,103 +1061,6 @@ html:has(#founder-town[data-open]) { overflow: hidden; }
   padding: 0 4px;
 }
 .agent-stage-foot a { font-weight: 600; color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
-
-/* 3c. ALEXA-IN-THE-LOOP */
-.alexa-band {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 28px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 32px 36px;
-  background: var(--card);
-  box-shadow: 4px 4px 0 var(--iris);
-}
-.alexa-band__portrait {
-  position: relative;
-  width: 120px;
-  height: 120px;
-  flex-shrink: 0;
-}
-.alexa-band__avatar {
-  width: 120px;
-  height: 120px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 2px solid var(--border);
-  display: block;
-}
-.alexa-band__check {
-  position: absolute;
-  right: 2px;
-  bottom: 2px;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: #00D43B;
-  color: #000000;
-  border: 2px solid var(--card);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.alexa-band__eyebrow {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-  margin-bottom: 10px;
-}
-.alexa-band__pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid #000000;
-  background: var(--iris);
-  color: #000000;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  line-height: 1;
-}
-.alexa-band__free {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--fg);
-}
-.alexa-band__title {
-  font-size: clamp(1.5rem, 2.8vw, 2.05rem);
-  line-height: 1.1;
-}
-.alexa-band__lead {
-  margin-top: 10px;
-  font-size: 15.5px;
-  color: var(--mute);
-  line-height: 1.55;
-  max-width: 64ch;
-}
-.alexa-band__points {
-  list-style: none;
-  margin-top: 16px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 22px;
-}
-.alexa-band__points li {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--fg);
-}
-.alexa-band__points svg {
-  color: var(--ok);
-  flex-shrink: 0;
-}
 
 /* 4. BUILT BY A TEAM THAT CARES */
 .team-section { padding-top: 24px; padding-bottom: 32px; }
@@ -1309,6 +1234,12 @@ html:has(#founder-town[data-open]) { overflow: hidden; }
 }
 
 @media (max-width: 960px) {
+  .matrix-card { grid-column: span 3; padding: 20px; }
+  .matrix-card:nth-child(3) { grid-column: 1 / -1; }
+  .matrix-card--row { align-items: center; gap: 8px; }
+  .matrix-card--row h3 { margin: 0; }
+  .matrix-card--row p { grid-column: 1 / -1; align-self: start; }
+  .matrix-card--row :is(.matrix-portrait, .cuso-stage) { grid-row: 1; width: 64px; height: 64px; }
   .glance-grid { grid-template-columns: 1fr; }
   .agent-stage { grid-template-columns: 1fr; }
   .agent-col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -1361,8 +1292,8 @@ html:has(#founder-town[data-open]) { overflow: hidden; }
   .cuso-fan.is-open .cuso-fan__orb--4 { transform: translate3d(62px, -6px, 0) scale(1) rotate(7deg); }
   .hero-form { grid-template-columns: 1fr; width: 100%; }
   .u-tray { padding: 10px; border-radius: 10px; }
-  .matrix-grid { grid-template-columns: 1fr; }
-  .matrix-card--row { flex-direction: column; align-items: flex-start; }
+  .matrix-card { grid-column: 1 / -1; }
+  .matrix-card--row .matrix-portrait { width: clamp(48px, 16vw, 64px); height: auto; aspect-ratio: 1; }
   .agent-stage { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .agent-col { display: contents; }
   .agent-tile { padding: 11px 10px; gap: 7px; font-size: 12.5px; }
@@ -1376,10 +1307,6 @@ html:has(#founder-town[data-open]) { overflow: hidden; }
   .platform-detail { min-height: 54px; flex-wrap: wrap; text-align: center; padding: 10px 12px; }
   .wl-sep { display: none; }
   .closing-band { grid-template-columns: 1fr; padding: 24px 18px; gap: 16px; justify-items: center; text-align: center; }
-  .alexa-band { grid-template-columns: 1fr; padding: 24px 18px; gap: 18px; justify-items: center; text-align: center; }
-  .alexa-band__eyebrow { justify-content: center; }
-  .alexa-band__points { justify-content: center; }
-  .alexa-band__portrait, .alexa-band__avatar { width: 96px; height: 96px; }
   .closing-band > div { width: 100%; }
   .closing-band .waitlist-wrap { max-width: 100%; }
   .closing-band .cuso-stage--lg { width: 112px; height: 112px; }
