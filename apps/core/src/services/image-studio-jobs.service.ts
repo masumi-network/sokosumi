@@ -13,16 +13,22 @@ import {
   convertCreditsToCents,
   createImageDimensionReader,
   DEFAULT_VIDEO_SHAPE,
+  enrichStudioAdBrief,
   readImageDimensionsFromBytes,
   SHORT_VIDEO_MAX_PICTURES,
   SHORT_VIDEO_TEXT_FORMATS,
   type ShortVideoFormat,
+  type StudioImageIntent,
   sniffImageMimeFromBytes,
+  studioAdVariationIndex,
+  studioHeadlineArea,
+  studioImageIntentSchema,
   talkingVideoQuotedSeconds,
   VIDEO_SHAPE_FRAMES,
   type VideoShape,
   videoRecipeFor,
   videoShapesFor,
+  withStudioAdCta,
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { HTTPException } from "hono/http-exception";
@@ -118,6 +124,7 @@ import {
 } from "@/lib/image-studio/judge-preview";
 import {
   composeStudioProductCutout,
+  isFlatStudioCutout,
   validateStudioProductCutout,
 } from "@/lib/image-studio/product-cutout";
 import { rasterizeStudioSvg } from "@/lib/image-studio/rasterize-svg";
@@ -133,8 +140,12 @@ import {
   studioBrandPromptBlock,
 } from "@/lib/image-studio/studio-brand";
 import {
+  remakeDirection,
+  resolveStudioIntent,
   type StudioQaState,
+  scenePrompt,
   selectStudioImage,
+  studioSceneDirection,
 } from "@/lib/image-studio/studio-self-qa";
 import {
   buildTalkingVideoBrollInput,
@@ -288,7 +299,14 @@ async function storeStudioRaster(
   objectPath: string,
   lease: string,
   token: string,
+  exactPngRatio?: string,
 ) {
+  if (exactPngRatio && contentType === "image/png") {
+    const { exactStudioPngFrame } = await import(
+      "@/lib/image-studio/brand-overlay"
+    );
+    body = await exactStudioPngFrame(body, exactPngRatio);
+  }
   // Each lease owns its stage. TTL covers a killed worker or a failed delete.
   const stage = `${objectPath}.staging/${lease}`;
   const hash = crypto.createHash("sha256");
@@ -391,7 +409,10 @@ export const DEFAULT_SETTINGS: ImageJobSettings = {
 };
 
 export interface CreateImageJobInput {
+  composerAd?: boolean;
   studioQaBrief?: string;
+  studioImageIntent?: StudioImageIntent;
+  studioPlacementId?: string;
   route?: ImageStudioRoute;
   experimentArm?: StudioRouterArm;
   modelId?: string;
@@ -428,6 +449,9 @@ export interface CreateImageJobInput {
   exportHeadline?: string;
   lettering?: "overlay" | "ideogram";
   useProductCutout?: boolean;
+  preferProductCutout?: boolean;
+  groundedProduct?: boolean;
+  backdropPrompt?: string;
   /** Refine a source backdrop and reapply its original product photo. */
   reuseParentCutout?: boolean;
   settings: ImageJobSettings;
@@ -692,7 +716,11 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
                     : {}),
                   referenceFileIds: true,
                   ...(input.reuseParentCutout
-                    ? { useProductCutout: true, productCutoutChecksum: true }
+                    ? {
+                        useProductCutout: true,
+                        productCutoutChecksum: true,
+                        settings: true,
+                      }
                     : {}),
                   ...(input.reuseParentBatchSlot
                     ? { id: true, batchId: true, batchSlotId: true }
@@ -887,6 +915,10 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
     const productCutoutChecksum = inheritsCutout
       ? source?.job.productCutoutChecksum
       : undefined;
+    const inheritedGrounding = inheritsCutout
+      ? readSettingsRecord(source.job.settings).groundedProduct
+      : undefined;
+    const groundedProduct = input.groundedProduct ?? inheritedGrounding;
     const job = await tx.projectImageJob.create({
       data: {
         projectId: input.projectId,
@@ -923,6 +955,23 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
           : {}),
         settings: jsonInput({
           ...input.settings,
+          ...(input.composerAd && { composerAd: true }),
+          ...(input.studioPlacementId
+            ? { placementId: input.studioPlacementId }
+            : {}),
+          ...(input.studioQaBrief
+            ? {
+                studioImageIntent: resolveStudioIntent(
+                  input.studioQaBrief,
+                  input.settings.aspectRatio === "9:16",
+                  input.studioImageIntent,
+                ),
+              }
+            : {}),
+          ...(useProductCutout &&
+            input.backdropPrompt && { backdropPrompt: input.backdropPrompt }),
+          ...(useProductCutout &&
+            typeof groundedProduct === "boolean" && { groundedProduct }),
           ...(input.studioQaBrief &&
           process.env.STUDIO_IMAGE_SELF_QA === "1" &&
           !benchmarkLane
@@ -1188,7 +1237,11 @@ async function buildReferenceUrls(
             contentType: true,
             bytes: true,
             ...(job.useProductCutout
-              ? { backdropBlobPathname: true, backdropContentType: true }
+              ? {
+                  backdropBlobPathname: true,
+                  backdropContentType: true,
+                  job: { select: { useProductCutout: true } },
+                }
               : {}),
           },
         });
@@ -1223,16 +1276,21 @@ async function buildReferenceUrls(
     const asset = assets.find((candidate) => candidate.id === assetId);
     if (!asset)
       throw notFound("A reference image was not found in this project");
-    const pathname = job.useProductCutout
+    // A first cutout edit of a regular photo uses that version as its framing
+    // reference. An existing cutout always edits the clean, stored backdrop.
+    const useSavedBackdrop =
+      job.useProductCutout &&
+      (asset.backdropBlobPathname || asset.job?.useProductCutout);
+    const pathname = useSavedBackdrop
       ? asset.backdropBlobPathname
       : asset.blobPathname;
-    const contentType = job.useProductCutout
+    const contentType = useSavedBackdrop
       ? asset.backdropContentType
       : asset.contentType;
     if (!pathname || !contentType)
       throw notFound("This ad's original backdrop is unavailable.");
     if (
-      !job.useProductCutout &&
+      !useSavedBackdrop &&
       asset.bytes > LIMITS.IMAGE_STUDIO_MAX_REFERENCE_BYTES
     )
       throw unprocessableEntity("A reference image is too large to send.");
@@ -1884,6 +1942,39 @@ export async function createImageJob(requested: CreateImageJobInput) {
   // provider and were lost at settlement.
   requireStudioBlobToken();
 
+  // Chat can request exact placement before it knows whether the photo has alpha.
+  // Choose the route before quoting or reserving the single delivery.
+  let chatCutout = false;
+  if (
+    input.preferProductCutout &&
+    !makeRealistic &&
+    input.product &&
+    input.referenceFileActor &&
+    isUserFileActor(input.referenceFileActor) &&
+    input.referenceFileIds?.length === 1 &&
+    !input.brandReferenceCount &&
+    !(await isEvalWorkspaceNow(prisma, input.workspaceId))
+  ) {
+    const validSource =
+      input.parentAssetId === null
+        ? input.referenceAssetIds.length === 0
+        : input.referenceAssetIds.length === 1 &&
+          input.referenceAssetIds[0] === input.parentAssetId;
+    if (validSource) {
+      const photo = await downloadStudioFileReference(
+        input.workspaceId,
+        input.referenceFileIds[0],
+        input.referenceFileActor,
+      );
+      try {
+        await validateStudioProductCutout(photo.bytes);
+        chatCutout = true;
+      } catch (error) {
+        if (!(error instanceof HTTPException) || error.status !== 422)
+          throw error;
+      }
+    }
+  }
   if (
     input.useProductCutout &&
     (!isUserFileActor(input.referenceFileActor) ||
@@ -1924,7 +2015,9 @@ export async function createImageJob(requested: CreateImageJobInput) {
   const references =
     input.referenceAssetIds.length +
     (input.referenceLibraryIds?.length ?? 0) +
-    (input.useProductCutout ? 0 : (input.referenceFileIds?.length ?? 0));
+    (input.useProductCutout || chatCutout
+      ? 0
+      : (input.referenceFileIds?.length ?? 0));
   let settings: ImageJobSettings;
   try {
     settings = resolveImageSettings(
@@ -2001,6 +2094,7 @@ export async function createImageJob(requested: CreateImageJobInput) {
     refinesParent && input.referenceAssetIds.length === 1;
   return await reserveAndSend({
     ...request,
+    useProductCutout: chatCutout || input.useProductCutout,
     reuseParentPhotoIfAvailable:
       (lettering !== "ideogram" || startsLettering) &&
       input.reuseParentPhotoIfAvailable &&
@@ -3442,8 +3536,10 @@ async function sendClaimedJob(
         "Styled image prompt preparation did not complete before submission.",
       );
     }
+    let flatCutout = false;
     if (job.useProductCutout) {
-      const { checksum } = await readProductCutout(job, organizationId);
+      const { checksum, bytes } = await readProductCutout(job, organizationId);
+      flatCutout = await isFlatStudioCutout(bytes);
       if (job.productCutoutChecksum && job.productCutoutChecksum !== checksum)
         throw unprocessableEntity("The original product photo has changed.");
       if (!job.productCutoutChecksum) {
@@ -3469,19 +3565,34 @@ async function sendClaimedJob(
     preflightReason = "request_not_supported";
     // Brand is for fal only. The stored prompt stays the brief. A missing
     // Design or Memory is ignored so a brand read never blocks a generation.
+    const intent = studioImageIntentSchema.safeParse(
+      readSettingsRecord(job.settings).studioImageIntent,
+    );
+    const unlettered = intent.data?.noText === true;
+    const backdropPrompt = readSettingsRecord(job.settings).backdropPrompt;
     const backdropInstruction = imageUrls.length
-      ? "Edit the supplied advertising backdrop according to the brief."
-      : "Create an empty advertising backdrop according to the brief.";
-    const promptBrand =
-      job.exportHeadline || job.useProductCutout
+      ? "Edit the supplied advertising backdrop according to the brief. Preserve its camera and framing. Remove any existing product and its shadow."
+      : flatCutout
+        ? "Illustrate only the empty setting in a restrained flat-color editorial style: clean geometric planes, a clear tabletop and simple directional shadows. Translate the setting and lighting description into graphic shapes that harmonize with flat printed artwork."
+        : "Photograph only the empty setting. A single quiet tabletop surface fills the foreground, in focus at the lower center, with soft directional light and subtle material detail.";
+    const promptBrand = job.useProductCutout
+      ? { ...brand, brandBrain: null, approvedLines: undefined, memory: null }
+      : job.exportHeadline
         ? { ...brand, approvedLines: undefined }
         : brand;
+    const composedBrief =
+      job.variationIndex != null && studioAdVariationIndex(job.prompt) == null
+        ? enrichStudioAdBrief(job.prompt, job.variationIndex)
+        : job.prompt;
+    const brief =
+      readSettingsRecord(job.settings).composerAd === true &&
+      !job.exportHeadline &&
+      !job.useProductCutout
+        ? withStudioAdCta(composedBrief)
+        : composedBrief;
     const prompt =
       letteringEdit && job.exportHeadline
-        ? buildStudioLetteringPrompt(
-            job.exportHeadline,
-            await readStudioBrandKit(job.projectId),
-          )
+        ? ""
         : isRealisticRender(job)
           ? `Regenerate the supplied image as a finished illustration or photograph according to the original brief. Preserve the composition, layout, placement, proportions and shapes exactly. Keep every word, spelling and text position exactly as shown. Do not add, remove or rewrite text.\n\nOriginal brief:\n${job.prompt}`
           : styled
@@ -3489,11 +3600,18 @@ async function sendClaimedJob(
             : applyStudioBrandPrompt(
                 job.useProductCutout
                   ? backdropInstruction +
-                      " Leave a surface in the lower center for a product cutout. Keep the central area clear. Leave products, people, promotional text, and logos out of the artwork. Use the brief for the setting, palette, and lighting only.\n\n" +
-                      job.prompt
-                  : job.prompt,
+                      (readSettingsRecord(job.settings).groundedProduct ===
+                      false
+                        ? " Leave space in the lower center for a floating product."
+                        : " Leave a surface in the lower center for a product cutout.") +
+                      " Make an empty advertising backdrop. For a tabletop, keep its top face continuous through the bottom of the frame with its front edge outside the crop. Keep the central area clear. Leave products, people, promotional text, and logos out of the artwork. Use the brief for the setting, palette, and lighting only.\n\n" +
+                      (typeof backdropPrompt === "string"
+                        ? backdropPrompt
+                        : job.prompt)
+                  : brief,
                 promptBrand,
                 job.model === RECRAFT_VECTOR_ENDPOINT,
+                unlettered,
               );
     let finalPrompt = prompt;
     if (isVideoKind(job.kind)) {
@@ -3515,14 +3633,28 @@ async function sendClaimedJob(
           ? "\n\nUse the supplied brand images as visual references for the subjects in the brief. Preserve their identifying shapes, colors, and details."
           : "";
       const productPhotoGuidance = photoCount
-        ? `\n\nUse the ${photoCount === 1 ? "last reference image" : `last ${photoCount} reference images`} for the advertised product's appearance. Keep its shape, colors, materials, packaging, and any legible label text unless the brief explicitly asks to change them.`
+        ? `\n\nUse the ${photoCount === 1 ? "last reference image" : `last ${photoCount} reference images`} for the advertised product's appearance. Keep its shape, colors, materials, packaging, and any legible label text unless the brief explicitly asks to change them. Preserve the count, orientation, spacing and relative positions of identifying details. Frame the whole silhouette and every identifying feature with breathing room unless the person requested a detail crop. Use the brand palette in the lighting and setting while keeping the product’s own colors.`
         : "";
+      const editGeometryGuidance =
+        photoCount &&
+        job.parentAssetId &&
+        job.referenceAssetIds.includes(job.parentAssetId)
+          ? " Preserve the source ad’s camera, crop, framing and background arrangement unless the brief changes them. Match the product photo’s landmark positions, handedness and label hues. For a requested lighting change, show the new illumination on the tabletop and background reflections as well as subject highlights. Preserve the underlying label colors."
+          : "";
+      const [ratioWidth, ratioHeight] = settings.aspectRatio
+        .split(":")
+        .map(Number);
+      const preferredArea = studioHeadlineArea(
+        (ratioWidth || 1) * 100,
+        (ratioHeight || 1) * 100,
+        "top",
+      );
       const headlineGuidance =
         job.exportHeadline && makeRealistic
           ? "\n\nInclude this headline exactly as written: " +
             JSON.stringify(job.exportHeadline)
           : job.exportHeadline && !letteringEdit
-            ? "\n\nStudio adds the approved headline after generation. Keep the upper area clear for the headline and leave marketing text out of the artwork. Preserve text printed on the product and its packaging."
+            ? `\n\nStudio adds the approved headline after generation. Prefer empty space in ${preferredArea}. If the subject occupies it, leave ${studioHeadlineArea((ratioWidth || 1) * 100, (ratioHeight || 1) * 100, "bottom")} clear instead. In either case, leave marketing text out of the artwork. Preserve text printed on the product and its packaging.`
             : "";
       let maskUrl: string | undefined;
       if (letteringEdit) {
@@ -3537,6 +3669,22 @@ async function sendClaimedJob(
           LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES,
         );
         const mask = await renderHeadlineMask(backdrop.bytes);
+        if (job.exportHeadline)
+          finalPrompt = buildStudioLetteringPrompt(
+            job.exportHeadline,
+            await readStudioBrandKit(job.projectId),
+            studioHeadlineArea(mask.width, mask.height, mask.band),
+          );
+        await prisma.projectImageJob.update({
+          where: { id: job.id },
+          data: {
+            settings: jsonInput({
+              ...readSettingsRecord(job.settings),
+              headlineBand: mask.band,
+            }),
+          },
+          select: { id: true },
+        });
         maskUrl = await uploadReference({
           bytes: mask.bytes,
           contentType: "image/png",
@@ -3544,7 +3692,24 @@ async function sendClaimedJob(
         });
         preflightReason = "request_not_supported";
       }
-      finalPrompt += brandGuidance + productPhotoGuidance + headlineGuidance;
+      finalPrompt +=
+        brandGuidance +
+        productPhotoGuidance +
+        editGeometryGuidance +
+        headlineGuidance;
+      if (intent.success && !job.useProductCutout) {
+        finalPrompt = [
+          scenePrompt(finalPrompt, intent.data),
+          studioSceneDirection(
+            intent.data,
+            settings.aspectRatio === "9:16",
+            job.prompt,
+            ratioHeight > ratioWidth,
+          ),
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+      }
       input = buildFalInput(
         {
           prompt: finalPrompt,
@@ -3565,7 +3730,7 @@ async function sendClaimedJob(
         typeof input.prompt === "string" ? input.prompt : finalPrompt,
       brandContextHash: crypto
         .createHash("sha256")
-        .update(studioBrandPromptBlock(promptBrand))
+        .update(studioBrandPromptBlock(promptBrand, job.prompt, unlettered))
         .digest("hex"),
       brandLook: brand.look ? jsonInput(brand.look) : Prisma.DbNull,
       route: readImageStudioRoute(job.settings) ?? null,
@@ -4897,6 +5062,24 @@ async function storeMedia(
   }
 }
 
+async function composeJobCutout(
+  job: ProjectImageJob,
+  organizationId: string | null,
+  backdrop: Uint8Array,
+) {
+  const cutout = await readProductCutout(job, organizationId);
+  if (cutout.checksum !== job.productCutoutChecksum)
+    throw unprocessableEntity(
+      "The original product photo changed during generation.",
+    );
+  return composeStudioProductCutout(
+    backdrop,
+    cutout.bytes,
+    readSettings(job.settings).outputFormat,
+    { grounded: readSettingsRecord(job.settings).groundedProduct === true },
+  );
+}
+
 async function settleStudioQa(
   job: ProjectImageJob,
   lease: string,
@@ -4913,6 +5096,8 @@ async function settleStudioQa(
     where: { jobId: job.id },
   });
   const brief = String(settings.studioQaBrief ?? job.prompt);
+  const intent =
+    studioImageIntentSchema.safeParse(settings.studioImageIntent).data ?? {};
   return await selectStudioImage(
     first,
     settings.studioQa as StudioQaState | undefined,
@@ -4968,17 +5153,35 @@ async function settleStudioQa(
           url,
           LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES,
         );
+        const { inspectStudioPixels } = await import(
+          "@/lib/image-studio/studio-pixel-review"
+        );
+        const review = await inspectStudioPixels(
+          media.bytes,
+          readSettings(job.settings).aspectRatio,
+          intent,
+        ).catch(() => undefined);
         const result = await judgeAdImage({
-          image: await judgePreview(media.bytes),
+          image: await judgePreview(
+            job.useProductCutout
+              ? (await composeJobCutout(job, organizationId, media.bytes)).bytes
+              : media.bytes,
+          ),
+          useProductCutout: job.useProductCutout,
           referenceImage: await judgeReferenceSheet(refs),
           referencePanels: roles.length ? roles : undefined,
-          finalPrompt: brief,
+          finalPrompt: [
+            brief,
+            studioSceneDirection(intent, false, brief),
+            JSON.stringify(review?.findings ?? []),
+          ].join("\n"),
           brandLook:
             snapshot?.brandLook ?? (await loadStudioBrand(job.projectId)).look,
           headline: job.exportHeadline,
           conciseReasons: true,
         });
         return {
+          findings: review?.findings ?? [],
           verdict: result.judge,
           model: result.judgeModel,
           costUsd:
@@ -4993,7 +5196,9 @@ async function settleStudioQa(
         const prompt =
           (snapshot?.finalPrompt ?? job.prompt) +
           "\n\nKeep the original brief, copy and references. Correct these visible defects in this remake: " +
-          critique;
+          (job.useProductCutout
+            ? "Keep the original visual medium for the empty setting. Leave the lower center as a continuous, naturally lit tabletop in the focal plane, with quiet detail and a grounded perspective."
+            : remakeDirection(critique, intent));
         const input = buildFalInput(
           {
             ...readSettings(job.settings),
@@ -5159,7 +5364,6 @@ async function storeLiveMedia(
     typeof readSettingsRecord(job.settings).studioQaBrief === "string" &&
     !video &&
     !job.exportHeadline &&
-    !job.useProductCutout &&
     !isRealisticRender(job) &&
     job.model !== RECRAFT_VECTOR_ENDPOINT &&
     !isEvalStubSource(sourceUrl) &&
@@ -5288,6 +5492,9 @@ async function storeLiveMedia(
                       studioObjectPath(job),
                       lease,
                       studioBlobToken,
+                      readSettingsRecord(job.settings).studioImageIntent
+                        ? readSettings(job.settings).aspectRatio
+                        : undefined,
                     ),
             )
           : await downloadMedia(sourceUrl, LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES);
@@ -5724,15 +5931,10 @@ async function storeLiveMedia(
     job.useProductCutout && !video && "bytes" in downloaded ? downloaded : null;
   if (backdrop) {
     try {
-      const cutout = await readProductCutout(job, project.organizationId);
-      if (cutout.checksum !== job.productCutoutChecksum)
-        throw unprocessableEntity(
-          "The original product photo changed during generation.",
-        );
-      downloaded = await composeStudioProductCutout(
+      downloaded = await composeJobCutout(
+        job,
+        project.organizationId,
         backdrop.bytes,
-        cutout.bytes,
-        readSettings(job.settings).outputFormat,
       );
     } catch (error) {
       await releaseSettlementLease(job.id, lease);
@@ -5773,6 +5975,11 @@ async function storeLiveMedia(
   const dimensions =
     (talking && editedSeconds !== null
       ? VIDEO_SHAPE_FRAMES[talking.shape]
+      : null) ??
+    (downloaded.contentType === "image/png" &&
+    readSettingsRecord(job.settings).studioImageIntent &&
+    !("bytes" in downloaded)
+      ? downloaded.dimensions
       : null) ??
     (!job.useProductCutout && !vectorSource
       ? readProviderSize(mediaInfo)
