@@ -38,20 +38,30 @@ beforeEach(() => {
   });
 });
 
-function requestWithCookie() {
+function requestWithCookie(
+  path = "/health",
+  headers: Record<string, string> = {},
+) {
   const app = createCoreApp();
   app.get("/health", (c) => c.text("OK"));
-  return app.request("/health", { headers: { cookie } });
+  return app.request(path, { headers: { cookie, ...headers } });
 }
 
-it("logs the maintenance 503 without accessing any model for a signed cookie", async () => {
-  const response = await requestWithCookie();
-  expect(response.status).toBe(503);
-  expect(models).not.toHaveBeenCalled();
-  expect(coreLogEvents()).toContainEqual(
-    expect.objectContaining({ status: 503 }),
-  );
-});
+it.each([
+  ["signed cookie", "/health", {}],
+  ["Bearer token", "/health", { authorization: "Bearer test-token" }],
+  ["auth request", "/auth/get-session", {}],
+] as const)(
+  "logs the maintenance 503 without accessing any model for %s",
+  async (_, path, headers) => {
+    const response = await requestWithCookie(path, headers);
+    expect(response.status).toBe(503);
+    expect(models).not.toHaveBeenCalled();
+    expect(coreLogEvents()).toContainEqual(
+      expect.objectContaining({ status: 503 }),
+    );
+  },
+);
 
 it("identifies a signed cookie outside maintenance", async () => {
   vi.spyOn(env, "getEnv").mockReturnValue({

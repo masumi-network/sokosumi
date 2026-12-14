@@ -1,9 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.doUnmock("@/lib/db/prisma");
-});
+import { describe, expect, it, vi } from "vitest";
 
 async function startAuth(maintenance: boolean) {
   vi.resetModules();
@@ -25,28 +20,41 @@ async function startAuth(maintenance: boolean) {
     },
   }));
 
-  const { auth } = await import("./auth");
-  const context = await auth.$context;
-  return { context, resource, update };
+  try {
+    const { auth } = await import("./auth");
+    const context = await auth.$context;
+    // Vitest resets mocks before each test, so capture startup calls now.
+    return {
+      context,
+      resourceAccesses: resource.mock.calls.length,
+      updatedIdentifiers: update.mock.calls.map(
+        ([{ where }]) => where.identifier,
+      ),
+    };
+  } finally {
+    vi.unstubAllEnvs();
+    vi.doUnmock("@/lib/db/prisma");
+  }
 }
 
+// Load both auth graphs during collection, outside the per-test timeout.
+const maintenance = await startAuth(true);
+const normal = await startAuth(false);
+
 describe("OAuth resource seeding at startup", () => {
-  it("never accesses oauthResource in maintenance mode", async () => {
-    const { resource } = await startAuth(true);
-    expect(resource).not.toHaveBeenCalled();
+  it("never accesses oauthResource in maintenance mode", () => {
+    expect(maintenance.resourceAccesses).toBe(0);
   });
 
-  it("merges existing resources and allows all three for registration outside maintenance", async () => {
-    const { context, update } = await startAuth(false);
+  it("merges existing resources and allows all three for registration outside maintenance", () => {
+    const { context, updatedIdentifiers } = normal;
     const { origin } = new URL(context.baseURL);
     const identifiers = [
       `${origin}/mcp`,
       `${origin}/mcp/cmo`,
       "https://mcp.cmo.xyz",
     ];
-    expect(update.mock.calls.map(([{ where }]) => where.identifier)).toEqual(
-      identifiers,
-    );
+    expect(updatedIdentifiers).toEqual(identifiers);
     expect(context.getPlugin("oauth-provider")?.options).toMatchObject({
       resourceSeedMode: "merge",
       clientRegistrationAllowedResources: identifiers,
