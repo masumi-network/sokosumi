@@ -45,7 +45,7 @@ A shortcut is fine when the user asked for the smallest change, when a hotfix ha
 
 - Follow the three-layer architecture pattern
 - Minimize `'use client'` usage; prefer Server Components and server actions
-- At the end of every sequence of changes, run a review pass, fix any issues found, and repeat until no issues remain
+- Follow [Verify changes](../../AGENTS.md#always-apply) for affected checks, blocking findings and retry limits.
 
 ### Generated Files
 
